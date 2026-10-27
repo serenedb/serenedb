@@ -20,6 +20,11 @@
 
 #include "iresearch/utils/duckdb_engine.hpp"
 
+#ifdef IRESEARCH_LIBRARY
+#include <core_functions_extension.hpp>
+#include <icu_extension.hpp>
+#endif
+
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
@@ -110,6 +115,22 @@ void DuckDBEngine::Initialize(DBConfigMutator mutator) {
   SDB_ASSERT(!_instance);
   duckdb::DBConfig config;
   Configure(config);
+#ifdef IRESEARCH_LIBRARY
+  config.linked_extensions.push_back({
+    .name = "core_functions",
+    .load =
+      [](duckdb::DuckDB& db) {
+        db.LoadStaticExtension<duckdb::CoreFunctionsExtension>();
+      },
+  });
+  config.linked_extensions.push_back({
+    .name = "icu",
+    .load =
+      [](duckdb::DuckDB& db) {
+        db.LoadStaticExtension<duckdb::IcuExtension>();
+      },
+  });
+#endif
   mutator(config);
 
   _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;

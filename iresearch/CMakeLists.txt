@@ -1,6 +1,6 @@
 find_package(FLEX)
 find_package(BISON)
-if(FLEX_FOUND AND BISON_FOUND)
+if(FLEX_FOUND AND BISON_FOUND AND NOT IRESEARCH_LIBRARY)
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.cpp
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -37,10 +37,9 @@ target_include_directories(
 target_include_directories(
     iresearch
     SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/utf8proc/include
+    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/utf8proc/include
     PUBLIC
+        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
@@ -86,13 +85,13 @@ target_link_libraries(
         re2
         roaring::roaring
         duckdb_static
+        lz4_static
+        zxc::zxc_lib
     PRIVATE
         absl::failure_signal_handler
         absl::stacktrace
         absl::symbolize
         duckdb_fsst
-        lz4_static
-        zxc::zxc_lib
 )
 
 if(IRESEARCH_BENCH)
@@ -114,3 +113,20 @@ target_link_libraries(
     PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
     PRIVATE stemmer-static
 )
+
+if(IRESEARCH_LIBRARY)
+    target_compile_definitions(iresearch PRIVATE IRESEARCH_LIBRARY)
+    target_sources(
+        iresearch
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/third_party/duckdb_inet/src/inet_html_table.cpp
+    )
+    set_source_files_properties(
+        ${PROJECT_SOURCE_DIR}/third_party/duckdb_inet/src/inet_html_table.cpp
+        PROPERTIES COMPILE_OPTIONS -w
+    )
+    target_include_directories(
+        iresearch
+        PRIVATE ${PROJECT_SOURCE_DIR}/third_party/duckdb_inet/src
+    )
+endif()

@@ -125,6 +125,17 @@ option(
     "build only search-benchmark-game, against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
     OFF
 )
+option(
+    IRESEARCH_LIBRARY
+    "build and install the standalone IResearch C++ library"
+    OFF
+)
+if(IRESEARCH_LIBRARY AND IRESEARCH_BENCH)
+    message(
+        FATAL_ERROR
+        "IRESEARCH_LIBRARY and IRESEARCH_BENCH are mutually exclusive"
+    )
+endif()
 if(IRESEARCH_BENCH AND SDB_GTEST)
     message(
         FATAL_ERROR
@@ -262,6 +273,12 @@ option(
 )
 
 option(SDB_STATIC "link executables statically" OFF)
+if(IRESEARCH_LIBRARY AND SDB_STATIC)
+    message(FATAL_ERROR "IRESEARCH_LIBRARY requires SDB_STATIC=OFF")
+endif()
+if(IRESEARCH_LIBRARY)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 option(
     SDB_VTUNE
@@ -683,6 +700,13 @@ if(SDB_COVERAGE)
 endif()
 
 add_subdirectory(iresearch)
+if(IRESEARCH_LIBRARY)
+    include(cmake/IResearchLibrary.cmake)
+    if(SDB_GTEST)
+        add_subdirectory(tests)
+    endif()
+    return()
+endif()
 if(NOT IRESEARCH_BENCH)
     add_subdirectory(server)
     add_subdirectory(examples/iresearch EXCLUDE_FROM_ALL)

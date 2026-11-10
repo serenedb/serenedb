@@ -60,6 +60,7 @@ The following metadata functions are available:
 | [`sdb_job_runs()`](#sdb_job_runs) | Most recent runs of scheduled jobs |
 | [`sdb_jobs()`](#sdb_jobs) | Scheduled jobs and their run state |
 | [`sdb_keywords()`](#sdb_keywords) | Keywords and reserved words |
+| [`sdb_loaded_drivers()`](#sdb_loaded_drivers) | Vendor driver libraries loaded at runtime |
 | [`sdb_log_contexts()`](#sdb_log_contexts) | Contexts of log entries |
 | [`sdb_logs()`](#sdb_logs) | Log entries |
 | [`sdb_memory()`](#sdb_memory) | Buffer manager memory usage |
@@ -299,6 +300,19 @@ The `sdb_keywords()` function provides metadata about SereneDB's keywords and re
 | :----------------- | :------------------------------------------------------------------------------------------------------------- | :-------- |
 | `keyword_name`     | The keyword.                                                                                                   | `VARCHAR` |
 | `keyword_category` | Indicates the category of the keyword. Values are `column_name`, `reserved`, `type_function` and `unreserved`. | `VARCHAR` |
+
+## `sdb_loaded_drivers`
+
+The `sdb_loaded_drivers()` function lists the vendor driver libraries the server has loaded at runtime, one row per driver. A driver is loaded into the server process the first time a feature needs it and stays loaded until the server restarts, so a driver that was never used does not appear.
+
+<SqlLogicTest id="sql/functions/metadata/example_033" />
+
+| Column        | Description                                                           | Type      |
+| :------------ | :--------------------------------------------------------------------- | :-------- |
+| `driver_name` | The name of the driver.                                               | `VARCHAR` |
+| `path`        | The file the library was loaded from.                                 | `VARCHAR` |
+| `version`     | The version the driver reported, empty when it does not report one.   | `VARCHAR` |
+| `initialized` | `true` if the driver needed and completed a one-time initialization.  | `BOOLEAN` |
 
 ## `sdb_log_contexts`
 

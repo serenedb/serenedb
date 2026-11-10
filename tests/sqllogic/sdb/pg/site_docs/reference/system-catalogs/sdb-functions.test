@@ -411,6 +411,16 @@ WHERE database_name = current_database() AND trigger_name = 'demo_trigger';
 trigger_name	table_name	action_timing	event_manipulation
 demo_trigger	metadata_demo	AFTER	INSERT
 
+# DOCS_TEST: example_037
+
+# DOCS_TEST_BODY
+
+query
+SELECT driver_name, path, version, initialized
+FROM sdb_loaded_drivers();
+----
+driver_name	path	version	initialized
+
 # DOCS_TEST_END
 
 statement ok

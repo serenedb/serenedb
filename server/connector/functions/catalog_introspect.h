@@ -24,7 +24,8 @@
 
 namespace sdb::connector {
 
-// Debug views over the catalog's live entry sets and its deferred records.
+// Debug views over the catalog's live entry sets and its deferred records,
+// and the sdb_loaded_drivers() view over the vendor driver registry.
 void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db);
 
 }  // namespace sdb::connector

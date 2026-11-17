@@ -69,6 +69,7 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
 #include "pg/connection_context.h"
+#include "pg/datetime_text.h"
 #include "pg/types/char.h"
 #include "pg/types/float.h"
 #include "pg/types/geometric.h"
@@ -139,8 +140,8 @@ IRS_FORCE_INLINE size_t NextEscape(const char* p, size_t from, size_t n,
                                    bool copy_text, char copy_delim) {
   size_t i = from;
   const auto delim = static_cast<uint8_t>(copy_delim);
-  for (; i + 32 <= n; i += 32) {
-    const auto v = irs::simd::Load<irs::simd::U8x32>(p + i);
+  const auto escapes = [&](const char* at) {
+    const auto v = irs::simd::Load<irs::simd::U8x32>(at);
     irs::simd::I8x32 m{};
     if (escape_quote) {
       m |= v == uint8_t{'"'};
@@ -152,17 +153,18 @@ IRS_FORCE_INLINE size_t NextEscape(const char* p, size_t from, size_t n,
       m |= (v - uint8_t{8}) <= uint8_t{5};
       m |= v == delim;
     }
-    if (const uint32_t bits = irs::simd::MoveMask(m); bits != 0) {
+    return static_cast<uint32_t>(irs::simd::MoveMask(m));
+  };
+  for (; i + 32 <= n; i += 32) {
+    if (const auto bits = escapes(p + i); bits != 0) {
       return i + static_cast<size_t>(std::countr_zero(bits));
     }
   }
-  for (; i < n; ++i) {
-    const auto c = static_cast<unsigned char>(p[i]);
-    if ((escape_quote && c == '"') || (escape_backslash && c == '\\') ||
-        (copy_text && (static_cast<unsigned char>(c - 8) <= 5 ||
-                       c == static_cast<unsigned char>(copy_delim)))) {
-      return i;
-    }
+  if (i < n) {
+    alignas(32) char tail[32] = {};
+    std::memcpy(tail, p + i, n - i);
+    const auto bits = escapes(tail) & ((uint32_t{1} << (n - i)) - 1);
+    return bits != 0 ? i + static_cast<size_t>(std::countr_zero(bits)) : n;
   }
   return n;
 }
@@ -1055,6 +1057,13 @@ struct TimestampTextCore {
   static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       Value timestamp) {
+    char buf[kMaxTimestampText];
+    if (const auto size = FormatTimestamp(buf, timestamp.value)) {
+      WithWrapIfNested<InContainer>(ctx, true, [&] {
+        WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
+      });
+      return;
+    }
     auto str = duckdb::Timestamp::ToString(timestamp);
     WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
                                   [&] { WriteText<kCopyDelim>(ctx, str); });
@@ -1155,6 +1164,14 @@ struct TimestampTzTextCore {
       int64_t local_us = 0;
       if (duckdb::TryAddOperator::Operation(
             ts.value, int64_t{offset_secs} * 1'000'000, local_us)) {
+        char buf[kMaxTimestampText];
+        if (const auto size = FormatTimestamp(buf, local_us)) {
+          WithWrapIfNested<InContainer>(ctx, true, [&] {
+            WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
+            WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
+          });
+          return;
+        }
         auto str = duckdb::Timestamp::ToString(duckdb::timestamp_t{local_us});
         WithWrapIfNested<InContainer>(ctx, true, [&] {
           WriteText<kCopyDelim>(ctx, str);
@@ -1162,6 +1179,14 @@ struct TimestampTzTextCore {
         });
         return;
       }
+    }
+    char buf[kMaxTimestampText];
+    if (const auto size = FormatTimestamp(buf, ts.value)) {
+      WithWrapIfNested<InContainer>(ctx, true, [&] {
+        WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
+        WriteText<kCopyDelim>(ctx, "+00");
+      });
+      return;
     }
     auto str = duckdb::Timestamp::ToString(ts);
     WithWrapIfNested<InContainer>(ctx, ts.IsFinite(), [&] {
@@ -1332,6 +1357,9 @@ struct DateTextCore {
     if (date.days == -std::numeric_limits<int32_t>::max()) {
       std::memcpy(buf, "-infinity", 9);
       return 9;
+    }
+    if (date.days >= kMinFastDays && date.days <= kMaxFastDays) {
+      return FormatDate(buf, date.days);
     }
     // TODO(mkornaukhov) support BC date and add some validation for dates
     // Format is "%04d-%02d-%02d"

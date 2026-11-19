@@ -276,13 +276,17 @@ else()
         )
     endif()
 endif()
-set(NEED_PIC OFF CACHE BOOL "" FORCE)
+set(NEED_PIC ${SDB_IVF_BUILD_CUDA} CACHE BOOL "" FORCE)
 sdb_add_module(OpenBLAS NO_WARNINGS)
 target_link_libraries(sdb_blas INTERFACE openblas)
 if(ARCH_AMD64 AND DYNAMIC_ARCH)
     foreach(_core SKYLAKEX COOPERLAKE SAPPHIRERAPIDS)
         target_compile_options(kernel_${_core} PRIVATE $<$<CONFIG:Debug>:-O2>)
     endforeach()
+endif()
+
+if(SDB_IVF_BUILD_CUDA)
+    include(IvfCuda)
 endif()
 
 ################################################################################

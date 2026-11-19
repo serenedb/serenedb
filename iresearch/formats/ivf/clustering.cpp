@@ -57,6 +57,29 @@ KMeansParams MakeKMeansParams(uint32_t niter, uint32_t nredo, uint32_t seed,
   };
 }
 
+void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
+                               uint32_t nredo, uint32_t seed, size_t n,
+                               uint32_t k) {
+  cp.niter = static_cast<int>(niter);
+  cp.nredo = static_cast<int>(nredo);
+  cp.seed = static_cast<int>(seed);
+  cp.min_points_per_centroid = 1;
+  cp.max_points_per_centroid = std::max<int>(cp.max_points_per_centroid,
+                                             static_cast<int>((n + k - 1) / k));
+  cp.check_input_data_for_NaNs = false;
+}
+
+std::vector<float> RunLloyd(const float* data, size_t n, uint32_t k, uint32_t d,
+                            uint32_t seed, uint32_t niter, uint32_t nredo,
+                            bool spherical, IvfCudaIndex* assignment) {
+  faiss::ClusteringParameters cp;
+  ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
+  cp.spherical = spherical;
+  faiss::Clustering clus(static_cast<int>(d), static_cast<int>(k), cp);
+  assignment->TrainClustering(clus, static_cast<faiss::idx_t>(n), data);
+  return std::move(clus.centroids);
+}
+
 bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
   return d >= kSuperKMeansMinD && k >= min_k;
 }
@@ -341,7 +364,8 @@ void KeepTrainableRows(std::vector<float>& rows, size_t d) {
 std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
                                   size_t n, uint32_t k, uint32_t d,
                                   uint32_t seed, uint32_t niter, uint32_t nredo,
-                                  ClusteringAlgo algo, const float* rotation) {
+                                  ClusteringAlgo algo, const float* rotation,
+                                  IvfCudaIndex* assignment) {
   if (n == 0 || k == 0) {
     return {};
   }
@@ -350,6 +374,9 @@ std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
   const bool angular = VectorMetricIsAngular(metric);
   auto params = MakeKMeansParams(niter, nredo, seed, n, k);
   if (!use_skm) {
+    if (assignment) {
+      return RunLloyd(data, n, k, d, seed, niter, nredo, angular, assignment);
+    }
     params.spherical = angular;
     params.inner_product = angular;
     return TrainLloyd(data, n, d, k, params);
@@ -419,7 +446,8 @@ void AssignNearest(VectorMetric metric, const float* data, size_t n,
 void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
                           size_t d, std::span<float> data,
                           std::span<size_t> ids, std::span<size_t> perm,
-                          std::span<std::span<const float>> gathered) {
+                          std::span<std::span<const float>> gathered,
+                          IvfCudaIndex* assignment) {
   const size_t n = data.size() / d;
   const size_t k = centroids.size() / d;
   SDB_ASSERT(ids.size() * d == data.size());
@@ -430,8 +458,22 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     return;
   }
   std::vector<uint32_t> assign;
-  AssignNearest(metric, data.data(), n, centroids.data(),
-                static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
+  if (assignment && k > 1) {
+    SDB_ASSERT(metric == VectorMetric::InnerProduct);
+    assignment->reset();
+    assignment->add(static_cast<faiss::idx_t>(k), centroids.data());
+    std::vector<faiss::idx_t> indexes(n);
+    std::vector<float> distances(n);
+    assignment->search(static_cast<faiss::idx_t>(n), data.data(), 1,
+                       distances.data(), indexes.data());
+    assign.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+      assign[i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
+    }
+  } else {
+    AssignNearest(metric, data.data(), n, centroids.data(),
+                  static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
+  }
 
   std::vector<size_t> cursor(k, 0);
   for (const uint32_t a : assign) {

@@ -97,6 +97,7 @@ std::vector<DocMap> MergeMaps(CompactionView candidates,
         runs.Add(rank++, target);
       }
     }
+    runs.Finish();
   }
   return maps;
 }

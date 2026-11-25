@@ -77,7 +77,75 @@ class Runs {
   size_t _size = 0;
 };
 
+void AddRanks(const DocMap& map, uint64_t from, uint64_t to,
+              DocumentMaskBuilder& out) {
+  if (!map.targets) {
+    out.AddRange(static_cast<doc_id_t>(map.base + (from - map.rank_begin)),
+                 static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
+    return;
+  }
+  for (auto rank = from; rank != to; ++rank) {
+    out.Add(TargetOf(map, rank));
+  }
+}
+
+bool SameSource(std::span<const DocMap> maps) noexcept {
+  for (size_t i = 1; i < maps.size(); ++i) {
+    if (maps[i].source != maps[0].source || maps[i].mask != maps[0].mask ||
+        maps[i].rank_begin < maps[i - 1].rank_end) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
+
+void DocMapRuns::Finish() {
+  const auto runs = _maps.size() - _first;
+  if (runs == 0) {
+    return;
+  }
+  const auto rank_begin = _maps[_first].rank_begin;
+  const auto rank_end = _maps.back().rank_end;
+  const uint64_t ranks = rank_end - rank_begin;
+  if (runs * sizeof(DocMap) <= ranks * sizeof(doc_id_t)) {
+    return;
+  }
+  auto targets = std::make_shared<std::vector<doc_id_t>>();
+  targets->reserve(ranks);
+  for (auto run = _maps.begin() + _first; run != _maps.end(); ++run) {
+    SDB_ASSERT(run->rank_begin == rank_begin + targets->size());
+    for (auto rank = run->rank_begin; rank != run->rank_end; ++rank) {
+      targets->push_back(run->base + (rank - run->rank_begin));
+    }
+  }
+  _maps.resize(_first);
+  auto& table = _maps.emplace_back(_source);
+  table.rank_begin = rank_begin;
+  table.rank_end = rank_end;
+  table.targets = std::move(targets);
+}
+
+std::span<const DocMap> MapsOf(std::span<const DocMap> maps,
+                               uint64_t source) noexcept {
+  size_t first = 0;
+  while (first != maps.size() && maps[first].source != source) {
+    ++first;
+  }
+  auto end = first;
+  while (end != maps.size() && maps[end].source == source) {
+    ++end;
+  }
+  SDB_ASSERT(absl::c_none_of(maps.subspan(end), [&](const DocMap& map) {
+    return map.source == source;
+  }));
+  return maps.subspan(first, end - first);
+}
+
+void AddTargets(const DocMap& map, DocumentMaskBuilder& out) {
+  AddRanks(map, map.rank_begin, map.rank_end, out);
+}
 
 DocumentMaskBuilder& DocRemovalBuilder::Group(uint32_t index) {
   if (_last < _groups.size() && _groups[_last].first == index) {
@@ -153,9 +221,13 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   return removal;
 }
 
-bool MapDocs(const DocMap& map, const DocumentMask& docs,
-             DocumentMaskBuilder& out) {
-  const auto* mask = map.mask.get();
+bool MapDocs(std::span<const DocMap> maps, const DocumentMask& docs,
+             MappedDocsOut out) {
+  if (maps.empty()) {
+    return false;
+  }
+  SDB_ASSERT(SameSource(maps));
+  const auto* mask = maps.front().mask.get();
   std::optional<DocumentMask> kept;
   if (mask && docs.Intersects(*mask)) {
     DocumentMaskBuilder live{docs};
@@ -165,6 +237,7 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
   Runs holes{mask};
   uint64_t masked = 0;
   bool mapped = false;
+  size_t next = 0;
   DocumentMask::Cursor cursor{kept ? *kept : docs};
   std::array<MaskRun, 64> runs;
   while (const auto count = cursor.ReadRuns(runs)) {
@@ -172,25 +245,47 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
       masked += holes.SkipBefore(run.min);
       const uint64_t rank = run.min - doc_limits::min() - masked;
       const uint64_t end = rank + (uint64_t{run.max} - run.min + 1);
-      const auto from = std::max<uint64_t>(rank, map.rank_begin);
-      const auto to = std::min<uint64_t>(end, map.rank_end);
-      if (from < to) {
-        out.AddRange(static_cast<doc_id_t>(map.base + (from - map.rank_begin)),
-                     static_cast<doc_id_t>(map.base + (to - map.rank_begin)));
-        mapped = true;
+      while (next != maps.size() && maps[next].rank_end <= rank) {
+        ++next;
       }
-      if (end >= map.rank_end) {
+      if (next == maps.size()) {
         return mapped;
+      }
+      for (auto m = next; m != maps.size() && maps[m].rank_begin < end; ++m) {
+        const auto from = std::max<uint64_t>(rank, maps[m].rank_begin);
+        const auto to = std::min<uint64_t>(end, maps[m].rank_end);
+        if (from < to) {
+          AddRanks(maps[m], from, to, out(maps[m]));
+          mapped = true;
+        }
       }
     }
   }
   return mapped;
 }
 
-void MapRows(const DocMap& map, std::span<const uint64_t> rows,
-             std::vector<MappedRow>& out) {
-  Runs holes{map.mask.get()};
+void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
+             MappedRowsOut out) {
+  if (maps.empty()) {
+    return;
+  }
+  SDB_ASSERT(SameSource(maps));
+  Runs holes{maps.front().mask.get()};
   uint64_t masked = 0;
+  size_t next = 0;
+  std::vector<MappedRow> mapped;
+  const auto flush = [&] {
+    if (mapped.empty()) {
+      return;
+    }
+    if (maps[next].targets) {
+      absl::c_sort(mapped, [](const MappedRow& lhs, const MappedRow& rhs) {
+        return lhs.row < rhs.row;
+      });
+    }
+    out(maps[next], mapped);
+    mapped.clear();
+  };
   for (size_t i = 0; i < rows.size(); ++i) {
     SDB_ASSERT(i == 0 || rows[i - 1] <= rows[i]);
     const auto doc = static_cast<doc_id_t>(rows[i] + doc_limits::min());
@@ -199,16 +294,20 @@ void MapRows(const DocMap& map, std::span<const uint64_t> rows,
       continue;
     }
     const uint64_t rank = rows[i] - masked;
-    if (rank < map.rank_begin) {
-      continue;
+    while (next != maps.size() && maps[next].rank_end <= rank) {
+      flush();
+      ++next;
     }
-    if (rank >= map.rank_end) {
+    if (next == maps.size()) {
       return;
     }
-    out.push_back(
-      {.index = i,
-       .row = map.base - doc_limits::min() + (rank - map.rank_begin)});
+    if (rank < maps[next].rank_begin) {
+      continue;
+    }
+    mapped.push_back(
+      {.index = i, .row = TargetOf(maps[next], rank) - doc_limits::min()});
   }
+  flush();
 }
 
 }  // namespace irs

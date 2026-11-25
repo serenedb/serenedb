@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <cstdint>
 #include <memory>
@@ -45,7 +46,15 @@ struct DocMap {
   doc_id_t rank_begin = 0;
   doc_id_t rank_end = 0;
   doc_id_t base = doc_limits::min();
+  std::shared_ptr<const std::vector<doc_id_t>> targets;
 };
+
+inline doc_id_t TargetOf(const DocMap& map, uint64_t rank) noexcept {
+  SDB_ASSERT(map.rank_begin <= rank && rank < map.rank_end);
+  const auto offset = rank - map.rank_begin;
+  return map.targets ? (*map.targets)[offset]
+                     : static_cast<doc_id_t>(map.base + offset);
+}
 
 class DocMapRuns {
  public:
@@ -61,6 +70,8 @@ class DocMapRuns {
     }
     _maps.back().rank_end = rank + 1;
   }
+
+  void Finish();
 
  private:
   DocMap _source;
@@ -98,15 +109,37 @@ class DocRemovalBuilder {
   size_t _last = 0;
 };
 
-bool MapDocs(const DocMap& map, const DocumentMask& docs,
-             DocumentMaskBuilder& out);
+template<typename Visit>
+void ForEachSourceMaps(std::span<const DocMap> maps, Visit&& visit) {
+  for (size_t first = 0; first != maps.size();) {
+    auto end = first + 1;
+    while (end != maps.size() && maps[end].source == maps[first].source) {
+      ++end;
+    }
+    visit(maps.subspan(first, end - first));
+    first = end;
+  }
+}
+
+std::span<const DocMap> MapsOf(std::span<const DocMap> maps,
+                               uint64_t source) noexcept;
+
+void AddTargets(const DocMap& map, DocumentMaskBuilder& out);
+
+using MappedDocsOut = absl::FunctionRef<DocumentMaskBuilder&(const DocMap&)>;
+
+bool MapDocs(std::span<const DocMap> maps, const DocumentMask& docs,
+             MappedDocsOut out);
 
 struct MappedRow {
   size_t index = 0;
   uint64_t row = 0;
 };
 
-void MapRows(const DocMap& map, std::span<const uint64_t> rows,
-             std::vector<MappedRow>& out);
+using MappedRowsOut =
+  absl::FunctionRef<void(const DocMap&, std::span<const MappedRow>)>;
+
+void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
+             MappedRowsOut out);
 
 }  // namespace irs

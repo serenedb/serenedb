@@ -80,24 +80,18 @@ std::vector<DocMap> MergeMaps(CompactionView candidates,
   for (size_t i = 0; i < candidates.size(); ++i) {
     const auto& segment =
       *utils::downCast<SegmentReader>(*candidates[i]).GetImpl();
-    const DocMap map{.source = segment.Id(),
-                     .target = merged.Id(),
-                     .mask = segment.SharedDocsMask()};
     const auto& remap = doc_map[i].remap;
-    if (!sorted) {
-      auto& whole = maps.emplace_back(map);
-      whole.rank_end = segment.Meta().live_docs_count;
-      whole.base = remap.base_id;
-      continue;
+    const DocMap whole{.source = segment.Id(),
+                       .target = merged.Id(),
+                       .mask = segment.SharedDocsMask(),
+                       .rank_end = segment.Meta().live_docs_count,
+                       .base = remap.base_id};
+    if (sorted) {
+      SDB_ASSERT(!remap.id_map.empty());
+      AppendDocMaps(whole, remap.id_map, maps);
+    } else {
+      maps.push_back(whole);
     }
-    DocMapRuns runs{map, maps};
-    doc_id_t rank = 0;
-    for (const auto target : remap.id_map) {
-      if (!doc_limits::eof(target)) {
-        runs.Add(rank++, target);
-      }
-    }
-    runs.Finish();
   }
   return maps;
 }
@@ -278,10 +272,11 @@ void IndexWriter::SegmentContext::Flush() {
   Finally reset_writer = [&]() noexcept { writer->reset(); };
 
   DocumentMaskBuilder docs_mask;
+  std::vector<doc_id_t> fed_docs;
   SDB_IF_FAILURE("IndexWriter::Flush") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto written = writer->flush(writer_meta, docs_mask);
+  auto written = writer->flush(writer_meta, docs_mask, fed_docs);
   if (writer_meta.live_docs_count == 0) {
     writer_meta = {};
     return;
@@ -290,7 +285,7 @@ void IndexWriter::SegmentContext::Flush() {
   SDB_ASSERT(writer_meta.live_docs_count <= writer_meta.docs_count);
   auto reader = owner.OpenWritten(writer_meta, std::move(written));
   flushed.emplace_back(std::move(writer_meta), std::move(docs_mask),
-                       std::move(reader));
+                       std::move(reader), std::move(fed_docs));
 }
 
 void IndexWriter::SegmentContext::Prepare(uint64_t segment_id) {

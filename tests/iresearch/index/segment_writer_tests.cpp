@@ -418,7 +418,8 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
     irs::SegmentMeta flushed;
     flushed.name = segment.name;
     irs::DocumentMaskBuilder mask;
-    auto written = writer->flush(flushed, mask);
+    std::vector<irs::doc_id_t> fed_docs;
+    auto written = writer->flush(flushed, mask, fed_docs);
     EXPECT_EQ(0u, mask.Count());
     EXPECT_EQ(kDocs, flushed.docs_count);
     EXPECT_EQ(kDocs, flushed.live_docs_count);
@@ -428,6 +429,10 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
     ASSERT_EQ(kDocs, keys.size());
     EXPECT_TRUE(std::ranges::is_sorted(keys, std::greater{}));
     EXPECT_EQ(expected, keys);
+    ASSERT_EQ(kDocs, fed_docs.size());
+    for (irs::doc_id_t i = 0; i < kDocs; ++i) {
+      EXPECT_EQ(key_of(i), keys[fed_docs[i] - irs::doc_limits::min()]) << i;
+    }
     const auto* field = reader->field(kKeyField);
     ASSERT_NE(nullptr, field);
     EXPECT_EQ(kDocs, field->size());
@@ -487,7 +492,8 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
     irs::SegmentMeta flushed;
     flushed.name = segment.name;
     irs::DocumentMaskBuilder mask;
-    auto written = writer->flush(flushed, mask);
+    std::vector<irs::doc_id_t> fed_docs;
+    auto written = writer->flush(flushed, mask, fed_docs);
     EXPECT_EQ(0u, mask.Count());
     EXPECT_EQ(kStagedDocs, flushed.docs_count);
     EXPECT_EQ(kStagedDocs, flushed.live_docs_count);
@@ -535,7 +541,8 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
     irs::SegmentMeta flushed;
     flushed.name = segment.name;
     irs::DocumentMaskBuilder mask;
-    auto written = writer->flush(flushed, mask);
+    std::vector<irs::doc_id_t> fed_docs;
+    auto written = writer->flush(flushed, mask, fed_docs);
     EXPECT_EQ(1u, mask.Count());
     EXPECT_TRUE(irs::DocumentMaskBuilder{mask}.Finish().Contains(
       irs::doc_limits::min() + 7));
@@ -593,7 +600,8 @@ TEST_F(SegmentWriterTests, reorder) {
       irs::SegmentMeta flushed;
       flushed.name = segment.name;
       irs::DocumentMaskBuilder mask;
-      auto written = writer->flush(flushed, mask);
+      std::vector<irs::doc_id_t> fed_docs;
+      auto written = writer->flush(flushed, mask, fed_docs);
       EXPECT_EQ(remove ? 1u : 0u, mask.Count());
       EXPECT_EQ(remove, irs::DocumentMaskBuilder{mask}.Finish().Contains(
                           irs::doc_limits::min() + 3));

@@ -114,6 +114,7 @@ class IndexWriter : private util::Noncopyable {
     SegmentMeta meta;
     DocumentMaskBuilder docs_mask;
     std::shared_ptr<const SegmentReaderImpl> reader;
+    std::vector<doc_id_t> fed_docs;
   };
 
   class Document : private util::Noncopyable {

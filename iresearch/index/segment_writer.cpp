@@ -125,7 +125,8 @@ void SegmentWriter::FlushFields(FlushState& state,
 }
 
 WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
-                                    DocumentMaskBuilder& docs_mask) {
+                                    DocumentMaskBuilder& docs_mask,
+                                    std::vector<doc_id_t>& fed_docs) {
   SDB_ASSERT(_tracker);
   DocOrder order;
   FlushState state{
@@ -180,6 +181,7 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
     .postings = std::move(postings),
   };
 
+  fed_docs.clear();
   if (order.Empty()) {
     docs_mask = std::move(_docs_mask);
   } else {
@@ -190,6 +192,7 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
                        end - doc_limits::min());
         return true;
       });
+    fed_docs = std::move(order.old2doc);
   }
 
   meta.docs_count = state.doc_count;

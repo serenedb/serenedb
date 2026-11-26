@@ -809,9 +809,9 @@ void AssertRemappedKeys(std::span<const std::string> vals,
     inv_new.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
   DocOrder order;
   order.new2old.assign(new2old.begin(), new2old.end());
-  order.old2new.resize(new2old.size());
+  order.old2doc.resize(new2old.size());
   for (uint32_t row = 0; row != new2old.size(); ++row) {
-    order.old2new[new2old[row]] = row;
+    order.old2doc[new2old[row]] = doc_limits::min() + row;
   }
   for (uint32_t row = 0; row != vals.size(); ++row) {
     ASSERT_TRUE(InvertKeyword(*old_field, doc_limits::min() + row,

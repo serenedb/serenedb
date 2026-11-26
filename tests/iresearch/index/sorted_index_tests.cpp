@@ -531,6 +531,41 @@ TEST_P(SortedIndexTestCase, reader_components) {
   EXPECT_TRUE(mask->Contains(irs::doc_limits::min()));
 }
 
+TEST_P(SortedIndexTestCase, a_flush_tells_where_each_fed_row_went) {
+  auto writer = OpenSorted(kByNameDesc);
+  constexpr std::array<std::string_view, 6> kNames{"c", "a", "e",
+                                                   "b", "f", "d"};
+  auto trx = writer->GetBatch(true);
+  for (const auto name : kNames) {
+    InsertName(trx, name);
+  }
+  const auto flushed = trx.FlushAndFsync();
+  ASSERT_EQ(1, flushed.size());
+  const auto& segment = flushed.front();
+  const auto names = LiveStrings(*segment.reader, kNameColumn);
+  EXPECT_EQ((std::vector<std::string>{"f", "e", "d", "c", "b", "a"}), names);
+  ASSERT_EQ(kNames.size(), segment.fed_docs.size());
+  for (size_t row = 0; row != kNames.size(); ++row) {
+    EXPECT_EQ(kNames[row],
+              names[segment.fed_docs[row] - irs::doc_limits::min()])
+      << row;
+  }
+  ASSERT_TRUE(trx.Commit());
+}
+
+TEST_P(SortedIndexTestCase, a_flush_in_feed_order_tells_nothing) {
+  const auto dir = MemoryDir();
+  auto writer = OpenPlain(dir);
+  auto trx = writer->GetBatch(true);
+  for (const auto name : {"c", "a", "b"}) {
+    InsertName(trx, name);
+  }
+  const auto flushed = trx.FlushAndFsync();
+  ASSERT_EQ(1, flushed.size());
+  EXPECT_TRUE(flushed.front().fed_docs.empty());
+  ASSERT_TRUE(trx.Commit());
+}
+
 TEST_P(SortedIndexTestCase, simple_sequential_compact) {
   {
     auto writer = OpenSorted(kByNameDesc);

@@ -125,7 +125,8 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
     _valid = false;
   }
 
-  WrittenSegment flush(SegmentMeta& meta, DocumentMaskBuilder& docs_mask);
+  WrittenSegment flush(SegmentMeta& meta, DocumentMaskBuilder& docs_mask,
+                       std::vector<doc_id_t>& fed_docs);
 
   std::shared_ptr<const SegmentReaderImpl> SealPiece(uint64_t id);
 

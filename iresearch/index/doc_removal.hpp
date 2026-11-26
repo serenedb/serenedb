@@ -56,28 +56,8 @@ inline doc_id_t TargetOf(const DocMap& map, uint64_t rank) noexcept {
                      : static_cast<doc_id_t>(map.base + offset);
 }
 
-class DocMapRuns {
- public:
-  DocMapRuns(DocMap source, std::vector<DocMap>& maps) noexcept
-    : _source{std::move(source)}, _maps{maps}, _first{maps.size()} {}
-
-  void Add(doc_id_t rank, doc_id_t doc) {
-    if (_maps.size() == _first || _maps.back().rank_end != rank ||
-        _maps.back().base + (rank - _maps.back().rank_begin) != doc) {
-      auto& run = _maps.emplace_back(_source);
-      run.rank_begin = rank;
-      run.base = doc;
-    }
-    _maps.back().rank_end = rank + 1;
-  }
-
-  void Finish();
-
- private:
-  DocMap _source;
-  std::vector<DocMap>& _maps;
-  size_t _first;
-};
+void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
+                   std::vector<DocMap>& maps);
 
 struct DocRemoval {
   struct Group {

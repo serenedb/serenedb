@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -101,30 +102,48 @@ bool SameSource(std::span<const DocMap> maps) noexcept {
 
 }  // namespace
 
-void DocMapRuns::Finish() {
-  const auto runs = _maps.size() - _first;
-  if (runs == 0) {
+void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
+                   std::vector<DocMap>& maps) {
+  if (docs.empty()) {
+    maps.push_back(window);
     return;
   }
-  const auto rank_begin = _maps[_first].rank_begin;
-  const auto rank_end = _maps.back().rank_end;
-  const uint64_t ranks = rank_end - rank_begin;
-  if (runs * sizeof(DocMap) <= ranks * sizeof(doc_id_t)) {
-    return;
-  }
-  auto targets = std::make_shared<std::vector<doc_id_t>>();
-  targets->reserve(ranks);
-  for (auto run = _maps.begin() + _first; run != _maps.end(); ++run) {
-    SDB_ASSERT(run->rank_begin == rank_begin + targets->size());
-    for (auto rank = run->rank_begin; rank != run->rank_end; ++rank) {
-      targets->push_back(run->base + (rank - run->rank_begin));
+  size_t ranks = 0;
+  size_t runs = 0;
+  doc_id_t last = doc_limits::invalid();
+  for (const auto doc : docs) {
+    if (!doc_limits::eof(doc)) {
+      runs += ranks == 0 || last + 1 != doc;
+      last = doc;
+      ++ranks;
     }
   }
-  _maps.resize(_first);
-  auto& table = _maps.emplace_back(_source);
-  table.rank_begin = rank_begin;
-  table.rank_end = rank_end;
-  table.targets = std::move(targets);
+  SDB_ASSERT(ranks == window.rank_end - window.rank_begin);
+  if (ranks == 0) {
+    return;
+  }
+  if (runs * sizeof(DocMap) > ranks * sizeof(doc_id_t)) {
+    auto targets = std::make_shared<std::vector<doc_id_t>>();
+    targets->reserve(ranks);
+    absl::c_copy_if(docs, std::back_inserter(*targets),
+                    [](doc_id_t doc) { return !doc_limits::eof(doc); });
+    maps.emplace_back(window).targets = std::move(targets);
+    return;
+  }
+  const auto first = maps.size();
+  auto rank = window.rank_begin;
+  for (const auto doc : docs) {
+    if (doc_limits::eof(doc)) {
+      continue;
+    }
+    if (maps.size() == first ||
+        maps.back().base + (rank - maps.back().rank_begin) != doc) {
+      auto& run = maps.emplace_back(window);
+      run.rank_begin = rank;
+      run.base = doc;
+    }
+    maps.back().rank_end = ++rank;
+  }
 }
 
 std::span<const DocMap> MapsOf(std::span<const DocMap> maps,

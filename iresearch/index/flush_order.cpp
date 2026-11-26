@@ -92,9 +92,9 @@ DocOrder MakeDocOrder(std::vector<uint32_t> new2old) {
   if (absl::c_is_sorted(new2old)) {
     return order;
   }
-  order.old2new.resize(new2old.size());
-  for (uint32_t row = 0; const auto old : new2old) {
-    order.old2new[old] = row++;
+  order.old2doc.resize(new2old.size());
+  for (auto doc = doc_limits::min(); const auto old : new2old) {
+    order.old2doc[old] = doc++;
   }
   order.new2old = std::move(new2old);
   return order;

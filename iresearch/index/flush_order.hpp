@@ -35,13 +35,13 @@ namespace irs {
 
 struct DocOrder {
   std::vector<uint32_t> new2old;
-  std::vector<uint32_t> old2new;
+  std::vector<doc_id_t> old2doc;
 
   bool Empty() const noexcept { return new2old.empty(); }
 
   doc_id_t NewDoc(size_t row) const noexcept {
     SDB_ASSERT(!Empty());
-    return static_cast<doc_id_t>(old2new[row]) + doc_limits::min();
+    return old2doc[row];
   }
 
   size_t OldRow(doc_id_t doc) const noexcept {

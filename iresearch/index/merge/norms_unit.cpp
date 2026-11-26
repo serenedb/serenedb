@@ -80,7 +80,20 @@ std::vector<NormPiece> NormPieces(field_id id,
   return pieces;
 }
 
-void MergeNormPiece(const NormPiece& piece, NormColumnWriter& writer,
+struct LiveNorms {
+  void WriteRepeated(uint64_t rows, uint32_t value) {
+    values.insert(values.end(), rows, value);
+  }
+
+  void Write(std::span<const uint32_t> chunk) {
+    values.insert(values.end(), chunk.begin(), chunk.end());
+  }
+
+  std::vector<uint32_t> values;
+};
+
+template<typename Out>
+void MergeNormPiece(const NormPiece& piece, Out& writer,
                     std::vector<uint32_t>& values) {
   const auto& planned = piece.planned;
   if (!piece.reader) {
@@ -192,6 +205,40 @@ void MergeOrderedNormColumn(NormColumnWriter& writer, field_id id,
   writer.Finalize();
 }
 
+void MergePermutedNormColumn(NormColumnWriter& writer, field_id id,
+                             std::span<const MergeSource> sources,
+                             const MergeOrder& order) {
+  const auto pieces = NormPieces(id, sources);
+  NormStats planned;
+  for (const auto& piece : pieces) {
+    planned.Merge(piece.planned);
+  }
+  writer.OpenRegion(planned);
+  const auto permutation = order.Permutation();
+  if (planned.min == planned.max) {
+    writer.WriteRepeated(permutation.size(), planned.min);
+  } else {
+    LiveNorms live;
+    live.values.reserve(permutation.size());
+    std::vector<uint32_t> values;
+    for (const auto& piece : pieces) {
+      MergeNormPiece(piece, live, values);
+    }
+    SDB_ASSERT(live.values.size() == permutation.size());
+    for (size_t row = 0; row != permutation.size();) {
+      const auto n = std::min(permutation.size() - row, kNormMergeChunk);
+      values.resize(n);
+      for (size_t k = 0; k != n; ++k) {
+        values[k] = live.values[permutation[row + k]];
+      }
+      writer.Write(values);
+      row += n;
+    }
+  }
+  writer.CloseRegion();
+  writer.Finalize();
+}
+
 }  // namespace
 
 const TermReader* MemberTerms(const SubReader& reader, field_id id,
@@ -253,6 +300,10 @@ LiveNormStats ComputeLiveNormStats(field_id id,
 void MergeNormColumn(NormColumnWriter& writer, field_id id,
                      std::span<const MergeSource> sources,
                      const MergeOrder* order) {
+  if (order && order->Permuted()) {
+    MergePermutedNormColumn(writer, id, sources, *order);
+    return;
+  }
   if (order) {
     MergeOrderedNormColumn(writer, id, sources, *order);
     return;

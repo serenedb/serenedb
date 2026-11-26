@@ -130,6 +130,10 @@ class ColumnMerger {
   bool VisitOrdered(field_id column, uint64_t begin, uint64_t end,
                     const MergeProgress& progress, Visit&& visit);
 
+  template<typename Visit>
+  bool VisitPermuted(field_id column, const MergeProgress& progress,
+                     Visit&& visit);
+
   std::span<const MergeSource> _sources;
   const IndexFieldOptions* _field_options;
   const MergeOrder* _order;

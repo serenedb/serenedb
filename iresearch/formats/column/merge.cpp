@@ -572,6 +572,44 @@ bool ColumnMerger::VisitOrdered(field_id column, uint64_t begin, uint64_t end,
   return true;
 }
 
+template<typename Visit>
+bool ColumnMerger::VisitPermuted(field_id column, const MergeProgress& progress,
+                                 Visit&& visit) {
+  const auto& type = First(column).Type();
+  const auto permutation = _order->Permutation();
+  const auto rows = static_cast<duckdb::idx_t>(permutation.size());
+  duckdb::Vector all{type, rows};
+  uint64_t filled = 0;
+  const auto fill_nulls = [&](uint64_t end) {
+    for (; filled < end; ++filled) {
+      duckdb::FlatVector::SetNull(all, filled, true);
+    }
+  };
+  if (!VisitRows(column, 0, rows, {}, progress,
+                 [&](size_t, uint64_t at, const duckdb::Vector& values,
+                     duckdb::idx_t count) {
+                   fill_nulls(at);
+                   duckdb::ImmutableStrings::Copy(values, all, count, 0, at);
+                   filled = at + count;
+                 })) {
+    return false;
+  }
+  fill_nulls(rows);
+  duckdb::FlatVector::SetSize(all, rows);
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+  for (duckdb::idx_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
+    if (!progress()) {
+      return false;
+    }
+    const auto n = std::min<duckdb::idx_t>(rows - first, STANDARD_VECTOR_SIZE);
+    for (duckdb::idx_t i = 0; i != n; ++i) {
+      sel.set_index(i, permutation[first + i]);
+    }
+    visit(first, duckdb::Vector{all, sel, n}, n);
+  }
+  return true;
+}
+
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
                            const IndexFieldOptions* field_options,
                            const MergeOrder* order, duckdb::ObjectCache& cache)
@@ -657,6 +695,7 @@ bool ColumnMerger::FillPart(ColumnWriter& cw, field_id column, uint32_t part,
                             uint64_t begin, uint64_t end, ColWriter& output,
                             const MergeProgress& progress) {
   SDB_ASSERT(begin < end);
+  SDB_ASSERT(!_order || !_order->Permuted());
   const auto append = [&](uint64_t at, const duckdb::Vector& values,
                           duckdb::idx_t count) {
     cw.Append(at, values, count);
@@ -717,14 +756,16 @@ bool ColumnMerger::Merge(field_id column, ColWriter& output,
   bool merged = false;
   if (_order) {
     rows = _order->Rows();
-    merged = VisitOrdered(
-      column, 0, rows, progress,
-      [&](uint64_t at, const duckdb::Vector& values, duckdb::idx_t count) {
-        cw.Append(at, values, count);
-        if (distinct) {
-          distinct_merger.MergeValues(values, count);
-        }
-      });
+    const auto append = [&](uint64_t at, const duckdb::Vector& values,
+                            duckdb::idx_t count) {
+      cw.Append(at, values, count);
+      if (distinct) {
+        distinct_merger.MergeValues(values, count);
+      }
+    };
+    merged = _order->Permuted()
+               ? VisitPermuted(column, progress, append)
+               : VisitOrdered(column, 0, rows, progress, append);
   } else {
     std::vector<bool> stored(_sources.size());
     for (size_t si = 0; si != _sources.size(); ++si) {

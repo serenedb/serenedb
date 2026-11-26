@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <array>
 #include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/input_norms.hpp>
@@ -213,6 +215,71 @@ class InputNormsTest : public ::testing::TestWithParam<bool> {
   irs::MergeDocMap _order_map{{irs::IResourceManager::gNoop}};
   std::unique_ptr<irs::KeyOrder> _order;
 };
+
+TEST_P(InputNormsTest, PermutedNormsFollowTheirRows) {
+  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+  for (const auto& input : _doc_map) {
+    map.emplace_back(input.reader, irs::IResourceManager::gNoop);
+  }
+  irs::KeyOrder order{map, _sort, nullptr, false};
+  ASSERT_TRUE(order.Prepare(
+    1, [] { return true; },
+    {duckdb::TaskScheduler::GetScheduler(
+       irs::DuckDBEngine::Instance().instance()),
+     MergePool(1)}));
+  const auto& merged = order.Order();
+  ASSERT_TRUE(merged.Permuted());
+  std::vector<irs::MergeSource> sources;
+  for (const auto& input : map) {
+    sources.push_back(irs::MergeSource{
+      .reader = input.reader,
+      .col_reader = input.reader->GetColReader(),
+      .alive_count = input.reader->live_docs_count(),
+      .remap = &input.remap,
+    });
+  }
+  const auto rows = merged.Rows();
+  {
+    irs::ColWriter out{_out.Db(), _out.Tracker("permuted")};
+    irs::MergeNormColumn(out.StreamNormColumn(_column), kNormField, sources,
+                         &merged);
+    ASSERT_TRUE(out.Commit(rows));
+  }
+  irs::ColReader reader = irs::tests::OpenColReader(_out, "permuted");
+  const auto* column = reader.NormColumn(_column);
+  ASSERT_NE(nullptr, column);
+  std::vector<uint32_t> actual(rows);
+  for (size_t r = 0; r != column->RegionCount(); ++r) {
+    const auto& region = column->Region(r);
+    for (auto doc = region.first_doc; doc != region.end_doc;) {
+      const auto n = std::min<irs::doc_id_t>(region.end_doc - doc, 4096);
+      column->Decode(doc, n, actual.data() + (doc - irs::doc_limits::min()));
+      doc += n;
+    }
+  }
+  const auto inputs = merged.Inputs();
+  size_t nonzero = 0;
+  for (size_t i = 0; i != map.size(); ++i) {
+    const auto& input = map[i];
+    const auto norm_column = NormColumnOf(*input.reader);
+    auto norms = irs::field_limits::valid(norm_column)
+                   ? input.reader->norms(norm_column)
+                   : nullptr;
+    const auto& id_map = input.remap.id_map;
+    for (irs::doc_id_t doc = irs::doc_limits::min(); doc < id_map.size();
+         ++doc) {
+      if (irs::doc_limits::eof(id_map[doc])) {
+        continue;
+      }
+      const auto row = id_map[doc] - irs::doc_limits::min();
+      ASSERT_EQ(i, inputs[row]);
+      const auto want = norms ? norms->Get(doc) : 0;
+      ASSERT_EQ(want, actual[row]) << "input " << i << " doc " << doc;
+      nonzero += want != 0;
+    }
+  }
+  EXPECT_NE(0, nonzero);
+}
 
 TEST_P(InputNormsTest, LiveStatsMatchTheMergedColumn) {
   const auto stats = irs::ComputeLiveNormStats(kNormField, _sources);

@@ -8119,6 +8119,90 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
             src.Column(kFull)->DataBlocks().size());
 }
 
+TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint64_t kFirstRows = 3000;
+  constexpr uint64_t kSecondDocs = 150;
+  constexpr uint64_t kSecondRows = 100;
+  constexpr uint64_t kThirdDocs = 40;
+  constexpr uint64_t kRows = kFirstRows + kSecondDocs + kThirdDocs;
+  const std::pair<duckdb::LogicalType, std::string_view> cases[] = {
+    {duckdb::LogicalType::VARCHAR,
+     "CASE WHEN i % 7 = 0 THEN NULL ELSE 'permuted-value-' || i END"},
+    {duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+     "CASE WHEN i % 5 = 0 THEN NULL ELSE ['permuted-entry-' || i, NULL] END"},
+    {duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::BIGINT},
+                                  {"b", duckdb::LogicalType::VARCHAR}}),
+     "CASE WHEN i % 6 = 0 THEN NULL ELSE {'a': i, 'b': 'permuted-field-' || "
+     "i} END"},
+  };
+  for (const auto& [type, expr] : cases) {
+    SCOPED_TRACE(type.ToString());
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> live;
+    std::vector<duckdb::Value> second;
+    WriteViaSql(Db(), dir, "first", kId, type,
+                absl::StrCat("SELECT ", expr, " FROM range(", kFirstRows,
+                             ") t(i)"),
+                DEFAULT_ROW_GROUP_SIZE, live);
+    WriteViaSql(Db(), dir, "second", kId, type,
+                absl::StrCat("SELECT ", expr, " FROM range(", kSecondRows,
+                             ") t(i)"),
+                DEFAULT_ROW_GROUP_SIZE, second);
+    live.insert(live.end(), second.begin(), second.end());
+    live.resize(kRows, duckdb::Value{type});
+    irs::ColReader first_reader = irs::tests::OpenColReader(dir, "first");
+    irs::ColReader second_reader = irs::tests::OpenColReader(dir, "second");
+    const MergedSegment first_segment{kFirstRows};
+    const MergedSegment second_segment{kSecondDocs};
+    const MergedSegment third_segment{kThirdDocs};
+    const std::array sources{
+      irs::MergeSource{.reader = &first_segment,
+                       .col_reader = &first_reader,
+                       .alive_count = kFirstRows},
+      irs::MergeSource{.reader = &second_segment,
+                       .col_reader = &second_reader,
+                       .alive_count = kSecondDocs},
+      irs::MergeSource{.reader = &third_segment,
+                       .col_reader = nullptr,
+                       .alive_count = kThirdDocs},
+    };
+    irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+    permutation.resize(kRows);
+    std::iota(permutation.begin(), permutation.end(), uint32_t{0});
+    std::shuffle(permutation.begin(), permutation.end(), std::mt19937{7});
+    const std::vector<uint32_t> ranks{permutation.begin(), permutation.end()};
+    irs::MergeOrder order{sources.size(), kRows, irs::IResourceManager::gNoop};
+    for (uint64_t row = 0; row != kRows; ++row) {
+      order.Set(row, ranks[row] < kFirstRows                 ? 0
+                     : ranks[row] < kFirstRows + kSecondDocs ? 1
+                                                             : 2);
+    }
+    order.SetPermutation(std::move(permutation));
+    order.Finish();
+    {
+      irs::ColWriter out{Db(), dir.Tracker("merged")};
+      irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
+      for (const auto id : merger.Columns()) {
+        merger.Open(id, out);
+        ASSERT_TRUE(merger.Merge(id, out, [] { return true; }));
+      }
+      ASSERT_TRUE(out.Commit(kRows));
+    }
+    irs::ColReader merged = irs::tests::OpenColReader(dir, "merged");
+    const auto* col = merged.Column(kId);
+    ASSERT_NE(col, nullptr);
+    const auto values = ScanValues(*col, merged.Ctx());
+    ASSERT_EQ(kRows, values.size());
+    for (uint64_t row = 0; row != kRows; ++row) {
+      ASSERT_TRUE(
+        duckdb::Value::NotDistinctFrom(values[row], live[ranks[row]]))
+        << "row " << row << " got " << values[row].ToString() << " want "
+        << live[ranks[row]].ToString();
+    }
+  }
+}
+
 TEST_F(ColumnReaderTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kRows = 3 * kRgSize;

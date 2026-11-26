@@ -42,8 +42,8 @@ class KeyOrder {
   static constexpr uint64_t kNotIsolated = std::numeric_limits<uint64_t>::max();
 
   KeyOrder(MergeDocMap& doc_map, const std::vector<SortKey>& spec,
-           duckdb::ObjectCache* cache)
-    : _doc_map{doc_map}, _spec{spec}, _cache{cache} {}
+           duckdb::ObjectCache* cache, bool presorted = true)
+    : _doc_map{doc_map}, _spec{spec}, _cache{cache}, _presorted{presorted} {}
 
   KeyOrder(const KeyOrder&) = delete;
   KeyOrder& operator=(const KeyOrder&) = delete;
@@ -88,6 +88,7 @@ class KeyOrder {
   MergeDocMap& _doc_map;
   const std::vector<SortKey>& _spec;
   duckdb::ObjectCache* _cache;
+  bool _presorted;
   std::vector<uint64_t> _isolated;
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;

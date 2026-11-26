@@ -23,8 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/resource_manager.hpp"
 
 namespace irs {
@@ -66,6 +68,17 @@ class MergeOrder {
 
   InputIds Inputs() const noexcept { return {_narrow, _wide}; }
 
+  void SetPermutation(ManagedVector<uint32_t>&& permutation) noexcept {
+    SDB_ASSERT(permutation.size() == Rows());
+    _permutation = std::move(permutation);
+  }
+
+  bool Permuted() const noexcept { return !_permutation.empty(); }
+
+  std::span<const uint32_t> Permutation() const noexcept {
+    return _permutation;
+  }
+
   void LiveRowsBefore(uint64_t row, std::span<uint64_t> live) const;
 
  private:
@@ -74,6 +87,7 @@ class MergeOrder {
 
   ManagedVector<uint8_t> _narrow;
   ManagedVector<uint16_t> _wide;
+  ManagedVector<uint32_t> _permutation;
   std::vector<uint64_t> _checkpoints;
   size_t _inputs = 0;
 };

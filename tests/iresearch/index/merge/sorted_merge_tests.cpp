@@ -514,6 +514,124 @@ TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
     stopped.Prepare(4, [] { return false; }, {scheduler, MergePool(4), 4}));
 }
 
+TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
+  std::mt19937_64 gen{17};
+  std::vector<std::vector<int64_t>> keys;
+  for (const auto [first, count] :
+       {std::pair{0, 2500}, std::pair{5000, 4100}, std::pair{20000, 700}}) {
+    auto& segment = keys.emplace_back(Keys(first, 3, count));
+    std::shuffle(segment.begin(), segment.end(), gen);
+    AddSegment(segment);
+  }
+  std::vector<std::string> removed;
+  for (size_t id = 0; id < _next; id += 7) {
+    removed.push_back(absl::StrCat("doc-", id));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  ASSERT_EQ(keys.size(), inputs.size());
+  std::vector<int64_t> live;
+  for (size_t id = 0; const auto& segment : keys) {
+    for (const auto key : segment) {
+      if (id++ % 7 != 0) {
+        live.push_back(key);
+      }
+    }
+  }
+
+  const std::vector<irs::SortKey> spec{
+    {.column = kText},
+    {.column = kBigint, .order = duckdb::OrderType::DESCENDING}};
+  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+  irs::MergeDocMap stopped_map{{irs::IResourceManager::gNoop}};
+  for (const auto* input : inputs) {
+    map.emplace_back(input, irs::IResourceManager::gNoop);
+    stopped_map.emplace_back(input, irs::IResourceManager::gNoop);
+  }
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
+    irs::DuckDBEngine::Instance().instance());
+  irs::KeyOrder order{map, spec, nullptr, false};
+  ASSERT_TRUE(order.Prepare(1, [] { return true; }, {scheduler, MergePool(1)}));
+  const auto& merged = order.Order();
+  ASSERT_TRUE(merged.Permuted());
+  const auto permutation = merged.Permutation();
+  ASSERT_EQ(live.size(), permutation.size());
+
+  const auto text = [](int64_t key) { return absl::StrCat("value-", key % 300); };
+  auto expected = live;
+  absl::c_sort(expected, [&](int64_t lhs, int64_t rhs) {
+    const auto l = text(lhs);
+    const auto r = text(rhs);
+    return l != r ? l < r : lhs > rhs;
+  });
+  std::vector<int64_t> actual;
+  for (const auto rank : permutation) {
+    actual.push_back(live[rank]);
+  }
+  EXPECT_EQ(expected, actual);
+
+  std::vector<uint32_t> row_of(permutation.size());
+  for (uint32_t row = 0; row != permutation.size(); ++row) {
+    row_of[permutation[row]] = row;
+  }
+  const auto ids = merged.Inputs();
+  for (size_t id = 0, rank = 0, i = 0; i != keys.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(irs::KeyOrder::kNotIsolated, order.IsolatedBegin(i));
+    const auto& id_map = map[i].remap.id_map;
+    for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= keys[i].size();
+         ++doc) {
+      if (id++ % 7 == 0) {
+        EXPECT_TRUE(irs::doc_limits::eof(id_map[doc])) << doc;
+        continue;
+      }
+      const auto row = row_of[rank++];
+      ASSERT_EQ(row + irs::doc_limits::min(), id_map[doc]) << doc;
+      ASSERT_EQ(i, ids[row]) << doc;
+    }
+  }
+
+  irs::KeyOrder stopped{stopped_map, spec, nullptr, false};
+  EXPECT_FALSE(
+    stopped.Prepare(1, [] { return false; }, {scheduler, MergePool(1)}));
+}
+
+TEST_F(SortedMergeTest, UnsortedInputsWithoutTheKeySortItAsNull) {
+  std::mt19937_64 gen{23};
+  auto first = Keys(0, 1, 50);
+  std::shuffle(first.begin(), first.end(), gen);
+  AddSegment(first, false, false);
+  auto second = Keys(100, 1, 3000);
+  std::shuffle(second.begin(), second.end(), gen);
+  AddSegment(second);
+  const auto inputs = Snapshot();
+  const std::vector<irs::SortKey> spec{
+    {.column = kDouble, .null_order = duckdb::OrderByNullType::NULLS_FIRST}};
+  irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
+  for (const auto* input : inputs) {
+    map.emplace_back(input, irs::IResourceManager::gNoop);
+  }
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
+    irs::DuckDBEngine::Instance().instance());
+  irs::KeyOrder order{map, spec, nullptr, false};
+  ASSERT_TRUE(order.Prepare(1, [] { return true; }, {scheduler, MergePool(1)}));
+  const auto& merged = order.Order();
+  ASSERT_TRUE(merged.Permuted());
+  const auto permutation = merged.Permutation();
+  const auto ids = merged.Inputs();
+  ASSERT_EQ(first.size() + second.size(), permutation.size());
+  for (uint32_t row = 0; row != permutation.size(); ++row) {
+    SCOPED_TRACE(row);
+    if (row < first.size()) {
+      ASSERT_EQ(0, ids[row]);
+      continue;
+    }
+    ASSERT_EQ(1, ids[row]);
+    const auto rank = permutation[row] - first.size();
+    ASSERT_EQ(100 + static_cast<int64_t>(row - first.size()), second[rank]);
+  }
+}
+
 TEST_F(SortedMergeTest, KeysMissingOrNullAtTheEndSortAsNulls) {
   const auto add = [&](int64_t first, bool null_tail) {
     auto batch = _writer->GetBatch();

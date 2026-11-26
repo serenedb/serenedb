@@ -23,14 +23,19 @@
 #include <algorithm>
 #include <atomic>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/common/sorting/row_sort.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/function/create_sort_key.hpp>
 #include <memory>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
@@ -183,6 +188,66 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
   duckdb::ObjectCache* _cache;
 };
 
+bool SortLiveRows(MergeDocMap& doc_map, std::span<const KeyColumn> keys,
+                  const duckdb::vector<duckdb::LogicalType>& types,
+                  duckdb::vector<duckdb::OrderModifiers> modifiers,
+                  uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order,
+                  const MergeProgress& progress) {
+  duckdb::RowSort sort{types, std::move(modifiers), rows};
+  duckdb::DataChunk chunk;
+  chunk.InitializeEmpty(types);
+  std::vector<duckdb::sel_t> live(STANDARD_VECTOR_SIZE +
+                                  doc_limits::kDocsSlack);
+  for (const auto& input : doc_map) {
+    const auto& reader = *input.reader;
+    SegmentKeyReader key_reader{reader, keys, cache};
+    auto mask = MakeGenericDocsMask(reader);
+    for (auto first = doc_limits::min(); first < LiveEnd(reader);) {
+      if (!progress()) {
+        return false;
+      }
+      const auto count = static_cast<doc_id_t>(
+        std::min<uint64_t>(LiveEnd(reader) - first, STANDARD_VECTOR_SIZE));
+      const auto alive = mask.FillLive(first, count, live.data());
+      if (alive != 0) {
+        key_reader.Read(first - doc_limits::min(), count, chunk);
+        if (alive != count) {
+          chunk.Slice(duckdb::SelectionVector{live.data(), alive}, alive);
+        }
+        sort.Append(chunk);
+      }
+      first += count;
+    }
+  }
+  ManagedVector<uint32_t> permutation{{doc_map.get_allocator().Manager()}};
+  permutation.resize(rows);
+  sort.Sort(permutation);
+  ManagedVector<uint32_t> rank_rows{{doc_map.get_allocator().Manager()}};
+  rank_rows.resize(rows);
+  for (uint32_t row = 0; row != rows; ++row) {
+    rank_rows[permutation[row]] = row;
+  }
+  uint32_t rank = 0;
+  for (size_t i = 0; i != doc_map.size(); ++i) {
+    const auto& reader = *doc_map[i].reader;
+    auto* const id_map = doc_map[i].remap.id_map.data();
+    auto mask = MakeGenericDocsMask(reader);
+    VisitLive(mask, doc_limits::min(), LiveEnd(reader),
+              [&](doc_id_t window, std::span<const uint32_t> live) {
+                for (const auto doc : live) {
+                  const auto row = rank_rows[rank++];
+                  order.Set(row, i);
+                  id_map[window + doc] =
+                    static_cast<doc_id_t>(row + doc_limits::min());
+                }
+              });
+  }
+  SDB_ASSERT(rank == rows);
+  order.SetPermutation(std::move(permutation));
+  order.Finish();
+  return true;
+}
+
 }  // namespace
 
 void KeyOrder::PlanParts(const duckdb::PresortedMerge& merge) {
@@ -257,6 +322,10 @@ bool KeyOrder::Prepare(size_t partitions, const MergeProgress& progress,
   if (keys.empty() || rows == 0) {
     ConcatOrder();
     return true;
+  }
+  if (!_presorted) {
+    return SortLiveRows(_doc_map, keys, types, std::move(modifiers), rows,
+                        _cache, *_order, progress);
   }
   duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> inputs;
   for (const auto& input : _doc_map) {

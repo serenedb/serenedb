@@ -413,7 +413,8 @@ class IndexWriter : private util::Noncopyable {
   auto FlushMerge(Merged merged, uint64_t id,
                   const IndexFieldOptions* field_options,
                   const MergeWriter::FlushProgress& progress,
-                  const AnnBuildEnv* env) -> yaclib::Future<Merged>;
+                  const AnnBuildEnv* env, bool presorted)
+    -> yaclib::Future<Merged>;
 
   std::shared_ptr<const SegmentReaderImpl> OpenWritten(const SegmentMeta& meta,
                                                        WrittenSegment written);

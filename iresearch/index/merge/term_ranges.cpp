@@ -244,7 +244,7 @@ std::unique_ptr<FileTracker> TermRangeSink::PartFiles(DictKey key,
 }
 
 TermRangeMerge::TermRangeMerge(DictKey key, FieldProperties props,
-                               std::vector<Input> inputs, bool sorted,
+                               std::vector<Input> inputs, MergedDocOrder order,
                                const MergeProgress& progress, size_t parts,
                                const Target& target,
                                const MergeWorkers& workers)
@@ -256,7 +256,7 @@ TermRangeMerge::TermRangeMerge(DictKey key, FieldProperties props,
       _keys.begin(), _keys.end())},
     _target{target},
     _progress{progress},
-    _sorted{sorted},
+    _order{order},
     _ranged{Ranged(_props.index_features, _inputs)},
     _docs(bitset::bits_to_words(target.doc_count + doc_limits::min())) {
   _merge.Partition(parts, true, &workers.scheduler, workers.threads,
@@ -301,8 +301,15 @@ uint64_t TermRangeMerge::Volume() const {
 
 bool TermRangeMerge::MergePart(size_t part) {
   SDB_ASSERT(part < _parts.size());
-  return _sorted ? WritePart<SortedPostings>(part)
-                 : WritePart<CompoundPostings>(part);
+  switch (_order) {
+    case MergedDocOrder::Concatenated:
+      return WritePart<CompoundPostings>(part);
+    case MergedDocOrder::Interleaved:
+      return WritePart<SortedPostings>(part);
+    case MergedDocOrder::Permuted:
+      return WritePart<ReorderedPostings>(part);
+  }
+  SDB_UNREACHABLE();
 }
 
 template<typename Postings>

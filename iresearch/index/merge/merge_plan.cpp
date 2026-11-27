@@ -210,7 +210,8 @@ MergePlan::MergePlan(FileTracker& tracker, MergeDocMap& doc_map,
                      duckdb::DatabaseInstance& db,
                      const IndexFieldOptions* field_options,
                      const MergeProgress& progress, const AnnBuildEnv* env,
-                     const std::vector<SortKey>* sort, HnswBases* hnsw_bases)
+                     const std::vector<SortKey>* sort, HnswBases* hnsw_bases,
+                     bool presorted)
   : _tracker{tracker},
     _doc_map{doc_map},
     _segment{segment},
@@ -224,7 +225,8 @@ MergePlan::MergePlan(FileTracker& tracker, MergeDocMap& doc_map,
     }},
     _env{env},
     _hnsw_bases{hnsw_bases},
-    _key_order{sort ? std::make_unique<KeyOrder>(doc_map, *sort, &_cache)
+    _key_order{sort ? std::make_unique<KeyOrder>(doc_map, *sort, &_cache,
+                                                 presorted)
                     : nullptr} {
   SDB_ASSERT(!sort || !sort->empty());
 }
@@ -353,7 +355,9 @@ uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
     }
   }
   const uint64_t target =
-    _threads > 1 ? total / (kRangesPerThread * _threads) : 0;
+    _threads > 1 && DocsOrder() != MergedDocOrder::Permuted
+      ? total / (kRangesPerThread * _threads)
+      : 0;
   for (size_t i = 0; const auto id : _columns->Columns()) {
     auto column_ranges = SplitStretches(id, std::move(unsplit[i++]), target);
     if (column_ranges.empty()) {
@@ -499,7 +503,7 @@ uint64_t MergePlan::PlanTermRanges() {
       MergedFieldProperties(
         key.id, Member(_field_meta_map[key.id], key.member).features,
         _merged_norm_ids),
-      std::move(inputs), static_cast<bool>(_key_order), _progress, parts,
+      std::move(inputs), DocsOrder(), _progress, parts,
       TermRangeMerge::Target{
         .norms = &*_norms,
         .scorer = _scorer,
@@ -549,7 +553,7 @@ bool MergePlan::MergePostings(MergeStepClock& clock) {
          WritePostings(
            state,
            _term_sink ? std::move(_term_sink->Outputs()) : PostingsOutputs{},
-           _doc_map, static_cast<bool>(_key_order), _field_options, _progress,
+           _doc_map, DocsOrder(), _field_options, _progress,
            _merged_norm_ids, *_idx, cluster_readers, _term_ranges,
            KeyedDicts(_field_meta_map), Workers(), _inputs.postings);
 }

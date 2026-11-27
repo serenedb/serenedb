@@ -20,7 +20,11 @@
 
 #include "iresearch/index/merge/merged_postings.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <limits>
+#include <utility>
 
 namespace irs {
 
@@ -192,6 +196,112 @@ void SortedPostings::NextPositions(uint32_t* pos, uint32_t* offs_start,
     }
     n -= take;
     _left -= take;
+  }
+}
+
+void ReorderedPostings::ReadPositions(TermPostings& it, uint64_t n) {
+  auto at = _pos.size();
+  _pos.resize(at + n);
+  if (_has_offs) {
+    _offs_start.resize(at + n);
+    _offs_len.resize(at + n);
+  }
+  while (n != 0) {
+    const auto take = static_cast<uint32_t>(
+      std::min<uint64_t>(n, std::numeric_limits<uint32_t>::max()));
+    it.NextPositions(_pos.data() + at,
+                     _has_offs ? _offs_start.data() + at : nullptr,
+                     _has_offs ? _offs_len.data() + at : nullptr, take);
+    at += take;
+    n -= take;
+  }
+}
+
+void ReorderedPostings::Load() {
+  _entries.clear();
+  _pos.clear();
+  _offs_start.clear();
+  _offs_len.clear();
+  _next = 0;
+  _walk = 0;
+  _walk_at = 0;
+  doc_id_t docs[doc_limits::kBlockSize];
+  uint32_t freqs[doc_limits::kBlockSize];
+  for (auto& [it, remap, source] : _iterators) {
+    uint64_t skip = 0;
+    uint64_t take = 0;
+    while (const auto n = it->NextDocs(docs, freqs)) {
+      for (uint32_t i = 0; i != n; ++i) {
+        const auto freq = _has_freq ? freqs[i] : 0;
+        if (remap->IsMasked(docs[i])) {
+          if (_has_pos) {
+            if (take != 0) {
+              ReadPositions(*it, std::exchange(take, 0));
+            }
+            skip += freq;
+          }
+          continue;
+        }
+        if (skip != 0) {
+          it->SkipPositions(std::exchange(skip, 0));
+        }
+        _entries.push_back({.doc = remap->Remap(docs[i]),
+                            .freq = freq,
+                            .first = _pos.size() + take});
+        if (_has_pos) {
+          take += freq;
+        }
+      }
+      if (take != 0) {
+        ReadPositions(*it, std::exchange(take, 0));
+      }
+      if (!_progress(n)) {
+        Clear();
+        return;
+      }
+    }
+  }
+  absl::c_sort(_entries, [](const Entry& lhs, const Entry& rhs) {
+    return lhs.doc < rhs.doc;
+  });
+}
+
+uint32_t ReorderedPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
+  const auto n = static_cast<uint32_t>(
+    std::min<size_t>(_entries.size() - _next, doc_limits::kBlockSize));
+  for (uint32_t i = 0; i != n; ++i) {
+    const auto& entry = _entries[_next + i];
+    docs[i] = entry.doc;
+    if (_has_freq) {
+      freqs[i] = entry.freq;
+    }
+  }
+  _next += n;
+  return n;
+}
+
+void ReorderedPostings::NextPositions(uint32_t* pos, uint32_t* offs_start,
+                                      uint32_t* offs_len, uint32_t n) {
+  while (n != 0) {
+    SDB_ASSERT(_walk < _next);
+    const auto& entry = _entries[_walk];
+    const auto take = std::min(n, entry.freq - _walk_at);
+    const auto first = entry.first + _walk_at;
+    std::copy_n(_pos.data() + first, take, pos);
+    pos += take;
+    if (offs_start) {
+      SDB_ASSERT(_has_offs);
+      std::copy_n(_offs_start.data() + first, take, offs_start);
+      std::copy_n(_offs_len.data() + first, take, offs_len);
+      offs_start += take;
+      offs_len += take;
+    }
+    n -= take;
+    _walk_at += take;
+    if (_walk_at == entry.freq) {
+      ++_walk;
+      _walk_at = 0;
+    }
   }
 }
 

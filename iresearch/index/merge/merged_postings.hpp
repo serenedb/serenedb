@@ -180,4 +180,60 @@ class SortedPostings : public TermPostings {
   bool _has_pos = false;
 };
 
+class ReorderedPostings : public TermPostings {
+ public:
+  static constexpr auto kProgressStepDocs = CompoundPostings::kProgressStepDocs;
+
+  explicit ReorderedPostings(const MergeProgress& progress) noexcept
+    : _progress(progress, kProgressStepDocs) {}
+
+  template<typename Inputs>
+  void Reset(Inputs& inputs, std::span<const size_t> group,
+             IndexFeatures features) {
+    RefillPostings(_iterators, inputs, group, features);
+    _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
+    _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
+    _has_offs = _has_pos && IsSubsetOf(IndexFeatures::Offs, features);
+    Load();
+  }
+
+  void Clear() noexcept {
+    _iterators.clear();
+    _entries.clear();
+    _pos.clear();
+    _offs_start.clear();
+    _offs_len.clear();
+  }
+
+  bool Aborted() const noexcept { return !static_cast<bool>(_progress); }
+
+  uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) final;
+
+  void NextPositions(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
+                     uint32_t n) final;
+
+ private:
+  struct Entry {
+    doc_id_t doc;
+    uint32_t freq;
+    uint64_t first;
+  };
+
+  void Load();
+  void ReadPositions(TermPostings& it, uint64_t n);
+
+  std::vector<MergedPostingsInput> _iterators;
+  std::vector<Entry> _entries;
+  std::vector<uint32_t> _pos;
+  std::vector<uint32_t> _offs_start;
+  std::vector<uint32_t> _offs_len;
+  ProgressTracker _progress;
+  size_t _next = 0;
+  size_t _walk = 0;
+  uint32_t _walk_at = 0;
+  bool _has_freq = false;
+  bool _has_pos = false;
+  bool _has_offs = false;
+};
+
 }  // namespace irs

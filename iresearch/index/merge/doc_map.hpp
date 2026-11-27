@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iterator>
 
 #include "iresearch/index/index_reader.hpp"
@@ -28,6 +29,12 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
+
+enum class MergedDocOrder : uint8_t {
+  Concatenated,
+  Interleaved,
+  Permuted,
+};
 
 struct DocRemap {
   explicit DocRemap(IResourceManager& rm) noexcept : id_map{{rm}} {}

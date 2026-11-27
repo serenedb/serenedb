@@ -311,7 +311,7 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
 }
 
 bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
-                   const MergeDocMap& inputs, bool sorted,
+                   const MergeDocMap& inputs, MergedDocOrder order,
                    const IndexFieldOptions* field_options,
                    const MergeProgress& progress,
                    const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
@@ -319,8 +319,17 @@ bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
                    std::span<const std::unique_ptr<TermRangeMerge>> ranges,
                    uint64_t keyed_dicts, const MergeWorkers& workers,
                    PostingsInputs& postings) {
-  const auto write =
-    sorted ? WriteFields<SortedPostings> : WriteFields<CompoundPostings>;
+  const auto write = [&] {
+    switch (order) {
+      case MergedDocOrder::Concatenated:
+        return WriteFields<CompoundPostings>;
+      case MergedDocOrder::Interleaved:
+        return WriteFields<SortedPostings>;
+      case MergedDocOrder::Permuted:
+        return WriteFields<ReorderedPostings>;
+    }
+    SDB_UNREACHABLE();
+  }();
   return write(flush_state, std::move(outputs), inputs, field_options, progress,
                merged_norm_ids, idx, extra, ranges, keyed_dicts, workers,
                postings);

@@ -93,7 +93,8 @@ class TermRangeMerge {
   };
 
   TermRangeMerge(DictKey key, FieldProperties props, std::vector<Input> inputs,
-                 bool sorted, const MergeProgress& progress, size_t parts,
+                 MergedDocOrder order, const MergeProgress& progress,
+                 size_t parts,
                  const Target& target, const MergeWorkers& workers);
 
   ~TermRangeMerge();
@@ -135,7 +136,7 @@ class TermRangeMerge {
   std::vector<Part> _parts;
   Target _target;
   const MergeProgress& _progress;
-  bool _sorted;
+  MergedDocOrder _order;
   bool _ranged;
   size_t _appended = 0;
   std::vector<uint64_t> _docs;

@@ -49,7 +49,7 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
                                       const MergedNormIdMap& merged_norm_ids);
 
 bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
-                   const MergeDocMap& inputs, bool sorted,
+                   const MergeDocMap& inputs, MergedDocOrder order,
                    const IndexFieldOptions* field_options,
                    const MergeProgress& progress,
                    const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,

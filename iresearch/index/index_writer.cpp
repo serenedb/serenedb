@@ -431,7 +431,7 @@ auto IndexWriter::MergeAsync(const CompactionPolicy& policy,
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
   co_return co_await FlushMerge(std::move(merged), NextSegmentId(),
-                                field_options, progress, env);
+                                field_options, progress, env, true);
 }
 
 auto IndexWriter::WriteAsync(CompositeReader source, uint64_t id,
@@ -449,7 +449,7 @@ auto IndexWriter::WriteAsync(CompositeReader source, uint64_t id,
   }
   merged.claim.candidates = std::move(candidates);
   co_return co_await FlushMerge(std::move(merged), id, field_options, progress,
-                                env);
+                                env, false);
 }
 
 IndexWriter::Merged IndexWriter::MergePieces(
@@ -478,14 +478,16 @@ IndexWriter::Merged IndexWriter::MergePieces(
 auto IndexWriter::FlushMerge(Merged merged, uint64_t id,
                              const IndexFieldOptions* field_options,
                              const MergeWriter::FlushProgress& progress,
-                             const AnnBuildEnv* env) -> yaclib::Future<Merged> {
+                             const AnnBuildEnv* env, bool presorted)
+  -> yaclib::Future<Merged> {
   const auto& candidates = merged.claim.candidates;
   SegmentMeta meta;
   meta.name = FileName(id);
   const auto options = GetSegmentWriterOptions(true, field_options);
   auto doc_map = MakeMergeDocMap(candidates, IResourceManager::gNoop);
   auto written = MergeSegments(_db, _fs, _root, doc_map, meta, options,
-                               _merge_pool, progress, env, &merged.profile);
+                               _merge_pool, progress, env, &merged.profile,
+                               presorted);
   if (!written.files) {
     co_return merged;
   }

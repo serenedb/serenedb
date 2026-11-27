@@ -39,6 +39,6 @@ namespace irs {
   const SegmentWriterOptions& options,
   duckdb::shared_ptr<duckdb::DedicatedPool> pool,
   const MergeProgress& progress = {}, const AnnBuildEnv* env = nullptr,
-  MergeProfile* profile = nullptr);
+  MergeProfile* profile = nullptr, bool presorted = true);
 
 }  // namespace irs

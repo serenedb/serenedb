@@ -103,7 +103,7 @@ class MergePlan {
             const IndexFieldOptions* field_options,
             const MergeProgress& progress, const AnnBuildEnv* env,
             const std::vector<SortKey>* sort = nullptr,
-            HnswBases* hnsw_bases = nullptr);
+            HnswBases* hnsw_bases = nullptr, bool presorted = true);
 
   MergePlan(const MergePlan&) = delete;
   MergePlan& operator=(const MergePlan&) = delete;
@@ -144,6 +144,14 @@ class MergePlan {
 
   const MergeOrder* Order() const noexcept {
     return _key_order ? &_key_order->Order() : nullptr;
+  }
+
+  MergedDocOrder DocsOrder() const noexcept {
+    if (!_key_order) {
+      return MergedDocOrder::Concatenated;
+    }
+    return _key_order->Order().Permuted() ? MergedDocOrder::Permuted
+                                          : MergedDocOrder::Interleaved;
   }
 
   size_t AddUnit(MergeUnit unit);

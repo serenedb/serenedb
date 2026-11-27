@@ -187,7 +187,8 @@ WrittenSegment MergeSegments(duckdb::DatabaseInstance& db,
                              const SegmentWriterOptions& options,
                              duckdb::shared_ptr<duckdb::DedicatedPool> pool,
                              const MergeProgress& progress,
-                             const AnnBuildEnv* env, MergeProfile* profile) {
+                             const AnnBuildEnv* env, MergeProfile* profile,
+                             bool presorted) {
   auto tracker =
     std::make_shared<FileTracker>(fs, root, segment.name, 0, options.released);
   bool merged = false;
@@ -202,7 +203,8 @@ WrittenSegment MergeSegments(duckdb::DatabaseInstance& db,
                  segment,      options.scorer,
                  db,           options.field_options,
                  progress,     env,
-                 options.sort, options.hnsw_bases};
+                 options.sort, options.hnsw_bases,
+                 presorted};
   absl::Cleanup report = [&plan, profile]() noexcept {
     if (profile) {
       *profile = plan.Profile();

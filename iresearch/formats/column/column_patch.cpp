@@ -647,8 +647,7 @@ duckdb::idx_t NullColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   s.st.offset_in_column = anchor + span;
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
-  duckdb::idx_t approved = sel_count;
-  return codecs::FilterRows(sel, scratch, filter_state, span, approved);
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
@@ -780,8 +779,7 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     duckdb::FlatVector::SetSize(scratch, span);
   }
   ApplyRange(*_patch, anchor, span, scratch, 0);
-  duckdb::idx_t approved = sel_count;
-  return codecs::FilterRows(sel, scratch, filter_state, span, approved);
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,

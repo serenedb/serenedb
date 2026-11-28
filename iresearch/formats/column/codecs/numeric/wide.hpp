@@ -655,15 +655,9 @@ struct WideEntries final : State {
           has_null = true;
         } else if (const auto key = WideKey<W>(rows[i]);
                    keys.empty() || key != last) {
-          const auto [it, added] =
-            index.try_emplace(key, static_cast<uint32_t>(keys.size()));
-          if (added) {
-            if (keys.size() == cap) {
-              return false;
-            }
-            keys.push_back(key);
+          if (!AddEntry(key, cap, index, keys, code)) {
+            return false;
           }
-          code = it->second;
           last = key;
         }
         codes[at] = code;
@@ -672,18 +666,14 @@ struct WideEntries final : State {
     if (keys.empty()) {
       return false;
     }
-    absl::c_sort(keys);
-    if (absl::Uint128High64(keys.back() - keys.front()) == 0) {
+    if (const auto [lo, hi] = absl::c_minmax_element(keys);
+        absl::Uint128High64(*hi - *lo) == 0) {
       return false;
     }
-    ScratchVector<uint32_t> ranks(keys.size());
+    SortEntries<false>(index, keys, codes);
     values.resize(keys.size());
-    for (uint32_t k = 0; k < keys.size(); ++k) {
-      ranks[index.find(keys[k])->second] = k;
+    for (size_t k = 0; k < keys.size(); ++k) {
       values[k] = WideValue<W>(keys[k]);
-    }
-    for (auto& c : codes) {
-      c = ranks[c];
     }
     return true;
   }

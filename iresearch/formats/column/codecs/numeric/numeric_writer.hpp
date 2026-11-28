@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
 
 #include <algorithm>
@@ -41,10 +42,61 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_values.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::numeric {
+
+inline constexpr size_t kProbeAhead = 16;
+inline constexpr size_t kLeastPrefetchedIndexBytes = size_t{1} << 20;
+
+template<typename K>
+IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
+                               containers::FlatHashMap<K, uint32_t>& index,
+                               std::vector<K>& keys, uint32_t& entry) {
+  const auto [it, added] =
+    index.try_emplace(key, static_cast<uint32_t>(keys.size()));
+  if (added) {
+    if (index.size() > cap) {
+      return false;
+    }
+    keys.push_back(key);
+  }
+  entry = it->second;
+  return true;
+}
+
+template<typename K>
+IRS_FORCE_INLINE size_t
+IndexBytes(const containers::FlatHashMap<K, uint32_t>& index) noexcept {
+  return index.capacity() *
+         sizeof(typename containers::FlatHashMap<K, uint32_t>::value_type);
+}
+
+template<bool kSigned, typename K>
+void SortEntries(const containers::FlatHashMap<K, uint32_t>& index,
+                 std::vector<K>& keys, std::span<uint32_t> codes) {
+  using Ordered = typename std::conditional_t<kSigned, std::make_signed<K>,
+                                              std::type_identity<K>>::type;
+  std::span sorted{reinterpret_cast<Ordered*>(keys.data()), keys.size()};
+  if (absl::c_is_sorted(sorted)) {
+    return;
+  }
+  absl::c_sort(sorted);
+  const bool prefetches = IndexBytes(index) >= kLeastPrefetchedIndexBytes;
+  ScratchVector<uint32_t> ranks(keys.size());
+  for (uint32_t k = 0; k < keys.size(); ++k) {
+    if (prefetches && k + kProbeAhead < keys.size()) {
+      index.prefetch(keys[k + kProbeAhead]);
+    }
+    ranks[index.find(keys[k])->second] = k;
+  }
+  for (auto& code : codes) {
+    code = ranks[code];
+  }
+}
 
 inline constexpr size_t kSampleFrames = 4;
 inline constexpr uint32_t kSampleOrder[kSampleFrames] = {0, 2, 1, 3};

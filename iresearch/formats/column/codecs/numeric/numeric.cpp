@@ -367,8 +367,6 @@ class DeltaReader final : public FrameReader<T> {
 };
 
 inline constexpr uint8_t kLeastDictionaryValueBytes = 2;
-inline constexpr size_t kProbeAhead = 16;
-inline constexpr size_t kLeastPrefetchedIndexBytes = size_t{1} << 20;
 inline constexpr size_t kLeastEntryRunRows = 8;
 inline constexpr uint32_t kMostNarrowDictionaryEntries = 256;
 
@@ -378,53 +376,6 @@ inline constexpr size_t kDictionaryCodeBytes =
 
 template<typename T>
 struct Entries;
-
-template<typename T>
-IRS_FORCE_INLINE bool AddEntry(Bits<sizeof(T)> value, uint32_t cap,
-                               Entries<T>& entries, uint32_t& entry) {
-  auto& values = entries.values;
-  const auto [it, added] =
-    entries.index.try_emplace(value, static_cast<uint32_t>(values.size()));
-  if (added) {
-    if (entries.index.size() > cap) {
-      return false;
-    }
-    values.push_back(value);
-  }
-  entry = it->second;
-  return true;
-}
-
-template<typename T>
-IRS_FORCE_INLINE size_t IndexBytes(const Entries<T>& entries) noexcept {
-  using Index = decltype(entries.index);
-  return entries.index.capacity() * sizeof(typename Index::value_type);
-}
-
-template<typename T>
-void SortEntries(Entries<T>& entries, std::span<uint32_t> codes) {
-  using U = Bits<sizeof(T)>;
-  using Ordered =
-    std::conditional_t<Values<T>::kSigned, std::make_signed_t<U>, U>;
-  auto& values = entries.values;
-  std::span keys{reinterpret_cast<Ordered*>(values.data()), values.size()};
-  if (absl::c_is_sorted(keys)) {
-    return;
-  }
-  absl::c_sort(keys);
-  const auto& index = entries.index;
-  const bool prefetches = IndexBytes(entries) >= kLeastPrefetchedIndexBytes;
-  ScratchVector<uint32_t> ranks(values.size());
-  for (uint32_t k = 0; k < values.size(); ++k) {
-    if (prefetches && k + kProbeAhead < values.size()) {
-      index.prefetch(values[k + kProbeAhead]);
-    }
-    ranks[index.find(values[k])->second] = k;
-  }
-  for (auto& code : codes) {
-    code = ranks[code];
-  }
-}
 
 template<typename T>
 bool CollectEntries(BlockRows<Bits<sizeof(T)>> rows, uint32_t cap,
@@ -441,14 +392,14 @@ bool CollectEntries(BlockRows<Bits<sizeof(T)>> rows, uint32_t cap,
     for (size_t i = 0; i < size; ++i, ++row) {
       if (row == 0 || block[i] != previous) {
         previous = block[i];
-        if (!AddEntry(previous, cap, entries, entry)) {
+        if (!AddEntry(previous, cap, entries.index, entries.values, entry)) {
           return false;
         }
       }
       codes[row] = entry;
     }
   }
-  SortEntries(entries, codes);
+  SortEntries<Values<T>::kSigned>(entries.index, entries.values, codes);
   return true;
 }
 
@@ -456,16 +407,18 @@ template<typename T>
 bool CollectRunEntries(const Runs<T>& runs, uint32_t cap, Entries<T>& entries) {
   const auto count = runs.values.size();
   ScratchVector<uint32_t> run_codes(count);
-  const bool prefetches = IndexBytes(entries) >= kLeastPrefetchedIndexBytes;
+  const bool prefetches =
+    IndexBytes(entries.index) >= kLeastPrefetchedIndexBytes;
   for (size_t r = 0; r < count; ++r) {
     if (prefetches && r + kProbeAhead < count) {
       entries.index.prefetch(runs.values[r + kProbeAhead]);
     }
-    if (!AddEntry(runs.values[r], cap, entries, run_codes[r])) {
+    if (!AddEntry(runs.values[r], cap, entries.index, entries.values,
+                  run_codes[r])) {
       return false;
     }
   }
-  SortEntries(entries, run_codes);
+  SortEntries<Values<T>::kSigned>(entries.index, entries.values, run_codes);
   auto& codes = entries.codes;
   codes.resize(size_t{runs.rows[count - 1]} + runs.lengths[count - 1]);
   for (size_t r = 0; r < count; ++r) {
@@ -1401,7 +1354,8 @@ inline constexpr CompressionFunction kWide{
 template<typename W>
 double AnalyzeWideEntries(ColumnDataCheckpointData& data, double) {
   const auto& entries = data.Get<WideEntries<W>>();
-  return entries.out.empty() ? kNoScore : ScoreOfBytes(entries.out.size(), data);
+  return entries.out.empty() ? kNoScore
+                             : ScoreOfBytes(entries.out.size(), data);
 }
 
 template<typename W>

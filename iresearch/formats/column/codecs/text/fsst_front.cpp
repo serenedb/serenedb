@@ -826,20 +826,13 @@ struct Fetch {
       return;
     }
     auto& heap = duckdb::StringVector::GetStringAllocator(result);
-    const auto room = tail.enc * fsst::kMaxExpansion;
-    auto* at = Reserve(heap, tail.lcp + room);
-    if (tail.lcp != 0) {
-      std::memcpy(at, chain.data(), tail.lcp);
+    const auto decoded = DecodeAfter<fsst::kMaxExpansion>(
+      *decoder, {chain.data(), tail.lcp}, tail.in, tail.enc, heap);
+    const duckdb::string_t value{decoded.data(),
+                                 static_cast<uint32_t>(decoded.size())};
+    if (value.IsInlined()) {
+      heap.ShrinkHead(decoded.size());
     }
-    const auto dec =
-      tail.enc == 0 ? 0
-                    : decoder->Decode(tail.in, tail.enc, at + tail.lcp, room);
-    if (dec > room) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    const duckdb::string_t value{at, static_cast<uint32_t>(tail.lcp + dec)};
-    heap.ShrinkHead(tail.lcp + room -
-                    (value.IsInlined() ? 0 : value.GetSize()));
     out[result_idx] = value;
   }
 

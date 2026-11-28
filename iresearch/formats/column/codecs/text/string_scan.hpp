@@ -37,6 +37,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -221,6 +222,25 @@ inline char* Reserve(std::string& scratch, uint64_t bytes) {
 
 inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
+}
+
+template<uint64_t kExpansion, typename Decoder, typename Out>
+std::string_view DecodeAfter(const Decoder& decoder, std::string_view prefix,
+                             const char* in, uint64_t enc, Out& out) {
+  const auto room = enc * kExpansion;
+  auto* at = Reserve(out, prefix.size() + room);
+  if (!prefix.empty()) {
+    std::memcpy(at, prefix.data(), prefix.size());
+  }
+  const auto dec =
+    enc == 0 ? 0 : decoder.Decode(in, enc, at + prefix.size(), room);
+  if (dec > room) [[unlikely]] {
+    ThrowCorrupted("text", "entry is inconsistent");
+  }
+  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
+    out.ShrinkHead(room - dec);
+  }
+  return {at, prefix.size() + dec};
 }
 
 struct EntryAt {

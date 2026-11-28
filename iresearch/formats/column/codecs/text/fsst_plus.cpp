@@ -32,7 +32,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -259,22 +258,8 @@ struct Scan {
       [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    const auto prefix = Prefix(id);
-    const auto room = enc * fsst::kMaxExpansion;
-    auto* at = Reserve(out, prefix.size() + room);
-    if (!prefix.empty()) {
-      std::memcpy(at, prefix.data(), prefix.size());
-    }
-    const auto dec = enc == 0 ? 0
-                              : decoder.Decode(s.Data() + enc_off, enc,
-                                               at + prefix.size(), room);
-    if (dec > room) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-      out.ShrinkHead(room - dec);
-    }
-    return {at, prefix.size() + dec};
+    return DecodeAfter<fsst::kMaxExpansion>(decoder, Prefix(id),
+                                            s.Data() + enc_off, enc, out);
   }
 
   template<typename Frames>

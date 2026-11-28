@@ -425,22 +425,28 @@ struct Scan {
   template<typename Frames>
   void DecodeDetached(Frames& s, uint32_t f, uint32_t lo, uint32_t hi) {
     const auto& m = s.frames[f];
-    const auto g = (lo - m.first_entry) / kChainRestart;
+    DecodeGroups(s, f, (lo - m.first_entry) / kChainRestart, hi,
+                 hi == s.FrameEnd(f) ? groups.Groups(f)
+                                     : (hi - m.first_entry) / kChainRestart,
+                 static_cast<uint64_t>(m.comp_off) + m.comp_len, m.raw_len);
+  }
+
+  template<typename Frames>
+  void DecodeGroups(Frames& s, uint32_t f, uint32_t g, uint32_t end,
+                    uint32_t done, uint64_t enc_end, uint64_t capacity) {
+    const auto& m = s.frames[f];
     auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(m.raw_len));
+    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
     const auto chain = WalkChain(
       decoder, s.Data(), s.length_reader, lcps,
       {.entry = m.first_entry + g * kChainRestart,
        .written = 0,
        .enc_off = groups.Offset(s.length_reader, m, f, g),
        .prev_len = 0},
-      hi, static_cast<uint64_t>(m.comp_off) + m.comp_len, out, m.raw_len,
+      end, enc_end, out, capacity,
       [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(m.raw_len - chain.written);
+    arena.ShrinkHead(capacity - chain.written);
     group_heap_bytes += chain.written;
-    const auto done = hi == s.FrameEnd(f)
-                        ? groups.Groups(f)
-                        : (hi - m.first_entry) / kChainRestart;
     for (auto k = g; k < done; ++k) {
       group_decoded[groups.Base(f) + k] = 1;
     }
@@ -722,20 +728,8 @@ struct Scan {
   void DecodeGroup(Frames& s, uint32_t f, uint32_t g) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
-    const auto capacity = ChainCapacity(s.length_reader, lcps, first, end);
-    auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
-    const auto chain =
-      WalkChain(decoder, s.Data(), s.length_reader, lcps,
-                {.entry = first,
-                 .written = 0,
-                 .enc_off = groups.Offset(s.length_reader, s.frames[f], f, g),
-                 .prev_len = 0},
-                end, s.header.data_size, out, capacity,
-                [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(capacity - chain.written);
-    group_heap_bytes += chain.written;
-    group_decoded[groups.Base(f) + g] = 1;
+    DecodeGroups(s, f, g, end, g + 1, s.header.data_size,
+                 ChainCapacity(s.length_reader, lcps, first, end));
   }
 
   template<typename Frames>

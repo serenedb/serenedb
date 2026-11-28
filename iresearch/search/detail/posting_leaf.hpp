@@ -623,27 +623,19 @@ class PostingLeaf {
     return landings;
   }
 
-  bool HintSpans(std::span<const DocSpan> spans) {
+  void HintSpans(std::span<const DocSpan> spans) {
     BlockRun runs[kMostSpans];
-    const auto count = RunsToHint(spans, runs);
-    if (count == 0) {
-      return false;
+    if (const auto count = RunsToHint(spans, runs); count != 0) {
+      HintRuns({runs, count});
     }
-    HintRuns({runs, count});
-    return true;
   }
 
-  uint32_t RunsToHint(std::span<const DocSpan> spans, BlockRun* runs) {
-    SDB_ASSERT(spans.size() <= kMostSpans);
-    if (spans.empty() || spans.back().last <= _last || _left_in_list == 0 ||
-        !_walk.Armed()) {
+  IRS_NO_INLINE uint32_t RunsToHint(std::span<const DocSpan> spans,
+                                    BlockRun* runs) {
+    SDB_ASSERT(!spans.empty() && spans.size() <= kMostSpans);
+    if (spans.back().last <= _last || _left_in_list == 0 || !_walk.Armed()) {
       return 0;
     }
-    return ArmedRunsToHint(spans, runs);
-  }
-
-  IRS_NO_INLINE uint32_t ArmedRunsToHint(std::span<const DocSpan> spans,
-                                         BlockRun* runs) {
     const auto& index = _walk.Loaded(In());
     const auto n = index.Size();
     auto block = _walk.NextBlock(_left_in_list);

@@ -1401,13 +1401,13 @@ inline constexpr CompressionFunction kWide{
 template<typename W>
 double AnalyzeWideEntries(ColumnDataCheckpointData& data, double) {
   const auto& entries = data.Get<WideEntries<W>>();
-  return entries.fits ? ScoreOfBytes(entries.out.size(), data) : kNoScore;
+  return entries.out.empty() ? kNoScore : ScoreOfBytes(entries.out.size(), data);
 }
 
 template<typename W>
 bool CompressWideEntries(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto& entries = data.Get<WideEntries<W>>();
-  if (!entries.fits) {
+  if (entries.out.empty()) {
     return false;
   }
   data.flush(codec, entries.Stats(data.type), data.rows.count, entries.out, {});
@@ -1688,8 +1688,7 @@ class WideDictionaryReader {
       _parts->Read(row, count, out);
       return;
     }
-    auto* codes = Codes(count);
-    ReadCodes(row, count, codes);
+    const auto* codes = ReadCodes(row, count);
     for (uint64_t i = 0; i < count; ++i) {
       out[i] = duckdb::Load<W>(_entries + size_t{codes[i]} * sizeof(W));
     }
@@ -1721,7 +1720,7 @@ class WideDictionaryReader {
     if (_parts) {
       return false;
     }
-    ReadCodes(row, count, Codes(count));
+    ReadCodes(row, count);
     result.Dictionary(Dictionary(result.GetType()), *_sel, count);
     return true;
   }
@@ -1743,8 +1742,7 @@ class WideDictionaryReader {
         _verdicts[accepted.get_index(i)] = 1;
       }
     }
-    auto* codes = Codes(count);
-    ReadCodes(row, count, codes);
+    const auto* codes = ReadCodes(row, count);
     auto* out = duckdb::FlatVector::GetDataMutable<W>(result);
     idx_t kept = 0;
     for (idx_t i = 0; i < sel_count; ++i) {
@@ -1781,15 +1779,12 @@ class WideDictionaryReader {
     return _dictionary;
   }
 
-  duckdb::sel_t* Codes(uint64_t count) {
+  const duckdb::sel_t* ReadCodes(uint64_t row, uint64_t count) {
     SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
     if (!_sel) {
       _sel = duckdb::make_buffer<duckdb::SelectionVector>(STANDARD_VECTOR_SIZE);
     }
-    return _sel->data();
-  }
-
-  void ReadCodes(uint64_t row, uint64_t count, uint32_t* out) {
+    auto* out = _sel->data();
     Visit([&](auto& codes) { codes.Read(row, count, out); });
     uint32_t worst = 0;
     for (uint64_t i = 0; i < count; ++i) {
@@ -1798,6 +1793,7 @@ class WideDictionaryReader {
     if (worst >= _count) [[unlikely]] {
       ThrowCorrupted("numeric", "dictionary code is out of range");
     }
+    return out;
   }
 
   W Entry(uint32_t code) const {

@@ -131,12 +131,6 @@ inline uint64_t ShuffledSum(const uint8_t* in, size_t n, uint8_t stored,
 
 using U8x16 = uint8_t __attribute__((vector_size(16)));
 
-IRS_FORCE_INLINE inline U8x16 Bytes16(const uint8_t* in) noexcept {
-  U8x16 v;
-  std::memcpy(&v, in, sizeof(v));
-  return v;
-}
-
 template<size_t N>
 using U8x16s = std::array<U8x16, N>;
 
@@ -216,7 +210,9 @@ template<size_t kStored>
 IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t n,
                                                  size_t i) noexcept {
   if constexpr (kStored == 1) {
-    return {Bytes16(in + i)};
+    U8x16s<1> items;
+    std::memcpy(&items, in + i, sizeof(items));
+    return items;
   } else {
     constexpr size_t kHalf = kStored / 2;
     using Unit = Bits<kHalf>;
@@ -304,6 +300,12 @@ void UnshuffleWidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
   }
 }
 
+template<typename U>
+using Lanes = U __attribute__((vector_size(32)));
+
+template<typename U>
+inline constexpr size_t kLaneCount = sizeof(Lanes<U>) / sizeof(U);
+
 #ifdef __AVX2__
 struct LanePacks {
   alignas(32) uint32_t narrow[256][8];
@@ -336,12 +338,11 @@ size_t LocateChangesLanes(const U* values, size_t n, uint32_t first,
                           U* out_values, uint32_t* out_rows,
                           uint32_t& run) noexcept {
   static_assert(sizeof(U) == 4 || sizeof(U) == 8);
-  constexpr uint32_t kLanes = 32 / sizeof(U);
   auto rows = _mm256_add_epi32(_mm256_set1_epi32(static_cast<int32_t>(first)),
                                _mm256_setr_epi32(1, 2, 3, 4, 5, 6, 7, 8));
-  const auto step = _mm256_set1_epi32(static_cast<int32_t>(kLanes));
+  const auto step = _mm256_set1_epi32(static_cast<int32_t>(kLaneCount<U>));
   size_t i = 1;
-  for (; i + kLanes <= n; i += kLanes) {
+  for (; i + kLaneCount<U> <= n; i += kLaneCount<U>) {
     const auto now =
       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i));
     const auto before =
@@ -379,12 +380,6 @@ size_t LocateChangesLanes(const U* values, size_t n, uint32_t first,
 }
 
 #endif
-
-template<typename U>
-using Lanes = U __attribute__((vector_size(32)));
-
-template<typename U>
-inline constexpr size_t kLaneCount = sizeof(Lanes<U>) / sizeof(U);
 
 template<typename U, typename S>
 IRS_FORCE_INLINE Lanes<U> WidenLanes(const uint8_t* in) noexcept {

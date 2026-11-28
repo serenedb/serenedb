@@ -205,14 +205,10 @@ struct WideValues final : State {
   }
 
   bool FewInSample(double cap, const ColumnDataCheckpointData& data) {
-    if (!counted) {
-      containers::FlatHashSet<absl::uint128> distinct;
-      distinct.reserve(sample.size());
-      for (const auto key : sample) {
-        distinct.insert(key);
-      }
-      sample_distinct = distinct.size();
-      counted = true;
+    if (sample_distinct == 0) {
+      sample_distinct =
+        containers::FlatHashSet<absl::uint128>(sample.begin(), sample.end())
+          .size();
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
@@ -248,7 +244,6 @@ struct WideValues final : State {
   bool runs_checked = false;
   bool runs_absent = false;
   bool sample_narrow = true;
-  bool counted = false;
   uint64_t sample_distinct = 0;
   uint64_t sample_bits = 0;
   uint64_t sample_rows = 0;
@@ -615,8 +610,7 @@ struct WideEntries final : State {
   explicit WideEntries(ColumnDataCheckpointData& data) {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
     ScratchVector<uint32_t> codes;
-    fits = Few(data) && Collect(data, codes);
-    if (fits) {
+    if (Few(data) && Collect(data, codes)) {
       Pack(codes);
     }
   }
@@ -625,7 +619,6 @@ struct WideEntries final : State {
     return WideStats<W>(type, values.front(), values.back(), has_null);
   }
 
-  bool fits = false;
   bool has_null = false;
   std::vector<W> values;
   std::string out;

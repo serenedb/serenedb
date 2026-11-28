@@ -158,7 +158,7 @@ class ChainGroups {
       offsets[0] = m.comp_off;
       known = 1;
     }
-    const uint64_t end = static_cast<uint64_t>(m.comp_off) + m.comp_len;
+    const uint64_t end = CompEnd(m);
     for (; known <= g; ++known) {
       const auto from = m.first_entry + (known - 1) * kChainRestart;
       const auto offset =

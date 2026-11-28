@@ -27,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/object_cache.hpp>
 #include <memory>
 #include <span>
 #include <string>

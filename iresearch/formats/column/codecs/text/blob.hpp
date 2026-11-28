@@ -940,8 +940,7 @@ class FrameInflater {
       _loaded += h.dictionary_size;
     } else if (h.flags == FrameDictionary::FirstFrame) {
       const auto f0 = duckdb::Load<FrameMeta>(base + h.off_frames);
-      if (static_cast<uint64_t>(f0.comp_off) + f0.comp_len > h.data_size)
-        [[unlikely]] {
+      if (CompEnd(f0) > h.data_size) [[unlikely]] {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
       if (!_decoder->LoadFrame(data + f0.comp_off, f0.comp_len, f0.raw_len))

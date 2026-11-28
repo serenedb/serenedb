@@ -42,7 +42,6 @@
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.tpp"
 #include "iresearch/formats/column/codecs/text/fsst.hpp"
@@ -98,17 +97,6 @@ struct Fsst12 {
 
   using Imported = std::shared_ptr<const duckdb_fsst12_decoder_t>;
 
-  static std::shared_ptr<const ImportedTable> ImportTable(
-    std::string_view table) {
-    auto fresh = std::make_shared<ImportedTable>();
-    if (duckdb_fsst12_import(
-          &fresh->decoder, reinterpret_cast<const unsigned char*>(table.data()),
-          table.size()) != table.size()) {
-      return nullptr;
-    }
-    return fresh;
-  }
-
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
     auto* slot = shared ? segment.shared_state : nullptr;
@@ -119,8 +107,10 @@ struct Fsst12 {
       imported = Imported{slot->decoded, &held.decoder};
       return true;
     }
-    auto fresh = ImportTable(table);
-    if (!fresh) {
+    auto fresh = std::make_shared<ImportedTable>();
+    if (duckdb_fsst12_import(
+          &fresh->decoder, reinterpret_cast<const unsigned char*>(table.data()),
+          table.size()) != table.size()) {
       return false;
     }
     imported = Imported{fresh, &fresh->decoder};
@@ -341,9 +331,18 @@ ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
   return {.in = in + off[n - 1], .enc = enc[n - 1], .lcp = lcp[n - 1]};
 }
 
-bool SharedTable(const Header& h, const ColumnSegment& segment) noexcept {
+template<typename Impl>
+void ImportSymbols(fsst::Decoder<Impl>& decoder, const ColumnSegment& segment,
+                   const Header& h, duckdb::const_data_ptr_t base,
+                   std::string& copy) {
+  const auto table = SymbolTable(segment, h, base, copy);
+  if (table.empty()) {
+    return;
+  }
   SDB_ASSERT(h.symtab_size != 0 || segment.shared_size != 0);
-  return h.symtab_size == 0;
+  if (!decoder.Import(table, segment, h.symtab_size == 0)) [[unlikely]] {
+    ThrowCorrupted("text", "symbol table is inconsistent");
+  }
 }
 
 template<typename Impl>
@@ -357,12 +356,7 @@ struct Scan {
   template<typename Frames>
   Scan(const ColumnSegment& segment, const Frames& s)
     : lcps{s.base + s.header.off_lcps, s.header.lcp_width} {
-    const auto table = SymbolTable(segment, s.header, s.base, probe);
-    if (!table.empty() &&
-        !decoder.Import(table, segment, SharedTable(s.header, segment)))
-      [[unlikely]] {
-      ThrowCorrupted("text", "symbol table is inconsistent");
-    }
+    ImportSymbols(decoder, segment, s.header, s.base, probe);
     groups.Reset(static_cast<uint32_t>(s.frames.size()), [&](uint32_t f) {
       return std::pair{s.frames[f].first_entry, s.FrameEnd(f)};
     });
@@ -385,8 +379,7 @@ struct Scan {
   ChainEnd Advance(Frames& s, uint32_t f, uint32_t end, char* out) {
     const auto& m = s.frames[f];
     return WalkChain(decoder, s.Data(), s.length_reader, lcps, FrameChain(s, f),
-                     end, static_cast<uint64_t>(m.comp_off) + m.comp_len, out,
-                     m.raw_len,
+                     end, CompEnd(m), out, m.raw_len,
                      [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
   }
 
@@ -394,8 +387,7 @@ struct Scan {
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     const auto chain = Advance(s, f, s.FrameEnd(f), out);
-    if (chain.written != m.raw_len ||
-        chain.enc_off != static_cast<uint64_t>(m.comp_off) + m.comp_len)
+    if (chain.written != m.raw_len || chain.enc_off != CompEnd(m))
       [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
@@ -425,15 +417,13 @@ struct Scan {
   template<typename Frames>
   void DecodeDetached(Frames& s, uint32_t f, uint32_t lo, uint32_t hi) {
     const auto& m = s.frames[f];
-    DecodeGroups(s, f, (lo - m.first_entry) / kChainRestart, hi,
-                 hi == s.FrameEnd(f) ? groups.Groups(f)
-                                     : (hi - m.first_entry) / kChainRestart,
-                 static_cast<uint64_t>(m.comp_off) + m.comp_len, m.raw_len);
+    DecodeGroups(s, f, (lo - m.first_entry) / kChainRestart, hi, CompEnd(m),
+                 m.raw_len);
   }
 
   template<typename Frames>
   void DecodeGroups(Frames& s, uint32_t f, uint32_t g, uint32_t end,
-                    uint32_t done, uint64_t enc_end, uint64_t capacity) {
+                    uint64_t enc_end, uint64_t capacity) {
     const auto& m = s.frames[f];
     auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
     auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
@@ -447,6 +437,9 @@ struct Scan {
                 [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
     arena.ShrinkHead(capacity - chain.written);
     group_heap_bytes += chain.written;
+    const auto done = end == s.FrameEnd(f)
+                        ? groups.Groups(f)
+                        : (end - m.first_entry) / kChainRestart;
     for (auto k = g; k < done; ++k) {
       group_decoded[groups.Base(f) + k] = 1;
     }
@@ -483,8 +476,7 @@ struct Scan {
       result, end - first, result_offset);
     const auto visit = [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
       if (e >= first) {
-        writer.WriteStringRef(
-          duckdb::string_t{v.data(), static_cast<uint32_t>(v.size())});
+        writer.WriteStringRef(v);
       }
     };
     const auto g = (first - s.frames[head].first_entry) / kChainRestart;
@@ -495,7 +487,7 @@ struct Scan {
       const auto from =
         f == head ? m.first_entry + g * kChainRestart : m.first_entry;
       const auto to = std::min(end, frame_end);
-      const uint64_t enc_end = static_cast<uint64_t>(m.comp_off) + m.comp_len;
+      const uint64_t enc_end = CompEnd(m);
       const auto chain = WalkChain(
         decoder, s.Data(), s.length_reader, lcps,
         {.entry = from,
@@ -574,10 +566,8 @@ struct Scan {
               rows |= uint32_t{1} << at % kChainRestart;
             }
             DecodeRows(
-              s, f, group, rows, 0, arena, [&](uint32_t, std::string_view v) {
-                writer.WriteStringRef(
-                  duckdb::string_t{v.data(), static_cast<uint32_t>(v.size())});
-              });
+              s, f, group, rows, 0, arena,
+              [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
           }
           continue;
         }
@@ -728,7 +718,7 @@ struct Scan {
   void DecodeGroup(Frames& s, uint32_t f, uint32_t g) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
-    DecodeGroups(s, f, g, end, g + 1, s.header.data_size,
+    DecodeGroups(s, f, g, end, s.header.data_size,
                  ChainCapacity(s.length_reader, lcps, first, end));
   }
 
@@ -828,8 +818,7 @@ struct Fetch {
     auto& heap = duckdb::StringVector::GetStringAllocator(result);
     const auto decoded = DecodeAfter<fsst::kMaxExpansion>(
       *decoder, {chain.data(), tail.lcp}, tail.in, tail.enc, heap);
-    const duckdb::string_t value{decoded.data(),
-                                 static_cast<uint32_t>(decoded.size())};
+    const duckdb::string_t value{decoded};
     if (value.IsInlined()) {
       heap.ShrinkHead(decoded.size());
     }
@@ -839,12 +828,7 @@ struct Fetch {
   void Open(const ColumnSegment& segment, const Header& h,
             duckdb::const_data_ptr_t base) {
     decoder.emplace();
-    const auto symbols = SymbolTable(segment, h, base, chain);
-    if (!symbols.empty() &&
-        !decoder->Import(symbols, segment, SharedTable(h, segment)))
-      [[unlikely]] {
-      ThrowCorrupted("text", "symbol table is inconsistent");
-    }
+    ImportSymbols(*decoder, segment, h, base, chain);
     const auto* table = base + h.off_frames;
     groups.Reset(h.frame_count, [&](uint32_t i) {
       return std::pair{FrameAt(table, i).first_entry,

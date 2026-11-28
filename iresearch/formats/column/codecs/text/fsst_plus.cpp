@@ -213,7 +213,7 @@ struct Scan {
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
     const auto end = s.FrameEnd(f);
-    const uint64_t enc_end = static_cast<uint64_t>(m.comp_off) + m.comp_len;
+    const uint64_t enc_end = CompEnd(m);
     uint64_t enc_off = m.comp_off;
     uint64_t off = 0;
     for (auto e = m.first_entry; e < end; ++e) {
@@ -253,9 +253,7 @@ struct Scan {
     const auto enc_off = EntryOffset(groups, s.length_reader, m, f, e);
     const uint64_t enc = s.length_reader.At(e);
     const auto id = ids.At(e);
-    if (!(id <= prefixes.Count() &&
-          enc_off + enc <= static_cast<uint64_t>(m.comp_off) + m.comp_len))
-      [[unlikely]] {
+    if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(m))) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     return DecodeAfter<fsst::kMaxExpansion>(decoder, Prefix(id),
@@ -337,9 +335,7 @@ struct Fetch {
     const auto enc_off = EntryOffset(groups, lengths, f, lo, entry);
     const uint64_t enc = lengths.At(entry);
     const auto id = ids.At(entry);
-    if (!(id <= prefixes.Count() &&
-          enc_off + enc <= static_cast<uint64_t>(f.comp_off) + f.comp_len))
-      [[unlikely]] {
+    if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(f))) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     const auto prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id);

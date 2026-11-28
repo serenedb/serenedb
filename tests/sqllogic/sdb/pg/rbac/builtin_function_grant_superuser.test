@@ -104,6 +104,15 @@ checkpointer
 t
 
 
+query
+SELECT array_to_string(proacl, ',') AS acl,
+       pg_get_acl('pg_proc'::regclass, oid, 0) IS NOT DISTINCT FROM proacl AS same
+FROM pg_proc WHERE oid = 'force_checkpoint()'::regprocedure;
+----
+acl	same
+postgres=X/postgres,pg_checkpoint=X/postgres	t
+
+
 statement ok
 SET ROLE bfgs_checkpointer;
 

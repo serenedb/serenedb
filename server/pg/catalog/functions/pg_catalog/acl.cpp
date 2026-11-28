@@ -302,16 +302,14 @@ struct ObjectTarget {
   bool of_columns = false;
   duckdb::LogicalIndex column{duckdb::DConstants::INVALID_INDEX};
   const duckdb::ColumnList* column_list = nullptr;
-  duckdb::RoleCapability capability = duckdb::RoleCapability::None;
 };
 
 bool Holds(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
            CatalogType type, const ObjectTarget& object,
            const PrivilegeModes& requested) {
   const auto target =
-    object.entry
-      ? duckdb::PrivilegeTarget{*object.entry, *object.permissions}
-      : duckdb::PrivilegeTarget{type, *object.permissions, object.capability};
+    object.entry ? duckdb::PrivilegeTarget{*object.entry, *object.permissions}
+                 : duckdb::PrivilegeTarget{type, *object.permissions};
   if (object.owner_only) {
     return static_cast<bool>(
       duckdb::Check<AclMode::Own>(context, role, target));
@@ -530,8 +528,7 @@ std::optional<ObjectTarget> FunctionTarget(
   if (!builtin) {
     return std::nullopt;
   }
-  return ObjectTarget{.permissions = &BuiltinFunctionPermissions(*builtin),
-                      .capability = builtin->capability};
+  return ObjectTarget{.permissions = &BuiltinFunctionPermissions(*builtin)};
 }
 
 uint64_t ResolveType(const Session& session, std::string_view name) {

@@ -25,6 +25,8 @@
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
+#include <array>
+#include <bit>
 #include <bitset>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
@@ -350,12 +352,27 @@ std::shared_ptr<const BuiltinFunctions> gBuiltins
 
 const duckdb::Permissions& BuiltinFunctionPermissions(
   const BuiltinFunction& function) {
-  static const duckdb::Permissions kPublic{.owner = kRootUser};
-  static const duckdb::Permissions kOwner{
-    .owner = kRootUser,
-    .acl = {duckdb::AclItem{kRootUser, kRootUser, duckdb::AclMode::Execute,
-                            duckdb::AclMode::NoRights}}};
-  return function.capability == duckdb::RoleCapability::None ? kPublic : kOwner;
+  static constexpr auto kBits =
+    std::bit_width(static_cast<uint32_t>(duckdb::RoleCapability::Superuser));
+  static const auto kPermissions = [] {
+    std::array<duckdb::Permissions, kBits + 1> result;
+    result[0].owner = kRootUser;
+    for (uint32_t bit = 0; bit < kBits; ++bit) {
+      auto& permissions = result[bit + 1];
+      permissions.owner = kRootUser;
+      permissions.acl.push_back({kRootUser, kRootUser, duckdb::AclMode::Execute,
+                                 duckdb::AclMode::NoRights});
+      if (const auto role = duckdb::PredefinedRoleOid(
+            static_cast<duckdb::RoleCapability>(1U << bit))) {
+        permissions.acl.push_back({role, kRootUser, duckdb::AclMode::Execute,
+                                   duckdb::AclMode::NoRights});
+      }
+    }
+    return result;
+  }();
+  const auto mask = static_cast<uint32_t>(function.capability);
+  SDB_ASSERT(mask == 0 || std::has_single_bit(mask));
+  return kPermissions[std::bit_width(mask)];
 }
 
 BuiltinFunctions::BuiltinFunctions(duckdb::idx_t version,

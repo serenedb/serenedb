@@ -58,17 +58,6 @@ void SetNullColumn(duckdb::Vector& vector) {
   duckdb::ConstantVector::SetNull(vector, true);
 }
 
-void NarrowSelection(duckdb::SelectionVector& sel, duckdb::idx_t count,
-                     const duckdb::SelectionVector& kept,
-                     duckdb::idx_t kept_count) {
-  if (kept_count == count) {
-    return;
-  }
-  for (duckdb::idx_t k = 0; k < kept_count; ++k) {
-    sel.set_index(k, sel.get_index(kept.get_index(k)));
-  }
-}
-
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -443,7 +432,9 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       duckdb::idx_t approved = survivors;
       duckdb::ColumnSegment::FilterSelection(compact, values, *f.state,
                                              survivors, approved);
-      NarrowSelection(sel, survivors, compact, approved);
+      if (approved != survivors) {
+        sel.SliceInPlace(compact, approved);
+      }
       survivors = approved;
       continue;
     }
@@ -501,7 +492,9 @@ duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
       return static_cast<doc_id_t>(anchor + sel.get_index(k)) +
              doc_limits::min();
     });
-    NarrowSelection(sel, survivors, _row_sel, approved);
+    if (approved != survivors) {
+      sel.SliceInPlace(_row_sel, approved);
+    }
     survivors = approved;
   }
   return survivors;

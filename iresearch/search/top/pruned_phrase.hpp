@@ -124,8 +124,7 @@ class PrunedPhrase : public Root {
     if (b == index->Size()) {
       return doc_limits::eof();
     }
-    if (b >= _hint_at &&
-        (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
+    if (b >= _hint_at && (_hint_at != 0 || !_slots.InMemory(b))) {
       HintCompetitive(*index, b, threshold);
     }
     return _slots.Seek(index->Last(b - 1) + 1);

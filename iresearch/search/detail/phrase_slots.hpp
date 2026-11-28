@@ -184,6 +184,11 @@ class PhraseSlots {
     return hinted;
   }
 
+  bool InMemory(uint32_t block) {
+    auto* const bound = BoundLeaf();
+    return !bound || bound->InMemory(block);
+  }
+
   bool Match(doc_id_t) { return Collect() && _matcher.Match(); }
 
   static constexpr bool kHasFreqBound =

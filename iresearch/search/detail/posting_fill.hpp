@@ -186,7 +186,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     const auto& index = _walk.Index();
     const auto n = index.Size();
     const auto first = _walk.NextBlock(_left_in_list);
-    if (InMemory(first)) {
+    if (first == n || InMemory(first)) {
       return;
     }
     const BlockRun run{.first = first,

@@ -281,6 +281,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   static constexpr uint32_t kNoBlock = std::numeric_limits<uint32_t>::max();
   static constexpr uint32_t kCachedBlocks = BlockIndex::kRun;
   static constexpr uint32_t kCachedRuns = 8;
+  static constexpr uint32_t kHintBlocks = detail::kMostSpans;
 
   score_t BoundScore(BoundPair bound) {
     _bound_source->Set(bound.freq, bound.norm);
@@ -317,13 +318,12 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
   }
 
-  uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
+  uint32_t HintCompetitive(std::span<uint32_t, kHintBlocks> blocks) {
     static_assert(Standalone);
     const auto& index = _walk.Index();
     const auto n = index.Size();
     const auto b = _walk.Block();
-    SDB_ASSERT(b < n);
-    if (b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
+    if (b == n || b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
       return 0;
     }
     const auto count = CompetitiveBlocks(
@@ -333,7 +333,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       _hint_at = 0;
       return 0;
     }
-    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : n;
+    _hint_at = count == kHintBlocks ? blocks[count / 2] : n;
     this->HintBlocks(blocks.first(count));
     HintNorms(index, blocks.first(count));
     return count;

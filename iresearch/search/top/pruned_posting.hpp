@@ -120,7 +120,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     };
 
   IRS_FORCE_INLINE void Hint() {
-    uint32_t blocks[detail::kMostSpans];
+    uint32_t blocks[Base::kHintBlocks];
     const auto count = this->HintCompetitive(blocks);
     if constexpr (kHintsExcluded) {
       if (count != 0) {
@@ -131,7 +131,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
 
   IRS_NO_INLINE void HintExcluded(std::span<const uint32_t> blocks) {
     const auto& index = _walk.Index();
-    detail::DocSpan spans[detail::kMostSpans];
+    detail::DocSpan spans[Base::kHintBlocks];
     for (size_t i = 0; i != blocks.size(); ++i) {
       spans[i] = {.first = index.First(blocks[i]),
                   .last = index.Last(blocks[i])};

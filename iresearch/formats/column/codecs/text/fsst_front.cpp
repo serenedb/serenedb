@@ -437,14 +437,14 @@ struct Scan {
     const auto& m = s.frames[f];
     auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
     auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity));
-    const auto chain = WalkChain(
-      decoder, s.Data(), s.length_reader, lcps,
-      {.entry = m.first_entry + g * kChainRestart,
-       .written = 0,
-       .enc_off = groups.Offset(s.length_reader, m, f, g),
-       .prev_len = 0},
-      end, enc_end, out, capacity,
-      [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+    const auto chain =
+      WalkChain(decoder, s.Data(), s.length_reader, lcps,
+                {.entry = m.first_entry + g * kChainRestart,
+                 .written = 0,
+                 .enc_off = groups.Offset(s.length_reader, m, f, g),
+                 .prev_len = 0},
+                end, enc_end, out, capacity,
+                [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
     arena.ShrinkHead(capacity - chain.written);
     group_heap_bytes += chain.written;
     for (auto k = g; k < done; ++k) {

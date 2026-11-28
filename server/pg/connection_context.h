@@ -240,7 +240,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   absl::Mutex& SettingWritesMutex() noexcept { return _setting_writes; }
 
   int copy_stdin_open_count = 0;
-  bool copy_stdin_done = false;
 
   std::shared_ptr<network::pg::WireSinkContext> wire_sink;
 

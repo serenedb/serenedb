@@ -541,7 +541,6 @@ void ConnectionContext::OnQueryBegin() {
 
 void ConnectionContext::OnQueryEnd() {
   copy_stdin_open_count = 0;
-  copy_stdin_done = false;
   if (!_progress->client_backend && _internal_statements == 0) {
     ReportIdle();
   }

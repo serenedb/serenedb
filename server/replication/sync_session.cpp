@@ -328,7 +328,6 @@ bool SyncSession::BeginSync() {
 
 yaclib::Task<bool> SyncSession::RunLocalCopy() {
   this->_connection_ctx->copy_stdin_open_count = 0;
-  this->_connection_ctx->copy_stdin_done = false;
   auto* batches =
     this->_connection_ctx->GetSideChannel<sdb::pg::CopyInBatches>();
   bool ok = false;

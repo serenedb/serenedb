@@ -104,6 +104,7 @@ class CopyInBatches {
   bool Aborted() const;
   void Nudge();
   bool Ended() const;
+  size_t Capacity() const noexcept { return _capacity; }
 
   CopyTake Take(duckdb::TableFunctionInput& input, size_t max,
                 std::vector<CopyBatchLease>& out);

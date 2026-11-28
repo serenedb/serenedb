@@ -1520,7 +1520,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
               "file format requires a regular file; use FORMAT arrows"));
   }
   _connection_ctx->copy_stdin_open_count = 0;
-  _connection_ctx->copy_stdin_done = false;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;

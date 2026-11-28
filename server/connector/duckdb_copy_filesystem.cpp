@@ -22,19 +22,17 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <duckdb/common/file_opener.hpp>
 #include <duckdb/formats/row_stream.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <optional>
-#include <span>
 
 #include "network/send_gate.h"
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
+#include "pg/copy_in_stream.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
@@ -63,71 +61,36 @@ struct CopyInFileHandle final : public duckdb::FileHandle {
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
-      _state{state},
-      _batches{batches},
-      _stream{std::move(stream)},
-      _reopened{_state.copy_stdin_open_count++ != 0} {}
+      _owned{!stream},
+      _reopened{state.copy_stdin_open_count++ != 0},
+      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
+                         batches, batches.Capacity())
+                     : std::move(stream)} {}
 
   ~CopyInFileHandle() final = default;
   void Close() final {}
 
   int64_t DoRead(void* buf, int64_t nr_bytes) {
-    if (_stream) {
-      const auto read =
-        _stream->Read(static_cast<char*>(buf),
-                      static_cast<duckdb::idx_t>(nr_bytes), _position);
-      _position += read;
-      return static_cast<int64_t>(read);
-    }
-    if (_reopened) {
+    if (_owned && _reopened) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "COPY FROM STDIN: unexpected re-open of a non-seekable stream"));
     }
-    // Short-circuit once CopyDone/EOF has been seen instead of re-blocking.
-    if (_state.copy_stdin_done) {
-      return 0;
+    const auto read = _stream->Read(
+      static_cast<char*>(buf), static_cast<duckdb::idx_t>(nr_bytes), _position);
+    _position += read;
+    if (_owned) {
+      _stream->Release(_position);
     }
-    auto* out = static_cast<char*>(buf);
-    int64_t read = 0;
-    while (read < nr_bytes) {
-      if (!_batch) {
-        _batch = _batches.Next();
-        if (!_batch) {
-          break;
-        }
-        _segment = 0;
-        _offset = 0;
-      }
-      const auto segment = _batch->segments[_segment].substr(_offset);
-      const auto take =
-        std::min<size_t>(segment.size(), static_cast<size_t>(nr_bytes - read));
-      std::memcpy(out + read, segment.data(), take);
-      read += static_cast<int64_t>(take);
-      _offset += take;
-      if (_offset == _batch->segments[_segment].size()) {
-        _offset = 0;
-        if (++_segment == _batch->segments.size()) {
-          _batch.Reset();
-        }
-      }
-    }
-    if (read == 0) {
-      _state.copy_stdin_done = true;
-    }
-    return read;
+    return static_cast<int64_t>(read);
   }
 
  private:
-  ConnectionContext& _state;
-  pg::CopyInBatches& _batches;
+  const bool _owned;
+  const bool _reopened;
   duckdb::shared_ptr<duckdb::RowSource> _stream;
-  bool _reopened;
   duckdb::idx_t _position = 0;
-  pg::CopyBatchLease _batch;
-  size_t _segment = 0;
-  size_t _offset = 0;
 };
 
 struct CopyOutFileHandle final : public duckdb::FileHandle {

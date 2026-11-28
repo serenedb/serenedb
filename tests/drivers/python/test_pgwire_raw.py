@@ -2013,20 +2013,23 @@ def test_copy_from_stdin_answers_a_hidden_table_as_a_missing_one(conn):
     conn.run_ok("create role copy_hidden_reader")
     try:
         conn.run_ok("set role copy_hidden_reader")
-        responses = []
+        answers = {}
         for table in ("copy_hidden_t", "copy_hidden_missing"):
-            conn.parse("", f"copy {table} from stdin")
-            conn.bind("", "")
-            conn.execute("")
-            assert conn.read_msg()[0] == "1"
-            assert conn.read_msg()[0] == "2"
-            t, payload = conn.read_msg()
-            assert t == "G"
-            responses.append(payload)
-            conn.send("c")
-            conn.sync()
-            assert errors(conn.drain_to_ready())
-        assert responses[0] == responses[1]
+            for columns in ("", " (zzz)"):
+                conn.parse("", f"copy {table}{columns} from stdin")
+                conn.bind("", "")
+                conn.execute("")
+                assert conn.read_msg()[0] == "1"
+                assert conn.read_msg()[0] == "2"
+                t, payload = conn.read_msg()
+                assert t == "G"
+                conn.send("c")
+                conn.sync()
+                found = errors(conn.drain_to_ready())
+                assert found
+                message = found[0]["M"].split("\n")[0].replace(table, "<table>")
+                answers.setdefault(table, []).append((payload, found[0]["C"], message))
+        assert answers["copy_hidden_t"] == answers["copy_hidden_missing"]
     finally:
         conn.run_ok("reset role")
         conn.run_ok("drop table if exists copy_hidden_t")

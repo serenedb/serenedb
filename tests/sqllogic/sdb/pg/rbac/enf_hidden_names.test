@@ -1,0 +1,145 @@
+statement ok
+DROP ROLE IF EXISTS ehn_reader;
+
+
+statement ok
+CREATE ROLE ehn_reader LOGIN PASSWORD 'ehn_pw';
+
+
+statement ok
+GRANT pg_read_server_files TO ehn_reader;
+
+
+statement ok
+CREATE TABLE ehn_hidden (a INTEGER, b TEXT);
+
+
+statement ok
+CREATE TABLE ehn_serial (id SERIAL, v INTEGER);
+
+
+statement ok
+CREATE TABLE ehn_visible (a INTEGER, b TEXT);
+
+
+statement ok
+GRANT SELECT ON ehn_visible TO ehn_reader;
+
+
+statement ok
+CREATE SCHEMA ehn_closed;
+
+
+statement ok
+CREATE FUNCTION ehn_closed.ehn_fn(x TEXT) RETURNS TEXT LANGUAGE SQL AS 'SELECT x';
+
+
+control substitution on
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+COPY ehn_hidden (zzz) FROM '${__TEST_DIR__}/ehn_absent.csv';
+----
+db error: ERROR: Table with name ehn_hidden does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+COPY ehn_missing (zzz) FROM '${__TEST_DIR__}/ehn_absent.csv';
+----
+db error: ERROR: Table with name ehn_missing does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+SELECT ehn_closed.ehn_fn('x') OVER ();
+----
+db error: ERROR: Aggregate Function with name ehn_fn does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+SELECT ehn_closed.ehn_missing('x') OVER ();
+----
+db error: ERROR: Aggregate Function with name ehn_missing does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+PIVOT ehn_visible ON a USING ehn_closed.ehn_fn(b);
+----
+db error: ERROR: Aggregate Function with name ehn_fn does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+PIVOT ehn_visible ON a USING ehn_closed.ehn_missing(b);
+----
+db error: ERROR: Aggregate Function with name ehn_missing does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+SHOW TABLES FROM ehn_closed;
+----
+db error: ERROR: SHOW TABLES FROM: No catalog + schema named "<slt:ignore>.ehn_closed" found.
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+SHOW TABLES FROM ehn_missing;
+----
+db error: ERROR: SHOW TABLES FROM: No catalog + schema named "<slt:ignore>.ehn_missing" found.
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+TRUNCATE ehn_serial RESTART IDENTITY;
+----
+db error: ERROR: Table with name ehn_serial does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+TRUNCATE ehn_missing RESTART IDENTITY;
+----
+db error: ERROR: Table with name ehn_missing does not exist!<slt:ignore>
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+ALTER TABLE IF EXISTS ehn_hidden ADD COLUMN s SERIAL;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+ALTER TABLE IF EXISTS ehn_missing ADD COLUMN s SERIAL;
+
+
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 'ehn_hidden' ORDER BY 1;
+----
+column_name
+a
+b
+
+
+statement ok
+DROP SCHEMA ehn_closed CASCADE;
+
+
+statement ok
+DROP TABLE ehn_visible;
+
+
+statement ok
+DROP TABLE ehn_serial;
+
+
+statement ok
+DROP TABLE ehn_hidden;
+
+
+statement ok
+DROP ROLE ehn_reader;

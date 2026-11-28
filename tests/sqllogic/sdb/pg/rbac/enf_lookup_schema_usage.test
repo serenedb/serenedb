@@ -203,6 +203,134 @@ db error: ERROR: Table with name elu_victim does not exist!<slt:ignore>
 
 
 statement ok
+CREATE SCHEMA elu_usable;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA elu_usable TO elu_reader;
+
+
+statement ok
+CREATE TABLE elu_unusable.elu_target (id INTEGER, v TEXT);
+
+
+statement ok
+INSERT INTO elu_unusable.elu_target VALUES (1, 'unusable');
+
+
+statement ok
+GRANT SELECT, UPDATE ON elu_unusable.elu_target TO elu_reader;
+
+
+statement ok
+CREATE TABLE elu_usable.elu_target (id INTEGER, v TEXT);
+
+
+statement ok
+INSERT INTO elu_usable.elu_target VALUES (1, 'usable');
+
+
+statement ok
+ALTER TABLE elu_usable.elu_target OWNER TO elu_reader;
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+SET search_path = elu_unusable, elu_usable;
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+UPDATE elu_target SET v = 'updated';
+
+
+query
+SELECT 'unusable' AS schema, v FROM elu_unusable.elu_target UNION ALL SELECT 'usable', v FROM elu_usable.elu_target ORDER BY 1;
+----
+schema	v
+unusable	unusable
+usable	updated
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+MERGE INTO elu_target USING (SELECT 1 AS id) AS s ON elu_target.id = s.id WHEN MATCHED THEN UPDATE SET v = 'merged';
+
+
+query
+SELECT 'unusable' AS schema, v FROM elu_unusable.elu_target UNION ALL SELECT 'usable', v FROM elu_usable.elu_target ORDER BY 1;
+----
+schema	v
+unusable	unusable
+usable	merged
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+ALTER TABLE elu_target ADD COLUMN s SERIAL;
+
+
+query
+SELECT id, v, s FROM elu_usable.elu_target;
+----
+id	v	s
+1	merged	1
+
+
+query
+SELECT column_name FROM information_schema.columns WHERE table_schema = 'elu_unusable' AND table_name = 'elu_target' ORDER BY 1;
+----
+column_name
+id
+v
+
+
+statement ok
+CREATE TABLE elu_unusable.elu_counter (id SERIAL, v INTEGER);
+
+
+statement ok
+INSERT INTO elu_unusable.elu_counter (v) VALUES (1), (2);
+
+
+statement ok
+GRANT ALL ON elu_unusable.elu_counter TO elu_reader;
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+CREATE TABLE elu_usable.elu_counter (id SERIAL, v INTEGER);
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+INSERT INTO elu_usable.elu_counter (v) VALUES (1), (2), (3);
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+TRUNCATE elu_counter RESTART IDENTITY;
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+INSERT INTO elu_usable.elu_counter (v) VALUES (4);
+
+
+query
+SELECT 'unusable' AS schema, id, v FROM elu_unusable.elu_counter UNION ALL SELECT 'usable', id, v FROM elu_usable.elu_counter ORDER BY 1, 2;
+----
+schema	id	v
+unusable	1	1
+unusable	2	2
+usable	1	4
+
+
+statement ok
+DROP SCHEMA elu_usable CASCADE;
+
+
+statement ok
 DROP SCHEMA elu_unusable CASCADE;
 
 

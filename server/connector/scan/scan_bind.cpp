@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/execution/operator/scan/physical_table_scan.hpp>
 #include <duckdb/parser/constraints/not_null_constraint.hpp>
@@ -668,11 +669,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
   const auto qualified = duckdb::QualifiedName::FromPath(std::move(path));
   const duckdb::EntryLookupInfo lookup{duckdb::CatalogType::INDEX_ENTRY,
                                        qualified};
-  auto found = input.binder
-                 ? input.binder->EntryRetriever().GetEntry(
-                     lookup, duckdb::OnEntryNotFound::RETURN_NULL)
-                 : duckdb::Catalog::GetEntry(
-                     context, lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+  duckdb::CatalogEntryRetriever own_retriever{context};
+  auto& retriever =
+    input.binder ? input.binder->EntryRetriever() : own_retriever;
+  auto found = retriever.GetEntry(lookup, duckdb::OnEntryNotFound::RETURN_NULL);
   if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
       !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),

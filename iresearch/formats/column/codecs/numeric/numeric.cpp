@@ -1688,12 +1688,10 @@ class WideDictionaryReader {
       _parts->Read(row, count, out);
       return;
     }
-    if (_codes.size() < count) {
-      _codes.resize(count);
-    }
-    ReadCodes(row, count, _codes.data());
+    auto* codes = Codes(count);
+    ReadCodes(row, count, codes);
     for (uint64_t i = 0; i < count; ++i) {
-      out[i] = duckdb::Load<W>(_entries + size_t{_codes[i]} * sizeof(W));
+      out[i] = duckdb::Load<W>(_entries + size_t{codes[i]} * sizeof(W));
     }
   }
 
@@ -1723,10 +1721,7 @@ class WideDictionaryReader {
     if (_parts) {
       return false;
     }
-    if (!_sel) {
-      _sel = duckdb::make_buffer<duckdb::SelectionVector>(STANDARD_VECTOR_SIZE);
-    }
-    ReadCodes(row, count, _sel->data());
+    ReadCodes(row, count, Codes(count));
     result.Dictionary(Dictionary(result.GetType()), *_sel, count);
     return true;
   }
@@ -1748,15 +1743,13 @@ class WideDictionaryReader {
         _verdicts[accepted.get_index(i)] = 1;
       }
     }
-    if (_codes.size() < count) {
-      _codes.resize(count);
-    }
-    ReadCodes(row, count, _codes.data());
+    auto* codes = Codes(count);
+    ReadCodes(row, count, codes);
     auto* out = duckdb::FlatVector::GetDataMutable<W>(result);
     idx_t kept = 0;
     for (idx_t i = 0; i < sel_count; ++i) {
       const auto at = sel.get_index(i);
-      const auto code = _codes[at];
+      const auto code = codes[at];
       if (_verdicts[code] != 0) {
         out[at] = duckdb::Load<W>(_entries + size_t{code} * sizeof(W));
         sel.set_index(kept++, at);
@@ -1788,6 +1781,14 @@ class WideDictionaryReader {
     return _dictionary;
   }
 
+  duckdb::sel_t* Codes(uint64_t count) {
+    SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+    if (!_sel) {
+      _sel = duckdb::make_buffer<duckdb::SelectionVector>(STANDARD_VECTOR_SIZE);
+    }
+    return _sel->data();
+  }
+
   void ReadCodes(uint64_t row, uint64_t count, uint32_t* out) {
     Visit([&](auto& codes) { codes.Read(row, count, out); });
     uint32_t worst = 0;
@@ -1812,7 +1813,6 @@ class WideDictionaryReader {
   FrameHeader _frames;
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
-  ScratchVector<uint32_t> _codes;
   std::vector<uint8_t> _verdicts;
   duckdb::buffer_ptr<duckdb::SelectionVector> _sel;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;

@@ -332,6 +332,17 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
   return bind;
 }
 
+duckdb::LogicalTypeId TokenType(const duckdb::LogicalType& tokens) {
+  switch (tokens.id()) {
+    case duckdb::LogicalTypeId::LIST:
+      return duckdb::ListType::GetChildType(tokens).id();
+    case duckdb::LogicalTypeId::ARRAY:
+      return duckdb::ArrayType::GetChildType(tokens).id();
+    default:
+      return tokens.id();
+  }
+}
+
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   const duckdb::vector<duckdb::LogicalType>& function_child_types,
@@ -342,14 +353,30 @@ duckdb::LogicalType BindTokenLambda(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("the lambda of a token filter takes exactly one parameter"));
   }
-  const auto& tokens = function_child_types[0];
-  const auto element = tokens.id() == duckdb::LogicalTypeId::LIST
-                         ? duckdb::ListType::GetChildType(tokens).id()
-                         : (tokens.id() == duckdb::LogicalTypeId::ARRAY
-                              ? duckdb::ArrayType::GetChildType(tokens).id()
-                              : duckdb::LogicalTypeId::VARCHAR);
-  return element == duckdb::LogicalTypeId::BLOB ? duckdb::LogicalType::BLOB
-                                                : duckdb::LogicalType::VARCHAR;
+  return TokenType(function_child_types[0]) == duckdb::LogicalTypeId::BLOB
+           ? duckdb::LogicalType::BLOB
+           : duckdb::LogicalType::VARCHAR;
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
+  duckdb::BindScalarFunctionInput& input) {
+  auto& fn = input.GetBoundFunction();
+  const auto& tokens = input.GetArguments()[0]->GetReturnType();
+  const auto element = TokenType(tokens);
+  if (element != duckdb::LogicalTypeId::VARCHAR &&
+      element != duckdb::LogicalTypeId::BLOB &&
+      element != duckdb::LogicalTypeId::SQLNULL) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(fn.GetName().GetIdentifierName(), "(): takes text or bytes, not ",
+              tokens.ToString()));
+  }
+  auto list = duckdb::LogicalType::LIST(element == duckdb::LogicalTypeId::BLOB
+                                          ? duckdb::LogicalType::BLOB
+                                          : duckdb::LogicalType::VARCHAR);
+  fn.GetArguments()[0] = list;
+  fn.SetReturnType(std::move(list));
+  return nullptr;
 }
 
 duckdb::unique_ptr<duckdb::Expression> RewriteLambdaCall(
@@ -411,16 +438,16 @@ duckdb::ScalarFunction MakeFunction(const pg::OptionGroup& group,
   return fn;
 }
 
-duckdb::ScalarFunction MakeLambdaFunction(const duckdb::LogicalType& element) {
+duckdb::ScalarFunction MakeLambdaFunction() {
   duckdb::ScalarFunction fn{
     {},
-    duckdb::LogicalType::LIST(element),
+    duckdb::LogicalType::LIST(duckdb::LogicalType::ANY),
     UnrewrittenLambdaCall,
-    nullptr,
+    BindLambdaTokens,
   };
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"value"},
-                         duckdb::LogicalType::LIST(element));
+                         duckdb::LogicalType::LIST(duckdb::LogicalType::ANY));
   signature.AddParameter(duckdb::Identifier{"predicate"},
                          duckdb::LogicalType::LAMBDA);
   fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
@@ -447,12 +474,12 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
                                      duckdb::LogicalType::BLOB));
         break;
       case pg::TemplateInput::Text:
+        if (TakesLambda(group)) {
+          set.AddFunction(MakeLambdaFunction());
+        }
         for (const auto& element :
              {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
               duckdb::LogicalType{duckdb::LogicalType::BLOB}}) {
-          if (TakesLambda(group)) {
-            set.AddFunction(MakeLambdaFunction(element));
-          }
           set.AddFunction(MakeFunction(group, element, element));
           set.AddFunction(
             MakeFunction(group, duckdb::LogicalType::LIST(element), element));

@@ -810,9 +810,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   for (const auto& e : claim.conjuncts) {
     to_index(bound(e));
   }
-  if (conjuncts.empty()) {
-    return out;
-  }
+  SDB_ASSERT(!conjuncts.empty());
   const auto tokenizers = scan.relation.ResolveTokenizers(context);
   const ColumnGetter getter = [&](const duckdb::BoundColumnRefExpression& ref)
     -> std::optional<SearchColumnInfo> {

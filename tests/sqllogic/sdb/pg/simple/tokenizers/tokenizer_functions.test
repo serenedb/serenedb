@@ -461,6 +461,20 @@ SELECT list_transform(stem_words(split_text('running dogs'::bytea), 'en_US.UTF-8
 stems	by_lambda	lambda_type	by_length
 {run,dog}	{bb,ccc}	BLOB[]	{bb,ccc}
 
+query
+SELECT filter_tokens(['a', 'bb']::VARCHAR[2], lambda x: length(x) > 1) AS text_array,
+       list_transform(filter_tokens(['a'::bytea, 'bb'::bytea]::BLOB[2], lambda x: octet_length(x) > 1), lambda t: decode(t)) AS bytes_array,
+       filter_tokens(NULL, lambda x: true) IS NULL AS null_tokens;
+----
+text_array	bytes_array	null_tokens
+{bb}	{bb}	t
+
+statement error
+SELECT filter_tokens([1, 22], lambda x: length(x) > 1);
+----
+db error: ERROR: filter_tokens(): takes text or bytes, not INTEGER[]
+
+
 # A call reads the bytes another call returns, as a pipeline step reads the
 # terms of the step before it.
 

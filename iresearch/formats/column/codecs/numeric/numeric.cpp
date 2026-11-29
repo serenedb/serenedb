@@ -881,39 +881,48 @@ IRS_FORCE_INLINE bool ScanConstant(R& reader, uint64_t start,
   return true;
 }
 
+template<typename W>
+class WideDictionaryReader;
+
 template<typename R>
-IRS_FORCE_INLINE bool ScanStored(R& reader, uint64_t start, idx_t scan_count,
+IRS_FORCE_INLINE bool ScanStored(R&, uint64_t, idx_t, duckdb::ScanVectorType,
+                                 duckdb::Vector&) noexcept {
+  return false;
+}
+
+template<typename T>
+IRS_FORCE_INLINE bool ScanStored(PlainReader<T>& reader, uint64_t start,
+                                 idx_t scan_count,
                                  duckdb::ScanVectorType scan_type,
                                  duckdb::Vector& result) {
-  if constexpr (requires { reader.StoredRows(start, scan_count); }) {
-    if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-      return false;
-    }
-    const auto* rows = reader.StoredRows(start, scan_count);
-    if (!rows) {
-      return false;
-    }
-    result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-    duckdb::FlatVector::SetData(
-      result, duckdb::data_ptr_cast(const_cast<typename R::Value*>(rows)),
-      duckdb::count_t(scan_count));
-    return true;
-  } else {
+  if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     return false;
   }
+  const auto* rows = reader.StoredRows(start, scan_count);
+  if (!rows) {
+    return false;
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  duckdb::FlatVector::SetData(result,
+                              duckdb::data_ptr_cast(const_cast<T*>(rows)),
+                              duckdb::count_t(scan_count));
+  return true;
 }
 
 template<typename R>
-IRS_FORCE_INLINE bool ScanEntries(R& reader, uint64_t start, idx_t scan_count,
+IRS_FORCE_INLINE bool ScanEntries(R&, uint64_t, idx_t, duckdb::ScanVectorType,
+                                  duckdb::Vector&) noexcept {
+  return false;
+}
+
+template<typename W>
+IRS_FORCE_INLINE bool ScanEntries(WideDictionaryReader<W>& reader,
+                                  uint64_t start, idx_t scan_count,
                                   duckdb::ScanVectorType scan_type,
                                   duckdb::Vector& result) {
-  if constexpr (requires { reader.ScanEntries(start, scan_count, result); }) {
-    return scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR &&
-           scan_count == STANDARD_VECTOR_SIZE &&
-           reader.ScanEntries(start, scan_count, result);
-  } else {
-    return false;
-  }
+  return scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR &&
+         scan_count == STANDARD_VECTOR_SIZE &&
+         reader.ScanEntries(start, scan_count, result);
 }
 
 template<typename R>
@@ -1108,6 +1117,24 @@ bool FilterEntries(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 template<typename R>
+IRS_FORCE_INLINE bool FilterCodes(R&, uint64_t, idx_t, duckdb::Vector&,
+                                  duckdb::SelectionVector&, idx_t&,
+                                  duckdb::TableFilterState&) noexcept {
+  return false;
+}
+
+template<typename W>
+IRS_FORCE_INLINE bool FilterCodes(WideDictionaryReader<W>& reader,
+                                  uint64_t start, idx_t vector_count,
+                                  duckdb::Vector& result,
+                                  duckdb::SelectionVector& sel,
+                                  idx_t& sel_count,
+                                  duckdb::TableFilterState& filter_state) {
+  return reader.FilterCodes(start, vector_count, result, sel, sel_count,
+                            filter_state);
+}
+
+template<typename R>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector& sel, idx_t& sel_count,
@@ -1158,16 +1185,10 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
                       filter_state)) {
       return;
     }
-  } else if constexpr (requires {
-                         scan.frames.FilterCodes(start, vector_count, result,
-                                                 sel, sel_count, filter_state);
-                       }) {
-    static_assert(!std::is_integral_v<typename R::Value>);
-    if (!state.dynamic_filter &&
-        scan.frames.FilterCodes(start, vector_count, result, sel, sel_count,
-                                filter_state)) {
-      return;
-    }
+  } else if (!state.dynamic_filter &&
+             FilterCodes(scan.frames, start, vector_count, result, sel,
+                         sel_count, filter_state)) {
+    return;
   }
   Scan<R>(segment, state, vector_count, result, 0,
           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
@@ -1186,16 +1207,10 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_FORCE_INLINE std::unique_ptr<FetchCache<R>> MakeFetchCache(
+IRS_NO_INLINE std::unique_ptr<FetchCache<R>> NewFetchCache(
   const ColumnSegment& segment, ColumnFetchState& state) {
   return std::make_unique<FetchCache<R>>(state.GetOrInsertHandle(segment).Ptr(),
                                          segment);
-}
-
-template<typename R>
-IRS_NO_INLINE std::unique_ptr<FetchCache<R>> NewFetchCache(
-  const ColumnSegment& segment, ColumnFetchState& state) {
-  return MakeFetchCache<R>(segment, state);
 }
 
 template<typename R>
@@ -1206,7 +1221,7 @@ IRS_NO_INLINE void FetchRowList(const ColumnSegment& segment,
                                 idx_t result_offset) {
   auto& frames = state
                    .GetOrCreateSegmentState<FetchCache<R>>(
-                     [&] { return MakeFetchCache<R>(segment, state); })
+                     [&] { return NewFetchCache<R>(segment, state); })
                    .frames;
   auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
   frames.FetchRows(rows, count, data, result_sel, result_offset);

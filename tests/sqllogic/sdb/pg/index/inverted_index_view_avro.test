@@ -48,6 +48,14 @@ SELECT count(*) FROM ((SELECT * FROM ivavro_v EXCEPT SELECT * FROM ivavro_idx)
 count
 0
 
+# A filter on a column the index does not hold runs on the rows the lookups fetch.
+
+query
+SELECT id, d FROM ivavro_idx WHERE body @@ ts_phrase('pudge') AND d > 50 ORDER BY id;
+----
+id	d
+4	99999.99
+
 # Many blocks per file and every codec: the lookups land in different blocks.
 
 statement ok
@@ -80,3 +88,70 @@ SELECT id, body, l FROM ivavro_codecs_idx WHERE body @@ ts_phrase('pudge') AND i
 id	body	l
 199400	pudge row 199400	{199400,199401}
 199400	pudge row 199400	{199400,199401}
+
+# Until a refresh the index keeps the row ids of the files as they were. A file rewritten since
+# serves the record an id names in it now (1); an id past the records of its block (1), past the
+# file's end (2), inside its header (3), on bytes that read as a negative record count (4), as a
+# block without the file's sync marker after it (5) or as a block running past the file's end (6)
+# fetches nothing.
+
+statement ok
+COPY (SELECT i AS id, 'pudge row ' || i AS body FROM generate_series(1, 3) t(i)) TO '${__TEST_DIR__}/ivstale_1.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_2.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_3.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_4.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_5.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+COPY (SELECT 1 AS id, 'pudge row one' AS body) TO '${__TEST_DIR__}/ivstale_6.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+CREATE VIEW ivstale_v AS SELECT * FROM read_avro('${__TEST_DIR__}/ivstale_*.avro');
+
+statement ok
+CREATE INDEX ivstale_idx ON ivstale_v USING inverted(id, body ivavro_en);
+
+query
+SELECT body FROM ivstale_idx WHERE body @@ ts_phrase('pudge') ORDER BY body;
+----
+body
+pudge row 1
+pudge row 2
+pudge row 3
+pudge row one
+pudge row one
+pudge row one
+pudge row one
+pudge row one
+
+statement ok
+COPY (SELECT 9 AS id, 'creep row nine' AS body) TO '${__TEST_DIR__}/ivstale_1.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, 'creep' AS body) TO '${__TEST_DIR__}/ivstale_2.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, 'creep' AS body) TO '${__TEST_DIR__}/ivstale_3.avro' (FORMAT avro, METADATA {'pad': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'});
+
+statement ok
+COPY (SELECT 9 AS id, repeat('a', 1000) AS body) TO '${__TEST_DIR__}/ivstale_4.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, repeat('b', 1000) AS body) TO '${__TEST_DIR__}/ivstale_5.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT 9 AS id, repeat('Ād', 300) AS body) TO '${__TEST_DIR__}/ivstale_6.avro' (FORMAT avro);
+
+query
+SELECT body FROM ivstale_idx WHERE body @@ ts_phrase('pudge');
+----
+body
+creep row nine

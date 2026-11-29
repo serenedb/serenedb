@@ -335,24 +335,22 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
   : _context{&context} {
   const bool temporary = catalog.GetAttached().IsTemporary();
   auto dictionaries = DictionaryCatalog(context, catalog);
-  const auto find = [&](const InvertedIndexField& field) {
-    const auto dict =
-      dictionaries
-        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
-        : nullptr;
-    if (!dict && temporary) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                      ERR_MSG("text search dictionary with OID ",
-                              field.text_dictionary, " does not exist"));
-    }
-    return dict;
-  };
   const auto& bindings = config.Bindings();
   for (const auto& [field_id, field] : config.fields) {
     Field resolved;
     if (field.HasTextDictionary()) {
-      if (!find(field)) {
+      const auto dict =
+        dictionaries
+          ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+              dictionaries->GetCatalogTransaction(context),
+              field.text_dictionary)
+          : nullptr;
+      if (!dict && temporary) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                        ERR_MSG("text search dictionary with OID ",
+                                field.text_dictionary, " does not exist"));
+      }
+      if (!dict) {
         continue;
       }
       const auto it = bindings.find(field_id);

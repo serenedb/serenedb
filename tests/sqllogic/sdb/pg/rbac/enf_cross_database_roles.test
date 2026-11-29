@@ -190,6 +190,57 @@ DROP DATABASE ecdr_project_db;
 db error: ERROR: cannot drop the currently open database
 
 
+statement ok
+GRANT SELECT ON public.ecdr_boss TO pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE FUNCTION public.ecdr_count(t TEXT) RETURNS TABLE (n BIGINT) LANGUAGE SQL SECURITY DEFINER
+AS $$ SELECT count(*) FROM query_table(t) $$;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+ALTER FUNCTION public.ecdr_count(TEXT) OWNER TO pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE VIEW public.ecdr_view AS SELECT 1 AS x;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+ALTER VIEW public.ecdr_view OWNER TO pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+SELECT n FROM public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
+----
+db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+
+
+connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
+statement error
+SELECT n FROM ecdr_tenant_db.public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
+----
+db error: ERROR: permission denied for function ecdr_count
+
+
+connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
+statement error
+SELECT x FROM ecdr_tenant_db.public.ecdr_view;
+----
+db error: ERROR: permission denied for view ecdr_view
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+GRANT CREATE ON SCHEMA ${__DATABASE__}.public TO ecdr_victim GRANTED BY pg_database_owner;
+
+
 connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
 query
 SELECT x FROM public.ecdr_owned;
@@ -214,10 +265,11 @@ boss
 
 
 query
-SELECT has_schema_privilege('ecdr_tenant', 'public', 'CREATE') AS tenant_creates;
+SELECT has_schema_privilege('ecdr_tenant', 'public', 'CREATE') AS tenant_creates,
+       has_schema_privilege('ecdr_victim', 'public', 'CREATE') AS victim_creates;
 ----
-tenant_creates
-f
+tenant_creates	victim_creates
+f	f
 
 
 query

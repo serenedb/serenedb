@@ -49,6 +49,39 @@ COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin' (FORMAT binary);
 db error: ERROR: COPY FROM: truncated row
 
 
+query
+SELECT octet_length(content) AS bytes FROM read_blob('${__TEST_DIR__}/cbp.bin');
+----
+bytes
+18800021
+
+
+statement count 1
+COPY (
+  SELECT substr(content, 1, 14100019) || '\xfffe'::BYTEA || substr(content, 14100022)
+  FROM read_blob('${__TEST_DIR__}/cbp.bin')
+) TO '${__TEST_DIR__}/cbp_negative_count.bin' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: negative field count
+
+
+statement count 1
+COPY (
+  SELECT substr(content, 1, 14100021) || '\xfffffffe'::BYTEA || substr(content, 14100026)
+  FROM read_blob('${__TEST_DIR__}/cbp.bin')
+) TO '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: negative field length
+
+
 statement count 1
 COPY (
   SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000004deadbeef'::BYTEA || substr(content, 20)

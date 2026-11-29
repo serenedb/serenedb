@@ -102,8 +102,12 @@ struct VectorSink {
   }
 
   void Varchar(std::string_view s) {
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
+    auto& slot = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row];
+    if (s.size() <= duckdb::string_t::INLINE_LENGTH) {
+      slot = duckdb::string_t{s.data(), static_cast<uint32_t>(s.size())};
+      return;
+    }
+    slot = duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
   }
 
   void Blob(duckdb::string_t v) {

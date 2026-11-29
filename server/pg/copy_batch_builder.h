@@ -40,6 +40,8 @@ size_t WalkBinaryRows(std::string_view bytes, size_t pos,
 
 size_t BinaryCopyHeaderExtension(std::string_view header);
 
+[[noreturn]] void ThrowCopyFormat(std::string_view message);
+
 enum class CopyBatchFormat : uint8_t {
   Binary,
   Raw,

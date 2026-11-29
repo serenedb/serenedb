@@ -526,41 +526,87 @@ struct PgNumeric {
   std::string_view digits;
 };
 
-uint16_t ReadNumericWord(std::string_view data, size_t& offset) {
-  if (data.size() - offset < sizeof(uint16_t)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                    ERR_MSG("insufficient data left in message"));
-  }
-  const uint16_t word = absl::big_endian::Load16(data.data() + offset);
-  offset += sizeof(uint16_t);
-  return word;
+[[noreturn]] void ThrowNumericTruncated() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                  ERR_MSG("insufficient data left in message"));
 }
 
 bool ReadPgNumeric(std::string_view data, PgNumeric& value) {
-  size_t offset = 0;
-  const uint16_t ndigits = ReadNumericWord(data, offset);
-  value.weight = static_cast<int16_t>(ReadNumericWord(data, offset));
-  value.sign = ReadNumericWord(data, offset);
+  constexpr size_t kHeader = 4 * sizeof(uint16_t);
+  if (data.size() < kHeader) {
+    ThrowNumericTruncated();
+  }
+  const char* const bytes = data.data();
+  const uint16_t ndigits = absl::big_endian::Load16(bytes);
+  value.weight = static_cast<int16_t>(absl::big_endian::Load16(bytes + 2));
+  value.sign = absl::big_endian::Load16(bytes + 4);
   if (value.sign != kNumericPositive && value.sign != kNumericNegative &&
       value.sign != kNumericNaN && value.sign != kNumericPositiveInfinity &&
       value.sign != kNumericNegativeInfinity) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("invalid sign in external \"numeric\" value"));
   }
-  value.dscale = ReadNumericWord(data, offset);
+  value.dscale = absl::big_endian::Load16(bytes + 6);
   if ((value.dscale & kNumericDscaleMask) != value.dscale) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("invalid scale in external \"numeric\" value"));
   }
-  const auto digits = offset;
-  for (uint16_t i = 0; i < ndigits; ++i) {
-    if (ReadNumericWord(data, offset) >= kNumericBase) {
+  const size_t end = kHeader + size_t{ndigits} * sizeof(uint16_t);
+  if (data.size() < end) {
+    ThrowNumericTruncated();
+  }
+  for (size_t at = kHeader; at < end; at += sizeof(uint16_t)) {
+    if (absl::big_endian::Load16(bytes + at) >= kNumericBase) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("invalid digit in external \"numeric\" value"));
     }
   }
-  value.digits = data.substr(digits, offset - digits);
-  return offset == data.size();
+  value.digits = data.substr(kHeader, end - kHeader);
+  return end == data.size();
+}
+
+constexpr uint64_t kPow10[] = {1,
+                               10,
+                               100,
+                               1000,
+                               10000,
+                               100000,
+                               1000000,
+                               10000000,
+                               100000000,
+                               1000000000,
+                               10000000000,
+                               100000000000,
+                               1000000000000,
+                               10000000000000,
+                               100000000000000,
+                               1000000000000000};
+
+uint64_t SmallNumericMagnitude(const PgNumeric& value, int32_t scale) {
+  const auto ndigits = static_cast<int32_t>(value.digits.size() / 2);
+  const int32_t dscale = value.dscale;
+  uint64_t acc = 0;
+  uint32_t round_digit = 0;
+  for (int32_t i = 0; i < ndigits; ++i) {
+    uint32_t group = absl::big_endian::Load16(value.digits.data() + i * 2);
+    const int32_t exponent = 4 * (value.weight - i);
+    const int32_t below = -dscale - exponent;
+    if (below >= 4) {
+      group = 0;
+    } else if (below > 0) {
+      group = group / kPow10[below] * kPow10[below];
+    }
+    const int32_t target = exponent + scale;
+    if (target >= 0) {
+      acc += group * kPow10[target];
+    } else if (target > -4) {
+      acc += group / kPow10[-target];
+      round_digit = group / kPow10[-target - 1] % 10;
+    } else if (target == -4) {
+      round_digit = group / 1000;
+    }
+  }
+  return acc + (round_digit >= 5 ? 1 : 0);
 }
 
 // PG NUMERIC binary -> an unsigned magnitude (a base-10 integer scaled by
@@ -573,6 +619,10 @@ bool PgNumericMagnitude(const PgNumeric& value, int32_t scale,
   const auto ndigits = static_cast<int32_t>(value.digits.size() / 2);
   const int32_t weight = value.weight;
   const int32_t dscale = value.dscale;
+  if (4 * (weight + 1) + scale <= 19) {
+    magnitude = SmallNumericMagnitude(value, scale);
+    return true;
+  }
   // Accumulate value*10^scale MSB-first, taking only the decimal digits at
   // exponent >= -scale; the running total never exceeds the final magnitude
   // (concat-then-divide would overflow uint128 on a full-precision

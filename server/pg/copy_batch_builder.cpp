@@ -31,30 +31,27 @@
 #include "pg/copy_binary.h"
 
 namespace sdb::pg {
-namespace {
 
-[[noreturn]] void ThrowFormat(std::string_view message) {
+void ThrowCopyFormat(std::string_view message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("COPY FROM: ", message));
 }
 
-}  // namespace
-
 size_t BinaryCopyHeaderExtension(std::string_view header) {
   if (header.substr(0, kPgCopySignature.size()) != kPgCopySignature) {
-    ThrowFormat("invalid PGCOPY signature");
+    ThrowCopyFormat("invalid PGCOPY signature");
   }
   const auto flags = absl::big_endian::Load32(header.data() + 11);
   if ((flags & (1U << 16)) != 0) {
-    ThrowFormat("invalid COPY file header (WITH OIDS)");
+    ThrowCopyFormat("invalid COPY file header (WITH OIDS)");
   }
   if (((flags & ~(1U << 16)) >> 16) != 0) {
-    ThrowFormat("unrecognized critical flags in COPY file header");
+    ThrowCopyFormat("unrecognized critical flags in COPY file header");
   }
   const auto ext =
     static_cast<int32_t>(absl::big_endian::Load32(header.data() + 15));
   if (ext < 0) {
-    ThrowFormat("invalid COPY file header (missing length)");
+    ThrowCopyFormat("invalid COPY file header (missing length)");
   }
   return static_cast<size_t>(ext);
 }
@@ -171,7 +168,7 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
   }
   if (_ended) {
     if (pos != bytes.size()) {
-      ThrowFormat("received copy data after EOF marker");
+      ThrowCopyFormat("received copy data after EOF marker");
     }
     return false;
   }
@@ -218,7 +215,7 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
           static_cast<int16_t>(absl::big_endian::Load16(_scratch.data()));
         if (fields == kPgCopyTrailer) {
           if (pos != bytes.size()) {
-            ThrowFormat("received copy data after EOF marker");
+            ThrowCopyFormat("received copy data after EOF marker");
           }
           _partial.clear();
           _open = false;
@@ -227,7 +224,7 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
                  AddRows(bytes.substr(run_begin, run_end - run_begin), stable);
         }
         if (fields < 0) {
-          ThrowFormat("negative field count");
+          ThrowCopyFormat("negative field count");
         }
         _fields = static_cast<size_t>(fields);
         _field = 0;
@@ -252,7 +249,7 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
           break;
         }
         if (length < 0) {
-          ThrowFormat("negative field length");
+          ThrowCopyFormat("negative field length");
         }
         _skip = static_cast<size_t>(length);
         _state = Field::Data;
@@ -292,10 +289,10 @@ void CopyBatchBuilder::Finish() {
     return;
   }
   if (!_header_done) {
-    ThrowFormat("invalid PGCOPY signature");
+    ThrowCopyFormat("invalid PGCOPY signature");
   }
   if (_open) {
-    ThrowFormat("truncated row");
+    ThrowCopyFormat("truncated row");
   }
 }
 

@@ -120,6 +120,8 @@ class MergePlan {
 
   SegmentInputs TakeInputs() noexcept { return std::move(_inputs); }
 
+  std::vector<ColumnBytes> DecodedColumns() const;
+
   MergeWorkers Workers() const {
     return {duckdb::TaskScheduler::GetScheduler(_db), _pool, _threads};
   }

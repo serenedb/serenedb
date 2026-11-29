@@ -361,8 +361,8 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
                                RawField{value});
       ASSERT_TRUE(writer->valid());
       writer->commit();
-      ASSERT_LT(0u, writer->GetColWriter()->StagedBytes());
-      ASSERT_LE(writer->GetColWriter()->StagedBytes(),
+      ASSERT_LT(0u, writer->GetColWriter()->Staged().total);
+      ASSERT_LE(writer->GetColWriter()->Staged().total,
                 writer->memory_active());
     }
     ASSERT_EQ(kStagedDocs, writer->buffered_docs());
@@ -486,8 +486,8 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
       writer->commit();
     }
     ASSERT_EQ(kStagedDocs, writer->buffered_docs());
-    EXPECT_LT(0u, writer->GetColWriter()->StagedBytes());
-    EXPECT_LE(writer->GetColWriter()->StagedBytes(), writer->memory_active());
+    EXPECT_LT(0u, writer->GetColWriter()->Staged().total);
+    EXPECT_LE(writer->GetColWriter()->Staged().total, writer->memory_active());
 
     irs::SegmentMeta flushed;
     flushed.name = segment.name;
@@ -536,7 +536,11 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
       writer->commit();
     }
     ASSERT_EQ(kDocs, writer->buffered_docs());
-    ASSERT_LT(0u, writer->memory_active());
+    if (sorted) {
+      ASSERT_LT(0u, writer->memory_active());
+    } else {
+      ASSERT_EQ(0u, writer->memory_active());
+    }
     ASSERT_TRUE(writer->remove(irs::doc_limits::min() + 7));
     irs::SegmentMeta flushed;
     flushed.name = segment.name;

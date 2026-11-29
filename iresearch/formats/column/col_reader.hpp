@@ -60,6 +60,13 @@ struct ColFooter {
   std::vector<uint64_t> row_group_starts;
 };
 
+struct ColumnBytes {
+  field_id id = field_limits::invalid();
+  uint64_t bytes = 0;
+};
+
+uint64_t NullRowBytes(const duckdb::LogicalType& type);
+
 class ColReader final {
  public:
   ColReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -98,6 +105,9 @@ class ColReader final {
     return _base ? _base->RowGroupStarts() : _row_group_starts;
   }
 
+  void SetDecodedBytes(std::span<const ColumnBytes> columns);
+  uint64_t DecodedBytes(field_id id) const noexcept;
+
  private:
   void Index(const ColumnReader& column);
   void Adopt(ColFooter footer);
@@ -114,6 +124,7 @@ class ColReader final {
   std::vector<std::unique_ptr<NormColumnReader>> _norm_columns;
   irs::containers::FlatHashMap<field_id, const NormColumnReader*> _norm_by_id;
   std::vector<uint64_t> _row_group_starts;
+  irs::containers::FlatHashMap<field_id, uint64_t> _decoded;
 };
 
 }  // namespace irs

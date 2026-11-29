@@ -214,7 +214,12 @@ WrittenSegment MergeSegments(duckdb::DatabaseInstance& db,
   if (!merged) {
     return {};
   }
-  return {.files = std::move(tracker), .inputs = plan.TakeInputs()};
+  return {
+    .files = std::move(tracker),
+    .inputs = plan.TakeInputs(),
+    .decoded = options.record_decoded_sizes ? plan.DecodedColumns()
+                                            : std::vector<ColumnBytes>{},
+  };
 }
 
 }  // namespace irs

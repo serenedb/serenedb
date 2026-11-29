@@ -40,9 +40,11 @@
 #include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/partition_tasks.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -427,6 +429,70 @@ void KeyOrder::Finish() {
   }
   _parts = {};
   _order->Finish();
+}
+
+SortFootprint InputSortFootprint(const SubReader& input,
+                                 std::span<const SortKey> spec) {
+  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
+  SortFootprint footprint{.rows = input.docs_count()};
+  if (const auto* columns = input.GetColReader()) {
+    uint64_t null_row = 0;
+    for (const auto* column : columns->Columns()) {
+      footprint.widest_column = std::max(footprint.widest_column,
+                                         columns->DecodedBytes(column->Id()));
+      null_row = std::max(null_row, NullRowBytes(column->Type()));
+    }
+    footprint.widest_column =
+      std::max(footprint.widest_column, footprint.rows * null_row);
+    for (const auto& key : spec) {
+      const auto* column = columns->Column(key.column);
+      if (!column) {
+        continue;
+      }
+      const auto width = duckdb::RowSort::KeyWidth(column->Type());
+      footprint.key_width =
+        footprint.key_width == kVariable || width == kVariable
+          ? kVariable
+          : footprint.key_width + width;
+      footprint.key_bytes += columns->DecodedBytes(key.column);
+    }
+  }
+  for (const auto id : input.field_ids()) {
+    for (const auto* field : input.fields(id)) {
+      footprint.widest_term = std::max(
+        footprint.widest_term,
+        ReorderedPostings::BufferBytes(field->docs_count(),
+                                       field->total_term_freq(),
+                                       field->meta().index_features));
+    }
+  }
+  return footprint;
+}
+
+void AddSortFootprint(SortFootprint& total,
+                      const SortFootprint& input) noexcept {
+  total.rows += input.rows;
+  total.widest_column += input.widest_column;
+  total.widest_term += input.widest_term;
+  total.key_bytes += input.key_bytes;
+  total.key_width = std::max(total.key_width, input.key_width);
+}
+
+uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
+  constexpr uint64_t kOrderRowBytes =
+    2 * sizeof(uint32_t) + sizeof(doc_id_t) + sizeof(uint16_t);
+  constexpr uint64_t kKeptRowBytes =
+    sizeof(uint32_t) + 2 * sizeof(doc_id_t) + sizeof(uint16_t);
+  if (total.key_width == 0) {
+    return 0;
+  }
+  const auto variable = total.key_width == duckdb::DConstants::INVALID_INDEX;
+  const auto order =
+    total.rows * (duckdb::RowSort::KeySize(total.key_width) + kOrderRowBytes) +
+    (variable ? 2 * total.key_bytes : 0);
+  const auto kept = total.rows * kKeptRowBytes +
+                    std::max(total.widest_column, total.widest_term);
+  return std::max(order, kept);
 }
 
 }  // namespace irs

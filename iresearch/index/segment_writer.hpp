@@ -173,7 +173,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   }
 
   size_t StagedColumnBytes() const noexcept {
-    return _col_writer ? _col_writer->StagedBytes() : 0;
+    return _col_writer ? _col_writer->Staged().total : 0;
   }
 
   // Owning per-op encoding config (the snapshot's InvertedIndex): flush encodes
@@ -310,6 +310,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   std::vector<CopiedRows> _copied_rows;
   doc_id_t _batch_first_doc_id = doc_limits::eof();
   bool _initialized = false;
+  bool _sealed = false;
   bool _valid = true;
   bool _deferred_columns = false;
 };

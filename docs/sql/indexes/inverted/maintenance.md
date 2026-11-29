@@ -108,6 +108,8 @@ A table holds its committed rows in memory, indexed and searchable, together wit
 
 Lower `segment_memory_max` to cap that peak, raise it for larger segments and less compaction work.
 
+A table with a [sort key](../../statements/create_table/index.md#sort-keys) counts the memory its sorting needs within `segment_memory_max`: a large write to it produces smaller segments than the same write to a table without one, and it writes its rows from memory to disk sooner. The difference is largest for tables with few, narrow columns. Writing those rows to disk in key order runs on the server's merge threads, a quarter of its CPU cores minus one and at least one; each merge thread beyond the first can add the memory of one more column of those rows, or of one more indexed term's occurrences, on top of that limit.
+
 ```sql
 CREATE TABLE docs (id BIGINT, body TEXT)
   WITH (segment_memory_max = 134217728);  -- 128 MB

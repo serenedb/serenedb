@@ -229,8 +229,11 @@ A table can declare a sort key after the column list as `SORTED BY (column [ASC 
 <SqlLogicTest id="sql/statements/create_table/index/example_031" />
 
 -   Each key is a column of the table, listed in key order. A key is ascending unless it says `DESC`. NULLs come last in an ascending key and first in a descending one, as in PostgreSQL's `ORDER BY`, unless `NULLS FIRST` or `NULLS LAST` says otherwise. The table's definition always shows both, as in `SORTED BY (service ASC NULLS LAST, ts DESC NULLS FIRST)`.
--   The key is kept in the table's definition. Rows are stored in the order they are written, not in key order.
--   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key.
+-   Rows are stored on disk in key order: when the table writes its recent rows to disk, by itself or with `VACUUM (FLUSH_TABLE)`, when a large write stores its rows as segments of their own, and when segments are merged. The most recent rows, which the table still holds in memory, are in the order they were written. Rows with equal keys are stored in no particular order.
+-   Rows close in key order are stored together, so key columns compress better, and a filter on a numeric, date or timestamp key column skips the groups of rows it cannot match (see [Numeric columns](../../indexes/inverted/columnstore.md#numeric-columns)).
+-   A merge in key order takes at most 1024 segments: background compaction merges at most 1024 at a time, and `VACUUM (COMPACT_TABLE)` takes several merges for a table of more segments.
+-   An `UPDATE` that sets a key column writes the changed rows anew, as an `INSERT` does, rather than updating them in place.
+-   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key. A key column cannot be dropped or change its type: `ALTER TABLE ... DROP COLUMN` fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`, and `ALTER COLUMN ... TYPE` with `cannot alter column "<column>" because it is part of the sort key of relation "<table>"`.
 -   A key is a stored column: an expression, a `COLLATE` clause, a column declared with a collation or a generated column is rejected.
 -   A column of type `VARIANT`, `INTERVAL`, `TIMETZ` or `BIT`, or a struct, list or array holding one, is rejected as a key, because `ORDER BY` orders these values by a normalized form rather than as stored; a `MAP` or `UNION` holding one is accepted.
 

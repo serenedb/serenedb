@@ -69,18 +69,26 @@ class SegmentAllDocs : public lead::Node {
 
 }  // namespace
 
-std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::Open(
-  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
-  const SegmentMeta& meta, const IndexReaderOptions& options,
-  std::shared_ptr<const FileTracker> files) {
-  SegmentInputs inputs{
+SegmentInputs SegmentReaderImpl::OpenInputs(duckdb::DatabaseInstance& db,
+                                             duckdb::FileSystem& fs,
+                                             std::string_view root,
+                                             const SegmentMeta& meta,
+                                             const IndexReaderOptions& options) {
+  return {
     .col = std::make_unique<ColReader>(db, fs, root, meta.name,
                                        (meta.kinds & kColFile) != 0,
                                        duckdb::MappedFileAccess::RANDOM),
     .idx = std::make_unique<IdxReader>(
       fs, root, meta.name, (meta.kinds & kIdxFile) != 0, options.hnsw_bases),
   };
-  return Open(db, fs, root, meta, options, std::move(files), std::move(inputs));
+}
+
+std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::Open(
+  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
+  const SegmentMeta& meta, const IndexReaderOptions& options,
+  std::shared_ptr<const FileTracker> files) {
+  return Open(db, fs, root, meta, options, std::move(files),
+              OpenInputs(db, fs, root, meta, options));
 }
 
 std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::Open(

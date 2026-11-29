@@ -20,8 +20,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
 
 namespace irs {
@@ -46,6 +49,16 @@ std::span<const doc_id_t> SlotDocs(const ManagedVector<doc_id_t>& docs,
 }
 
 }  // namespace
+
+uint64_t FieldsInverter::ReorderBytes() const noexcept {
+  uint64_t bytes = 0;
+  for (const auto& member : _terms) {
+    if (member.field) {
+      bytes = std::max(bytes, ReorderScratchBytes(*member.field));
+    }
+  }
+  return bytes;
+}
 
 void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
                            std::span<const BasicTermReader* const> extra,

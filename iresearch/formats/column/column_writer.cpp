@@ -167,25 +167,6 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
   sink.push_back(std::move(m));
 }
 
-void CertifyStaged(duckdb::Vector& vector) {
-  switch (vector.GetType().InternalType()) {
-    case duckdb::PhysicalType::VARCHAR:
-      duckdb::StringVector::AddAuxiliaryData(
-        vector, std::make_unique<ImmutablePayloads>());
-      return;
-    case duckdb::PhysicalType::STRUCT:
-      for (auto& child : duckdb::StructVector::GetEntries(vector)) {
-        CertifyStaged(child);
-      }
-      return;
-    case duckdb::PhysicalType::LIST:
-      CertifyStaged(duckdb::ListVector::GetChildMutable(vector));
-      return;
-    default:
-      return;
-  }
-}
-
 void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
                     duckdb::idx_t count) {
   auto& validity = duckdb::FlatVector::ValidityMutable(vec);
@@ -641,7 +622,7 @@ void ColumnWriter::Reorder(std::span<const uint32_t> new2old) {
   duckdb::Vector all{_type, rows};
   duckdb::idx_t at = 0;
   for (duckdb::idx_t c = 0; c != chunks; ++c) {
-    CertifyStaged(staged[c].data);
+    CertifyPayloads(staged[c].data);
     duckdb::ImmutableStrings::Copy(staged[c].data, all, staged[c].count, 0, at);
     at += staged[c].count;
   }
@@ -672,6 +653,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
       _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
     return _staged[_staged_chunks - 1];
   }
+  SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
     auto& alloc = duckdb::Allocator::Get(_owner->Database());
     auto& cache = _staged_caches.emplace_back(

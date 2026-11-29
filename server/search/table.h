@@ -40,6 +40,8 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_meta.hpp>
 #include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -94,6 +96,7 @@ struct TableUnit {
   std::vector<PatchedRows> patched;
   uint64_t first = 0;
   bool piece = false;
+  irs::SortFootprint sort;
 };
 
 void MergePatches(std::vector<irs::FieldPatch>& patches,
@@ -292,7 +295,8 @@ class Table final {
   Table(duckdb::FileSystem& fs, std::string root,
         irs::IndexReaderOptions options,
         std::shared_ptr<irs::ReleasedSegments> released,
-        std::shared_ptr<const catalog::InvertedIndexConfig> config);
+        std::shared_ptr<const catalog::InvertedIndexConfig> config,
+        std::vector<irs::SortKey> sort);
   ~Table();
 
   std::shared_ptr<const TableState> State() const;
@@ -367,6 +371,8 @@ class Table final {
   std::shared_ptr<const TableState> Replace(Tick tick,
                                             Replacement&& replacement);
   std::shared_ptr<TableUnit> SegmentUnit(OwnSegment&& segment) const;
+  std::shared_ptr<TableUnit> PieceUnit(
+    std::shared_ptr<const irs::SegmentReaderImpl> reader, uint64_t first) const;
 
   void Reopen(Tick tick, std::span<const uint64_t> units)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
@@ -422,9 +428,7 @@ class Table final {
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};
+  std::vector<irs::SortKey> _sort;
 };
-
-std::shared_ptr<TableUnit> PieceUnit(
-  std::shared_ptr<const irs::SegmentReaderImpl> reader, uint64_t first);
 
 }  // namespace sdb::search

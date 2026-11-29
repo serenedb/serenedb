@@ -46,6 +46,7 @@
 #include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/store/storage.hpp>
@@ -203,7 +204,7 @@ Store::Store(std::shared_ptr<catalog::DatabaseDirectory> directory,
              std::string path, bool in_memory, bool read_only,
              duckdb::idx_t db_id, duckdb::idx_t id,
              const catalog::SearchTableOptions& options,
-             const duckdb::ColumnList& columns)
+             const duckdb::ColumnList& columns, std::vector<irs::SortKey> sort)
   : _id{id},
     _db_id{db_id},
     _directory{std::move(directory)},
@@ -214,7 +215,8 @@ Store::Store(std::shared_ptr<catalog::DatabaseDirectory> directory,
     _table_columns{TableColumns(columns)},
     _row_group_size{options.row_group_size},
     _block_size{options.block_size},
-    _compression{DeclaredCompression(columns)} {
+    _compression{DeclaredCompression(columns)},
+    _sort{std::move(sort)} {
   if (!options.optimize_top_k.empty()) {
     _topk_options = ParseScorerExpression(nullptr, options.optimize_top_k);
     _topk_scorer = MakeScorer(*_topk_options);
@@ -288,6 +290,7 @@ void Store::Open() {
   writer_options.reader_options = ReaderOptions();
   writer_options.released = released;
   writer_options.pack = !OwnsFiles();
+  writer_options.sort = _sort;
   if (!IsSearchTable()) {
     SDB_IF_FAILURE("segment_1000_docs_max") {
       writer_options.segment_docs_max = 1000;
@@ -300,7 +303,7 @@ void Store::Open() {
   {
     absl::MutexLock lock{&_layout_mutex};
     _table = std::make_unique<Table>(fs, _root, ReaderOptions(), released,
-                                     _layout.published_config);
+                                     _layout.published_config, _sort);
   }
   if (IsSearchTable() && _writer) {
     _piece_root = fs.JoinPath(memory, "pieces");
@@ -309,6 +312,7 @@ void Store::Open() {
     piece_options.merge_pool = GetSearchEngine().MergePool();
     piece_options.reader_options = ReaderOptions();
     piece_options.pack = true;
+    piece_options.record_decoded_sizes = !_sort.empty();
     _piece_writer =
       irs::IndexWriter::Make(db, fs, _piece_root, std::move(piece_options));
   }
@@ -421,7 +425,7 @@ Store::Piece Store::StartPiece() {
 }
 
 void Store::PiecesAdded() noexcept {
-  if (_table->PieceBytes() + _table->DirtyBytes() < _segment_memory_max &&
+  if (PieceBytes() + _table->DirtyBytes() < _segment_memory_max &&
       !_table->HasMergeRun()) {
     return;
   }
@@ -472,7 +476,7 @@ void Store::MaintainPieces() {
   for (;;) {
     {
       absl::MutexLock lock{&_write_out_mutex};
-      const auto pieces = _table->PieceBytes();
+      const auto pieces = PieceBytes();
       const auto dirty = _table->DirtyBytes();
       if (pieces + dirty < _segment_memory_max) {
         const auto run = _table->MergeRun();
@@ -567,7 +571,8 @@ bool Store::MergePiecesLocked(
     folded.push_back(piece->reader->Patches());
   }
   std::vector<std::shared_ptr<TableUnit>> added;
-  added.push_back(PieceUnit(std::move(merged.reader), pieces.front()->first));
+  added.push_back(
+    _table->PieceUnit(std::move(merged.reader), pieces.front()->first));
   CommitReplace(ids, folded, std::move(added), std::move(merged.maps), 0,
                 /*logged=*/false);
   SDB_PARK_ONCE_ON_FAILURE("pause_search_pieces_merged");
@@ -630,7 +635,8 @@ bool Store::WriteOutLocked() {
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->docs;
-    if (docs > irs::doc_limits::kMaxDocs) {
+    if (docs > irs::doc_limits::kMaxDocs ||
+        (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
       pieces.resize(i);

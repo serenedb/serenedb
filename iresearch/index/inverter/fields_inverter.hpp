@@ -882,6 +882,8 @@ class FieldsInverter : util::Noncopyable {
     return _arena.AllocationSize() + FieldsMemory();
   }
 
+  uint64_t ReorderBytes() const noexcept;
+
   void Reset() noexcept {
     for (auto& member : _terms) {
       if (member.field) {

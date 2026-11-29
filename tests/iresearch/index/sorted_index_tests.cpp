@@ -28,12 +28,14 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <duckdb/common/sorting/row_sort.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/main/connection.hpp>
 #include <functional>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -564,6 +566,68 @@ TEST_P(SortedIndexTestCase, a_flush_in_feed_order_tells_nothing) {
   ASSERT_EQ(1, flushed.size());
   EXPECT_TRUE(flushed.front().fed_docs.empty());
   ASSERT_TRUE(trx.Commit());
+}
+
+TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
+  constexpr size_t kLimit = size_t{256} << 10;
+  constexpr irs::doc_id_t kDocs = 20000;
+  const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
+  const auto key_bytes =
+    duckdb::RowSort::KeySize(
+      duckdb::RowSort::KeyWidth(duckdb::LogicalType::BIGINT)) +
+    sizeof(uint32_t);
+  for (const bool sorted : {false, true}) {
+    SCOPED_TRACE(sorted);
+    auto options = tests::CsDefaultWriterOptions();
+    options.column_options = SketchedColumns;
+    options.segment_memory_max = kLimit;
+    if (sorted) {
+      options.sort = spec;
+    }
+    const auto dir = MemoryDir();
+    auto writer = open_writer(dir, tests::kOmCreate, std::move(options));
+    auto trx = writer->GetBatch();
+    for (irs::doc_id_t i = 0; i != kDocs; ++i) {
+      auto doc = trx.Insert();
+      WriteValue(doc, kTypedColumn, duckdb::LogicalType::BIGINT,
+                 duckdb::Value::BIGINT((int64_t{i} * 7919) % kDocs));
+    }
+    ASSERT_TRUE(trx.Commit());
+    ASSERT_TRUE(writer->RefreshCommit());
+    const auto reader = writer->GetSnapshot();
+    const auto segments = Segments(reader);
+    EXPECT_EQ(kDocs, reader.docs_count());
+    if (!sorted) {
+      EXPECT_EQ(1, segments.size());
+      continue;
+    }
+    EXPECT_LT(1, segments.size());
+    for (const auto* segment : segments) {
+      EXPECT_LE(segment->docs_count() * key_bytes, kLimit);
+      ExpectSorted(*segment, spec);
+    }
+  }
+}
+
+TEST_P(SortedIndexTestCase, a_compaction_merges_at_most_the_sorted_inputs_max) {
+  auto writer = OpenSorted(kByNameDesc);
+  constexpr size_t kSegments = irs::kSortedMergeInputsMax + 2;
+  for (size_t i = 0; i != kSegments; ++i) {
+    auto trx = writer->GetBatch();
+    InsertName(trx, absl::StrCat(i));
+    ASSERT_TRUE(trx.Commit());
+    ASSERT_TRUE(writer->RefreshCommit());
+  }
+  ASSERT_EQ(kSegments, writer->GetSnapshot().size());
+  ASSERT_TRUE(writer->Compact(kFullMerge));
+  ASSERT_TRUE(writer->RefreshCommit());
+  const auto after = writer->GetSnapshot();
+  ASSERT_EQ(kSegments - irs::kSortedMergeInputsMax + 1, after.size());
+  const auto merged = absl::c_find_if(after, [](const irs::SubReader& segment) {
+    return segment.docs_count() == irs::kSortedMergeInputsMax;
+  });
+  ASSERT_NE(after.end(), merged);
+  ExpectSorted(*merged, kByNameDesc);
 }
 
 TEST_P(SortedIndexTestCase, simple_sequential_compact) {

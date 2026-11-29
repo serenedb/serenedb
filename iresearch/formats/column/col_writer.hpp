@@ -31,6 +31,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 #include <yaclib/async/future.hpp>
 
@@ -69,7 +70,22 @@ class ColWriter final {
     _deferred = deferred;
   }
 
-  ColumnWriter* StagedColumn(field_id id) noexcept;
+  struct StagedSize {
+    size_t total = 0;
+    size_t largest = 0;
+  };
+
+  template<typename Self>
+  auto* StagedColumn(this Self& self, field_id id) noexcept {
+    SDB_ASSERT(self._deferred);
+    using Writer =
+      std::conditional_t<std::is_const_v<Self>, const ColumnWriter, ColumnWriter>;
+    const auto it = self._by_id.find(id);
+    return it == self._by_id.end()
+             ? static_cast<Writer*>(nullptr)
+             : static_cast<Writer*>(
+                 self._columns[it->second]->parts.front().writer.get());
+  }
 
   void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
 
@@ -82,7 +98,7 @@ class ColWriter final {
 
   std::vector<irs::StagedColumn> Snapshot(uint64_t rows) const;
   std::vector<NormColumnSpec> SealNorms(uint64_t rows);
-  size_t StagedBytes() const noexcept;
+  StagedSize Staged() const noexcept;
 
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type);
 

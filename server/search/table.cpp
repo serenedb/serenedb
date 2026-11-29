@@ -474,20 +474,6 @@ bool Empty(const TableDelta& delta) noexcept {
          !delta.manifest;
 }
 
-std::shared_ptr<TableUnit> PieceUnit(
-  std::shared_ptr<const irs::SegmentReaderImpl> reader, uint64_t first) {
-  auto unit = std::make_shared<TableUnit>();
-  unit->id = reader->Id();
-  unit->docs = reader->Meta().docs_count;
-  unit->meta.name = reader->Meta().name;
-  unit->deleted = reader->SharedDocsMask();
-  unit->deleted_bytes = unit->deleted ? unit->deleted->ByteSize() : 0;
-  unit->reader = std::move(reader);
-  unit->first = first;
-  unit->piece = true;
-  return unit;
-}
-
 void AddUnitPatch(std::vector<UnitPatch>& patches, uint64_t unit,
                   irs::field_id field, const duckdb::LogicalType& type,
                   std::span<const uint64_t> rows,
@@ -682,13 +668,15 @@ const LiveUnits::Unit* LiveUnits::Find(uint64_t id) const noexcept {
 Table::Table(duckdb::FileSystem& fs, std::string root,
              irs::IndexReaderOptions options,
              std::shared_ptr<irs::ReleasedSegments> released,
-             std::shared_ptr<const catalog::InvertedIndexConfig> config)
+             std::shared_ptr<const catalog::InvertedIndexConfig> config,
+             std::vector<irs::SortKey> sort)
   : _fs{fs},
     _root{std::move(root)},
     _options{std::move(options)},
     _released{std::move(released)},
     _config{config},
-    _versions{InitialState(std::move(config))} {}
+    _versions{InitialState(std::move(config))},
+    _sort{std::move(sort)} {}
 
 Table::~Table() = default;
 
@@ -747,6 +735,7 @@ irs::CompositeReader Table::BuildReader(const TableState& prev,
 void Table::CountPieces(const TableState& state) noexcept {
   uint64_t bytes = 0;
   uint64_t dirty = 0;
+  irs::SortFootprint sort;
   PieceRuns runs;
   bool run = false;
   for (const auto& unit : state.units) {
@@ -756,12 +745,14 @@ void Table::CountPieces(const TableState& state) noexcept {
     }
     if (unit->piece) {
       bytes += unit->reader->Meta().byte_size + inline_bytes;
+      irs::AddSortFootprint(sort, unit->sort);
       run = runs.Next(*unit) || run;
     } else {
       dirty += inline_bytes;
     }
   }
-  _piece_bytes.store(bytes, std::memory_order_relaxed);
+  _piece_bytes.store(bytes + irs::PermutedMergeBytes(sort),
+                     std::memory_order_relaxed);
   _dirty_bytes.store(dirty, std::memory_order_relaxed);
   _merge_run.store(run, std::memory_order_relaxed);
 }
@@ -1222,6 +1213,23 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
   const bool emptied = LeaveDead(*next, tick);
   Publish(std::move(next), tick, tick);
   return emptied || tracked;
+}
+
+std::shared_ptr<TableUnit> Table::PieceUnit(
+  std::shared_ptr<const irs::SegmentReaderImpl> reader, uint64_t first) const {
+  auto unit = std::make_shared<TableUnit>();
+  unit->id = reader->Id();
+  unit->docs = reader->Meta().docs_count;
+  unit->meta.name = reader->Meta().name;
+  unit->deleted = reader->SharedDocsMask();
+  unit->deleted_bytes = unit->deleted ? unit->deleted->ByteSize() : 0;
+  if (!_sort.empty()) {
+    unit->sort = irs::InputSortFootprint(*reader, _sort);
+  }
+  unit->reader = std::move(reader);
+  unit->first = first;
+  unit->piece = true;
+  return unit;
 }
 
 std::shared_ptr<TableUnit> Table::SegmentUnit(OwnSegment&& segment) const {

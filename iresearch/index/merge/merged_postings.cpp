@@ -217,6 +217,18 @@ void ReorderedPostings::ReadPositions(TermPostings& it, uint64_t n) {
   }
 }
 
+uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
+                                        IndexFeatures features) noexcept {
+  uint64_t position = 0;
+  if (IsSubsetOf(IndexFeatures::Pos, features)) {
+    position = sizeof(uint32_t);
+    if (IsSubsetOf(IndexFeatures::Offs, features)) {
+      position += 2 * sizeof(uint32_t);
+    }
+  }
+  return docs * sizeof(Entry) + positions * position;
+}
+
 void ReorderedPostings::Load() {
   _entries.clear();
   _pos.clear();

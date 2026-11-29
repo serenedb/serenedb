@@ -29,9 +29,11 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -289,6 +291,43 @@ const ColumnReader* ColReader::Column(field_id id) const noexcept {
 const NormColumnReader* ColReader::NormColumn(field_id id) const noexcept {
   auto it = _norm_by_id.find(id);
   return it == _norm_by_id.end() ? nullptr : it->second;
+}
+
+uint64_t NullRowBytes(const duckdb::LogicalType& type) {
+  if (type.InternalType() == duckdb::PhysicalType::STRUCT &&
+      type.id() != duckdb::LogicalTypeId::VARIANT) {
+    uint64_t bytes = 0;
+    for (const auto& [name, child] : duckdb::StructType::GetChildTypes(type)) {
+      bytes += NullRowBytes(child);
+    }
+    return bytes;
+  }
+  if (type.InternalType() == duckdb::PhysicalType::ARRAY) {
+    return duckdb::ArrayType::GetSize(type) *
+           NullRowBytes(duckdb::ArrayType::GetChildType(type));
+  }
+  return duckdb::GetTypeIdSize(type.InternalType());
+}
+
+void ColReader::SetDecodedBytes(std::span<const ColumnBytes> columns) {
+  SDB_ASSERT(!_base);
+  _decoded.reserve(columns.size());
+  for (const auto& column : columns) {
+    _decoded.emplace(column.id, column.bytes);
+  }
+}
+
+uint64_t ColReader::DecodedBytes(field_id id) const noexcept {
+  if (_base) {
+    return _base->DecodedBytes(id);
+  }
+  if (const auto it = _decoded.find(id); it != _decoded.end()) {
+    return it->second;
+  }
+  const auto* column = Column(id);
+  return column && column->InMemory()
+           ? utils::downCast<HotColumnReader>(*column).Bytes()
+           : 0;
 }
 
 }  // namespace irs

@@ -29,6 +29,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
@@ -93,5 +94,21 @@ class KeyOrder {
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;
 };
+
+struct SortFootprint {
+  uint64_t rows = 0;
+  uint64_t widest_column = 0;
+  uint64_t widest_term = 0;
+  uint64_t key_bytes = 0;
+  uint64_t key_width = 0;
+};
+
+SortFootprint InputSortFootprint(const SubReader& input,
+                                 std::span<const SortKey> spec);
+
+void AddSortFootprint(SortFootprint& total,
+                      const SortFootprint& input) noexcept;
+
+uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept;
 
 }  // namespace irs

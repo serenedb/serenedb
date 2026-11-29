@@ -187,6 +187,9 @@ class ReorderedPostings : public TermPostings {
   explicit ReorderedPostings(const MergeProgress& progress) noexcept
     : _progress(progress, kProgressStepDocs) {}
 
+  static uint64_t BufferBytes(uint64_t docs, uint64_t positions,
+                              IndexFeatures features) noexcept;
+
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {

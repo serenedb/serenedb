@@ -75,6 +75,34 @@ std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
   return new2old;
 }
 
+uint64_t FlushOrderBytes(std::span<const SortKey> spec,
+                         const ColWriter& columns, uint64_t rows) noexcept {
+  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
+  if (rows < 2) {
+    return 0;
+  }
+  bool keyed = false;
+  duckdb::idx_t width = 0;
+  uint64_t key_bytes = 0;
+  for (const auto& key : spec) {
+    const auto* column = columns.StagedColumn(key.column);
+    if (!column) {
+      continue;
+    }
+    keyed = true;
+    const auto column_width = duckdb::RowSort::KeyWidth(column->Type());
+    width = width == kVariable || column_width == kVariable
+              ? kVariable
+              : width + column_width;
+    key_bytes += column->StagedBytes();
+  }
+  if (!keyed) {
+    return 0;
+  }
+  return rows * (duckdb::RowSort::KeySize(width) + sizeof(uint32_t)) +
+         (width == kVariable ? 2 * key_bytes : 0);
+}
+
 void DocOrder::MaskRows(DocumentMaskBuilder& mask, size_t from,
                         size_t to) const {
   if (Empty()) {

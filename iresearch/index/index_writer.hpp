@@ -97,6 +97,8 @@ struct IndexWriterOptions : public SegmentOptions {
 
   bool pack = false;
 
+  bool record_decoded_sizes = false;
+
   IndexWriterOptions() {}
 };
 
@@ -439,6 +441,7 @@ class IndexWriter : private util::Noncopyable {
   IndexReaderOptions _reader_options;
   std::shared_ptr<ReleasedSegments> _released;
   bool _pack = false;
+  bool _record_decoded_sizes = false;
   SegmentLimits _segment_limits;
   SegmentPool _segment_writer_pool;
   std::shared_ptr<std::atomic_uint64_t> _seg_counter;

@@ -35,6 +35,7 @@ target_sources(
         column/column_reader_point.cpp
         column/column_writer.cpp
         column/hot_column_reader.cpp
+        column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
         column/norm_column_reader.cpp

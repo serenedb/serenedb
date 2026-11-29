@@ -160,6 +160,7 @@ struct RowGroupPlan {
   std::vector<std::vector<uint64_t>> kept;
 };
 
+
 RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
                            std::span<const uint64_t> begins, uint64_t rows,
                            uint64_t row_group_size) {
@@ -693,6 +694,32 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
   PlanUnits(merged_norms, term_volume);
   clock.Lap(MergeStep::Prepare);
   return true;
+}
+
+std::vector<ColumnBytes> MergePlan::DecodedColumns() const {
+  std::vector<ColumnBytes> decoded;
+  if (!_columns) {
+    return decoded;
+  }
+  decoded.reserve(_columns->Columns().size());
+  for (const auto id : _columns->Columns()) {
+    const duckdb::LogicalType* type = nullptr;
+    uint64_t bytes = 0;
+    uint64_t missing = 0;
+    for (const auto& source : _sources) {
+      const auto* column =
+        source.col_reader ? source.col_reader->Column(id) : nullptr;
+      if (!column) {
+        missing += source.alive_count;
+        continue;
+      }
+      type = &column->Type();
+      bytes += source.col_reader->DecodedBytes(id);
+    }
+    SDB_ASSERT(type);
+    decoded.push_back({.id = id, .bytes = bytes + missing * NullRowBytes(*type)});
+  }
+  return decoded;
 }
 
 bool MergePlan::RunUnit(size_t unit) {

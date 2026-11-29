@@ -55,6 +55,9 @@ struct DocOrder {
 std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
                                  ColWriter& columns, uint64_t rows);
 
+uint64_t FlushOrderBytes(std::span<const SortKey> spec,
+                         const ColWriter& columns, uint64_t rows) noexcept;
+
 DocOrder MakeDocOrder(std::vector<uint32_t> new2old);
 
 }  // namespace irs

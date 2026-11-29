@@ -870,6 +870,40 @@ TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
   AssertRemappedKeys(vals, Shuffled(vals.size(), 5));
 }
 
+TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
+  constexpr uint32_t kDocs = 70000;
+  std::vector<uint32_t> new2old(kDocs);
+  for (uint32_t row = 0; row != kDocs; ++row) {
+    new2old[row] = kDocs - 1 - row;
+  }
+  const auto order = MakeDocOrder(std::move(new2old));
+  for (const auto features :
+       {IndexFeatures::Freq, IndexFeatures::Freq | IndexFeatures::Pos,
+        IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
+    auto mem = DefaultMemory();
+    FieldsInverter inv{mem};
+    auto* field = inv.Emplace(1, StringLayout::kStrings, features);
+    auto batch = std::make_unique<TokenBatch>();
+    for (uint32_t row = 0; row != kDocs; ++row) {
+      size_t cursor = 0;
+      batch->count = 0;
+      FillSplitBatch("k", cursor, field->Layout(), *batch);
+      ASSERT_TRUE(::tests::InvertTokens(*field, doc_limits::min() + row,
+                                        *batch, true));
+    }
+    MaxMemoryCounter plain_rm;
+    ScatterScratch plain_scratch{plain_rm};
+    ScatteredField plain{mem, plain_scratch};
+    plain.Reset(*field);
+    MaxMemoryCounter remapped_rm;
+    ScatterScratch remapped_scratch{remapped_rm};
+    ScatteredField remapped{mem, remapped_scratch};
+    remapped.Reset(*field, order);
+    EXPECT_LE(remapped_rm.max - plain_rm.max, ReorderScratchBytes(*field))
+      << static_cast<int>(field->Layout());
+  }
+}
+
 struct RejectFill {
   TokenBatch& batch;
   std::vector<DocRun>& runs;

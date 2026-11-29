@@ -258,6 +258,9 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
     duckdb::Binder& binder, duckdb::ClientContext& context,
     duckdb::ChangeColumnTypeInfo& info);
   duckdb::idx_t UnusedColumnOid() const;
+  bool SortsBy(duckdb::LogicalIndex column) const;
+  void RequireOutsideSortKey(duckdb::LogicalIndex column,
+                             std::string_view change) const;
 
   void BeginSchemaChange(duckdb::ClientContext& context);
   void ApplyKeys() const;

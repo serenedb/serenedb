@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
@@ -159,13 +160,6 @@ void ColWriter::SetFieldOptions(
     !_field_options || CompatibleFieldOptions(_field_options, field_options),
     "ColWriter::SetFieldOptions: encodings differ mid-segment");
   _field_options = field_options;
-}
-
-ColumnWriter* ColWriter::StagedColumn(field_id id) noexcept {
-  SDB_ASSERT(_deferred);
-  const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr
-                            : _columns[it->second]->parts.front().writer.get();
 }
 
 ColWriter::Column& ColWriter::AddColumn(field_id id, uint32_t parts,
@@ -434,21 +428,27 @@ std::vector<NormColumnSpec> ColWriter::SealNorms(uint64_t rows) {
   return norms;
 }
 
-size_t ColWriter::StagedBytes() const noexcept {
-  size_t bytes = 0;
+ColWriter::StagedSize ColWriter::Staged() const noexcept {
+  StagedSize size;
+  const auto add = [&](size_t bytes) {
+    size.total += bytes;
+    size.largest = std::max(size.largest, bytes);
+  };
   for (const auto& column : _columns) {
+    size_t bytes = 0;
     for (const auto& part : column->parts) {
       if (part.writer) {
         bytes += part.writer->StagedBytes();
       }
     }
+    add(bytes);
   }
   if (_deferred && !_norms_reordered) {
     for (const auto& norm : _norms) {
-      bytes += norm->StagedBytes();
+      add(norm->StagedBytes());
     }
   }
-  return bytes;
+  return size;
 }
 
 constexpr auto kNoCancel = [] { return true; };

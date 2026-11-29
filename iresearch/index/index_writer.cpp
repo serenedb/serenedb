@@ -41,6 +41,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_executor.hpp"
+#include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge_writer.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_reader_impl.hpp"
@@ -336,6 +337,7 @@ IndexWriter::ptr IndexWriter::Make(duckdb::DatabaseInstance& db,
       : duckdb::TaskScheduler::GetScheduler(db).CreateDedicatedPool(1);
   writer->_released = std::move(options.released);
   writer->_pack = options.pack;
+  writer->_record_decoded_sizes = options.record_decoded_sizes;
   writer->_seg_counter = options.segment_ids
                            ? std::move(options.segment_ids)
                            : std::make_shared<std::atomic_uint64_t>(0);
@@ -414,6 +416,9 @@ auto IndexWriter::MergeAsync(const CompactionPolicy& policy,
                                        return docs > doc_limits::kMaxDocs;
                                      }),
                      candidates.end());
+    if (!_sort.empty() && candidates.size() > kSortedMergeInputsMax) {
+      candidates.resize(kSortedMergeInputsMax);
+    }
     if (candidates.empty() ||
         (candidates.size() == 1 && !HasRemovals(candidates.front()->Meta()) &&
          candidates.front()->PatchedDocs() == 0)) {
@@ -506,15 +511,16 @@ auto IndexWriter::FlushMerge(Merged merged, uint64_t id,
 
 std::shared_ptr<const SegmentReaderImpl> IndexWriter::OpenWritten(
   const SegmentMeta& meta, WrittenSegment written) {
-  if (!_pack) {
-    return SegmentReaderImpl::Open(_db, _fs, _root, meta, _reader_options,
-                                   std::move(written.files),
-                                   std::move(written.inputs));
+  if (_pack) {
+    written.inputs = {};
+    CompactFiles(_fs, _root, meta);
+    written.inputs =
+      SegmentReaderImpl::OpenInputs(_db, _fs, _root, meta, _reader_options);
   }
-  written.inputs = {};
-  CompactFiles(_fs, _root, meta);
+  written.inputs.col->SetDecodedBytes(written.decoded);
   return SegmentReaderImpl::Open(_db, _fs, _root, meta, _reader_options,
-                                 std::move(written.files));
+                                 std::move(written.files),
+                                 std::move(written.inputs));
 }
 
 void IndexWriter::CompactionFloorGuard::Release() noexcept {
@@ -575,6 +581,7 @@ SegmentWriterOptions IndexWriter::GetSegmentWriterOptions(
     .sort = _sort.empty() ? nullptr : &_sort,
     .hnsw_bases = _reader_options.hnsw_bases,
     .released = _released,
+    .record_decoded_sizes = compaction && _record_decoded_sizes,
   };
 }
 

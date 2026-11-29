@@ -445,7 +445,7 @@ SearchTableEntry::SearchTableEntry(
     _storage = std::make_shared<search::Store>(
       serene.Directory(), serene.StoragePath(transaction, *this, _tablespace),
       catalog.InMemory(), catalog.GetAttached().IsReadOnly(), catalog.GetOid(),
-      oid, _options, GetColumns());
+      oid, _options, GetColumns(), SortSpecOf(_sort_keys, GetColumns()));
     _storage->MergeIndexConfig(oid, PrimaryKeyConfig(*this));
   }
   auto [specs, referencing] = search::ResolveTableKeys(*this, transaction);
@@ -670,9 +670,11 @@ bool SearchTableEntry::PatchesColumns(
     const auto field = connector::TableColumnId(column);
     return irs::ColumnPatch::Patchable(column.Type()) &&
            !(config && config->ReadsColumn(field)) &&
-           absl::c_none_of(_keys, [&](const search::KeySpec& spec) {
-             return absl::c_contains(spec.key.columns, field);
-           });
+           absl::c_none_of(_keys,
+                           [&](const search::KeySpec& spec) {
+                             return absl::c_contains(spec.key.columns, field);
+                           }) &&
+           !SortsBy(column.Logical());
   });
 }
 
@@ -1589,6 +1591,9 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
                     ERR_MSG("Cannot drop column: column is a dependency of 1 "
                             "or more generated column(s)"));
   }
+  for (const auto column : dropped) {
+    RequireOutsideSortKey(column, "drop");
+  }
   std::vector<duckdb::QualifiedName> indexes;
   if (!IsReplay(info)) {
     DropColumnReaders(catalog.GetCatalogTransaction(context), *this, dropped,
@@ -1639,6 +1644,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnType(
     duckdb::Binder::CreateTableBinder(context, ParentSchema(context));
   const auto changed = GetColumnIndex(info.column_path[0]);
   RequireRetypable(context, *this, changed);
+  RequireOutsideSortKey(changed, "alter");
   auto conversion = BindConversion(*binder, context, info);
   if (!info.catalog_oid) {
     info.catalog_oid = UnusedColumnOid();
@@ -1735,6 +1741,23 @@ duckdb::idx_t SearchTableEntry::UnusedColumnOid() const {
     id = oids.NextOid();
   }
   return id;
+}
+
+bool SearchTableEntry::SortsBy(duckdb::LogicalIndex column) const {
+  return absl::c_any_of(_sort_keys,
+                        [&](const SortKey& key) { return key.column == column; });
+}
+
+void SearchTableEntry::RequireOutsideSortKey(duckdb::LogicalIndex column,
+                                             std::string_view change) const {
+  if (SortsBy(column)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+      ERR_MSG("cannot ", change, " column \"",
+              _columns.GetColumn(column).Name().GetIdentifierName(),
+              "\" because it is part of the sort key of relation \"",
+              name.GetIdentifierName(), "\""));
+  }
 }
 
 void SearchTableEntry::BeginSchemaChange(duckdb::ClientContext& context) {

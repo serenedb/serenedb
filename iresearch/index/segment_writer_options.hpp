@@ -44,6 +44,7 @@ struct SegmentWriterOptions {
   const std::vector<SortKey>* sort = nullptr;
   HnswBases* hnsw_bases = nullptr;
   std::shared_ptr<ReleasedSegments> released;
+  bool record_decoded_sizes = false;
 };
 
 }  // namespace irs

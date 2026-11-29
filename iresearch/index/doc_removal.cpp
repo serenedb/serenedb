@@ -90,7 +90,7 @@ void AddRanks(const DocMap& map, uint64_t from, uint64_t to,
   }
 }
 
-bool SameSource(std::span<const DocMap> maps) noexcept {
+[[maybe_unused]] bool SameSource(std::span<const DocMap> maps) noexcept {
   for (size_t i = 1; i < maps.size(); ++i) {
     if (maps[i].source != maps[0].source || maps[i].mask != maps[0].mask ||
         maps[i].rank_begin < maps[i - 1].rank_end) {

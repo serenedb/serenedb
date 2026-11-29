@@ -158,4 +158,6 @@ class ScatteredField : util::Noncopyable {
   uint32_t _width = kNoWidth;
 };
 
+uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept;
+
 }  // namespace irs

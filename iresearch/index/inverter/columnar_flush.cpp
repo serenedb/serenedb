@@ -99,6 +99,7 @@ void RadixSort(ManagedVector<T>& items, ManagedVector<T>& spare,
   constexpr size_t kBuckets = size_t{1} << kBits;
   constexpr uint64_t kMask = kBuckets - 1;
   const size_t n = items.size();
+  spare.reserve(n);
   spare.resize(n);
   counts.assign(kPasses * kBuckets, 0);
   for (const auto& item : items) {
@@ -127,6 +128,11 @@ void RadixSort(ManagedVector<T>& items, ManagedVector<T>& spare,
   }
 }
 
+constexpr uint32_t kDocRadixBits = 11;
+constexpr uint32_t kDocRadixPasses = 3;
+constexpr uint64_t kDocRadixCountsBytes =
+  kDocRadixPasses * (uint64_t{1} << kDocRadixBits) * sizeof(uint32_t);
+
 template<typename T, typename DocOf>
 void SortByDoc(ManagedVector<T>& items, ManagedVector<T>& spare,
                ManagedVector<uint32_t>& counts, DocOf doc_of) {
@@ -135,7 +141,7 @@ void SortByDoc(ManagedVector<T>& items, ManagedVector<T>& spare,
     absl::c_sort(items);
     return;
   }
-  RadixSort<11, 3>(items, spare, counts, doc_of);
+  RadixSort<kDocRadixBits, kDocRadixPasses>(items, spare, counts, doc_of);
 }
 
 }  // namespace
@@ -161,6 +167,7 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
     if constexpr (kLayout == TokenLayout::Terms) {
       auto& keys = _s->doc_keys;
       keys.clear();
+      keys.reserve(end - begin);
       for (auto i = begin; i != end; ++i) {
         keys.emplace_back(Get(docs, i));
       }
@@ -172,6 +179,7 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
     } else if constexpr (kLayout == TokenLayout::TermsPos) {
       auto& pairs = _s->doc_pos;
       pairs.clear();
+      pairs.reserve(end - begin);
       for (auto i = begin; i != end; ++i) {
         pairs.emplace_back(uint64_t{Get(docs, i)} << 32 | Get(positions, i));
       }
@@ -188,6 +196,7 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
       auto* const* offs_end = _s->offs_end.data();
       auto& occurrences = _s->occurrences;
       occurrences.clear();
+      occurrences.reserve(end - begin);
       for (auto i = begin; i != end; ++i) {
         occurrences.emplace_back(Get(docs, i), Get(positions, i),
                                  Get(offs_start, i), Get(offs_end, i));
@@ -204,6 +213,25 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
       }
     }
   }
+}
+
+uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
+  const auto occurrences = field.Log().Size();
+  switch (field.Layout()) {
+    case TokenLayout::Terms:
+      return 2 * occurrences *
+               sizeof(decltype(ScatterScratch::doc_keys)::value_type) +
+             kDocRadixCountsBytes;
+    case TokenLayout::TermsPos:
+      return 2 * occurrences *
+               sizeof(decltype(ScatterScratch::doc_pos)::value_type) +
+             kDocRadixCountsBytes;
+    case TokenLayout::TermsPosOffs:
+      return 2 * occurrences *
+               sizeof(decltype(ScatterScratch::occurrences)::value_type) +
+             kDocRadixCountsBytes;
+  }
+  SDB_UNREACHABLE();
 }
 
 void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {

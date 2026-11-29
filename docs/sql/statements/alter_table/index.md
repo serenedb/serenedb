@@ -138,7 +138,7 @@ Or:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_021" />
 
-The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). In an [attached DuckDB file](../attach/duckdb.md), a column also cannot be removed while an index uses a column that comes after it. A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
+The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column of the table's [sort key](../create_table/index.md#sort-keys) cannot be removed: the statement fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`. In an [attached DuckDB file](../attach/duckdb.md), a column also cannot be removed while an index uses a column that comes after it. A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
 
 ## `[SET [DATA]] TYPE`
 
@@ -156,7 +156,7 @@ Change the type of the column `i` to the type `VARCHAR`, using the specified exp
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_023" />
 
-The `[SET [DATA]] TYPE` clause changes the type of a column in a table. Any data present in the column is converted according to the provided expression in the `USING` clause, or, if the `USING` clause is absent, cast to the new data type. Note that a column can only have its type changed if no index and no `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint uses it.
+The `[SET [DATA]] TYPE` clause changes the type of a column in a table. Any data present in the column is converted according to the provided expression in the `USING` clause, or, if the `USING` clause is absent, cast to the new data type. Note that a column can only have its type changed if no index and no `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint uses it, and it is not part of the table's [sort key](../create_table/index.md#sort-keys).
 
 ### Handling Structs
 
@@ -251,9 +251,9 @@ Renaming the table or a column, `ALTER COLUMN SET DEFAULT` / `DROP DEFAULT`, `DR
 
 `ADD COLUMN` without a default, or with `DEFAULT NULL`, gives the existing rows `NULL`. With any other default, the existing rows get the default, evaluated per row, and the statement rewrites the table. A generated column can't be added.
 
-`DROP COLUMN` drops the indexes on the column and the `CHECK` and `FOREIGN KEY` constraints that use it. A column of a `PRIMARY KEY` or `UNIQUE` constraint can't be dropped.
+`DROP COLUMN` drops the indexes on the column and the `CHECK` and `FOREIGN KEY` constraints that use it. A column of a `PRIMARY KEY` or `UNIQUE` constraint or of the sort key can't be dropped.
 
-`ALTER COLUMN TYPE` rewrites the table, converting each value with the `USING` expression, or with a cast when there is none. It is refused for a column of a `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` constraint, a column an index covers, a column a `CHECK` constraint or a generated column uses, and a generated column. If the column is `NOT NULL`, every converted value must be non-`NULL`.
+`ALTER COLUMN TYPE` rewrites the table, converting each value with the `USING` expression, or with a cast when there is none. It is refused for a column of a `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` constraint or of the sort key, a column an index covers, a column a `CHECK` constraint or a generated column uses, and a generated column. If the column is `NOT NULL`, every converted value must be non-`NULL`.
 
 Every row written is checked against the `NOT NULL` and `CHECK` constraints. `SET NOT NULL` and adding a `CHECK` constraint fail if a row of the table violates the new constraint.
 

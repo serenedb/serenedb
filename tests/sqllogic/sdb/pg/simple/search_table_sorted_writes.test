@@ -1,0 +1,137 @@
+statement ok
+CREATE TABLE ssw (k INT, v TEXT) SORTED BY (k DESC) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO ssw SELECT (i * 7919) % 1000, 'v' || i FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ssw;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev < k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM ssw);
+----
+units	misordered
+1	0
+
+query
+SELECT k FROM ssw ORDER BY rowid LIMIT 3;
+----
+k
+999
+998
+997
+
+statement ok
+DROP TABLE ssw;
+
+statement ok
+CREATE TABLE stf (k INT, v TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 4096);
+
+statement ok
+INSERT INTO stf SELECT (i * 7919) % 20000, 'v' || i FROM range(20000) t(i);
+
+query
+SELECT count(DISTINCT rowid >> 32) > 1 AS several_units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM stf);
+----
+several_units	misordered
+t	0
+
+statement ok
+VACUUM (COMPACT_TABLE) stf;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM stf);
+----
+units	misordered
+1	0
+
+query
+EXPLAIN UPDATE stf SET k = 20000 + k WHERE k % 10 = 0;
+----
+QUERY PLAN
+╭─ UPDATE ────────────────────╮
+│ Table: stf                  │
+│ Row Ids: ASSUME_UNIQUE      │
+╰──────────────┬──────────────╯
+╭─ PROJECTION ─┴──────────────╮
+│ Projections: 20000 + k, #1, │
+│              rowid          │
+│ ~1 row                      │
+╰──────────────┬──────────────╯
+╭─ IRESEARCH_SCAN ────────────╮
+│ Table: stf                  │
+│ Projections: k, v, rowid    │
+│ Column Filter: (k % 10) = 0 │
+│ ~1 row                      │
+╰─────────────────────────────╯
+
+query
+EXPLAIN UPDATE stf SET v = 'x' WHERE k % 10 = 0;
+----
+QUERY PLAN
+╭─ UPDATE ────────────────────╮
+│ Table: stf                  │
+│ Row Ids: ASSUME_UNIQUE      │
+│ Patched Columns: v          │
+╰──────────────┬──────────────╯
+╭─ PROJECTION ─┴──────────────╮
+│ Projections: 'x', rowid     │
+│ ~1 row                      │
+╰──────────────┬──────────────╯
+╭─ IRESEARCH_SCAN ────────────╮
+│ Table: stf                  │
+│ Projections: rowid          │
+│ Column Filter: (k % 10) = 0 │
+│ ~1 row                      │
+╰─────────────────────────────╯
+
+statement ok
+UPDATE stf SET k = 20000 + k WHERE k % 10 = 0;
+
+statement ok
+VACUUM (COMPACT_TABLE) stf;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n, sum(k) AS s
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM stf);
+----
+units	misordered	n	s
+1	0	20000	239990000
+
+statement error
+ALTER TABLE stf DROP COLUMN k;
+----
+db error: ERROR: cannot drop column "k" because it is part of the sort key of relation "stf"
+
+
+statement error
+ALTER TABLE stf ALTER COLUMN k TYPE BIGINT;
+----
+db error: ERROR: cannot alter column "k" because it is part of the sort key of relation "stf"
+
+
+statement ok
+ALTER TABLE stf ALTER COLUMN v TYPE VARCHAR(20);
+
+statement ok
+ALTER TABLE stf RENAME COLUMN k TO k2;
+
+statement ok
+INSERT INTO stf VALUES (5, 'late'), (3, 'late');
+
+statement ok
+VACUUM (COMPACT_TABLE) stf;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k2) AS misordered, count(*) AS n
+FROM (SELECT rowid, k2, lag(k2) OVER (ORDER BY rowid) AS prev FROM stf);
+----
+units	misordered	n
+1	0	20002
+
+statement ok
+DROP TABLE stf;

@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <utility>
 
@@ -36,11 +37,13 @@
 #include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/store/storage.hpp"
@@ -56,6 +59,7 @@ namespace irs {
 
 doc_id_t SegmentWriter::begin(doc_id_t batch_size) {
   SDB_ASSERT(batch_size > 0);
+  SDB_ASSERT(!_sealed);
   SDB_ENSURE(buffered_docs() + batch_size <= doc_limits::kMaxDocs,
              "a segment of more than ", doc_limits::kMaxDocs, " documents");
   _valid = true;
@@ -74,8 +78,20 @@ std::unique_ptr<SegmentWriter> SegmentWriter::make(
 }
 
 size_t SegmentWriter::memory_active() const noexcept {
-  return _docs_mask.ByteSize() + _fields.MemoryActive() +
-         (_col_writer ? _col_writer->StagedBytes() : 0);
+  const auto held = _docs_mask.ByteSize() + _fields.MemoryActive();
+  if (!_sort || !_col_writer) {
+    return held;
+  }
+  const auto staged = _col_writer->Staged();
+  const uint64_t rows = buffered_docs();
+  const auto sort = FlushOrderBytes(*_sort, *_col_writer, rows);
+  if (sort == 0) {
+    return held + staged.total;
+  }
+  const auto order = rows * 2 * sizeof(doc_id_t);
+  const auto columns =
+    staged.total + std::max(sort, staged.largest + order);
+  return held + std::max(columns, order + _fields.ReorderBytes());
 }
 
 size_t SegmentWriter::memory_reserved() const noexcept {
@@ -128,6 +144,7 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
                                     DocumentMaskBuilder& docs_mask,
                                     std::vector<doc_id_t>& fed_docs) {
   SDB_ASSERT(_tracker);
+  SDB_ASSERT(!_sealed);
   DocOrder order;
   FlushState state{
     .tracker = *_tracker,
@@ -253,11 +270,15 @@ std::shared_ptr<const SegmentReaderImpl> SegmentWriter::SealPiece(uint64_t id) {
   std::vector<std::unique_ptr<ColumnReader>> columns;
   std::vector<NormColumnSpec> norms;
   size_t column_bytes = 0;
+  _sealed = true;
   if (_col_writer) {
     _fields.FinalizeNorms();
     norms = _col_writer->SealNorms(docs);
     HotChunkStats stats;
     for (auto& column : _col_writer->Snapshot(docs)) {
+      for (auto& chunk : column.chunks) {
+        CertifyPayloads(chunk.data);
+      }
       auto& reader = columns.emplace_back(
         HotColumnReader::Make(_db, std::move(column), &stats));
       column_bytes += utils::downCast<HotColumnReader>(*reader).Bytes();
@@ -320,6 +341,7 @@ void SegmentWriter::SetFieldOptions(
 
 void SegmentWriter::ResetState() noexcept {
   _initialized = false;
+  _sealed = false;
   _docs = 0;
   _docs_mask.Clear();
   _batch_first_doc_id = doc_limits::eof();

@@ -820,8 +820,21 @@ class PrunedTopTest : public tests::IndexTestBase {
         SCOPED_TRACE(absl::StrCat("gapped ", absl::StrJoin(parts, " ")));
         CheckRanking(*GappedOf(parts), ks, runs);
       }
-      SCOPED_TRACE("gapped xray yankee*");
-      CheckRanking(*GappedPhraseOf("xray", "yankee*"), ks, runs);
+      {
+        SCOPED_TRACE("gapped xray yankee*");
+        CheckRanking(*GappedPhraseOf("xray", "yankee*"), ks, runs);
+      }
+      SCOPED_TRACE("victor (yankee1 | yankee2)");
+      irs::ByPhrase alternatives;
+      *alternatives.mutable_field_id() = kBodyId;
+      alternatives.mutable_options()->push_back<irs::ByTermOptions>().term =
+        irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{"victor"})};
+      auto& set =
+        alternatives.mutable_options()->push_back<irs::TermSetOptions>().terms;
+      for (const std::string_view term : {"yankee1", "yankee2"}) {
+        set.emplace(irs::ViewCast<irs::byte_type>(term));
+      }
+      CheckRanking(alternatives, ks, runs);
     }
   }
 

@@ -214,12 +214,20 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
   if (!temporary) {
     const auto in_database = roles->InDatabase(database_name);
     const auto owner = in_database ? in_database->Access(job.owner) : nullptr;
+    bool accepting = false;
     bool connect = false;
     catalog::ReadEntry<duckdb::DatabaseEntry>(
       database_name, [&](const duckdb::DatabaseEntry& entry) {
+        accepting = entry.AllowConnections();
         connect =
           owner && duckdb::Check<duckdb::AclMode::Connect>(*owner, entry);
       });
+    if (!accepting) {
+      return duckdb::ErrorData{
+        duckdb::ExceptionType::PERMISSION,
+        absl::StrCat("database \"", database_name,
+                     "\" is not currently accepting connections")};
+    }
     if (!connect) {
       return duckdb::ErrorData{
         duckdb::ExceptionType::PERMISSION,

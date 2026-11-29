@@ -57,6 +57,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   using Position = PositionImpl<PosTraits, InputType>;
 
   static constexpr bool kOffsets = Offs;
+  static constexpr bool kBounds = Bounds;
 
   PostingPos() = default;
 

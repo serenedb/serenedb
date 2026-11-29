@@ -173,6 +173,7 @@ class PhraseSlots {
   }
 
   bool HintSpans(std::span<const DocSpan> spans) {
+    static_assert(kBounds);
     const auto* const bound = BoundLeaf();
     bool hinted = false;
     for (auto& slot : _leaves) {
@@ -279,6 +280,7 @@ class PhraseSlots {
 
   static constexpr bool kOffsets = Leaf::kOffsets;
   static_assert(kOffsets == Matcher::kOffsets);
+  static constexpr bool kBounds = Leaf::kBounds;
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
     requires(kOffsets)

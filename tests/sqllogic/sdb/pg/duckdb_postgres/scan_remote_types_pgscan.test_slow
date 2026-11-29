@@ -3,8 +3,8 @@ control substitution on
 # Scan of an array of a custom type (1-D and 2-D), an enum and a composite from an
 # attached postgres table -- the scan-side counterpart to
 # lookup_remote_types_pgscan. Filters on the enum, whose constants the scan
-# cannot send to postgres, run above the scan. A composite holding a
-# custom-type field fails cleanly.
+# cannot send to postgres, run above the scan; a filter on the rowid, the row's
+# ctid, runs inside it. A composite holding a custom-type field fails cleanly.
 #
 # The remote table is created with postgres_execute because SereneDB's parser has
 # no macaddr type.
@@ -90,6 +90,27 @@ QUERY PLAN
 │ Projections: mood, id                │
 │ ~0 rows                              │
 ╰──────────────────────────────────────╯
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
+----
+n
+2
+
+query
+EXPLAIN SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────╮
+│ Projections: id           │
+│ ~0 rows                   │
+╰─────────────┬─────────────╯
+╭─ POSTGRES_SCAN ───────────╮
+│ Table: docs               │
+│ Projections: id           │
+│ Column Filter: rowid >= 0 │
+│ ~0 rows                   │
+╰───────────────────────────╯
 
 statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;

@@ -6081,6 +6081,132 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   for (uint64_t d = 1000; d != 1128; ++d) {
     EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
   }
+  EXPECT_EQ(reader->Get(doc(30000)), norm_val(30000));
+  prefetched.clear();
+  reader->Hint(doc(1000), doc(1127));
+  EXPECT_TRUE(prefetched.empty());
+}
+
+TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  for (const uint32_t row_group_size : {65536U, 16384U}) {
+    tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+    {
+      irs::ColWriter w{Db(), mem.Tracker("seg")};
+      auto& nw = w.OpenNormColumn(kN, row_group_size);
+      for (uint64_t d = 0; d < kDocs; ++d) {
+        nw.Append(d, norm_val(d));
+      }
+      w.Commit(kDocs);
+    }
+    irs::ColReader r = irs::tests::OpenColReader(mem, "seg");
+    const auto* nr = r.NormColumn(kN);
+    ASSERT_NE(nr, nullptr);
+    ASSERT_FALSE(nr->Paged());
+    const auto reader = irs::MakePersistedNormReader(*nr);
+    reader->Hint(doc(1000), doc(1127));
+    reader->Hint(doc(30000), doc(30127));
+    for (uint64_t d = 1000; d != 1128; ++d) {
+      EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 65536;
+  constexpr irs::field_id kN = 50;
+  constexpr uint32_t kNorm = 7;
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, kNorm);
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_TRUE(prefetched.empty());
+  for (uint64_t d = 30000; d != 30128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), kNorm) << "doc " << d;
+  }
+}
+
+TEST_F(ColumnReaderTest,
+       ANormHintWhoseEpochEndedWhileItReadLeavesItsPagesUnknown) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 65536;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, norm_val(d));
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  fs.mapped->on_prefetch = [&] {
+    duckdb::PageResidency::Invalidate();
+    EXPECT_TRUE(nr->Residency().Adopt(duckdb::PageResidency::Epoch()));
+  };
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_EQ(prefetched.size(), 1);
+  fs.mapped->on_prefetch = nullptr;
+  prefetched.clear();
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_EQ(prefetched.size(), 1);
+  for (uint64_t d = 30000; d != 30128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+  }
 }
 
 // BlobPointReader: point-read raw bytes of a BLOB column (incl null rows),

@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cstring>
 #include <duckdb/common/memory_mapped_file.hpp>
+#include <functional>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -72,6 +73,9 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
   void Prefetch(duckdb::idx_t location, duckdb::idx_t nr_bytes) final {
     prefetched.emplace_back(location, nr_bytes);
     Load(location / Page(), Pages(location + nr_bytes));
+    if (on_prefetch) {
+      on_prefetch();
+    }
   }
   void Evict(duckdb::idx_t /*location*/, duckdb::idx_t /*nr_bytes*/) final {}
 
@@ -108,6 +112,7 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
 
   std::vector<PrefetchRange> prefetched;
   uint64_t faults = 0;
+  std::function<void()> on_prefetch;
 
  private:
   static uint64_t Page() noexcept {

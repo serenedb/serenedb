@@ -1052,6 +1052,155 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   EXPECT_TRUE(asked_window());
 }
 
+TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
+  const size_t block = GetPostingsBlockSize();
+  const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
+  FreqScorer scorer;
+  auto dir = get_directory(*this);
+  ASSERT_NE(nullptr, dir);
+  tests::ScriptedFileSystem fs{dir->Fs()};
+  const auto open = [&](std::string_view ext) {
+    return fs.OpenInputFile(
+      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
+      duckdb::MappedFileAccess::RANDOM);
+  };
+  for (size_t blocks = 64;; ++blocks) {
+    ASSERT_LT(blocks, 128U);
+    const auto docs = GenerateDocs(blocks * block, 8.f, 1.f, 100);
+    auto [meta, reader, records] = WriteReadMeta(*dir, docs, &scorer, kPos);
+    ASSERT_NE(nullptr, reader);
+    const auto pos_in = open(irs::PostingsWriter::kPosExt);
+    const auto doc_in = open(irs::PostingsWriter::kDocExt);
+    ASSERT_NE(nullptr, fs.mapped);
+    auto& doc_pages = *fs.mapped;
+    irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
+      meta, *doc_in, kPos, *pos_in, nullptr};
+    ASSERT_EQ(docs.front().first, follower.Next());
+    const auto* index = follower.Blocks();
+    ASSERT_NE(nullptr, index);
+    const auto last_block = meta.doc_start + index->End(index->Size() - 2);
+    const auto list_end = meta.doc_start + meta.doc_delta;
+    const auto index_page = list_end / page * page;
+    if (last_block >= index_page) {
+      continue;
+    }
+    const auto from = (meta.doc_start / page + 1) * page;
+    ASSERT_LE(from, last_block);
+    ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, index_page - from));
+    duckdb::PageResidency::Invalidate();
+    doc_pages.prefetched.clear();
+
+    const auto target = docs[docs.size() - 2].first;
+    const auto last = docs.back().first;
+    const irs::detail::DocSpan past_the_end[]{
+      {.first = target, .last = last + 1},
+      {.first = last + 2, .last = last + 3},
+    };
+    ASSERT_TRUE(follower.HintSpans(past_the_end));
+    EXPECT_TRUE(absl::c_any_of(doc_pages.prefetched,
+                               [&](const tests::PrefetchRange& range) {
+                                 return range.offset <= last_block &&
+                                        last_block < range.offset + range.size;
+                               }));
+    EXPECT_TRUE(absl::c_all_of(doc_pages.prefetched,
+                               [&](const tests::PrefetchRange& range) {
+                                 return range.offset + range.size <= list_end;
+                               }));
+    ASSERT_EQ(target, follower.Seek(target));
+    EXPECT_EQ(0, doc_pages.faults);
+    return;
+  }
+}
+
+TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
+  static constexpr size_t kBlocks = 1024;
+  const size_t block = GetPostingsBlockSize();
+  const auto docs = GenerateDocs(kBlocks * block, 8.f, 1.f, 100);
+  FreqScorer scorer;
+  auto dir = get_directory(*this);
+  ASSERT_NE(nullptr, dir);
+  auto [meta, reader, records] = WriteReadMeta(*dir, docs, &scorer, kPos);
+  ASSERT_NE(nullptr, reader);
+
+  tests::ScriptedFileSystem fs{dir->Fs()};
+  const auto open = [&](std::string_view ext) {
+    return fs.OpenInputFile(
+      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
+      duckdb::MappedFileAccess::RANDOM);
+  };
+  const auto pos_in = open(irs::PostingsWriter::kPosExt);
+  ASSERT_NE(nullptr, fs.mapped);
+  auto& pos_pages = *fs.mapped;
+  const auto doc_in = open(irs::PostingsWriter::kDocExt);
+  auto& doc_pages = *fs.mapped;
+  irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{meta, *doc_in, kPos,
+                                                            *pos_in, nullptr};
+
+  const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
+  const auto from = meta.doc_start / page * page;
+  const auto to = (meta.doc_start + meta.doc_delta) / page * page;
+  ASSERT_LT(from + 16 * page, to);
+  ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
+  ASSERT_NO_FATAL_FAILURE(
+    pos_pages.Drop(meta.pos_start, pos_in->GetSize() - meta.pos_start));
+  duckdb::PageResidency::Invalidate();
+
+  const auto near = docs[block / 2];
+  const auto far = docs[600 * block + 5];
+  const irs::detail::DocSpan spans[]{
+    {.first = near.first, .last = near.first},
+    {.first = far.first, .last = far.first},
+  };
+  ASSERT_TRUE(fresh.HintSpans(spans));
+  const auto positions = [&] {
+    uint32_t count = 0;
+    for (auto& pos = fresh.Positions(); pos.next();) {
+      ++count;
+    }
+    return count;
+  };
+  ASSERT_EQ(near.first, fresh.Seek(near.first));
+  EXPECT_EQ(near.second, positions());
+  ASSERT_EQ(far.first, fresh.Seek(far.first));
+  EXPECT_EQ(far.second, positions());
+  EXPECT_EQ(0, doc_pages.faults);
+  EXPECT_EQ(0, pos_pages.faults);
+}
+
+TEST_P(Format15TestCase, AReaderOfAListWithoutABlockIndexHintsNothing) {
+  const auto docs = GenerateDocs(GetPostingsBlockSize() / 2, 8.f, 1.f, 100);
+  FreqScorer scorer;
+  auto dir = get_directory(*this);
+  ASSERT_NE(nullptr, dir);
+  auto [meta, reader, records] = WriteReadMeta(*dir, docs, &scorer, kPos);
+  ASSERT_NE(nullptr, reader);
+
+  tests::ScriptedFileSystem fs{dir->Fs()};
+  const auto open = [&](std::string_view ext) {
+    return fs.OpenInputFile(
+      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
+      duckdb::MappedFileAccess::RANDOM);
+  };
+  const auto pos_in = open(irs::PostingsWriter::kPosExt);
+  ASSERT_NE(nullptr, fs.mapped);
+  auto& pos_pages = *fs.mapped;
+  const auto doc_in = open(irs::PostingsWriter::kDocExt);
+  auto& doc_pages = *fs.mapped;
+  irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{meta, *doc_in, kPos,
+                                                           *pos_in, nullptr};
+  ASSERT_EQ(nullptr, leaf.Blocks());
+  doc_pages.prefetched.clear();
+  pos_pages.prefetched.clear();
+
+  const irs::detail::DocSpan spans[]{
+    {.first = docs[10].first, .last = docs[20].first},
+  };
+  EXPECT_FALSE(leaf.HintSpans(spans));
+  EXPECT_TRUE(doc_pages.prefetched.empty());
+  EXPECT_TRUE(pos_pages.prefetched.empty());
+  ASSERT_EQ(docs[10].first, leaf.Seek(docs[10].first));
+}
+
 TEST_P(Format15TestCase, LongPostingsStressNone) {
   AssertLongPostingsStress(kNone, kNone, 0, 1);
 }

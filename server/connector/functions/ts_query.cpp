@@ -203,15 +203,15 @@ duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
   return &operand;
 }
 
-void KeepBranches(duckdb::Expression& operand) {
+duckdb::Expression* WrittenBranches(duckdb::Expression& operand) {
   auto* node = &operand;
   while (auto* next = ModifiedOperand(*node)) {
     node = next;
   }
-  if (node->GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_CONJUNCTION) {
-    node->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
-  }
+  return node->GetExpressionClass() ==
+             duckdb::ExpressionClass::BOUND_CONJUNCTION
+           ? node
+           : nullptr;
 }
 
 [[noreturn]] bool ThrowingScoreCast(duckdb::Vector&, duckdb::Vector&,
@@ -549,16 +549,32 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
   }
 
   void VisitExpression(duckdb::unique_ptr<duckdb::Expression>* slot) final {
-    Guard(**slot, false);
+    GuardConjuncts(**slot);
   }
 
  private:
-  void Guard(duckdb::Expression& expr, bool modified) {
+  void GuardConjuncts(duckdb::Expression& expr) {
+    if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
+      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
+                           .GetChildrenMutable()) {
+        GuardConjuncts(*child);
+      }
+      return;
+    }
+    std::vector<optimizer::GuardMark> marks;
+    Guard(expr, false, marks);
+    if (!marks.empty()) {
+      _claims.Ask(expr, std::move(marks));
+    }
+  }
+
+  void Guard(duckdb::Expression& expr, bool modified,
+             std::vector<optimizer::GuardMark>& marks) {
     if (expr.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION) {
       for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
                            .GetChildrenMutable()) {
-        Guard(*child, false);
+        Guard(*child, false, marks);
       }
       return;
     }
@@ -569,19 +585,21 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
         return;
       }
       if (TryGetMergeModifier(type) && _claims.Scored(*operand)) {
-        KeepBranches(*operand);
+        if (auto* branches = WrittenBranches(*operand)) {
+          marks.push_back(
+            {.node = branches, .guard = duckdb::RewriteGuard::FIXED_CHILDREN});
+        }
       }
-      Guard(*operand, true);
+      Guard(*operand, true, marks);
       return;
     }
-    if (expr.GetReturnType().id() != duckdb::LogicalTypeId::BOOLEAN ||
-        !_claims.Scored(expr)) {
-      return;
-    }
-    if (modified || ContainsIndexOnlyPredicate(expr)) {
-      expr.SetRewriteGuard(duckdb::RewriteGuard::SCORED);
-    } else {
-      _claims.Ask(expr);
+    if (expr.GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN &&
+        _claims.Scored(expr)) {
+      marks.push_back({
+        .node = &expr,
+        .guard = duckdb::RewriteGuard::SCORED,
+        .in_place = !modified && !ContainsIndexOnlyPredicate(expr),
+      });
     }
   }
 
@@ -1426,7 +1444,10 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
     return;
   }
   auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
-  KeepBranches(*duckdb::BoundCastExpression::ChildMutable(cast));
+  if (auto* branches =
+        WrittenBranches(*duckdb::BoundCastExpression::ChildMutable(cast))) {
+    branches->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
+  }
   if (auto* data = MinMatchCastData(cast)) {
     data->written_branches =
       operand->GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_OR

@@ -30,6 +30,7 @@
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/optimizer/column_lifetime_analyzer.hpp>
 #include <duckdb/optimizer/optimizer.hpp>
+#include <duckdb/parser/expression_map.hpp>
 #include <duckdb/planner/expression/bound_between_expression.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
@@ -37,6 +38,7 @@
 #include <duckdb/planner/expression/bound_conjunction_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <duckdb/planner/expression/bound_operator_expression.hpp>
 #include <duckdb/planner/expression/bound_parameter_expression.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression/bound_window_expression.hpp>
@@ -44,6 +46,7 @@
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/logical_operator_visitor.hpp>
 #include <duckdb/planner/operator/logical_aggregate.hpp>
+#include <duckdb/planner/operator/logical_filter.hpp>
 #include <duckdb/planner/operator/logical_get.hpp>
 #include <duckdb/planner/operator/logical_join.hpp>
 #include <duckdb/planner/operator/logical_order.hpp>
@@ -1725,7 +1728,7 @@ SearchClaims::SearchClaims(duckdb::LogicalOperator& plan,
                            std::span<const duckdb::ColumnBinding> score_anchors)
   : _index{plan}, _context{context} {
   for (const auto anchor : score_anchors) {
-    if (const auto column = _index.Column(anchor)) {
+    if (const auto column = _index.ColumnThroughCtes(anchor)) {
       _scored.insert(column.scan);
     }
   }
@@ -1736,29 +1739,31 @@ bool SearchClaims::Scored(const duckdb::Expression& predicate) {
          !duckdb::ExpressionIterator::AnyExpression<
            duckdb::BoundColumnRefExpression>(
            predicate, [&](const duckdb::BoundColumnRefExpression& ref) {
-             return !_scored.contains(_index.Column(ref.Binding()).scan);
+             return !_scored.contains(
+               _index.ColumnThroughCtes(ref.Binding()).scan);
            });
 }
 
-void SearchClaims::Ask(duckdb::Expression& predicate) {
-  _asked[predicate].push_back(&predicate);
+void SearchClaims::Ask(duckdb::Expression& conjunct,
+                       std::vector<GuardMark> marks) {
+  _asked.push_back({.conjunct = &conjunct, .marks = std::move(marks)});
 }
 
-void SearchClaims::MarkAnswered() {
-  struct Asked {
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> conjuncts;
-    std::vector<const std::vector<duckdb::Expression*>*> nodes;
+void SearchClaims::ClaimEach(
+  std::vector<duckdb::unique_ptr<duckdb::Expression>> copies,
+  absl::FunctionRef<void(size_t)> claimed) {
+  struct Claims {
+    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> copies;
+    std::vector<size_t> ids;
   };
-  irs::containers::FlatHashMap<PlannedScan*, Asked> asked_by_scan;
-  for (const auto& [predicate, nodes] : _asked) {
+  irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
+  for (size_t id = 0; id != copies.size(); ++id) {
     PlannedScan* scan = nullptr;
     bool one_scan = true;
-    auto conjunct = predicate.get().Copy();
-    conjunct->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
-      conjunct, [&](duckdb::BoundColumnRefExpression& ref, auto&) {
-        const auto column = _index.Column(ref.Binding());
+      copies[id], [&](duckdb::BoundColumnRefExpression& ref, auto&) {
+        const auto column = _index.ColumnThroughCtes(ref.Binding());
         one_scan = one_scan && column && (!scan || column.scan == scan);
         if (one_scan) {
           scan = column.scan;
@@ -1766,23 +1771,112 @@ void SearchClaims::MarkAnswered() {
         }
       });
     if (one_scan && scan) {
-      auto& asked = asked_by_scan[scan];
-      asked.conjuncts.push_back(std::move(conjunct));
-      asked.nodes.push_back(&nodes);
+      auto& claims = claims_by_scan[scan];
+      claims.copies.push_back(std::move(copies[id]));
+      claims.ids.push_back(id);
     }
   }
-  for (auto& [scan, asked] : asked_by_scan) {
-    duckdb::Optimizer::OptimizeExpressions(_context, asked.conjuncts);
+  for (auto& [scan, claims] : claims_by_scan) {
+    duckdb::Optimizer::OptimizeExpressions(_context, claims.copies);
     WithSearchGetters(*scan, _context, [&](const SearchGetters& getters) {
-      for (size_t i = 0; i < asked.conjuncts.size(); ++i) {
-        if (Claimed(asked.conjuncts[i], getters, _context)) {
-          for (auto* node : *asked.nodes[i]) {
-            node->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
-          }
+      for (size_t i = 0; i < claims.copies.size(); ++i) {
+        if (Claimed(claims.copies[i], getters, _context)) {
+          claimed(claims.ids[i]);
         }
       }
       return true;
     });
+  }
+}
+
+bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
+  const PlannedScan* scan = nullptr;
+  bool one = true;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+      const auto column = _index.ColumnThroughCtes(ref.Binding());
+      one =
+        one && _scored.contains(column.scan) && (!scan || scan == column.scan);
+      scan = column.scan;
+    });
+  return one && !duckdb::ExpressionIterator::AnyExpression<
+                  duckdb::BoundOperatorExpression>(
+                  conjunct, [](const duckdb::BoundOperatorExpression& op) {
+                    return op.GetExpressionType() ==
+                           duckdb::ExpressionType::OPERATOR_NOT;
+                  });
+}
+
+void SearchClaims::MarkAnswered() {
+  std::vector<duckdb::unique_ptr<duckdb::Expression>> copies;
+  std::vector<const duckdb::Expression*> in_place;
+  duckdb::expression_map_t<bool> answered;
+  for (const auto& asked : _asked) {
+    for (const auto& mark : asked.marks) {
+      if (mark.in_place && answered.try_emplace(*mark.node, false).second) {
+        auto copy = mark.node->Copy();
+        copy->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
+        copies.push_back(std::move(copy));
+        in_place.push_back(mark.node);
+      }
+    }
+  }
+  ClaimEach(std::move(copies),
+            [&](size_t id) { answered.find(*in_place[id])->second = true; });
+  const auto answers = [&](const GuardMark& mark) {
+    return mark.in_place && answered.find(*mark.node)->second;
+  };
+  const auto guards = [&](const GuardMark& mark) {
+    return !mark.in_place || answers(mark);
+  };
+  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> guarded;
+  std::vector<Asked*> simulated;
+  std::vector<duckdb::RewriteGuard> kept;
+  for (auto& asked : _asked) {
+    asked.whole =
+      OneScoredScan(*asked.conjunct) && absl::c_all_of(asked.marks, guards);
+    if (asked.whole) {
+      continue;
+    }
+    simulated.push_back(&asked);
+    kept.clear();
+    for (const auto& mark : asked.marks) {
+      kept.push_back(mark.node->GetRewriteGuard());
+      if (guards(mark)) {
+        mark.node->SetRewriteGuard(mark.guard);
+      }
+    }
+    guarded.push_back(asked.conjunct->Copy());
+    for (size_t i = 0; i != asked.marks.size(); ++i) {
+      asked.marks[i].node->SetRewriteGuard(kept[i]);
+    }
+  }
+  duckdb::Optimizer::OptimizeExpressions(_context, guarded);
+  std::vector<Asked*> owners;
+  copies.clear();
+  for (size_t id = 0; id != guarded.size(); ++id) {
+    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
+    parts.push_back(std::move(guarded[id]));
+    duckdb::LogicalFilter::SplitPredicates(parts);
+    for (auto& part : parts) {
+      if (part->IsScored()) {
+        copies.push_back(std::move(part));
+        owners.push_back(simulated[id]);
+        ++simulated[id]->guarded_parts;
+      }
+    }
+  }
+  ClaimEach(std::move(copies), [&](size_t id) { ++owners[id]->claimed_parts; });
+  for (auto* asked : simulated) {
+    asked->whole =
+      asked->guarded_parts != 0 && asked->claimed_parts == asked->guarded_parts;
+  }
+  for (const auto& asked : _asked) {
+    for (const auto& mark : asked.marks) {
+      if (asked.whole ? guards(mark) : answers(mark)) {
+        mark.node->SetRewriteGuard(mark.guard);
+      }
+    }
   }
 }
 

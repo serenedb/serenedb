@@ -61,7 +61,7 @@ Query the [schema of a Parquet file](./metadata.md#parquet-schema):
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_013" />
 
-Write the results of a query to a Parquet file using the default compression (Snappy):
+Write the results of a query to a Parquet file using the default compression (zstd):
 
 <SqlLogicTest id="data_import_and_export/parquet/overview/example_014" />
 

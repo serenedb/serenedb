@@ -51,7 +51,6 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -97,22 +96,12 @@ FrameMeta TokenFrame(const FrameMeta& m, uint8_t bits) noexcept {
           static_cast<uint32_t>(uint64_t{stream} * 8 / bits)};
 }
 
-uint64_t FirstToken(ChainGroups& groups, PackedReader& counts,
-                    const FrameMeta& tokens, uint32_t f, uint32_t e) {
-  const auto g = (e - tokens.first_entry) / kChainRestart;
-  uint64_t first = groups.Offset(counts, tokens, f, g);
-  for (auto k = tokens.first_entry + g * kChainRestart; k < e; ++k) {
-    first += counts.At(k);
-  }
-  return first;
-}
-
 template<typename Out>
 IRS_FORCE_INLINE std::string_view DecodeEntry(
   const Table& table, ChainGroups& groups, PackedReader& counts,
   const FrameMeta& m, uint32_t f, uint32_t e, const char* data, Out& out) {
   const auto tokens = TokenFrame(m, table.Bits());
-  const auto first = FirstToken(groups, counts, tokens, f, e);
+  const auto first = groups.EntryOffset(counts, tokens, f, e);
   const uint64_t count = counts.At(e);
   if (first + count > tokens.comp_len) [[unlikely]] {
     ThrowCorrupted("text", "entry is inconsistent");
@@ -130,19 +119,15 @@ IRS_FORCE_INLINE std::string_view DecodeEntry(
 
 struct Fetch;
 
-struct Scan {
+struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
-  Scan(const ColumnSegment&, const Frames& s) {
+  Scan(const ColumnSegment&, const Frames& s) : EntryScan{s} {
     if (!table.Open(SymbolTable(s.header, s.base))) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    groups.Reset(static_cast<uint32_t>(s.frames.size()), [&](uint32_t f) {
-      return std::pair{s.frames[f].first_entry, s.FrameEnd(f)};
-    });
-    entry_decoded.assign(s.header.entry_count, 0);
   }
 
   template<typename Frames>
@@ -177,55 +162,11 @@ struct Scan {
                        s.Data(), out);
   }
 
-  template<typename Frames>
-  void EnsureEntry(Frames& s, uint32_t e, uint32_t f) {
-    if (entry_decoded[e]) {
-      return;
-    }
-    const auto v = Decode(
-      s, e, f, duckdb::StringVector::GetStringAllocator(s.dictionary->data));
-    s.Keep(e, v);
-    entry_heap_bytes += v.size();
-    entry_decoded[e] = 1;
-  }
-
-  template<typename Frames>
-  void DecodeInto(Frames& s, duckdb::Vector& result,
-                  duckdb::idx_t result_offset, uint32_t first, uint32_t end) {
-    s.WriteRange(result, result_offset, first, end);
-  }
-
-  template<typename Frames, typename Entry>
-  void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
-    s.EnsureSparse(count, entry_at, window_first, window_end);
-    s.WriteRefs(result, result_offset, count, entry_at);
-  }
-
-  template<typename Frames, typename Before>
-  uint32_t Bound(Frames& s, Before before) {
-    SDB_ASSERT(!s.frames.empty());
-    return static_cast<uint32_t>(PartitionIndex(
-      s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
-        const auto e = static_cast<uint32_t>(i);
-        const auto f = s.FrameOf(e);
-        if (s.decoded[f] || entry_decoded[e]) {
-          return before(View(s.values[e]));
-        }
-        return before(Decode(s, e, f, probe));
-      }));
-  }
-
   uint64_t HeapBytes() const noexcept {
     return entry_heap_bytes + table.Bytes();
   }
 
   Table table;
-  ChainGroups groups;
-  std::vector<uint8_t> entry_decoded;
-  uint64_t entry_heap_bytes = 0;
-  std::string probe;
 };
 
 struct Fetch {
@@ -258,13 +199,7 @@ struct Fetch {
     if (!table.Open(SymbolTable(h, base))) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    const auto* frames = base + h.off_frames;
-    groups.Reset(h.frame_count, [&](uint32_t i) {
-      return std::pair{FrameAt(frames, i).first_entry,
-                       i + 1 < h.frame_count
-                         ? FrameAt(frames, i + 1).first_entry
-                         : h.entry_count};
-    });
+    groups.Reset(h, base);
   }
 
   Table table;

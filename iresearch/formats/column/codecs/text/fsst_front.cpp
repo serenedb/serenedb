@@ -357,9 +357,7 @@ struct Scan {
   Scan(const ColumnSegment& segment, const Frames& s)
     : lcps{s.base + s.header.off_lcps, s.header.lcp_width} {
     ImportSymbols(decoder, segment, s.header, s.base, probe);
-    groups.Reset(static_cast<uint32_t>(s.frames.size()), [&](uint32_t f) {
-      return std::pair{s.frames[f].first_entry, s.FrameEnd(f)};
-    });
+    groups.Reset(s);
     group_decoded.assign(groups.Count(), 0);
   }
 
@@ -829,12 +827,7 @@ struct Fetch {
             duckdb::const_data_ptr_t base) {
     decoder.emplace();
     ImportSymbols(*decoder, segment, h, base, chain);
-    const auto* table = base + h.off_frames;
-    groups.Reset(h.frame_count, [&](uint32_t i) {
-      return std::pair{FrameAt(table, i).first_entry,
-                       i + 1 < h.frame_count ? FrameAt(table, i + 1).first_entry
-                                             : h.entry_count};
-    });
+    groups.Reset(h, base);
   }
 
   std::optional<fsst::Decoder<Impl>> decoder;

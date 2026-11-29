@@ -23,7 +23,7 @@ A lambda parameter may appear any number of times. Nothing else is in scope, so 
 
 `transform_tokens` checks the lambda where it is written, and `CREATE TEXT SEARCH DICTIONARY` binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
 
-- `transform_tokens() takes a lambda, as in transform_tokens(lambda x: upper(x))` — the argument is not a lambda.
+- `No function matches the given name and argument types 'transform_tokens(...)'` — the argument is not a lambda.
 - `transform_tokens(): the lambda takes exactly one parameter` — the lambda names none or several.
 - `transform_tokens(): "$1" is not available in the lambda` — any placeholder, positional or named, and the column `input` when the parameter has another name.
 - `transform_tokens(): the lambda "<lambda>" does not use its parameter` — the body does not read the value; `keyword()` keeps the value as it is.

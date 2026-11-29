@@ -502,11 +502,11 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
       const auto operation = absl::StrCat(name, "()");
       pg::TokenizerOptionsList children;
       if (wrapper) {
-        children.emplace_back(std::make_unique<irs::analysis::TokenizerOptions>(
-          pg::BuildStage(context, pg::tokenizer_options::kKeywordGroup.name, {},
-                         {}, operation)));
+        children.emplace_back(
+          std::make_unique<irs::analysis::TokenizerOptions>(pg::BuildStage(
+            pg::tokenizer_options::kKeywordGroup.name, {}, {}, operation)));
       }
-      return pg::BuildStage(context, group.name, ToOptions(std::move(given)),
+      return pg::BuildStage(group.name, ToOptions(std::move(given)),
                             std::move(children), operation);
     },
     wrapper);
@@ -522,7 +522,11 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto copy = duckdb::make_uniq<TokenizerValueBindData>();
-    copy->value = value;
+    copy->value.definition = value.definition;
+    if (value.options) {
+      copy->value.options = std::make_shared<irs::analysis::TokenizerOptions>(
+        irs::analysis::Clone(*value.options));
+    }
     return copy;
   }
 
@@ -534,10 +538,8 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
 
 irs::analysis::TokenizerOptions TakeOptions(
   std::shared_ptr<irs::analysis::TokenizerOptions> options) {
-  if (options.use_count() == 1) {
-    return std::move(*options);
-  }
-  return irs::analysis::Clone(*options);
+  SDB_ASSERT(options && options.use_count() == 1);
+  return std::move(*options);
 }
 
 std::string_view ConstructorName(const pg::OptionGroup& group) {
@@ -600,8 +602,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                              duckdb::unique_ptr<duckdb::Expression>& expr,
                              std::string_view operation);
 
-TokenizerValue MakeUnion(duckdb::ClientContext& context,
-                         std::vector<TokenizerValue> branches) {
+TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   constexpr std::string_view kOperation = "[...]";
   if (branches.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -619,7 +620,7 @@ TokenizerValue MakeUnion(duckdb::ClientContext& context,
   }
   value.definition.push_back(']');
   value.options = std::make_shared<irs::analysis::TokenizerOptions>(
-    pg::BuildStage(context, irs::analysis::UnionTokenizer::type_name(), {},
+    pg::BuildStage(irs::analysis::UnionTokenizer::type_name(), {},
                    std::move(children), kOperation));
   return value;
 }
@@ -684,7 +685,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
       branches.push_back(TakeValueFrom(context, branch, operation));
     }
     expr = TokenizerPlaceholder();
-    return MakeUnion(context, std::move(branches));
+    return MakeUnion(std::move(branches));
   }
   if (expr->HasParameter() || !expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -692,12 +693,22 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                             " must be a constant"));
   }
   const auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);
-  if (value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
-                            " must not be NULL"));
+  const auto definition = [&](const duckdb::Value& item) -> std::string_view {
+    if (item.IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
+                              " must not be NULL"));
+    }
+    return duckdb::StringValue::Get(item);
+  };
+  if (!IsTokenizerList(expr->GetReturnType())) {
+    return BindDefinition(context, definition(value), operation);
   }
-  return BindDefinition(context, duckdb::StringValue::Get(value), operation);
+  std::vector<TokenizerValue> branches;
+  for (const auto& item : duckdb::ListValue::GetChildren(value)) {
+    branches.push_back(BindDefinition(context, definition(item), operation));
+  }
+  return MakeUnion(std::move(branches));
 }
 
 TokenizerValue TakeValue(duckdb::BindScalarFunctionInput& input,
@@ -750,9 +761,9 @@ duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
   }
   AppendOptions(value.definition, given);
   value.definition.push_back(')');
-  value.options = std::make_shared<irs::analysis::TokenizerOptions>(
-    pg::BuildStage(context, group.name, ToOptions(std::move(given)),
-                   std::move(children), operation));
+  value.options =
+    std::make_shared<irs::analysis::TokenizerOptions>(pg::BuildStage(
+      group.name, ToOptions(std::move(given)), std::move(children), operation));
   return bind;
 }
 
@@ -796,10 +807,9 @@ duckdb::unique_ptr<duckdb::FunctionData> BindPipe(
   AppendStage(stages, TakeOptions(std::move(rhs.options)));
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   bind->value.definition = absl::StrCat(lhs.definition, " | ", rhs.definition);
-  bind->value.options =
-    std::make_shared<irs::analysis::TokenizerOptions>(pg::BuildStage(
-      input.GetClientContext(), irs::analysis::PipelineTokenizer::type_name(),
-      {}, std::move(stages), kOperation));
+  bind->value.options = std::make_shared<irs::analysis::TokenizerOptions>(
+    pg::BuildStage(irs::analysis::PipelineTokenizer::type_name(), {},
+                   std::move(stages), kOperation));
   return bind;
 }
 
@@ -876,17 +886,11 @@ LambdaBody CompileLambdaSource(duckdb::BindScalarFunctionInput& input,
                                std::string_view operation,
                                std::string_view example) {
   const auto source = input.TryGetConstant(0);
-  if (!source || source->IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(operation, " takes a lambda, as in ", example));
-  }
+  SDB_ASSERT(source && !source->IsNull());
   auto parsed = duckdb::Parser::GetBuiltinParser().ParseExpressionList(
     duckdb::StringValue::Get(*source));
-  if (parsed.size() != 1 ||
-      parsed[0]->GetExpressionClass() != duckdb::ExpressionClass::LAMBDA) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(operation, " takes a lambda, as in ", example));
-  }
+  SDB_ASSERT(parsed.size() == 1 && parsed[0]->GetExpressionClass() ==
+                                     duckdb::ExpressionClass::LAMBDA);
   const auto& lambda = parsed[0]->Cast<duckdb::LambdaExpression>();
   auto written = lambda.ToString();
   if (written.size() > 1 && written.front() == '(' && written.back() == ')') {
@@ -925,7 +929,6 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTransformTokens(
   duckdb::BindScalarFunctionInput& input) {
   constexpr std::string_view kName = "transform_tokens";
   const auto operation = absl::StrCat(kName, "()");
-  auto& context = input.GetClientContext();
   const auto body = CompileLambdaSource(input, operation,
                                         "transform_tokens(lambda x: upper(x))");
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
@@ -936,8 +939,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTransformTokens(
         duckdb::Value{body.text});
   }
   bind->value.options = std::make_shared<irs::analysis::TokenizerOptions>(
-    pg::BuildStage(context,
-                   body.identity ? pg::tokenizer_options::kKeywordGroup.name
+    pg::BuildStage(body.identity ? pg::tokenizer_options::kKeywordGroup.name
                                  : pg::tokenizer_options::kSqlGroup.name,
                    std::move(options), {}, operation));
   return bind;
@@ -963,7 +965,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   Put(options, pg::tokenizer_options::kPredicate.name,
       duckdb::Value{body.text});
   value.options = std::make_shared<irs::analysis::TokenizerOptions>(
-    pg::BuildStage(context, group.name, std::move(options), {}, operation));
+    pg::BuildStage(group.name, std::move(options), {}, operation));
   return bind;
 }
 
@@ -1279,23 +1281,24 @@ duckdb::LogicalType TokenizerType() {
     std::string{kTokenizerValueTypeName});
 }
 
-CompiledTokenizer CompileTokenizerDefinition(duckdb::ClientContext& context,
-                                             std::string_view definition) {
+CompiledTokenizer CompileTokenizerDefinition(
+  duckdb::ClientContext& context, std::string_view definition,
+  duckdb::unique_ptr<duckdb::ParsedExpression> parsed) {
   constexpr std::string_view kOperation = "CREATE TEXT SEARCH DICTIONARY";
-  auto parsed =
-    duckdb::Parser::GetBuiltinParser().ParseExpressionList(definition);
-  if (parsed.size() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(kOperation, " takes one tokenizer expression"));
+  if (!parsed) {
+    auto list =
+      duckdb::Parser::GetBuiltinParser().ParseExpressionList(definition);
+    SDB_ASSERT(list.size() == 1);
+    parsed = std::move(list[0]);
   }
   auto binder = duckdb::Binder::CreateBinder(context);
   DictionaryBinder dictionary_binder{*binder, context};
-  auto bound = dictionary_binder.Bind(parsed[0]);
+  auto bound = dictionary_binder.Bind(parsed);
   const auto& type = bound->GetReturnType();
   if (!IsTokenizerType(type) && !IsTokenizerList(type)) {
     if (type.id() == duckdb::LogicalTypeId::LIST) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG("\"", parsed[0]->ToString(),
+                      ERR_MSG("\"", parsed->ToString(),
                               "\" tokenizes a value instead of "
                               "defining a ",
                               kTokenizerValueTypeName),
@@ -1303,7 +1306,7 @@ CompiledTokenizer CompileTokenizerDefinition(duckdb::ClientContext& context,
                                "stem_words(locale := 'en_US.UTF-8')"));
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("\"", parsed[0]->ToString(), "\" is not a ",
+                    ERR_MSG("\"", parsed->ToString(), "\" is not a ",
                             kTokenizerValueTypeName, " but ", type.ToString()));
   }
   auto value = TakeValueFrom(context, bound, kOperation);

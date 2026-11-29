@@ -4257,11 +4257,11 @@ def test_invalid_regular_expression(conn, query, message):
         ("split_by_pattern('a', group := 2)", "22023"),
         ("remove_stopwords(stopwords_path := '/nonexistent/drv_stopwords')", "F0000"),
         ("classify_text(model_location := '/nonexistent/drv_model.bin')", "F0000"),
-        ("split_text_csv(',') | lambda x: x || random()::text", "42P17"),
-        ("split_text_csv(',') | lambda x: x || (SELECT 'a')", "0A000"),
-        ("split_text_csv(',') | lambda x: no_such_fn(x)", "42P17"),
-        ("split_text_csv(',') | lambda x: upper(x) || y", "42703"),
-        ("split_text_csv(',') | lambda x: x::int", "42804"),
+        ("split_text_csv(',') | transform_tokens(lambda x: x || random()::text)", "42P17"),
+        ("split_text_csv(',') | transform_tokens(lambda x: x || (SELECT 'a'))", "0A000"),
+        ("split_text_csv(',') | transform_tokens(lambda x: no_such_fn(x))", "42P17"),
+        ("split_text_csv(',') | transform_tokens(lambda x: upper(x) || y)", "42703"),
+        ("split_text_csv(',') | transform_tokens(lambda x: x::int)", "42804"),
     ],
 )
 def test_text_search_dictionary_errors(conn, definition, sqlstate):

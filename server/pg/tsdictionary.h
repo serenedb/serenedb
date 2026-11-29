@@ -35,8 +35,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
 using TokenizerOptionsList =
   std::vector<std::unique_ptr<irs::analysis::TokenizerOptions>>;
 
-irs::analysis::TokenizerOptions BuildStage(duckdb::ClientContext& context,
-                                           std::string_view type,
+irs::analysis::TokenizerOptions BuildStage(std::string_view type,
                                            Options options,
                                            TokenizerOptionsList children,
                                            std::string_view operation);

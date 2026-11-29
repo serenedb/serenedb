@@ -73,6 +73,72 @@ SELECT ts_lexize(CASE WHEN length('x') = 1 THEN split_text(case := 'upper') ELSE
 tokens
 {A,B}
 
+query
+SELECT split_text() AS t FROM (VALUES (1)) AS v(x) GROUP BY split_text();
+----
+t
+split_text()
+
+query
+SELECT [split_text(), keyword()]::tokenizer AS t;
+----
+t
+[split_text(), keyword()]
+
+query
+SELECT ts_lexize(list_concat([split_text()], [keyword()])::tokenizer, 'a b') AS tokens;
+----
+tokens
+{a,"a b",b}
+
+query
+SELECT ts_lexize(encode_geojson(), '{"type": "Point", "coordinates": [1, 2]}'::JSON) = ts_lexize(encode_geojson(), ST_Point(1, 2)::GEOMETRY('OGC:CRS84')) AS same;
+----
+same
+t
+
+statement error
+SELECT ts_lexize('split_text(), keyword()'::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): "split_text(), keyword()" is not a tokenizer
+
+
+statement error
+SELECT ts_lexize('upper(''x'')'::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): "upper('x')" is not a tokenizer
+
+
+statement error
+SELECT ts_lexize(CASE WHEN random() > 2 THEN split_text() ELSE keyword() END, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must be a constant
+
+
+statement error
+SELECT ts_lexize(NULL::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must not be NULL
+
+
+statement error
+SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, min_length := nope), 'a');
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, bogus := 1), 'a');
+----
+db error: ERROR: No function matches the given name and argument types 'filter_tokens(lambda, "bogus" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	filter_tokens("value" ANY[], predicate LAMBDA) -> ANY[]
+	filter_tokens("value" ANY, min_length INTEGER := 0, max_length INTEGER := 0) -> VARCHAR[]
+	filter_tokens(*, min_length INTEGER := 0, max_length INTEGER := 0) -> tokenizer
+	filter_tokens(predicate lambda, *, min_length INTEGER := 0, max_length INTEGER := 0) -> tokenizer
+
+Did you mean "max_length"?
+
 
 # A call with a value is the function form, so a tokenizer in a query names
 # its options that have a default.
@@ -185,6 +251,21 @@ statement error
 CREATE TEXT SEARCH DICTIONARY tv_text AS 'split_text()';
 ----
 db error: ERROR: "'split_text()'" is not a tokenizer but VARCHAR
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
+
+query
+SELECT ts_lexize('tv_concat', 'a b') AS tokens;
+----
+tokens
+{a,"a b",b}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_empty AS []::tokenizer[];
+----
+db error: ERROR: a union of tokenizers needs at least one branch: [split_text(), generate_ngrams()]
 
 
 # A pipeline headed by keyword() still runs its later stages when it indexes.

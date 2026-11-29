@@ -99,9 +99,6 @@ class Tokenizer final {
   TokenizerBindingRef Bind(duckdb::ClientContext& context,
                            const duckdb::LogicalType& input) const;
 
-  TokenizerBindingRef Intern(std::string_view name,
-                             std::string_view bound) const;
-
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
   }

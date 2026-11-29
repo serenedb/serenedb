@@ -63,7 +63,6 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
 
   const BoundTokenizerOptions& Config() const noexcept { return *_config; }
-  const std::string& Key() const noexcept { return _key; }
 
   Tokenizer::ptr Acquire();
 

@@ -24,6 +24,13 @@ CREATE TEXT SEARCH DICTIONARY pat_err2 AS
 db error: ERROR: split_by_pattern: invalid regular expression: missing ): (
 
 
+statement error
+CREATE TEXT SEARCH DICTIONARY pat_err2b AS
+    split_by_pattern('\C(')
+----
+db error: ERROR: split_by_pattern: invalid regular expression: missing ): \C(
+
+
 # --- Pattern option not applicable to other tokenizers ---
 
 statement error

@@ -159,8 +159,7 @@ constexpr std::string_view kCreateOperation = "CREATE TEXT SEARCH DICTIONARY";
 
 class CreateTSDictionaryOptions : public OptionsParser {
  public:
-  CreateTSDictionaryOptions(duckdb::ClientContext& context,
-                            std::string_view type, Options options,
+  CreateTSDictionaryOptions(std::string_view type, Options options,
                             TokenizerOptionsList children,
                             std::string_view operation = kCreateOperation)
     : OptionsParser{std::move(options),
@@ -169,7 +168,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
                      .help_hint = operation == kCreateOperation
                                     ? "Use WITH (HELP) to see available options"
                                     : ""}},
-      _context{context},
       _children{std::move(children)} {
     ParseOptions([&] { BuildChild(type, _config); });
   }
@@ -673,10 +671,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
   }
 
   void BuildChild(std::string_view type, irs::analysis::TokenizerOptions& out) {
-    if (type == tokenizer_options::kDictionaryTemplate) {
-      BuildDictionary(out);
-      return;
-    }
     Dispatch(type, out);
   }
 
@@ -733,21 +727,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     it->second(*this, out);
   }
 
-  void BuildDictionary(irs::analysis::TokenizerOptions& out) {
-    std::string from = Value<tokenizer_options::kFrom>();
-    auto tokenizer = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-      _context, duckdb::QualifiedName::Parse(from),
-      duckdb::OnEntryNotFound::RETURN_NULL);
-    if (!tokenizer) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("text search dictionary \"", from, "\" does not exist"));
-    }
-    out = irs::analysis::Clone(tokenizer->Config());
-  }
-
   irs::analysis::TokenizerOptions _config;
-  duckdb::ClientContext& _context;
   TokenizerOptionsList _children;
 };
 
@@ -825,12 +805,11 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
 
 }  // namespace
 
-irs::analysis::TokenizerOptions BuildStage(duckdb::ClientContext& context,
-                                           std::string_view type,
+irs::analysis::TokenizerOptions BuildStage(std::string_view type,
                                            Options options,
                                            TokenizerOptionsList children,
                                            std::string_view operation) {
-  return std::move(CreateTSDictionaryOptions{context, type, std::move(options),
+  return std::move(CreateTSDictionaryOptions{type, std::move(options),
                                              std::move(children), operation})
     .Result();
 }
@@ -838,8 +817,8 @@ irs::analysis::TokenizerOptions BuildStage(duckdb::ClientContext& context,
 void CompileTokenizer(duckdb::ClientContext& context,
                       duckdb::CreateTokenizerInfo& info) {
   CheckWithClause(info.options);
-  auto [cfg, definition] =
-    connector::CompileTokenizerDefinition(context, info.definition);
+  auto [cfg, definition] = connector::CompileTokenizerDefinition(
+    context, info.definition, std::move(info.parsed_definition));
   auto features = ParseFeatures(info.options, TypeNameOf(cfg));
 
   irs::analysis::BindContext bind_ctx{

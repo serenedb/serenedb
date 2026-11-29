@@ -117,17 +117,6 @@ TokenizerBindingRef Tokenizer::Bind(duckdb::ClientContext& context,
   return _by_input.try_emplace(input.id(), std::move(binding)).first->second;
 }
 
-TokenizerBindingRef Tokenizer::Intern(std::string_view name,
-                                      std::string_view bound) const {
-  {
-    const absl::ReaderMutexLock lock{&_mutex};
-    if (const auto it = _bindings.find(bound); it != _bindings.end()) {
-      return it->second;
-    }
-  }
-  return Intern(std::string{bound}, UnpackBoundOptions(name, bound));
-}
-
 TokenizerBindingRef Tokenizer::Intern(
   std::string packed, irs::analysis::BoundTokenizerOptions bound) const {
   const absl::MutexLock lock{&_mutex};

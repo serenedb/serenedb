@@ -348,22 +348,16 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
     }
     return dict;
   };
-  const auto intern = [](const TokenizerCatalogEntry& dict,
-                         const InvertedIndexField& field) {
-    return dict.GetTokenizer()->Intern(dict.name.GetIdentifierName(),
-                                       field.tokenizer);
-  };
   const auto& bindings = config.Bindings();
   for (const auto& [field_id, field] : config.fields) {
     Field resolved;
     if (field.HasTextDictionary()) {
-      const auto dict = find(field);
-      if (!dict) {
+      if (!find(field)) {
         continue;
       }
       const auto it = bindings.find(field_id);
-      resolved.binding =
-        it != bindings.end() ? it->second : intern(*dict, field);
+      SDB_ASSERT(it != bindings.end());
+      resolved.binding = it->second;
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;

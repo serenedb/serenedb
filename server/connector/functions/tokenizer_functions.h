@@ -22,6 +22,7 @@
 
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <duckdb/parser/parsed_expression.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <string>
 #include <string_view>
@@ -39,8 +40,9 @@ struct CompiledTokenizer {
   std::string definition;
 };
 
-CompiledTokenizer CompileTokenizerDefinition(duckdb::ClientContext& context,
-                                             std::string_view definition);
+CompiledTokenizer CompileTokenizerDefinition(
+  duckdb::ClientContext& context, std::string_view definition,
+  duckdb::unique_ptr<duckdb::ParsedExpression> parsed);
 
 void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader);
 

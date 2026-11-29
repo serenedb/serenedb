@@ -124,6 +124,24 @@ statement ok
 RESET ROLE;
 
 
+statement ok
+REVOKE CREATE ON SCHEMA ecsc_reports FROM ecsc_deployer;
+
+
+statement ok
+SET ROLE ecsc_deployer;
+
+
+statement error
+ALTER SCHEMA ecsc_reports.daily RENAME TO weekly;
+----
+db error: ERROR: permission denied for schema ecsc_reports
+
+
+statement ok
+RESET ROLE;
+
+
 query
 SELECT nspname, nspowner::regrole AS owner FROM pg_namespace
 WHERE nspname IN ('ecsc_ops', 'ecsc_private', 'ecsc_mine', 'daily', 'archive', 'billing', 'public')

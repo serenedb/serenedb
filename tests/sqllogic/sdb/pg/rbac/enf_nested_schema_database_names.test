@@ -1,3 +1,6 @@
+control substitution on
+
+
 statement ok
 DROP DATABASE IF EXISTS endn_app;
 
@@ -74,33 +77,38 @@ statement ok
 CREATE PROCEDURE core.housekeeping() LANGUAGE SQL AS $$ INSERT INTO core.accounts VALUES ('captured') $$;
 
 
-query
+statement error
 SELECT secret FROM endn_app.core.accounts;
 ----
-secret
-local
+db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
-query
+statement error
 SELECT endn_app.core.origin() AS origin;
 ----
-origin
-local
+db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
-statement ok
+statement error
 INSERT INTO endn_app.core.accounts VALUES ('written');
+----
+db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
+
+
+statement error
+CALL endn_app.core.housekeeping();
+----
+db error: ERROR: Ambiguous reference to catalog or schema "endn_app" - use a fully qualified path like '<slt:ignore>.endn_app'
 
 
 statement ok
-CALL endn_app.core.housekeeping();
+INSERT INTO ${__DATABASE__}.endn_app.core.accounts VALUES ('written');
 
 
 query
-SELECT secret FROM endn_app.core.accounts ORDER BY secret;
+SELECT secret FROM ${__DATABASE__}.endn_app.core.accounts ORDER BY secret;
 ----
 secret
-housekeeping
 local
 written
 

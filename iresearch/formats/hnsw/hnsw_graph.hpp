@@ -29,6 +29,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <duckdb/common/serializer/write_stream.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>
@@ -36,14 +38,14 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/index/idx_reader.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
-namespace irs {
+#include "iresearch/utils/parallel_for.hpp"
 
-class DataOutput;
-class IndexInput;
+namespace irs {
 
 inline constexpr uint32_t kHnswInvalidNode =
   std::numeric_limits<uint32_t>::max();
@@ -52,7 +54,6 @@ inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
 inline constexpr uint32_t kHnswDefaultEfSearch = 64;
 inline constexpr uint32_t kHnswSerialWarmup = 256;
 inline constexpr size_t kHnswMinRowsPerWorker = 1024;
-inline constexpr uint32_t kHnswMaxWorkers = 64;
 inline constexpr size_t kHnswInsertGranule = 256;
 inline constexpr uint64_t kHnswTrainSample = 262144;
 inline constexpr uint32_t kHnswMaxLevel = std::numeric_limits<uint8_t>::max();
@@ -293,8 +294,13 @@ class HnswGraph {
     return {_upper.data() + Upper(node, level), _m};
   }
 
-  void Serialize(DataOutput& out) const;
-  static HnswGraph Deserialize(IndexInput& in);
+  void Serialize(duckdb::WriteStream& out) const;
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  ParallelFor parallel) const;
+  static HnswGraph Deserialize(duckdb::InputFileReader& in);
+  static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
+                                     const HnswGraphFrames& frames,
+                                     ParallelFor parallel);
 
  private:
   friend class HnswGraphWriter;
@@ -371,7 +377,11 @@ class HnswGraphWriter {
     return _graph.Neighbors(node, level);
   }
 
-  void Serialize(DataOutput& out) const { _graph.Serialize(out); }
+  void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
+  HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
+                                  ParallelFor parallel) const {
+    return _graph.SerializePacked(out, parallel);
+  }
 
  private:
   HnswGraph _graph;

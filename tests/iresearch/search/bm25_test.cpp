@@ -21,6 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
@@ -34,8 +35,6 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/store/store_utils.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 
 #include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
@@ -155,6 +154,7 @@ void Bm25TestCase::TestQueryNorms() {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
     filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
@@ -165,7 +165,7 @@ void Bm25TestCase::TestQueryNorms() {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{7, 3, 0, 1, 5};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
 
     fetcher.Clear();
@@ -178,7 +178,7 @@ void Bm25TestCase::TestQueryNorms() {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -203,6 +203,7 @@ void Bm25TestCase::TestQueryNorms() {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
     filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -213,7 +214,7 @@ void Bm25TestCase::TestQueryNorms() {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     const auto expected = std::array{0, 7, 5, 3, 2, 1};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
 
     fetcher.Clear();
@@ -226,7 +227,7 @@ void Bm25TestCase::TestQueryNorms() {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -508,8 +509,8 @@ TEST_P(Bm25TestCase, test_phrase) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      irs::BytesViewInput in;
-      in.reset(values.Get(docs->Value()));
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
       sorted.emplace(score_value, irs::ReadString<std::string>(in));
     }
 
@@ -570,8 +571,8 @@ TEST_P(Bm25TestCase, test_phrase) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      irs::BytesViewInput in;
-      in.reset(values.Get(docs->Value()));
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
       sorted.emplace(score_value, irs::ReadString<std::string>(in));
     }
 
@@ -630,7 +631,7 @@ TEST_P(Bm25TestCase, test_query) {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{0, 1, 5, 7};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -642,7 +643,7 @@ TEST_P(Bm25TestCase, test_query) {
 
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -733,7 +734,7 @@ TEST_P(Bm25TestCase, test_query) {
       5      // segment 1
     };
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
 
     irs::ColumnArgsFetcher fetcher;
@@ -750,7 +751,7 @@ TEST_P(Bm25TestCase, test_query) {
         docs->FetchScoreArgs(0);
         irs::score_t score_value{};
         score.Score(&score_value, 1);
-        in.reset(values.Get(docs->Value()));
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
 
         auto str_seq = irs::ReadString<std::string>(in);
         auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -858,7 +859,7 @@ TEST_P(Bm25TestCase, test_query) {
       0, 2, 5  // same value in 3 documents
     };
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
 
     for (size_t i = 0; auto& segment : reader) {
@@ -874,7 +875,7 @@ TEST_P(Bm25TestCase, test_query) {
         docs->FetchScoreArgs(0);
         irs::score_t score_value{};
         score.Score(&score_value, 1);
-        in.reset(values.Get(docs->Value()));
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
 
         auto str_seq = irs::ReadString<std::string>(in);
         auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -959,6 +960,7 @@ TEST_P(Bm25TestCase, test_query) {
     irs::ByPrefix filter;
     *filter.mutable_field_id() = kPrefix;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->term =
       irs::ViewCast<irs::byte_type>(std::string_view(""));
 
@@ -970,7 +972,7 @@ TEST_P(Bm25TestCase, test_query) {
                // smaller tfidf() + reverse)
     };
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
 
     irs::ColumnArgsFetcher fetcher;
@@ -987,7 +989,7 @@ TEST_P(Bm25TestCase, test_query) {
         docs->FetchScoreArgs(0);
         irs::score_t score_value{};
         score.Score(&score_value, 1);
-        in.reset(values.Get(docs->Value()));
+        in = duckdb::MemoryReader{values.Get(docs->Value())};
 
         auto str_seq = irs::ReadString<std::string>(in);
         auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1014,6 +1016,7 @@ TEST_P(Bm25TestCase, test_query) {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
     filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
@@ -1024,7 +1027,7 @@ TEST_P(Bm25TestCase, test_query) {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{0, 1, 5, 7};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -1035,7 +1038,7 @@ TEST_P(Bm25TestCase, test_query) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1060,6 +1063,7 @@ TEST_P(Bm25TestCase, test_query) {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("8"));
     filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -1070,7 +1074,7 @@ TEST_P(Bm25TestCase, test_query) {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{3, 7};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -1081,7 +1085,7 @@ TEST_P(Bm25TestCase, test_query) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1106,6 +1110,7 @@ TEST_P(Bm25TestCase, test_query) {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
     filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
@@ -1116,7 +1121,7 @@ TEST_P(Bm25TestCase, test_query) {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{7, 3, 0, 1, 5};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -1127,7 +1132,7 @@ TEST_P(Bm25TestCase, test_query) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1152,6 +1157,7 @@ TEST_P(Bm25TestCase, test_query) {
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
     filter.SetScorer(&scorer);
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
     filter.mutable_options()->range.min =
       irs::ViewCast<irs::byte_type>(std::string_view("6"));
     filter.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -1162,7 +1168,7 @@ TEST_P(Bm25TestCase, test_query) {
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
     constexpr std::array kExpected{7, 0, 5, 3, 2, 1};
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -1173,7 +1179,7 @@ TEST_P(Bm25TestCase, test_query) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1201,14 +1207,14 @@ TEST_P(Bm25TestCase, test_query) {
       irs::ViewCast<irs::byte_type>(std::string_view("7"));
 
     std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
-    std::vector<std::pair<float_t, uint32_t>> expected = {
+    std::vector<std::pair<float, uint32_t>> expected = {
       {-1, 0},
       {-1, 1},
       {-1, 5},
       {-1, 7},
     };
 
-    irs::BytesViewInput in;
+    duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer, counter};
     fetcher.Clear();
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
@@ -1219,7 +1225,7 @@ TEST_P(Bm25TestCase, test_query) {
       docs->FetchScoreArgs(0);
       irs::score_t score_value{};
       score.Score(&score_value, 1);
-      in.reset(values.Get(docs->Value()));
+      in = duckdb::MemoryReader{values.Get(docs->Value())};
 
       auto str_seq = irs::ReadString<std::string>(in);
       auto seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1393,7 +1399,7 @@ TEST_P(Bm25TestCase, test_order) {
         std::multimap<irs::score_t, uint32_t, std::greater<>> sorted;
         constexpr std::array kExpected{0, 1, 5, 7};
 
-        irs::BytesViewInput in;
+        duckdb::MemoryReader in;
         query.SetBoost(boost);
         tests::PreparedFilter prepared{query, reader, &sort, counter};
         fetcher.Clear();
@@ -1405,7 +1411,7 @@ TEST_P(Bm25TestCase, test_order) {
           irs::score_t score_value{};
           score.Score(&score_value, 1);
 
-          in.reset(values.Get(docs->Value()));
+          in = duckdb::MemoryReader{values.Get(docs->Value())};
 
           auto str_seq = irs::ReadString<std::string>(in);
           seq = strtoull(str_seq.c_str(), nullptr, 10);
@@ -1425,7 +1431,7 @@ TEST_P(Bm25TestCase, test_order) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 TEST_P(Bm25TestCase, test_query_norms) { TestQueryNorms(); }
 

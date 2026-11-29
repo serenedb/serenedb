@@ -26,6 +26,7 @@
 
 #include "network/credentials.h"
 #include "network/http/common.h"
+#include "network/pg/login.h"
 
 namespace sdb::network::http {
 
@@ -55,29 +56,26 @@ class BearerValidator {
 // Default flag-configured backends (one static credential each), the same
 // shape as the flag-configured Basic password. The "real" stores (a catalog
 // table of keys / service tokens) can replace these behind the same seam.
-// Constant-time compared; authenticate as the configured user.
+// Constant-time compared; authenticate as the default user.
 class FlagApiKeyValidator final : public ApiKeyValidator {
  public:
-  FlagApiKeyValidator(std::string id, std::string key, std::string user)
-    : _id{std::move(id)}, _key{std::move(key)}, _user{std::move(user)} {}
+  FlagApiKeyValidator(std::string id, std::string key)
+    : _id{std::move(id)}, _key{std::move(key)} {}
   std::optional<AuthContext> Validate(std::string_view id,
                                       std::string_view key) const override;
 
  private:
   std::string _id;
   std::string _key;
-  std::string _user;
 };
 
 class FlagBearerValidator final : public BearerValidator {
  public:
-  FlagBearerValidator(std::string token, std::string user)
-    : _token{std::move(token)}, _user{std::move(user)} {}
+  explicit FlagBearerValidator(std::string token) : _token{std::move(token)} {}
   std::optional<AuthContext> Validate(std::string_view token) const override;
 
  private:
   std::string _token;
-  std::string _user;
 };
 
 struct AuthResult {
@@ -87,13 +85,6 @@ struct AuthResult {
   AuthContext context;
 };
 
-// Authorization-header authentication over the SAME credential store as the
-// pg wire (one user database for both protocols): Basic verifies the
-// cleartext against the stored credential (direct constant-time compare or
-// the scram-verifier derivation). A passwordless role (or an unconfigured
-// server) is trusted only over a LOCAL (loopback/unix) connection -- the
-// caller passes `is_loopback`; a remote peer with no stored credential is
-// refused, matching the pg session's loopback-gated trust fallback.
 class HttpAuthenticator {
  public:
   HttpAuthenticator(const network::CredentialProvider* credentials,
@@ -104,10 +95,15 @@ class HttpAuthenticator {
   bool Enabled() const noexcept { return _credentials != nullptr; }
 
   AuthResult Authenticate(std::string_view authorization_header,
-                          bool is_loopback) const;
+                          const pg::LoginPeer& peer,
+                          std::string_view database) const;
 
  private:
-  AuthResult Basic(std::string_view payload, bool is_loopback) const;
+  AuthResult Basic(std::string_view payload, const pg::LoginPeer& peer,
+                   std::string_view database) const;
+  AuthResult Password(std::string_view user, std::string_view password,
+                      const pg::LoginPeer& peer,
+                      std::string_view database) const;
   AuthResult ApiKey(std::string_view payload) const;
   AuthResult Bearer(std::string_view payload) const;
 

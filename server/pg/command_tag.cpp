@@ -74,6 +74,8 @@ ObjectTags TagsOf(duckdb::CatalogType type, bool procedure) {
       return {"CREATE FUNCTION", "DROP FUNCTION", "ALTER FUNCTION"};
     case DATABASE_ENTRY:
       return {"CREATE DATABASE", "DROP DATABASE", "ALTER DATABASE"};
+    case TABLESPACE_ENTRY:
+      return {"CREATE TABLESPACE", "DROP TABLESPACE", "ALTER TABLESPACE"};
     case TRIGGER_ENTRY:
       return {"CREATE TRIGGER", "DROP TRIGGER", "ALTER TRIGGER"};
     case ROLE_ENTRY:
@@ -124,6 +126,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return "COMMENT";
     case ALTER_DATABASE:
       return "ALTER DATABASE";
+    case ALTER_TABLESPACE:
+      return "ALTER TABLESPACE";
     case ALTER_SCHEMA:
       return "ALTER SCHEMA";
     case ALTER_INDEX:
@@ -171,7 +175,7 @@ CommandTag ExecuteTag(const duckdb::SQLStatement* unbound,
     return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
   }
   using duckdb::StatementType;
-  const auto inner = it->second->statement_type;
+  const auto inner = it->second->plan->statement_type;
   switch (inner) {
     case StatementType::SELECT_STATEMENT:
       return {"SELECT", inner, true};
@@ -339,7 +343,7 @@ const duckdb::SQLStatement* UnboundStatement(
     duckdb::ClientData::Get(*context).prepared_statements;
   const auto it = statements.find(prepared.GetName());
   return it != statements.end() && it->second
-           ? it->second->unbound_statement.get()
+           ? it->second->plan->unbound_statement.get()
            : nullptr;
 }
 

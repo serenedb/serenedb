@@ -498,10 +498,6 @@ r
 30
 
 
-statement ok
-SET sdb_scan_split = 'never'
-
-
 query
 SELECT id FROM ess WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 5;
 ----
@@ -597,8 +593,10 @@ r
 30
 
 
-statement ok
-RESET sdb_scan_split
+query
+SELECT id FROM es_idx WHERE body @@ 'fox3' ORDER BY ts DESC LIMIT 3 OFFSET 73728;
+----
+id
 
 
 statement ok

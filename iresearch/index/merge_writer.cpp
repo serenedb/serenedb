@@ -24,7 +24,7 @@
 #include "merge_writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/internal/resize_uninitialized.h>
 
 #include <bit>
@@ -52,13 +52,16 @@
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/index_meta.hpp"
-#include "iresearch/store/memory_directory.hpp"
+#include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/directory_utils.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -80,7 +83,7 @@ struct MergedField {
   std::array<MergedMember, kDictMembers> members;
 };
 
-using FieldMetaMapT = absl::flat_hash_map<field_id, MergedField>;
+using FieldMetaMapT = containers::NodeHashMap<field_id, MergedField>;
 
 struct DictKey {
   field_id id;
@@ -563,8 +566,9 @@ bool ComputeFieldMeta(FieldMetaMapT& field_meta_map,
 uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
   uint64_t count = 0;
   for (const auto& [id, field] : field_meta_map) {
-    count += static_cast<uint64_t>(absl::c_count_if(
-      field.members, [](const MergedMember& member) { return member.keyed; }));
+    for (const auto& member : field.members) {
+      count += member.keyed ? term_dict::KeyedDictsOf(member.features) : 0;
+    }
   }
   return count;
 }
@@ -697,7 +701,7 @@ field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
   return out_id;
 }
 
-using MergedNormIdMap = absl::flat_hash_map<field_id, field_id>;
+using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
 
 MergedNormIdMap MergeNorms(ColWriter& col_writer,
                            std::span<const MergeSource> sources,
@@ -841,8 +845,7 @@ bool ComputeDocMappingsAndFieldMeta(
   return true;
 }
 
-void OpenColWriter(duckdb::DatabaseInstance& db, TrackingDirectory& dir,
-                   std::string_view segment_name,
+void OpenColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                    ManagedVector<MergeWriter::ReaderCtx>& readers,
                    std::vector<MergeSource>& sources,
                    std::unique_ptr<ColWriter>& col_writer,
@@ -856,7 +859,7 @@ void OpenColWriter(duckdb::DatabaseInstance& db, TrackingDirectory& dir,
       .alive_count = static_cast<uint64_t>(ctx.reader->live_docs_count()),
     });
   }
-  col_writer = std::make_unique<ColWriter>(dir, segment_name, db);
+  col_writer = std::make_unique<ColWriter>(db, tracker, WriteTier::Merge);
   col_writer->SetFieldOptions(field_options);
   col_writer->SetHnswBases(hnsw_bases);
 }
@@ -872,17 +875,19 @@ MergeWriter::ReaderCtx::ReaderCtx(const SubReader* reader,
 auto MergeWriter::Flush(SegmentMeta& segment,
                         const FlushProgress& progress /*= {}*/,
                         const AnnBuildEnv* env /*= nullptr*/)
-  -> yaclib::Future<bool> {
+  -> yaclib::Future<std::shared_ptr<const FileTracker>> {
   bool result = false;
-  Finally segment_invalidator = [&result, &segment]() noexcept {
+  auto tracker =
+    std::make_shared<FileTracker>(_fs, _root, segment.name, 0, _released);
+  Finally segment_invalidator = [&]() noexcept {
     if (!result) [[unlikely]] {
+      tracker->Remove();
       segment.kinds = 0;
       static_cast<SegmentInfo&>(segment) = SegmentInfo{};
     }
   };
 
   const auto& progress_callback = progress ? progress : kProgressNoop;
-  TrackingDirectory track_dir{_dir};
 
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), progress_callback,
@@ -891,50 +896,48 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   if (!ComputeDocMappingsAndFieldMeta(_readers, segment, field_meta_map,
                                       fields_itr, index_features,
                                       _field_options)) {
-    co_return false;
+    co_return nullptr;
   }
 
   if (!progress_callback()) {
-    co_return false;
+    co_return nullptr;
   }
 
   std::vector<MergeSource> sources;
   std::unique_ptr<ColWriter> col_writer;
-  OpenColWriter(_db, track_dir, segment.name, _readers, sources, col_writer,
-                _field_options, _hnsw_bases);
+  OpenColWriter(_db, *tracker, _readers, sources, col_writer, _field_options,
+                _hnsw_bases);
   SDB_ASSERT(col_writer);
 
   const auto merged_norm_ids =
     MergeNorms(*col_writer, sources, field_meta_map, _field_options);
 
   if (!progress_callback()) {
-    co_return false;
+    co_return nullptr;
   }
 
   if (!sources.empty() &&
       !MergeInto(sources, *col_writer, _field_options, progress_callback)) {
-    co_return false;
+    co_return nullptr;
   }
 
   if (!progress_callback()) {
-    co_return false;
+    co_return nullptr;
   }
 
-  std::unique_ptr<ColReader> col_reader;
   MergedNormProvider norm_provider;
-  IdxWriter idx{track_dir, segment.name};
+  IdxWriter idx{*tracker};
 
   col_writer->SetIdxWriter(idx);
   if (!col_writer->Commit(segment.docs_count, progress_callback)) {
-    co_return false;
+    co_return nullptr;
   }
   if (!co_await col_writer->ComputeAnn(env, progress_callback)) {
-    co_return false;
+    co_return nullptr;
   }
   auto ann_writers = col_writer->TakeAnnWriters();
+  auto col_reader = col_writer->TakeReader();
   if (segment.docs_count != 0) {
-    col_reader = std::make_unique<ColReader>(track_dir, segment.name, _db,
-                                             IOAdvice::SEQUENTIAL);
     norm_provider.reader = col_reader.get();
   }
   std::optional<ReadContext> ivf_ctx;
@@ -945,25 +948,26 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   }
 
   if (!progress_callback()) {
-    co_return false;
+    co_return nullptr;
   }
 
   const FlushState state{
-    .dir = &track_dir,
+    .tracker = *tracker,
     .norms = norm_provider.reader != nullptr ? &norm_provider : nullptr,
-    .name = segment.name,
     .scorer = _scorer,
     .doc_count = segment.docs_count,
     .index_features = index_features,
   };
+  PostingsInputs postings;
   if (segment.docs_count != 0) {
     auto field_writer =
       std::make_unique<term_dict::FieldWriter>(/*compaction=*/true);
     field_writer->SetIdxWriter(idx);
     if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
                      cluster_readers, KeyedDicts(field_meta_map))) {
-      co_return false;
+      co_return nullptr;
     }
+    postings = field_writer->TakePostings();
   }
 
   for (const auto& w : ann_writers) {
@@ -972,25 +976,30 @@ auto MergeWriter::Flush(SegmentMeta& segment,
     }
   }
 
-  idx.Commit();
+  _inputs = {
+    .col = std::move(col_reader),
+    .idx = idx.Commit(_hnsw_bases),
+    .postings = std::move(postings),
+  };
 
   if (!progress_callback()) {
-    co_return false;
+    co_return nullptr;
   }
 
-  segment.kinds = SegmentFileKinds(track_dir.FlushTracked(segment.byte_size));
   if (segment.live_docs_count == 0) {
-    co_return false;
+    co_return nullptr;
   }
+  segment.byte_size = tracker->Bytes();
+  segment.kinds = tracker->Kinds();
   SDB_ASSERT(segment.kinds != 0);
   result = true;
-  co_return true;
+  co_return tracker;
 }
 
 std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
   SegmentMeta& segment, uint64_t id) {
-  MemoryDirectory scratch{DirectoryAttributes{}, _dir.ResourceManager()};
-  TrackingDirectory track_dir{scratch};
+  FileTracker tracker{_fs, _root, segment.name};
+  const absl::Cleanup remove = [&] { tracker.Remove(); };
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
                                    _field_options};
@@ -1004,18 +1013,22 @@ std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
 
   std::vector<MergeSource> sources;
   std::unique_ptr<ColWriter> col_writer;
-  OpenColWriter(_db, track_dir, segment.name, _readers, sources, col_writer,
-                _field_options, _hnsw_bases);
+  OpenColWriter(_db, tracker, _readers, sources, col_writer, _field_options,
+                _hnsw_bases);
   const auto merged_norm_ids =
     MergeNorms(*col_writer, sources, field_meta_map, _field_options);
   auto norms = col_writer->SealNorms(segment.docs_count);
+  duckdb::shared_ptr<duckdb::InputFile> col_file;
+  if (!norms.empty()) {
+    col_file = _fs.OpenInputFile(_fs.JoinPath(_root, FileName(segment.name)),
+                                 duckdb::MappedFileAccess::RANDOM);
+  }
   auto columns = ConcatInMemory(_db, sources, _field_options);
 
   auto fields = std::make_shared<PieceFields>();
   PieceFieldWriter field_writer{*fields, /*compaction=*/true};
   const FlushState state{
-    .dir = &track_dir,
-    .name = segment.name,
+    .tracker = tracker,
     .doc_count = segment.docs_count,
     .index_features = index_features,
   };
@@ -1025,20 +1038,24 @@ std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
   }
   col_writer.reset();
 
-  track_dir.FlushTracked(segment.byte_size);
+  segment.byte_size = tracker.Bytes() + (col_file ? col_file->GetSize() : 0);
   for (const auto& column : columns) {
     segment.byte_size += utils::downCast<HotColumnReader>(*column).Bytes();
   }
   segment.byte_size += fields->Bytes();
-  fields->Open(ReaderState{.dir = &scratch, .meta = &segment},
-               field_writer.Features());
-  IndexInput::ptr norms_in;
-  if (!norms.empty()) {
-    norms_in = scratch.open(FileName(segment.name), IOAdvice::RANDOM);
-  }
+  auto postings = field_writer.TakePostings();
+  fields->Open(
+    ReaderState{
+      .db = _db,
+      .fs = _fs,
+      .root = _root,
+      .meta = segment,
+      .postings = postings.doc ? &postings : nullptr,
+    },
+    field_writer.Features());
   return SegmentReaderImpl::OpenPiece(
     segment, id,
-    std::make_unique<ColReader>(_db, std::move(columns), std::move(norms_in),
+    std::make_unique<ColReader>(_db, std::move(columns), std::move(col_file),
                                 std::move(norms)),
     std::move(fields));
 }

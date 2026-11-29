@@ -25,13 +25,13 @@
 
 #include <atomic>
 #include <boost/iterator/iterator_facade.hpp>
+#include <duckdb/common/serializer/write_stream.hpp>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/index_writer.hpp>
-#include <iresearch/store/store_utils.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/iterator.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -43,7 +43,6 @@
 
 namespace irs {
 
-class DataOutput;
 class Tokenizer;
 
 }  // namespace irs
@@ -237,7 +236,7 @@ struct Ifield {
   virtual irs::field_id Id() const = 0;
   virtual irs::DictRef Dict() const { return irs::StringLayout::kStrings; }
   virtual std::string_view Name() const = 0;
-  virtual bool Write(irs::DataOutput& out) const = 0;
+  virtual bool Write(duckdb::WriteStream& out) const = 0;
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -282,7 +281,7 @@ class LongField : public FieldBase {
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
   irs::DictRef Dict() const noexcept final {
     return irs::NumericLayout::kNumbers;
   }
@@ -312,7 +311,7 @@ class IntField : public FieldBase {
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
   irs::DictRef Dict() const noexcept final {
     return irs::NumericLayout::kNumbers;
   }
@@ -323,11 +322,11 @@ class IntField : public FieldBase {
 
 //////////////////////////////////////////////////////////////////////////////
 /// @class double_field
-/// @brief provides capabilities for storing & indexing double_t values
+/// @brief provides capabilities for storing & indexing double values
 //////////////////////////////////////////////////////////////////////////////
 class DoubleField : public FieldBase {
  public:
-  typedef double_t value_t;
+  typedef double value_t;
 
   DoubleField() { index_features = irs::IndexFeatures::Ranges; }
 
@@ -335,22 +334,22 @@ class DoubleField : public FieldBase {
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
   irs::DictRef Dict() const noexcept final {
     return irs::NumericLayout::kNumbers;
   }
 
  private:
-  double_t _value{};
+  double _value{};
 };
 
 //////////////////////////////////////////////////////////////////////////////
 /// @class float_field
-/// @brief provides capabilities for storing & indexing double_t values
+/// @brief provides capabilities for storing & indexing double values
 //////////////////////////////////////////////////////////////////////////////
 class FloatField : public FieldBase {
  public:
-  typedef float_t value_t;
+  typedef float value_t;
 
   FloatField() { index_features = irs::IndexFeatures::Ranges; }
 
@@ -358,13 +357,13 @@ class FloatField : public FieldBase {
   std::optional<std::vector<irs::bstring>> BlockTerms() const final;
   void value(value_t value) { _value = value; }
   value_t value() const { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
   irs::DictRef Dict() const noexcept final {
     return irs::NumericLayout::kNumbers;
   }
 
  private:
-  float_t _value{};
+  float _value{};
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -388,7 +387,7 @@ class BinaryField : public FieldBase {
     _value = bytes(first, last);
   }
 
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
 
  private:
   mutable irs::KeywordTokenizer _stream;
@@ -444,7 +443,8 @@ class PtrIterator
   using iterator_facade = typename base::iterator_facade_;
 
   template<typename T>
-  struct AdjustConst : irs::irstd::AdjustConst<base_element_type, T> {};
+  using Adjusted =
+    std::conditional_t<std::is_const_v<base_element_type>, const T, T>;
 
  public:
   using reference = typename iterator_facade::reference;
@@ -456,7 +456,7 @@ class PtrIterator
   /// @brief returns downcasted reference to the iterator's value
   //////////////////////////////////////////////////////////////////////////////
   template<typename T>
-  typename AdjustConst<T>::reference as() const {
+  Adjusted<T>& as() const {
     static_assert(std::is_base_of_v<base_element_type, T>);
     return irs::utils::downCast<T>(dereference());
   }
@@ -466,10 +466,10 @@ class PtrIterator
   ///        or nullptr if there is no available conversion
   //////////////////////////////////////////////////////////////////////////////
   template<typename T>
-  typename AdjustConst<T>::pointer safe_as() const {
+  Adjusted<T>* safe_as() const {
     static_assert(std::is_base_of_v<base_element_type, T>);
     reference it = dereference();
-    return dynamic_cast<typename AdjustConst<T>::pointer>(&it);
+    return dynamic_cast<Adjusted<T>*>(&it);
   }
 
   bool is_null() const noexcept { return *_it == nullptr; }
@@ -741,7 +741,7 @@ class JsonDocGenerator : public DocGeneratorBase {
       unsigned ui;
       int64_t i64;
       uint64_t ui64;
-      double_t dbl;
+      double dbl;
       JsonString str;
     };
 
@@ -847,7 +847,7 @@ class TextField : public tests::FieldBase {
   std::string_view Value() const final { return _value; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   irs::analysis::Tokenizer::ptr _token_stream;
   T _value;
@@ -867,7 +867,7 @@ class StringField : public tests::FieldBase {
 
   irs::analysis::Tokenizer& GetTokens() const final;
   std::string_view Value() const final { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
 
  private:
   mutable irs::KeywordTokenizer _stream;
@@ -889,7 +889,7 @@ class StringViewField : public tests::FieldBase {
 
   irs::analysis::Tokenizer& GetTokens() const final;
   std::string_view Value() const final { return _value; }
-  bool Write(irs::DataOutput& out) const final;
+  bool Write(duckdb::WriteStream& out) const final;
 
  private:
   mutable irs::KeywordTokenizer _stream;
@@ -1002,7 +1002,7 @@ struct Terms {
 };
 
 std::shared_ptr<const irs::DocRemoval> RemovalOf(
-  const irs::DirectoryReader& reader, const Terms& terms);
+  const irs::CompositeReader& reader, const Terms& terms);
 
 inline std::shared_ptr<const irs::DocRemoval> RemovalOf(
   const tests::IndexWriter& writer, const Terms& terms) {
@@ -1010,7 +1010,7 @@ inline std::shared_ptr<const irs::DocRemoval> RemovalOf(
 }
 
 inline LazyRemoval RemovalOfTerms(Terms terms) {
-  return [terms = std::move(terms)](const irs::DirectoryReader& reader) {
+  return [terms = std::move(terms)](const irs::CompositeReader& reader) {
     return RemovalOf(reader, terms);
   };
 }

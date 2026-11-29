@@ -63,7 +63,7 @@ namespace {
     for (auto* segment : sorted_candidates) {
       auto& meta = segment->Meta();
       std::cerr << meta.byte_size << " ("
-                << double_t(meta.live_docs_count) / meta.docs_count << "), ";
+                << double(meta.live_docs_count) / meta.docs_count << "), ";
     }
     std::cerr << "\n";
 
@@ -90,8 +90,6 @@ void AssertCandidates(const irs::IndexReader& reader,
 class SubReaderMock final : public irs::SubReader {
  public:
   explicit SubReaderMock(const irs::SegmentInfo meta) : _meta{meta} {}
-
-  uint64_t CountMappedMemory() const final { return 0; }
 
   const irs::SegmentInfo& Meta() const final { return _meta; }
 
@@ -140,8 +138,6 @@ class IndexReaderMock final : public irs::IndexReader {
       _live += segment.live_docs_count;
     }
   }
-
-  uint64_t CountMappedMemory() const final { return 0; }
   uint64_t live_docs_count() const final { return _live; }
   uint64_t docs_count() const final { return _docs; }
   const irs::SubReader& operator[](size_t i) const final { return _readers[i]; }

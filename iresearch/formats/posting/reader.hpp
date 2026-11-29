@@ -30,18 +30,17 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_meta.hpp"
-#include "iresearch/store/directory.hpp"
-#include "iresearch/store/store_utils.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
 
-inline void PrepareInput(std::string& str, IndexInput::ptr& in, IOAdvice advice,
-                         const ReaderState& state, std::string_view ext) {
-  SDB_ASSERT(!in);
-  irs::FileName(str, state.meta->name, ext);
-  in = state.dir->open(str, advice);
-
-  format_utils::ReadFooter(*in, str);
+inline duckdb::shared_ptr<duckdb::InputFile> PrepareInput(
+  const ReaderState& state, std::string_view ext) {
+  const auto name = irs::FileName(state.meta.name, ext);
+  auto file = state.fs.OpenInputFile(state.fs.JoinPath(state.root, name),
+                                     duckdb::MappedFileAccess::RANDOM);
+  format_utils::ReadFooter(*file, name);
+  return file;
 }
 
 inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
@@ -49,21 +48,8 @@ inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 class PostingsReader final {
  public:
   PostingsHandles Handles() const noexcept {
-    return {.doc = _doc_in.get(), .pos = _pos_in.get(), .pay = _pay_in.get()};
-  }
-
-  uint64_t CountMappedMemory() const {
-    uint64_t bytes = 0;
-    if (_doc_in != nullptr) {
-      bytes += _doc_in->CountMappedMemory();
-    }
-    if (_pos_in != nullptr) {
-      bytes += _pos_in->CountMappedMemory();
-    }
-    if (_pay_in != nullptr) {
-      bytes += _pay_in->CountMappedMemory();
-    }
-    return bytes;
+    return {
+      .doc = _doc_file.get(), .pos = _pos_file.get(), .pay = _pay_file.get()};
   }
 
   // features - the set of features available for segment
@@ -77,10 +63,6 @@ class PostingsReader final {
                              const PostingMeta& meta, bool has_score_bounds,
                              TermPostings::ptr reuse = {}) const;
 
-  std::unique_ptr<IndexInput> ReopenPayload() const {
-    return _pay_in ? _pay_in->Reopen() : nullptr;
-  }
-
  private:
   template<typename FieldTraits, typename Factory>
   static auto IteratorImpl(IndexFeatures enabled, Factory&& factory);
@@ -89,67 +71,75 @@ class PostingsReader final {
   static auto IteratorImpl(IndexFeatures field_features,
                            IndexFeatures required_features, Factory&& factory);
 
-  IndexInput::ptr _doc_in;
-  IndexInput::ptr _pos_in;
-  IndexInput::ptr _pay_in;
+  duckdb::shared_ptr<duckdb::InputFile> _doc_file;
+  duckdb::shared_ptr<duckdb::InputFile> _pos_file;
+  duckdb::shared_ptr<duckdb::InputFile> _pay_file;
 };
 
 inline void PostingsReader::prepare(const ReaderState& state,
                                     IndexFeatures features) {
-  std::string buf;
-
   const bool needs_pay =
     IndexFeatures::None !=
     (features & (IndexFeatures::Offs | IndexFeatures::Vec));
 
+  if (state.postings) {
+    _doc_file = std::move(state.postings->doc);
+    SDB_ASSERT(_doc_file);
+    if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
+      _pos_file = std::move(state.postings->pos);
+      SDB_ASSERT(_pos_file);
+    }
+    if (needs_pay) {
+      _pay_file = std::move(state.postings->pay);
+      SDB_ASSERT(_pay_file);
+    }
+    return;
+  }
+
   // prepare document input
-  PrepareInput(buf, _doc_in, IOAdvice::RANDOM, state, PostingsWriter::kDocExt);
+  _doc_file = PrepareInput(state, PostingsWriter::kDocExt);
 
   if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    PrepareInput(buf, _pos_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPosExt);
+    _pos_file = PrepareInput(state, PostingsWriter::kPosExt);
   }
 
   if (needs_pay) {
-    PrepareInput(buf, _pay_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPayExt);
+    _pay_file = PrepareInput(state, PostingsWriter::kPayExt);
   }
 }
 
-inline IRS_FORCE_INLINE size_t PostingsReader::decode(
-  const byte_type* in, IndexFeatures features, PostingMeta& posting_meta) {
+inline size_t PostingsReader::decode(const byte_type* in,
+                                     IndexFeatures features,
+                                     PostingMeta& posting_meta) {
   const auto* p = in;
 
   SDB_ASSERT(IndexFeatures::None == (features & IndexFeatures::Vec) ||
              IndexFeatures::None ==
                (features & (IndexFeatures::Pos | IndexFeatures::Offs)));
 
+  const bool has_freq = IsSubsetOf(IndexFeatures::Freq, features);
+  const bool has_pos = IsSubsetOf(IndexFeatures::Pos, features);
   const uint64_t next = uint64_t{posting_meta.pos_offset} + posting_meta.freq;
+  const auto layout = RecordLayoutOf(has_freq, has_pos);
   const auto head = vread<uint64_t>(p);
   const bool single = (head & 1) != 0;
-  const bool follows = (head & 4) != 0;
+  const bool follows = has_pos && (head >> layout.follows & 1) != 0;
+  const auto payload = head >> layout.payload;
   if (single) {
     posting_meta.docs_count = 1;
-    posting_meta.doc_delta = static_cast<uint32_t>(head >> 3);
+    posting_meta.doc_delta = static_cast<uint32_t>(payload);
   } else {
-    posting_meta.docs_count = static_cast<uint32_t>(head >> 4);
+    posting_meta.docs_count = static_cast<uint32_t>(payload);
   }
-  if (IndexFeatures::None != (features & IndexFeatures::Freq)) {
+  if (has_freq) {
     posting_meta.freq =
       posting_meta.docs_count + ((head & 2) != 0 ? 0 : 1 + vread<uint32_t>(p));
   }
 
-  if (!single && (head & 8) != 0) {
-    const auto size = *p++;
-    SDB_ASSERT(size != 0 && size <= PostingMeta::kInlineBytes);
-    posting_meta.inline_size = size;
-  } else {
-    posting_meta.inline_size = 0;
-    if (!single) {
-      posting_meta.doc_start += vread<uint64_t>(p);
-    }
+  if (!single) {
+    posting_meta.doc_start += vread<uint64_t>(p);
   }
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
+  if (has_pos) {
     if (!follows || next >= PosGroup::kPositions) {
       posting_meta.pos_start += vread<uint64_t>(p);
       if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
@@ -167,8 +157,7 @@ inline IRS_FORCE_INLINE size_t PostingsReader::decode(
     posting_meta.doc_delta = vread<uint32_t>(p);
   }
 
-  if (IndexFeatures::None != (features & IndexFeatures::Pos) &&
-      pos_limits::kBlockSize < posting_meta.freq) {
+  if (has_pos && pos_limits::kBlockSize < posting_meta.freq) {
     posting_meta.pos_extent = vread<uint32_t>(p);
     if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
       posting_meta.pay_extent = vread<uint32_t>(p);
@@ -242,14 +231,6 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
   }
 }
 
-auto ResolveInputType(DataInput::Type type, auto&& f) {
-  if (type == DataInput::Type::BytesViewInput) {
-    return f.template operator()<BytesViewInput>();
-  } else {
-    return f.template operator()<IndexInput>();
-  }
-}
-
 inline TermPostings::ptr PostingsReader::Postings(
   IndexFeatures field_features, IndexFeatures required_features,
   const PostingMeta& meta, bool has_score_bounds,
@@ -261,17 +242,16 @@ inline TermPostings::ptr PostingsReader::Postings(
   return IteratorImpl(
     field_features, required_features,
     [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return ResolveInputType(
-        _doc_in->GetType(), [&]<typename InputType> -> TermPostings::ptr {
-          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
-          if (!reuse) {
-            reuse = memory::make_managed<Stream>();
-          }
-          SDB_ASSERT(dynamic_cast<Stream*>(reuse.get()) != nullptr);
-          static_cast<Stream&>(*reuse).Prepare(meta, *_doc_in, _pos_in.get(),
-                                               _pay_in.get(), has_score_bounds);
-          return std::move(reuse);
-        });
+      return Resolve(*_doc_file, [&]<typename InputType> -> TermPostings::ptr {
+        using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
+        if (!reuse) {
+          reuse = memory::make_managed<Stream>();
+        }
+        SDB_ASSERT(dynamic_cast<Stream*>(reuse.get()) != nullptr);
+        static_cast<Stream&>(*reuse).Prepare(meta, *_doc_file, _pos_file.get(),
+                                             _pay_file.get(), has_score_bounds);
+        return std::move(reuse);
+      });
     });
 }
 

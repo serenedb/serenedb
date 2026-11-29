@@ -74,6 +74,7 @@
 #include <yaclib/util/helper.hpp>
 
 #include "catalog/catalog.h"
+#include "connector/duckdb_copy_filesystem.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
@@ -241,6 +242,21 @@ class PgWireSession
   }
 
  protected:
+  class CopyDataOutput final : public connector::CopyOutput {
+   public:
+    explicit CopyDataOutput(PgWireSession& session) : _session{session} {}
+
+    size_t Write(std::string_view bytes) final {
+      if (!_session.SendBroken()) {
+        WriteCopyData(_session._send, bytes);
+      }
+      return _session._send.TotalCommitted();
+    }
+
+   private:
+    PgWireSession& _session;
+  };
+
   struct ClientTag {};
   PgWireSession(IoExecutor& exec, asio_ns::ssl::context& ssl, ClientTag)
     requires(Kind == SocketKind::Client)
@@ -287,15 +303,9 @@ class PgWireSession
   // writer. Shared so the two sync points cannot drift apart.
   void CommitAndReportReady();
 
-  // The transaction-boundary owners -- the only places the implicit block is
-  // resolved and txn-scoped portals are dropped, so the logic cannot smear.
   // Commit the implicit block if we own it (drops its portals); returns the
   // commit error, if any, for the caller to order against the CommandComplete.
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
-  // Roll the implicit block back if we own it (drops its portals); returns
-  // whether it rolled back (so the caller can fall through to the explicit
-  // case).
-  bool RollbackImplicitBlock();
   // After an explicit BEGIN/COMMIT/ROLLBACK ran: track ownership, and if it
   // closed the transaction drop the portals it owned.
   void AfterTxnStatement();
@@ -304,7 +314,7 @@ class PgWireSession
   void CapturePeerAddress();
   yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
   yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<bool> AuthenticateScram(const ScramVerifier& verifier);
+  yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
 
   // The duck-side half of the session: an endless coroutine hosted by _task
   // on the DuckDB scheduler. Prologue (SetupConnection + startup burst) ->
@@ -365,6 +375,7 @@ class PgWireSession
   void RevalidatePlan(Statement& stmt);
   void DropDeallocated(std::string_view name);
   void ReleaseDeallocated();
+  StatementPtr& FindStatement(std::string_view name);
   void RegisterUnprepared(
     Statement& statement, std::string_view name, std::string_view query,
     const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& body);
@@ -376,7 +387,9 @@ class PgWireSession
     duckdb::unique_ptr<duckdb::SQLStatement> statement,
     duckdb::optional_ptr<
       const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
-      hints = nullptr);
+      hints = nullptr,
+    const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
+    bool custom = false);
   BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
                          std::string_view statement_name);
 

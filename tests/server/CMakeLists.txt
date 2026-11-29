@@ -4,7 +4,6 @@ add_executable(
     # SDB_* macro fires -- see tests_main.cpp comment.
     tests_main.cpp
     assertions_tests.cpp
-    background_scheduler_test.cpp
     backup/backup_label_test.cpp
     backup/pg_control_test.cpp
     backup/restore_test.cpp
@@ -16,8 +15,10 @@ add_executable(
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     duckdb_wal_block_reuse_test.cpp
+    frame_stream_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
+    lifecycle_test.cpp
     meta_transaction_snapshot_test.cpp
     metrics_test.cpp
     network_duck_executor_test.cpp
@@ -38,18 +39,23 @@ add_executable(
     network_pg_implicit_txn_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
+    network_pg_simple_query_test.cpp
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
     number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
+    registry_test.cpp
+    runtime_test.cpp
     scorer_bounds_test.cpp
     search_engine_test.cpp
+    search_log_entry_test.cpp
     search_table_changes_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
     storage_version_test.cpp
+    striped_counters_test.cpp
     catalog/log_test.cpp
     catalog/entry/tokenizer_test.cpp
     catalog/entry/inverted_index_config_test.cpp
@@ -66,20 +72,28 @@ add_executable(
     connector/reindex_removes_test.cpp
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
-    connector/scan_segment_work_test.cpp
+    connector/scan_profile_test.cpp
     connector/scram_client_test.cpp
+    connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp
+    connector/vector_explain_test.cpp
 )
 
 target_link_libraries(
     serenedb-tests
-    PRIVATE sereneserver gtest serene_docs_corpus iresearch-test-writer
+    PRIVATE
+        sereneserver
+        serene_listeners
+        gtest
+        serene_docs_corpus
+        iresearch-test-object-store
+        iresearch-test-writer
 )
 sdb_link_duckdb_extensions(serenedb-tests)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)
-    add_dependencies(serenedb-tests serened)
-    sdb_embed_docs_index(serenedb-tests)
+    add_dependencies(serenedb-tests serenedb)
+    sdb_embed_docs_index(serenedb-tests serenedb)
 endif()

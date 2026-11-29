@@ -45,6 +45,7 @@
 #include <duckdb/common/vector_operations/generic_executor.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
 #include <duckdb/common/vector_operations/variadic_executor.hpp>
+#include <duckdb/execution/operator/helper/physical_reset.hpp>
 #include <duckdb/execution/operator/helper/physical_set.hpp>
 #include <duckdb/function/create_sort_key.hpp>
 #include <duckdb/function/table_function.hpp>
@@ -57,6 +58,7 @@
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/planner_extension.hpp>
 #include <duckdb/storage/data_table.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -71,7 +73,9 @@
 
 #include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/dependency.h"
+#include "catalog/entry/database.h"
 #include "catalog/entry/search_table.h"
 #include "connector/common.h"
 #include "network/cancel_registry.h"
@@ -315,7 +319,8 @@ void StatementTimestampFunction(duckdb::DataChunk& args,
                                 duckdb::Vector& result) {
   const auto start = ConnectionContext::Get(state.GetContext())
                        .ProgressSource()
-                       ->query_start_us.load(std::memory_order_relaxed);
+                       ->status.Read()
+                       .query_start_us;
   result.Reference(duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{start}),
                    duckdb::count_t(args.size()));
 }
@@ -554,23 +559,42 @@ void SignalBackendFunction(duckdb::DataChunk& args,
 void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
-  duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::string_t, bool,
-                                   duckdb::string_t>(
-    args.data[0], args.data[1], args.data[2], result, args.size(),
-    [&](duckdb::string_t name, duckdb::string_t value,
-        bool is_local) -> duckdb::string_t {
-      const duckdb::Identifier setting{AsView(name)};
-      duckdb::PhysicalSet::SetVariable(
-        context, setting,
-        is_local ? duckdb::SetScope::LOCAL : duckdb::SetScope::AUTOMATIC,
-        duckdb::Value{value});
-      duckdb::Value current;
-      const bool ok = context.TryGetCurrentSetting(setting, current);
-      SDB_ASSERT(ok);
-      return duckdb::StringVector::AddString(
-        result,
-        duckdb::Settings::FormatDisplayValue(context, current).ToString());
-    });
+  absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
+  const auto names = args.data[0].Values<duckdb::string_t>();
+  const auto values = args.data[1].Values<duckdb::string_t>();
+  const auto locals = args.data[2].Values<bool>();
+  const auto apply = [&](duckdb::idx_t row) {
+    const auto name = names[row];
+    if (!name.IsValid()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("SET requires parameter name"));
+    }
+    const duckdb::Identifier setting{AsView(name.GetValue())};
+    const auto local = locals[row];
+    const auto scope = local.IsValid() && local.GetValue()
+                         ? duckdb::SetScope::LOCAL
+                         : duckdb::SetScope::AUTOMATIC;
+    if (const auto value = values[row]; value.IsValid()) {
+      duckdb::PhysicalSet::SetVariable(context, setting, scope,
+                                       duckdb::Value{value.GetValue()});
+    } else {
+      duckdb::PhysicalReset::ResetVariable(context, setting, scope);
+    }
+    duckdb::Value current;
+    const bool ok = context.TryGetCurrentSetting(setting, current);
+    SDB_ASSERT(ok);
+    return duckdb::Settings::FormatDisplayValue(context, current).ToString();
+  };
+  if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {
+        return vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
+      })) {
+    result.Reference(duckdb::Value{apply(0)}, duckdb::count_t(args.size()));
+    return;
+  }
+  auto out = duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    out.WriteValue(duckdb::string_t{apply(row)});
+  }
 }
 
 void VersionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -878,14 +902,34 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
                              duckdb::DataChunk& input,
                              std::vector<int64_t>& rows) {
   const auto oids = input.data[0].Values<int64_t>();
+  auto& cluster = catalog::ClusterOf(context);
+  const auto transaction = cluster.GetCatalogTransaction(context);
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
     const auto oid = oids[row];
     if (!oid.IsValid()) {
       continue;
     }
-    if (oid.GetValue() == static_cast<int64_t>(kPgDefaultTablespace)) {
+    auto tablespace =
+      oid.GetValue() == static_cast<int64_t>(kPgGlobalTablespace)
+        ? nullptr
+        : cluster.FindIn<catalog::TablespaceCatalogEntry>(
+            transaction, static_cast<duckdb::idx_t>(oid.GetValue()));
+    if (tablespace) {
+      irs::containers::FlatHashSet<duckdb::idx_t> placed;
+      catalog::ScanDependents(
+        transaction, *tablespace,
+        [&](duckdb::CatalogEntry& dependent,
+            const duckdb::DependencyDependentFlags&) {
+          placed.emplace(dependent.type == duckdb::CatalogType::DATABASE_ENTRY
+                           ? dependent.oid
+                           : dependent.ParentCatalog().GetAttached().oid);
+        });
       for (const auto& database : Databases(context)) {
-        rows.emplace_back(static_cast<int64_t>(database.get().oid));
+        if (placed.contains(database.get().oid) ||
+            database.get().Cast<catalog::DatabaseCatalogEntry>().Tablespace() ==
+              tablespace->oid) {
+          rows.emplace_back(static_cast<int64_t>(database.get().oid));
+        }
       }
       continue;
     }
@@ -1278,8 +1322,7 @@ void CurrentLogfileFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       }
     }
   }
-  result.Reference(duckdb::Value{duckdb::LogicalType::VARCHAR},
-                   duckdb::count_t(args.size()));
+  duckdb::ConstantVector::SetNull(result, duckdb::count_t(args.size()));
 }
 
 template<const std::string_view& kKind,
@@ -1489,6 +1532,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     duckdb::ScalarFunction function{
       {text, boolean}, text, CurrentSetting2Function};
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+    function.SetFallible();
     ExtendScalar(loader, "current_setting", CONSISTENT_WITHIN_QUERY, nullptr,
                  {function});
   }
@@ -1496,6 +1540,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
   {
     duckdb::ScalarFunction function{
       {text, text, boolean}, text, SetConfigFunction};
+    function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();
     function.SetRequiresOrderedExecution(true);
     ExtendScalar(loader, "set_config", VOLATILE, nullptr, {function});
@@ -1511,12 +1556,17 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
   ExtendScalar(loader, "pg_backend_pid", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, int4, PgBackendPidFunction}});
 
-  ExtendScalar(
-    loader, "pg_cancel_backend", VOLATILE, nullptr,
-    {duckdb::ScalarFunction{{int4}, boolean, SignalBackendFunction<false>}});
-  ExtendScalar(
-    loader, "pg_terminate_backend", VOLATILE, nullptr,
-    {duckdb::ScalarFunction{{int4}, boolean, SignalBackendFunction<true>}});
+  {
+    duckdb::ScalarFunction cancel{
+      {int4}, boolean, SignalBackendFunction<false>};
+    cancel.SetFallible();
+    ExtendScalar(loader, "pg_cancel_backend", VOLATILE, nullptr, {cancel});
+    duckdb::ScalarFunction terminate{
+      {int4}, boolean, SignalBackendFunction<true>};
+    terminate.SetFallible();
+    ExtendScalar(loader, "pg_terminate_backend", VOLATILE, nullptr,
+                 {terminate});
+  }
 
   {
     duckdb::ScalarFunction function{{any}, int4, CountNullsFunction<false>};

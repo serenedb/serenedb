@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -29,7 +31,7 @@
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -42,18 +44,20 @@
 
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
 constexpr uint32_t kSegments = 8;
 
-const irs::DirectoryReader& Segments() {
-  static irs::MemoryDirectory dir;
-  static const irs::DirectoryReader reader = [] {
+struct IndexOfSegments {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  irs::CompositeReader reader = [this] {
     auto writer = tests::IndexWriter::Make(
       dir, tests::kOmCreate,
-      tests::EnsureWriterDb(tests::CsDefaultWriterOptions()));
+      tests::EnsureNormColumnId(tests::CsDefaultWriterOptions()));
     for (uint32_t segment = 0; segment != kSegments; ++segment) {
       tests::StringField field{"name", "doc"};
       field.id = tests::FieldIdFor("name");
@@ -64,8 +68,22 @@ const irs::DirectoryReader& Segments() {
     }
     return writer->GetSnapshot();
   }();
-  return reader;
-}
+};
+
+std::unique_ptr<IndexOfSegments> gSegments;
+
+const irs::CompositeReader& Segments() { return gSegments->reader; }
+
+class SegmentsTest : public testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    gSegments = std::make_unique<IndexOfSegments>();
+  }
+  static void TearDownTestSuite() { gSegments.reset(); }
+};
+
+class DocRemovalTest : public SegmentsTest {};
+class DocRemovalBuilderTest : public SegmentsTest {};
 
 uint64_t IdOf(uint32_t index) {
   uint64_t id = 0;
@@ -191,7 +209,7 @@ TEST(ParseSegmentIdTest, RejectsOtherNames) {
   }
 }
 
-TEST(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
+TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
   const std::vector<Row> rows{{5, 9}, {2, 3}, {5, 1}, {2, 3}, {5, 4}};
   const auto removal = Build(rows);
   EXPECT_EQ(IdsOf({2, 5}), SegmentsOf(removal));
@@ -201,12 +219,12 @@ TEST(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {
             DocsOf(&removal->groups[1].docs));
 }
 
-TEST(DocRemovalTest, BuildOfNothingIsEmpty) {
+TEST_F(DocRemovalTest, BuildOfNothingIsEmpty) {
   const auto removal = Build({});
   EXPECT_TRUE(removal->groups.empty());
 }
 
-TEST(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
+TEST_F(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
   std::vector<Row> rows;
   for (irs::doc_id_t doc = 1000; doc > 0; --doc) {
     rows.push_back({7, doc});
@@ -220,7 +238,7 @@ TEST(DocRemovalTest, BuildOfOneSegmentSortsItsDocs) {
   }
 }
 
-TEST(DocRemovalTest, BuildSeparatesInterleavedSegments) {
+TEST_F(DocRemovalTest, BuildSeparatesInterleavedSegments) {
   std::vector<Row> rows;
   for (irs::doc_id_t doc = 1; doc <= 300; ++doc) {
     rows.push_back({doc % 3 == 0 ? 6u : doc % 3 == 1 ? 2u : 4u, doc});
@@ -237,7 +255,7 @@ TEST(DocRemovalTest, BuildSeparatesInterleavedSegments) {
   }
 }
 
-TEST(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
+TEST_F(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
   std::mt19937_64 rng{7};
   for (int round = 0; round < 50; ++round) {
     std::vector<Row> rows(rng() % 5000);
@@ -259,7 +277,7 @@ TEST(DocRemovalTest, BuildMatchesAModelOnRandomRows) {
   }
 }
 
-TEST(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
+TEST_F(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
   irs::DocRemovalBuilder builder;
   EXPECT_TRUE(builder.Empty());
   builder.Add(4, 7);
@@ -274,7 +292,7 @@ TEST(DocRemovalBuilderTest, MergesDocsAndRangesIntoTheirSegments) {
             DocsOf(&removal->groups[1].docs));
 }
 
-TEST(DocRemovalBuilderTest, FinishLeavesItEmpty) {
+TEST_F(DocRemovalBuilderTest, FinishLeavesItEmpty) {
   irs::DocRemovalBuilder builder;
   builder.Add(3, 1);
   const auto first = std::move(builder).Finish(Segments());
@@ -286,7 +304,7 @@ TEST(DocRemovalBuilderTest, FinishLeavesItEmpty) {
   EXPECT_EQ((std::vector<irs::doc_id_t>{2}), DocsOf(&second->groups[0].docs));
 }
 
-TEST(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
+TEST_F(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
   irs::DocRemovalBuilder builder;
   builder.AddRange(4, 5, 5);
   builder.Add(6, 3);
@@ -295,7 +313,7 @@ TEST(DocRemovalBuilderTest, SegmentsLeftWithoutDocsAreDropped) {
   EXPECT_EQ((std::vector<irs::doc_id_t>{3}), DocsOf(&removal->groups[0].docs));
 }
 
-TEST(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
+TEST_F(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
   irs::DocRemovalBuilder builder;
   for (irs::doc_id_t doc = 1; doc <= 1000000; ++doc) {
     builder.Add(3, doc);
@@ -305,7 +323,7 @@ TEST(DocRemovalBuilderTest, ARunOfRowsTakesAFewBytes) {
   EXPECT_GT(1024, removal->groups[0].docs.FrozenSize());
 }
 
-TEST(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
+TEST_F(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
   irs::DocRemovalBuilder builder;
   for (irs::doc_id_t doc = 1; doc < 1000000; doc += 1000) {
     builder.Add(3, doc);
@@ -313,6 +331,44 @@ TEST(DocRemovalBuilderTest, ScatteredDocsStayCompact) {
   const auto removal = std::move(builder).Finish(Segments());
   ASSERT_EQ(1000, removal->groups[0].docs.Count());
   EXPECT_GT(4096, removal->groups[0].docs.FrozenSize());
+}
+
+TEST_F(DocRemovalBuilderTest, UnionMatchesOneBuilderOnRandomParts) {
+  std::mt19937 rng{42};
+  std::uniform_int_distribution<irs::doc_id_t> doc{1, 300000};
+  std::uniform_int_distribution<uint32_t> segment{0, 2};
+  constexpr uint32_t kIndexes[] = {1, 3, 5};
+  std::vector<irs::DocRemovalBuilder> parts(8);
+  irs::DocRemovalBuilder model;
+  for (size_t p = 0; p != parts.size(); ++p) {
+    for (int i = 0; i != 2000; ++i) {
+      const auto index = kIndexes[segment(rng)];
+      const auto first = doc(rng);
+      if (i % 7 == 0) {
+        const auto last = std::min<irs::doc_id_t>(first + 300, 300000);
+        parts[p].AddRange(index, first, last);
+        model.AddRange(index, first, last);
+      } else {
+        parts[p].Add(index, first);
+        model.Add(index, first);
+      }
+    }
+  }
+  parts[3].Add(6, 9);
+  model.Add(6, 9);
+  auto united = irs::DocRemovalBuilder::Union(
+    parts, [](size_t count, absl::FunctionRef<void(size_t)> body) {
+      for (auto i = count; i-- != 0;) {
+        body(i);
+      }
+    });
+  EXPECT_TRUE(absl::c_all_of(parts, [](const auto& p) { return p.Empty(); }));
+  const auto got = std::move(united).Finish(Segments());
+  const auto want = std::move(model).Finish(Segments());
+  ASSERT_EQ(SegmentsOf(want), SegmentsOf(got));
+  for (size_t g = 0; g != want->groups.size(); ++g) {
+    EXPECT_EQ(DocsOf(&want->groups[g].docs), DocsOf(&got->groups[g].docs));
+  }
 }
 
 TEST(MapDocsTest, AWindowWithoutAMaskShiftsTheDocToItsBase) {

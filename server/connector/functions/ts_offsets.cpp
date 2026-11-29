@@ -21,6 +21,7 @@
 #include "connector/functions/ts_offsets.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
@@ -69,7 +70,9 @@ bool OffsetsBindData::Equals(const duckdb::FunctionData& other) const {
 namespace {
 
 constexpr irs::field_id kStandaloneFieldId = kMaxRealColumnIdValue + 4;
-constexpr ColumnId kStandaloneSyntheticColumnId{kStandaloneFieldId};
+constexpr irs::field_id kStandaloneSyntheticColumnId =
+  kMaxRealColumnIdValue + 5;
+constexpr ColumnId kStandaloneColumnId{kStandaloneFieldId};
 
 class SortingOffsetTokenizer final
   : public irs::analysis::TypedTokenizer<SortingOffsetTokenizer> {
@@ -153,6 +156,7 @@ struct IndexField {
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
   highlight::MemoryIndex memory_index;
   IndexField field;
+  std::vector<irs::QueryBuilder::ptr> leaves;
 };
 
 auto& EnsureField(duckdb::ClientContext& context,
@@ -161,7 +165,7 @@ auto& EnsureField(duckdb::ClientContext& context,
     return local_state.field;
   }
 
-  auto column_id = kStandaloneSyntheticColumnId;
+  auto column_id = kStandaloneColumnId;
   catalog::Tokenizer::TokenizerWrapper wrapper;
   if (bind.IsStandalone()) {
     wrapper = bind.dict_tokenizer->Acquire(context);
@@ -240,11 +244,14 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
   });
 
+  auto& leaves = local_state.leaves;
+  absl::Cleanup clear_leaves = [&] { leaves.clear(); };
+  irs::PreparePositiveLeaves(
+    *bind.filter, *segment, {.needs_terms = true},
+    [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
   FieldEntry entry{.id = field.Id()};
-  const auto query =
-    bind.filter->PrepareSegment(*segment, {.needs_terms = true});
-  if (query) {
-    OffsetsCollector visitor{std::span{&entry, 1}};
+  OffsetsCollector visitor{std::span{&entry, 1}};
+  for (const auto& query : leaves) {
     query->Visit(visitor, irs::kNoBoost);
   }
 
@@ -332,6 +339,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
     info.tokenizer.features = irs::IndexFeatures::Freq |
                               irs::IndexFeatures::Pos |
                               irs::IndexFeatures::Offs;
+    info.tokenizer.tokenizer_column = kStandaloneSyntheticColumnId;
     return info;
   };
 
@@ -373,7 +381,7 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   auto bind = duckdb::make_uniq<OffsetsBindData>();
   bind->dict_tokenizer = dict->GetTokenizer();
   bind->filter = BuildFilterFromTSQuery(
-    context, *arguments[2], kStandaloneSyntheticColumnId, bind->dict_tokenizer);
+    context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;
   bind->limit = kDefaultOffsetsLimit;
   if (arguments.size() == 4) {

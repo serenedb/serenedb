@@ -32,10 +32,8 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/timestamp.hpp>
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/parse_iterator.hpp>
 #include <duckdb/parser/parsed_data/create_table_info.hpp>
 #include <duckdb/parser/statement/create_statement.hpp>
 #include <duckdb/parser/statement/drop_statement.hpp>
@@ -46,14 +44,14 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 
-#include "auth/role_closure.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "connector/duckdb_pg_binary_copy.h"
 #include "network/pg/bind_decoder.h"
 #include "network/pg/copy_eod_scanner.h"
 #include "network/pg/hba.h"
+#include "network/pg/login.h"
 #include "network/pg/scram_messages.h"
+#include "network/pg/simple_query.h"
 #include "network/pg/startup_request.h"
 #include "pg/copy_batch_builder.h"
 #include "server/utils/lifecycle.h"
@@ -301,12 +299,6 @@ inline bool IsTemporaryCreate(const duckdb::SQLStatement& statement) {
          statement.Cast<duckdb::CreateStatement>().info->temporary;
 }
 
-[[noreturn]] void ThrowAbortedTransaction() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
-                  ERR_MSG("current transaction is aborted, commands ignored "
-                          "until end of transaction block"));
-}
-
 // Binary and text are the native PG COPY formats serenedb (de)serializes
 // itself: TO STDOUT through the wire collector (parallel, zero-copy), FROM
 // STDIN through the bridge. csv and the other DuckDB formats (json/parquet/...)
@@ -440,7 +432,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   }
   duckdb::idx_t database_id = 0;
   duckdb::Permissions permissions;
-  if (!catalog::ReadDatabase(
+  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
         DatabaseName(), [&](const catalog::DatabaseCatalogEntry& database) {
           database_id = database.oid;
           permissions = database.permissions;
@@ -469,6 +461,7 @@ bool PgWireSession<Kind>::SetupConnection() {
                     .database = DatabaseName(),
                     .database_id = database_id,
                     .send_buffer = &this->_send,
+                    .send_gate = &this->_send_gate,
                     .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
                     .cancel_registry = _cancel,
                     .client_backend = true});
@@ -476,7 +469,6 @@ bool PgWireSession<Kind>::SetupConnection() {
   _txn_state.emplace(_conn->context->transaction);
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-  _connection_ctx->protocol_state = &_proto;
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;
@@ -487,10 +479,8 @@ bool PgWireSession<Kind>::SetupConnection() {
   client_config.sink_progress_callback =
     [state = _connection_ctx](duckdb::idx_t rows, duckdb::idx_t bytes) {
       auto& metrics = state->Progress();
-      sdb::pg::ProgressMetrics::Add(metrics.tuples_processed,
-                                    static_cast<int64_t>(rows));
-      sdb::pg::ProgressMetrics::Add(metrics.bytes_processed,
-                                    static_cast<int64_t>(bytes));
+      metrics.AddProcessed(static_cast<int64_t>(rows),
+                           static_cast<int64_t>(bytes));
       const auto command = static_cast<sdb::pg::ProgressCommand>(
         metrics.command.load(std::memory_order_relaxed));
       SDB_IF_FAILURE("pause_copy_from_mid_stream") {
@@ -513,15 +503,30 @@ bool PgWireSession<Kind>::SetupConnection() {
       }
     };
 
+  const auto keep_as_default = [&](std::string_view name) {
+    duckdb::Identifier setting{name};
+    duckdb::Value value;
+    if (_conn->context->TryGetCurrentSetting(setting, value)) {
+      client_config.session_defaults.insert_or_assign(std::move(setting),
+                                                      std::move(value));
+    }
+  };
   _connection_ctx->SetSetting("session_authorization", std::string{UserName()},
                               false);
+  keep_as_default("session_authorization");
   _connection_ctx->SetSetting("is_superuser", superuser ? "on" : "off", false);
 
-  const auto apply = [&](const std::string& name, const std::string& value) {
+  const auto set = [&](std::string_view name, std::string_view value) {
     try {
-      _connection_ctx->SetSettingChecked(name, value, false);
+      _connection_ctx->SetSettingChecked(name, std::string{value}, false);
     } catch (const duckdb::InternalException&) {
-      _connection_ctx->SetSetting(name, value, false);
+      _connection_ctx->SetSetting(name, std::string{value}, false);
+    }
+    keep_as_default(name);
+  };
+  const auto apply = [&](std::string_view name, std::string_view value) {
+    try {
+      set(name, value);
     } catch (const std::exception& exception) {
       if (name == "client_encoding") {
         _connection_ctx->AddNotice(
@@ -535,28 +540,43 @@ bool PgWireSession<Kind>::SetupConnection() {
     }
     return true;
   };
+  std::vector<StartupSetting> settings;
   if (const auto options = _params.find("options"); options != _params.end()) {
-    std::vector<StartupSetting> settings;
     if (auto error = ParseStartupOptions(options->second, settings)) {
       WriteFatalResponse(this->_send, *error);
       return false;
     }
-    for (const auto& [name, value] : settings) {
-      if (!apply(name, value)) {
-        return false;
+  }
+  bool applied = true;
+  _conn->context->RunFunctionInTransaction([&] {
+    for (const std::string_view setting : login.settings) {
+      const auto eq = setting.find('=');
+      try {
+        set(setting.substr(0, eq), setting.substr(eq + 1));
+      } catch (const std::exception& exception) {
+        auto notice = irs::pg::ToSqlError(exception);
+        notice.errcode = ERRCODE_WARNING;
+        _connection_ctx->AddNotice(std::move(notice));
       }
     }
-  }
-  for (const auto& [name, value] : _params) {
-    if (name == "user" || name == "database" || name == "replication" ||
-        name == "options") {
-      continue;
+    for (const auto& [name, value] : settings) {
+      if (!apply(name, value)) {
+        applied = false;
+        return;
+      }
     }
-    if (!apply(name, value)) {
-      return false;
+    for (const auto& [name, value] : _params) {
+      if (name == "user" || name == "database" || name == "replication" ||
+          name == "options") {
+        continue;
+      }
+      if (!apply(name, value)) {
+        applied = false;
+        return;
+      }
     }
-  }
-  return true;
+  });
+  return applied;
 }
 
 template<SocketKind Kind>
@@ -767,12 +787,8 @@ auto PgWireSession<Kind>::FunnelError(const std::exception& exception,
   // orders them (the post-dispatch drain would otherwise emit them after).
   DrainNotices();
   WriteErrorResponse(this->_send, irs::pg::ToSqlError(exception));
-  // Roll back the implicit block inline (postgres aborts at the error, not at
-  // the Sync): the Sync then finds nothing open -> status 'I'. If we don't own
-  // a block but the user does, the explicit transaction is aborted instead so
-  // it reads 'E' and subsequent statements surface 25P02.
-  if (!RollbackImplicitBlock() && _txn_state->Explicit()) {
-    _txn_state->AbortBlock();
+  if (_txn_state->RollbackOrAbort()) {
+    _proto.DropTxnPortals();
   }
   return IsExtended(type) ? PostError::DiscardUntilSync : PostError::Resync;
 }
@@ -833,16 +849,6 @@ PgWireSession<Kind>::CommitImplicitBlock() {
 }
 
 template<SocketKind Kind>
-bool PgWireSession<Kind>::RollbackImplicitBlock() {
-  if (!_txn_state->ShouldRollback()) {
-    return false;
-  }
-  _txn_state->Rollback();
-  _proto.DropTxnPortals();  // PG AtCleanup_Portals: abort discards them
-  return true;
-}
-
-template<SocketKind Kind>
 void PgWireSession<Kind>::AfterTxnStatement() {
   // BEGIN hands the block to the user (the Sync must not resolve it);
   // COMMIT/ROLLBACK closes it, which drops the portals it owned.
@@ -866,8 +872,8 @@ void PgWireSession<Kind>::CommitAndReportReady() {
   // overlay, so reporting afterwards tells the client the value it actually
   // keeps (and a set-then-reverted SET LOCAL nets to no message).
   ReportChangedParameters();
-  const auto status = _txn_state->StatusByte();
-  WriteReadyForQuery(this->_send, status);
+  _connection_ctx->ReportIdle();
+  WriteReadyForQuery(this->_send, _txn_state->StatusByte());
   this->KickSend();
 }
 
@@ -922,48 +928,11 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   }
   CapturePeerAddress();
 
-  // Consult the HBA ruleset first: it decides trust / reject / which method,
-  // for every connection, regardless of whether a stored credential exists.
-  const hba::MembershipFn is_member = [](std::string_view user,
-                                         std::string_view group) {
-    duckdb::idx_t user_oid = 0;
-    duckdb::idx_t group_oid = 0;
-    if (!catalog::ReadRole(user,
-                           [&](const catalog::RoleCatalogEntry& role) {
-                             user_oid = role.oid;
-                           }) ||
-        !catalog::ReadRole(group, [&](const catalog::RoleCatalogEntry& role) {
-          group_oid = role.oid;
-        })) {
-      return false;  // missing_ok: unknown login role or target group
-    }
-    // NOSUPER: explicit (direct/indirect) membership only -- the closure is the
-    // membership set and does not implicitly include a superuser's non-members.
-    const auto closure = auth::ClosureFor(nullptr, user_oid);
-    return closure->IsMember(group_oid);
-  };
-
-  hba::ClientInfo client;
-  client.is_local = Kind == SocketKind::Unix;
-  client.is_ssl = this->_socket.IsTls();
-  client.is_gss = false;
-  if (!_peer_addr.is_unspecified()) {
-    if (_peer_addr.is_v4()) {
-      client.family = AF_INET;
-      const auto bytes = _peer_addr.to_v4().to_bytes();
-      std::copy(bytes.begin(), bytes.end(), client.addr.begin());
-    } else {
-      client.family = AF_INET6;
-      const auto bytes = _peer_addr.to_v6().to_bytes();
-      std::copy(bytes.begin(), bytes.end(), client.addr.begin());
-    }
-  }  // else: unix / no-IP -> family 0, addr zeroed (ClientInfo defaults)
-  client.is_replication = false;
-  client.user = UserName();
-  client.database = DatabaseName();
-
-  const auto ruleset = hba::GetHbaRuleset();
-  const hba::Decision decision = hba::Decide(*ruleset, client, is_member);
+  const hba::Decision decision =
+    DecideLogin({.address = _peer_addr,
+                 .is_local = Kind == SocketKind::Unix,
+                 .is_ssl = this->_socket.IsTls()},
+                UserName(), DatabaseName());
 
   using DKind = hba::Decision::Kind;
   hba::Method hba_method = hba::Method::ImplicitReject;
@@ -992,19 +961,12 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   }
 
   // A password method matched: verify against the stored credential. A role
-  // with no usable verifier fails, as in PostgreSQL. Passwordless trust is
+  // with no usable verifier, or no role at all, fails after the same exchange
+  // a real one gets, as in PostgreSQL. Passwordless trust is
   // expressed entirely in HBA (the superuser's loopback `trust` rules) and is
   // therefore already decided above, before this point.
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
-  if (!credential) {
-    WriteFatalResponse(
-      this->_send,
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_PASSWORD),
-                     ERR_MSG("password authentication failed for user \"",
-                             UserName(), "\"")));
-    co_return false;
-  }
 
   // Method (from HBA) x stored form, matching PostgreSQL:
   //  scram    : only a SCRAM secret works (md5 storage cannot do SCRAM).
@@ -1013,51 +975,32 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   //             cleartext (flag) secret is hashed to the md5 form.
   //  password : cleartext exchange verified against whatever is stored.
   bool ok = false;
-  bool method_ok = true;
-  if (hba_method == hba::Method::Scram) {
-    if (credential->scram) {
-      ok = co_await AuthenticateScram(*credential->scram);
-    } else {
-      method_ok = false;
-    }
-  } else if (hba_method == hba::Method::Md5) {
-    if (credential->md5) {
-      ok = co_await AuthenticateMd5(*credential->md5);
-    } else if (credential->scram) {
-      ok = co_await AuthenticateScram(*credential->scram);
-    } else if (credential->cleartext) {
-      ok = co_await AuthenticateMd5(
-        BuildMd5Verifier(UserName(), *credential->cleartext));
-    } else {
-      method_ok = false;
-    }
-  } else if (hba_method == hba::Method::Password) {
-    ok = co_await AuthenticateCleartext(*credential);
+  if (hba_method == hba::Method::Password) {
+    ok =
+      co_await AuthenticateCleartext(credential ? *credential : Credential{});
+  } else if (hba_method == hba::Method::Md5 && credential && credential->md5) {
+    ok = co_await AuthenticateMd5(*credential->md5);
+  } else if (hba_method == hba::Method::Md5 && credential &&
+             !credential->scram && credential->cleartext) {
+    ok = co_await AuthenticateMd5(
+      BuildMd5Verifier(UserName(), *credential->cleartext));
+  } else if (credential && credential->scram) {
+    SDB_ASSERT(hba_method == hba::Method::Scram ||
+               hba_method == hba::Method::Md5);
+    ok = co_await AuthenticateScram(*credential->scram, false);
   } else {
-    method_ok = false;
-  }
-  if (!method_ok) {
-    WriteFatalResponse(
-      this->_send,
-      SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-        ERR_MSG("authentication method \"", hba::MethodName(hba_method),
-                "\" cannot verify the stored password for user \"", UserName(),
-                "\"")));
-    co_return false;
+    SDB_ASSERT(hba_method == hba::Method::Scram ||
+               hba_method == hba::Method::Md5);
+    ok = co_await AuthenticateScram(_credentials
+                                      ? _credentials->MockScram(UserName())
+                                      : MockScramVerifier(UserName(), {}),
+                                    true);
   }
   if (!ok) {
     co_return false;
   }
 
-  int64_t valid_until = 0;
-  catalog::ReadRole(UserName(), [&](const catalog::RoleCatalogEntry& role) {
-    if (role.HasValidUntil()) {
-      valid_until = role.ValidUntil();
-    }
-  });
-  if (valid_until != 0 &&
-      duckdb::Timestamp::GetCurrentTimestamp().value >= valid_until) {
+  if (ReadRoleLogin(UserName()).password_expired) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_PASSWORD),
@@ -1102,20 +1045,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateCleartext(
   }
   const std::string given{payload};
   _frames.Consume(frame);
-  bool ok = false;
-  if (credential.cleartext) {
-    const std::string given_prepared = SaslPrep(given);
-    const std::string want = SaslPrep(*credential.cleartext);
-    ok = ConstantTimeEqual(
-      {reinterpret_cast<const uint8_t*>(given_prepared.data()),
-       given_prepared.size()},
-      {reinterpret_cast<const uint8_t*>(want.data()), want.size()});
-  } else if (credential.scram) {
-    ok = VerifyCleartextAgainstScram(*credential.scram, given);
-  } else if (credential.md5) {
-    ok = VerifyCleartextAgainstMd5(*credential.md5, UserName(), given);
-  }
-  if (!ok) {
+  if (!VerifyCleartext(credential, UserName(), given)) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_PASSWORD),
@@ -1177,7 +1107,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
 
 template<SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
-  const ScramVerifier& verifier) {
+  ScramVerifier verifier, bool doomed) {
   const auto fail = [&](int code, auto&&... msg) {
     WriteFatalResponse(
       this->_send,
@@ -1349,7 +1279,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
   }
   const std::string auth_message =
     absl::StrCat(client_first_bare, ",", server_first, ",", without_proof);
-  if (!VerifyClientProof(verifier, auth_message, *proof)) {
+  if (!VerifyClientProof(verifier, auth_message, *proof) || doomed) {
     fail(ERRCODE_INVALID_PASSWORD, "password authentication failed for user \"",
          UserName(), "\"");
     co_return false;
@@ -1368,115 +1298,52 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
-  if (query.empty()) {
+  SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
+  simple.Parse(query);
+  if (simple.Empty()) {
     WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
     co_return {};
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> parsed;
-  for (duckdb::ParseIterator parser{*_conn->context, query}; parser.Peek();) {
-    parsed.push_back(parser.GetStatement());
-  }
-  if (parsed.empty()) {
-    // A non-empty but statement-less query (";", a bare comment): postgres
-    // replies EmptyQueryResponse, not just a bare ReadyForQuery.
-    WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
-    co_return {};
-  }
-  // A multi-statement simple query is an implicit transaction block (postgres
-  // exec_simple_query: use_implicit_block = list_length > 1): every statement
-  // commits or rolls back together. A single statement stays autocommit -- the
-  // common fast path. The self-sync at the command loop commits on success; a
-  // statement error throws to the dispatch catch, which rolls the block back
-  // inline. Arming happens lazily per statement (postgres re-evaluates each
-  // iteration), so a leading or mid-string BEGIN/COMMIT/ROLLBACK reaches the
-  // transaction operator itself rather than running wrapped in our block; a
-  // following statement then arms the block (or joins the user's BEGIN).
-  bool implicit_block = parsed.size() > 1;
-  // PG commits the implicit block in finish_xact_command BEFORE EndCommand for
-  // the last statement (postgres.c:1304-1314), so a commit-time failure is
-  // reported as an ErrorResponse in place of that statement's CommandComplete
-  // -- never one then the other. Commit just before the final tag; the trailing
-  // Sync then finds the block already resolved. A TRANSACTION_STATEMENT commits
-  // itself, and a trailing COPY completes before reaching the tag, so both keep
-  // the plain Sync-time commit.
-  const auto commit_block_if_last = [&](bool is_last,
-                                        duckdb::StatementType type) {
-    if (is_last && implicit_block &&
-        type != duckdb::StatementType::TRANSACTION_STATEMENT) {
+  for (SimpleQuery::Step step; simple.Next(step);) {
+    if (!step.statement) {
+      WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
+      continue;
+    }
+    auto& statement = step.statement;
+    if (const auto copy = ClassifyCopy(*statement); copy.dir != CopyDir::None) {
+      co_await RunCopy(std::move(statement), copy);
+      continue;
+    }
+    const bool deallocates = DeallocatesPreparedStatements(*statement);
+    const auto tag = _txn_state->StatusByte() == 'E' && IsCommit(*statement)
+                       ? sdb::pg::CommandTag{"ROLLBACK", step.type}
+                       : sdb::pg::BuildCommandTag(*statement, *_conn->context);
+    auto wire = MakeWireContext({});
+    wire->announce_rowdesc = true;
+    ClosingPending pending;
+    auto result =
+      co_await DriveStatementToResult(std::move(statement), pending, wire);
+    if (simple.Commits(step)) {
       if (auto err = CommitImplicitBlock()) {
         throw irs::SqlException{std::move(*err),
                                 std::source_location::current()};
       }
     }
-  };
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> peel;
-  for (size_t i = 0; i != parsed.size(); ++i) {
-    // In an aborted transaction block PG rejects every statement except
-    // COMMIT/ROLLBACK with 25P02 before parse-analysis. Mirror the extended
-    // path (HandleParse): without this guard PREPARE/DEALLOCATE -- whose binder
-    // permits an invalid transaction -- would execute here where PG rejects.
-    if (!_txn_state->GuardNotAborted(*parsed[i])) {
-      ThrowAbortedTransaction();
+    DrainNotices();
+    if (deallocates) {
+      ReleaseDeallocated();
     }
-    peel.clear();
-    peel.push_back(std::move(parsed[i]));
-    _conn->context->PreprocessStatements(peel, nullptr, /*wrap_multi=*/false);
-    if (peel.empty()) {
-      WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
+    const auto return_type = result->GetStatementProperties().return_type;
+    if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
+      WriteCommandComplete(this->_send, tag,
+                           wire->rows.load(std::memory_order_relaxed));
       continue;
     }
-    implicit_block = implicit_block || peel.size() > 1;
-    for (auto& statement : peel) {
-      const bool ends_raw = &statement == &peel.back();
-      const bool is_last = ends_raw && i + 1 == parsed.size();
-      _connection_ctx->SetInTransactionBlock(
-        implicit_block || !this->_conn->context->transaction.IsAutoCommit());
-      if (implicit_block &&
-          statement->type != duckdb::StatementType::TRANSACTION_STATEMENT) {
-        _txn_state->Arm();
-      }
-      if (const auto copy = ClassifyCopy(*statement);
-          copy.dir != CopyDir::None) {
-        // A COPY FROM STDIN returns pinned to _ioexec; remaining statements
-        // just continue inline-first from there.
-        co_await RunCopy(std::move(statement), copy);
-        continue;
-      }
-      // Bind and execution share one duckdb query lifecycle (one transaction):
-      // the plan's catalog references stay valid end-to-end. The command tag
-      // needs the parse tree, so it is built before the statement moves; rows
-      // go to the wire straight from the executor (wire_collector.h), with the
-      // hook writing RowDescription post-bind, before any task can emit a
-      // DataRow (a plan error then lands after T, which is postgres's
-      // mid-stream error behavior).
-      const auto stmt_type = statement->type;
-      const bool deallocates = DeallocatesPreparedStatements(*statement);
-      const auto tag =
-        _txn_state->StatusByte() == 'E' && IsCommit(*statement)
-          ? sdb::pg::CommandTag{"ROLLBACK", stmt_type}
-          : sdb::pg::BuildCommandTag(*statement, *_conn->context);
-      auto wire = MakeWireContext({});
-      wire->announce_rowdesc = true;
-      ClosingPending pending;
-      auto result =
-        co_await DriveStatementToResult(std::move(statement), pending, wire);
-      commit_block_if_last(is_last, stmt_type);
-      DrainNotices();
-      if (deallocates) {
-        ReleaseDeallocated();
-      }
-      const auto return_type = result->GetStatementProperties().return_type;
-      if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
-        WriteCommandComplete(this->_send, tag,
-                             wire->rows.load(std::memory_order_relaxed));
-        continue;
-      }
-      if (ends_raw) {
-        WriteCommandTag(tag, *result, return_type);
-      }
-      if (stmt_type == duckdb::StatementType::TRANSACTION_STATEMENT) {
-        AfterTxnStatement();
-      }
+    if (step.ends_raw) {
+      WriteCommandTag(tag, *result, return_type);
+    }
+    if (step.type == duckdb::StatementType::TRANSACTION_STATEMENT) {
+      AfterTxnStatement();
     }
   }
   co_return {};
@@ -1503,6 +1370,7 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession<Kind>::DriveQuery(
     if (wire && !DrainWire(*wire)) {
       _conn->context->Interrupt();
     }
+    this->ReleaseWriters();
     const auto status =
       pending.ExecuteTask([this] { this->_task->RequestRun(); });
     if (duckdb::IsObservable(status)) {
@@ -1683,12 +1551,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   wire->row_encoding = binary ? RowEncoding::CopyBinary : RowEncoding::CopyText;
   wire->copy_binary_header = binary;
   if (!binary) {
-    // COPY text fields escape inline through the reused Text serializers
-    // (SerializationContext::copy_text); backslash_count = 2 is the COPY
-    // base (a literal backslash -> \\), which array/record depth doubling
-    // composes on top of.
-    wire->proto.copy_text = true;
-    wire->proto.backslash_count = 2;
     // The parser splits COPY options: value-form options (DELIMITER '|') land
     // in info->options, while NULL / HEADER / FORCE_* land in parsed_options.
     // Consult both before bind so every text option (and the csv-only
@@ -1697,8 +1559,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
       sdb::connector::ResolveTextCopyOptions(copy.info->parsed_options);
     sdb::connector::ResolveTextCopyOptions(copy.info->options, opts);
     sdb::connector::CheckTextCopyOptions(opts, false);
-    wire->proto.copy_delim = opts.delim;
-    wire->proto.copy_null = opts.null_str;
+    sdb::pg::SetCopyText(wire->proto, opts.delim, std::move(opts.null_str));
     // PG-compat: COPY ... TO STDOUT (FORMAT text, HEADER) emits the column-name
     // header line before the rows (committed here, before the drive arms).
     if (opts.header) {
@@ -1723,16 +1584,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   co_return {};
 }
 
-// COPY ... TO STDOUT for the DuckDB-native formats (csv / json / parquet /
-// ...): DuckDB's CopyFunction produces the format bytes into the dumb wire sink
-// (CopyOutFileHandle -> CopyData), and the session owns the wire framing -- one
-// path for every format, so we never reimplement a format writer. natts for
-// CopyOutResponse is the COPY source's column count, taken from a prepared
-// clone of the source (preparing the real COPY consumes the statement). The
-// COPY (incl. its copy-function bind) is validated BEFORE CopyOutResponse, so a
-// bind error stays a plain ErrorResponse with no half-open COPY stream; and
-// CopyDone is emitted only after a successful drive (an error throws to the
-// funnel).
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
@@ -1745,6 +1596,11 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        static_cast<int16_t>(inner_prepared->ColumnCount()));
+  CopyDataOutput output{*this};
+  _connection_ctx->SetSideChannel<sdb::connector::CopyOutput>(&output);
+  absl::Cleanup detach = [this] {
+    _connection_ctx->SetSideChannel<sdb::connector::CopyOutput>(nullptr);
+  };
   duckdb::vector<duckdb::Value> params;
   ClosingPending pending;
   auto result = co_await DriveToResult(*prepared, params, pending, nullptr);
@@ -1995,17 +1851,11 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
                     ERR_MSG("malformed Parse message"));
   }
 
-  duckdb::case_insensitive_map_t<duckdb::LogicalType> type_hints;
   std::vector<uint64_t> param_oids;
   param_oids.reserve(num_params);
   for (uint16_t i = 0; i < num_params; ++i) {
-    const uint64_t oid = absl::big_endian::Load32(payload.data());
+    param_oids.push_back(absl::big_endian::Load32(payload.data()));
     payload.remove_prefix(sizeof(uint32_t));
-    param_oids.push_back(oid);
-    if (oid != 0 && oid != sdb::pg::kUnknown && !IsNumericOid(oid)) {
-      type_hints.emplace(absl::StrCat(i + 1),
-                         sdb::pg::Oid2Type(oid, *_connection_ctx));
-    }
   }
 
   StatementPtr* slot = &_proto.statements.Anon();
@@ -2088,20 +1938,35 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     _connection_ctx->RefreshCatalogEpoch();
     const auto bind_epoch = _connection_ctx->CatalogEpoch();
     const duckdb::Identifier alias{statement_name};
+    absl::Cleanup undefine = [&] {
+      _proto.statements.Undefine(statement_name);
+    };
+    duckdb::case_insensitive_map_t<duckdb::LogicalType> type_hints;
+    for (size_t i = 0; i < param_oids.size(); ++i) {
+      const auto oid = param_oids[i];
+      if (oid == 0 || oid == sdb::pg::kUnknown) {
+        continue;
+      }
+      const auto number = absl::StrCat(i + 1);
+      extracted[0]->named_param_map.try_emplace(number, i + 1);
+      if (!IsNumericOid(oid)) {
+        type_hints.emplace(number, sdb::pg::Oid2Type(oid, *_connection_ctx));
+      }
+    }
     auto prepared = _conn->Prepare(std::move(extracted[0]),
                                    type_hints.empty() ? nullptr : &type_hints,
                                    statement_name.empty() ? nullptr : &alias);
     if (prepared->HasError()) {
-      // A failed prepare must not define the name (the slot is dropped below;
-      // the unnamed slot stays Unbound).
-      const auto error = prepared->GetErrorObject();
-      _proto.statements.Undefine(statement_name);
-      error.Throw();
+      prepared->GetErrorObject().Throw();
     }
+    std::move(undefine).Cancel();
     statement.SetPrepared(std::move(prepared), bind_epoch);
     statement.SetTypeHints(std::move(type_hints));
     statement.SetParamOids(std::move(param_oids));
-    statement.SetAlias(statement_name);
+    if (!statement_name.empty()) {
+      statement.SetEntry(
+        duckdb::ClientData::Get(*_conn->context).prepared_statements.at(alias));
+    }
   } else {
     // One user command expanded into several statements (wrap_multi=false left
     // the body bare, no BEGIN/COMMIT). Keep them UNPREPARED: a later
@@ -2220,21 +2085,12 @@ void PgWireSession<Kind>::RevalidatePlan(Statement& stmt) {
   auto rebind = source->Copy();
   stmt.ReleaseUnusedPlan();
   const auto& hints = stmt.TypeHints();
-  auto prepared =
-    PrepareInternal(std::move(rebind), hints.empty() ? nullptr : &hints);
+  auto prepared = PrepareInternal(
+    std::move(rebind), hints.empty() ? nullptr : &hints, stmt.Entry());
   if (prepared->HasError()) {
     // The statement keeps its source, so the next Bind retries the re-plan
     // (PG's revalidation likewise fails per attempt, not once and for all).
     prepared->GetErrorObject().Throw();
-  }
-  if (!stmt.Alias().empty()) {
-    auto& statements =
-      duckdb::ClientData::Get(*_conn->context).prepared_statements;
-    const auto alias = statements.find(stmt.Alias());
-    const auto handle = statements.find(prepared->GetName());
-    if (alias != statements.end() && handle != statements.end()) {
-      alias->second = handle->second;
-    }
   }
   stmt.SetPrepared(std::move(prepared), epoch);
 }
@@ -2246,7 +2102,7 @@ void PgWireSession<Kind>::DropDeallocated(std::string_view name) {
   }
   auto& named = _proto.statements.Named();
   const auto it = named.find(name);
-  if (it != named.end() && !it->second->Alias().empty() &&
+  if (it != named.end() && it->second->Entry() &&
       !duckdb::ClientData::Get(*_conn->context)
          .prepared_statements.contains(name)) {
     named.erase(it);
@@ -2254,11 +2110,45 @@ void PgWireSession<Kind>::DropDeallocated(std::string_view name) {
 }
 
 template<SocketKind Kind>
+StatementPtr& PgWireSession<Kind>::FindStatement(std::string_view name) {
+  if (name.empty()) {
+    return _proto.statements.FindOrThrow(name);
+  }
+  auto& statements =
+    duckdb::ClientData::Get(*_conn->context).prepared_statements;
+  auto& named = _proto.statements.Named();
+  if (const auto it = named.find(name); it != named.end()) {
+    if (!it->second->Entry() || statements.contains(name)) {
+      return it->second;
+    }
+    named.erase(it);
+  }
+  const auto sql = statements.find(name);
+  if (sql == statements.end() || !sql->second->plan->unbound_statement) {
+    return _proto.statements.FindOrThrow(name);
+  }
+  const auto entry = sql->second;
+  auto hints = entry->plan->parameter_type_hints;
+  _connection_ctx->RefreshCatalogEpoch();
+  const auto bind_epoch = _connection_ctx->CatalogEpoch();
+  auto prepared = PrepareInternal(entry->plan->unbound_statement->Copy(),
+                                  hints.empty() ? nullptr : &hints, entry);
+  if (prepared->HasError()) {
+    prepared->GetErrorObject().Throw();
+  }
+  auto& slot = _proto.statements.Create(name);
+  slot->SetPrepared(std::move(prepared), bind_epoch);
+  slot->SetTypeHints(std::move(hints));
+  slot->SetEntry(entry);
+  return slot;
+}
+
+template<SocketKind Kind>
 void PgWireSession<Kind>::ReleaseDeallocated() {
   const auto& statements =
     duckdb::ClientData::Get(*_conn->context).prepared_statements;
-  absl::erase_if(_proto.statements.Named(), [&](const auto& entry) {
-    return !entry.second->Alias().empty() && !statements.contains(entry.first);
+  absl::erase_if(_proto.statements.Named(), [&](const auto& named) {
+    return named.second->Entry() && !statements.contains(named.first);
   });
 }
 
@@ -2274,9 +2164,8 @@ void PgWireSession<Kind>::RegisterUnprepared(
     unbound->statements.push_back(part->Copy());
   }
   unbound->query = query;
-  _conn->context->RegisterPreparedStatement(duckdb::Identifier{name},
-                                            std::move(unbound));
-  statement.SetAlias(name);
+  statement.SetEntry(_conn->context->RegisterPreparedStatement(
+    duckdb::Identifier{name}, std::move(unbound)));
 }
 
 template<SocketKind Kind>
@@ -2294,8 +2183,7 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
     payload.substr(portal_end + 1, statement_end - portal_end - 1);
   payload.remove_prefix(statement_end + 1);
 
-  DropDeallocated(statement_name);
-  auto& slot = _proto.statements.FindOrThrow(statement_name);
+  auto& slot = FindStatement(statement_name);
   auto& statement = *slot;
   if (!statement.Bound()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
@@ -2435,7 +2323,8 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
   if (auto cached = stmt.Resolution(plan, hints)) {
     return cached;
   }
-  auto resolved = PrepareInternal(stmt.Source()->Copy(), &hints);
+  auto resolved = PrepareInternal(stmt.Source()->Copy(), &hints, stmt.Entry(),
+                                  /*custom=*/true);
   if (resolved->HasError()) {
     return plan;
   }
@@ -2452,9 +2341,16 @@ PgWireSession<Kind>::PrepareInternal(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
-    hints) {
+    hints,
+  const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry,
+  bool custom) {
   const auto internal = _connection_ctx->InternalStatements();
-  return _conn->Prepare(std::move(statement), hints);
+  if (!entry) {
+    return _conn->Prepare(std::move(statement), hints);
+  }
+  return custom ? _conn->context->PrepareCustomPlan(entry, std::move(statement),
+                                                    hints)
+                : _conn->context->Replan(entry, std::move(statement), hints);
 }
 
 template<SocketKind Kind>
@@ -2468,8 +2364,7 @@ void PgWireSession<Kind>::HandleDescribe(std::string_view payload) {
   const char what = payload.front();
   const std::string_view name = payload.substr(1, name_end - 1);
   if (what == 'S') {
-    DropDeallocated(name);
-    DescribeStatement(*_proto.statements.FindOrThrow(name));
+    DescribeStatement(*FindStatement(name));
   } else if (what == 'P') {
     // Find (not FindOrThrow): the anon slot always exists but an unbound anon
     // portal (no stmt) is "does not exist" too, so both misses share one throw.
@@ -2518,9 +2413,11 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
     case Statement::Kind::Unbound:
       SDB_UNREACHABLE();
     case Statement::Kind::Empty:
+      portal.stmt->CountExecution(false);
       WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
       co_return {};
     case Statement::Kind::Copy: {
+      portal.stmt->CountExecution(true);
       portal.exec.state = PortalState::Done;
       auto statement = portal.stmt->GetCopy().Copy();
       const auto copy = ClassifyCopy(*statement);
@@ -2539,6 +2436,7 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
       // (ExecuteCompound); ExecutePrepared then drives that last one --
       // emitting the single CommandComplete and honoring max_rows.
       if (portal.exec.state == PortalState::Unstarted) {
+        portal.stmt->CountExecution(true);
         co_await ExecuteCompound(portal);
       }
       co_await ExecutePrepared(portal, max_rows);
@@ -3070,9 +2968,6 @@ yaclib::Future<> PgWireSession<Kind>::SessionMain() {
   // Teardown runs where everything was created: results/portals die on a duck
   // worker; their cleanup may emit notices that must be stolen before
   // ~ConnectionContext asserts an empty queue.
-  if (_connection_ctx) {
-    _connection_ctx->protocol_state = nullptr;
-  }
   _proto.Clear();
   if (_txn_state) {
     _txn_state->Rollback();

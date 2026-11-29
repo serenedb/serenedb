@@ -44,6 +44,7 @@
 
 #include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/functions.h"
@@ -236,13 +237,11 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   if (const auto object = TypeObject(session, oid)) {
     identity.schema = std::string{object->schema};
     identity.name = std::string{object->name};
-  } else if (const auto element = ArrayElementOid(session, oid);
-             element != kInvalidOid) {
-    if (const auto entry = EntryByOid(session, element)) {
-      identity.schema =
-        std::string{NameOf(*session.transaction, *entry).schema};
-      identity.name = ArrayTypeName(*session.transaction, *entry);
-    }
+  } else if (const auto element = ArrayElementEntry(session, oid)) {
+    identity.schema = std::string{
+      NameOf(*session.transaction, Relation{element, nullptr, nullptr, nullptr})
+        .schema};
+    identity.name = ArrayTypeName(*session.transaction, *element);
   }
   return identity;
 }
@@ -318,7 +317,11 @@ ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
-  const auto relation = RelationByOid(session, oid);
+  const auto view_oid = RuleRelation(session, oid);
+  if (view_oid == kInvalidOid) {
+    return Missing("rule");
+  }
+  const auto relation = RelationByOid(session, view_oid);
   if (!relation || RelationKind(*relation) != "view") {
     return Missing("rule");
   }
@@ -326,7 +329,7 @@ ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
   return ObjectIdentity{
     .type = "rule",
     .description = absl::StrCat("rule _RETURN on view ",
-                                RegOut(session, RegKind::Class, oid)),
+                                RegOut(session, RegKind::Class, view_oid)),
     .identity = absl::StrCat(QuoteIdentifier("_RETURN"), " on ",
                              QualifiedOutName(schema, name))};
 }
@@ -384,6 +387,15 @@ ObjectIdentity IdentifyDatabase(const Session& session, uint64_t oid) {
            : Missing("database");
 }
 
+ObjectIdentity IdentifyTablespace(const Session& session, uint64_t oid) {
+  auto& cluster = catalog::ClusterOf(*session.context);
+  const auto tablespace = cluster.FindIn<catalog::TablespaceCatalogEntry>(
+    cluster.GetCatalogTransaction(*session.context), oid);
+  return tablespace
+           ? IdentifyNamed("tablespace", tablespace->name.GetIdentifierName())
+           : Missing("tablespace");
+}
+
 std::optional<ObjectIdentity> IdentifyObject(const Session& session,
                                              const ObjectAddress& address) {
   const auto [classid, objid, objsubid] = address;
@@ -431,7 +443,7 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
     return IdentifyNamed("access method", kSystemAccessMethods, objid);
   }
   if (classid == kPgTablespaceTable) {
-    return IdentifyNamed("tablespace", kSystemTablespaces, objid);
+    return IdentifyTablespace(session, objid);
   }
   return std::nullopt;
 }

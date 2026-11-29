@@ -158,8 +158,13 @@ void BindInvertedIndexOptions(
 InvertedIndexSettings ResolveSettings(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+struct DeclaredCodec {
+  irs::codecs::CodecType type = irs::codecs::CodecType::Auto;
+  uint8_t compression_level = 0;
+};
+
 using CompressionByColumn =
-  irs::containers::FlatHashMap<irs::field_id, duckdb::CompressionType>;
+  irs::containers::FlatHashMap<irs::field_id, DeclaredCodec>;
 
 class InvertedIndexConfig final : public irs::IndexFieldOptions {
  public:
@@ -195,6 +200,9 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   std::string_view StoredExpression(irs::field_id field_id) const noexcept;
   bool StoresExpressions() const noexcept { return _stores_expressions; }
   bool HasExpressionKeys() const noexcept { return !_expressions.empty(); }
+  bool ReadsColumn(irs::field_id column_id) const noexcept {
+    return HasExpressionKeys() || FindColumnInfo(column_id);
+  }
 
   const std::vector<InvertedIndexKey> keys;
   const InvertedIndexFields fields;
@@ -235,6 +243,9 @@ inline const duckdb::Value* FindOption(
 std::optional<ScorerOptions> TopKScorer(
   duckdb::ClientContext& context,
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
+
+duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog);
 
 class IndexTokenizers {
  public:
@@ -301,6 +312,8 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   void OnDrop() final;
   duckdb::optional_idx GetDataVersion(
     duckdb::ClientContext& context) const final;
+  duckdb::optional_idx GetLayoutVersion(
+    duckdb::ClientContext& context) const final;
 
   void CreateReindexJob(duckdb::CatalogTransaction transaction,
                         uint32_t interval_ms);
@@ -319,6 +332,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   const auto& Storage() const noexcept { return _storage; }
   const auto& SearchStore() const noexcept { return _search_table; }
   const auto& Config() const noexcept { return _config; }
+  duckdb::idx_t Tablespace() const noexcept { return _tablespace; }
   IndexTokenizers ResolveTokenizers(duckdb::ClientContext& context) const {
     return {context, catalog, *_config};
   }
@@ -330,6 +344,9 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   persistence::InvertedIndexData ToPersisted() const;
 
   bool ViewBacked() const noexcept { return !_search_table; }
+  const search::Store* VersionedStore() const noexcept {
+    return _search_table ? _search_table.get() : _storage.get();
+  }
 
   duckdb::optional_ptr<duckdb::CatalogEntry> ReindexJob(
     duckdb::CatalogTransaction transaction) const;
@@ -341,6 +358,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   std::shared_ptr<search::Store> _search_table;
   std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::Identifier _relation_name;
+  duckdb::idx_t _tablespace;
   bool _retired = false;
 };
 

@@ -20,19 +20,20 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/types/string_heap.hpp>
 #include <duckdb/common/types/string_type.hpp>
+#include <duckdb/common/vector_size.hpp>
 #include <duckdb/main/client_context.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -76,11 +77,11 @@ struct StoreWrites {
   uint64_t revision = 0;
   struct Pin {
     const TableState* state = nullptr;
-    std::optional<irs::DirectoryReader> own;
+    std::optional<irs::CompositeReader> own;
     const FileManifest* manifest = nullptr;
     uint64_t revision = 0;
 
-    const irs::DirectoryReader& Reader() const noexcept {
+    const irs::CompositeReader& Reader() const noexcept {
       return own ? *own : state->reader;
     }
   };
@@ -109,6 +110,11 @@ struct StoreWrites {
   size_t checked_segments = 0;
   std::optional<LiveUnits> checked;
   bool merge_inserted = false;
+  struct VerifiedKey {
+    KeySpec spec;
+    std::shared_ptr<const TableState> state;
+  };
+  std::vector<VerifiedKey> verified_keys;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
@@ -126,7 +132,7 @@ struct StoreWrites {
   duckdb::StringHeap statement_heap;
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
-  absl::flat_hash_map<duckdb::idx_t, std::shared_ptr<const TableState>>
+  irs::containers::FlatHashMap<duckdb::idx_t, std::shared_ptr<const TableState>>
     related_checked;
 };
 
@@ -139,6 +145,7 @@ enum class KeyConflict : uint8_t {
 class ProposedKeys {
  public:
   static constexpr unsigned kShardBits = 6;
+  static constexpr size_t kShards = size_t{1} << kShardBits;
 
   struct Shard {
     mutable absl::Mutex mutex;
@@ -150,15 +157,16 @@ class ProposedKeys {
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
   };
 
-  Shard& Of(size_t hash) noexcept { return _shards[ShardIndex(hash)]; }
-  bool Contains(const HashedKey& key) const;
-
- private:
   static constexpr size_t ShardIndex(size_t hash) noexcept {
     return hash >> (64 - kShardBits);
   }
 
-  std::array<Shard, size_t{1} << kShardBits> _shards;
+  Shard& At(size_t index) noexcept { return _shards[index]; }
+  Shard& Of(size_t hash) noexcept { return At(ShardIndex(hash)); }
+  bool Contains(const HashedKey& key) const;
+
+ private:
+  std::array<Shard, kShards> _shards;
 };
 
 class ConflictArbiter {
@@ -171,10 +179,11 @@ class ConflictArbiter {
     std::vector<std::string_view> sorted;
     std::vector<uint32_t> rest;
     std::vector<std::pair<duckdb::idx_t, KeyHolder>> holders;
+    std::vector<uint16_t> by_shard;
   };
 
   ConflictArbiter(duckdb::ClientContext& context, const StoreWrites& w,
-                  const irs::DirectoryReader& reader,
+                  const irs::CompositeReader& reader,
                   std::span<const irs::field_id> fields);
 
   duckdb::idx_t Admit(duckdb::DataChunk& chunk,
@@ -213,6 +222,10 @@ class ConflictArbiter {
     const;
   bool Propose(const Scratch& scratch,
                duckdb::idx_t row) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void ProposeByShard(
+    Scratch& scratch, size_t arbiter,
+    const std::bitset<STANDARD_VECTOR_SIZE>& skip, duckdb::idx_t count,
+    absl::FunctionRef<void(duckdb::idx_t row, bool inserted)> proposed);
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
@@ -246,6 +259,11 @@ class Writes {
                   absl::FunctionRef<void(const irs::SubReader&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
+  void TakeIndexedPatches(
+    duckdb::ClientContext& context, Store& store,
+    absl::FunctionRef<void(const irs::CompositeReader&, size_t,
+                           const irs::DocumentMask&)>
+      feed);
 
   void Adopting(const std::shared_ptr<Store>& store);
   void Rebuilt(const std::shared_ptr<Store>& store,
@@ -284,7 +302,8 @@ class Writes {
 
   ReadView Read(duckdb::ClientContext& context, Store& store);
   Tick PlanVersion(const Store& store);
-  const irs::DirectoryReader& PinnedReader(duckdb::ClientContext& context,
+  Tick LayoutVersion(const Store& store);
+  const irs::CompositeReader& PinnedReader(duckdb::ClientContext& context,
                                            Store& store);
   void ResetPins(bool all) noexcept;
   TableRead LatestView(duckdb::ClientContext& context, Store& store);
@@ -308,12 +327,16 @@ class Writes {
                         const catalog::SearchTableEntry& table,
                         const KeySpec& spec);
 
+  void VerifyUniqueKey(duckdb::ClientContext& context,
+                       const std::shared_ptr<Store>& store,
+                       const KeySpec& spec);
+
   void PrepareCommit(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
-  void Apply(Tick tick,
+  void Apply(duckdb::ClientContext& context, Tick tick,
              std::span<const std::shared_ptr<Store>> layouts) noexcept;
   void BeforePublish() noexcept;
   void Finish() noexcept;
@@ -323,12 +346,14 @@ class Writes {
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   StoreWrites* FindStoreWrites(duckdb::idx_t store_id) const;
+  bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
   Tick Snapshot() const noexcept {
     return _snapshot.load(std::memory_order_acquire);
   }
   void Adopt(StoreWrites& w, const catalog::SearchTableEntry& table);
+  void AddIndexKeys(StoreWrites& w, const catalog::SearchTableEntry& table);
   void Flush(duckdb::ClientContext& context, StoreWrites& w);
   StoreWrites* Related(const Store& store, StoreWrites& w);
   // The catalog as it is now, with this transaction's own changes.

@@ -21,12 +21,14 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <duckdb/common/types/string_heap.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/index_reader.hpp>
 #include <iresearch/search/count/term_counts.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/docs/family.hpp>
+#include <iresearch/search/fill/make.hpp>
 #include <iresearch/search/queries/term_state.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -57,6 +59,12 @@ struct TsDictLocalState final : public ScanLocalState {
                           duckdb::idx_t output_start);
   uint32_t LiveDocs(irs::TermIterator& it, bool count_all,
                     uint32_t ordinal = irs::count::TermCounts::kNoOrdinal);
+
+  void ReleasePlans() final {
+    _live.reset();
+    _term_counts = nullptr;
+    _term_counts_cache.clear();
+  }
 
  private:
   bool NextField();
@@ -156,8 +164,8 @@ struct TsDictEmitContext {
   int32_t* count_data;
   int64_t* freq_data;
   float* score_data;
-  duckdb::Vector* term_vec;
-  duckdb::Vector* raw_vec;
+  duckdb::StringHeap* term_heap;
+  duckdb::StringHeap* raw_heap;
   bool needs_meta;
   const irs::TermBoost* boost;
   TsDictLocalState* state;
@@ -173,12 +181,10 @@ struct TsDictEmitter {
     const auto row = ctx.row;
     const auto* p = reinterpret_cast<const char*>(term.data());
     if (ctx.term_data) {
-      ctx.term_data[row] =
-        duckdb::StringVector::AddString(*ctx.term_vec, p, term.size());
+      ctx.term_data[row] = ctx.term_heap->AddString(p, term.size());
     }
     if (ctx.raw_data) {
-      ctx.raw_data[row] =
-        duckdb::StringVector::AddStringOrBlob(*ctx.raw_vec, p, term.size());
+      ctx.raw_data[row] = ctx.raw_heap->AddBlob(p, term.size());
     }
     if (ctx.count_data) {
       ctx.count_data[row] = static_cast<int32_t>(docs);
@@ -216,9 +222,7 @@ struct TsDictEmitter {
 void TsDictLocalState::StartSegment(const irs::SubReader& seg, uint32_t seg_idx,
                                     ScanGlobalState& g) {
   _seg = &seg;
-  _term_counts = nullptr;
-  _term_counts_cache.clear();
-  _live.reset();
+  ReleasePlans();
   _all_query = {};
   _segment_live = false;
   Classify(g, seg_idx);
@@ -271,7 +275,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
   if (!_live) {
     const auto& query = where_query ? *where_query : *_all_query;
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(query));
-    auto node = query.PlanFill({}, irs::ScoreMergeType::Noop);
+    auto node = irs::fill::MakeRoot(query);
     EnsurePlanned(node != nullptr);
     if (auto* folded = node->Folded()) {
       _live = std::make_unique<irs::detail::LazyBitset>(
@@ -427,9 +431,7 @@ void TsDictLocalState::BeginEmit(ScanGlobalState& g) {
   emitting = true;
   counting = false;
   _range = {};
-  _live.reset();
-  _term_counts = nullptr;
-  _term_counts_cache.clear();
+  ReleasePlans();
   _cursor.reset();
   _field = nullptr;
   _next_field = _emit_fields;
@@ -572,8 +574,10 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
     return v ? duckdb::FlatVector::GetDataMutable<T>(*v) : nullptr;
   };
 
-  auto* term_vec = vec(TsDictColumn::Term);
-  auto* raw_vec = vec(TsDictColumn::TermRaw);
+  const auto heap = [&](TsDictColumn kind) -> duckdb::StringHeap* {
+    auto* v = vec(kind);
+    return v ? &duckdb::StringVector::GetStringHeap(*v) : nullptr;
+  };
   auto* term_data = data.operator()<duckdb::string_t>(TsDictColumn::Term);
   auto* raw_data = data.operator()<duckdb::string_t>(TsDictColumn::TermRaw);
   auto* count_data = data.operator()<int32_t>(TsDictColumn::Count);
@@ -591,8 +595,8 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
       .count_data = count_data,
       .freq_data = freq_data,
       .score_data = score_data,
-      .term_vec = term_vec,
-      .raw_vec = raw_vec,
+      .term_heap = heap(TsDictColumn::Term),
+      .raw_heap = heap(TsDictColumn::TermRaw),
       .needs_meta = count_data || freq_data,
       .boost = score_data ? irs::get<irs::TermBoost>(*_cursor) : nullptr,
       .state = this,

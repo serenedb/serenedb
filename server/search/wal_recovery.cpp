@@ -46,6 +46,8 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "search/engine.h"
+#include "search/parallel.h"
 #include "search/store.h"
 #include "search/task.h"
 
@@ -90,8 +92,7 @@ std::vector<std::shared_ptr<Store>> DurableStores() {
 
 bool RecoverSearchStorages(
   duckdb::ClientContext& context,
-  std::span<const duckdb::shared_ptr<duckdb::AttachedDatabase>> attached,
-  bool orphans) {
+  std::span<const duckdb::shared_ptr<duckdb::AttachedDatabase>> attached) {
   const auto begin = std::chrono::steady_clock::now();
   std::vector<std::shared_ptr<Store>> tables;
   for (const auto& db : attached) {
@@ -104,26 +105,29 @@ bool RecoverSearchStorages(
         tables.push_back(index.Storage());
       });
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   context.RunFunctionInTransaction([&] {
-    duckdb::TaskExecutor recovery{scheduler};
+    duckdb::TaskExecutor replays{scheduler};
+    duckdb::TaskExecutor remote_opens{scheduler,
+                                      duckdb::TaskSchedulerType::ASYNC};
     for (auto& table : tables) {
-      table->ScheduleRecovery(context, recovery, orphans);
+      table->ScheduleRecovery(context, replays,
+                              table->Remote() ? remote_opens : replays);
     }
-    recovery.WorkOnTasks();
+    remote_opens.WorkOnTasks();
+    replays.WorkOnTasks();
   });
   duckdb::TaskExecutor executor{scheduler};
   std::atomic_size_t replayed_tables{0};
   std::atomic_bool cleaned{true};
   for (auto& table : tables) {
     executor.ScheduleTask(duckdb::make_uniq<FinishReplayTask>(
-      executor, [&replayed_tables, &cleaned, orphans, table] {
+      executor, [&replayed_tables, &cleaned, table] {
         if (table->FinishReplay()) {
           replayed_tables.fetch_add(1, std::memory_order_relaxed);
         }
-        if (const auto status = table->CleanupUnsafe(orphans).res;
-            !status.ok()) {
+        if (const auto status = table->CleanupUnsafe().res; !status.ok()) {
           cleaned.store(false, std::memory_order_relaxed);
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
                    "' after log replay failed: ", status.message());
@@ -170,14 +174,20 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<std::vector<uint8_t>> SnapshotRecords(
-  std::span<const TableSnapshot> tables) {
-  std::vector<std::vector<uint8_t>> records;
-  records.reserve(tables.size());
-  for (const auto& [store, state] : tables) {
-    records.push_back(store->SnapshotRecord(*state));
+std::vector<catalog::RecordBuffer> SnapshotRecords(
+  std::span<const TableSnapshot> tables, duckdb::ClientContext* context) {
+  const auto records = [&](irs::ParallelFor parallel) {
+    std::vector<catalog::RecordBuffer> out;
+    out.reserve(tables.size());
+    for (const auto& [store, state] : tables) {
+      out.push_back(store->SnapshotRecord(*state, parallel));
+    }
+    return out;
+  };
+  if (context) {
+    return records(ParallelOn(*context));
   }
-  return records;
+  return records(irs::AnnParallelFor(&GetSearchEngine().SnapshotEnv()));
 }
 
 void StartSearchStorageTasks() {

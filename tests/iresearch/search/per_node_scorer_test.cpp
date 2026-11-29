@@ -69,7 +69,7 @@ std::unique_ptr<irs::ByPhrase> Phrase(
 }
 
 std::unique_ptr<irs::ByNGramSimilarity> NGram(
-  std::initializer_list<std::string_view> ngrams, float_t threshold) {
+  std::initializer_list<std::string_view> ngrams, float threshold) {
   auto filter = std::make_unique<irs::ByNGramSimilarity>();
   *filter->mutable_field_id() = kBodyId;
   auto* opts = filter->mutable_options();
@@ -431,7 +431,7 @@ TEST_P(PerNodeScorerTest, override_on_a_group_reaches_a_phrase_leaf) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(per_node_scorer_test, PerNodeScorerTest,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

@@ -26,10 +26,15 @@
 #include <absl/time/time.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/client_data.hpp>
@@ -37,13 +42,12 @@
 #include <duckdb/main/prepared_statement.hpp>
 #include <duckdb/main/query_result.hpp>
 #include <exception>
-#include <filesystem>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
-#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -59,7 +63,6 @@
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "search/store.h"
-#include "utils/file_utils.h"
 
 namespace sdb::docs {
 namespace {
@@ -239,6 +242,13 @@ struct IndexBlob {
   std::string bytes;
 };
 
+struct Image {
+  std::vector<IndexBlob> docs;
+  std::vector<IndexBlob> objects;
+
+  bool Complete() const noexcept { return !docs.empty() && !objects.empty(); }
+};
+
 std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                                    std::string_view database,
                                    std::string_view table);
@@ -254,7 +264,7 @@ class Loader {
               {.what = "embedded docs in database", .name = database}},
       _docs{docs} {}
 
-  std::vector<IndexBlob> Build() {
+  Image Build() {
     if (!Run(Sql(kBuildSql)) || !Insert() ||
         !Run(absl::StrCat(
           "INSERT INTO ", kObjectsTable,
@@ -266,13 +276,8 @@ class Loader {
     }
     auto& context = *_system.conn->context;
     const auto& database = ConnectionContext::Get(context).GetDatabase();
-    auto image = ExportImage(context, database, "docs");
-    auto objects = ExportImage(context, database, "objects");
-    if (image.empty() || objects.empty()) {
-      return {};
-    }
-    absl::c_move(objects, std::back_inserter(image));
-    return image;
+    return {ExportImage(context, database, "docs"),
+            ExportImage(context, database, "objects")};
   }
 
   bool Run(const std::string& sql) {
@@ -342,10 +347,10 @@ class Loader {
   std::span<const Doc> _docs;
 };
 
-std::vector<IndexBlob> BuildImage(std::span<const Doc> docs) {
+Image BuildImage(std::span<const Doc> docs) {
   std::string name;
   duckdb::idx_t oid = 0;
-  if (!catalog::ReadDatabase(
+  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
         irs::StaticStrings::kDefaultDatabase,
         [&](const catalog::DatabaseCatalogEntry& database) {
           name = database.name.GetIdentifierName();
@@ -359,7 +364,7 @@ std::vector<IndexBlob> BuildImage(std::span<const Doc> docs) {
   try {
     Loader loader{name, oid, docs};
     auto image = loader.Build();
-    if (!image.empty()) {
+    if (image.Complete()) {
       SDB_INFO(STARTUP, "embedded docs indexed in database \"", name, "\" in ",
                absl::FormatDuration(
                  absl::FromChrono(std::chrono::steady_clock::now() - begin)));
@@ -414,11 +419,13 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     }
     auto& store = *table->Storage();
     store.Settle();
-    const auto path = store.Path();
+    const auto& root = store.Root();
+    auto& fs =
+      duckdb::DatabaseInstance::GetDatabase(context).GetInternalFileSystem();
     const auto add = [&](std::string_view file) {
-      image.push_back(
-        {.name = absl::StrCat(table_name, "/", file),
-         .bytes = utils::file_utils::Slurp((path / file).string())});
+      image.push_back({.name = std::string{file},
+                       .bytes = irs::ReadWhole<std::string>(
+                         context, fs, fs.JoinPath(root, file))});
     };
     std::string segments;
     for (const auto& unit : store.GetTable().State()->units) {
@@ -429,46 +436,60 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                        add);
       irs::AppendSegmentList(segments, unit->id, unit->meta.kinds, unit->docs);
     }
-    image.push_back({.name = absl::StrCat(table_name, "/", kSegmentsFile),
-                     .bytes = std::move(segments)});
-    image.push_back({.name = absl::StrCat(table_name, "/", kLayoutFile),
-                     .bytes = DescribeLayout(*table)});
+    image.push_back(
+      {.name = std::string{kSegmentsFile}, .bytes = std::move(segments)});
+    image.push_back(
+      {.name = std::string{kLayoutFile}, .bytes = DescribeLayout(*table)});
+  });
+  absl::c_sort(image, [](const IndexBlob& lhs, const IndexBlob& rhs) {
+    return lhs.name < rhs.name;
   });
   return image;
 }
 
-bool WriteImage(std::span<const IndexBlob> image,
-                const std::filesystem::path& out) {
-  try {
-    if (std::filesystem::exists(out) && !std::filesystem::is_empty(out)) {
-      SDB_ERROR(STARTUP, "cannot build the docs index: ", out.string(),
-                " already exists and is not empty; point --build_docs_index at "
-                "a new or empty directory");
-      return false;
+template<typename T>
+void AppendRaw(std::string& out, T value) {
+  out.append(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+std::string Pack(const Image& image) {
+  std::string out;
+  for (const auto* index : {&image.docs, &image.objects}) {
+    AppendRaw(out, static_cast<std::uint32_t>(index->size()));
+    for (const auto& file : *index) {
+      AppendRaw(out, static_cast<std::uint32_t>(file.name.size()));
+      out += file.name;
+      AppendRaw(out, static_cast<std::uint64_t>(file.bytes.size()));
+      out.resize(
+        (out.size() + kIndexAlignment - 1) / kIndexAlignment * kIndexAlignment,
+        '\0');
+      out += file.bytes;
     }
-    size_t bytes = 0;
-    for (const auto& blob : image) {
-      const auto path = out / blob.name;
-      std::filesystem::create_directories(path.parent_path());
-      utils::file_utils::Spit(path.string(), blob.bytes);
-      bytes += blob.bytes.size();
-    }
-    SDB_INFO(STARTUP, "docs index written to ", out.string(), ": ",
-             image.size(), " files, ", bytes, " bytes");
-    return true;
-  } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index: writing ", out.string(),
-              " failed: ", e.what());
+  }
+  return out;
+}
+
+bool WriteImage(std::string_view packed, const std::string& out) {
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> file{
+    std::fopen(out.c_str(), "wb"), &std::fclose};
+  if (!file ||
+      std::fwrite(packed.data(), 1, packed.size(), file.get()) !=
+        packed.size() ||
+      std::fclose(file.release()) != 0) {
+    SDB_ERROR(STARTUP, "cannot build the docs index: writing ", out,
+              " failed: ", std::strerror(errno));
     return false;
   }
+  SDB_INFO(STARTUP, "docs index image written to ", out, ": ", packed.size(),
+           " bytes");
+  return true;
 }
 
 }  // namespace
 
-bool BuildEmbeddedIndex(const std::filesystem::path& out,
-                        std::span<const Doc> docs) {
+bool BuildEmbeddedIndex(const std::string& out, std::span<const Doc> docs) {
   const auto image = BuildImage(docs);
-  return !image.empty() && WriteImage(image, out);
+  return image.Complete() && WriteImage(Pack(image), out);
 }
 
 }  // namespace sdb::docs

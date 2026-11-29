@@ -411,6 +411,94 @@ def test_unknown_guc_sqlstate():
         c.close()
 
 
+def test_reset_restores_the_session_start():
+    login, group = f"drv_reset_login_{os.getpid()}", f"drv_reset_group_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN")
+        admin.execute(f"CREATE ROLE {group}")
+        admin.execute(f"GRANT {group} TO {login}")
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             application_name="drv_reset_app",
+                             options="-c TimeZone=Asia/Tokyo -c search_path=public") as c:
+
+            def state():
+                return c.execute(
+                    "SELECT current_setting('application_name'), current_setting('TimeZone'), "
+                    "current_setting('search_path'), current_setting('session_authorization'), "
+                    "current_setting('role'), current_user::text").fetchone()
+
+            start = ("drv_reset_app", "Asia/Tokyo", "public", login, "none", login)
+            assert state() == start
+
+            def change():
+                c.execute("SET application_name = 'drv_reset_other'")
+                c.execute("SET TimeZone = 'Etc/UTC'")
+                c.execute("SET search_path = pg_catalog, public")
+                c.execute(f"SET ROLE {group}")
+
+            change()
+            c.execute("RESET ALL")
+            assert state() == start[:4] + (group, group)
+
+            change()
+            c.execute("RESET application_name")
+            c.execute("RESET TimeZone")
+            c.execute("RESET search_path")
+            c.execute("RESET role")
+            assert state() == start
+
+            change()
+            c.execute("DISCARD ALL")
+            assert state() == start
+
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             options=f"-c role={group}") as c:
+
+            def identity():
+                return c.execute(
+                    "SELECT current_user::text, current_setting('role'), "
+                    "current_setting('session_authorization')").fetchone()
+
+            assert identity() == (group, group, login)
+            c.execute("RESET role")
+            assert identity() == (group, group, login)
+            c.execute("SET SESSION AUTHORIZATION DEFAULT")
+            assert identity() == (login, "none", login)
+            c.execute(f"SET ROLE {group}")
+            c.execute("DISCARD ALL")
+            assert identity() == (login, "none", login)
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.execute(f"DROP ROLE IF EXISTS {group}")
+        admin.close()
+
+
+def test_role_settings_apply_at_login():
+    login = f"drv_role_settings_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN")
+        admin.execute(f"ALTER ROLE {login} SET search_path = 'pg_catalog'")
+        admin.execute(f"ALTER ROLE {login} SET statement_timeout = '123s'")
+        query = ("SELECT current_setting('search_path'), "
+                 "current_setting('statement_timeout')")
+        with psycopg.connect(**{**conn_kwargs(), "user": login},
+                             autocommit=True) as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+            c.execute("SET statement_timeout = '1s'")
+            c.execute("RESET statement_timeout")
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             options="-c statement_timeout=5s") as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "5s")
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            assert c.execute(query).fetchone()[1] == "0"
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.close()
+
+
 def test_binder_error_sqlstates():
     """BINDER errors get distinct SQLSTATEs, not a blanket undefined_column:
     ambiguous column -> 42702, grouping -> 42803, genuinely-missing -> 42703.
@@ -465,6 +553,27 @@ def test_job_error_sqlstates():
             cases = [
                 ("SELECT * FROM execute_job(NULL)", "22004"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
+            ]
+            for sql, code in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+    finally:
+        c.close()
+
+
+def test_file_error_sqlstates():
+    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
+    (undefined_file for a missing directory), and an I/O error without one is
+    io_error (58030), never connection_exception (08000).
+    """
+    missing = f"/serenedb_missing_{os.getpid()}/x.csv"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cases = [
+                (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
+                (f"SELECT * FROM read_csv('{missing}')", "58030"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -940,7 +1049,7 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 "COPY (SELECT i AS id, 'row ' || i AS body "
                 f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
             notices.clear()
-            cur.execute(f"SELECT * FROM serenedb_reindex('{name}_idx')")
+            cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
             assert cur.fetchall() == [("delta", 1, 0, 0, 0)]
         assert notices == ["PID -1 is not a PostgreSQL backend process"] * 2, notices
     finally:
@@ -1011,6 +1120,61 @@ def test_pg_cancel_backend_cancels_running_query():
     finally:
         admin.close()
         victim.close()
+
+
+REWRITE_FAULT = "slow_expression_rewrite"
+STATISTICS_FAULT = "slow_statistics_propagation"
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+@pytest.mark.parametrize(
+    ("fault", "query"),
+    [
+        (
+            REWRITE_FAULT,
+            "SELECT x IN ({}) FROM (VALUES (0)) t(x)".format(
+                ", ".join(str(i) for i in range(1, 10001))),
+        ),
+        (
+            STATISTICS_FAULT,
+            " UNION ALL ".join(
+                f"SELECT DISTINCT x + {i} FROM (VALUES (0)) t(x)" for i in range(500)),
+        ),
+    ],
+    ids=["rewrite", "statistics"],
+)
+def test_statement_timeout_interrupts_planning(fault, query):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("SET statement_timeout = '1s'")
+        c.execute(f"SET sdb_faults = '{fault}'")
+        start = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            c.execute(query)
+        elapsed = time.monotonic() - start
+        c.execute("RESET sdb_faults")
+    assert elapsed < 5, elapsed
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_statement_timeout_interrupts_a_vacuum_merge():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("CREATE TABLE vacuum_merge_timeout (id BIGINT, body TEXT) "
+                  "WITH (compaction_interval = 0)")
+        for _ in range(4):
+            c.execute("INSERT INTO vacuum_merge_timeout "
+                      "SELECT i, 'x' || i FROM range(500000) t(i)")
+        c.execute("SET statement_timeout = '1s'")
+        c.execute("SET sdb_faults = 'slow_vacuum_merge'")
+        start = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            c.execute("VACUUM (COMPACT_TABLE) vacuum_merge_timeout")
+        elapsed = time.monotonic() - start
+        c.execute("RESET sdb_faults")
+        c.execute("RESET statement_timeout")
+        c.execute("DROP TABLE vacuum_merge_timeout")
+    assert elapsed < 5, elapsed
 
 
 def test_binary_parameters_after_an_untyped_null():

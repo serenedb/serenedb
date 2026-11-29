@@ -212,7 +212,12 @@ Definition ViewDefinition(const Session& session, int64_t oid) {
   return absl::StrCat(ViewQuery(session, *view), ";");
 }
 
-Definition RuleDefinition(const Session& session, int64_t oid, bool pretty) {
+Definition RuleDefinition(const Session& session, int64_t rule_oid,
+                          bool pretty) {
+  const auto oid = RuleRelation(session, static_cast<uint64_t>(rule_oid));
+  if (oid == kInvalidOid) {
+    return std::nullopt;
+  }
   std::string relation;
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
@@ -749,6 +754,11 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
   const auto bigint = duckdb::LogicalType::BIGINT;
   const auto stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
 
+  duckdb::ScalarFunction viewdef_by_name{{text}, text, PgGetViewdefByName<>};
+  viewdef_by_name.SetFallible();
+  duckdb::ScalarFunction viewdef_by_name_pretty{
+    {text, boolean}, text, PgGetViewdefByName<bool>};
+  viewdef_by_name_pretty.SetFallible();
   RegisterScalar(
     loader, pg_catalog, "pg_get_viewdef", stability, InitSession,
     {duckdb::ScalarFunction{{oid}, text, OidFunction(ViewDefinition)},
@@ -764,8 +774,7 @@ void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
        OidArgFunction<int64_t>([](const auto& session, int64_t view, int64_t) {
          return ViewDefinition(session, view);
        })},
-     duckdb::ScalarFunction{{text}, text, PgGetViewdefByName<>},
-     duckdb::ScalarFunction{{text, boolean}, text, PgGetViewdefByName<bool>}});
+     viewdef_by_name, viewdef_by_name_pretty});
   RegisterScalar(
     loader, pg_catalog, "pg_get_ruledef", stability, InitSession,
     {duckdb::ScalarFunction{

@@ -30,6 +30,7 @@
 #include <duckdb/function/function_set.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/settings.hpp>
 #include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -52,7 +53,10 @@ namespace {
 catalog::TokenizerRef LookupTokenizerDict(duckdb::ClientContext& context,
                                           std::string_view dict_name) {
   auto dict = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-    context, duckdb::QualifiedName::Parse(dict_name),
+    context,
+    duckdb::QualifiedName::Parse(
+      dict_name,
+      duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context)),
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!dict) {
     THROW_SQL_ERROR(
@@ -281,21 +285,28 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
     const auto output = AcquireTokenizer(context, *dict)->Traits().output;
     bind->state = std::move(dict);
     auto& fn = input.GetBoundFunction();
-    fn.SetReturnType(duckdb::LogicalType::LIST(output));
+    auto token = duckdb::ListType::GetChildType(fn.GetReturnType());
+    fn.SetReturnType(duckdb::LogicalType::LIST(
+      output == duckdb::LogicalTypeId::VARCHAR ? std::move(token)
+                                               : duckdb::LogicalType{output}));
     fn.SetFunctionCallback(ConstantFn);
     fn.SetInitStateCallback(InitTsLexizeLocalState);
     return bind;
+  }
+  if (!input.TryGetConstant(0)) {
+    input.GetBoundFunction().SetFallible();
   }
   bind->state = std::move(ctx);
   return bind;
 }
 
 duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
+                              const duckdb::LogicalType& token,
                               ScalarFnPtr dynamic_fn,
                               duckdb::bind_scalar_function_t bind) {
   duckdb::ScalarFunction f{
     std::move(args),
-    duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+    duckdb::LogicalType::LIST(token),
     dynamic_fn,
     bind,
   };
@@ -307,14 +318,15 @@ duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
 
 void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
   duckdb::ScalarFunctionSet set{"ts_lexize"};
-  set.AddFunction(
-    MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
-           TsLexizeFunctionDynamic, TsLexizeBind<TsLexizeFunctionConstant<1>>));
-  set.AddFunction(
-    MakeFn({duckdb::LogicalType::VARCHAR,
-            duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)},
-           TsLexizeArrayFunctionDynamic,
-           TsLexizeBind<TsLexizeArrayFunctionConstant<1>>));
+  for (auto text : {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
+    set.AddFunction(MakeFn({duckdb::LogicalType::VARCHAR, text}, text,
+                           TsLexizeFunctionDynamic,
+                           TsLexizeBind<TsLexizeFunctionConstant<1>>));
+    set.AddFunction(
+      MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::LIST(text)},
+             text, TsLexizeArrayFunctionDynamic,
+             TsLexizeBind<TsLexizeArrayFunctionConstant<1>>));
+  }
   loader.RegisterFunction(std::move(set));
 }
 

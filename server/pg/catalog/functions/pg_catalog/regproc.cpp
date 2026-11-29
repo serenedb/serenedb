@@ -876,7 +876,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
   }
   if (auto entry =
         FindInSchema(session, schema, duckdb::CatalogType::TABLE_ENTRY, name)) {
-    return RowTypeOid(entry->oid);
+    return RowTypeOid(*entry);
   }
   for (size_t strip = 1; strip < name.size() && name[strip - 1] == '_';
        ++strip) {
@@ -886,7 +886,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
           entry && ArrayTypeName(*session.transaction, *entry) == name) {
         return TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
                               ? entry->oid
-                              : RowTypeOid(entry->oid));
+                              : RowTypeOid(*entry));
       }
     }
   }
@@ -1896,23 +1896,6 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   return RelationVisible(session, object.schema, object.name);
 }
 
-namespace {
-
-duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
-  const Session& session, uint64_t oid) {
-  if (oid & kRowTypeOidBit) {
-    const auto relation = RowTypeOwner(session, oid);
-    return relation ? relation->entry : nullptr;
-  }
-  const auto element = EntryByOid(session, TypeElementOid(oid));
-  if (!element || element->type != duckdb::CatalogType::TYPE_ENTRY) {
-    return nullptr;
-  }
-  return element;
-}
-
-}  // namespace
-
 bool TypeExists(const Session& session, uint64_t oid) {
   return TypeObject(session, oid) || ArrayElementEntry(session, oid);
 }
@@ -1978,6 +1961,7 @@ void RegisterToRegFunction(duckdb::ExtensionLoader& loader,
   duckdb::ScalarFunction scalar{
     {duckdb::LogicalType::VARCHAR}, std::move(type), std::move(function)};
   scalar.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  scalar.SetFallible();
   RegisterScalar(loader, irs::StaticStrings::kPgCatalogSchema, name,
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
                  InitSession, {scalar});

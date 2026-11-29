@@ -36,7 +36,9 @@
 #include <random>
 
 #include "formats_test_case_base.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -113,6 +115,10 @@ class MockPostingsField final : public irs::TermReader {
     return irs::SeekTermIterator::empty();
   }
   irs::SeekTermIterator::ptr iterator(
+    const irs::LevenshteinPrefixAcceptor&) const final {
+    return irs::SeekTermIterator::empty();
+  }
+  irs::SeekTermIterator::ptr iterator(
     const irs::RegexpConjunction&) const final {
     return irs::SeekTermIterator::empty();
   }
@@ -124,7 +130,9 @@ class MockPostingsField final : public irs::TermReader {
   void ReadDocs(const irs::PostingMeta&, Acceptor) const final {}
   irs::PostingMeta Lookup(irs::bytes_view) const final { return {}; }
   void LookupBatch(size_t, TermAt, FoundTerm) const final {}
-  void VisitRange(irs::bytes_view, irs::bytes_view, RangeVisitor) const final {}
+  bool CoverRange(irs::bytes_view, irs::bytes_view, TermVisitor) const final {
+    return false;
+  }
   const irs::FieldMeta& meta() const final { return _meta; }
   size_t size() const final { return 1; }
   uint64_t docs_count() const final { return _docs_count; }
@@ -187,8 +195,13 @@ class SkipList {
 SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
                         irs::doc_id_t skip_0, irs::doc_id_t skip_n,
                         irs::doc_id_t count) {
-  size_t num_levels =
-    skip_0 < count ? 1 + irs::math::Log(count / skip_0, skip_n) : 0;
+  size_t num_levels = 0;
+  if (skip_0 < count) {
+    num_levels = 1;
+    for (auto n = count / skip_0; n >= skip_n; n /= skip_n) {
+      ++num_levels;
+    }
+  }
   EXPECT_GT(num_levels, 0);
 
   std::vector<Level> skip_list;
@@ -256,7 +269,7 @@ class Format15TestCase : public tests::FormatTestCase {
   using Docs = std::vector<Doc>;
   using DocsView = std::span<const Doc>;
 
-  Docs GenerateDocs(size_t count, float_t mean, float_t dev, size_t step);
+  Docs GenerateDocs(size_t count, float mean, float dev, size_t step);
 
   struct ReadMeta {
     irs::PostingMeta meta;
@@ -264,7 +277,7 @@ class Format15TestCase : public tests::FormatTestCase {
     tests::Records records;
   };
 
-  ReadMeta WriteReadMeta(irs::Directory& dir, DocsView docs,
+  ReadMeta WriteReadMeta(const tests::IndexDir& dir, DocsView docs,
                          irs::ScorerPtr scorer, irs::IndexFeatures features);
 
   void AssertPostingsWalk(irs::PostingsReader& reader, DocsView docs,
@@ -335,7 +348,7 @@ class Format15TestCase : public tests::FormatTestCase {
 };
 
 Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
-  irs::Directory& dir, DocsView docs, irs::ScorerPtr scorer,
+  const tests::IndexDir& dir, DocsView docs, irs::ScorerPtr scorer,
   irs::IndexFeatures features) {
   EXPECT_TRUE(scorer);
   irs::PostingsWriter writer;
@@ -343,17 +356,16 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
 
   {
     const irs::FlushState state{
-      .dir = &dir,
+      .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SubReader::empty(),
-      .name = "segment_name",
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,
     };
 
-    auto out = dir.create("attributes");
+    auto out = dir.Create("attributes");
     EXPECT_FALSE(!out);
-    irs::WriteStr(*out, std::string_view("file_header"));
+    tests::WriteStr(*out, std::string_view("file_header"));
 
     writer.Prepare(state);
     writer.BeginField(irs::FieldProperties{.index_features = features});
@@ -367,21 +379,24 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
     EXPECT_EQ(expected_has_score_bounds, stats.has_score_bounds);
     tests::WriteRecord(writer, *out, posting_meta);
     writer.End();
+    out->Close();
   }
 
   irs::SegmentMeta meta;
   meta.name = "segment_name";
 
-  const irs::ReaderState state{.dir = &dir, .meta = &meta};
+  const irs::ReaderState state{
+    .db = dir.Db(), .fs = dir.Fs(), .root = dir.Root(), .meta = meta};
 
-  auto in = dir.open("attributes", irs::IOAdvice::RANDOM);
+  const auto in_file = dir.Open("attributes", duckdb::MappedFileAccess::NORMAL);
+  duckdb::InputFileReader in{*in_file};
   EXPECT_FALSE(!in);
-  [[maybe_unused]] const auto tmp = irs::ReadString<std::string>(*in);
+  [[maybe_unused]] const auto tmp = irs::ReadString<std::string>(in);
 
   auto reader = std::make_unique<irs::PostingsReader>();
   reader->prepare(state, features);
 
-  auto records = tests::ReadRecords(*in);
+  auto records = tests::ReadRecords(in);
   const auto* begin = records.data.get();
 
   irs::PostingMeta read_meta;
@@ -389,10 +404,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
 
   {
     EXPECT_EQ(posting_meta.docs_count, read_meta.docs_count);
-    EXPECT_EQ(posting_meta.Inline(), read_meta.Inline());
-    if (posting_meta.inline_size == 0) {
-      EXPECT_EQ(posting_meta.doc_start, read_meta.doc_start);
-    }
+    EXPECT_EQ(posting_meta.doc_start, read_meta.doc_start);
     EXPECT_EQ(posting_meta.pos_start, read_meta.pos_start);
     EXPECT_EQ(posting_meta.pay_start, read_meta.pay_start);
     EXPECT_EQ(posting_meta.pos_offset, read_meta.pos_offset);
@@ -524,15 +536,14 @@ void Format15TestCase::AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
   ASSERT_TRUE(irs::doc_limits::eof(actual->Seek(docs.back().first + 42)));
 }
 
-Format15TestCase::Docs Format15TestCase::GenerateDocs(size_t count,
-                                                      float_t mean, float_t dev,
-                                                      size_t step) {
+Format15TestCase::Docs Format15TestCase::GenerateDocs(size_t count, float mean,
+                                                      float dev, size_t step) {
   std::vector<std::pair<irs::doc_id_t, uint32_t>> docs;
   docs.reserve(count);
   std::generate_n(
     std::back_inserter(docs), count,
     [i = (irs::doc_limits::min)(), gen = std::mt19937{},
-     distr = std::normal_distribution<float_t>{mean, dev}, step]() mutable {
+     distr = std::normal_distribution<float>{mean, dev}, step]() mutable {
       const irs::doc_id_t doc = i;
       const auto freq = static_cast<uint32_t>(std::roundf(distr(gen)));
       i += step;
@@ -716,8 +727,7 @@ void Format15TestCase::AssertStressPostings(DocsView docs) {
   AssertPostings(docs, kOffs, kOffs);
 }
 
-static const auto kTestDirs =
-  ::testing::ValuesIn(tests::GetDirectories<tests::kTypesDefault>());
+static const auto kTestDirs = ::testing::ValuesIn(tests::kDirParams);
 
 static const auto kTestValues = ::testing::Combine(kTestDirs);
 
@@ -730,15 +740,6 @@ INSTANTIATE_TEST_SUITE_P(Format15Test, FormatTestCase, kTestValues,
 
 TEST_P(Format15TestCase, SingletonPostings) {
   static constexpr size_t kCount = 1;
-  ASSERT_TRUE(kCount < GetPostingsBlockSize());
-
-  const auto docs = GenerateDocs(kCount, 50.f, 14.f, 1);
-
-  AssertStressPostings(docs);
-}
-
-TEST_P(Format15TestCase, InlinePostings) {
-  static constexpr size_t kCount = 5;
   ASSERT_TRUE(kCount < GetPostingsBlockSize());
 
   const auto docs = GenerateDocs(kCount, 50.f, 14.f, 1);

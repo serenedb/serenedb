@@ -40,12 +40,13 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/record.h"
+#include "iresearch/utils/log.hpp"
 #include "pg/connection_context.h"
-#include "scheduler/background_scheduler.h"
+#include "runtime/runtime.h"
+#include "search/engine.h"
 #include "search/task.h"
 #include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
-#include "storage_engine/search_engine.h"
 
 namespace sdb::catalog {
 namespace {
@@ -180,6 +181,12 @@ void SessionTransaction::Refresh() {
   _catalog_epoch.store(transactions.CatalogEpoch(snapshot),
                        std::memory_order_release);
   transactions.Ended(previous);
+}
+
+void SessionTransaction::Push(Change change) {
+  _changes.push_back(std::move(change));
+  _change_epoch.store(Transactions::Get().NextId(), std::memory_order_release);
+  _change_count.store(_changes.size(), std::memory_order_release);
 }
 
 void ApplyLsnUpdate(const LsnUpdate& update, duckdb::transaction_t commit) {
@@ -420,7 +427,7 @@ void Transactions::GarbageQueued() noexcept {
 }
 
 void Transactions::RequestCollect() noexcept {
-  if (!BackgroundScheduler::gInstance || lifecycle::IsStopping()) {
+  if (lifecycle::IsStopping()) {
     return;
   }
   auto state = _collect_state.load(std::memory_order_acquire);
@@ -439,7 +446,7 @@ void Transactions::RequestCollect() noexcept {
     }
   }
   try {
-    BackgroundScheduler::instance().Run([this] { RunCollector(); }).Detach();
+    Runtime::Get().Run([this] { RunCollector(); }).Detach();
   } catch (...) {
     _collect_state.store(CollectState::Idle, std::memory_order_release);
   }
@@ -537,7 +544,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       writes.Empty()) {
     return;
   }
-  std::vector<uint8_t> record;
+  std::optional<RecordBuffer> record;
   Log::Range range;
   Lsn end = 0;
   duckdb::transaction_t commit = 0;
@@ -553,7 +560,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       CheckDependencies(transaction);
     }
     record = WriteRecord(context, transaction, writes);
-    const bool logged = !record.empty() && _log && !_replaying;
+    const bool logged = record && _log && !_replaying;
     if (logged) {
       SDB_IF_FAILURE("crash_before_catalog_commit") { SDB_IMMEDIATE_ABORT(); }
       SDB_IF_FAILURE("catalog_append_fails") {
@@ -565,7 +572,7 @@ void Transactions::Commit(SessionTransaction& transaction,
     {
       absl::MutexLock sequence{&_sequence_mutex};
       if (logged) {
-        range = _log->Reserve(record.size());
+        range = _log->Reserve(record->PayloadBytes());
       }
       commit = ++_reserved_commit;
       end = range.end != 0 ? range.end : ReservedEnd();
@@ -592,10 +599,10 @@ void Transactions::Commit(SessionTransaction& transaction,
         change.version->Child().OnDrop();
       }
     }
-    writes.Apply(commit, layouts);
+    writes.Apply(context, commit, layouts);
   }
   if (range.end != 0) {
-    _log->Write(range, record);
+    _log->Write(range, *record);
     _log->Sync(range.end);
     SDB_IF_FAILURE("crash_after_catalog_before_data") { SDB_IMMEDIATE_ABORT(); }
     SDB_IF_FAILURE("crash_on_drop") { SDB_IMMEDIATE_ABORT(); }
@@ -630,9 +637,9 @@ void Transactions::Commit(SessionTransaction& transaction,
 }
 
 void Transactions::CommitStorage(
-  absl::Mutex& table, absl::FunctionRef<std::vector<uint8_t>()> build,
+  absl::Mutex& table, absl::FunctionRef<std::optional<RecordBuffer>()> build,
   absl::FunctionRef<void(duckdb::transaction_t)> apply) {
-  std::vector<uint8_t> record;
+  std::optional<RecordBuffer> record;
   Log::Range range;
   Lsn end = 0;
   duckdb::transaction_t commit = 0;
@@ -642,8 +649,8 @@ void Transactions::CommitStorage(
     record = build();
     {
       absl::MutexLock sequence{&_sequence_mutex};
-      if (!record.empty() && _log && !_replaying) {
-        range = _log->Reserve(record.size());
+      if (record && _log && !_replaying) {
+        range = _log->Reserve(record->PayloadBytes());
       }
       commit = ++_reserved_commit;
       end = range.end != 0 ? range.end : ReservedEnd();
@@ -652,7 +659,7 @@ void Transactions::CommitStorage(
     apply(commit);
   }
   if (range.end != 0) {
-    _log->Write(range, record);
+    _log->Write(range, *record);
     _log->Sync(range.end);
   }
   Publish(commit, false, false);
@@ -670,9 +677,8 @@ void Transactions::MaintainLog(Lsn end) {
     return;
   }
   if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
-      BackgroundScheduler::gInstance &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
-    BackgroundScheduler::instance()
+    Runtime::Get()
       .Run([this] {
         absl::Cleanup done = [this] {
           _preparing_next.store(false, std::memory_order_release);
@@ -687,14 +693,12 @@ void Transactions::MaintainLog(Lsn end) {
       .Detach();
   }
   const auto covered = _log->Covered();
-  if (end <= covered ||
-      end - covered <=
-        std::max<uint64_t>(_max_log_bytes.load(std::memory_order_relaxed),
-                           _log->SnapshotBytes()) ||
-      _log->NewestChunk() <= _log->Oldest()) {
-    return;
-  }
-  TruncateInBackground();
+  MaintainInBackground(
+    end > covered &&
+    end - covered >
+      std::max<uint64_t>(_max_log_bytes.load(std::memory_order_relaxed),
+                         _log->SnapshotBytes()) &&
+    _log->NewestChunk() > _log->Oldest());
 }
 
 void Transactions::SettleLog() {
@@ -703,29 +707,42 @@ void Transactions::SettleLog() {
   }
   const auto covered = _log->Covered();
   const auto end = _log->End();
-  if (end > covered && end - covered >= _log->SnapshotBytes()) {
-    TruncateInBackground();
-  }
+  MaintainInBackground(end > covered && end - covered >= _log->SnapshotBytes());
 }
 
-void Transactions::TruncateInBackground() {
-  if (search::IsBackupActive() || !BackgroundScheduler::gInstance ||
+void Transactions::MaintainInBackground(bool snapshot_due) {
+  const bool snapshot = snapshot_due && !search::IsBackupActive();
+  auto tail_limit = std::max(Log::kTailBytes, _log->HistoryBytes());
+  SDB_IF_FAILURE("fold_log_tail") { tail_limit = 0; }
+  if ((!snapshot && _log->TailBytes() <= tail_limit) ||
       _truncating.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
-  BackgroundScheduler::instance()
-    .Run([this] {
+  Runtime::Get()
+    .Run([this, snapshot] {
       absl::Cleanup done = [this] {
         _truncating.store(false, std::memory_order_release);
       };
-      if (const auto status = TruncateLog(); !status.ok()) {
-        SDB_WARN(GENERAL, "log truncation failed: ", status.message());
+      if (snapshot) {
+        if (const auto status = TruncateLog(); !status.ok()) {
+          SDB_WARN(GENERAL, "log truncation failed: ", status.message());
+        }
+      } else {
+        absl::MutexLock round{&_truncate_mutex};
+        Lsn bound = 0;
+        {
+          const CommittedView view;
+          bound = CommitEnd(view.Snapshot()).value_or(0);
+        }
+        _log->FoldTail(bound, &CatalogPart, &CompactHistory);
       }
+      SDB_PARK_ONCE_ON_FAILURE("pause_after_log_maintenance");
     })
     .Detach();
 }
 
-absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort) {
+absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
+                                       duckdb::ClientContext* context) {
   if (!_log || _replaying) {
     return absl::OkStatus();
   }
@@ -756,7 +773,7 @@ absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort) {
     tables = search::CaptureSnapshot(view);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
-  const auto records = search::SnapshotRecords(tables);
+  const auto records = search::SnapshotRecords(tables, context);
   tables.clear();
   _log->Sync(covered);
   if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
@@ -1001,7 +1018,8 @@ void TransactionManager::Checkpoint(duckdb::ClientContext& context, bool) {
                     ERR_HINT("Retry after pg_backup_stop()."));
   }
   if (const auto status = Transactions::Get().TruncateLog(
-        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context));
+        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context),
+        &context);
       !status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Checkpoint failed for database ",

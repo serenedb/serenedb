@@ -54,25 +54,6 @@ struct IResourceManager {
 #endif
     SDB_ASSERT(v != 0);
   }
-
-  IRS_FORCE_INLINE void DecreaseChecked(size_t v) noexcept {
-#ifdef SDB_DEV
-    SDB_ASSERT(this != &gForbidden);
-#endif
-    if (v != 0) {
-      Decrease(v);
-    }
-  }
-};
-
-struct ResourceManagementOptions {
-  static ResourceManagementOptions gDefault;
-
-  IResourceManager* transactions{&IResourceManager::gNoop};
-  IResourceManager* readers{&IResourceManager::gNoop};
-  IResourceManager* compactions{&IResourceManager::gNoop};
-  IResourceManager* file_descriptors{&IResourceManager::gNoop};
-  IResourceManager* cached_columns{&IResourceManager::gNoop};
 };
 
 // TODO(mbkkt) rename to ManagedStdAllocator

@@ -18,7 +18,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -26,12 +26,12 @@
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <set>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "geo_test_helpers.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "s2/s2point_region.h"
 #include "s2/s2polygon.h"
@@ -91,7 +91,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
   };
 
   void collect(irs::byte_type* stats, const irs::FieldCollector* field,
-               const irs::TermCollector* term) const final {
+               const irs::TermCollector* term, irs::StatsArena&) const final {
     if (collector_finish) {
       collector_finish(stats, field, term);
     }
@@ -409,8 +409,9 @@ TEST(GeoDistanceFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  irs::MemoryDirectory dir;
-  irs::DirectoryReader reader;
+  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  irs::CompositeReader reader;
 
   // index data
   {
@@ -679,7 +680,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist < 100 || dist > 2000) {
         continue;
       }
@@ -712,7 +713,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist >= 2000) {
         continue;
       }
@@ -831,7 +832,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist <= 2000) {
         continue;
       }
@@ -918,8 +919,9 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  irs::MemoryDirectory dir;
-  irs::DirectoryReader reader;
+  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  irs::CompositeReader reader;
 
   // index data
   {

@@ -46,8 +46,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   state->view = bind.Read(context);
   state->reader = state->view.reader;
   state->total_segments = state->reader->size();
-  state->workers =
-    duckdb::TaskScheduler::GetScheduler(context).NumberOfThreads();
+  state->workers = duckdb::TaskScheduler::QueryThreads(context);
   ClassifyColumnstoreProjections(*state, bind);
   BuildFetchedCopy(*state);
   return state;
@@ -91,6 +90,9 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
     l.hits[r] = {
       .doc = RowPositionDoc(static_cast<uint64_t>(address)),
       .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
+  }
+  if (g.remote) {
+    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
   }
   l.fetched.Reset();
   duckdb::idx_t appended = 0;

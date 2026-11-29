@@ -1,3 +1,6 @@
+add_library(serene_docs_builder OBJECT docs_loader.cpp docs_bootstrap.cpp)
+target_link_libraries(serene_docs_builder PRIVATE sereneserver)
+
 if(NOT SDB_EMBEDDED_DOCS)
     add_library(serene_docs_corpus OBJECT docs_data_stub.cpp)
     target_include_directories(
@@ -15,12 +18,6 @@ set(SDB_DOCS_CORPUS
     CACHE INTERNAL
     ""
 )
-set(SDB_DOCS_INDEX_WORK
-    ${CMAKE_CURRENT_BINARY_DIR}/docs_index
-    CACHE INTERNAL
-    ""
-)
-
 file(
     GLOB_RECURSE SDB_DOCS_SOURCES
     CONFIGURE_DEPENDS
@@ -68,12 +65,6 @@ target_include_directories(
     PRIVATE ${CMAKE_SOURCE_DIR}/server
 )
 
-add_library(serene_docs_builder OBJECT docs_loader.cpp)
-target_link_libraries(serene_docs_builder PRIVATE sereneserver)
-
-add_library(serene_docs_bootstrap OBJECT docs_bootstrap.cpp)
-target_link_libraries(serene_docs_bootstrap PRIVATE sereneserver)
-
 add_library(
     serene_docs_index
     OBJECT
@@ -81,14 +72,15 @@ add_library(
 )
 target_include_directories(serene_docs_index PRIVATE ${CMAKE_SOURCE_DIR}/server)
 
-function(sdb_embed_docs_index TARGET)
+function(sdb_embed_docs_index TARGET BUILDER)
     add_custom_command(
         TARGET ${TARGET}
         POST_BUILD
         COMMAND
             ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/scripts/embed_docs_index.py
-            ${SDB_DOCS_INDEX_WORK}/index $<TARGET_FILE:${TARGET}>
+            $<TARGET_FILE:${TARGET}> --corpus ${SDB_DOCS_CORPUS} --builder
+            $<TARGET_FILE:${BUILDER}>
         VERBATIM
     )
     if(APPLE)
@@ -107,16 +99,10 @@ endfunction()
 
 function(sdb_build_docs_index TARGET)
     add_dependencies(${TARGET} serene_docs_corpus_file)
-    add_custom_command(
+    set_property(
         TARGET ${TARGET}
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}
-        COMMAND
-            $<TARGET_FILE:${TARGET}> ${SDB_DOCS_INDEX_WORK}/datadir
-            --build_docs_index=${SDB_DOCS_INDEX_WORK}/index
-            --docs_corpus=${SDB_DOCS_CORPUS}
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}/datadir
-        VERBATIM
+        APPEND
+        PROPERTY LINK_DEPENDS ${SDB_DOCS_CORPUS}
     )
-    sdb_embed_docs_index(${TARGET})
+    sdb_embed_docs_index(${TARGET} ${TARGET})
 endfunction()

@@ -78,6 +78,7 @@
 #include "catalog/entry/foreign_server.h"
 #include "catalog/entry/role.h"
 #include "catalog/entry/subscription.h"
+#include "catalog/entry/tablespace.h"
 #include "catalog/entry/tokenizer.h"
 #include "catalog/snapshot.h"
 #include "pg/catalog/utils/session.h"
@@ -153,6 +154,7 @@ struct SystemSql {
   std::string_view name;
   int32_t row_type;
   int32_t row_array_type;
+  duckdb::idx_t rule;
   char relkind;
   char replident;
   bool superuser_only;
@@ -1102,6 +1104,8 @@ void Dispatch(T& table, duckdb::CatalogEntry& entry) {
       return Visit<catalog::TokenizerCatalogEntry>(table, entry);
     case duckdb::CatalogType::SUBSCRIPTION_ENTRY:
       return Visit<catalog::SubscriptionCatalogEntry>(table, entry);
+    case duckdb::CatalogType::TABLESPACE_ENTRY:
+      return Visit<catalog::TablespaceCatalogEntry>(table, entry);
     case duckdb::CatalogType::INVALID:
     case duckdb::CatalogType::PREPARED_STATEMENT:
     case duckdb::CatalogType::COLLATION_ENTRY:

@@ -35,9 +35,7 @@
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
 #include <exception>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -52,16 +50,16 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/transaction.h"
-#include "scheduler/background_scheduler.h"
+#include "runtime/runtime.h"
+#include "search/engine.h"
 #include "search/store.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/metrics.h"
-#include "storage_engine/search_engine.h"
 
 namespace sdb::search {
 namespace {
 
-using Clock = BackgroundScheduler::clock;
+using Clock = std::chrono::steady_clock;
 
 constexpr Clock::duration kPoll = std::chrono::milliseconds{100};
 // Upper bound for the empty-compaction backoff: don't hammer compaction while
@@ -144,8 +142,8 @@ auto DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
 // acquired here and released only by its child, so if Run/push_back threw (OOM)
 // the slot would leak into the gate count -- fail fast instead.
 std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
-  BackgroundScheduler& s, SearchEngine& engine,
-  const std::weak_ptr<Store>& weak, bool idle) noexcept {
+  Runtime& s, SearchEngine& engine, const std::weak_ptr<Store>& weak,
+  bool idle) noexcept {
   std::vector<yaclib::FutureOn<bool>> runs;
   for (auto free = engine.FreeCompactionSlots();
        free > 0 && !ShouldStop() && !engine.IsBackupActive() &&
@@ -214,9 +212,9 @@ bool SettleIfIdle(Target& target) {
 }
 
 yaclib::Future<> Compact(std::shared_ptr<Target> target) {
-  auto& s = BackgroundScheduler::instance();
+  auto& s = Runtime::Get();
   auto& engine = GetSearchEngine();
-  co_await yaclib::On(s.executor());
+  co_await yaclib::On(s.Background());
   bool produced = false;
   try {
     if (!ShouldStop()) {
@@ -276,7 +274,7 @@ ReleasedQueue& GetReleased() {
 
 void DoCleanup(Store& idx) {
   metrics::Scoped guard{metrics::Gauge::CleanupActive};
-  auto [res, time_ms] = idx.CleanupUnsafe(false);
+  auto [res, time_ms] = idx.CleanupUnsafe();
   if (res.ok()) {
     SDB_TRACE(SEARCH, "successful cleanup of Search index '", idx.GetId(),
               "', took: ", time_ms, "ms");
@@ -301,7 +299,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
 }
 
 yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
-  auto& s = BackgroundScheduler::instance();
+  auto& s = Runtime::Get();
   auto& targets = GetTargets();
   duckdb::transaction_t settled_commit = 0;
   try {

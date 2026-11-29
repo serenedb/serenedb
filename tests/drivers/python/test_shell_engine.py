@@ -18,25 +18,25 @@ from pathlib import Path
 import pytest
 
 
-SERENED_BIN = os.environ.get(
-    "SDB_DRV_SERENED_BIN",
-    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
+SERENEDB_BIN = os.environ.get(
+    "SDB_DRV_SERENEDB_BIN",
+    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serenedb"),
 )
 
 
 def _have_binary() -> bool:
-    return Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)
+    return Path(SERENEDB_BIN).is_file() and os.access(SERENEDB_BIN, os.X_OK)
 
 
 pytestmark = pytest.mark.skipif(
     not _have_binary(),
-    reason=f"serened binary not found or not executable: {SERENED_BIN}",
+    reason=f"serenedb binary not found or not executable: {SERENEDB_BIN}",
 )
 
 
 def _shell(script: str, *, timeout: float = 30.0) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [SERENED_BIN, "shell", "-no-agent", ":memory:", "--csv"],
+        [SERENEDB_BIN, "shell", "-no-agent", ":memory:", "--csv"],
         input=script,
         capture_output=True,
         text=True,
@@ -61,7 +61,7 @@ def _interactive(
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 200, 0, 0))
     process = subprocess.Popen(
-        [SERENED_BIN, "shell", "-dark-mode", ":memory:"],
+        [SERENEDB_BIN, "shell", "-dark-mode", ":memory:"],
         stdin=slave,
         stdout=slave,
         stderr=slave,
@@ -126,7 +126,7 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
         ".web to open it in a browser") == 1, output
 
 
-@pytest.mark.parametrize("shape", ["pg", "duckdb_native"])
+@pytest.mark.parametrize("shape", ["server", "cli"])
 def test_explain_analyze_for_a_browser_prints_no_hint(tmp_path: Path, shape: str) -> None:
     opener = tmp_path / "bin" / "xdg-open"
     opener.parent.mkdir()
@@ -152,7 +152,7 @@ def test_explain_analyze_into_a_file_writes_no_hint(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("highlight", ["on", "off"])
-@pytest.mark.parametrize("shape", ["pg", "duckdb_native"])
+@pytest.mark.parametrize("shape", ["server", "cli"])
 def test_only_a_plan_taller_than_the_terminal_goes_through_the_pager(
     shape: str, highlight: str
 ) -> None:
@@ -171,7 +171,7 @@ def test_a_view_keeps_its_table() -> None:
         "CREATE TABLE t (i INTEGER);\n"
         "CREATE VIEW v AS SELECT i FROM t;\n"
         "DROP TABLE t;\n"
-        "SELECT count(*) AS views FROM duckdb_views() WHERE view_name = 'v';\n"
+        "SELECT count(*) AS views FROM sdb_views() WHERE view_name = 'v';\n"
     )
     assert "depend" in result.stderr, result.stderr
     assert list(csv.reader(io.StringIO(result.stdout))) == [["views"], ["1"]]
@@ -245,7 +245,83 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
+@pytest.mark.parametrize(
+    ("file", "database"), [("main", "main"), ("system", "system"), ("temp", "temp_db")])
+def test_a_file_named_main_or_system_keeps_its_name(tmp_path: Path, file: str, database: str) -> None:
+    path = tmp_path / f"{file}.db"
+    opened = _shell(
+        f".open {path}\n"
+        "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n"
+        f"USE postgres; USE {database};\n"
+        "SELECT current_database() AS db, count(*) AS n FROM t;\n")
+    assert opened.returncode == 0, opened.stderr
+    assert list(csv.reader(io.StringIO(opened.stdout))) == [["db", "n"], [database, "1"]]
+    assert _rows(f"ATTACH '{path}';\nSELECT count(*) AS n FROM {database}.main.t;\n") == [["n"], ["1"]]
+
+
+def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
+    assert _rows(
+        "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
+        "CREATE TABLE public.t (a INT);\n"
+        "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
+        " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"
+        " (SELECT count(*) FROM public.t) AS own;\n") == [["cat", "inf", "own"], ["1", "1", "0"]]
+
+
 def test_a_database_opened_after_a_failed_open_is_serenedb_too(tmp_path: Path) -> None:
     result = _shell(f".open {tmp_path / 'missing' / 'x.db'}\nSELECT 7 / 2 AS q;\n")
     assert "Cannot open file" in result.stderr, result.stderr
     assert list(csv.reader(io.StringIO(result.stdout)))[-2:] == [["q"], ["3"]]
+
+
+def _file_shell(args: list[str], script: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [SERENEDB_BIN, "shell", "-no-agent", "--csv", *args],
+        input=script,
+        capture_output=True,
+        text=True,
+        timeout=30.0,
+        env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"},
+    )
+
+
+def _count(path: Path) -> list[list[str]]:
+    result = _file_shell([str(path)], "SELECT count(*) AS n FROM t;\n")
+    assert result.returncode == 0, result.stderr
+    return list(csv.reader(io.StringIO(result.stdout)))
+
+
+def test_a_read_only_open_refuses_writes(tmp_path: Path) -> None:
+    path = tmp_path / "ro.db"
+    created = _file_shell([str(path)], "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n")
+    assert created.returncode == 0, created.stderr
+    flag = _file_shell(["--readonly", str(path)], "INSERT INTO t VALUES (2);\n")
+    assert "read-only" in flag.stderr, flag.stderr
+    dot = _file_shell([], f".open --readonly {path}\nINSERT INTO t VALUES (3);\n")
+    assert "read-only" in dot.stderr, dot.stderr
+    assert _count(path) == [["n"], ["1"]]
+
+
+def test_open_closes_the_open_file(tmp_path: Path) -> None:
+    a = tmp_path / "a.db"
+    created = _file_shell([str(a)], "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n")
+    assert created.returncode == 0, created.stderr
+    reopened = _file_shell([], f".open {a}\n.open {a}\nSELECT count(*) AS n FROM t;\n")
+    assert reopened.returncode == 0, reopened.stderr
+    assert list(csv.reader(io.StringIO(reopened.stdout))) == [["n"], ["1"]]
+    switched = _file_shell(
+        [], f".open {a}\n.open {tmp_path / 'b.db'}\n"
+        "SELECT count(*) AS n FROM sdb_databases() WHERE database_name = 'a';\n")
+    assert switched.returncode == 0, switched.stderr
+    assert list(csv.reader(io.StringIO(switched.stdout))) == [["n"], ["0"]]
+
+
+def test_a_file_named_like_the_default_database_opens(tmp_path: Path) -> None:
+    path = tmp_path / "postgres.db"
+    result = _file_shell(
+        [str(path)],
+        "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n"
+        "SELECT current_database() AS db, count(*) AS n FROM t;\n")
+    assert result.returncode == 0, result.stderr
+    assert list(csv.reader(io.StringIO(result.stdout))) == [["db", "n"], ["postgres_db", "1"]]
+    assert _count(path) == [["n"], ["1"]]

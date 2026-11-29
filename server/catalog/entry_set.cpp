@@ -21,11 +21,11 @@
 #include "catalog/entry_set.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_versions.hpp>
 #include <duckdb/catalog/schema_info.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
@@ -113,7 +113,7 @@ void ForEachSubject(
     subject(version.Cast<duckdb::IndexCatalogEntry>().table_oid, nullptr);
   }
   for (const auto& dependency :
-       version.Cast<duckdb::StandardEntry>().dependencies.Set()) {
+       version.Cast<duckdb::InCatalogEntry>().dependencies.Set()) {
     subject(dependency.oid, &dependency);
   }
   if (IsSearchTable(version)) {
@@ -146,7 +146,8 @@ bool DependsOn(const duckdb::CatalogEntry& member, duckdb::idx_t subject,
       return;
     }
     depends |=
-      dependency->catalog == catalog || (local && dependency->catalog.empty());
+      dependency->catalog.GetIdentifierName() == catalog.GetIdentifierName() ||
+      (local && dependency->catalog.empty());
   });
   return depends;
 }
@@ -436,8 +437,13 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
                               const duckdb::LogicalDependency* dependency) {
     auto* index = this;
     duckdb::shared_ptr<duckdb::AttachedDatabase> database;
-    if (dependency && !dependency->catalog.empty() &&
-        dependency->catalog != _database.GetName()) {
+    if (auto& cluster = ClusterOf();
+        dependency && dependency->catalog.GetIdentifierName() ==
+                        cluster.GetName().GetIdentifierName()) {
+      index = &cluster.Oids();
+    } else if (dependency && !dependency->catalog.empty() &&
+               dependency->catalog.GetIdentifierName() !=
+                 _database.GetName().GetIdentifierName()) {
       database = duckdb::DatabaseManager::Get(_database.GetDatabase())
                    .GetDatabase(dependency->catalog);
       if (!database) {
@@ -798,6 +804,9 @@ duckdb::CatalogEntry& EntrySet::Push(
       *head);
   } else if (head->type == duckdb::CatalogType::TABLE_ENTRY) {
     _oids.Alias(head->Cast<duckdb::TableCatalogEntry>().GetSubObjectOids(),
+                head->oid);
+  } else if (head->type == duckdb::CatalogType::VIEW_ENTRY) {
+    _oids.Alias(head->Cast<duckdb::ViewCatalogEntry>().GetSubObjectOids(),
                 head->oid);
   }
   PushChange(transaction, Change{.set = this,

@@ -26,7 +26,6 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/posting_batch.hpp"
 #include "iresearch/search/docs/root.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -43,7 +42,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
   using Base::SkipFreqs;
 
  public:
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");
     this->SetFreqLen(has_freq);
@@ -113,6 +112,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
   IRS_NO_INLINE uint32_t Refill(doc_id_t* IRS_RESTRICT out, uint32_t emitted,
                                 doc_id_t min, doc_id_t max) {
     if (!this->Start(min)) {
+      _next = doc_limits::eof();
       return emitted;
     }
     const auto capacity = static_cast<uint32_t>(max - min);
@@ -127,7 +127,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
         _next = _block[0];
         emitted += Drain(out + emitted, min, max);
         if (_at != _len) {
-          break;
+          return emitted;
         }
         continue;
       }
@@ -154,6 +154,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       _next = _block[0];
       return emitted + stop;
     }
+    _next = doc_limits::eof();
     return emitted;
   }
 

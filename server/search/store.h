@@ -35,16 +35,16 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parser/column_list.hpp>
-#include <filesystem>
 #include <iresearch/formats/ann_build_env.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
-#include <iresearch/store/directory.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/async.hpp>
-#include <iresearch/utils/resource_manager.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -57,6 +57,7 @@
 #include "catalog/database_directory.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "catalog/log.h"
 #include "catalog/persistence/inverted_index.h"
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
@@ -81,7 +82,7 @@ using persistence::InvertedIndexSettings;
 namespace sdb::search {
 
 struct ReadView {
-  const irs::DirectoryReader* reader = nullptr;
+  const irs::CompositeReader* reader = nullptr;
   const TableState* state = nullptr;
   const FileManifest* manifest = nullptr;
 };
@@ -99,16 +100,6 @@ inline const StoreSnapshots* FindSnapshots(
   return it == stores.end() ? nullptr : &*it;
 }
 
-struct StorageDirectory {
-  std::unique_ptr<irs::Directory> directory;
-  bool on_disk = false;
-  bool absent = false;
-};
-
-StorageDirectory OpenStorageDirectory(
-  const catalog::DatabaseDirectory& database, duckdb::idx_t oid, bool is_new,
-  bool in_memory, const irs::ResourceManagementOptions& resources);
-
 enum class TableChange : uint8_t {
   Layout,
   Schema,
@@ -123,12 +114,12 @@ class Store final : public std::enable_shared_from_this<Store>,
   static constexpr duckdb::transaction_t kNoLayoutOwner =
     std::numeric_limits<duckdb::transaction_t>::max();
 
-  Store(std::shared_ptr<catalog::DatabaseDirectory> directory, bool in_memory,
-        bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
+  Store(std::shared_ptr<catalog::DatabaseDirectory> directory, std::string path,
+        bool in_memory, bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
         const catalog::InvertedIndexSettings& options,
         const std::optional<irs::ScorerOptions>& top_k_scorer, bool is_new);
-  Store(std::shared_ptr<catalog::DatabaseDirectory> directory, bool in_memory,
-        bool read_only, duckdb::idx_t db_id, duckdb::idx_t id, bool is_new,
+  Store(std::shared_ptr<catalog::DatabaseDirectory> directory, std::string path,
+        bool in_memory, bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
         const catalog::SearchTableOptions& options,
         const duckdb::ColumnList& columns);
   ~Store();
@@ -139,16 +130,18 @@ class Store final : public std::enable_shared_from_this<Store>,
   duckdb::idx_t GetId() const noexcept { return _id; }
   // The database whose attachment holds this store's catalog entry.
   duckdb::idx_t GetDatabaseId() const noexcept { return _db_id; }
-  std::filesystem::path Path() const { return _directory->StoragePath(_id); }
-  bool Absent() const noexcept { return _absent; }
-  bool Opened() const noexcept { return _dir != nullptr; }
+  const std::string& Path() const noexcept { return _path; }
+  const std::string& Root() const noexcept { return _root; }
+  bool Absent() const;
+  bool Opened() const noexcept { return !_root.empty(); }
+  bool Remote() const noexcept { return _remote; }
   bool ReadOnly() const noexcept { return !_writer; }
 
   void Open();
 
   // A drop commits while readers may still hold this store; the destructor
-  // removes the directory once the last of them lets go. Never set on
-  // shutdown or detach, where the directory must survive.
+  // removes its segment files once the last of them lets go. Never set on
+  // shutdown or detach, where the files must survive.
   void MarkDropped() noexcept {
     if (_writer && !_read_only) {
       _dropped.store(true, std::memory_order_release);
@@ -158,7 +151,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     return _dropped.load(std::memory_order_acquire);
   }
 
-  irs::DirectoryReader BuildSnapshot();
+  irs::CompositeReader BuildSnapshot();
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();
 
@@ -172,7 +165,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   irs::IndexWriter& Writer() noexcept { return *_writer; }
   std::vector<OwnSegment> OpenFlushed(
     std::span<const irs::IndexWriter::FlushedSegment> flushed) const;
-  OwnSegment OpenOwn(irs::SegmentMeta meta) const;
 
   struct Piece {
     irs::IndexWriter::Transaction trx;
@@ -194,6 +186,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     return GetTasksSettings().compaction_floor_segment_bytes.load(
       std::memory_order_relaxed);
   }
+  void SyncSegments() const;
   bool RewriteDirtiest();
 
   irs::IndexWriter::Transaction GetTransaction() {
@@ -216,7 +209,7 @@ class Store final : public std::enable_shared_from_this<Store>,
                           const irs::IndexFieldOptions* field_options,
                           const irs::AnnBuildEnv* env)
     -> yaclib::Future<ResultWithTime>;
-  ResultWithTime CleanupUnsafe(bool orphans);
+  ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
   // The field options a background merge encodes against, pinned for it; null
@@ -224,6 +217,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const irs::IndexFieldOptions> CompactionOptions();
 
   bool Settle();
+  void Pack();
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
                                            uint32_t target_segments);
 
@@ -321,13 +315,16 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::vector<irs::IndexWriter::Replacement> replacements);
 
   TableReplay* Replay();
+  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
-                        duckdb::TaskExecutor& executor, bool orphans);
+                        duckdb::TaskExecutor& replays,
+                        duckdb::TaskExecutor& opens);
   bool FinishReplay();
 
   std::shared_ptr<const TableState> SnapshotState(Tick snapshot,
                                                   catalog::WalkCounters& walks);
-  std::vector<uint8_t> SnapshotRecord(const TableState& state) const;
+  catalog::RecordBuffer SnapshotRecord(const TableState& state,
+                                       irs::ParallelFor parallel) const;
 
   // One REINDEX at a time per index, across all connections: claim the
   // store for the whole refresh (observe -> delta/rebuild -> publish).
@@ -342,6 +339,17 @@ class Store final : public std::enable_shared_from_this<Store>,
  private:
   static constexpr uint32_t kReindexing = 1;
   static constexpr uint32_t kReindexWaiter = 2;
+
+  struct GroupCompaction {
+    absl::Status status;
+    bool merged = false;
+    bool contended = false;
+  };
+
+  yaclib::Future<GroupCompaction> CompactGroupAsync(
+    duckdb::ClientContext& context, std::span<const std::string> names,
+    const irs::MergeWriter::FlushProgress& progress,
+    const irs::AnnBuildEnv* env);
 
   struct IndexConfig {
     duckdb::idx_t oid;
@@ -373,13 +381,14 @@ class Store final : public std::enable_shared_from_this<Store>,
   void EnsureOpen();
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
-  void ClaimColumnOids(const irs::DirectoryReader& reader) const;
-  void SyncSegments() const;
+  absl::Status RemoveReleased();
+  void ClaimColumnOids(const irs::CompositeReader& reader) const;
   bool OwnerDropped() const noexcept {
     return Dropped() || _directory->Dropped();
   }
   std::shared_ptr<const TableState> CommitReplace(
-    std::span<const uint64_t> replaced, std::span<const Tick> folded,
+    std::span<const uint64_t> replaced,
+    std::span<const std::span<const irs::FieldPatch>> folded,
     std::vector<std::shared_ptr<TableUnit>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
@@ -415,10 +424,13 @@ class Store final : public std::enable_shared_from_this<Store>,
   duckdb::idx_t _id;
   duckdb::idx_t _db_id;
   std::shared_ptr<catalog::DatabaseDirectory> _directory;
+  std::string _path;
+  std::string _root;
+  std::string _piece_root;
+  std::shared_ptr<irs::ReleasedSegments> _released =
+    std::make_shared<irs::ReleasedSegments>();
   bool _in_memory;
   bool _read_only;
-  bool _is_new;
-  bool _absent = false;
   std::atomic<bool> _dropped{false};
   uint64_t _segment_memory_max;
   uint32_t _segment_docs_max = 0;
@@ -426,9 +438,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::unique_ptr<irs::Scorer> _topk_scorer;
   std::unique_ptr<irs::HnswBases> _hnsw_bases =
     std::make_unique<irs::HnswBases>();
-  std::unique_ptr<irs::Directory> _dir;
   std::shared_ptr<irs::IndexWriter> _writer;
-  std::unique_ptr<irs::Directory> _piece_dir;
   std::shared_ptr<irs::IndexWriter> _piece_writer;
   absl::Mutex _write_out_mutex;
   std::atomic<Tick> _storage_tick{0};
@@ -449,6 +459,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<uint64_t> _version{0};
   std::unique_ptr<Table> _table;
   bool _on_disk = false;
+  bool _remote = false;
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};

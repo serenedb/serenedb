@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -223,9 +222,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
     auto& context = transaction.GetContext();
     if (auto database = duckdb::DatabaseManager::Get(context).GetDatabase(
           context, subject.name)) {
-      absl::flat_hash_set<duckdb::idx_t> seen;
-      const duckdb::IdentifierEquality same_name{
-        database->GetCatalog().IsCaseSensitive()};
+      irs::containers::FlatHashSet<duckdb::idx_t> seen;
       database->GetCatalog().Cast<BaseCatalog>().Oids().ForEachForeignDependent(
         transaction, [&](duckdb::CatalogEntry& member) {
           if (!seen.insert(member.oid).second) {
@@ -235,7 +232,8 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
           bool whole = member.type != duckdb::CatalogType::TABLE_ENTRY;
           for (const auto& dependency :
                member.Cast<duckdb::StandardEntry>().dependencies.Set()) {
-            if (whole || !same_name(dependency.catalog, subject.name)) {
+            if (whole || dependency.catalog.GetIdentifierName() !=
+                           subject.name.GetIdentifierName()) {
               continue;
             }
             if (dependency.subdependencies.empty()) {
@@ -272,7 +270,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
         member.type == duckdb::CatalogType::TRIGGER_ENTRY &&
         catalog.Oids().SetOwner(member.oid) == subject.oid;
       const auto& dependencies =
-        member.Cast<duckdb::StandardEntry>().dependencies.Set();
+        member.Cast<duckdb::InCatalogEntry>().dependencies.Set();
       for (const auto& dependency : dependencies) {
         if (dependency.oid != subject.oid) {
           continue;
@@ -340,7 +338,7 @@ class Closure {
   }
 
   duckdb::CatalogTransaction _transaction;
-  absl::flat_hash_set<duckdb::idx_t> _seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> _seen;
 };
 
 enum class Kind : uint8_t {
@@ -1121,7 +1119,7 @@ void RefuseUnfollowable(const duckdb::CatalogEntry& subject,
                         std::span<const Edge> edges,
                         std::span<const duckdb::idx_t> moving, bool rewrites) {
   std::vector<std::string> lines;
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : edges) {
     if (Unfollowable(edge, rewrites) &&
         !absl::c_linear_search(moving, edge.dependent->oid) &&
@@ -1237,6 +1235,19 @@ void DropClosure(duckdb::CatalogTransaction transaction,
   }
 }
 
+void CollectNestedDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& schema,
+                             NamingDependents& dependents) {
+  schema.Cast<Schema>().ScanMembers(
+    transaction, [&](duckdb::CatalogEntry& member) {
+      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+        CollectNestedDependents(transaction, member, dependents);
+      } else if (!member.internal) {
+        CollectNamingDependents(transaction, member, dependents);
+      }
+    });
+}
+
 }  // namespace
 
 void ScanSubjects(duckdb::CatalogTransaction transaction,
@@ -1269,7 +1280,7 @@ void ScanSubjects(duckdb::CatalogTransaction transaction,
 
 void ScanDependents(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& subject, EdgeVisitor visit) {
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, subject)) {
     if (!seen.insert(edge.dependent->oid).second) {
       continue;
@@ -1483,7 +1494,7 @@ void FollowReferences(duckdb::CatalogTransaction transaction,
       parent.Alter(transaction, replace);
     }
   };
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, table)) {
     if (edge.part == Part::Constraint &&
         edge.dependent->type == duckdb::CatalogType::TABLE_ENTRY &&
@@ -1578,7 +1589,7 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& table,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column) {
-  absl::flat_hash_set<duckdb::idx_t> seen;
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, table)) {
     auto& dependent = *edge.dependent;
     if (!seen.insert(dependent.oid).second) {
@@ -1695,7 +1706,7 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
   auto& context = transaction.GetContext();
   for (const auto column : columns) {
     const auto& name = table.GetColumns().GetColumn(column).Name();
-    absl::flat_hash_set<duckdb::idx_t> seen;
+    irs::containers::FlatHashSet<duckdb::idx_t> seen;
     for (const auto& edge : DirectDependents(transaction, table)) {
       auto& dependent = *edge.dependent;
       if (!seen.insert(dependent.oid).second) {
@@ -1788,18 +1799,51 @@ void FollowColumnOids(duckdb::CatalogTransaction transaction,
   }
 }
 
+bool IsNested(duckdb::CatalogTransaction transaction,
+              const duckdb::CatalogEntry& schema) {
+  return !schema.Cast<duckdb::SchemaCatalogEntry>()
+            .GetParentSchemaPath(transaction)
+            .empty();
+}
+
+void CollectNamingDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& subject,
+                             NamingDependents& dependents) {
+  for (const auto& edge : DirectDependents(transaction, subject)) {
+    if ((edge.part != Part::Owned ||
+         edge.dependent->type == duckdb::CatalogType::TRIGGER_ENTRY) &&
+        dependents.seen.insert(edge.dependent->oid).second) {
+      dependents.lines.push_back(DependsLine(*edge.dependent, subject));
+    }
+  }
+}
+
+void RefuseDependents(const duckdb::CatalogEntry& subject,
+                      const NamingDependents& dependents) {
+  if (!dependents.lines.empty()) {
+    ThrowDependents(subject, dependents.lines);
+  }
+}
+
 void FollowSchemaRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& schema,
                         const duckdb::Identifier& new_name,
                         std::vector<PendingDefault>& defaults) {
+  const bool nested = IsNested(transaction, schema);
+  NamingDependents dependents;
   std::vector<duckdb::CatalogEntry*> members;
   schema.Cast<Schema>().ScanMembers(
     transaction, [&](duckdb::CatalogEntry& member) {
-      if (!member.internal &&
-          member.type != duckdb::CatalogType::SCHEMA_ENTRY) {
+      if (member.type == duckdb::CatalogType::SCHEMA_ENTRY) {
+        CollectNestedDependents(transaction, member, dependents);
+      } else if (!member.internal) {
+        if (nested) {
+          CollectNamingDependents(transaction, member, dependents);
+        }
         members.push_back(&member);
       }
     });
+  RefuseDependents(schema, dependents);
   for (auto* member : members) {
     Follow(transaction, *member, new_name, member->name, defaults);
   }

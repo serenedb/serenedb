@@ -352,6 +352,7 @@ duckdb::LogicalType GeoValueType(std::string_view operation,
 struct GivenOption {
   std::string_view name;
   duckdb::Value value;
+  bool defaulted;
 };
 
 std::vector<GivenOption> GatherOptions(
@@ -370,21 +371,28 @@ std::vector<GivenOption> GatherOptions(
     if (value.type().id() == duckdb::LogicalTypeId::UNION && !value.IsNull()) {
       value = duckdb::UnionValue::GetValue(value);
     }
-    if (value.IsNull()) {
+    if (flat[i].IsRequired()) {
+      if (!value.IsNull()) {
+        given.push_back({flat[i].name, std::move(value), false});
+      }
       continue;
     }
-    if (!flat[i].IsRequired() && value == DefaultValue(flat[i])) {
-      continue;
-    }
-    given.push_back({flat[i].name, std::move(value)});
+    auto fallback = DefaultValue(flat[i]);
+    const bool defaulted = value.IsNull() || value == fallback;
+    given.push_back({flat[i].name,
+                     defaulted ? std::move(fallback) : std::move(value),
+                     defaulted});
   }
   return given;
 }
 
 std::string Definition(std::string_view name, std::string_view first,
-                       std::span<const GivenOption> given) {
+                       std::span<const GivenOption> given, bool full) {
   auto definition = absl::StrCat(name, "(", first);
-  for (const auto& [option, value] : given) {
+  for (const auto& [option, value, defaulted] : given) {
+    if (defaulted && !full) {
+      continue;
+    }
     absl::StrAppend(&definition, definition.back() == '(' ? "" : ", ", option,
                     " := ", value.ToSQLString());
   }
@@ -394,8 +402,10 @@ std::string Definition(std::string_view name, std::string_view first,
 
 pg::Options ToOptions(std::vector<GivenOption> given) {
   pg::Options options;
-  for (auto& [name, value] : given) {
-    Put(options, name, std::move(value));
+  for (auto& [name, value, defaulted] : given) {
+    if (!defaulted) {
+      Put(options, name, std::move(value));
+    }
   }
   return options;
 }
@@ -521,7 +531,7 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
     name,
     wrapper ? absl::StrCat(pg::tokenizer_options::kKeywordGroup.name, "()")
             : std::string{},
-    given);
+    given, false);
   return BindApply<0>(
     context, fn, definition, false,
     [&] {
@@ -540,6 +550,7 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
 
 struct TokenizerValue {
   std::string definition;
+  std::string full_definition;
   irs::analysis::TokenizerOptions options;
 };
 
@@ -549,6 +560,7 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto copy = duckdb::make_uniq<TokenizerValueBindData>();
     copy->value = {.definition = value.definition,
+                   .full_definition = value.full_definition,
                    .options = irs::analysis::Clone(value.options)};
     return copy;
   }
@@ -620,14 +632,17 @@ TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   SDB_ASSERT(!branches.empty());
   TokenizerValue value;
   value.definition = "[";
+  value.full_definition = "[";
   pg::TokenizerOptionsList children;
   for (auto& branch : branches) {
-    absl::StrAppend(&value.definition, value.definition.size() == 1 ? "" : ", ",
-                    branch.definition);
+    const std::string_view separator = value.definition.size() == 1 ? "" : ", ";
+    absl::StrAppend(&value.definition, separator, branch.definition);
+    absl::StrAppend(&value.full_definition, separator, branch.full_definition);
     children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
       std::move(branch.options)));
   }
   value.definition.push_back(']');
+  value.full_definition.push_back(']');
   value.options = pg::BuildStage(irs::analysis::UnionTokenizer::type_name(), {},
                                  std::move(children), kOperation);
   return value;
@@ -797,8 +812,10 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
     Put(options, pg::tokenizer_options::kSqlExpression.name,
         duckdb::Value{body->ToString()});
   }
+  auto written = lambda.ToString();
   return {
-    .definition = lambda.ToString(),
+    .definition = written,
+    .full_definition = std::move(written),
     .options =
       pg::BuildStage(identity ? pg::tokenizer_options::kKeywordGroup.name
                               : pg::tokenizer_options::kSqlGroup.name,
@@ -909,7 +926,10 @@ duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
   auto given = GatherOptions(context, name, flat, args);
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   auto& value = bind->value;
-  value.definition = Definition(name, base ? base->definition : "", given);
+  value.definition =
+    Definition(name, base ? base->definition : "", given, false);
+  value.full_definition =
+    Definition(name, base ? base->full_definition : "", given, true);
   pg::TokenizerOptionsList children;
   if (base) {
     children.emplace_back(std::make_unique<irs::analysis::TokenizerOptions>(
@@ -960,6 +980,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindPipe(
   AppendStage(stages, std::move(rhs.options));
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   bind->value.definition = absl::StrCat(lhs.definition, " | ", rhs.definition);
+  bind->value.full_definition =
+    absl::StrCat(lhs.full_definition, " | ", rhs.full_definition);
   bind->value.options =
     pg::BuildStage(irs::analysis::PipelineTokenizer::type_name(), {},
                    std::move(stages), kOperation);
@@ -983,10 +1005,12 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   auto given = GatherOptions(context, name, ConstructorOptions(group),
                              std::span{input.GetArguments()}.subspan(1));
   const auto written = lambda.ToString();
+  const auto unwrapped =
+    std::string_view{written}.substr(1, written.size() - 2);
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   auto& value = bind->value;
-  value.definition = Definition(
-    name, std::string_view{written}.substr(1, written.size() - 2), given);
+  value.definition = Definition(name, unwrapped, given, false);
+  value.full_definition = Definition(name, unwrapped, given, true);
   auto options = ToOptions(std::move(given));
   Put(options, pg::tokenizer_options::kPredicate.name,
       duckdb::Value{predicate});
@@ -1380,7 +1404,9 @@ TokenizerValue SqlCallStage(duckdb::ClientContext& context,
   pg::Options options;
   Put(options, pg::tokenizer_options::kSqlExpression.name,
       duckdb::Value{expression});
-  return {.definition = absl::StrCat("(lambda ", kInput, ": ", expression, ")"),
+  auto definition = absl::StrCat("(lambda ", kInput, ": ", expression, ")");
+  return {.definition = definition,
+          .full_definition = std::move(definition),
           .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,
                                     std::move(options), {}, "an SQL stage")};
 }
@@ -1648,7 +1674,7 @@ CompiledTokenizer CompileTokenizerDefinition(
   auto value = BindTokenizer(context, nullptr, std::move(parsed),
                              "CREATE TEXT SEARCH DICTIONARY");
   return {.options = std::move(value.options),
-          .definition = std::move(value.definition)};
+          .definition = std::move(value.full_definition)};
 }
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {

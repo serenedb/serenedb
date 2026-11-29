@@ -65,7 +65,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   static constexpr byte_type kBoundary{0xFF};
 
   WildcardTokenizer(Tokenizer::ptr base_analyzer, size_t ngram_size,
-                    bool bytes = false, bool binary_terms = false);
+                    bool binary_terms = false);
   ~WildcardTokenizer() override;
 
   template<TokenLayout Layout, bool KnownAscii>
@@ -87,8 +87,6 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   void Bind(duckdb::ClientContext& ctx) final { _analyzer->Bind(ctx); }
 
   void Unbind() noexcept final { _analyzer->Unbind(); }
-
-  bool ByteInput() const noexcept { return _bytes; }
 
   bool BinaryTerms() const noexcept { return _binary_terms; }
 
@@ -122,7 +120,6 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   std::vector<uint32_t> _fill_bounds;
   std::unique_ptr<SubSink> _sub_sink;
   bool _base_stable = false;
-  bool _bytes = false;
   bool _binary_terms = false;
 };
 

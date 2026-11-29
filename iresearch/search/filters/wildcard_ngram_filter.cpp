@@ -323,7 +323,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     return;
   }
   std::optional<analysis::NGramTokenizer> byte_ngram;
-  if (analyzer.ByteInput()) {
+  if (analyzer.BinaryTerms()) {
     byte_ngram.emplace(analysis::NGramTokenizer::Options{
       ngram.min_gram(),
       ngram.max_gram(),
@@ -337,7 +337,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
   ValueTokens tokens;
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
-                  tokens, has_pos, analyzer.ByteInput(), grams) &&
+                  tokens, has_pos, analyzer.BinaryTerms(), grams) &&
     plan.exact;
   if (decided && !bytes && !analyzer.BinaryTerms()) {
     return;

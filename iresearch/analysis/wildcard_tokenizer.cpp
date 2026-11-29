@@ -34,16 +34,15 @@ namespace irs::analysis {
 
 Tokenizer::ptr WildcardTokenizer::Make(const Bound& bound,
                                        const MakeContext& ctx) {
-  const bool bytes = ctx.input == duckdb::LogicalTypeId::BLOB;
-  const bool binary_terms = bound.base_analyzer ? bound.base_analyzer->terms ==
-                                                    duckdb::LogicalTypeId::BLOB
-                                                : bytes;
+  const bool binary_terms =
+    (bound.base_analyzer ? bound.base_analyzer->terms : ctx.input) ==
+    duckdb::LogicalTypeId::BLOB;
   Tokenizer::ptr base;
   if (bound.base_analyzer) {
     base = CreateTokenizer(*bound.base_analyzer, ctx.cache);
   }
   return std::make_unique<WildcardTokenizer>(std::move(base), bound.ngram_size,
-                                             bytes, binary_terms);
+                                             binary_terms);
 }
 
 BoundTokenizerOptions WildcardTokenizer::Bind(Options def,
@@ -184,7 +183,7 @@ void WildcardTokenizer::FillRow(const duckdb::UnifiedVectorFormat& values,
 
 template<TokenLayout Layout>
 void WildcardTokenizer::EmitEncoded(TokenSink& sink, size_t from, bool ascii) {
-  if (ascii || _bytes) {
+  if (ascii || _binary_terms) {
     EmitTerms<true, Layout>(sink, from);
   } else {
     EmitTerms<false, Layout>(sink, from);
@@ -245,8 +244,7 @@ void WildcardTokenizer::EmitTerms(TokenSink& sink, size_t from) {
 }
 
 WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
-                                     size_t ngram_size, bool bytes,
-                                     bool binary_terms)
+                                     size_t ngram_size, bool binary_terms)
   : TypedTokenizer{kTraits},
     _analyzer{std::move(base_analyzer)},
     _ngram{NGramTokenizer::Options{
@@ -257,7 +255,6 @@ WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
       {},
       {},
     }},
-    _bytes{bytes},
     _binary_terms{binary_terms} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();

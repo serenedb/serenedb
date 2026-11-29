@@ -151,15 +151,15 @@ TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
     search::Features{},
     irs::analysis::TokenizerOptions{.config = std::move(options)});
   auto& context = sdb::test::EngineContext();
-  const auto byte_input = [&](duckdb::LogicalTypeId input) {
+  const auto binary_terms = [&](duckdb::LogicalTypeId input) {
     const auto analyzer =
       wildcard->Bind(context, duckdb::LogicalType{input})->Acquire(context);
     return irs::utils::downCast<irs::analysis::WildcardTokenizer>(*analyzer)
-      .ByteInput();
+      .BinaryTerms();
   };
-  EXPECT_TRUE(byte_input(duckdb::LogicalTypeId::BLOB));
-  EXPECT_FALSE(byte_input(duckdb::LogicalTypeId::VARCHAR));
-  EXPECT_TRUE(byte_input(duckdb::LogicalTypeId::BLOB));
+  EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
+  EXPECT_FALSE(binary_terms(duckdb::LogicalTypeId::VARCHAR));
+  EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
   EXPECT_EQ(wildcard->Bind(context, duckdb::LogicalType::BLOB),
             wildcard->Bind(context, duckdb::LogicalType::BLOB));
   EXPECT_NE(wildcard->Bind(context, duckdb::LogicalType::BLOB),

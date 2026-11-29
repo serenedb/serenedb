@@ -496,3 +496,83 @@ DROP TEXT SEARCH DICTIONARY bp_wild_pos
 
 statement ok
 DROP TEXT SEARCH DICTIONARY bp_wild
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY hb_wild AS generate_wildcard_ngrams((lambda x: unhex(x)), 3)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY hb_plain AS (lambda x: unhex(x))
+
+statement ok
+CREATE TABLE hb (id INT PRIMARY KEY, v VARCHAR)
+
+statement ok
+INSERT INTO hb VALUES (1, '80616263'), (2, '616263'), (3, '78')
+
+statement ok
+CREATE INDEX hb_wild_idx ON hb USING inverted (id, v hb_wild)
+
+statement ok
+CREATE INDEX hb_plain_idx ON hb USING inverted (id, v hb_plain)
+
+query
+SELECT 'wild' AS src, list(id ORDER BY id) AS ids FROM hb_wild_idx WHERE v @@ ts_like('\x25616263'::bytea)
+UNION ALL SELECT 'plain', list(id ORDER BY id) FROM hb_plain_idx WHERE v @@ ts_like('\x25616263'::bytea)
+UNION ALL SELECT 'scan', list(id ORDER BY id) FROM hb WHERE unhex(v) LIKE '\x25616263'::bytea
+ORDER BY src
+----
+src	ids
+plain	{1,2}
+scan	{1,2}
+wild	{1,2}
+
+query
+SELECT list(id ORDER BY id) AS ids FROM hb_wild_idx WHERE NOT (v @@ ts_like('\x25616263'::bytea))
+----
+ids
+{3}
+
+query
+SELECT list(id ORDER BY id) AS ids FROM hb_wild_idx WHERE v @@ ts_regexp('\x2e2a616263'::bytea)
+----
+ids
+{1,2}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY hg_wild AS generate_wildcard_ngrams(generate_ngrams(2, 2, input_type := 'binary'), 3)
+
+statement ok
+CREATE TABLE hg (id INT PRIMARY KEY, v VARCHAR)
+
+statement ok
+INSERT INTO hg VALUES (1, 'éa'), (2, 'bc')
+
+statement ok
+CREATE INDEX hg_wild_idx ON hg USING inverted (id, v hg_wild)
+
+query
+SELECT list(id ORDER BY id) AS ids FROM hg_wild_idx WHERE v @@ ts_like('\x2561'::bytea)
+----
+ids
+{1}
+
+query
+SELECT list(id ORDER BY id) AS ids FROM hg_wild_idx WHERE v @@ ts_like('%c')
+----
+ids
+{2}
+
+statement ok
+DROP TABLE hb
+
+statement ok
+DROP TABLE hg
+
+statement ok
+DROP TEXT SEARCH DICTIONARY hb_wild
+
+statement ok
+DROP TEXT SEARCH DICTIONARY hb_plain
+
+statement ok
+DROP TEXT SEARCH DICTIONARY hg_wild

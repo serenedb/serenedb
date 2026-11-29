@@ -259,8 +259,8 @@ class IndexTokenizers {
                   const InvertedIndexConfig& config);
 
   ColumnTokenizer Acquire(irs::field_id field_id) const;
-  duckdb::LogicalTypeId Terms(irs::field_id field_id,
-                              duckdb::LogicalTypeId values) const;
+  duckdb::LogicalTypeId TermType(irs::field_id field_id,
+                                 duckdb::LogicalTypeId values) const;
 
  private:
   struct Field {

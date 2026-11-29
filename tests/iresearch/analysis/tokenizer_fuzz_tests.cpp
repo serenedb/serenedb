@@ -132,7 +132,7 @@ TEST(TokenizerFuzz, EverySpecConstructsAndDeclaresSaneTraits) {
     EXPECT_TRUE(!traits.keyword || traits.unique)
       << "keyword traits imply unique";
     const auto terms =
-      tests::Bound(spec->config(), duckdb::LogicalType{spec->input}).terms;
+      tests::Bound(spec->config(), duckdb::LogicalType{spec->input}).term_type;
     EXPECT_TRUE(terms == duckdb::LogicalTypeId::VARCHAR ||
                 terms == duckdb::LogicalTypeId::BLOB)
       << "unexpected term type";

@@ -44,11 +44,26 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
   }
 };
 
+// Fan-out alone keeps the ramp: a child emitting dense positions has its
+// increments rebased onto the parent stream, and a parent that emits
+// nothing simply never commits. Only explicit child positions (stacked
+// synonyms, ngrams) break it.
+constexpr TokenTraits Chain(TokenTraits chain,
+                            const TokenTraits& stage) noexcept {
+  chain.keyword &= stage.keyword;
+  chain.unique &= stage.unique;
+  chain.offsets &= stage.offsets;
+  chain.stable &= stage.stable;
+  chain.keeps_ascii &= stage.keeps_ascii;
+  chain.explicit_pos |= stage.explicit_pos;
+  return chain;
+}
+
 TokenTraits ChainTraits(std::span<const Tokenizer::ptr> stages) {
   SDB_ASSERT(!stages.empty());
   auto traits = stages.front()->Traits();
   for (const auto& stage : stages.subspan(1)) {
-    traits = PipelineTokenizer::Chain(traits, stage->Traits());
+    traits = Chain(traits, stage->Traits());
   }
   return traits;
 }
@@ -479,7 +494,8 @@ BoundTokenizerOptions PipelineTokenizer::Bind(Options def,
                                               BindContext& ctx) {
   Bound out;
   if (def.children.empty()) {
-    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
+    return {.config = std::move(out),
+            .term_type = TextOrBytes(type_name(), input)};
   }
   duckdb::LogicalType stage_input = input;
   out.children.reserve(def.children.size());
@@ -488,14 +504,14 @@ BoundTokenizerOptions PipelineTokenizer::Bind(Options def,
       THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
     }
     auto bound = BindConfig(std::move(*child), stage_input, ctx);
-    stage_input = duckdb::LogicalType{bound.terms};
+    stage_input = duckdb::LogicalType{bound.term_type};
     if (!out.children.empty() && TraitsOf(bound).keyword) {
       continue;
     }
     out.children.emplace_back(
       std::make_unique<BoundTokenizerOptions>(std::move(bound)));
   }
-  return {.config = std::move(out), .terms = stage_input.id()};
+  return {.config = std::move(out), .term_type = stage_input.id()};
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,

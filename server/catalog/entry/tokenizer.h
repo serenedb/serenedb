@@ -74,7 +74,7 @@ class TokenizerBinding final
   }
   irs::TokenTraits Traits() const noexcept { return _traits; }
   duckdb::LogicalTypeId Input() const noexcept { return _config.input; }
-  duckdb::LogicalTypeId Terms() const noexcept { return _config.terms; }
+  duckdb::LogicalTypeId TermType() const noexcept { return _config.term_type; }
 
  private:
   void Release(irs::analysis::Tokenizer::ptr analyzer) const noexcept;

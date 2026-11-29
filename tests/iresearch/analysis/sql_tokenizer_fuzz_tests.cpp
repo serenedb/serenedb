@@ -776,7 +776,7 @@ std::optional<std::string> CheckBound(const std::string& expression,
   const auto terms =
     tests::Bound(irs::analysis::TokenizerOptions{
                    SqlTokenizer::Options{.expression = expression}})
-      .terms;
+      .term_type;
   if (terms != duckdb::LogicalTypeId::VARCHAR &&
       terms != duckdb::LogicalTypeId::BLOB) {
     return std::format("bound tokenizer declares term type {}",

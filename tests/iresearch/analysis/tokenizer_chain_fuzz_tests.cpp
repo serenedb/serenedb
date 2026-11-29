@@ -119,7 +119,7 @@ bool Chainable(const Spec& spec) {
   if (!tokenizer) {
     return false;
   }
-  if (tests::Bound(spec.config()).terms != duckdb::LogicalTypeId::VARCHAR ||
+  if (tests::Bound(spec.config()).term_type != duckdb::LogicalTypeId::VARCHAR ||
       tokenizer->Traits().store) {
     return false;
   }

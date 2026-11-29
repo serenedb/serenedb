@@ -51,11 +51,6 @@ class TextTokenizer : private util::Noncopyable {
     Case convert = Case::Lower;
   };
 
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
-    return TextOrBytes(type_name(), input);
-  }
-
   static TokenTraits TraitsFor(const Options& opts) noexcept {
     return {.offsets = true,
             .stable = opts.convert == Case::None,

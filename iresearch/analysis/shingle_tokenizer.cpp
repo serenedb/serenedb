@@ -38,9 +38,9 @@ Tokenizer::ptr ShingleTokenizer::Make(const Bound& bound,
 }
 
 TokenTraits ShingleTokenizer::TraitsFor(const Bound& bound) {
-  return TraitsFor(bound.base_analyzer ? TraitsOf(*bound.base_analyzer)
-                                       : KeywordTokenizer::kTraits,
-                   bound);
+  return TraitsOver(bound.base_analyzer ? TraitsOf(*bound.base_analyzer)
+                                        : KeywordTokenizer::kTraits,
+                    bound);
 }
 
 BoundTokenizerOptions ShingleTokenizer::Bind(Options def,
@@ -53,17 +53,18 @@ BoundTokenizerOptions ShingleTokenizer::Bind(Options def,
             .token_separator = std::move(def.token_separator),
             .frequent_words = std::move(def.frequent_words)};
   if (!def.base_analyzer) {
-    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
+    return {.config = std::move(out),
+            .term_type = TextOrBytes(type_name(), input)};
   }
   out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
     BindConfig(std::move(*def.base_analyzer), input, ctx));
-  const auto terms = out.base_analyzer->terms;
-  return {.config = std::move(out), .terms = terms};
+  const auto term_type = out.base_analyzer->term_type;
+  return {.config = std::move(out), .term_type = term_type};
 }
 
 ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Bound& bound)
-  : TypedTokenizer{TraitsFor(base ? base->Traits() : KeywordTokenizer::kTraits,
-                             bound)},
+  : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
+                              bound)},
     _analyzer{std::move(base)},
     _min{bound.min_shingle_size},
     _max{bound.max_shingle_size},

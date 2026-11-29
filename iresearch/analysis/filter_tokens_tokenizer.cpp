@@ -40,13 +40,13 @@ Tokenizer::ptr FilterTokensTokenizer::Make(const Bound& bound,
 
 BoundTokenizerOptions FilterTokensTokenizer::Bind(
   Options def, const duckdb::LogicalType& input, BindContext& ctx) {
-  const auto terms = TextOrBytes(type_name(), input);
+  const auto term_type = TextOrBytes(type_name(), input);
   Bound out;
   out.min_length = def.min_length;
   out.max_length = def.max_length;
   if (!def.predicate.empty()) {
     auto bound =
-      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{terms});
+      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type});
     if (bound.type != duckdb::LogicalType::BOOLEAN) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG(type_name(), ": the lambda must return BOOLEAN, ",
@@ -54,7 +54,7 @@ BoundTokenizerOptions FilterTokensTokenizer::Bind(
     }
     out.bound = std::move(bound.bytes);
   }
-  return {.config = std::move(out), .terms = terms};
+  return {.config = std::move(out), .term_type = term_type};
 }
 
 FilterTokensTokenizer::FilterTokensTokenizer(const Bound& bound,

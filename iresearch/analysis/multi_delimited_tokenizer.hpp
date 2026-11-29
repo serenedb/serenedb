@@ -32,11 +32,6 @@ class MultiDelimitedTokenizer : private util::Noncopyable {
     std::vector<bstring> delimiters;
   };
 
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
-    return TextOrBytes(type_name(), input);
-  }
-
   static constexpr std::string_view type_name() noexcept {
     return "split_by_delimiters";
   }

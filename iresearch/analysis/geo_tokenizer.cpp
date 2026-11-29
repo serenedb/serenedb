@@ -182,7 +182,7 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoPointTokenizer::Terms(
+duckdb::LogicalTypeId GeoPointTokenizer::TermType(
   const Options& /*options*/, const duckdb::LogicalType& input) {
   if (input.id() != duckdb::LogicalTypeId::VARCHAR &&
       input.id() != duckdb::LogicalTypeId::GEOMETRY) {
@@ -312,7 +312,7 @@ irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoJsonTokenizer::Terms(
+duckdb::LogicalTypeId GeoJsonTokenizer::TermType(
   const Options& options, const duckdb::LogicalType& input) {
   switch (input.id()) {
     case duckdb::LogicalTypeId::VARCHAR:

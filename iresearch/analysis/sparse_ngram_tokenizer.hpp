@@ -42,10 +42,6 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t min_cutoff_length{0};
   };
 
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
-    return TextOrBytes(type_name(), input);
-  }
   static constexpr TokenTraits kTraits{};
   static ptr Make(const Options& opts, const MakeContext& ctx);
 

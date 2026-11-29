@@ -385,11 +385,12 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
           .tokenizer_column = field.tokenizer_column};
 }
 
-duckdb::LogicalTypeId IndexTokenizers::Terms(
+duckdb::LogicalTypeId IndexTokenizers::TermType(
   irs::field_id field_id, duckdb::LogicalTypeId values) const {
   const auto it = _fields.find(field_id);
-  return it != _fields.end() && it->second.binding ? it->second.binding->Terms()
-                                                   : values;
+  return it != _fields.end() && it->second.binding
+           ? it->second.binding->TermType()
+           : values;
 }
 
 InvertedIndexConfig::InvertedIndexConfig(

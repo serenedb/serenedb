@@ -37,18 +37,10 @@ class PathHierarchyTokenizer {
     bool reverse = false;
   };
 
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
-    return TextOrBytes(type_name(), input);
-  }
-
   static constexpr std::string_view type_name() noexcept {
     return "expand_path";
   }
 
-  static bool KeepsDelimiter(const Options& opts) noexcept {
-    return opts.replacement.empty() || opts.replacement == opts.delimiter;
-  }
   static TokenTraits TraitsFor(const Options& opts) noexcept {
     return {.offsets = true, .stable = KeepsDelimiter(opts)};
   }
@@ -58,6 +50,11 @@ class PathHierarchyTokenizer {
   explicit PathHierarchyTokenizer(Options&& options) noexcept;
 
   const Options _options;
+
+ private:
+  static bool KeepsDelimiter(const Options& opts) noexcept {
+    return opts.replacement.empty() || opts.replacement == opts.delimiter;
+  }
 };
 
 }  // namespace irs::analysis

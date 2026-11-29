@@ -51,8 +51,8 @@ class NearestNeighborsTokenizer final
     .offsets = true,
   };
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
+  static duckdb::LogicalTypeId TermType(const Options& /*options*/,
+                                        const duckdb::LogicalType& input) {
     TextOrBytes(type_name(), input);
     return duckdb::LogicalTypeId::VARCHAR;
   }

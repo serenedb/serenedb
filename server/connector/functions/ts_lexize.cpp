@@ -73,11 +73,11 @@ catalog::Tokenizer::TokenizerWrapper AcquireForRows(
   std::string_view dict_name, const duckdb::LogicalType& element) {
   const auto binding = dict.Bind(ctx, element);
   if (element.id() == duckdb::LogicalTypeId::VARCHAR &&
-      binding->Terms() != duckdb::LogicalTypeId::VARCHAR) {
+      binding->TermType() != duckdb::LogicalTypeId::VARCHAR) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("text search dictionary \"", dict_name, "\" produces ",
-              duckdb::LogicalTypeIdToString(binding->Terms()),
+              duckdb::LogicalTypeIdToString(binding->TermType()),
               " tokens; pass the dictionary name as a constant"));
   }
   return binding->Acquire(ctx);
@@ -289,7 +289,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
                  ? duckdb::ListType::GetChildType(value)
                  : value);
     fn.SetReturnType(
-      duckdb::LogicalType::LIST(duckdb::LogicalType{binding->Terms()}));
+      duckdb::LogicalType::LIST(duckdb::LogicalType{binding->TermType()}));
     bind->state = std::move(binding);
     fn.SetFunctionCallback(ConstantFn);
     fn.SetInitStateCallback(InitTsLexizeLocalState);

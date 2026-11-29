@@ -453,7 +453,7 @@ Probe::Probe(const Spec& spec) : _spec{&spec}, _conn{Connect()} {
   _traits = _primary->Traits();
   _terms = ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input},
                           *_conn.context)
-             .terms;
+             .term_type;
   _layouts = DeclaredLayouts(_traits);
 }
 

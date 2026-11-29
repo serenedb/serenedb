@@ -35,7 +35,7 @@ namespace irs::analysis {
 Tokenizer::ptr WildcardTokenizer::Make(const Bound& bound,
                                        const MakeContext& ctx) {
   const bool binary_terms =
-    (bound.base_analyzer ? bound.base_analyzer->terms : ctx.input) ==
+    (bound.base_analyzer ? bound.base_analyzer->term_type : ctx.input) ==
     duckdb::LogicalTypeId::BLOB;
   Tokenizer::ptr base;
   if (bound.base_analyzer) {
@@ -54,7 +54,7 @@ BoundTokenizerOptions WildcardTokenizer::Bind(Options def,
     out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
       BindConfig(std::move(*def.base_analyzer), input, ctx));
   }
-  return {.config = std::move(out), .terms = duckdb::LogicalTypeId::BLOB};
+  return {.config = std::move(out), .term_type = duckdb::LogicalTypeId::BLOB};
 }
 
 namespace {

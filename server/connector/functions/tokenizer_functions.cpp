@@ -498,7 +498,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   }
 
   fn.SetReturnType(
-    duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().terms}));
+    duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));
   if (!list_input) {
     fn.SetFunctionCallback(TokenizeValues<ValueArg>);
   } else if (token_lists) {

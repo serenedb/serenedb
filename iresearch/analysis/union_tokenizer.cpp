@@ -29,8 +29,8 @@
 namespace irs::analysis {
 namespace {
 
-duckdb::LogicalTypeId CommonTerms(duckdb::LogicalTypeId a,
-                                  duckdb::LogicalTypeId b) noexcept {
+duckdb::LogicalTypeId CommonTermType(duckdb::LogicalTypeId a,
+                                     duckdb::LogicalTypeId b) noexcept {
   return a == b ? a : duckdb::LogicalTypeId::BLOB;
 }
 
@@ -55,9 +55,10 @@ BoundTokenizerOptions UnionTokenizer::Bind(Options def,
                                            BindContext& ctx) {
   Bound out;
   if (def.children.empty()) {
-    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
+    return {.config = std::move(out),
+            .term_type = TextOrBytes(type_name(), input)};
   }
-  auto terms = duckdb::LogicalTypeId::VARCHAR;
+  auto term_type = duckdb::LogicalTypeId::VARCHAR;
   out.children.reserve(def.children.size());
   for (auto& child : def.children) {
     if (!child) {
@@ -66,9 +67,9 @@ BoundTokenizerOptions UnionTokenizer::Bind(Options def,
     auto& bound =
       *out.children.emplace_back(std::make_unique<BoundTokenizerOptions>(
         BindConfig(std::move(*child), input, ctx)));
-    terms = CommonTerms(terms, bound.terms);
+    term_type = CommonTermType(term_type, bound.term_type);
   }
-  return {.config = std::move(out), .terms = terms};
+  return {.config = std::move(out), .term_type = term_type};
 }
 
 Tokenizer::ptr UnionTokenizer::Make(const Bound& bound,

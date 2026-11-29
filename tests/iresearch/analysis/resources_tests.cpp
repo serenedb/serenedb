@@ -92,7 +92,7 @@ std::shared_ptr<const irs::analysis::BoundTokenizerOptions> KeywordConfig() {
     irs::analysis::BoundTokenizerOptions{
       .config = irs::KeywordTokenizer::Options{},
       .input = duckdb::LogicalTypeId::VARCHAR,
-      .terms = duckdb::LogicalTypeId::VARCHAR,
+      .term_type = duckdb::LogicalTypeId::VARCHAR,
     });
 }
 

@@ -70,15 +70,6 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
   static TokenTraits TraitsFor(const Bound& bound);
-  static TokenTraits TraitsFor(const TokenTraits& producer,
-                               const Bound& bound) noexcept {
-    return {
-      .explicit_pos = bound.output_unigrams || !bound.frequent_words.empty() ||
-                      producer.explicit_pos ||
-                      bound.min_shingle_size != bound.max_shingle_size,
-      .offsets = producer.offsets,
-    };
-  }
 
   ShingleTokenizer(Tokenizer::ptr base, const Bound& bound);
 
@@ -117,6 +108,16 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                   FillCtx ctx) final;
 
  private:
+  static TokenTraits TraitsOver(const TokenTraits& producer,
+                                const Bound& bound) noexcept {
+    return {
+      .explicit_pos = bound.output_unigrams || !bound.frequent_words.empty() ||
+                      producer.explicit_pos ||
+                      bound.min_shingle_size != bound.max_shingle_size,
+      .offsets = producer.offsets,
+    };
+  }
+
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent,
            typename Base>
   IRS_FORCE_INLINE void EmitBaseTokens(const duckdb::string_t* raw,

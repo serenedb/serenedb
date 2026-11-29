@@ -346,16 +346,16 @@ TEST(TokenizerOptions, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
 
 TEST(TokenizerOptions, ATextTemplateKeepsTheTypeItIsGiven) {
   const Cfg keyword{irs::KeywordTokenizer::Options{}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(keyword).terms);
+  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(keyword).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(keyword, duckdb::LogicalType::BLOB).terms);
+            tests::Bound(keyword, duckdb::LogicalType::BLOB).term_type);
   EXPECT_THROW(tests::Bound(keyword, duckdb::LogicalType::INTEGER),
                irs::SqlException);
 
   const Cfg shingle{ShingleTokenizer::Options{}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(shingle).terms);
+  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(shingle).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(shingle, duckdb::LogicalType::BLOB).terms);
+            tests::Bound(shingle, duckdb::LogicalType::BLOB).term_type);
 }
 
 TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
@@ -376,17 +376,17 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
   for (const auto& cfg : {pipeline(bytes, keyword), pipeline(keyword, bytes),
                           pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
-    EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.terms);
+    EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.term_type);
     const auto& stages = std::get<PipelineTokenizer::Bound>(bound.config);
     for (size_t i = 1; i < stages.children.size(); ++i) {
-      EXPECT_EQ(stages.children[i - 1]->terms, stages.children[i]->input);
+      EXPECT_EQ(stages.children[i - 1]->term_type, stages.children[i]->input);
     }
     EXPECT_NE(nullptr, tests::MakeBound(cfg));
   }
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
-            tests::Bound(pipeline(keyword, text)).terms);
+            tests::Bound(pipeline(keyword, text)).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(pipeline(), duckdb::LogicalType::BLOB).terms);
+            tests::Bound(pipeline(), duckdb::LogicalType::BLOB).term_type);
   EXPECT_THROW(tests::Bound(pipeline(), duckdb::LogicalType::INTEGER),
                irs::SqlException);
 }
@@ -401,21 +401,21 @@ TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
             tests::Bound(members(Cfg{irs::KeywordTokenizer::Options{}},
                                  Cfg{TextTokenizer::Options{}}))
-              .terms);
+              .term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
             tests::Bound(members(Cfg{irs::KeywordTokenizer::Options{}},
                                  Cfg{CollationTokenizer::Options{}}))
-              .terms);
+              .term_type);
 }
 
 TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
   const Cfg identity{SqlTokenizer::Options{.expression = "input"}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(identity).terms);
+  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(identity).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(identity, duckdb::LogicalType::BLOB).terms);
+            tests::Bound(identity, duckdb::LogicalType::BLOB).term_type);
   const Cfg hex{SqlTokenizer::Options{.expression = "hex(input)"}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
-            tests::Bound(hex, duckdb::LogicalType::BLOB).terms);
+            tests::Bound(hex, duckdb::LogicalType::BLOB).term_type);
   const Cfg upper{SqlTokenizer::Options{.expression = "upper(input)"}};
   EXPECT_THROW(tests::Bound(upper, duckdb::LogicalType::BLOB),
                irs::SqlException);
@@ -448,7 +448,7 @@ TEST(TokenizerOptions, APatternMatchingSingleBytesHasByteTerms) {
   const auto terms = [](std::string pattern, int group) {
     return tests::Bound(Cfg{PatternTokenizer::Options{
                           .pattern = std::move(pattern), .group = group}})
-      .terms;
+      .term_type;
   };
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, terms("\\s+", -1));
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, terms("\\\\C", -1));

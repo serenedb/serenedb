@@ -38,25 +38,36 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
 
 namespace {
 
-template<typename T>
-struct Binding {
-  static BoundTokenizerOptions Bind(typename T::Options options,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& /*ctx*/) {
-    const auto terms = T::Terms(options, input);
-    return {.config = std::move(options), .terms = terms};
-  }
-};
+template<typename Options>
+duckdb::LogicalTypeId TermTypeOf(const Options& /*options*/,
+                                 const duckdb::LogicalType& input) {
+  return TextOrBytes(Options::Owner::type_name(), input);
+}
 
-template<typename T>
-  requires requires { typename T::Bound; }
-struct Binding<T> {
-  static BoundTokenizerOptions Bind(typename T::Options options,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& ctx) {
-    return T::Bind(std::move(options), input, ctx);
+template<typename Options>
+  requires requires(const Options& options, const duckdb::LogicalType& input) {
+    Options::Owner::TermType(options, input);
   }
-};
+duckdb::LogicalTypeId TermTypeOf(const Options& options,
+                                 const duckdb::LogicalType& input) {
+  return Options::Owner::TermType(options, input);
+}
+
+template<typename Options>
+BoundTokenizerOptions BindTemplate(Options options,
+                                   const duckdb::LogicalType& input,
+                                   BindContext& /*ctx*/) {
+  const auto term_type = TermTypeOf(options, input);
+  return {.config = std::move(options), .term_type = term_type};
+}
+
+template<typename Options>
+  requires requires { typename Options::Owner::Bound; }
+BoundTokenizerOptions BindTemplate(Options options,
+                                   const duckdb::LogicalType& input,
+                                   BindContext& ctx) {
+  return Options::Owner::Bind(std::move(options), input, ctx);
+}
 
 }  // namespace
 
@@ -64,10 +75,7 @@ BoundTokenizerOptions BindConfig(TokenizerOptions definition,
                                  const duckdb::LogicalType& input,
                                  BindContext& ctx) {
   auto bound = std::visit(
-    [&]<typename Options>(Options& options) {
-      return Binding<typename Options::Owner>::Bind(std::move(options), input,
-                                                    ctx);
-    },
+    [&](auto& options) { return BindTemplate(std::move(options), input, ctx); },
     definition.config);
   bound.input = input.id();
   return bound;

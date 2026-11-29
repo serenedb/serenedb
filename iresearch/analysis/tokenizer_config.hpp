@@ -97,17 +97,18 @@ struct TokenizerOptions {
 struct BoundTokenizerOptions {
   AllTemplates::Bound config;
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
-  duckdb::LogicalTypeId terms = duckdb::LogicalTypeId::INVALID;
+  duckdb::LogicalTypeId term_type = duckdb::LogicalTypeId::INVALID;
 };
 
 template<typename Bound>
+TokenTraits TemplateTraits(const Bound& /*bound*/) {
+  return Bound::Owner::kTraits;
+}
+
+template<typename Bound>
+  requires requires(const Bound& bound) { Bound::Owner::TraitsFor(bound); }
 TokenTraits TemplateTraits(const Bound& bound) {
-  using Owner = typename Bound::Owner;
-  if constexpr (requires { Owner::TraitsFor(bound); }) {
-    return Owner::TraitsFor(bound);
-  } else {
-    return Owner::kTraits;
-  }
+  return Bound::Owner::TraitsFor(bound);
 }
 
 inline TokenTraits TraitsOf(const BoundTokenizerOptions& bound) {

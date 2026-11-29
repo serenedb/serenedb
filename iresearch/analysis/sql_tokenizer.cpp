@@ -446,11 +446,11 @@ BoundTokenizerOptions SqlTokenizer::Bind(Options def,
                                          BindContext& ctx) {
   const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
   auto bound = BindSql(ctx, type_name(), def.expression, text);
-  const auto terms = TermType(bound.type);
+  const auto term_type = TermType(bound.type);
   return {
     .config = Bound{.list = bound.type.id() == duckdb::LogicalTypeId::LIST,
                     .bound = std::move(bound.bytes)},
-    .terms = terms};
+    .term_type = term_type};
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {

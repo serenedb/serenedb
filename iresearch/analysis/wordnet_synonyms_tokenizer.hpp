@@ -67,10 +67,6 @@ class WordnetSynonymsTokenizer final
     std::string synonyms_text;
   };
 
-  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
-                                     const duckdb::LogicalType& input) {
-    return TextOrBytes(type_name(), input);
-  }
   static constexpr TokenTraits kTraits{
     .explicit_pos = true,
     .offsets = true,

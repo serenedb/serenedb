@@ -296,14 +296,14 @@ TEST(SqlTokenizerTest, traits_unique_by_mode) {
 
 TEST(SqlTokenizerTest, blobResultsBindAsBlobTerms) {
   ASSERT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(Sql("[input::BLOB]")).terms);
+            tests::Bound(Sql("[input::BLOB]")).term_type);
   auto list = MakeBound("[input::BLOB]");
   ASSERT_FALSE(list->Traits().unique);
   ASSERT_EQ(tests::AnalyzeTerms(*list, "ab"), (std::vector<std::string>{"ab"}));
   AssertColumnMatchesPerValue(*list, {"ab", "", "xyz"});
 
   ASSERT_EQ(duckdb::LogicalTypeId::BLOB,
-            tests::Bound(Sql("input::BLOB")).terms);
+            tests::Bound(Sql("input::BLOB")).term_type);
   auto scalar = MakeBound("input::BLOB");
   ASSERT_TRUE(scalar->Traits().unique);
   ASSERT_EQ(tests::AnalyzeTerms(*scalar, "ab"),
@@ -311,7 +311,7 @@ TEST(SqlTokenizerTest, blobResultsBindAsBlobTerms) {
   AssertColumnMatchesPerValue(*scalar, {"ab", "", "xyz"});
 
   ASSERT_EQ(duckdb::LogicalTypeId::VARCHAR,
-            tests::Bound(Sql("upper(input)")).terms);
+            tests::Bound(Sql("upper(input)")).term_type);
 }
 
 TEST(SqlTokenizerTest, bytesInputIsBoundAsBlob) {

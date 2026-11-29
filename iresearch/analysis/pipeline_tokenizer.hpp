@@ -53,21 +53,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
                                     BindContext& ctx);
   static TokenTraits TraitsFor(const Bound& bound);
 
-  // Fan-out alone keeps the ramp: a child emitting dense positions has its
-  // increments rebased onto the parent stream, and a parent that emits
-  // nothing simply never commits. Only explicit child positions (stacked
-  // synonyms, ngrams) break it.
-  static constexpr TokenTraits Chain(TokenTraits chain,
-                                     const TokenTraits& stage) noexcept {
-    chain.keyword &= stage.keyword;
-    chain.unique &= stage.unique;
-    chain.offsets &= stage.offsets;
-    chain.stable &= stage.stable;
-    chain.keeps_ascii &= stage.keeps_ascii;
-    chain.explicit_pos |= stage.explicit_pos;
-    return chain;
-  }
-
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
   explicit PipelineTokenizer(std::vector<Tokenizer::ptr> children);

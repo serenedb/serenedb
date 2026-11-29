@@ -10,6 +10,10 @@ DROP DATABASE IF EXISTS ecdr_victim_db;
 
 
 statement ok
+DROP DATABASE IF EXISTS ecdr_closed_db;
+
+
+statement ok
 DROP DATABASE IF EXISTS ecdr_project_db;
 
 
@@ -480,6 +484,42 @@ statement ok
 DROP SCHEMA ecdr_scratch;
 
 
+statement ok
+CREATE DATABASE ecdr_closed_db;
+
+
+connection c_ecdr_closed database=ecdr_closed_db
+statement ok
+GRANT CREATE ON SCHEMA public TO ecdr_tenant;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TABLE ecdr_closed_db.public.ecdr_open_table (x INT);
+
+
+statement ok
+ALTER DATABASE ecdr_closed_db WITH ALLOW_CONNECTIONS false;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE TABLE ecdr_closed_db.public.ecdr_closed_table (x INT);
+----
+db error: ERROR: Schema with name ecdr_closed_db does not exist!
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+SELECT x FROM ecdr_closed_db.public.ecdr_open_table;
+----
+db error: ERROR: Table with name "ecdr_closed_db.public.ecdr_open_table" does not exist because schema "ecdr_closed_db.public" does not exist.
+
+
+statement ok
+ALTER DATABASE ecdr_closed_db WITH ALLOW_CONNECTIONS true;
+
+
 connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
 query
 SELECT x FROM public.ecdr_owned;
@@ -513,7 +553,8 @@ f	f
 
 query
 SELECT count(*) > 0 AS terminated FROM pg_stat_activity
-WHERE datname IN ('ecdr_tenant_db', 'ecdr_victim_db', 'ecdr_project_db') AND pg_terminate_backend(pid);
+WHERE datname IN ('ecdr_tenant_db', 'ecdr_victim_db', 'ecdr_project_db', 'ecdr_closed_db')
+  AND pg_terminate_backend(pid);
 ----
 terminated
 t
@@ -529,6 +570,10 @@ DROP DATABASE ecdr_victim_db;
 
 statement ok retry 40 backoff 250ms
 DROP DATABASE ecdr_project_db;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ecdr_closed_db;
 
 
 statement ok

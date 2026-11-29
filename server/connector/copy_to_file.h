@@ -41,7 +41,7 @@ class CopyChunkEncoder {
   virtual void Encode(const duckdb::DataChunk& chunk, message::Buffer& out) = 0;
 };
 
-class CopyToFileBindData : public duckdb::FunctionData {
+class CopyToFileBindData : public duckdb::TableFunctionData {
  public:
   virtual std::unique_ptr<CopyChunkEncoder> MakeEncoder(
     duckdb::ClientContext& context) const = 0;
@@ -51,7 +51,7 @@ class CopyToFileBindData : public duckdb::FunctionData {
   virtual duckdb::FileCompressionType Compression() const {
     return duckdb::FileCompressionType::AUTO_DETECT;
   }
-  virtual std::optional<int64_t> CompressionLevel() const { return {}; }
+  virtual std::optional<int64_t> CompressionLevel() const = 0;
   virtual std::string_view RowSeparator() const { return {}; }
   virtual std::optional<duckdb::TextEncoding> Encoding() const { return {}; }
 };

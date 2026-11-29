@@ -306,7 +306,7 @@ Each option that takes a column list, as `FORCE_NULL (body)`, fails the `COPY` w
 
 ### Header Line
 
-`HEADER` makes `COPY ... TO` write the column names as the first line, and `COPY ... FROM` skip the first line. `HEADER MATCH` also checks that the first line names the columns of the `COPY`, in order, and fails at the first difference:
+`HEADER` makes `COPY ... TO` write the column names as the first line, and `COPY ... FROM` skip the first line. `HEADER MATCH` also checks that the first line names the columns of the `COPY`, in order, and fails at the first difference. An empty input fails it too, as a first line with one empty field:
 
 <SqlLogicTest id="sql/statements/copy/index/header_match" />
 

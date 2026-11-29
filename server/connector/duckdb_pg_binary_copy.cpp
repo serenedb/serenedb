@@ -88,16 +88,6 @@ class PgBinaryCopyBindData final : public CopyToFileBindData {
                        std::optional<int64_t> compression_level)
     : _sql_types{std::move(types)}, _compression_level{compression_level} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<PgBinaryCopyBindData>(_sql_types,
-                                                   _compression_level);
-  }
-  bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<PgBinaryCopyBindData>();
-    return _sql_types == o._sql_types &&
-           _compression_level == o._compression_level;
-  }
-
   std::optional<int64_t> CompressionLevel() const final {
     return _compression_level;
   }

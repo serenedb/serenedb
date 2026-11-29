@@ -89,23 +89,6 @@ class PgTextCopyBindData final : public CopyToFileBindData {
       _names{std::move(names)},
       _formats{std::move(formats)} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<PgTextCopyBindData>(_sql_types, _options, _names,
-                                                 _formats);
-  }
-  bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<PgTextCopyBindData>();
-    return _sql_types == o._sql_types && _names == o._names &&
-           _formats == o._formats && _options.format == o._options.format &&
-           _options.delimiter == o._options.delimiter &&
-           _options.quote == o._options.quote &&
-           _options.escape == o._options.escape &&
-           _options.null_str == o._options.null_str &&
-           _options.header == o._options.header &&
-           _options.compression == o._options.compression &&
-           _options.compression_level == o._options.compression_level;
-  }
-
   std::unique_ptr<CopyChunkEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
     return std::make_unique<PgTextCopyEncoder>(context, _sql_types, _options,

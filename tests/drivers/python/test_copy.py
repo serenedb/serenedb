@@ -1593,6 +1593,7 @@ def test_binary_copy_reports_its_first_bad_row_before_a_truncated_end(
 
 _PGCOPY_HEADER = b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 0)
 _PGCOPY_ROW = struct.pack("!hii", 1, 4, 7)
+_PGCOPY_NULL_ROW = struct.pack("!hi", 1, -1)
 _PGCOPY_EXTENDED = (b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 8) +
                     b"abcdefgh" + _PGCOPY_ROW + b"\xff\xff")
 
@@ -1602,8 +1603,10 @@ _PGCOPY_EXTENDED = (b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 8) +
     ([_PGCOPY_HEADER, b"\xff\xff"], 0),
     ([_PGCOPY_HEADER, _PGCOPY_ROW, b"\xff\xff"], 1),
     ([bytes([byte]) for byte in _PGCOPY_EXTENDED], 1),
+    ([bytes([byte]) for byte in _PGCOPY_HEADER + _PGCOPY_NULL_ROW +
+      _PGCOPY_ROW + b"\xff\xff"], 2),
 ], ids=["header_only", "header_and_trailer", "rows_apart",
-        "extension_byte_by_byte"])
+        "extension_byte_by_byte", "null_byte_by_byte"])
 def test_binary_copy_from_stdin_takes_any_split_of_the_stream(
         conn: psycopg.Connection, table_name: str, chunks: list[bytes],
         loaded: int) -> None:
@@ -1617,6 +1620,24 @@ def test_binary_copy_from_stdin_takes_any_split_of_the_stream(
                     cp.write(chunk)
             cur.execute(f'SELECT count(*) FROM public."{table_name}"')
             assert cur.fetchone()[0] == loaded
+        finally:
+            cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
+
+
+def test_binary_copy_from_stdin_refuses_data_after_its_trailer(
+        conn: psycopg.Connection, table_name: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}"(a INT)')
+        try:
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match="received copy data after EOF marker"):
+                with cur.copy(
+                        f'COPY public."{table_name}" FROM STDIN (FORMAT BINARY)'
+                ) as cp:
+                    cp.write(_PGCOPY_HEADER + _PGCOPY_ROW + b"\xff\xff")
+                    cp.write(_PGCOPY_ROW)
+            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            assert cur.fetchone()[0] == 0
         finally:
             cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
 

@@ -108,6 +108,23 @@ COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat';
 db error: ERROR: end-of-copy marker is followed by data
 
 
+# A COPY with WHERE reads its rows one chunk at a time: the marker and the data after it end it alike.
+
+statement error
+COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat' WHERE id > 0;
+----
+db error: ERROR: end-of-copy marker is followed by data
+
+
+statement ok
+COPY (SELECT ('\\.' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/marker_only.dat' (FORMAT BLOB);
+
+
+statement count 0
+COPY marker FROM '${__TEST_DIR__}/marker_only.dat' WHERE id > 0;
+
+
 statement ok
 COPY (SELECT ('1' || chr(9) || 'six' || chr(10) || '\\.' || chr(10) || chr(10) || '2' || chr(9) || 'seven' || chr(10))::BLOB)
 TO '${__TEST_DIR__}/marker_then_data.dat.gz' (FORMAT BLOB);

@@ -63,9 +63,6 @@ class CopyBatchBuilder {
   bool Ready() const noexcept { return Full(); }
   bool HasRows() const noexcept { return _batch && !_batch->Empty(); }
   bool Ended() const noexcept { return _ended; }
-  bool BetweenRows() const noexcept {
-    return _header_done && !_open && !_ended;
-  }
   std::unique_ptr<CopyBatch> Take();
 
  private:

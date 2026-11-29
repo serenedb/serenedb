@@ -623,20 +623,16 @@ class PostingLeaf {
     return landings;
   }
 
-  bool HintSpans(std::span<const DocSpan> spans) {
+  void HintSpans(std::span<const DocSpan> spans) {
     BlockRun runs[kMostSpans];
-    const auto count = RunsToHint(spans, runs);
-    if (count == 0) {
-      return false;
+    if (const auto count = RunsToHint(spans, runs); count != 0) {
+      HintRuns({runs, count});
     }
-    HintRuns({runs, count});
-    return true;
   }
 
   uint32_t RunsToHint(std::span<const DocSpan> spans, BlockRun* runs) {
-    SDB_ASSERT(spans.size() <= kMostSpans);
-    if (spans.empty() || spans.back().last <= _last || _left_in_list == 0 ||
-        !_walk.Armed()) {
+    SDB_ASSERT(!spans.empty() && spans.size() <= kMostSpans);
+    if (spans.back().last <= _last || _left_in_list == 0 || !_walk.Armed()) {
       return 0;
     }
     return ArmedRunsToHint(spans, runs);

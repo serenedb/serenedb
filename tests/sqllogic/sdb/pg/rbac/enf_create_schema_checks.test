@@ -6,7 +6,27 @@ DROP ROLE IF EXISTS ecsc_deployer;
 
 
 statement ok
+DROP ROLE IF EXISTS ecsc_heir;
+
+
+statement ok
+DROP ROLE IF EXISTS ecsc_nocreate;
+
+
+statement ok
 CREATE ROLE ecsc_deployer;
+
+
+statement ok
+CREATE ROLE ecsc_heir;
+
+
+statement ok
+CREATE ROLE ecsc_nocreate;
+
+
+statement ok
+GRANT ecsc_heir TO ecsc_deployer;
 
 
 statement ok
@@ -138,6 +158,28 @@ ALTER SCHEMA ecsc_reports.daily RENAME TO weekly;
 db error: ERROR: permission denied for schema ecsc_reports
 
 
+statement error
+ALTER SCHEMA ecsc_reports.daily OWNER TO ecsc_heir;
+----
+db error: ERROR: permission denied for schema ecsc_reports
+
+
+statement ok
+SET ROLE ecsc_nocreate;
+
+
+statement error
+CREATE OR REPLACE SCHEMA ecsc_private;
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
+statement error
+CREATE OR REPLACE SCHEMA ecsc_nosuch;
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
 statement ok
 RESET ROLE;
 
@@ -179,3 +221,11 @@ REVOKE CREATE ON DATABASE ${__DATABASE__} FROM ecsc_deployer;
 
 statement ok
 DROP ROLE ecsc_deployer;
+
+
+statement ok
+DROP ROLE ecsc_heir;
+
+
+statement ok
+DROP ROLE ecsc_nocreate;

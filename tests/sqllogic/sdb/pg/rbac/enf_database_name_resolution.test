@@ -42,6 +42,10 @@ DROP ROLE IF EXISTS ednr_app;
 
 
 statement ok
+DROP ROLE IF EXISTS ednr_app2;
+
+
+statement ok
 CREATE ROLE ednr_tenant LOGIN PASSWORD 'ednr_pw';
 
 
@@ -55,6 +59,10 @@ CREATE ROLE ednr_sc LOGIN PASSWORD 'ednr_pw';
 
 statement ok
 CREATE ROLE ednr_app LOGIN PASSWORD 'ednr_pw';
+
+
+statement ok
+CREATE ROLE ednr_app2 LOGIN PASSWORD 'ednr_pw';
 
 
 statement ok
@@ -327,7 +335,7 @@ CREATE SCHEMA ednr_reports;
 
 
 statement ok
-GRANT SELECT ON public.ednr_settings TO ednr_app;
+GRANT SELECT ON public.ednr_settings TO ednr_app, ednr_app2;
 
 
 statement ok
@@ -350,6 +358,46 @@ GRANT SELECT ON ednr_reports.public.ednr_settings TO PUBLIC;
 
 
 connection c_ednr_app user=ednr_app password=ednr_pw
+query
+SELECT current_database() = '${__DATABASE__}' AS same_database, k FROM ednr_settings;
+----
+same_database	k
+t	OWN
+
+
+statement ok
+CREATE SCHEMA ednr_rpt_${__DATABASE__};
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/ednr_rpt.duckdb' AS ednr_rpt_src_${__DATABASE__};
+
+
+statement ok
+CREATE OR REPLACE TABLE ednr_rpt_src_${__DATABASE__}.main.ednr_settings (k TEXT);
+
+
+statement ok
+INSERT INTO ednr_rpt_src_${__DATABASE__}.main.ednr_settings VALUES ('FOREIGN');
+
+
+statement ok
+DETACH ednr_rpt_src_${__DATABASE__};
+
+
+statement ok
+CREATE SERVER ednr_rpt_${__DATABASE__} FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/ednr_rpt.duckdb');
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER ednr_rpt_${__DATABASE__} TO PUBLIC;
+
+
+statement ok
+ALTER ROLE ednr_app2 IN DATABASE ${__DATABASE__} SET search_path = ednr_rpt_${__DATABASE__}, public;
+
+
+connection c_ednr_app2 user=ednr_app2 password=ednr_pw
 query
 SELECT current_database() = '${__DATABASE__}' AS same_database, k FROM ednr_settings;
 ----
@@ -465,6 +513,18 @@ ALTER ROLE ednr_app IN DATABASE ${__DATABASE__} RESET search_path;
 
 
 statement ok
+ALTER ROLE ednr_app2 IN DATABASE ${__DATABASE__} RESET search_path;
+
+
+statement ok
+DROP SERVER ednr_rpt_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA ednr_rpt_${__DATABASE__};
+
+
+statement ok
 DROP ROLE ednr_tenant;
 
 
@@ -478,3 +538,7 @@ DROP ROLE ednr_sc;
 
 statement ok
 DROP ROLE ednr_app;
+
+
+statement ok
+DROP ROLE ednr_app2;

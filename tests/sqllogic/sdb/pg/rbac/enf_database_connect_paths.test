@@ -188,7 +188,7 @@ connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
 CREATE SCHEMA edcp_other_${__DATABASE__}.edcp_made_schema;
 ----
-db error: ERROR: "edcp_other_<slt:ignore>" is not a catalog or schema
+db error: ERROR: permission denied for database <slt:ignore>
 
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw

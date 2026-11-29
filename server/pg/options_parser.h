@@ -234,6 +234,9 @@ class OptionsParser {
 
   void CheckUnrecognizedOptions(const Options& options,
                                 const OptionGroup& option_group) const {
+    if (options.empty()) {
+      return;
+    }
     auto known_names = option_group.FlatNames();
     known_names.emplace_back("help");
 

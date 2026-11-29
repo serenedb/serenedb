@@ -36,6 +36,7 @@
 
 #include "executor.h"
 #include "line_source.h"
+#include "test_resources.hpp"
 
 namespace bench {
 
@@ -123,7 +124,7 @@ struct TextField {
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view text;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
 
   irs::field_id Id() const noexcept { return id; }
 

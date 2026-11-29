@@ -5,8 +5,10 @@ control substitution on
 
 # --- Missing required parameter: template ---
 
-statement error is not a stage
+statement error
 CREATE TEXT SEARCH DICTIONARY t_err1 AS 'en_US.UTF-8'
+----
+db error: ERROR: "'en_US.UTF-8'" is not a tokenizer but VARCHAR
 
 
 # --- Invalid template value ---
@@ -15,15 +17,18 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err2 AS
     whaaat(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: unknown stage "whaaat"
+db error: ERROR: Scalar Function with name whaaat does not exist!
+Did you mean "array_cat"?
 
 
 
 # --- Duplicate option ---
 
-statement error given more than once
+statement error
 CREATE TEXT SEARCH DICTIONARY t_err3 AS
     split_text('lower', case := 'upper')
+----
+db error: ERROR: Duplicate named argument "case" in function call to "split_text"
 
 
 # --- Invalid case value ---
@@ -43,8 +48,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err5 AS
     generate_ngrams(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: generate_ngrams(): unknown option "locale"
-HINT: known names: min_gram, max_gram, preserve_original, input_type, start_marker, end_marker, mode
+db error: ERROR: No function matches the given name and argument types 'generate_ngrams("locale" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_ngrams("value" ANY, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> VARCHAR[]
+	generate_ngrams(*, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> tokenizer
+
+Did you mean "mode"?
 
 
 
@@ -52,8 +61,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err6 AS
     stem_words(stopwords := ['a', 'the'])
 ----
-db error: ERROR: stem_words(): unknown option "stopwords"
-HINT: known names: locale
+db error: ERROR: No function matches the given name and argument types 'stem_words("stopwords" := VARCHAR[])'. You might need to add explicit type casts.
+	Candidate functions:
+	stem_words("value" ANY, locale VARCHAR := ) -> VARCHAR[]
+	stem_words(*, locale VARCHAR := ) -> tokenizer
+
+Did you mean "locale"?
 
 
 
@@ -61,8 +74,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err7 AS
     split_text(accent := true)
 ----
-db error: ERROR: split_text(): unknown option "accent"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("accent" := BOOLEAN)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 
@@ -70,8 +87,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err8 AS
     split_text(ngram_size := 5)
 ----
-db error: ERROR: split_text(): unknown option "ngram_size"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("ngram_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 
@@ -79,8 +100,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err9 AS
     normalize_tokens('en_US.UTF-8', delimiter := ',')
 ----
-db error: ERROR: normalize_tokens(): unknown option "delimiter"
-HINT: known names: locale, case, accent, form, keep_marks
+db error: ERROR: No function matches the given name and argument types 'normalize_tokens("locale" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	normalize_tokens("value" ANY, locale VARCHAR := , "case" VARCHAR := none, accent BOOLEAN := true, form VARCHAR := nfc, keep_marks UNION(str VARCHAR, list VARCHAR[]) := []) -> VARCHAR[]
+	normalize_tokens(*, locale VARCHAR := , "case" VARCHAR := none, accent BOOLEAN := true, form VARCHAR := nfc, keep_marks UNION(str VARCHAR, list VARCHAR[]) := []) -> tokenizer
+
+Did you mean "keep_marks"?
 
 
 
@@ -88,8 +113,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err10 AS
     collate_tokens('en_US.UTF-8', min_gram := 2)
 ----
-db error: ERROR: collate_tokens(): unknown option "min_gram"
-HINT: known names: locale
+db error: ERROR: No function matches the given name and argument types 'collate_tokens("locale" := STRING_LITERAL, "min_gram" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	collate_tokens("value" ANY, locale VARCHAR := ) -> VARCHAR[]
+	collate_tokens(*, locale VARCHAR := ) -> tokenizer
+
+Did you mean "locale"?
 
 
 
@@ -99,21 +128,21 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err11 AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := 'maybe') | stem_words('en_US.UTF-8')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "accent": "maybe"
+db error: ERROR: invalid value for normalize_tokens() parameter "accent": "maybe"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err12 AS
     remove_stopwords(hex := 'yes')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "hex": "yes"
+db error: ERROR: invalid value for remove_stopwords() parameter "hex": "yes"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err13 AS
     generate_ngrams(2, 3, preserve_original := 'aaa')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "preserve_original": "aaa"
+db error: ERROR: invalid value for generate_ngrams() parameter "preserve_original": "aaa"
 
 
 # --- Malformed stopwords list (regression: empty / lone-quote tokens) ---
@@ -136,14 +165,14 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err14 AS
     generate_ngrams('abc', 3)
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "min_gram": "abc"
+db error: ERROR: invalid value for generate_ngrams() parameter "min_gram": "abc"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err15 AS
     generate_ngrams(2, 'three')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "max_gram": "three"
+db error: ERROR: invalid value for generate_ngrams() parameter "max_gram": "three"
 
 
 # --- Invalid threshold (out of range 0.0 to 1.0) ---
@@ -1160,7 +1189,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY pipe_err1 AS
     split_text(case := 'lower') | invalid_tokenizer()
 ----
-db error: ERROR: unknown stage "invalid_tokenizer"
+db error: ERROR: Scalar Function with name invalid_tokenizer does not exist!
+Did you mean "invoke"?
 
 
 statement ok
@@ -1285,8 +1315,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY copy_err AS
     t1(ngram_size := 2)
 ----
-db error: ERROR: text search dictionary "t1" takes no arguments
-HINT: use it as a stage by name: t1
+db error: ERROR: Scalar Function with name t1 does not exist!
+Did you mean "tan"?
 
 
 statement ok
@@ -1522,16 +1552,22 @@ CREATE TEXT SEARCH DICTIONARY union_empty_err AS
 
 # --- Error: empty union ---
 
-statement error a list stage must hold analyzers
+statement error
 CREATE TEXT SEARCH DICTIONARY union_sparse AS [] WITH (frequency, position)
+----
+db error: ERROR: "list_value()" tokenizes a value instead of defining a tokenizer
+HINT: give optional options by name, as in stem_words(locale := 'en_US.UTF-8')
 
 
 # --- Error: invalid child template ---
 
-statement error db error: ERROR: unknown stage "nonexistent_type"
+statement error
 CREATE TEXT SEARCH DICTIONARY union_badchild AS
     [nonexistent_type()]
     WITH (frequency)
+----
+db error: ERROR: Scalar Function with name nonexistent_type does not exist!
+Did you mean "inet_sort_key"?
 
 
 # --- Error: missing required child option (delimiter without delimiter=) ---
@@ -1598,7 +1634,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_ngram_str AS
     generate_wildcard_ngrams(split_text_csv(' '), 'three')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "ngram_size": "three"
+db error: ERROR: invalid value for generate_wildcard_ngrams() parameter "ngram_size": "three"
 
 
 # --- Invalid: option not applicable to wildcard ---
@@ -1607,14 +1643,20 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_option AS
     generate_wildcard_ngrams(split_text_csv(' '), 3, locale := 'en_US.UTF-8')
 ----
-db error: ERROR: generate_wildcard_ngrams(): unknown option "locale"
-HINT: known names: ngram_size
+db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, "ngram_size" := INTEGER_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+
+Did you mean "ngram_size"?
 
 
 # --- Invalid: missing required tokenizer_template ---
 
-statement error requires a nested analyzer as its first argument
+statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_no_analyzer AS generate_wildcard_ngrams(3)
+----
+db error: ERROR: generate_wildcard_ngrams(): takes text or bytes, not INTEGER
 
 
 # --- Invalid: inner tokenizer missing its required option (delimiter without delimiter param) ---
@@ -1623,7 +1665,10 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_inner AS
     generate_wildcard_ngrams(split_text_csv(), 3)
 ----
-db error: ERROR: split_text_csv(): required option "delimiter" not given
+db error: ERROR: No function matches the given name and argument types 'split_text_csv()'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
+	split_text_csv("delimiter" VARCHAR) -> tokenizer
 
 
 query
@@ -1730,7 +1775,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err3 AS
     encode_geopoint('lat', 'lng', max_cells := 'many')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "max_cells": "many"
+db error: ERROR: invalid value for encode_geopoint() parameter "max_cells": "many"
 
 
 # --- Error: invalid boolean for optimize_for_space ---
@@ -1739,7 +1784,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err4 AS
     encode_geopoint('lat', 'lng', optimize_for_space := 'yes')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "optimize_for_space": "yes"
+db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_space": "yes"
 
 
 # --- Error: option not applicable to geopoint ---
@@ -1748,8 +1793,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err5 AS
     encode_geopoint('lat', 'lng', locale := 'en_US.UTF-8')
 ----
-db error: ERROR: encode_geopoint(): unknown option "locale"
-HINT: known names: latitude, longitude, max_cells, min_level, max_level, level_mod, optimize_for_space
+db error: ERROR: No function matches the given name and argument types 'encode_geopoint("latitude" := STRING_LITERAL, "longitude" := STRING_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
+	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
+
+Did you mean "latitude"?
 
 
 # --- Error: geo analyzers do not support index features ---
@@ -1847,8 +1896,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gj_err3 AS
     encode_geojson(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: encode_geojson(): unknown option "locale"
-HINT: known names: type, coding, max_cells, min_level, max_level, level_mod, optimize_for_space
+db error: ERROR: No function matches the given name and argument types 'encode_geojson("locale" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	encode_geojson("value" ANY, "type" VARCHAR := shape, coding VARCHAR := source, max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
+	encode_geojson(*, "type" VARCHAR := shape, coding VARCHAR := source, max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
+
+Did you mean "max_level"?
 
 
 # --- Error: geo analyzers do not support index features ---
@@ -1956,8 +2009,9 @@ statement error
 CREATE TEXT SEARCH DICTIONARY a AS keyword() WITH (help);
 ----
 db error: ERROR: 
-CREATE TEXT SEARCH DICTIONARY <name> AS <analyzer> [WITH (frequency, position, norm, offset)]
-<analyzer> := <template>(<arguments>) | <analyzer> | <analyzer> | [<analyzer>, ...] | <function>(<arguments>) | (lambda <x>: <expression>) | <dictionary name>
+CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> [WITH (frequency, position, norm, offset)]
+<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | [<tokenizer>, ...] | transform_tokens(lambda <x>: <expression>) | <dictionary name>
+Required options may be given by position, the others only by name, as in split_text_icu('en_US', break := 'word')
 
 split_text(case := 'none', break := 'alpha')
   as a function: split_text(value, case := 'none', break := 'alpha')
@@ -2007,7 +2061,7 @@ split_by_delimiters(delimiters)
   as a function: split_by_delimiters(value, delimiters)
   delimiters  Delimiters: a list of strings, or a comma-separated string of double-quoted delimiters (e.g. '",", "|", "!"')
 
-generate_wildcard_ngrams(<analyzer>, ngram_size := 3)
+generate_wildcard_ngrams(<tokenizer>, ngram_size := 3)
   as a function: generate_wildcard_ngrams(value, ngram_size := 3)
   ngram_size  N-gram size for wildcard prefix indexing (minimum 2)
 
@@ -2029,7 +2083,7 @@ split_by_non_alpha(case := 'none', break := 'ascii')
   case   Text case conversion: none, lower, upper
   break  Token boundary mode: ascii, ascii_bytes, alnum, letters, whitespace
 
-<analyzer> | <analyzer>
+<tokenizer> | <tokenizer>
   chain: each stage re-analyzes the tokens of the previous one
 
 split_by_pattern(pattern, group := -1)
@@ -2044,7 +2098,7 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
   reverse      Use reverse tokenization for domain-like hierarchies
   skip         Number of initial tokens to skip
 
-[<analyzer>, <analyzer>, ...]
+[<tokenizer>, <tokenizer>, ...]
   union: every branch analyzes the same input, the tokens are merged
 
 encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
@@ -2069,7 +2123,7 @@ encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level :
 
 keyword()
 
-generate_shingles(<analyzer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
+generate_shingles(<tokenizer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   as a function: generate_shingles(value, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   min_gram           Minimum shingle (word n-gram) size (minimum 2)
   max_gram           Maximum shingle (word n-gram) size (>= min_gram)
@@ -2103,14 +2157,11 @@ filter_tokens(lambda x: <predicate>, min_length := 0, max_length := 0)
   min_length  Drop tokens shorter than this many characters
   max_length  Drop tokens longer than this many characters; 0 means no limit
 
-<function>(<arguments>)
-  an SQL stage: the value is passed as the first argument, so lower() folds case and string_split(',') fans a value out into tokens
-
-(lambda <parameter>: <expression>)
-  a lambda stage, for an expression the value does not lead, as in (lambda x: x || '!')
+transform_tokens(lambda <x>: <expression>)
+  an SQL stage: each value goes through the expression; a list result fans out into several tokens
 
 <dictionary name>
-  a stored dictionary as a stage: its analyzer is copied as it stands when the new dictionary is created
+  a stored dictionary as a stage: its tokenizer is copied as it stands when the new dictionary is created
 
 WITH (frequency, position, norm, offset)
   norm       Enables norm feature in index

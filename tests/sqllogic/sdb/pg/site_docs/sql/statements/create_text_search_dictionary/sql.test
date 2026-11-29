@@ -4,7 +4,7 @@
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_words AS
-    (lambda x: regexp_split_to_array(lower(x), '\W+'));
+    transform_tokens(lambda x: regexp_split_to_array(lower(x), '\W+'));
 
 query
 SELECT ts_lexize('sql_words', 'Hello, World! FOO bar');
@@ -18,7 +18,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_norm AS
-    (lambda x: upper(trim(x)));
+    transform_tokens(lambda x: upper(trim(x)));
 
 query
 SELECT ts_lexize('sql_norm', '  hello  ');
@@ -32,7 +32,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_pipe AS
-    (lambda x: string_split(lower(x), ' ')) | remove_stopwords(['the']);
+    transform_tokens(lambda x: string_split(lower(x), ' ')) | remove_stopwords(['the']);
 
 query
 SELECT ts_lexize('sql_pipe', 'The Quick Fox');
@@ -56,7 +56,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_nullif AS
-    (lambda x: nullif(lower(x), 'skip'));
+    transform_tokens(lambda x: nullif(lower(x), 'skip'));
 
 query
 SELECT ts_lexize('sql_nullif', 'keep');
@@ -75,7 +75,7 @@ t	{""}
 
 statement error is not allowed in a sql tokenizer expression
 CREATE TEXT SEARCH DICTIONARY sql_recurse AS
-    (lambda x: ts_lexize('sql_recurse', x));
+    transform_tokens(lambda x: ts_lexize('sql_recurse', x));
 
 statement ok
 DROP TEXT SEARCH DICTIONARY sql_nullif;
@@ -85,7 +85,7 @@ DROP TEXT SEARCH DICTIONARY sql_nullif;
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY sql_expr_words AS (lambda x: regexp_split_to_array(lower(x), '\W+'));
+CREATE TEXT SEARCH DICTIONARY sql_expr_words AS transform_tokens(lambda x: regexp_split_to_array(lower(x), '\W+'));
 
 query
 SELECT ts_lexize('sql_expr_words', 'Hello, World! FOO bar');
@@ -98,7 +98,7 @@ ts_lexize
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY sql_expr_pipe AS (lambda x: string_split(lower(x), ' ')) | remove_stopwords(['the']);
+CREATE TEXT SEARCH DICTIONARY sql_expr_pipe AS transform_tokens(lambda x: string_split(lower(x), ' ')) | remove_stopwords(['the']);
 
 query
 SELECT ts_lexize('sql_expr_pipe', 'The Quick Fox');

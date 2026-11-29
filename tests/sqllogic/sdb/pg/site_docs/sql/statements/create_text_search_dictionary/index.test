@@ -64,7 +64,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY split_stem AS
-    (lambda x: string_split(lower(x), ',')) | stem_words('en_US.UTF-8');
+    transform_tokens(lambda x: string_split(lower(x), ',')) | stem_words('en_US.UTF-8');
 
 query
 SELECT ts_lexize('split_stem', 'Cats,RUNNING');

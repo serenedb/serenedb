@@ -61,11 +61,8 @@ class SplitTokenizer final
  public:
   template<typename... Args>
   explicit SplitTokenizer(Args&&... args)
-    : _finder{std::forward<Args>(args)...} {}
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = true};
-  }
+    : TypedTokenizer<SplitTokenizer<Owner, Finder>>{Owner::kTraits},
+      _finder{std::forward<Args>(args)...} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {

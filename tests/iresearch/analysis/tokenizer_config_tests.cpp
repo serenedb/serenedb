@@ -32,6 +32,7 @@
 #include "bound_config.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
+#include "token_sink_utils.hpp"
 #include "tokenizer_fuzz_checks.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
 #include "tokenizer_fuzz_specs.hpp"
@@ -39,7 +40,7 @@
 namespace {
 
 using namespace irs::analysis;
-using Cfg = irs::analysis::TokenizerConfig;
+using Cfg = irs::analysis::TokenizerOptions;
 
 std::unique_ptr<Cfg> Child(Cfg cfg) {
   return std::make_unique<Cfg>(std::move(cfg));
@@ -219,7 +220,7 @@ std::vector<Rejected> RejectedConfigs() {
 
 }  // namespace
 
-TEST(TokenizerConfig, InvalidOptionsAreRefused) {
+TEST(TokenizerOptions, InvalidOptionsAreRefused) {
   for (const auto& rejected : RejectedConfigs()) {
     SCOPED_TRACE(rejected.name);
     irs::analysis::Tokenizer::ptr tokenizer;
@@ -234,7 +235,7 @@ TEST(TokenizerConfig, InvalidOptionsAreRefused) {
   }
 }
 
-TEST(TokenizerConfig, RefusalLeavesTheCacheUsable) {
+TEST(TokenizerOptions, RefusalLeavesTheCacheUsable) {
   for (const auto& rejected : RejectedConfigs()) {
     SCOPED_TRACE(rejected.name);
     try {
@@ -253,7 +254,7 @@ TEST(TokenizerConfig, RefusalLeavesTheCacheUsable) {
   }
 }
 
-TEST(TokenizerConfig, InvalidSqlExpressionsAreRefused) {
+TEST(TokenizerOptions, InvalidSqlExpressionsAreRefused) {
   for (const auto* expression :
        {"", "not_a_function(input)", "upper(", "input +", "1 +",
         "unknown_column", "upper(missing_arg_name)"}) {
@@ -265,7 +266,7 @@ TEST(TokenizerConfig, InvalidSqlExpressionsAreRefused) {
   }
 }
 
-TEST(TokenizerConfig, FileBackedSpecsAreRegistered) {
+TEST(TokenizerOptions, FileBackedSpecsAreRegistered) {
   size_t file_backed = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {
     if (spec.name.find("[file]") != std::string::npos ||
@@ -280,7 +281,8 @@ TEST(TokenizerConfig, FileBackedSpecsAreRegistered) {
 
 namespace {
 
-std::string Pack(const Cfg& cfg) {
+template<typename Config>
+std::string Pack(const Config& cfg) {
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer serializer{stream};
   irs::utils::WriteTuple(serializer, cfg);
@@ -288,13 +290,14 @@ std::string Pack(const Cfg& cfg) {
                      stream.GetPosition()};
 }
 
-Cfg Unpack(const std::string& bytes) {
+template<typename Config = Cfg>
+Config Unpack(const std::string& bytes) {
   duckdb::MemoryStream stream{
     const_cast<duckdb::data_ptr_t>(
       reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data())),
     bytes.size()};
   duckdb::BinaryDeserializer deserializer{stream};
-  Cfg cfg;
+  Config cfg;
   irs::utils::ReadTuple(deserializer, cfg);
   EXPECT_EQ(stream.GetPosition(), bytes.size());
   return cfg;
@@ -302,7 +305,7 @@ Cfg Unpack(const std::string& bytes) {
 
 }  // namespace
 
-TEST(TokenizerConfig, EverySpecRoundTripsThroughTheBinaryFormat) {
+TEST(TokenizerOptions, EverySpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {
     SCOPED_TRACE(spec.name);
@@ -321,7 +324,7 @@ TEST(TokenizerConfig, EverySpecRoundTripsThroughTheBinaryFormat) {
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);
 }
 
-TEST(TokenizerConfig, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
+TEST(TokenizerOptions, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {
     SCOPED_TRACE(spec.name);
@@ -335,13 +338,13 @@ TEST(TokenizerConfig, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
         << e.what();
       continue;
     }
-    EXPECT_EQ(Pack(Unpack(bytes)), bytes);
+    EXPECT_EQ(Pack(Unpack<irs::analysis::BoundTokenizerOptions>(bytes)), bytes);
     ++round_tripped;
   }
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);
 }
 
-TEST(TokenizerConfig, ATextTemplateKeepsTheTypeItIsGiven) {
+TEST(TokenizerOptions, ATextTemplateKeepsTheTypeItIsGiven) {
   const Cfg keyword{irs::KeywordTokenizer::Options{}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(keyword).terms);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
@@ -355,7 +358,7 @@ TEST(TokenizerConfig, ATextTemplateKeepsTheTypeItIsGiven) {
             tests::Bound(shingle, duckdb::LogicalType::BLOB).terms);
 }
 
-TEST(TokenizerConfig, APipelineThreadsTheTermTypeThroughItsStages) {
+TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
   const auto bytes = [] {
     return Cfg{NGramTokenizer::Options{
       .min_gram = 2,
@@ -374,7 +377,7 @@ TEST(TokenizerConfig, APipelineThreadsTheTermTypeThroughItsStages) {
                           pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
     EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.terms);
-    const auto& stages = std::get<PipelineTokenizer::Options>(bound.config);
+    const auto& stages = std::get<PipelineTokenizer::Bound>(bound.config);
     for (size_t i = 1; i < stages.children.size(); ++i) {
       EXPECT_EQ(stages.children[i - 1]->terms, stages.children[i]->input);
     }
@@ -388,7 +391,7 @@ TEST(TokenizerConfig, APipelineThreadsTheTermTypeThroughItsStages) {
                irs::SqlException);
 }
 
-TEST(TokenizerConfig, AUnionTakesTheTypeItsMembersShare) {
+TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
   const auto members = [](Cfg a, Cfg b) {
     UnionTokenizer::Options opts;
     opts.children.push_back(Child(std::move(a)));
@@ -405,7 +408,7 @@ TEST(TokenizerConfig, AUnionTakesTheTypeItsMembersShare) {
               .terms);
 }
 
-TEST(TokenizerConfig, AnSqlStageBindsItsExpressionToItsInput) {
+TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
   const Cfg identity{SqlTokenizer::Options{.expression = "input"}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(identity).terms);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
@@ -418,14 +421,11 @@ TEST(TokenizerConfig, AnSqlStageBindsItsExpressionToItsInput) {
                irs::SqlException);
 }
 
-TEST(TokenizerConfig, GeoTakesJsonTextOrGeometry) {
-  const auto wkb = [](const Cfg& cfg, const duckdb::LogicalType& input) {
-    return std::get<GeoJsonTokenizer::Options>(tests::Bound(cfg, input).config)
-      .wkb;
-  };
+TEST(TokenizerOptions, GeoTakesJsonTextOrGeometry) {
   const Cfg geojson{GeoJsonTokenizer::Options{}};
-  EXPECT_FALSE(wkb(geojson, duckdb::LogicalType::VARCHAR));
-  EXPECT_TRUE(wkb(geojson, duckdb::LogicalType::GEOMETRY()));
+  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(geojson).input);
+  EXPECT_EQ(duckdb::LogicalTypeId::GEOMETRY,
+            tests::Bound(geojson, duckdb::LogicalType::GEOMETRY()).input);
   EXPECT_THROW(tests::Bound(geojson, duckdb::LogicalType::BLOB),
                irs::SqlException);
   const Cfg latlng{
@@ -434,19 +434,17 @@ TEST(TokenizerConfig, GeoTakesJsonTextOrGeometry) {
                irs::SqlException);
 }
 
-TEST(TokenizerConfig, AWildcardCutsByteGramsForBytes) {
-  const auto bytes = [](const duckdb::LogicalType& input) {
-    return std::get<WildcardTokenizer::Options>(
-             tests::Bound(Cfg{WildcardTokenizer::Options{.ngram_size = 3}},
-                          input)
-               .config)
-      .bytes;
+TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {
+  const auto grams = [](const duckdb::LogicalType& input) {
+    const auto tokenizer =
+      tests::MakeBound(Cfg{WildcardTokenizer::Options{.ngram_size = 3}}, input);
+    return tests::AnalyzeTerms(*tokenizer, "\xC3\xA9\xC3\xA9")->size();
   };
-  EXPECT_FALSE(bytes(duckdb::LogicalType::VARCHAR));
-  EXPECT_TRUE(bytes(duckdb::LogicalType::BLOB));
+  EXPECT_LT(grams(duckdb::LogicalType::VARCHAR),
+            grams(duckdb::LogicalType::BLOB));
 }
 
-TEST(TokenizerConfig, APatternMatchingSingleBytesHasByteTerms) {
+TEST(TokenizerOptions, APatternMatchingSingleBytesHasByteTerms) {
   const auto terms = [](std::string pattern, int group) {
     return tests::Bound(Cfg{PatternTokenizer::Options{
                           .pattern = std::move(pattern), .group = group}})
@@ -459,7 +457,7 @@ TEST(TokenizerConfig, APatternMatchingSingleBytesHasByteTerms) {
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB, terms("[ ,]\\C?", -1));
 }
 
-TEST(TokenizerConfig, OptionsAtTheirDefaultAreNotStored) {
+TEST(TokenizerOptions, OptionsAtTheirDefaultAreNotStored) {
   const auto plain =
     Pack(Cfg{NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
   const auto prefix = Pack(Cfg{NGramTokenizer::Options{

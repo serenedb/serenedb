@@ -64,6 +64,7 @@
 
 #include "index/test_index_writer.hpp"
 #include "insert_field.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -144,18 +145,18 @@ const std::vector<std::string>& Docs() {
 
 irs::analysis::Tokenizer::ptr MakeNonAlpha() {
   return irs::analysis::SplitByNonAlphaTokenizer::Make(
-    {.case_convert = irs::Case::Lower});
+    {.case_convert = irs::Case::Lower}, tests::MakeCtx());
 }
 
 irs::analysis::Tokenizer::ptr MakeText() {
-  return irs::analysis::TextTokenizer::Make({});
+  return irs::analysis::TextTokenizer::Make({}, tests::MakeCtx());
 }
 
 irs::analysis::Tokenizer::ptr MakeStem() {
   std::vector<irs::analysis::Tokenizer::ptr> children;
-  children.push_back(irs::analysis::TextTokenizer::Make({}));
+  children.push_back(irs::analysis::TextTokenizer::Make({}, tests::MakeCtx()));
   children.push_back(irs::analysis::StemmingTokenizer::Make(
-    {.locale = duckdb::text::Locale::FromName("en")}));
+    {.locale = duckdb::text::Locale::FromName("en")}, tests::MakeCtx()));
   return std::make_unique<irs::analysis::PipelineTokenizer>(
     std::move(children));
 }

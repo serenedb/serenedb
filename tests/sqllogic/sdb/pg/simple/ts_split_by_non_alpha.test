@@ -164,5 +164,9 @@ statement error
 CREATE TEXT SEARCH DICTIONARY non_alpha_old_option AS
     split_by_non_alpha(keep_non_ascii := true)
 ----
-db error: ERROR: split_by_non_alpha(): unknown option "keep_non_ascii"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_by_non_alpha("keep_non_ascii" := BOOLEAN)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_by_non_alpha("value" ANY, "case" VARCHAR := none, break VARCHAR := ascii) -> VARCHAR[]
+	split_by_non_alpha(*, "case" VARCHAR := none, break VARCHAR := ascii) -> tokenizer
+
+Did you mean "break"?

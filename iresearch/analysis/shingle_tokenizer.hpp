@@ -40,16 +40,18 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig;
+struct TokenizerOptions;
+struct BoundTokenizerOptions;
 
 class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                                private util::Noncopyable {
  public:
   static constexpr byte_type kDefaultSeparator{' '};
 
-  struct Options {
+  template<typename Config>
+  struct Fields {
     using Owner = ShingleTokenizer;
-    std::unique_ptr<TokenizerConfig> base_analyzer;
+    std::unique_ptr<Config> base_analyzer;
     uint32_t min_shingle_size = 2;
     uint32_t max_shingle_size = 2;
     bool output_unigrams = true;
@@ -57,24 +59,28 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     bstring token_separator = bstring(1, kDefaultSeparator);
     std::vector<bstring> frequent_words;
   };
+  using Options = Fields<TokenizerOptions>;
+  using Bound = Fields<BoundTokenizerOptions>;
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_shingles";
   }
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
-
-  ShingleTokenizer(Tokenizer::ptr base, Options&& options);
-
-  TokenTraits Traits() const noexcept final {
+  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
+  static TokenTraits TraitsFor(const Bound& bound);
+  static TokenTraits TraitsFor(const TokenTraits& producer,
+                               const Bound& bound) noexcept {
     return {
-      .explicit_pos =
-        _output_unigrams || _producer.explicit_pos || _min != _max,
-      .offsets = _producer.offsets,
+      .explicit_pos = bound.output_unigrams || !bound.frequent_words.empty() ||
+                      producer.explicit_pos ||
+                      bound.min_shingle_size != bound.max_shingle_size,
+      .offsets = producer.offsets,
     };
   }
+
+  ShingleTokenizer(Tokenizer::ptr base, const Bound& bound);
 
   auto& Base(this auto& self) noexcept { return *self._analyzer; }
   uint32_t MinShingle() const noexcept { return _min; }

@@ -20,9 +20,27 @@
 
 #pragma once
 
+#include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
+#include <string>
+#include <string_view>
 
 namespace sdb::connector {
+
+inline constexpr std::string_view kTokenizerValueTypeName = "tokenizer";
+
+duckdb::LogicalType TokenizerType();
+
+duckdb::ScalarFunction MakeTokenizerLexize();
+
+struct CompiledTokenizer {
+  irs::analysis::TokenizerOptions options;
+  std::string definition;
+};
+
+CompiledTokenizer CompileTokenizerDefinition(duckdb::ClientContext& context,
+                                             std::string_view definition);
 
 void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader);
 

@@ -214,7 +214,7 @@ id
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY mh_sql AS
-    (lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16));
+    transform_tokens(lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16));
 
 statement ok
 CREATE INDEX mh_sql_idx ON mh_docs USING inverted(id, body mh_sql);

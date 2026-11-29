@@ -21,6 +21,7 @@
 #include "pipeline_tokenizer.hpp"
 
 #include <cstring>
+#include <span>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/token_batch.hpp"
@@ -35,7 +36,7 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
  public:
   static constexpr std::string_view type_name() noexcept { return "empty"; }
 
-  TokenTraits Traits() const noexcept final { return {}; }
+  EmptyTokenizer() noexcept : TypedTokenizer{TokenTraits{}} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t, TokenSink&) const noexcept {
@@ -43,12 +44,21 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
   }
 };
 
+TokenTraits ChainTraits(std::span<const Tokenizer::ptr> stages) {
+  SDB_ASSERT(!stages.empty());
+  auto traits = stages.front()->Traits();
+  for (const auto& stage : stages.subspan(1)) {
+    traits = PipelineTokenizer::Chain(traits, stage->Traits());
+  }
+  return traits;
+}
+
 }  // namespace
 
-PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
+PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
+  : Tokenizer{ChainTraits(options)} {
   // One visit per stage: validate it against what the stage before it
-  // produces, fold the chain traits and classify it into the segment being
-  // built.
+  // produces and classify it into the segment being built.
   SDB_ASSERT(options.size() > 1);
   std::vector<uint32_t> offsets;
   uint32_t segment_first = 0;
@@ -73,18 +83,8 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
       producer_dense = !traits.explicit_pos;
       producer_stable = traits.stable;
       head_keeps_ascii = traits.keeps_ascii;
-      _traits = traits;
     } else {
       _split_mixed_blocks |= child.WantedBlockTraits().ascii;
-      _traits.unique &= traits.unique;
-      _traits.offsets &= traits.offsets;
-      _traits.stable &= traits.stable;
-      _traits.keeps_ascii &= traits.keeps_ascii;
-      // Fan-out alone keeps the ramp: a child emitting dense positions has its
-      // increments rebased onto the parent stream, and a parent that emits
-      // nothing simply never commits. Only explicit child positions (stacked
-      // synonyms, ngrams) break it.
-      _traits.explicit_pos |= traits.explicit_pos;
       if (auto* stage = dynamic_cast<TokenStage*>(&child)) {
         SDB_ASSERT(!traits.explicit_pos);
         _filters.push_back(stage);
@@ -444,42 +444,55 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
   }
 }
 
-Tokenizer::ptr PipelineTokenizer::Make(Options opts,
-                                       duckdb::SharedObjectCache& cache) {
-  std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(opts.children.size());
-  for (auto& child : opts.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
-    }
-    auto tokenizer = CreateTokenizer(std::move(*child), cache);
+Tokenizer::ptr PipelineTokenizer::Make(const Bound& bound,
+                                       const MakeContext& ctx) {
+  std::vector<Tokenizer::ptr> stages;
+  stages.reserve(bound.children.size());
+  for (const auto& child : bound.children) {
+    SDB_ASSERT(child);
+    auto tokenizer = CreateTokenizer(*child, ctx.cache);
     SDB_ENSURE(tokenizer);
-    if (!live_children.empty() && tokenizer->Traits().keyword) {
-      continue;
-    }
-    live_children.emplace_back(std::move(tokenizer));
+    stages.emplace_back(std::move(tokenizer));
   }
-  if (live_children.empty()) {
+  if (stages.empty()) {
     return std::make_unique<EmptyTokenizer>();
   }
-  if (live_children.size() == 1) {
-    return std::move(live_children.front());
+  if (stages.size() == 1) {
+    return std::move(stages.front());
   }
-  return std::make_unique<PipelineTokenizer>(std::move(live_children));
+  return std::make_unique<PipelineTokenizer>(std::move(stages));
 }
 
-duckdb::LogicalTypeId PipelineTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& ctx) {
-  if (opts.children.empty()) {
+TokenTraits PipelineTokenizer::TraitsFor(const Bound& bound) {
+  if (bound.children.empty()) {
+    return {};
+  }
+  auto traits = TraitsOf(*bound.children.front());
+  for (const auto& child : std::span{bound.children}.subspan(1)) {
+    traits = Chain(traits, TraitsOf(*child));
+  }
+  return traits;
+}
+
+duckdb::LogicalTypeId PipelineTokenizer::Bind(Options def, Bound& out,
+                                              const duckdb::LogicalType& input,
+                                              BindContext& ctx) {
+  if (def.children.empty()) {
     return TextOrBytes(type_name(), input);
   }
   duckdb::LogicalType stage_input = input;
-  for (auto& child : opts.children) {
+  out.children.reserve(def.children.size());
+  for (auto& child : def.children) {
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
     }
-    BindNode(*child, stage_input, ctx);
-    stage_input = duckdb::LogicalType{child->terms};
+    auto bound = BindConfig(std::move(*child), stage_input, ctx);
+    stage_input = duckdb::LogicalType{bound.terms};
+    if (!out.children.empty() && TraitsOf(bound).keyword) {
+      continue;
+    }
+    out.children.emplace_back(
+      std::make_unique<BoundTokenizerOptions>(std::move(bound)));
   }
   return stage_input.id();
 }

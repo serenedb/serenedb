@@ -729,22 +729,22 @@ void ApplyHNSWOpclass(
             "'"));
 }
 
-bool IsGeoAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  return type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id() ||
-         type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
+bool IsGeoAnalyzer(const irs::analysis::BoundTokenizerOptions& bound) {
+  return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+           bound.config) ||
+         std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
+           bound.config);
 }
 
-bool IsGeoSourceAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  if (type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id()) {
+bool IsGeoSourceAnalyzer(const irs::analysis::BoundTokenizerOptions& bound) {
+  if (std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+        bound.config)) {
     return true;
   }
-  if (type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id()) {
-    return irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer)
-             .coding() == irs::analysis::GeoJsonTokenizer::Coding::Source;
-  }
-  return false;
+  const auto* geojson =
+    std::get_if<irs::analysis::GeoJsonTokenizer::Options>(&bound.config);
+  return geojson &&
+         geojson->coding == irs::analysis::GeoJsonTokenizer::Coding::Source;
 }
 
 using FieldIdSource = absl::FunctionRef<irs::field_id()>;
@@ -756,13 +756,14 @@ void EnsureId(irs::field_id& id, FieldIdSource next_id) {
 }
 
 void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
-                            const irs::analysis::Tokenizer& analyzer,
+                            const catalog::TokenizerBinding& binding,
                             FieldIdSource next_id,
                             catalog::InvertedIndexField& entry) {
+  const auto& bound = binding.Config();
   entry.features = dict.GetFeatures();
-  entry.is_keyword = analyzer.type() == irs::Type<irs::KeywordTokenizer>::id();
+  entry.is_keyword = binding.Traits().keyword;
   const bool wants_store =
-    analyzer.Traits().store && !IsGeoSourceAnalyzer(analyzer);
+    binding.Traits().store && !IsGeoSourceAnalyzer(bound);
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");
@@ -771,7 +772,7 @@ void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
   }
   // A geo analyzer consumes the GeoJSON object itself, which is what keeps it
   // out of the JSON leaf splitter.
-  entry.whole_value = IsGeoAnalyzer(analyzer);
+  entry.whole_value = IsGeoAnalyzer(bound);
 }
 
 void ValidateTermDictKey(std::string_view label,
@@ -863,7 +864,7 @@ void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
 
 void ValidateColumn(std::string_view column_name,
                     const duckdb::LogicalType& col_type,
-                    const irs::analysis::TokenizerConfig& definition) {
+                    const irs::analysis::TokenizerOptions& definition) {
   const bool geopoint =
     std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
       definition.config);
@@ -1075,10 +1076,9 @@ void ApplyOpclassToEntry(
   }
   ValidateColumn(label, value_type, dict->Config());
   const auto binding = BindColumn(context, label, value_type, *dict);
-  auto analyzer = binding->Acquire(context);
-  entry.tokenizer = catalog::PackTokenizerConfig(binding->Config());
-  FillEntryFromTokenizer(*dict, *analyzer, next_id, entry);
-  if (IsGeoSourceAnalyzer(*analyzer)) {
+  entry.tokenizer = catalog::PackTokenizerOptions(binding->Config());
+  FillEntryFromTokenizer(*dict, *binding, next_id, entry);
+  if (IsGeoSourceAnalyzer(binding->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query
     // re-parses the column -- which only works if it is in the columnstore.
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);

@@ -40,7 +40,7 @@ namespace {
 
 using namespace irs::analysis;
 
-using Cfg = irs::analysis::TokenizerConfig;
+using Cfg = irs::analysis::TokenizerOptions;
 using Ptr = irs::analysis::Tokenizer::ptr;
 
 irs::bstring Bytes(std::string_view s) {

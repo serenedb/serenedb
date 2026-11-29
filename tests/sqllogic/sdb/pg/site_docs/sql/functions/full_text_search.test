@@ -1284,3 +1284,14 @@ SELECT ts_lexize('bigram', 'help') AS ts_lexize;
 ----
 ts_lexize
 {he,el,lp}
+
+# DOCS_TEST: ts_lexize_tokenizer
+# DOCS_TEST_BODY
+query
+SELECT ts_lexize(
+    split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8'),
+    'Running Dogs'
+) AS ts_lexize;
+----
+ts_lexize
+{run,dog}

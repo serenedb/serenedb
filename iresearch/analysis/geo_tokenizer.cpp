@@ -169,7 +169,8 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
 template class TypedTokenizer<GeoPointTokenizer>;
 template class TypedTokenizer<GeoJsonTokenizer>;
 
-irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(Options opts) {
+irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
+                                                      const MakeContext& ctx) {
   opts.options.Validate("geo_point");
   if (opts.latitude.empty() != opts.longitude.empty()) {
     THROW_SQL_ERROR(
@@ -177,28 +178,25 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(Options opts) {
       ERR_MSG("geo_point: latitude and longitude must both be set or both "
               "empty"));
   }
-  return std::make_unique<GeoPointTokenizer>(opts);
+  return std::make_unique<GeoPointTokenizer>(
+    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoPointTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& /*ctx*/) {
-  switch (input.id()) {
-    case duckdb::LogicalTypeId::VARCHAR:
-      opts.wkb = false;
-      break;
-    case duckdb::LogicalTypeId::GEOMETRY:
-      opts.wkb = true;
-      break;
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                      ERR_MSG(type_name(), ": takes JSON text or GEOMETRY, ",
-                              "not ", input.ToString()));
+duckdb::LogicalTypeId GeoPointTokenizer::Bind(const Options& /*opts*/,
+                                              const duckdb::LogicalType& input,
+                                              BindContext& /*ctx*/) {
+  if (input.id() != duckdb::LogicalTypeId::VARCHAR &&
+      input.id() != duckdb::LogicalTypeId::GEOMETRY) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG(type_name(), ": takes JSON text or GEOMETRY, ",
+                            "not ", input.ToString()));
   }
   return duckdb::LogicalTypeId::BLOB;
 }
 
-GeoPointTokenizer::GeoPointTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, true), options.wkb},
+GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
+  : TypedTokenizer{kTraits},
+    GeoTokenizer{S2Options(options.options, true), wkb},
     _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
@@ -308,16 +306,18 @@ bool GeoPointTokenizer::ParsePoint(simdjson::ondemand::value json,
   return true;
 }
 
-irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(Options opts) {
+irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
+                                                     const MakeContext& ctx) {
   opts.options.Validate("geo_json");
-  return std::make_unique<GeoJsonTokenizer>(opts);
+  return std::make_unique<GeoJsonTokenizer>(
+    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoJsonTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& /*ctx*/) {
+duckdb::LogicalTypeId GeoJsonTokenizer::Bind(const Options& opts,
+                                             const duckdb::LogicalType& input,
+                                             BindContext& /*ctx*/) {
   switch (input.id()) {
     case duckdb::LogicalTypeId::VARCHAR:
-      opts.wkb = false;
       break;
     case duckdb::LogicalTypeId::GEOMETRY:
       if (opts.coding != Coding::Source && opts.coding != Coding::S2Point) {
@@ -326,7 +326,6 @@ duckdb::LogicalTypeId GeoJsonTokenizer::BindInput(
           ERR_MSG(type_name(), ": a LatLng coding does not take GEOMETRY"),
           ERR_HINT("Use the S2Point or the source coding."));
       }
-      opts.wkb = true;
       break;
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -336,9 +335,9 @@ duckdb::LogicalTypeId GeoJsonTokenizer::BindInput(
   return duckdb::LogicalTypeId::BLOB;
 }
 
-GeoJsonTokenizer::GeoJsonTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape),
-                 options.wkb},
+GeoJsonTokenizer::GeoJsonTokenizer(const Options& options, bool wkb)
+  : TypedTokenizer{TraitsFor(options)},
+    GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {

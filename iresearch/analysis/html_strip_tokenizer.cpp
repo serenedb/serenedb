@@ -463,7 +463,8 @@ class TextRuns {
 
 }  // namespace
 
-Tokenizer::ptr HtmlStripTokenizer::Make(Options opts) {
+Tokenizer::ptr HtmlStripTokenizer::Make(const Options& opts,
+                                        const MakeContext& /*ctx*/) {
   return std::make_unique<HtmlStripTokenizer>(opts);
 }
 

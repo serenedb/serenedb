@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "pg/tsdictionary.h"
+
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -75,6 +77,7 @@
 #include <vector>
 
 #include "catalog/entry/tokenizer.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/index_expression.hpp"
 #include "pg/option_help.h"
 #include "pg/options_parser.h"
@@ -143,7 +146,7 @@ constexpr OptionGroup kTSDictionaryGroup = {
   "Text Search Dictionary", kTSDictionaryRootOptions,
   tokenizer_options::kTokenizerSubgroups};
 
-std::string_view TypeNameOf(const irs::analysis::TokenizerConfig& cfg) {
+std::string_view TypeNameOf(const irs::analysis::TokenizerOptions& cfg) {
   return std::visit(
     [](const auto& opts) {
       using Options = std::decay_t<decltype(opts)>;
@@ -158,7 +161,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
  public:
   CreateTSDictionaryOptions(duckdb::ClientContext& context,
                             std::string_view type, Options options,
-                            TokenizerConfigs children,
+                            TokenizerOptionsList children,
                             std::string_view operation = kCreateOperation)
     : OptionsParser{std::move(options),
                     kTSDictionaryGroup,
@@ -171,10 +174,10 @@ class CreateTSDictionaryOptions : public OptionsParser {
     ParseOptions([&] { BuildChild(type, _config); });
   }
 
-  irs::analysis::TokenizerConfig Result() && { return std::move(_config); }
+  irs::analysis::TokenizerOptions Result() && { return std::move(_config); }
 
  private:
-  TokenizerConfigs TakeChildren() { return std::move(_children); }
+  TokenizerOptionsList TakeChildren() { return std::move(_children); }
 
   template<const OptionInfo& Info, typename T = OptionInfo::CppType<Info.type>>
   T Value() {
@@ -625,7 +628,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return Opts{.children = TakeChildren()};
   }
 
-  std::unique_ptr<irs::analysis::TokenizerConfig> TakeBaseAnalyzer() {
+  std::unique_ptr<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
     auto children = TakeChildren();
     SDB_ASSERT(children.size() == 1);
     return std::move(children.front());
@@ -669,7 +672,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
-  void BuildChild(std::string_view type, irs::analysis::TokenizerConfig& out) {
+  void BuildChild(std::string_view type, irs::analysis::TokenizerOptions& out) {
     if (type == tokenizer_options::kDictionaryTemplate) {
       BuildDictionary(out);
       return;
@@ -679,14 +682,14 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   template<auto Builder>
   static void Build(CreateTSDictionaryOptions& self,
-                    irs::analysis::TokenizerConfig& cfg) {
+                    irs::analysis::TokenizerOptions& cfg) {
     cfg.config = (self.*Builder)();
   }
 
-  void Dispatch(std::string_view type, irs::analysis::TokenizerConfig& out) {
+  void Dispatch(std::string_view type, irs::analysis::TokenizerOptions& out) {
     using namespace irs::analysis;
     using Self = CreateTSDictionaryOptions;
-    using Builder = void (*)(Self&, TokenizerConfig&);
+    using Builder = void (*)(Self&, TokenizerOptions&);
     static const irs::containers::FlatHashMap<std::string_view, Builder>
       kBuilders{
         {NGramTokenizer::type_name(), &Build<&Self::BuildNGram>},
@@ -730,7 +733,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     it->second(*this, out);
   }
 
-  void BuildDictionary(irs::analysis::TokenizerConfig& out) {
+  void BuildDictionary(irs::analysis::TokenizerOptions& out) {
     std::string from = Value<tokenizer_options::kFrom>();
     auto tokenizer = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
       _context, duckdb::QualifiedName::Parse(from),
@@ -743,9 +746,9 @@ class CreateTSDictionaryOptions : public OptionsParser {
     out = irs::analysis::Clone(tokenizer->Config());
   }
 
-  irs::analysis::TokenizerConfig _config;
+  irs::analysis::TokenizerOptions _config;
   duckdb::ClientContext& _context;
-  TokenizerConfigs _children;
+  TokenizerOptionsList _children;
 };
 
 // The WITH clause carries the feature flags and nothing else.
@@ -803,14 +806,14 @@ void CheckWithClause(const duckdb::named_parameter_map_t& with) {
   }
 }
 
-irs::analysis::TokenizerConfig BindAnyInput(
-  const irs::analysis::TokenizerConfig& cfg, irs::analysis::BindContext& ctx) {
+irs::analysis::BoundTokenizerOptions BindAnyInput(
+  const irs::analysis::TokenizerOptions& cfg, irs::analysis::BindContext& ctx) {
   std::exception_ptr text_refusal;
   for (const auto& input : {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
                             duckdb::LogicalType{duckdb::LogicalType::BLOB},
                             duckdb::LogicalType::GEOMETRY()}) {
     try {
-      return irs::analysis::BindInput(cfg, input, ctx);
+      return irs::analysis::BindConfig(irs::analysis::Clone(cfg), input, ctx);
     } catch (const irs::SqlException&) {
       if (!text_refusal) {
         text_refusal = std::current_exception();
@@ -822,11 +825,11 @@ irs::analysis::TokenizerConfig BindAnyInput(
 
 }  // namespace
 
-irs::analysis::TokenizerConfig BuildStage(duckdb::ClientContext& context,
-                                          std::string_view type,
-                                          Options options,
-                                          TokenizerConfigs children,
-                                          std::string_view operation) {
+irs::analysis::TokenizerOptions BuildStage(duckdb::ClientContext& context,
+                                           std::string_view type,
+                                           Options options,
+                                           TokenizerOptionsList children,
+                                           std::string_view operation) {
   return std::move(CreateTSDictionaryOptions{context, type, std::move(options),
                                              std::move(children), operation})
     .Result();
@@ -835,30 +838,31 @@ irs::analysis::TokenizerConfig BuildStage(duckdb::ClientContext& context,
 void CompileTokenizer(duckdb::ClientContext& context,
                       duckdb::CreateTokenizerInfo& info) {
   CheckWithClause(info.options);
-  auto [cfg, definition] = CompileTSDictionarySpec(context, info.definition);
+  auto [cfg, definition] =
+    connector::CompileTokenizerDefinition(context, info.definition);
   auto features = ParseFeatures(info.options, TypeNameOf(cfg));
 
   irs::analysis::BindContext bind_ctx{
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
+  const auto bound = BindAnyInput(cfg, bind_ctx);
   auto test_analyzer = irs::analysis::CreateTokenizer(
-    BindAnyInput(cfg, bind_ctx),
+    bound,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
   irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };
+  const auto traits = irs::analysis::TraitsOf(bound);
 
-  if (features.HasFeatures(irs::IndexFeatures::Offs) &&
-      !test_analyzer->Traits().offsets) {
+  if (features.HasFeatures(irs::IndexFeatures::Offs) && !traits.offsets) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Unsupported index features are specified: offset"),
       ERR_HINT("A step of this dictionary produces no text offsets."));
   }
 
-  if (features.HasFeatures(irs::IndexFeatures::Norm) &&
-      test_analyzer->Traits().store) {
+  if (features.HasFeatures(irs::IndexFeatures::Norm) && traits.store) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("the 'norm' feature cannot be combined with an analyzer that "
@@ -868,7 +872,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
   }
 
   info.features = std::to_underlying(features.GetIndexFeatures());
-  info.config = catalog::PackTokenizerConfig(cfg);
+  info.config = catalog::PackTokenizerOptions(cfg);
   info.definition = std::move(definition);
 }
 

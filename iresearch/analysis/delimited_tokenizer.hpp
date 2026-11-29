@@ -46,19 +46,17 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
     using Owner = DelimitedTokenizer;
     std::string delimiter;
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{.offsets = true, .keeps_ascii = true};
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Bind(const Options& opts,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& /*ctx*/) {
     const auto terms = TextOrBytes(type_name(), input);
     return opts.delimiter.empty() ? duckdb::LogicalTypeId::BLOB : terms;
   }
 
   explicit DelimitedTokenizer(std::string_view delimiter);
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .keeps_ascii = true};
-  }
 
   auto PrepareBatch(BlockTraits) const { return std::tuple{_mode}; }
 

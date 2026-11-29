@@ -55,6 +55,7 @@
 
 #include "index/test_index_writer.hpp"
 #include "insert_field.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -100,7 +101,7 @@ struct TextField {
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view value;
   irs::analysis::Tokenizer::ptr tokenizer =
-    irs::analysis::TextTokenizer::Make({});
+    irs::analysis::TextTokenizer::Make({}, tests::MakeCtx());
 };
 
 std::vector<std::string> MakeTermPool() {

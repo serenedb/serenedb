@@ -28,19 +28,19 @@ namespace tests {
 
 inline bool AnyExpression(const duckdb::Expression& /*expr*/) { return true; }
 
-inline irs::analysis::TokenizerConfig Bound(
-  const irs::analysis::TokenizerConfig& cfg,
+inline irs::analysis::BoundTokenizerOptions Bound(
+  const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
   duckdb::ClientContext& client = EngineContext()) {
   irs::analysis::BindContext ctx{
     .client = client,
     .row_alone = AnyExpression,
   };
-  return irs::analysis::BindInput(cfg, input, ctx);
+  return irs::analysis::BindConfig(irs::analysis::Clone(cfg), input, ctx);
 }
 
 inline irs::analysis::Tokenizer::ptr MakeBound(
-  const irs::analysis::TokenizerConfig& cfg,
+  const irs::analysis::TokenizerOptions& cfg,
   const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR,
   duckdb::ClientContext& client = EngineContext()) {
   return irs::analysis::CreateTokenizer(Bound(cfg, input, client), Cache());

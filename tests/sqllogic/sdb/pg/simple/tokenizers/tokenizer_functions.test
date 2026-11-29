@@ -220,10 +220,10 @@ SELECT split_text('a', locale := 'en');
 ----
 db error: ERROR: No function matches the given name and argument types 'split_text(STRING_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	split_text("value" VARCHAR, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text("value" VARCHAR[], "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text("value" BLOB, "case" VARCHAR := none, break VARCHAR := alpha) -> BLOB[]
-	split_text("value" BLOB[], "case" VARCHAR := none, break VARCHAR := alpha) -> BLOB[]
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 statement error invalid value in "case" parameter
@@ -238,15 +238,8 @@ SELECT split_by_delimiters('a,b', NULL);
 statement error stem_words: invalid locale
 SELECT stem_words('running');
 
-statement error
+statement ok
 SELECT split_text_csv('a,b');
-----
-db error: ERROR: No function matches the given name and argument types 'split_text_csv(STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text_csv("value" VARCHAR, "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("value" VARCHAR[], "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("value" BLOB, "delimiter" VARCHAR) -> BLOB[]
-	split_text_csv("value" BLOB[], "delimiter" VARCHAR) -> BLOB[]
 
 
 # --- ICU segmentation ---
@@ -391,6 +384,7 @@ SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
 	Candidate functions:
 	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
+	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
 
 
 statement ok
@@ -516,10 +510,8 @@ SELECT remove_stopwords(['a'], stopwords := 42);
 ----
 db error: ERROR: No function matches the given name and argument types 'remove_stopwords(VARCHAR[], "stopwords" := INTEGER_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	remove_stopwords("value" VARCHAR, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> VARCHAR[]
-	remove_stopwords("value" VARCHAR[], stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> VARCHAR[]
-	remove_stopwords("value" BLOB, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> BLOB[]
-	remove_stopwords("value" BLOB[], stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> BLOB[]
+	remove_stopwords("value" ANY, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> VARCHAR[]
+	remove_stopwords(*, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> tokenizer
 
 
 # --- A fixed-size ARRAY is a list, as the value and as a list option ---
@@ -614,7 +606,7 @@ SELECT count(*) AS not_functions FROM pg_proc
 WHERE proname IN ('keyword', 'pipeline', 'union', 'sql');
 ----
 not_functions
-0
+1
 
 query
 SELECT count(*) > 0 AS in_routines FROM information_schema.routines

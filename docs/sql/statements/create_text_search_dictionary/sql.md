@@ -9,9 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `sql` template derives the tokens of a value by evaluating a scalar expression over it. The expression returns either one token or a list of tokens, which turns the built-in SQL functions into an analyzer: `lower`, `trim`, `regexp_split_to_array`, `string_split`, `replace`, a `CASE`, a cast. Use it for a transformation no other template offers — a split rule a single regular expression cannot express, a token derived from a structured value, or normalization with the same function the rest of the schema uses.
 
-There are two spellings, and neither names the value. A **call** at a stage position takes the value as its first argument, so `AS string_split(' ')` splits on spaces and `AS split_text_csv(',') | upper()` upper-cases each token. A **lambda** names the value, for everything a call cannot express: an operator, a cast, a `CASE`, or a value that is not the first argument. Write it `(lambda x: <expression>)`, as in `(lambda x: x || '!')` or `(lambda x: nullif(x, 'skip'))`.
-
-The parentheses around a lambda are needed whenever another stage follows it, because the body would otherwise swallow the rest of the chain. A few functions have their own SQL grammar and cannot be written with no arguments at all — `trim()` and `nullif()` are parse errors — so those need the lambda form too.
+It is written `transform_tokens(lambda x: <expression>)`, where the lambda names the value: `AS transform_tokens(lambda x: string_split(x, ' '))` splits on spaces, `AS split_text_csv(',') | transform_tokens(lambda x: upper(x))` upper-cases each token, and an operator, a cast or a `CASE` works the same way, as in `transform_tokens(lambda x: x || '!')` or `transform_tokens(lambda x: nullif(x, 'skip'))`. Like every template, `transform_tokens(...)` is a `tokenizer` value, so a query can run it with [`ts_lexize`](../../functions/search/full-text.md#ts_lexize).
 
 ## Options
 
@@ -19,22 +17,21 @@ The parentheses around a lambda are needed whenever another stage follows it, be
 |---|---|---|---|
 | `EXPRESSION` | string | **required** | Scalar expression over the value: `VARCHAR` when the dictionary tokenizes text, `BLOB` when it tokenizes bytes. It returns `VARCHAR` or `BLOB` — one token per value — or a list of them, which is one token per element. Built-in functions only, no subqueries, no parameters, no volatile functions, nothing that depends on session settings |
 
-The option is internal: a `sql` stage is written as a call or a lambda, never as `sql(...)`, which fails with `unknown stage "sql"` because there is neither a template nor a function of that name.
+The option is internal: a `sql` stage is written `transform_tokens(lambda x: ...)`, and `sql(...)` is not a function.
 
 A lambda parameter may appear any number of times. Nothing else is in scope, so a column reference fails.
 
-`CREATE TEXT SEARCH DICTIONARY` parses and binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
+`transform_tokens` checks the lambda where it is written, and `CREATE TEXT SEARCH DICTIONARY` binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
 
-- `sql(): required option "expression" not given` — the option is missing.
-- `sql: expected exactly one expression` — the value holds more than one comma-separated expression.
-- `sql: <parser message>` — the value does not parse as an expression.
-- `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — the pseudo-column earlier versions used. Both were replaced by the implicit first argument and the lambda.
+- `transform_tokens() takes a lambda, as in transform_tokens(lambda x: upper(x))` — the argument is not a lambda.
+- `transform_tokens(): the lambda takes exactly one parameter` — the lambda names none or several.
+- `transform_tokens(): "$1" is not available in the lambda` — any placeholder, positional or named, and the column `input` when the parameter has another name.
+- `transform_tokens(): the lambda "<lambda>" does not use its parameter` — the body does not read the value; `keyword()` keeps the value as it is.
 - `sql: subqueries are not allowed` — a `SELECT` inside the expression.
-- `unknown stage "<name>"` — a call at a stage position whose name is neither a template nor a function of any catalog. The hint suggests the nearest template name when there is one, and points a call on a stored dictionary's name at the bare-name form.
 - `sql: function "<name>": only built-in functions are allowed` — the function is qualified with a database or with a schema other than `pg_catalog`, or its name is not a built-in scalar function, macro or aggregate. An unqualified name is resolved among the built-in functions only, which is why a user-defined function is rejected whether it is qualified or not.
 - `sql: text-search function "<name>" is not allowed in a sql tokenizer expression (it would recurse into the tokenizer)` — any function whose name starts with `ts_`, anywhere in the expression, since calling one would re-enter the tokenizer.
 - `sql: volatile expressions are not allowed` — `random()::VARCHAR` and the like. The same value has to produce the same tokens every time.
-- `sql: expression must return VARCHAR, BLOB, or a list of them, got <type>` — `length()` reports `BIGINT`, `(lambda x: [length(x)])` reports `BIGINT[]`.
+- `sql: expression must return VARCHAR, BLOB, or a list of them, got <type>` — `transform_tokens(lambda x: length(x))` reports `BIGINT`, `transform_tokens(lambda x: [length(x)])` reports `BIGINT[]`.
 - `sql: <binder message>` — whatever else the binder refuses: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function. The wording mentions check constraints, because the expression is bound the way a `CHECK` constraint is.
 
 The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags). `OFFSET` is rejected with `Unsupported index features are specified: offset`, because an expression result carries no offsets back into the source value; a [`pipeline`](./pipeline/index.md) that contains a `sql` step loses offsets for the same reason.
@@ -43,26 +40,26 @@ The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./i
 
 The return type decides the token shape. A scalar `VARCHAR` or `BLOB` result is exactly one token per value; a list result — `VARCHAR[]` or `BLOB[]` — is one token per element, emitted in list order.
 
-Token content is verbatim. The template applies no case folding, accent folding, stemming, stopword filtering or trimming, and imposes no length limit, truncation, padding or marker bytes. Whatever bytes the expression returns become the term, so casing and accents are entirely the expression's business — `lower()`, `strip_accents()`. The original value does not survive on its own, since only the result is emitted, unless the expression keeps it as `(lambda x: list_value(x, lower(x)))` does. An empty string the expression produces is emitted as an empty token; the template filters nothing.
+Token content is verbatim. The template applies no case folding, accent folding, stemming, stopword filtering or trimming, and imposes no length limit, truncation, padding or marker bytes. Whatever bytes the expression returns become the term, so casing and accents are entirely the expression's business — `lower()`, `strip_accents()`. The original value does not survive on its own, since only the result is emitted, unless the expression keeps it as `transform_tokens(lambda x: list_value(x, lower(x)))` does. An empty string the expression produces is emitted as an empty token; the template filters nothing.
 
 Positions are dense: with `POSITION` enabled the tokens of a value are numbered consecutively from `1` in emission order, one per token, with no gaps and no stacked positions, so a phrase query matches the order the expression produced.
 
 | Input | `EXPRESSION` | Tokens |
 |---|---|---|
-| `Hello, World! FOO bar` | `(lambda x: regexp_split_to_array(lower(x), '\W+'))` | `hello`, `world`, `foo`, `bar` |
-| `Foo BAR baz` | `lower() \| string_split(' ')` | `foo`, `bar`, `baz` |
-| `  hello  ` | `(lambda x: upper(trim(x)))` | `HELLO` |
-| `Ab` | `(lambda x: list_value(upper(x), NULL, lower(x)))` | `AB`, `ab` |
-| `skip` | `(lambda x: nullif(x, 'skip'))` | _(none — the value is rejected)_ |
-| `ab` | `(lambda x: x::BLOB)` | one `BLOB` token holding the two bytes of `ab` |
+| `Hello, World! FOO bar` | `transform_tokens(lambda x: regexp_split_to_array(lower(x), '\W+'))` | `hello`, `world`, `foo`, `bar` |
+| `Foo BAR baz` | `transform_tokens(lambda x: lower(x)) \| transform_tokens(lambda x: string_split(x, ' '))` | `foo`, `bar`, `baz` |
+| `  hello  ` | `transform_tokens(lambda x: upper(trim(x)))` | `HELLO` |
+| `Ab` | `transform_tokens(lambda x: list_value(upper(x), NULL, lower(x)))` | `AB`, `ab` |
+| `skip` | `transform_tokens(lambda x: nullif(x, 'skip'))` | _(none — the value is rejected)_ |
+| `ab` | `transform_tokens(lambda x: x::BLOB)` | one `BLOB` token holding the two bytes of `ab` |
 
 The expressions above are written as they read; inside the statement each single quote is doubled.
 
-A `NULL` result rejects the value, which then contributes no tokens at all; `ts_lexize` and the tokenizer functions return `NULL` for a rejected value, while a value that is accepted but produces no tokens returns an empty array. A `NULL` element inside a list is dropped on its own and the surrounding elements are still emitted. An empty list accepts the value and produces no tokens. `NULL` rows never reach the expression. Watch for `NULL` constants in null-propagating functions: `replace(input, NULL, 'x')` is `NULL` for every value, so every value is rejected.
+A `NULL` result rejects the value, which then contributes no tokens at all; `ts_lexize` and the tokenizer functions return `NULL` for a rejected value, while a value that is accepted but produces no tokens returns an empty array. A `NULL` element inside a list is dropped on its own and the surrounding elements are still emitted. An empty list accepts the value and produces no tokens. `NULL` rows never reach the expression. Watch for `NULL` constants in null-propagating functions: `transform_tokens(lambda x: replace(x, NULL, 'x'))` is `NULL` for every value, so every value is rejected.
 
 A `BLOB`-returning expression types the tokens as `BLOB`, and their bytes are indexed as raw byte terms — the template performs no UTF-8 validation or conversion of its own. `ts_lexize` then returns `BLOB[]`, and the dictionary name has to be a constant: `ts_lexize` refuses a non-constant name for a dictionary that produces `BLOB` tokens. A step of a [`pipeline`](./pipeline/index.md) after it reads those bytes.
 
-The expression is bound for the type of the value it reads. On a `BYTEA` column, and after a step that emits bytes, its argument is `BLOB`: `(lambda x: hex(x))` indexes the column's raw bytes, while an expression that only takes text, such as `(lambda x: upper(x))`, refuses the index because `upper` has no `BLOB` form. `CREATE TEXT SEARCH DICTIONARY` binds the expression for `VARCHAR`, then for `BLOB`, and refuses the dictionary only when it binds for neither. An index keeps the expression as it was bound when the index was created.
+The expression is bound for the type of the value it reads. On a `BYTEA` column, and after a step that emits bytes, its argument is `BLOB`: `transform_tokens(lambda x: hex(x))` indexes the column's raw bytes, while an expression that only takes text, such as `transform_tokens(lambda x: upper(x))`, refuses the index because `upper` has no `BLOB` form. `CREATE TEXT SEARCH DICTIONARY` binds the expression for `VARCHAR`, then for `BLOB`, and refuses the dictionary only when it binds for neither. An index keeps the expression as it was bound when the index was created.
 
 - `sql: the expression depends on the session` — the result would follow from a setting rather than from the value alone, as `x::VARCHAR` on `BLOB` does through `bytea_output` and a cast to `TIMESTAMPTZ` does through `TimeZone`.
 

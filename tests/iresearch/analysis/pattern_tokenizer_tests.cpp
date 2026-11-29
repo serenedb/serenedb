@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "token_sink_utils.hpp"
 
@@ -39,7 +40,7 @@ class PatternTokenizerTests : public ::testing::Test {};
 irs::analysis::Tokenizer::ptr MakePattern(std::string_view pattern,
                                           int group = -1) {
   return irs::analysis::PatternTokenizer::Make(
-    {.pattern = std::string{pattern}, .group = group});
+    {.pattern = std::string{pattern}, .group = group}, tests::MakeCtx());
 }
 
 void AssertTokenStreamContents(
@@ -160,18 +161,23 @@ TEST_F(PatternTokenizerTests, test_no_match) {
 TEST_F(PatternTokenizerTests, test_bad_regex) {
   // Invalid regex should make analyzer construction fail
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = -1}));
+    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = -1},
+    tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = 1}));
+    irs::analysis::PatternTokenizer::Options{.pattern = "(", .group = 1},
+    tests::MakeCtx()));
 }
 
 TEST_F(PatternTokenizerTests, test_group_out_of_range) {
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = "(a)", .group = 2}));
+    irs::analysis::PatternTokenizer::Options{.pattern = "(a)", .group = 2},
+    tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = 1}));
+    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = 1},
+    tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -2}));
+    irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -2},
+    tests::MakeCtx()));
 }
 
 TEST_F(PatternTokenizerTests, test_split_empty_matches_keep_bytes) {
@@ -404,7 +410,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // Valid: pattern only, default group -1 (split mode)
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
-      irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -1});
+      irs::analysis::PatternTokenizer::Options{.pattern = ",", .group = -1},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     std::string_view data("a,b,c");
@@ -416,7 +423,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
       irs::analysis::PatternTokenizer::Options{.pattern = "'([^']+)'",
-                                               .group = 1});
+                                               .group = 1},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     std::string_view data("a 'foo' b 'bar'");
@@ -427,7 +435,8 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // Valid: group omitted -> default -1
   {
     auto stream = irs::analysis::PatternTokenizer::Make(
-      irs::analysis::PatternTokenizer::Options{.pattern = ":"});
+      irs::analysis::PatternTokenizer::Options{.pattern = ":"},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     std::string_view data("a:b:c");
@@ -440,11 +449,11 @@ TEST_F(PatternTokenizerTests, test_make_options) {
   // rejections. With the direct-Options API, the absence of a pattern
   // collapses to a default-initialized empty `pattern` field.
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{}));
+    irs::analysis::PatternTokenizer::Options{}, tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.pattern = ""}));
+    irs::analysis::PatternTokenizer::Options{.pattern = ""}, tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::PatternTokenizer::Make(
-    irs::analysis::PatternTokenizer::Options{.group = 0}));
+    irs::analysis::PatternTokenizer::Options{.group = 0}, tests::MakeCtx()));
 
   // Legacy JSON-parser cases with no direct-API analogue: the typed
   // Options struct makes "pattern not a string", "not an object",

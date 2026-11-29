@@ -97,8 +97,12 @@ CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256)
     WITH (frequency, norm);
 ----
-db error: ERROR: split_text(): unknown option "norm_row_group_size"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("norm_row_group_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # The option is gone whatever it is written next to: it used to require
@@ -108,8 +112,12 @@ query error
 CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256);
 ----
-db error: ERROR: split_text(): unknown option "norm_row_group_size"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("norm_row_group_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 query error
@@ -117,8 +125,12 @@ CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 256)
     WITH (norm = false);
 ----
-db error: ERROR: split_text(): unknown option "norm_row_group_size"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("norm_row_group_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # A value that used to be rejected on its own account is rejected by name now.
@@ -127,8 +139,12 @@ CREATE TEXT SEARCH DICTIONARY bad_norm AS
     split_text(norm_row_group_size := 0)
     WITH (frequency, norm);
 ----
-db error: ERROR: split_text(): unknown option "norm_row_group_size"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("norm_row_group_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 statement ok

@@ -161,7 +161,7 @@ DICTS = {
     "gdm_f64": "encode_geojson(coding := 's2latlngf64')",
     "gdm_u32": "encode_geojson(coding := 's2latlngu32')",
     "gdm_centroid_s2": "encode_geojson(type := 'centroid', coding := 's2point')",
-    "gdm_geopoint": "encode_geopoint('lat', 'lng')",
+    "gdm_geopoint": "encode_geopoint(latitude := 'lat', longitude := 'lng')",
 }
 for name, template in DICTS.items():
     t.dictionary(name, template)

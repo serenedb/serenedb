@@ -45,7 +45,9 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
     std::vector<std::string> mask;
     std::string stopwords_path;
   };
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "remove_stopwords";
@@ -53,10 +55,6 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
 
   explicit StopwordsTokenizer(
     duckdb::shared_ptr<const StopwordSet> stopwords) noexcept;
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
-  }
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

@@ -36,24 +36,28 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
   return id;
 }
 
-void BindNode(TokenizerConfig& node, const duckdb::LogicalType& input,
-              BindContext& ctx) {
-  node.terms = std::visit(
-    [&]<typename Options>(Options& opts) {
-      if constexpr (requires { Options::Owner::BindInput(opts, input, ctx); }) {
-        return Options::Owner::BindInput(opts, input, ctx);
+BoundTokenizerOptions BindConfig(TokenizerOptions definition,
+                                 const duckdb::LogicalType& input,
+                                 BindContext& ctx) {
+  BoundTokenizerOptions bound;
+  bound.terms = std::visit(
+    [&]<typename Options>(Options& def) {
+      using Owner = typename Options::Owner;
+      using Bound = typename BoundOf<Owner>::type;
+      auto& out = bound.config.template emplace<Bound>();
+      if constexpr (!std::is_same_v<Bound, Options>) {
+        return Owner::Bind(std::move(def), out, input, ctx);
       } else {
-        return TextOrBytes(Options::Owner::type_name(), input);
+        out = std::move(def);
+        if constexpr (requires { Owner::Bind(out, input, ctx); }) {
+          return Owner::Bind(out, input, ctx);
+        } else {
+          return TextOrBytes(Owner::type_name(), input);
+        }
       }
     },
-    node.config);
-  node.input = input.id();
-}
-
-TokenizerConfig BindInput(const TokenizerConfig& definition,
-                          const duckdb::LogicalType& input, BindContext& ctx) {
-  auto bound = Clone(definition);
-  BindNode(bound, input, ctx);
+    definition.config);
+  bound.input = input.id();
   return bound;
 }
 

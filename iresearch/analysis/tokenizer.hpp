@@ -26,9 +26,11 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
 #include <duckdb/planner/expression.hpp>
+#include <duckdb/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "iresearch/analysis/scan_sink.hpp"
 #include "iresearch/analysis/text/classify/block_masks.hpp"
@@ -139,6 +141,27 @@ struct BindContext {
   absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
 };
 
+struct MakeContext {
+  duckdb::LogicalTypeId input;
+  duckdb::SharedObjectCache& cache;
+};
+
+template<typename T, typename Config>
+struct ChildOptions {
+  using Owner = T;
+  std::vector<std::unique_ptr<Config>> children;
+};
+
+template<typename T, typename Config>
+auto SerdeFields(ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
+template<typename T, typename Config>
+auto SerdeFields(const ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
 duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
                                   const duckdb::LogicalType& input);
 
@@ -146,11 +169,12 @@ class Tokenizer {
  public:
   using ptr = std::unique_ptr<Tokenizer>;
 
+  explicit Tokenizer(TokenTraits traits) noexcept : _traits{traits} {}
   virtual ~Tokenizer() = default;
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
-  virtual TokenTraits Traits() const noexcept = 0;
+  TokenTraits Traits() const noexcept { return _traits; }
 
   virtual void Bind(duckdb::ClientContext& /*ctx*/) {}
 
@@ -213,6 +237,9 @@ class Tokenizer {
       return true;
     });
   }
+
+ private:
+  TokenTraits _traits;
 };
 
 // The generic per-block preparation step: derive only the facts some
@@ -243,6 +270,7 @@ class TypedTokenizer : public Tokenizer {
  public:
   using Tokenizer::Fill;
   using Tokenizer::FillTokens;
+  using Tokenizer::Tokenizer;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Impl>::id();
@@ -276,7 +304,7 @@ class TypedTokenizer : public Tokenizer {
                           uint32_t count, doc_id_t first_doc, TokenSink& sink,
                           FillCtx ctx) final {
     auto* impl = static_cast<Impl*>(this);
-    SDB_ASSERT(!impl->Impl::Traits().keyword || impl->Impl::Traits().unique);
+    SDB_ASSERT(!impl->Traits().keyword || impl->Traits().unique);
     const auto* data =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
     ctx.traits = ComputeBlockTraits(

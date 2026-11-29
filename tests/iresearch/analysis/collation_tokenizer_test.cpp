@@ -29,6 +29,7 @@
 #include <text_locale.hpp>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -39,7 +40,8 @@ inline irs::analysis::Tokenizer::ptr MakeCollation(
   return irs::analysis::CollationTokenizer::Make(
     irs::analysis::CollationTokenizer::Options{
       .locale = duckdb::text::Locale::FromName(locale_name),
-    });
+    },
+    tests::MakeCtx());
 }
 
 irs::bstring ReferenceKey(std::string_view locale_name, std::string_view data) {
@@ -134,7 +136,7 @@ TEST(collation_token_stream_test, construct_from_str) {
   }
 
   ASSERT_ANY_THROW(irs::analysis::CollationTokenizer::Make(
-    irs::analysis::CollationTokenizer::Options{}));
+    irs::analysis::CollationTokenizer::Options{}, tests::MakeCtx()));
 }
 
 TEST(collation_token_stream_test, check_collation) {

@@ -71,7 +71,7 @@ irs::bytes_view Bytes(std::string_view text) {
 
 class DenseWords final : public irs::analysis::TypedTokenizer<DenseWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  DenseWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_dense_words";
@@ -89,9 +89,8 @@ class DenseWords final : public irs::analysis::TypedTokenizer<DenseWords> {
 
 class StackedWords final : public irs::analysis::TypedTokenizer<StackedWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  StackedWords() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_stacked_words";
@@ -116,7 +115,7 @@ class StackedWords final : public irs::analysis::TypedTokenizer<StackedWords> {
 class RejectingWords final
   : public irs::analysis::TypedTokenizer<RejectingWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  RejectingWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_rejecting_words";
@@ -135,7 +134,7 @@ class RejectingWords final
 class ProgressWords final
   : public irs::analysis::TypedTokenizer<ProgressWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  ProgressWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_progress_words";

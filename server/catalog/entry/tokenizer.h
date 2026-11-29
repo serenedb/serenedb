@@ -36,10 +36,16 @@
 
 namespace sdb::catalog {
 
-std::string PackTokenizerConfig(const irs::analysis::TokenizerConfig& config);
+std::string PackTokenizerOptions(const irs::analysis::TokenizerOptions& config);
 
-irs::analysis::TokenizerConfig UnpackTokenizerConfig(std::string_view name,
-                                                     std::string_view bytes);
+std::string PackTokenizerOptions(
+  const irs::analysis::BoundTokenizerOptions& config);
+
+irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
+                                                       std::string_view bytes);
+
+irs::analysis::BoundTokenizerOptions UnpackBoundOptions(std::string_view name,
+                                                        std::string_view bytes);
 
 class TokenizerBinding final
   : public std::enable_shared_from_this<TokenizerBinding> {
@@ -58,21 +64,23 @@ class TokenizerBinding final
 
   using TokenizerWrapper = std::unique_ptr<irs::analysis::Tokenizer, Deleter>;
 
-  explicit TokenizerBinding(irs::analysis::TokenizerConfig config)
-    : _config{std::move(config)} {}
+  explicit TokenizerBinding(irs::analysis::BoundTokenizerOptions config)
+    : _config{std::move(config)}, _traits{irs::analysis::TraitsOf(_config)} {}
 
   TokenizerWrapper Acquire(duckdb::ClientContext& context) const;
 
-  const irs::analysis::TokenizerConfig& Config() const noexcept {
+  const irs::analysis::BoundTokenizerOptions& Config() const noexcept {
     return _config;
   }
+  irs::TokenTraits Traits() const noexcept { return _traits; }
   duckdb::LogicalTypeId Input() const noexcept { return _config.input; }
   duckdb::LogicalTypeId Terms() const noexcept { return _config.terms; }
 
  private:
   void Release(irs::analysis::Tokenizer::ptr analyzer) const noexcept;
 
-  irs::analysis::TokenizerConfig _config;
+  irs::analysis::BoundTokenizerOptions _config;
+  irs::TokenTraits _traits;
   mutable absl::Mutex _mutex;
   mutable std::vector<irs::analysis::Tokenizer::ptr> _pool
     ABSL_GUARDED_BY(_mutex);
@@ -85,7 +93,7 @@ class Tokenizer final {
   using Deleter = TokenizerBinding::Deleter;
   using TokenizerWrapper = TokenizerBinding::TokenizerWrapper;
 
-  Tokenizer(search::Features features, irs::analysis::TokenizerConfig config)
+  Tokenizer(search::Features features, irs::analysis::TokenizerOptions config)
     : _config{std::move(config)}, _features{features} {}
 
   TokenizerBindingRef Bind(duckdb::ClientContext& context,
@@ -94,7 +102,7 @@ class Tokenizer final {
   TokenizerBindingRef Intern(std::string_view name,
                              std::string_view bound) const;
 
-  const irs::analysis::TokenizerConfig& Config() const noexcept {
+  const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
   }
 
@@ -102,9 +110,9 @@ class Tokenizer final {
 
  private:
   TokenizerBindingRef Intern(std::string packed,
-                             irs::analysis::TokenizerConfig bound) const;
+                             irs::analysis::BoundTokenizerOptions bound) const;
 
-  irs::analysis::TokenizerConfig _config;
+  irs::analysis::TokenizerOptions _config;
   search::Features _features;
   mutable absl::Mutex _mutex;
   mutable irs::containers::FlatHashMap<std::string, TokenizerBindingRef>
@@ -128,7 +136,7 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
 
   const TokenizerRef& GetTokenizer() const noexcept { return _tokenizer; }
 
-  const irs::analysis::TokenizerConfig& Config() const noexcept {
+  const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _tokenizer->Config();
   }
 

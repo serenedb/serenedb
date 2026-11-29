@@ -29,6 +29,7 @@
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/coding.hpp>
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -49,8 +50,12 @@ namespace irs::tests {
 
 template<typename Owner>
 inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
-  typename Owner::Options opts) {
-  return Owner::Make(std::move(opts));
+  typename Owner::Options opts,
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
+  return Owner::Make(
+    opts,
+    {.input = input,
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
 }
 
 }  // namespace irs::tests
@@ -1848,8 +1853,8 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePoint) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  opts.wkb = true;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
@@ -1870,8 +1875,8 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePolygon) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Shape;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  opts.wkb = true;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
@@ -1899,8 +1904,8 @@ TEST(GeoJsonTokenizerShapeTest, rejectsShapeVsTypeMismatch) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  opts.wkb = true;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
 
@@ -1974,8 +1979,7 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
 
 TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
   GeoPointTokenizer::Options opts;
-  opts.wkb = true;
-  GeoPointTokenizer a{opts};
+  GeoPointTokenizer a{opts, true};
 
   WkbBuilder b;
   b.Header(1).PutXY(6.5, 50.3);
@@ -1991,8 +1995,7 @@ TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
 
 TEST(GeoPointTokenizerShapeTest, rejectsNonPoint) {
   GeoPointTokenizer::Options opts;
-  opts.wkb = true;
-  GeoPointTokenizer a{opts};
+  GeoPointTokenizer a{opts, true};
 
   WkbBuilder b;
   b.Header(3)

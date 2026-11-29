@@ -243,11 +243,8 @@ class PathHierarchyTokenizerImpl final
     public PathHierarchyTokenizer {
  public:
   explicit PathHierarchyTokenizerImpl(Options&& options) noexcept
-    : PathHierarchyTokenizer(std::move(options)) {}
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = NoReplacement};
-  }
+    : TypedTokenizer<PathHierarchyTokenizerImpl>{TraitsFor(options)},
+      PathHierarchyTokenizer(std::move(options)) {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
@@ -326,18 +323,20 @@ struct Type<
 }  // namespace irs
 namespace irs::analysis {
 
-Tokenizer::ptr PathHierarchyTokenizer::Make(Options opts) {
-  if (opts.delimiter.empty()) {
+Tokenizer::ptr PathHierarchyTokenizer::Make(const Options& bound,
+                                            const MakeContext& /*ctx*/) {
+  if (bound.delimiter.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("expand_path: empty delimiter"));
   }
 
+  const bool no_replacement = KeepsDelimiter(bound);
+  auto opts = bound;
   if (opts.replacement.empty()) {
     opts.replacement = opts.delimiter;
   }
 
   const bool single_char = (opts.delimiter.size() == 1);
-  const bool no_replacement = (opts.delimiter == opts.replacement);
 
   return Resolve(opts.reverse, [&]<bool Reverse> {
     return Resolve(single_char, [&]<bool SingleChar> {

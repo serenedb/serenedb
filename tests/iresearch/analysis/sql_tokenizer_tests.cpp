@@ -35,8 +35,8 @@ namespace {
 
 using irs::analysis::SqlTokenizer;
 
-irs::analysis::TokenizerConfig Sql(std::string expression) {
-  return irs::analysis::TokenizerConfig{
+irs::analysis::TokenizerOptions Sql(std::string expression) {
+  return irs::analysis::TokenizerOptions{
     SqlTokenizer::Options{.expression = std::move(expression)}};
 }
 
@@ -135,12 +135,14 @@ TEST(SqlTokenizerTest, emptyListAcceptsValueWithoutTokens) {
 TEST(SqlTokenizerTest, pipelineNullDropKeepsStackedPositions) {
   std::vector<irs::analysis::Tokenizer::ptr> stages;
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "}));
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    tests::MakeCtx()));
   stages.emplace_back(irs::analysis::NGramTokenizer::Make(
     {.min_gram = 2,
      .max_gram = 3,
      .preserve_original = false,
-     .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8}));
+     .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8},
+    tests::MakeCtx()));
   stages.emplace_back(
     tests::MakeBound(Sql("CASE WHEN length(input) >= 3 THEN input END")));
   irs::analysis::PipelineTokenizer pipe{std::move(stages)};
@@ -216,9 +218,9 @@ TEST(SqlTokenizerTest, rebindAcrossPoolCycles) {
 
 TEST(SqlTokenizerTest, storedExpressionThatDoesNotReadNamesTheStage) {
   auto bound = tests::Bound(Sql("upper(input)"));
-  auto& opts = std::get<SqlTokenizer::Options>(bound.config);
-  opts.bound.resize(opts.bound.size() / 2);
-  auto a = irs::analysis::CreateTokenizer(std::move(bound), tests::Cache());
+  auto& sql = std::get<SqlTokenizer::Bound>(bound.config);
+  sql.bound.resize(sql.bound.size() / 2);
+  auto a = irs::analysis::CreateTokenizer(bound, tests::Cache());
   try {
     a->Bind(tests::EngineContext());
     FAIL() << "a truncated expression bound";
@@ -264,8 +266,8 @@ TEST(SqlTokenizerTest, userMacroRejected) {
     .client = *conn.context,
     .row_alone = tests::AnyExpression,
   };
-  ASSERT_THROW(irs::analysis::BindInput(Sql("sql_tok_test_up(input)"),
-                                        duckdb::LogicalType::VARCHAR, ctx),
+  ASSERT_THROW(irs::analysis::BindConfig(Sql("sql_tok_test_up(input)"),
+                                         duckdb::LogicalType::VARCHAR, ctx),
                irs::SqlException);
 }
 

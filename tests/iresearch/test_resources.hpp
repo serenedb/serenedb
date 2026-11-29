@@ -22,6 +22,7 @@
 
 #include <duckdb.hpp>
 #include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {
@@ -32,6 +33,11 @@ inline duckdb::DatabaseInstance& Database() {
 
 inline duckdb::SharedObjectCache& Cache() {
   return Database().GetSharedObjectCache();
+}
+
+inline irs::analysis::MakeContext MakeCtx(
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
+  return {.input = input, .cache = Cache()};
 }
 
 duckdb::ClientContext& EngineContext();

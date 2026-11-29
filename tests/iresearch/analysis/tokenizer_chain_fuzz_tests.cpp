@@ -45,12 +45,12 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::PipelineTokenizer;
 using irs::analysis::Tokenizer;
-using irs::analysis::TokenizerConfig;
+using irs::analysis::TokenizerOptions;
 using irs::analysis::UnionTokenizer;
 
 duckdb::ClientContext& Context() { return tests::EngineContext(); }
 
-Tokenizer::ptr Build(const TokenizerConfig& config) {
+Tokenizer::ptr Build(const TokenizerOptions& config) {
   auto tokenizer = tests::MakeBound(config);
   if (tokenizer) {
     tokenizer->Bind(Context());
@@ -58,24 +58,24 @@ Tokenizer::ptr Build(const TokenizerConfig& config) {
   return tokenizer;
 }
 
-std::unique_ptr<TokenizerConfig> Child(const Spec& spec) {
-  return std::make_unique<TokenizerConfig>(spec.config());
+std::unique_ptr<TokenizerOptions> Child(const Spec& spec) {
+  return std::make_unique<TokenizerOptions>(spec.config());
 }
 
-TokenizerConfig Chain(std::span<const Spec* const> stages) {
+TokenizerOptions Chain(std::span<const Spec* const> stages) {
   PipelineTokenizer::Options opts;
   for (const auto* spec : stages) {
     opts.children.push_back(Child(*spec));
   }
-  return TokenizerConfig{std::move(opts)};
+  return TokenizerOptions{std::move(opts)};
 }
 
-TokenizerConfig Branches(std::span<const Spec* const> members) {
+TokenizerOptions Branches(std::span<const Spec* const> members) {
   UnionTokenizer::Options opts;
   for (const auto* spec : members) {
     opts.children.push_back(Child(*spec));
   }
-  return TokenizerConfig{std::move(opts)};
+  return TokenizerOptions{std::move(opts)};
 }
 
 std::optional<std::vector<std::string>> Terms(Tokenizer& tokenizer,
@@ -250,13 +250,13 @@ TEST(TokenizerChainFuzz, NestedPipelineEqualsFlatPipeline) {
     std::uniform_int_distribution<size_t> cut{1, stages.size() - 1};
     const auto split = cut(rng);
     PipelineTokenizer::Options nested;
-    nested.children.push_back(
-      std::make_unique<TokenizerConfig>(Chain(std::span{stages}.first(split))));
+    nested.children.push_back(std::make_unique<TokenizerOptions>(
+      Chain(std::span{stages}.first(split))));
     for (const auto* spec : std::span{stages}.subspan(split)) {
       nested.children.push_back(Child(*spec));
     }
     auto flat = Build(Chain(stages));
-    auto grouped = Build(TokenizerConfig{std::move(nested)});
+    auto grouped = Build(TokenizerOptions{std::move(nested)});
     ASSERT_NE(nullptr, flat);
     ASSERT_NE(nullptr, grouped);
     for (const auto& value : Values(stages, Seed() + iter, 2)) {

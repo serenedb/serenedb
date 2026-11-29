@@ -1150,7 +1150,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY btext_words AS split_text(case := 'lower')
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY btext_hex AS (lambda x: hex(x::BLOB))
+CREATE TEXT SEARCH DICTIONARY btext_hex AS transform_tokens(lambda x: hex(x::BLOB))
 
 statement ok
 CREATE TABLE btext(id INTEGER PRIMARY KEY, w BYTEA, h BYTEA)
@@ -1208,10 +1208,10 @@ terms
 {C3A9C3A9}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY btext_cast AS (lambda x: x::VARCHAR)
+CREATE TEXT SEARCH DICTIONARY btext_cast AS transform_tokens(lambda x: x::VARCHAR)
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY btext_upper AS (lambda x: upper(x))
+CREATE TEXT SEARCH DICTIONARY btext_upper AS transform_tokens(lambda x: upper(x))
 
 statement error
 CREATE INDEX btext_cast_idx ON bfilter USING inverted(id, w btext_cast)
@@ -1229,7 +1229,7 @@ db error: ERROR: Column 'w': sql: No function matches the given name and argumen
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY btext_b64 AS to_base64()
+CREATE TEXT SEARCH DICTIONARY btext_b64 AS transform_tokens(lambda x: to_base64(x))
 
 statement ok
 CREATE TABLE bb64(id INTEGER PRIMARY KEY, b BYTEA)

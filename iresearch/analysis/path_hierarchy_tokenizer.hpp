@@ -41,7 +41,13 @@ class PathHierarchyTokenizer {
     return "expand_path";
   }
 
-  static Tokenizer::ptr Make(Options opts);
+  static bool KeepsDelimiter(const Options& opts) noexcept {
+    return opts.replacement.empty() || opts.replacement == opts.delimiter;
+  }
+  static TokenTraits TraitsFor(const Options& opts) noexcept {
+    return {.offsets = true, .stable = KeepsDelimiter(opts)};
+  }
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
  protected:
   explicit PathHierarchyTokenizer(Options&& options) noexcept;

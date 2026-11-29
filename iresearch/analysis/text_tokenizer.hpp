@@ -51,7 +51,12 @@ class TextTokenizer : private util::Noncopyable {
     Case convert = Case::Lower;
   };
 
-  static Tokenizer::ptr Make(Options opts);
+  static TokenTraits TraitsFor(const Options& opts) noexcept {
+    return {.offsets = true,
+            .stable = opts.convert == Case::None,
+            .keeps_ascii = true};
+  }
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   virtual ~TextTokenizer() = default;
 };

@@ -49,6 +49,8 @@
 #include <string>
 #include <vector>
 
+#include "test_resources.hpp"
+
 namespace {
 
 using Tokenizer = irs::analysis::MultiDelimitedTokenizer;
@@ -124,7 +126,7 @@ void ReportTokens(benchmark::State& state, size_t tokens, size_t bytes) {
 
 void BmSingleCharScan(benchmark::State& state) {
   const auto text = MakeText(",", static_cast<size_t>(state.range(0)));
-  auto stream = Tokenizer::Make({.delimiters = {Bytes(",")}});
+  auto stream = Tokenizer::Make({.delimiters = {Bytes(",")}}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -136,7 +138,8 @@ void BmSingleCharScan(benchmark::State& state) {
 void BmCharsScan(benchmark::State& state) {
   const auto text = MakeText(",", static_cast<size_t>(state.range(0)));
   auto stream = Tokenizer::Make(
-    {.delimiters = {Bytes(","), Bytes(";"), Bytes("|"), Bytes("\t")}});
+    {.delimiters = {Bytes(","), Bytes(";"), Bytes("|"), Bytes("\t")}},
+    tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -147,7 +150,8 @@ void BmCharsScan(benchmark::State& state) {
 
 void BmSingleScan(benchmark::State& state) {
   const auto text = MakeText("::", static_cast<size_t>(state.range(0)));
-  auto stream = Tokenizer::Make({.delimiters = {Bytes("::")}});
+  auto stream =
+    Tokenizer::Make({.delimiters = {Bytes("::")}}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -163,7 +167,8 @@ void BmSingleLenScan(benchmark::State& state) {
   const auto delimiter =
     kSeparatorChars.substr(0, static_cast<size_t>(state.range(0)));
   const auto text = MakeText(delimiter, static_cast<size_t>(state.range(1)));
-  auto stream = Tokenizer::Make({.delimiters = {Bytes(delimiter)}});
+  auto stream =
+    Tokenizer::Make({.delimiters = {Bytes(delimiter)}}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -179,7 +184,8 @@ void BmManyCharsScan(benchmark::State& state) {
   for (const char c : kDelimChars.substr(0, n)) {
     delimiters.push_back(Bytes(std::string_view{&c, 1}));
   }
-  auto stream = Tokenizer::Make({.delimiters = std::move(delimiters)});
+  auto stream =
+    Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -233,7 +239,8 @@ void BmGenericScan(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
   auto delimiters = MakeDelimiters(n);
   const auto text = MakeText("ABAA", 32);
-  auto stream = Tokenizer::Make({.delimiters = std::move(delimiters)});
+  auto stream =
+    Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -255,7 +262,8 @@ void BmGenericSharedPrefixScan(benchmark::State& state) {
     delimiters.push_back(Bytes(d));
   }
   const auto text = MakeText("AAAA", 32);
-  auto stream = Tokenizer::Make({.delimiters = std::move(delimiters)});
+  auto stream =
+    Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -270,7 +278,8 @@ void BmGenericBuild(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
   for (auto _ : state) {
     auto delimiters = MakeDelimiters(n);
-    auto stream = Tokenizer::Make({.delimiters = std::move(delimiters)});
+    auto stream =
+      Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
     benchmark::DoNotOptimize(stream.get());
   }
 }
@@ -286,7 +295,8 @@ void BmGenericSharedPrefixBuild(benchmark::State& state) {
       d[2] = static_cast<char>('A' + i / 26);
       delimiters.push_back(Bytes(d));
     }
-    auto stream = Tokenizer::Make({.delimiters = std::move(delimiters)});
+    auto stream =
+      Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
     benchmark::DoNotOptimize(stream.get());
   }
 }

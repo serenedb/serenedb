@@ -43,25 +43,26 @@ class FilterTokensTokenizer final
     size_t min_length{0};
     size_t max_length{0};
     std::string predicate;
-    duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
+  };
+  struct Bound {
+    using Owner = FilterTokensTokenizer;
+    size_t min_length{0};
+    size_t max_length{0};
     std::string bound;
   };
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  static constexpr TokenTraits kTraits{
+    .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
+  static ptr Make(const Bound& bound, const MakeContext& ctx);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "filter_tokens";
   }
 
-  FilterTokensTokenizer(Options opts, duckdb::SharedObjectCache& cache);
+  FilterTokensTokenizer(const Bound& bound, const MakeContext& ctx);
   ~FilterTokensTokenizer() override;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
-  }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return {.ascii = _by_length};

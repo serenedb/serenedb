@@ -82,9 +82,8 @@ class SortingOffsetTokenizer final
   }
 
   explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
-    : _inner{std::move(inner)} {}
-
-  irs::TokenTraits Traits() const noexcept final { return {.offsets = true}; }
+    : TypedTokenizer{irs::TokenTraits{.offsets = true}},
+      _inner{std::move(inner)} {}
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {

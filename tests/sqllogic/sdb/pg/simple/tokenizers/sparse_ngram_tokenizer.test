@@ -19,8 +19,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY sng_err2 AS
     split_text(covering := true)
 ----
-db error: ERROR: split_text(): unknown option "covering"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("covering" := BOOLEAN)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 # --- offset feature is not supported ---

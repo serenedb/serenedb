@@ -71,26 +71,29 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
   struct Options {
     using Owner = SqlTokenizer;
     std::string expression;
-    duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
+  };
+  struct Bound {
+    using Owner = SqlTokenizer;
     bool list = false;
     std::string bound;
   };
 
   static constexpr std::string_view type_name() noexcept { return "sql"; }
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
+  static TokenTraits TraitsFor(const Bound& bound) noexcept {
+    return {.unique = !bound.list};
+  }
+  static ptr Make(const Bound& bound, const MakeContext& ctx);
 
-  SqlTokenizer(const Options& opts, duckdb::SharedObjectCache& cache);
+  SqlTokenizer(const Bound& bound, const MakeContext& ctx);
   ~SqlTokenizer() override;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<SqlTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final { return {.unique = !_list}; }
 
   void Bind(duckdb::ClientContext& ctx) final;
   void Unbind() noexcept final;
@@ -108,7 +111,6 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
   duckdb::shared_ptr<SqlExpression> _expression;
   std::unique_ptr<SqlCall> _call;
   duckdb::LogicalType _input;
-  bool _list;
 };
 
 class SqlPredicate final : private util::Noncopyable {

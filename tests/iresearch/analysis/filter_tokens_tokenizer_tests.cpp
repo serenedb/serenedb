@@ -37,13 +37,13 @@ namespace {
 using irs::analysis::FilterTokensTokenizer;
 using Options = FilterTokensTokenizer::Options;
 
-Options Bound(Options opts) {
-  return std::get<Options>(
-    tests::Bound(irs::analysis::TokenizerConfig{std::move(opts)}).config);
+FilterTokensTokenizer::Bound Bind(Options opts) {
+  return std::get<FilterTokensTokenizer::Bound>(
+    tests::Bound(irs::analysis::TokenizerOptions{std::move(opts)}).config);
 }
 
 bool Passes(Options opts, std::string_view value) {
-  FilterTokensTokenizer stream{Bound(std::move(opts)), tests::Cache()};
+  FilterTokensTokenizer stream{Bind(std::move(opts)), tests::MakeCtx()};
   stream.Bind(tests::EngineContext());
   const auto tokens = tests::Analyze(stream, value);
   EXPECT_TRUE(tokens.has_value());
@@ -70,9 +70,10 @@ size_t RefChars(std::string_view value) {
 irs::analysis::PipelineTokenizer SplitThenFilter(Options opts) {
   std::vector<irs::analysis::Tokenizer::ptr> stages;
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "}));
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    tests::MakeCtx()));
   stages.emplace_back(
-    FilterTokensTokenizer::Make(Bound(std::move(opts)), tests::Cache()));
+    FilterTokensTokenizer::Make(Bind(std::move(opts)), tests::MakeCtx()));
   return irs::analysis::PipelineTokenizer{std::move(stages)};
 }
 
@@ -83,7 +84,7 @@ TEST(filter_tokens_tokenizer_test, consts) {
 }
 
 TEST(filter_tokens_tokenizer_test, traits) {
-  auto stream = FilterTokensTokenizer::Make({}, tests::Cache());
+  auto stream = FilterTokensTokenizer::Make({}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<FilterTokensTokenizer>::id(), stream->type());
   ASSERT_TRUE(stream->Traits().unique);
@@ -163,12 +164,11 @@ TEST(filter_tokens_tokenizer_test, predicate_and_length_combine) {
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_must_be_boolean) {
-  ASSERT_THROW(Bound({.predicate = "length(input)"}), irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = "length(input)"}), irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_rejects_subqueries) {
-  ASSERT_THROW(Bound({.predicate = "input IN (SELECT 'a')"}),
-               irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = "input IN (SELECT 'a')"}), irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, pipeline_drops_without_position_gaps) {
@@ -231,7 +231,7 @@ TEST(filter_tokens_tokenizer_test, column_fill_matches_per_value) {
   }
   const Options opts{
     .min_length = 2, .max_length = 40, .predicate = "input NOT LIKE 'http%'"};
-  FilterTokensTokenizer stream{Bound(opts), tests::Cache()};
+  FilterTokensTokenizer stream{Bind(opts), tests::MakeCtx()};
   stream.Bind(tests::EngineContext());
   std::vector<duckdb::string_t> vals;
   for (const auto& v : values) {

@@ -1,0 +1,211 @@
+# A template called with options only is a tokenizer value: its text is the
+# canonical definition, ts_lexize runs it, | chains it and a list unions it.
+
+query
+SELECT split_text(case := 'lower') AS t, pg_typeof(split_text()) AS type;
+----
+t	type
+split_text(case := 'lower')	text
+
+query
+SELECT generate_ngrams(min_gram := 2, max_gram := 3, preserve_original := true)::text AS t;
+----
+t
+generate_ngrams(preserve_original := true)
+
+query
+SELECT ts_lexize(split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8'), 'Running Dogs') AS tokens;
+----
+tokens
+{run,dog}
+
+query
+SELECT ts_lexize(split_text(case := 'lower'), ['Alpha Beta', 'Gamma']) AS tokens;
+----
+tokens
+{alpha,beta,gamma}
+
+query
+SELECT ts_lexize(split_text_csv(','), 'a,b') AS tokens;
+----
+tokens
+{a,b}
+
+query
+SELECT split_text_csv(',') | split_text_csv(';') AS chain;
+----
+chain
+split_text_csv(delimiter := ',') | split_text_csv(delimiter := ';')
+
+query
+SELECT ts_lexize([keyword(), generate_ngrams(min_gram := 2, max_gram := 2)] | keyword(), 'abc') AS tokens;
+----
+tokens
+{abc,ab,bc}
+
+query
+SELECT ts_lexize(generate_wildcard_ngrams(split_text_csv(' '), ngram_size := 3), 'ab') AS tokens;
+----
+tokens
+<slt:ignore>
+
+query
+SELECT ts_lexize(transform_tokens(lambda x: upper(trim(x))), '  abc ') AS tokens;
+----
+tokens
+{ABC}
+
+query
+SELECT ts_lexize(split_text() | filter_tokens(lambda w: length(w) > 2, max_length := 4), 'a bcd efghi') AS tokens;
+----
+tokens
+{bcd}
+
+query
+SELECT transform_tokens(lambda w: w || '!') AS t;
+----
+t
+transform_tokens(lambda w: (w || '!'))
+
+query
+SELECT ts_lexize(CASE WHEN length('x') = 1 THEN split_text(case := 'upper') ELSE keyword() END, 'a b') AS tokens;
+----
+tokens
+{A,B}
+
+
+# A call with a value is the function form, so a tokenizer in a query names
+# its options that have a default.
+
+query
+SELECT stem_words(['running'], 'en_US.UTF-8') AS tokens;
+----
+tokens
+{run}
+
+statement error
+SELECT ts_lexize(stem_words('en_US.UTF-8'), 'running');
+----
+db error: ERROR: <slt:ignore>
+
+
+# A tokenizer is not text: no function silently takes one as a string.
+
+statement error
+SELECT upper(split_text());
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT split_text(split_text());
+----
+db error: ERROR: split_text(): takes text or bytes, not a tokenizer
+
+
+statement error
+SELECT ts_lexize(transform_tokens('upper(x)'), 'a');
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ts_lexize(transform_tokens(lambda x, y: x), 'a');
+----
+db error: ERROR: transform_tokens(): the lambda takes exactly one parameter
+HINT: transform_tokens(lambda x: upper(x))
+
+
+statement error
+SELECT ts_lexize(transform_tokens(lambda x: 'constant'), 'a');
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT split_text(cas := 'lower');
+----
+db error: ERROR: <slt:ignore>
+
+
+# A string literal goes to the function form, never to the lambda form.
+
+query
+SELECT filter_tokens('abc', min_length := 2, max_length := 3) AS tokens;
+----
+tokens
+{abc}
+
+
+# In a dictionary every call is a tokenizer, so options also go by position.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_stem AS split_text(case := 'lower') | stem_words('en_US.UTF-8');
+
+query
+SELECT ts_lexize('tv_stem', 'Running Dogs') AS tokens;
+----
+tokens
+{run,dog}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_grams AS generate_ngrams(2, 2) | keyword();
+
+query
+SELECT ts_lexize('tv_grams', 'abc') AS tokens;
+----
+tokens
+{ab,bc}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_wild AS generate_wildcard_ngrams([split_text_csv(' '), keyword()], 2);
+
+query
+SELECT ts_lexize('tv_wild', 'ab') AS tokens;
+----
+tokens
+<slt:ignore>
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_derived AS tv_stem | remove_stopwords(['dog']);
+
+query
+SELECT ts_lexize('tv_derived', 'Running Dogs') AS tokens;
+----
+tokens
+{run}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_missing AS tv_nope | keyword();
+----
+db error: ERROR: text search dictionary "tv_nope" does not exist
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_text AS 'split_text()';
+----
+db error: ERROR: "'split_text()'" is not a tokenizer but VARCHAR
+
+
+# A pipeline headed by keyword() still runs its later stages when it indexes.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_kw_stem AS keyword() | stem_words('en_US.UTF-8') WITH (frequency);
+
+statement ok
+CREATE TABLE tv_docs (id INT PRIMARY KEY, word TEXT);
+
+statement ok
+INSERT INTO tv_docs VALUES (1, 'running'), (2, 'sleeping');
+
+statement ok
+CREATE INDEX tv_docs_idx ON tv_docs USING inverted (id, word tv_kw_stem);
+
+statement ok
+VACUUM tv_docs;
+
+query
+SELECT id FROM tv_docs WHERE word @@ 'run' ORDER BY id;
+----
+id
+1

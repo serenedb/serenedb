@@ -46,9 +46,9 @@ const std::vector<std::string> kStopwords = {"the", "and", "of", "a"};
 
 Tokenizer::ptr MakeHead(const duckdb::text::Locale& seg_locale) {
   if (seg_locale.IsBogus()) {
-    return TextTokenizer::Make({.convert = irs::Case::Lower});
+    return TextTokenizer::Make({.convert = irs::Case::Lower}, tests::MakeCtx());
   }
-  return IcuTextTokenizer::Make({.locale = seg_locale});
+  return IcuTextTokenizer::Make({.locale = seg_locale}, tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeNorm(bool lower) {
@@ -56,13 +56,13 @@ Tokenizer::ptr MakeNorm(bool lower) {
   o.locale = duckdb::text::Locale::FromName("en");
   o.case_convert = lower ? Case::Lower : Case::None;
   o.accent = false;
-  return NormalizingTokenizer::Make(std::move(o), tests::Cache());
+  return NormalizingTokenizer::Make(std::move(o), tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeStem() {
   StemmingTokenizer::Options o;
   o.locale = duckdb::text::Locale::FromName("en");
-  return StemmingTokenizer::Make(std::move(o));
+  return StemmingTokenizer::Make(std::move(o), tests::MakeCtx());
 }
 
 Tokenizer::ptr MakePipelineTextEn(
@@ -74,7 +74,7 @@ Tokenizer::ptr MakePipelineTextEn(
   {
     StopwordsTokenizer::Options s;
     s.mask = kStopwords;
-    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::Cache()));
+    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   subs.push_back(MakeStem());
   return std::make_unique<PipelineTokenizer>(std::move(subs));
@@ -92,7 +92,7 @@ Tokenizer::ptr MakePipelineTextEnNGram(size_t min_gram, size_t max_gram,
   {
     StopwordsTokenizer::Options s;
     s.mask = kStopwords;
-    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::Cache()));
+    subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   subs.push_back(MakeStem());
   {
@@ -102,7 +102,7 @@ Tokenizer::ptr MakePipelineTextEnNGram(size_t min_gram, size_t max_gram,
     o.preserve_original = preserve_original;
     o.stream_bytes_type = NGramTokenizer::InputType::UTF8;
     o.ngram_mode = NGramTokenizer::NGramMode::Prefix;
-    subs.push_back(NGramTokenizer::Make(std::move(o)));
+    subs.push_back(NGramTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));
 }
@@ -292,7 +292,7 @@ TEST(TextPipelineEquivalenceTest, loaded_stopwords_match_inline) {
     std::vector<Tokenizer::ptr> subs;
     subs.push_back(MakeHead(duckdb::text::Locale{}));
     subs.push_back(MakeNorm(false));
-    subs.push_back(StopwordsTokenizer::Make(std::move(stop), tests::Cache()));
+    subs.push_back(StopwordsTokenizer::Make(std::move(stop), tests::MakeCtx()));
     subs.push_back(MakeStem());
     return std::make_unique<PipelineTokenizer>(std::move(subs));
   };
@@ -306,11 +306,13 @@ TEST(TextPipelineEquivalenceTest, icu_sentence_segmentation) {
   using Accept = TextTokenizer::Options::Accept;
   auto def = TextTokenizer::Make({.separate = Separate::Sentence,
                                   .accept = Accept::Any,
-                                  .convert = irs::Case::None});
+                                  .convert = irs::Case::None},
+                                 tests::MakeCtx());
   auto icu = IcuTextTokenizer::Make(
     {.separate = IcuTextTokenizer::Options::Separate::Sentence,
      .accept = Accept::Any,
-     .locale = duckdb::text::Locale::FromName("en_US.UTF-8")});
+     .locale = duckdb::text::Locale::FromName("en_US.UTF-8")},
+    tests::MakeCtx());
   const std::vector<std::string> values = {
     "Hello world. Second sentence! And a third one?",
     "One sentence only",

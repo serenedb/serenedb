@@ -1,8 +1,15 @@
 # ERROR CASES
 
-statement error unknown option "case"
+statement error
 CREATE TEXT SEARCH DICTIONARY html_err1 AS
     strip_html(case := 'lower')
+----
+db error: ERROR: No function matches the given name and argument types 'strip_html("case" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	strip_html("value" ANY, join_inline_tags BOOLEAN := false) -> VARCHAR[]
+	strip_html(*, join_inline_tags BOOLEAN := false) -> tokenizer
+
+Did you mean "join_inline_tags"?
 
 
 # HTML STRIP TOKENIZER

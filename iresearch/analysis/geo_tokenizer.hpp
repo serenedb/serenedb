@@ -117,23 +117,22 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
     irs::geo::GeoOptions options;
     std::vector<std::string> latitude;
     std::vector<std::string> longitude;
-    bool wkb = false;
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{};
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  static duckdb::LogicalTypeId Bind(const Options& opts,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geopoint";
   }
 
-  explicit GeoPointTokenizer(const Options& options);
+  explicit GeoPointTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final { return {}; }
 
   size_t MemoryUsage() const noexcept final { return ScratchMemoryUsage(); }
 
@@ -179,25 +178,25 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
     irs::geo::GeoOptions options;
     Type type{Type::Shape};
     Coding coding{Coding::Source};
-    bool wkb = false;
   };
-  static analysis::Tokenizer::ptr Make(Options opts);
+  static analysis::Tokenizer::ptr Make(const Options& opts,
+                                       const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  static duckdb::LogicalTypeId Bind(const Options& opts,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
+
+  static TokenTraits TraitsFor(const Options& opts) noexcept {
+    return {.store = opts.coding != Coding::Source};
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geojson";
   }
 
-  explicit GeoJsonTokenizer(const Options& options);
+  explicit GeoJsonTokenizer(const Options& options, bool wkb = false);
 
   using GeoTokenizer::PrepareBatch;
-
-  TokenTraits Traits() const noexcept final {
-    return {.store = _coding != Coding::Source};
-  }
 
   size_t MemoryUsage() const noexcept final {
     return ScratchMemoryUsage() + _cache.capacity() * sizeof(S2LatLng) +

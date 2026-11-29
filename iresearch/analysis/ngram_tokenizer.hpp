@@ -65,26 +65,26 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   static constexpr std::string_view type_name() noexcept {
     return "generate_ngrams";
   }
-  static Tokenizer::ptr Make(Options opts);
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
-  explicit NGramTokenizer(Options&& options);
+  explicit NGramTokenizer(Options options);
 
   size_t min_gram() const noexcept { return _options.min_gram; }
   size_t max_gram() const noexcept { return _options.max_gram; }
   bool preserve_original() const noexcept { return _options.preserve_original; }
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Bind(const Options& opts,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& /*ctx*/) {
     const auto terms = TextOrBytes(type_name(), input);
     return opts.stream_bytes_type == InputType::Binary
              ? duckdb::LogicalTypeId::BLOB
              : terms;
   }
 
-  TokenTraits Traits() const noexcept final {
+  static TokenTraits TraitsFor(const Options& opts) noexcept {
     return {
-      .explicit_pos = !DenseFill(),
+      .explicit_pos = !DenseFill(opts),
       .offsets = true,
     };
   }
@@ -103,14 +103,15 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
  private:
-  bool PlainFill() const noexcept {
-    return !_options.preserve_original && _options.start_marker.empty() &&
-           _options.end_marker.empty();
+  static bool PlainFill(const Options& opts) noexcept {
+    return !opts.preserve_original && opts.start_marker.empty() &&
+           opts.end_marker.empty();
   }
 
-  bool DenseFill() const noexcept {
-    return PlainFill() && _options.ngram_mode == NGramMode::All &&
-           _options.min_gram == _options.max_gram;
+  static bool DenseFill(const Options& opts) noexcept {
+    const auto min_gram = std::max<size_t>(opts.min_gram, 1);
+    return PlainFill(opts) && opts.ngram_mode == NGramMode::All &&
+           std::max(opts.max_gram, min_gram) == min_gram;
   }
 
   Options _options;

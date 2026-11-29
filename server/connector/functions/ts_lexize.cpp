@@ -44,6 +44,7 @@
 #include "connector/common.h"
 #include "connector/functions/list_token_sink.hpp"
 #include "connector/functions/search.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/functions/ts_common.hpp"
 #include "connector/geo_validate.h"
 #include "pg/connection_context.h"
@@ -332,6 +333,7 @@ void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
     MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY()},
            duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic,
            TsLexizeBind<TsLexizeFunctionConstant<1>>));
+  set.AddFunction(MakeTokenizerLexize());
   loader.RegisterFunction(std::move(set));
 }
 

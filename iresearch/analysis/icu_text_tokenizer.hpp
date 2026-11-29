@@ -47,7 +47,8 @@ class IcuTextTokenizer : private util::Noncopyable {
     duckdb::text::Locale locale;
   };
 
-  static Tokenizer::ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   virtual ~IcuTextTokenizer() = default;
 };

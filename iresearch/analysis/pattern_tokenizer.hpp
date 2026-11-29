@@ -40,10 +40,11 @@ class PatternTokenizer : private util::Noncopyable {
   static constexpr std::string_view type_name() noexcept {
     return "split_by_pattern";
   }
-  static Tokenizer::ptr Make(Options opts);
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
+  static duckdb::LogicalTypeId Bind(const Options& opts,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
   static delim::Finder Detect(std::string_view pattern, int group = -1);
 };
 

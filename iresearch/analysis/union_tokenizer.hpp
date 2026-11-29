@@ -34,18 +34,18 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig;
+struct TokenizerOptions;
+struct BoundTokenizerOptions;
 
 class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  struct Options {
-    using Owner = UnionTokenizer;
-    std::vector<std::unique_ptr<TokenizerConfig>> children;
-  };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  using Options = ChildOptions<UnionTokenizer, TokenizerOptions>;
+  using Bound = ChildOptions<UnionTokenizer, BoundTokenizerOptions>;
+  static constexpr TokenTraits kTraits{.explicit_pos = true};
+  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept { return "union"; }
 
@@ -55,8 +55,6 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<UnionTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final { return {.explicit_pos = true}; }
 
   using Tokenizer::Fill;
 
@@ -112,13 +110,5 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   std::vector<Tokenizer::ptr> _subs;
   std::unique_ptr<SubSink> _sub_sink;
 };
-
-inline auto SerdeFields(UnionTokenizer::Options& options) {
-  return std::tie(options.children);
-}
-
-inline auto SerdeFields(const UnionTokenizer::Options& options) {
-  return std::tie(options.children);
-}
 
 }  // namespace irs::analysis

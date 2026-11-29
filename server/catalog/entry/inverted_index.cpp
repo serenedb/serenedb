@@ -21,6 +21,7 @@
 #include "catalog/entry/inverted_index.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
@@ -334,25 +335,35 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
   : _context{&context} {
   const bool temporary = catalog.GetAttached().IsTemporary();
   auto dictionaries = DictionaryCatalog(context, catalog);
+  const auto find = [&](const InvertedIndexField& field) {
+    const auto dict =
+      dictionaries
+        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
+        : nullptr;
+    if (!dict && temporary) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("text search dictionary with OID ",
+                              field.text_dictionary, " does not exist"));
+    }
+    return dict;
+  };
+  const auto intern = [](const TokenizerCatalogEntry& dict,
+                         const InvertedIndexField& field) {
+    return dict.GetTokenizer()->Intern(dict.name.GetIdentifierName(),
+                                       field.tokenizer);
+  };
+  const auto& bindings = config.Bindings();
   for (const auto& [field_id, field] : config.fields) {
     Field resolved;
     if (field.HasTextDictionary()) {
-      const auto dict =
-        dictionaries
-          ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-              dictionaries->GetCatalogTransaction(context),
-              field.text_dictionary)
-          : nullptr;
-      if (!dict && temporary) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                        ERR_MSG("text search dictionary with OID ",
-                                field.text_dictionary, " does not exist"));
-      }
+      const auto dict = find(field);
       if (!dict) {
         continue;
       }
-      resolved.binding = dict->GetTokenizer()->Intern(
-        dict->name.GetIdentifierName(), field.tokenizer);
+      const auto it = bindings.find(field_id);
+      resolved.binding =
+        it != bindings.end() ? it->second : intern(*dict, field);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;
@@ -432,6 +443,11 @@ InvertedIndexConfig::InvertedIndexConfig(
   for (const auto& [owner, field] : fields) {
     if (irs::field_limits::valid(field.synthetic_column)) {
       _owners.try_emplace(field.synthetic_column, owner);
+    }
+    if (field.HasTextDictionary() && !field.tokenizer.empty()) {
+      _bindings.try_emplace(
+        owner, std::make_shared<const TokenizerBinding>(UnpackBoundOptions(
+                 absl::StrCat(field.text_dictionary), field.tokenizer)));
     }
   }
 }

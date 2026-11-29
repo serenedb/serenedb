@@ -27,6 +27,7 @@
 #include <sstream>
 #include <text_locale.hpp>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -67,7 +68,8 @@ TEST(ngram_token_stream_test, construct) {
   {
     auto stream = irs::analysis::NGramTokenizer::Make(
       irs::analysis::NGramTokenizer::Options{
-        .min_gram = 1, .max_gram = 3, .preserve_original = true});
+        .min_gram = 1, .max_gram = 3, .preserve_original = true},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
     ASSERT_EQ(irs::Type<irs::analysis::NGramTokenizer>::id(), stream->type());
 
@@ -81,7 +83,8 @@ TEST(ngram_token_stream_test, construct) {
   {
     auto stream = irs::analysis::NGramTokenizer::Make(
       irs::analysis::NGramTokenizer::Options{
-        .min_gram = 0, .max_gram = 1, .preserve_original = false});
+        .min_gram = 0, .max_gram = 1, .preserve_original = false},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     auto& impl = dynamic_cast<irs::analysis::NGramTokenizer&>(*stream);
@@ -94,7 +97,8 @@ TEST(ngram_token_stream_test, construct) {
   {
     auto stream = irs::analysis::NGramTokenizer::Make(
       irs::analysis::NGramTokenizer::Options{
-        .min_gram = 2, .max_gram = 1, .preserve_original = false});
+        .min_gram = 2, .max_gram = 1, .preserve_original = false},
+      tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
 
     auto& impl = dynamic_cast<irs::analysis::NGramTokenizer&>(*stream);
@@ -105,7 +109,7 @@ TEST(ngram_token_stream_test, construct) {
 
   {
     auto stream = irs::analysis::NGramTokenizer::Make(
-      irs::analysis::NGramTokenizer::Options{});
+      irs::analysis::NGramTokenizer::Options{}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
   }
 
@@ -1300,9 +1304,10 @@ TEST(ngram_token_stream_test, next) {
 }
 
 TEST(ngram_token_stream_test, test_out_of_range_pos_issue) {
-  auto stream =
-    irs::analysis::NGramTokenizer::Make(irs::analysis::NGramTokenizer::Options{
-      .min_gram = 2, .max_gram = 3, .preserve_original = true});
+  auto stream = irs::analysis::NGramTokenizer::Make(
+    irs::analysis::NGramTokenizer::Options{
+      .min_gram = 2, .max_gram = 3, .preserve_original = true},
+    tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   for (size_t i = 0; i < 10000; ++i) {
     std::basic_stringstream<char> ss;
@@ -1333,7 +1338,8 @@ TEST(ngram_token_stream_test, test_load) {
         .min_gram = 5,
         .max_gram = 5,
         .preserve_original = false,
-        .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary});
+        .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::Binary},
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -1352,7 +1358,8 @@ TEST(ngram_token_stream_test, test_load) {
         .min_gram = 5,
         .max_gram = 5,
         .preserve_original = false,
-        .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8});
+        .stream_bytes_type = irs::analysis::NGramTokenizer::InputType::UTF8},
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 

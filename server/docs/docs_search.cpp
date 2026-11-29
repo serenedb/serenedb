@@ -58,6 +58,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -260,7 +261,10 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 };
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
-  return irs::analysis::TextTokenizer::Make({});
+  return irs::analysis::TextTokenizer::Make(
+    {},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
 }
 
 duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {

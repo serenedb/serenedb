@@ -27,6 +27,7 @@
 #include <iresearch/analysis/token_sink.hpp>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "token_sink_utils.hpp"
 
@@ -129,7 +130,8 @@ TEST_F(DelimitedTokenizerTests, test_quote) {
       {"abc", 0, 3}, {"def", 4, 9}, {"\"\"ghi", 10, 15}};
     AssertBlockTokens(",", "abc,\"def\",\"\"ghi", expected);
     auto stream = irs::analysis::DelimitedTokenizer::Make(
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","});
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","},
+      tests::MakeCtx());
     AssertBlockTokens(*stream, "abc,\"def\",\"\"ghi", expected);
   }
 
@@ -224,7 +226,8 @@ TEST_F(DelimitedTokenizerTests, test_load) {
   {
     std::string_view data("abc,def,ghi");  // quoted terms should be honoured
     auto stream = irs::analysis::DelimitedTokenizer::Make(
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","});
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","},
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -247,7 +250,7 @@ TEST_F(DelimitedTokenizerTests, test_load) {
   // .........................................................................
   {
     auto stream = irs::analysis::DelimitedTokenizer::Make(
-      irs::analysis::DelimitedTokenizer::Options{});
+      irs::analysis::DelimitedTokenizer::Options{}, tests::MakeCtx());
     ASSERT_NE(nullptr, stream);
   }
 }

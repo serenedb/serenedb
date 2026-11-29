@@ -9,7 +9,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY eng_err_bad_template AS
     edge_ngram_typo(min_gram := 2, max_gram := 3)
 ----
-db error: ERROR: unknown stage "edge_ngram_typo"
+db error: ERROR: Scalar Function with name edge_ngram_typo does not exist!
+Did you mean "era"?
 
 
 # --- Option not applicable (locale belongs to text/stem/...) ---
@@ -18,8 +19,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY eng_err_locale AS
     generate_ngrams(2, 3, mode := 'only_prefix', locale := 'en_US.UTF-8')
 ----
-db error: ERROR: generate_ngrams(): unknown option "locale"
-HINT: known names: min_gram, max_gram, preserve_original, input_type, start_marker, end_marker, mode
+db error: ERROR: No function matches the given name and argument types 'generate_ngrams("min_gram" := INTEGER_LITERAL, "max_gram" := INTEGER_LITERAL, "mode" := STRING_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_ngrams("value" ANY, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> VARCHAR[]
+	generate_ngrams(*, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> tokenizer
+
+Did you mean "mode"?
 
 
 # --- Unknown input_type ---

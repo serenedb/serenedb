@@ -21,7 +21,9 @@
 #include "pattern_tokenizer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <re2/re2.h>
 #include <re2/regexp.h>
 #include <util/utf.h>
@@ -55,13 +57,10 @@ class PatternRegexTokenizer final
   : public TypedTokenizer<PatternRegexTokenizer> {
  public:
   PatternRegexTokenizer(std::unique_ptr<re2::RE2>&& pattern, int group)
-    : _pattern{std::move(pattern)},
+    : TypedTokenizer{PatternTokenizer::kTraits},
+      _pattern{std::move(pattern)},
       _group{group},
       _matches(static_cast<size_t>(std::max(group, 0)) + 1) {}
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = true};
-  }
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink) {
@@ -259,13 +258,23 @@ bool MatchesAnyByte(re2::Regexp& re) {
 
 }  // namespace
 
-duckdb::LogicalTypeId PatternTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& /*ctx*/) {
+duckdb::LogicalTypeId PatternTokenizer::Bind(const Options& opts,
+                                             const duckdb::LogicalType& input,
+                                             BindContext& /*ctx*/) {
   const auto type = TextOrBytes(type_name(), input);
-  const re2::RE2 regex{opts.pattern, RegexOptions(opts.group)};
-  return regex.ok() && MatchesAnyByte(*regex.Regexp())
-           ? duckdb::LogicalTypeId::BLOB
-           : type;
+  if (!absl::StrContains(opts.pattern, "\\C")) {
+    return type;
+  }
+  re2::RegexpStatus status;
+  auto* regexp = re2::Regexp::Parse(
+    opts.pattern,
+    static_cast<re2::Regexp::ParseFlags>(RegexOptions(opts.group).ParseFlags()),
+    &status);
+  if (!regexp) {
+    return type;
+  }
+  absl::Cleanup release = [regexp] { regexp->Decref(); };
+  return MatchesAnyByte(*regexp) ? duckdb::LogicalTypeId::BLOB : type;
 }
 
 delim::Finder PatternTokenizer::Detect(std::string_view pattern, int group) {
@@ -276,7 +285,8 @@ delim::Finder PatternTokenizer::Detect(std::string_view pattern, int group) {
   return DetectSplit(regex, group);
 }
 
-Tokenizer::ptr PatternTokenizer::Make(Options opts) {
+Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
+                                      const MakeContext& /*ctx*/) {
   if (opts.pattern.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("split_by_pattern: empty pattern"));

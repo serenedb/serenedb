@@ -36,9 +36,15 @@ ts_lexize
 {unknown}
 
 # Required `synonyms` field cannot be omitted.
-statement error db error: ERROR: expand_solr_synonyms\(\): required option "synonyms" not given
+statement error
 CREATE TEXT SEARCH DICTIONARY syn_solr_missing AS
     expand_solr_synonyms()
+----
+db error: ERROR: No function matches the given name and argument types 'expand_solr_synonyms()'. You might need to add explicit type casts.
+	Candidate functions:
+	expand_solr_synonyms("value" ANY, synonyms VARCHAR) -> VARCHAR[]
+	expand_solr_synonyms(synonyms VARCHAR) -> tokenizer
+
 
 # Malformed input is rejected at DDL time.
 statement error db error: ERROR: expand_solr_synonyms: failed to parse synonyms: More than one explicit mapping specified on the line 1

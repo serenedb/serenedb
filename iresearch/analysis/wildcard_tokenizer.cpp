@@ -32,24 +32,28 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr WildcardTokenizer::Make(Options opts,
-                                       duckdb::SharedObjectCache& cache) {
-  const bool binary_terms = opts.base_analyzer ? opts.base_analyzer->terms ==
-                                                   duckdb::LogicalTypeId::BLOB
-                                               : opts.bytes;
+Tokenizer::ptr WildcardTokenizer::Make(const Bound& bound,
+                                       const MakeContext& ctx) {
+  const bool bytes = ctx.input == duckdb::LogicalTypeId::BLOB;
+  const bool binary_terms = bound.base_analyzer ? bound.base_analyzer->terms ==
+                                                    duckdb::LogicalTypeId::BLOB
+                                                : bytes;
   Tokenizer::ptr base;
-  if (opts.base_analyzer) {
-    base = CreateTokenizer(std::move(*opts.base_analyzer), cache);
+  if (bound.base_analyzer) {
+    base = CreateTokenizer(*bound.base_analyzer, ctx.cache);
   }
-  return std::make_unique<WildcardTokenizer>(std::move(base), opts.ngram_size,
-                                             opts.bytes, binary_terms);
+  return std::make_unique<WildcardTokenizer>(std::move(base), bound.ngram_size,
+                                             bytes, binary_terms);
 }
 
-duckdb::LogicalTypeId WildcardTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& ctx) {
-  opts.bytes = TextOrBytes(type_name(), input) == duckdb::LogicalTypeId::BLOB;
-  if (opts.base_analyzer) {
-    BindNode(*opts.base_analyzer, input, ctx);
+duckdb::LogicalTypeId WildcardTokenizer::Bind(Options def, Bound& out,
+                                              const duckdb::LogicalType& input,
+                                              BindContext& ctx) {
+  TextOrBytes(type_name(), input);
+  out.ngram_size = def.ngram_size;
+  if (def.base_analyzer) {
+    out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
+      BindConfig(std::move(*def.base_analyzer), input, ctx));
   }
   return duckdb::LogicalTypeId::BLOB;
 }
@@ -243,7 +247,8 @@ void WildcardTokenizer::EmitTerms(TokenSink& sink, size_t from) {
 WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
                                      size_t ngram_size, bool bytes,
                                      bool binary_terms)
-  : _analyzer{std::move(base_analyzer)},
+  : TypedTokenizer{kTraits},
+    _analyzer{std::move(base_analyzer)},
     _ngram{NGramTokenizer::Options{
       ngram_size,
       ngram_size,

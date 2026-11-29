@@ -111,7 +111,7 @@ class Doc {
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_dense_words";
@@ -130,9 +130,8 @@ class WhitespaceTokenizer final
 class ExplicitTokenizer final
   : public irs::analysis::TypedTokenizer<ExplicitTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  ExplicitTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_explicit_words";

@@ -427,29 +427,26 @@ const duckdb::Expression& SqlExpression::Deserialize(duckdb::ClientContext& ctx,
   return *_expr;
 }
 
-SqlTokenizer::SqlTokenizer(const Options& opts,
-                           duckdb::SharedObjectCache& cache)
-  : _expression{SqlExpression::Get(cache, opts.bound)},
-    _input{opts.input},
-    _list{opts.list} {
-  SDB_ASSERT(!opts.bound.empty());
+SqlTokenizer::SqlTokenizer(const Bound& bound, const MakeContext& ctx)
+  : Tokenizer{TraitsFor(bound)},
+    _expression{SqlExpression::Get(ctx.cache, bound.bound)},
+    _input{ctx.input} {
+  SDB_ASSERT(!bound.bound.empty());
 }
 
 SqlTokenizer::~SqlTokenizer() = default;
 
-Tokenizer::ptr SqlTokenizer::Make(Options opts,
-                                  duckdb::SharedObjectCache& cache) {
-  return std::make_unique<SqlTokenizer>(opts, cache);
+Tokenizer::ptr SqlTokenizer::Make(const Bound& bound, const MakeContext& ctx) {
+  return std::make_unique<SqlTokenizer>(bound, ctx);
 }
 
-duckdb::LogicalTypeId SqlTokenizer::BindInput(Options& opts,
-                                              const duckdb::LogicalType& input,
-                                              BindContext& ctx) {
+duckdb::LogicalTypeId SqlTokenizer::Bind(Options def, Bound& out,
+                                         const duckdb::LogicalType& input,
+                                         BindContext& ctx) {
   const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
-  auto bound = BindSql(ctx, type_name(), opts.expression, text);
-  opts.input = text.id();
-  opts.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
-  opts.bound = std::move(bound.bytes);
+  auto bound = BindSql(ctx, type_name(), def.expression, text);
+  out.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
+  out.bound = std::move(bound.bytes);
   return TermType(bound.type);
 }
 

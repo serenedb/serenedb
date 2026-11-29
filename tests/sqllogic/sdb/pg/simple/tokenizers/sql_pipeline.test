@@ -8,7 +8,7 @@ control substitution on
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_mid_norm AS
-    split_text_csv(',') | (lambda x: upper(trim(x)))
+    split_text_csv(',') | transform_tokens(lambda x: upper(trim(x)))
 
 query
 SELECT ts_lexize('sql_mid_norm', 'red, green ,blue');
@@ -18,7 +18,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_nested_lambda AS
-    (lambda x: list_transform(string_split(x, ' '), lambda w: upper(w) || x))
+    transform_tokens(lambda x: list_transform(string_split(x, ' '), lambda w: upper(w) || x))
 
 query
 SELECT ts_lexize('sql_nested_lambda', 'red green');
@@ -31,7 +31,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_mid_split AS
-    split_text_csv(' ') | string_split('-')
+    split_text_csv(' ') | transform_tokens(lambda x: string_split(x, '-'))
 
 query
 SELECT ts_lexize('sql_mid_split', 'a-b c-d');
@@ -44,7 +44,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_mid_then_stop AS
-    split_text_csv(',') | lower() | remove_stopwords(['the'])
+    split_text_csv(',') | transform_tokens(lambda x: lower(x)) | remove_stopwords(['the'])
 
 query
 SELECT ts_lexize('sql_mid_then_stop', 'The,Fox');

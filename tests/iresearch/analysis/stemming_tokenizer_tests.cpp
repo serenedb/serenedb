@@ -25,6 +25,7 @@
 #include <iresearch/analysis/token_batch.hpp>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
 namespace {
@@ -105,7 +106,8 @@ TEST_F(StemmingTokenizerTests, test_load) {
   auto stream = irs::analysis::StemmingTokenizer::Make(
     irs::analysis::StemmingTokenizer::Options{
       .locale = duckdb::text::Locale::FromName("en"),
-    });
+    },
+    tests::MakeCtx());
 
   ASSERT_NE(nullptr, stream);
 
@@ -120,18 +122,20 @@ TEST_F(StemmingTokenizerTests, test_load_invalid) {
   // root, non-string locale). The strongly-typed Options API collapses
   // these to a single bogus-locale assertion.
   ASSERT_ANY_THROW(irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{}));
+    irs::analysis::StemmingTokenizer::Options{}, tests::MakeCtx()));
   ASSERT_ANY_THROW(irs::analysis::StemmingTokenizer::Make(
     irs::analysis::StemmingTokenizer::Options{
       .locale = duckdb::text::Locale{},
-    }));
+    },
+    tests::MakeCtx()));
 }
 
 TEST_F(StemmingTokenizerTests, test_invalid_locale) {
   ASSERT_ANY_THROW(irs::analysis::StemmingTokenizer::Make(
     irs::analysis::StemmingTokenizer::Options{
       .locale = duckdb::text::Locale{},
-    }));
+    },
+    tests::MakeCtx()));
 }
 
 TEST_F(StemmingTokenizerTests, native_fills_match_pull) {
@@ -215,14 +219,14 @@ TEST(StemmingTokenizerCache, repeated_terms_match_fresh_analyzer) {
     .locale = duckdb::text::Locale::FromName("en")};
 
   auto cached = irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{opts});
+    irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
   uint64_t seed = 42;
   for (size_t iter = 0; iter < 2000; ++iter) {
     seed = seed * 6364136223846793005ULL + 1;
     const auto& word = vocab[(seed >> 33) % vocab.size()];
     SCOPED_TRACE(testing::Message() << "iter=" << iter << " word=" << word);
     auto fresh = irs::analysis::StemmingTokenizer::Make(
-      irs::analysis::StemmingTokenizer::Options{opts});
+      irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
     const auto got = tests::Analyze(*cached, word);
     const auto want = tests::Analyze(*fresh, word);
     ASSERT_TRUE(got.has_value());
@@ -235,9 +239,9 @@ TEST(StemmingTokenizerCache, cap_overflow_stays_correct) {
   irs::analysis::StemmingTokenizer::Options opts{
     .locale = duckdb::text::Locale::FromName("en")};
   auto cached = irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{opts});
+    irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
   auto fresh = irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{opts});
+    irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
   for (size_t i = 0; i < 70000; ++i) {
     const std::string word = "word" + std::to_string(i) + "ing";
     const auto got = tests::Analyze(*cached, word);
@@ -257,9 +261,9 @@ TEST(StemmingTokenizerCache, long_words_bypass_cache) {
   irs::analysis::StemmingTokenizer::Options opts{
     .locale = duckdb::text::Locale::FromName("en")};
   auto cached = irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{opts});
+    irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
   auto fresh = irs::analysis::StemmingTokenizer::Make(
-    irs::analysis::StemmingTokenizer::Options{opts});
+    irs::analysis::StemmingTokenizer::Options{opts}, tests::MakeCtx());
   const std::string long_word(80, 'a');
   for (int rep = 0; rep < 3; ++rep) {
     const auto got = tests::Analyze(*cached, long_word + "ing");
@@ -271,7 +275,8 @@ TEST(StemmingTokenizerCache, long_words_bypass_cache) {
 TEST(StemmingTokenizerCache, memory_usage_reports_cache_bytes) {
   irs::analysis::StemmingTokenizer::Options opts{
     .locale = duckdb::text::Locale::FromName("en")};
-  auto stream = irs::analysis::StemmingTokenizer::Make(std::move(opts));
+  auto stream =
+    irs::analysis::StemmingTokenizer::Make(std::move(opts), tests::MakeCtx());
   ASSERT_TRUE(stream);
   EXPECT_EQ(0u, stream->MemoryUsage());
   ASSERT_TRUE(tests::Analyze(*stream, "running"));

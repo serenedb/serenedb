@@ -40,18 +40,33 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenStage;
-struct TokenizerConfig;
+struct TokenizerOptions;
+struct BoundTokenizerOptions;
 
 class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  struct Options {
-    using Owner = PipelineTokenizer;
-    std::vector<std::unique_ptr<TokenizerConfig>> children;
-  };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
+  using Bound = ChildOptions<PipelineTokenizer, BoundTokenizerOptions>;
+  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
+  static TokenTraits TraitsFor(const Bound& bound);
+
+  // Fan-out alone keeps the ramp: a child emitting dense positions has its
+  // increments rebased onto the parent stream, and a parent that emits
+  // nothing simply never commits. Only explicit child positions (stacked
+  // synonyms, ngrams) break it.
+  static constexpr TokenTraits Chain(TokenTraits chain,
+                                     const TokenTraits& stage) noexcept {
+    chain.keyword &= stage.keyword;
+    chain.unique &= stage.unique;
+    chain.offsets &= stage.offsets;
+    chain.stable &= stage.stable;
+    chain.keeps_ascii &= stage.keeps_ascii;
+    chain.explicit_pos |= stage.explicit_pos;
+    return chain;
+  }
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
@@ -60,8 +75,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final { return _traits; }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return _wanted_traits;
@@ -286,7 +299,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
   std::vector<Tokenizer::ptr> _pipeline;
   Tokenizer* _front = nullptr;
-  TokenTraits _traits;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
@@ -300,13 +312,5 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TokenLayout _bound_layout{};
   bool _bound_column = false;
 };
-
-inline auto SerdeFields(PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
-
-inline auto SerdeFields(const PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
 
 }  // namespace irs::analysis

@@ -9,7 +9,10 @@ statement error
 CREATE TEXT SEARCH DICTIONARY pat_err1 AS
     split_by_pattern()
 ----
-db error: ERROR: split_by_pattern(): required option "pattern" not given
+db error: ERROR: No function matches the given name and argument types 'split_by_pattern()'. You might need to add explicit type casts.
+	Candidate functions:
+	split_by_pattern("value" ANY, pattern VARCHAR, "group" INTEGER := -1) -> VARCHAR[]
+	split_by_pattern(pattern VARCHAR, *, "group" INTEGER := -1) -> tokenizer
 
 
 # --- Invalid regex pattern ---
@@ -27,8 +30,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY pat_err3 AS
     split_text(pattern := '[0-9]+')
 ----
-db error: ERROR: split_text(): unknown option "pattern"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("pattern" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 # --- Group option not applicable to other tokenizers ---
@@ -37,8 +44,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY pat_err4 AS
     split_text(group := 1)
 ----
-db error: ERROR: split_text(): unknown option "group"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("group" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # PATTERN TOKENIZER

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY tbr_hex AS (lambda x: hex(x));
+CREATE TEXT SEARCH DICTIONARY tbr_hex AS transform_tokens(lambda x: hex(x));
 
 
 statement ok

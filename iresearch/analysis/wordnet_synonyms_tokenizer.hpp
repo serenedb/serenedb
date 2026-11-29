@@ -66,7 +66,12 @@ class WordnetSynonymsTokenizer final
     // Inline synonyms file content (Wordnet `s(...)` lines).
     std::string synonyms_text;
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+    .stable = true,
+  };
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "expand_wordnet_synonyms";
@@ -77,13 +82,6 @@ class WordnetSynonymsTokenizer final
 
   explicit WordnetSynonymsTokenizer(
     duckdb::shared_ptr<const State> state) noexcept;
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-      .stable = true,
-    };
-  }
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

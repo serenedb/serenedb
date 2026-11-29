@@ -56,22 +56,16 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     bool fold{false};
     std::vector<uint32_t> keep_marks;
   };
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "normalize_tokens";
   }
 
+  static TokenTraits TraitsFor(const Options& opts);
+
   explicit NormalizingTokenizer(Options options,
                                 duckdb::SharedObjectCache& cache);
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true,
-      .offsets = true,
-      .keeps_ascii = _case_path != CasePath::Icu,
-    };
-  }
 
   std::tuple<Case, bool, bool> PrepareBatch(BlockTraits traits);
 
@@ -96,6 +90,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     IcuNonAscii,
     Icu,
   };
+
+  static CasePath PathFor(const Options& opts);
 
   template<TokenLayout Layout, typename Sink>
   IRS_NO_INLINE bool UnicodeEmit(const duckdb::string_t& raw, Sink& sink);

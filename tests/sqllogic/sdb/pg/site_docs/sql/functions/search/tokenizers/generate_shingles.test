@@ -185,13 +185,29 @@ statement error "max_gram" must be >= "min_gram"
 CREATE TEXT SEARCH DICTIONARY shingle_bad_size AS
     generate_shingles(split_text_csv(' '), 3, 2);
 
-statement error unknown option "store_tokens"
+statement error
 CREATE TEXT SEARCH DICTIONARY shingle_store AS
     generate_shingles(split_text_csv(' '), store_tokens := false);
+----
+db error: ERROR: No function matches the given name and argument types 'generate_shingles(tokenizer, "store_tokens" := BOOLEAN)'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_shingles("value" ANY, min_gram INTEGER := 2, max_gram INTEGER := 2, output_unigrams BOOLEAN := true, fallback_unigrams BOOLEAN := false, frequent_words UNION(str VARCHAR, list VARCHAR[]) := [], token_separator VARCHAR :=  ) -> VARCHAR[]
+	generate_shingles(base tokenizer, *, min_gram INTEGER := 2, max_gram INTEGER := 2, output_unigrams BOOLEAN := true, fallback_unigrams BOOLEAN := false, frequent_words UNION(str VARCHAR, list VARCHAR[]) := [], token_separator VARCHAR :=  ) -> tokenizer
 
-statement error unknown option "filler_token"
+Did you mean "token_separator"?
+
+
+statement error
 CREATE TEXT SEARCH DICTIONARY shingle_filler AS
     generate_shingles(split_text_csv(' '), filler_token := '_');
+----
+db error: ERROR: No function matches the given name and argument types 'generate_shingles(tokenizer, "filler_token" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_shingles("value" ANY, min_gram INTEGER := 2, max_gram INTEGER := 2, output_unigrams BOOLEAN := true, fallback_unigrams BOOLEAN := false, frequent_words UNION(str VARCHAR, list VARCHAR[]) := [], token_separator VARCHAR :=  ) -> VARCHAR[]
+	generate_shingles(base tokenizer, *, min_gram INTEGER := 2, max_gram INTEGER := 2, output_unigrams BOOLEAN := true, fallback_unigrams BOOLEAN := false, frequent_words UNION(str VARCHAR, list VARCHAR[]) := [], token_separator VARCHAR :=  ) -> tokenizer
+
+Did you mean "frequent_words"?
+
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY shingle_offset AS

@@ -51,20 +51,21 @@ Kernel KernelFor(const Options& options) noexcept {
 
 }  // namespace
 
-NGramTokenizer::NGramTokenizer(Options&& options)
-  : _options(std::move(options)) {
+NGramTokenizer::NGramTokenizer(Options options)
+  : TypedTokenizer{TraitsFor(options)}, _options(std::move(options)) {
   _options.min_gram = std::max<size_t>(_options.min_gram, 1);
   _options.max_gram = std::max(_options.max_gram, _options.min_gram);
   _kernel = KernelFor(_options);
 }
 
-Tokenizer::ptr NGramTokenizer::Make(Options opts) {
-  return std::make_unique<NGramTokenizer>(std::move(opts));
+Tokenizer::ptr NGramTokenizer::Make(const Options& opts,
+                                    const MakeContext& /*ctx*/) {
+  return std::make_unique<NGramTokenizer>(opts);
 }
 
 std::tuple<bool, NGramTokenizer::Kernel, bool> NGramTokenizer::PrepareBatch(
   BlockTraits traits) const {
-  return {PlainFill(), _kernel,
+  return {PlainFill(_options), _kernel,
           _options.stream_bytes_type == InputType::Binary || traits.ascii};
 }
 

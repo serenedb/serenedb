@@ -28,36 +28,52 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr ShingleTokenizer::Make(Options opts,
-                                      duckdb::SharedObjectCache& cache) {
+Tokenizer::ptr ShingleTokenizer::Make(const Bound& bound,
+                                      const MakeContext& ctx) {
   Tokenizer::ptr base;
-  if (opts.base_analyzer) {
-    base = CreateTokenizer(std::move(*opts.base_analyzer), cache);
+  if (bound.base_analyzer) {
+    base = CreateTokenizer(*bound.base_analyzer, ctx.cache);
   }
-  return std::make_unique<ShingleTokenizer>(std::move(base), std::move(opts));
+  return std::make_unique<ShingleTokenizer>(std::move(base), bound);
 }
 
-duckdb::LogicalTypeId ShingleTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& ctx) {
-  if (!opts.base_analyzer) {
+TokenTraits ShingleTokenizer::TraitsFor(const Bound& bound) {
+  return TraitsFor(bound.base_analyzer ? TraitsOf(*bound.base_analyzer)
+                                       : KeywordTokenizer::kTraits,
+                   bound);
+}
+
+duckdb::LogicalTypeId ShingleTokenizer::Bind(Options def, Bound& out,
+                                             const duckdb::LogicalType& input,
+                                             BindContext& ctx) {
+  out.min_shingle_size = def.min_shingle_size;
+  out.max_shingle_size = def.max_shingle_size;
+  out.output_unigrams = def.output_unigrams;
+  out.fallback_unigrams = def.fallback_unigrams;
+  out.token_separator = std::move(def.token_separator);
+  out.frequent_words = std::move(def.frequent_words);
+  if (!def.base_analyzer) {
     return TextOrBytes(type_name(), input);
   }
-  BindNode(*opts.base_analyzer, input, ctx);
-  return opts.base_analyzer->terms;
+  out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
+    BindConfig(std::move(*def.base_analyzer), input, ctx));
+  return out.base_analyzer->terms;
 }
 
-ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, Options&& options)
-  : _analyzer{std::move(base)},
-    _min{options.min_shingle_size},
-    _max{options.max_shingle_size},
-    _output_unigrams{options.output_unigrams},
-    _fallback_unigrams{options.fallback_unigrams},
-    _separator{std::move(options.token_separator)} {
+ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Bound& bound)
+  : TypedTokenizer{TraitsFor(base ? base->Traits() : KeywordTokenizer::kTraits,
+                             bound)},
+    _analyzer{std::move(base)},
+    _min{bound.min_shingle_size},
+    _max{bound.max_shingle_size},
+    _output_unigrams{bound.output_unigrams},
+    _fallback_unigrams{bound.fallback_unigrams},
+    _separator{bound.token_separator} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }
   _producer = _analyzer->Traits();
-  for (const auto& word : options.frequent_words) {
+  for (const auto& word : bound.frequent_words) {
     _frequent.Insert(ViewCast<char>(bytes_view{word}));
   }
   if (HasFrequentWords()) {

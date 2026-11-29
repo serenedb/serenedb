@@ -573,7 +573,7 @@ struct Built {
 Built Build(const std::string& expression) {
   Built out;
   try {
-    out.tokenizer = tests::MakeBound(irs::analysis::TokenizerConfig{
+    out.tokenizer = tests::MakeBound(irs::analysis::TokenizerOptions{
       SqlTokenizer::Options{.expression = expression}});
     out.tokenizer->Bind(tests::EngineContext());
   } catch (const irs::SqlException& e) {
@@ -728,7 +728,7 @@ std::optional<std::string> ProbeValues(const std::string& expression,
   const Spec spec{.name = std::format("sql-fuzz[{}]", expression),
                   .config =
                     [expression] {
-                      return irs::analysis::TokenizerConfig{
+                      return irs::analysis::TokenizerOptions{
                         SqlTokenizer::Options{.expression = expression}};
                     },
                   .dict = InputDictionary(),
@@ -774,7 +774,7 @@ std::optional<std::string> CheckBound(const std::string& expression,
                                       uint64_t seed, size_t value_count,
                                       Stats& stats) {
   const auto terms =
-    tests::Bound(irs::analysis::TokenizerConfig{
+    tests::Bound(irs::analysis::TokenizerOptions{
                    SqlTokenizer::Options{.expression = expression}})
       .terms;
   if (terms != duckdb::LogicalTypeId::VARCHAR &&

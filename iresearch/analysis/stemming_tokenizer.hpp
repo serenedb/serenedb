@@ -42,21 +42,18 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
     using Owner = StemmingTokenizer;
     duckdb::text::Locale locale;
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{
+    .unique = true,
+    .offsets = true,
+    .keeps_ascii = true,
+  };
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "stem_words";
   }
 
   explicit StemmingTokenizer(const Options& options);
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true,
-      .offsets = true,
-      .keeps_ascii = true,
-    };
-  }
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

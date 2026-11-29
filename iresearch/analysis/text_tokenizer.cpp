@@ -36,7 +36,9 @@ class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
                                   public TextTokenizer {
  public:
   explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : _convert{opts.convert}, _accept{opts.accept} {}
+    : TypedTokenizer<UnicodeAnalyzerImpl>{TraitsFor(opts)},
+      _convert{opts.convert},
+      _accept{opts.accept} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
     if constexpr (S == Options::Separate::Word ||
@@ -51,11 +53,6 @@ class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
   std::tuple<Case, Options::Accept, bool> PrepareBatch(
     BlockTraits traits) const noexcept {
     return {_convert, _accept, traits.ascii};
-  }
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .offsets = true, .stable = _convert == Case::None, .keeps_ascii = true};
   }
 
   bool Scan(const duckdb::string_t& value, ScanSink& sink,
@@ -103,7 +100,8 @@ struct Type<analysis::UnicodeAnalyzerImpl<S>> : Type<analysis::TextTokenizer> {
 }  // namespace irs
 namespace irs::analysis {
 
-Tokenizer::ptr TextTokenizer::Make(Options options) {
+Tokenizer::ptr TextTokenizer::Make(const Options& options,
+                                   const MakeContext& /*ctx*/) {
   return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
     return std::make_unique<UnicodeAnalyzerImpl<S>>(options);
   });

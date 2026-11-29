@@ -31,9 +31,15 @@ CREATE TEXT SEARCH DICTIONARY ft_err5 AS
     split_text() | filter_tokens(lambda x, y: x = y)
 
 
-statement error option "predicate" must be a lambda
+statement error
 CREATE TEXT SEARCH DICTIONARY ft_err6 AS
     split_text() | filter_tokens(predicate := 'x')
+----
+db error: ERROR: No function matches the given name and argument types 'filter_tokens("predicate" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	filter_tokens("value" ANY[], predicate LAMBDA) -> ANY[]
+	filter_tokens("value" ANY, min_length INTEGER := 0, max_length INTEGER := 0) -> VARCHAR[]
+	filter_tokens(*, min_length INTEGER := 0, max_length INTEGER := 0) -> tokenizer
 
 
 statement error does not use its parameter

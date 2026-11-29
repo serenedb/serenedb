@@ -89,7 +89,7 @@ const std::vector<std::string>& PoisonValues() {
 }  // namespace
 
 TEST(TokenizerFuzz, SpecsCoverEveryTokenizerKind) {
-  using Config = decltype(irs::analysis::TokenizerConfig::config);
+  using Config = decltype(irs::analysis::TokenizerOptions::config);
   constexpr auto kKinds = std::variant_size_v<Config>;
   std::vector<bool> seen(kKinds, false);
   for (const auto& spec : AllSpecs()) {
@@ -109,7 +109,7 @@ TEST(TokenizerFuzz, SpecsCoverEveryTokenizerKind) {
     if (std::find(optional.begin(), optional.end(), i) != optional.end()) {
       continue;
     }
-    EXPECT_TRUE(seen[i]) << "TokenizerConfig alternative " << i
+    EXPECT_TRUE(seen[i]) << "TokenizerOptions alternative " << i
                          << " has no fuzz spec";
   }
 }

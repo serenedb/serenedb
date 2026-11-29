@@ -33,13 +33,25 @@
 
 namespace sdb::catalog {
 
-std::string PackTokenizerConfig(const irs::analysis::TokenizerConfig& config) {
+std::string PackTokenizerOptions(
+  const irs::analysis::TokenizerOptions& config) {
   return persistence::Pack(config);
 }
 
-irs::analysis::TokenizerConfig UnpackTokenizerConfig(std::string_view name,
-                                                     std::string_view bytes) {
-  return persistence::Unpack<irs::analysis::TokenizerConfig>(
+std::string PackTokenizerOptions(
+  const irs::analysis::BoundTokenizerOptions& config) {
+  return persistence::Pack(config);
+}
+
+irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
+                                                       std::string_view bytes) {
+  return persistence::Unpack<irs::analysis::TokenizerOptions>(
+    "text search dictionary", name, bytes);
+}
+
+irs::analysis::BoundTokenizerOptions UnpackBoundOptions(
+  std::string_view name, std::string_view bytes) {
+  return persistence::Unpack<irs::analysis::BoundTokenizerOptions>(
     "text search dictionary", name, bytes);
 }
 
@@ -50,8 +62,8 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
                           info.GetQualifiedName().Name(), info.oid},
     _tokenizer{std::make_shared<Tokenizer>(
       search::Features{static_cast<irs::IndexFeatures>(info.features)},
-      UnpackTokenizerConfig(info.GetQualifiedName().Name().GetIdentifierName(),
-                            info.config))},
+      UnpackTokenizerOptions(info.GetQualifiedName().Name().GetIdentifierName(),
+                             info.config))},
     _definition{info.definition} {
   comment = info.comment;
   tags = info.tags;
@@ -71,8 +83,7 @@ TokenizerBinding::TokenizerWrapper TokenizerBinding::Acquire(
   }
   if (!analyzer) {
     analyzer = irs::analysis::CreateTokenizer(
-      irs::analysis::Clone(_config),
-      irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
+      _config, irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
   }
   TokenizerWrapper wrapper{analyzer.release(), Deleter{shared_from_this()}};
   wrapper->Bind(context);
@@ -98,8 +109,9 @@ TokenizerBindingRef Tokenizer::Bind(duckdb::ClientContext& context,
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
-  auto bound = irs::analysis::BindInput(_config, input, ctx);
-  auto packed = PackTokenizerConfig(bound);
+  auto bound =
+    irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx);
+  auto packed = PackTokenizerOptions(bound);
   auto binding = Intern(std::move(packed), std::move(bound));
   const absl::MutexLock lock{&_mutex};
   return _by_input.try_emplace(input.id(), std::move(binding)).first->second;
@@ -113,11 +125,11 @@ TokenizerBindingRef Tokenizer::Intern(std::string_view name,
       return it->second;
     }
   }
-  return Intern(std::string{bound}, UnpackTokenizerConfig(name, bound));
+  return Intern(std::string{bound}, UnpackBoundOptions(name, bound));
 }
 
 TokenizerBindingRef Tokenizer::Intern(
-  std::string packed, irs::analysis::TokenizerConfig bound) const {
+  std::string packed, irs::analysis::BoundTokenizerOptions bound) const {
   const absl::MutexLock lock{&_mutex};
   auto& binding = _bindings[std::move(packed)];
   if (!binding) {
@@ -130,7 +142,7 @@ duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
   auto info = duckdb::make_uniq<duckdb::CreateTokenizerInfo>();
   info->SetQualifiedName(GetQualifiedName(name));
   info->features = std::to_underlying(GetFeatures().GetIndexFeatures());
-  info->config = PackTokenizerConfig(Config());
+  info->config = PackTokenizerOptions(Config());
   info->definition = _definition;
   SDB_IF_FAILURE("tokenizer_config_without_last_option") {
     auto older = irs::analysis::Clone(Config());
@@ -145,7 +157,7 @@ duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
         }
       },
       older.config);
-    info->config = PackTokenizerConfig(older);
+    info->config = PackTokenizerOptions(older);
   }
   info->comment = comment;
   info->tags = tags;

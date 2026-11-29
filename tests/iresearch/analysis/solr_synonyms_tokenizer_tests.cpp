@@ -395,7 +395,7 @@ TEST(solr_synonyms_tests, factory_make_json) {
     SolrSynonymsTokenizer::Options{
       .synonyms_text = "ipod, i-pod, i pod",
     },
-    tests::Cache());
+    tests::MakeCtx());
   ASSERT_NE(nullptr, analyzer);
 
   auto terms = tests::AnalyzeTerms(*analyzer, "ipod");
@@ -411,7 +411,7 @@ TEST(solr_synonyms_tests, factory_make_default_options) {
   // valid (but empty) synonyms map -- the analyzer is non-null and emits
   // the input verbatim (no synonym substitution).
   auto analyzer = SolrSynonymsTokenizer::Make(SolrSynonymsTokenizer::Options{},
-                                              tests::Cache());
+                                              tests::MakeCtx());
   ASSERT_NE(nullptr, analyzer);
 
   const auto terms = tests::AnalyzeTerms(*analyzer, "anything");
@@ -426,9 +426,9 @@ TEST(solr_synonyms_tokenizer_tests, native_fills_match_pull) {
     "sea biscuit, sea biscit => seabiscuit\n"
     "gb => gib, gigabyte\n";
   auto value_stream = irs::analysis::SolrSynonymsTokenizer::Make(
-    irs::analysis::SolrSynonymsTokenizer::Options{opts}, tests::Cache());
+    irs::analysis::SolrSynonymsTokenizer::Options{opts}, tests::MakeCtx());
   auto column_stream = irs::analysis::SolrSynonymsTokenizer::Make(
-    irs::analysis::SolrSynonymsTokenizer::Options{opts}, tests::Cache());
+    irs::analysis::SolrSynonymsTokenizer::Options{opts}, tests::MakeCtx());
 
   const std::vector<std::string> values = {"i-pod", "ipod", "gb",
                                            "unknown-word", ""};
@@ -486,7 +486,8 @@ TEST(solr_synonyms_tests, state_is_shared_between_instances) {
   const auto make = [&](std::string text) {
     SolrSynonymsTokenizer::Options opts;
     opts.synonyms_text = std::move(text);
-    return SolrSynonymsTokenizer::Make(std::move(opts), cache);
+    return SolrSynonymsTokenizer::Make(
+      opts, {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   auto a = make("fast,quick,speedy");

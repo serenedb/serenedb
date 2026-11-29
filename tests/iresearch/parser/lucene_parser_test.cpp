@@ -163,7 +163,7 @@ class LuceneParserTest : public ::testing::Test {
  protected:
   irs::BooleanFilter root;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
   AnyField any_field{*tokenizer};
 
   irs::ParserContext ctx{root, kFieldId, irs::StringLayout::kStrings,
@@ -2181,7 +2181,7 @@ std::vector<std::string> SetTerms(
 
 TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::Cache());
+    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"red car\""));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2200,7 +2200,7 @@ TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
 
 TEST_F(LuceneParserTest, FnOrderedStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::Cache());
+    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ordered(red car)"));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2514,8 +2514,8 @@ enum class ParseOutcome : uint8_t {
 
 ParseOutcome ParseOnce(std::string_view query) {
   irs::BooleanFilter root;
-  auto tokenizer =
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{});
+  auto tokenizer = irs::analysis::TextTokenizer::Make(
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx());
   irs::ParserContext ctx{root, kFieldId, irs::StringLayout::kStrings,
                          *tokenizer};
   try {

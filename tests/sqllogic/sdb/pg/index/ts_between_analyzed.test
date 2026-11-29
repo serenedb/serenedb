@@ -287,7 +287,7 @@ statement error ts_ge produced multiple tokens; range comparison requires a sing
 SELECT id FROM range_docs_idx WHERE t @@ ts_ge('apple banana');
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY range_reject AS (lambda x: nullif(x, 'reject'));
+CREATE TEXT SEARCH DICTIONARY range_reject AS transform_tokens(lambda x: nullif(x, 'reject'));
 
 statement ok
 CREATE INDEX range_reject_idx ON range_tags USING inverted (t range_reject);

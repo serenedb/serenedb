@@ -41,6 +41,7 @@
 
 #include "gtest/gtest.h"
 #include "search/geo_test_helpers.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
 namespace {
@@ -85,7 +86,10 @@ std::string PolygonWkb(std::span<const std::pair<double, double>> lng_lat) {
 irs::analysis::Tokenizer::ptr MakeGeoJson(GeoJsonTokenizer::Type type,
                                           GeoJsonTokenizer::Coding coding,
                                           bool wkb = false) {
-  return GeoJsonTokenizer::Make({.type = type, .coding = coding, .wkb = wkb});
+  return GeoJsonTokenizer::Make(
+    {.type = type, .coding = coding},
+    tests::MakeCtx(wkb ? duckdb::LogicalTypeId::GEOMETRY
+                       : duckdb::LogicalTypeId::VARCHAR));
 }
 
 std::vector<std::string> CollectedTerms(
@@ -176,7 +180,7 @@ void ExpectColumnFillMatchesPerValue(irs::analysis::Tokenizer& fill_stream,
 
 TEST(GeoTokenizerTests, traits_reflect_configuration) {
   {
-    auto a = GeoPointTokenizer::Make({});
+    auto a = GeoPointTokenizer::Make({}, tests::MakeCtx());
     const auto traits = a->Traits();
     EXPECT_FALSE(traits.explicit_pos);
     EXPECT_FALSE(traits.store);
@@ -395,22 +399,25 @@ TEST(GeoPointTokenizerTests, geopoint_column_fill_matches_per_value) {
 
   {
     SCOPED_TRACE("array json");
-    auto fill_stream = GeoPointTokenizer::Make({});
-    auto value_stream = GeoPointTokenizer::Make({});
+    auto fill_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
+    auto value_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
     const std::vector<std::string> values = {
       "[1.0, 2.0]", "[40.7, -73.9]", "[1.0]", "[52.5, 13.4]", "{}", ""};
     ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, values);
   }
   {
     SCOPED_TRACE("array wkb");
-    auto fill_stream = GeoPointTokenizer::Make({.wkb = true});
-    auto value_stream = GeoPointTokenizer::Make({.wkb = true});
+    auto fill_stream = GeoPointTokenizer::Make(
+      {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
+    auto value_stream = GeoPointTokenizer::Make(
+      {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
     ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, wkb_values);
   }
   {
     SCOPED_TRACE("object json");
-    auto fill_stream = GeoPointTokenizer::Make(object_opts());
-    auto value_stream = GeoPointTokenizer::Make(object_opts());
+    auto fill_stream = GeoPointTokenizer::Make(object_opts(), tests::MakeCtx());
+    auto value_stream =
+      GeoPointTokenizer::Make(object_opts(), tests::MakeCtx());
     const std::vector<std::string> values = {
       R"({"location":{"lat":1.0,"lng":2.0}})",
       R"({"location":{"lat":40.7,"lng":-73.9}})", R"({"location":{"lat":1.0}})",
@@ -419,16 +426,16 @@ TEST(GeoPointTokenizerTests, geopoint_column_fill_matches_per_value) {
   }
   {
     SCOPED_TRACE("object wkb");
-    auto wkb_opts = object_opts();
-    wkb_opts.wkb = true;
-    auto fill_stream = GeoPointTokenizer::Make(wkb_opts);
-    auto value_stream = GeoPointTokenizer::Make(wkb_opts);
+    auto fill_stream = GeoPointTokenizer::Make(
+      object_opts(), tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
+    auto value_stream = GeoPointTokenizer::Make(
+      object_opts(), tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
     ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, wkb_values);
   }
 }
 
 TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
-  auto array_stream = GeoPointTokenizer::Make({});
+  auto array_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
   auto* geo = dynamic_cast<GeoPointTokenizer*>(array_stream.get());
   ASSERT_NE(nullptr, geo);
 
@@ -443,7 +450,8 @@ TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
             via_array->terms);
 
   auto object_stream = GeoPointTokenizer::Make(
-    {.latitude = {"location", "lat"}, .longitude = {"location", "lng"}});
+    {.latitude = {"location", "lat"}, .longitude = {"location", "lng"}},
+    tests::MakeCtx());
   const auto via_object =
     AnalyzeGeo(*object_stream, R"({"location":{"lat":1.0,"lng":2.0}})");
   ASSERT_TRUE(via_object.has_value());
@@ -451,11 +459,12 @@ TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
 }
 
 TEST(GeoPointTokenizerTests, wkb_point_matches_json_terms) {
-  auto json_stream = GeoPointTokenizer::Make({});
+  auto json_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
   const auto via_json = AnalyzeGeo(*json_stream, "[1.0, 2.0]");
   ASSERT_TRUE(via_json.has_value());
 
-  auto wkb_stream = GeoPointTokenizer::Make({.wkb = true});
+  auto wkb_stream = GeoPointTokenizer::Make(
+    {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
   const auto via_wkb = AnalyzeGeo(*wkb_stream, PointWkb(2.0, 1.0));
   ASSERT_TRUE(via_wkb.has_value());
   EXPECT_EQ(via_json->terms, via_wkb->terms);
@@ -465,16 +474,18 @@ TEST(GeoPointTokenizerTests, rejects_invalid_input) {
   const std::vector<std::pair<double, double>> ring{
     {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
 
-  auto stream = GeoPointTokenizer::Make({});
+  auto stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
   EXPECT_FALSE(AnalyzeGeo(*stream, "[1.0]").has_value());
   EXPECT_FALSE(AnalyzeGeo(*stream, "[1.0, 2.0, 3.0]").has_value());
   EXPECT_FALSE(AnalyzeGeo(*stream, "{}").has_value());
 
-  auto wkb_stream = GeoPointTokenizer::Make({.wkb = true});
+  auto wkb_stream = GeoPointTokenizer::Make(
+    {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
   EXPECT_FALSE(AnalyzeGeo(*wkb_stream, PolygonWkb(ring)).has_value());
 
   auto mismatched = [] {
-    return GeoPointTokenizer::Make({.latitude = {"lat"}, .longitude = {}});
+    return GeoPointTokenizer::Make({.latitude = {"lat"}, .longitude = {}},
+                                   tests::MakeCtx());
   };
   EXPECT_ANY_THROW(mismatched());
 }
@@ -575,7 +586,7 @@ TEST(GeoTokenizerTests, rejects_malformed_points) {
 
 TEST(GeoPointTokenizerTests, json_array_sample_matches_oracle) {
   const auto cases = SampleLatLngs(512);
-  auto stream = GeoPointTokenizer::Make({});
+  auto stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
   auto* geo = dynamic_cast<GeoPointTokenizer*>(stream.get());
   ASSERT_NE(nullptr, geo);
   S2RegionTermIndexer oracle{geo->options()};
@@ -707,7 +718,8 @@ TEST(GeoTokenizerTests, covering_terms_match_region_oracle_across_options) {
     auto stream =
       GeoJsonTokenizer::Make({.options = opts,
                               .type = GeoJsonTokenizer::Type::Shape,
-                              .coding = GeoJsonTokenizer::Coding::Source});
+                              .coding = GeoJsonTokenizer::Coding::Source},
+                             tests::MakeCtx());
     auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
     ASSERT_NE(nullptr, geo);
     const auto analysis = AnalyzeGeo(*stream, kPolygon);
@@ -731,7 +743,7 @@ TEST(GeoTokenizerTests, memory_usage_accounts_scratch) {
   EXPECT_GT(json_stream->MemoryUsage(), 0);
   EXPECT_GT(json_stream->MemoryUsage(), before);
 
-  auto point_stream = GeoPointTokenizer::Make({});
+  auto point_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
   EXPECT_EQ(0, point_stream->MemoryUsage());
   ASSERT_TRUE(AnalyzeGeo(*point_stream, "[1.0, 2.0]").has_value());
   EXPECT_GT(point_stream->MemoryUsage(), 0);

@@ -289,7 +289,7 @@ t
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY mh_sql AS
-    (lambda x: minhash(string_split(lower(x), ' '), 16))
+    transform_tokens(lambda x: minhash(string_split(lower(x), ' '), 16))
 
 
 query

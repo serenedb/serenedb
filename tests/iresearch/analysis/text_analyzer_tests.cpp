@@ -32,6 +32,7 @@
 #include <text_locale.hpp>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "gtest/gtest.h"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -61,9 +62,9 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   const bool locale_case =
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
   PipelineTokenizer::Options pipeline;
-  const auto add = [&](TokenizerConfig cfg) {
+  const auto add = [&](TokenizerOptions cfg) {
     pipeline.children.push_back(
-      std::make_unique<TokenizerConfig>(std::move(cfg)));
+      std::make_unique<TokenizerOptions>(std::move(cfg)));
   };
   add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
                                                      : opts.case_convert}});
@@ -89,7 +90,7 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
       .stream_bytes_type = NGramTokenizer::InputType::UTF8,
       .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
   }
-  return CreateTokenizer(TokenizerConfig{std::move(pipeline)}, tests::Cache());
+  return tests::MakeBound(TokenizerOptions{std::move(pipeline)});
 }
 
 std::string StopwordsDir() { return TestEnv::resource("en").string(); }

@@ -41,11 +41,10 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t min_ngram_length{3};
     size_t min_cutoff_length{0};
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{};
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit SparseNGramTokenizer(Options options);
-
-  TokenTraits Traits() const noexcept final { return {}; }
 
   std::tuple<bool, bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii, _generic};

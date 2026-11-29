@@ -36,11 +36,15 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
     using Owner = CollationTokenizer;
     duckdb::text::Locale locale;
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{
+    .unique = true,
+    .offsets = true,
+  };
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId BindInput(Options& /*opts*/,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Bind(const Options& /*opts*/,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& /*ctx*/) {
     TextOrBytes(type_name(), input);
     return duckdb::LogicalTypeId::BLOB;
   }
@@ -50,13 +54,6 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
   }
 
   explicit CollationTokenizer(const Options& options);
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true,
-      .offsets = true,
-    };
-  }
 
   size_t MemoryUsage() const noexcept final {
     return _buffer.text.capacity() * sizeof(uint32_t) +

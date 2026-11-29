@@ -6,7 +6,7 @@ control substitution on
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY row_sql AS
-    (lambda x: regexp_split_to_array(lower(x), '\W+'))
+    transform_tokens(lambda x: regexp_split_to_array(lower(x), '\W+'))
     WITH (frequency, position);
 
 statement ok
@@ -196,7 +196,7 @@ DROP TABLE nullcat CASCADE;
 
 statement error
 CREATE TEXT SEARCH DICTIONARY sql_badcol AS
-    (lambda x: lower(name) || x);
+    transform_tokens(lambda x: lower(name) || x);
 
 statement ok
 DROP TEXT SEARCH DICTIONARY row_sql;

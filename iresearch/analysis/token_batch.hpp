@@ -46,6 +46,8 @@ struct TokenTraits {
   bool store = false;
   bool stable = false;
   bool keeps_ascii = false;
+
+  bool operator==(const TokenTraits&) const = default;
 };
 
 enum class TokenLayout : uint8_t {

@@ -9,8 +9,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY path_err1 AS
     split_text(delimiter := '/')
 ----
-db error: ERROR: split_text(): unknown option "delimiter"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "case"?
 
 
 # --- Replacement option not applicable to other tokenizers ---
@@ -19,8 +23,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY path_err2 AS
     split_text(replacement := '-')
 ----
-db error: ERROR: split_text(): unknown option "replacement"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("replacement" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # --- Reverse option not applicable to other tokenizers ---
@@ -29,8 +37,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY path_err3 AS
     split_text(reverse := true)
 ----
-db error: ERROR: split_text(): unknown option "reverse"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("reverse" := BOOLEAN)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # --- Skip option not applicable to other tokenizers ---
@@ -39,8 +51,12 @@ statement error
 CREATE TEXT SEARCH DICTIONARY path_err4 AS
     split_text(skip := 1)
 ----
-db error: ERROR: split_text(): unknown option "skip"
-HINT: known names: case, break
+db error: ERROR: No function matches the given name and argument types 'split_text("skip" := INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
+	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+
+Did you mean "break"?
 
 
 # PATH HIERARCHY TOKENIZER

@@ -37,7 +37,7 @@ duckdb::LogicalTypeId CommonTerms(duckdb::LogicalTypeId a,
 }  // namespace
 
 UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
-  : _subs{std::move(options)} {
+  : Tokenizer{kTraits}, _subs{std::move(options)} {
   for (size_t i = 0; i < _subs.size(); ++i) {
     SDB_ASSERT(_subs[i]);
     const auto traits = _subs[i]->Traits();
@@ -50,31 +50,33 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
   }
 }
 
-duckdb::LogicalTypeId UnionTokenizer::BindInput(
-  Options& opts, const duckdb::LogicalType& input, BindContext& ctx) {
-  if (opts.children.empty()) {
+duckdb::LogicalTypeId UnionTokenizer::Bind(Options def, Bound& out,
+                                           const duckdb::LogicalType& input,
+                                           BindContext& ctx) {
+  if (def.children.empty()) {
     return TextOrBytes(type_name(), input);
   }
   auto terms = duckdb::LogicalTypeId::VARCHAR;
-  for (auto& child : opts.children) {
+  out.children.reserve(def.children.size());
+  for (auto& child : def.children) {
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
     }
-    BindNode(*child, input, ctx);
-    terms = CommonTerms(terms, child->terms);
+    auto& bound =
+      *out.children.emplace_back(std::make_unique<BoundTokenizerOptions>(
+        BindConfig(std::move(*child), input, ctx)));
+    terms = CommonTerms(terms, bound.terms);
   }
   return terms;
 }
 
-Tokenizer::ptr UnionTokenizer::Make(Options opts,
-                                    duckdb::SharedObjectCache& cache) {
+Tokenizer::ptr UnionTokenizer::Make(const Bound& bound,
+                                    const MakeContext& ctx) {
   std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(opts.children.size());
-  for (auto& child : opts.children) {
-    if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
-    }
-    live_children.push_back(CreateTokenizer(std::move(*child), cache));
+  live_children.reserve(bound.children.size());
+  for (const auto& child : bound.children) {
+    SDB_ASSERT(child);
+    live_children.push_back(CreateTokenizer(*child, ctx.cache));
   }
   return std::make_unique<UnionTokenizer>(std::move(live_children));
 }

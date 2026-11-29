@@ -82,7 +82,7 @@ std::string PackAs(const Config& config) {
 
 std::string UnpackError(const std::string& bytes) {
   try {
-    UnpackTokenizerConfig("dict", bytes);
+    UnpackTokenizerOptions("dict", bytes);
   } catch (const std::exception& e) {
     return e.what();
   }
@@ -96,7 +96,7 @@ TEST(TokenizerEntry, OptionMissingFromAnOlderReleaseReadsItsDefault) {
     .preserve_original = false,
     .start_marker = irs::bstring{irs::byte_type{'^'}},
   }});
-  const auto config = UnpackTokenizerConfig("dict", bytes);
+  const auto config = UnpackTokenizerOptions("dict", bytes);
   const auto& options = std::get<NGramTokenizer::Options>(config.config);
   EXPECT_EQ(options.min_gram, 2u);
   EXPECT_EQ(options.max_gram, 4u);
@@ -111,12 +111,13 @@ TEST(TokenizerEntry, NewerOptionAtItsDefaultIsReadAsIfAbsent) {
     .max_gram = 3,
     .ngram_mode = NGramMode::Prefix,
   }});
-  EXPECT_EQ(bytes, PackTokenizerConfig({NGramTokenizer::Options{
-                     .min_gram = 2,
-                     .max_gram = 3,
-                     .ngram_mode = NGramMode::Prefix,
-                   }}));
-  const auto config = UnpackTokenizerConfig("dict", bytes);
+  EXPECT_EQ(bytes, PackTokenizerOptions(
+                     irs::analysis::TokenizerOptions{NGramTokenizer::Options{
+                       .min_gram = 2,
+                       .max_gram = 3,
+                       .ngram_mode = NGramMode::Prefix,
+                     }}));
+  const auto config = UnpackTokenizerOptions("dict", bytes);
   EXPECT_EQ(std::get<NGramTokenizer::Options>(config.config).ngram_mode,
             NGramMode::Prefix);
 }
@@ -134,19 +135,20 @@ TEST(TokenizerEntry, NewerOptionInUseIsRefused) {
 }
 
 TEST(TokenizerEntry, TrailingBytesAreRefused) {
-  auto bytes = PackTokenizerConfig(
-    {NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
+  auto bytes = PackTokenizerOptions(irs::analysis::TokenizerOptions{
+    NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
   bytes.push_back('\0');
   EXPECT_FALSE(UnpackError(bytes).empty());
 }
 
 TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
   irs::analysis::WildcardTokenizer::Options options;
-  options.base_analyzer = std::make_unique<irs::analysis::TokenizerConfig>(
-    irs::analysis::TokenizerConfig{.config = irs::KeywordTokenizer::Options{}});
+  options.base_analyzer = std::make_unique<irs::analysis::TokenizerOptions>(
+    irs::analysis::TokenizerOptions{.config =
+                                      irs::KeywordTokenizer::Options{}});
   const auto wildcard = std::make_shared<Tokenizer>(
     search::Features{},
-    irs::analysis::TokenizerConfig{.config = std::move(options)});
+    irs::analysis::TokenizerOptions{.config = std::move(options)});
   auto& context = sdb::test::EngineContext();
   const auto byte_input = [&](duckdb::LogicalTypeId input) {
     const auto analyzer =

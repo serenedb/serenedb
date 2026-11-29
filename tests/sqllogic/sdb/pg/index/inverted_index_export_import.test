@@ -7,7 +7,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY ie_base AS split_text(case := 'lower');
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ie_derived AS ie_base | remove_stopwords(['the']) | upper() | (lambda x: x || '!');
+CREATE TEXT SEARCH DICTIONARY ie_derived AS ie_base | remove_stopwords(['the']) | transform_tokens(lambda x: upper(x)) | transform_tokens(lambda x: x || '!');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY ie_union AS [keyword(), generate_ngrams(2, 3)];
@@ -62,10 +62,10 @@ query
 SELECT rtrim(line, ';') AS line FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/inverted_index_export_import/schema.sql')) WHERE line LIKE 'CREATE SCHEMA%' OR line LIKE 'CREATE TEXT SEARCH DICTIONARY%' ORDER BY 1;
 ----
 line
-CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower') | remove_stopwords(stopwords := ['the']) | (lambda input: upper("input")) | (lambda input: ("input" || '!'))
-CREATE TEXT SEARCH DICTIONARY public.ie_filter AS split_text() | filter_tokens(predicate := lambda input: (length("input") > 2))
-CREATE TEXT SEARCH DICTIONARY public.ie_shingle AS generate_shingles(split_text_csv(delimiter := ' ') | normalize_tokens(case := 'lower'), min_gram := 2, max_gram := 3)
-CREATE TEXT SEARCH DICTIONARY public.ie_union AS [keyword(), generate_ngrams(min_gram := 2, max_gram := 3)]
+CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower') | remove_stopwords(stopwords := ['the']) | transform_tokens(lambda x: upper(x)) | transform_tokens(lambda x: (x || '!'))
+CREATE TEXT SEARCH DICTIONARY public.ie_filter AS split_text() | filter_tokens(lambda x: (length(x) > 2))
+CREATE TEXT SEARCH DICTIONARY public.ie_shingle AS generate_shingles(split_text_csv(delimiter := ' ') | normalize_tokens(case := 'lower'), max_gram := 3)
+CREATE TEXT SEARCH DICTIONARY public.ie_union AS [keyword(), generate_ngrams()]
 CREATE TEXT SEARCH DICTIONARY public.ie_words AS split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8') WITH (frequency, position)
 
 query

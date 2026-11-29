@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -206,7 +207,7 @@ std::vector<Tok> Pull(irs::analysis::Tokenizer& a, std::string_view data) {
 using Terms = std::vector<std::string>;
 
 Terms SplitTerms(SplitByNonAlphaTokenizer::Options opts, std::string_view v) {
-  auto a = SplitByNonAlphaTokenizer::Make(opts);
+  auto a = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
   Terms out;
   for (auto& t : Pull(*a, v)) {
     out.push_back(std::move(t.term));
@@ -285,7 +286,7 @@ TEST(split_by_non_alpha_tokenizer_test, consts) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, basic_pull) {
-  auto a = SplitByNonAlphaTokenizer::Make({});
+  auto a = SplitByNonAlphaTokenizer::Make({}, tests::MakeCtx());
   auto tokens = Pull(*a, "Hello, World! 123abc");
   ASSERT_EQ(3u, tokens.size());
   EXPECT_EQ("Hello", tokens[0].term);
@@ -298,15 +299,15 @@ TEST(split_by_non_alpha_tokenizer_test, basic_pull) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, case_convert_pull) {
-  auto lower =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Lower});
+  auto lower = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Lower}, tests::MakeCtx());
   auto tokens = Pull(*lower, "Hello WORLD");
   ASSERT_EQ(2u, tokens.size());
   EXPECT_EQ("hello", tokens[0].term);
   EXPECT_EQ("world", tokens[1].term);
 
-  auto upper =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Upper});
+  auto upper = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Upper}, tests::MakeCtx());
   tokens = Pull(*upper, "Hello world");
   ASSERT_EQ(2u, tokens.size());
   EXPECT_EQ("HELLO", tokens[0].term);
@@ -314,8 +315,8 @@ TEST(split_by_non_alpha_tokenizer_test, case_convert_pull) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, case_convert_folds_ascii_only) {
-  auto lower =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Lower});
+  auto lower = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Lower}, tests::MakeCtx());
   const auto tokens = Pull(*lower, "Straße ÜBER Ab1 LongerThanTwelveXYZ");
   ASSERT_EQ(5u, tokens.size());
   EXPECT_EQ("stra", tokens[0].term);
@@ -332,8 +333,8 @@ TEST(split_by_non_alpha_tokenizer_test, case_convert_folds_ascii_only) {
   EXPECT_EQ(18u, tokens[4].offs_start);
   EXPECT_EQ(37u, tokens[4].offs_end);
 
-  auto upper =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Upper});
+  auto upper = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Upper}, tests::MakeCtx());
   const auto up = Pull(*upper, "Straße über");
   ASSERT_EQ(3u, up.size());
   EXPECT_EQ("STRA", up[0].term);
@@ -344,8 +345,8 @@ TEST(split_by_non_alpha_tokenizer_test, case_convert_folds_ascii_only) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, case_convert_long_short_mix) {
-  auto lower =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Lower});
+  auto lower = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Lower}, tests::MakeCtx());
   const std::string long_a(40, 'A');
   const std::string long_q(70, 'Q');
   const std::string long_z(300, 'Z');
@@ -378,10 +379,10 @@ TEST(split_by_non_alpha_tokenizer_test, case_convert_long_short_mix) {
 TEST(split_by_non_alpha_tokenizer_test, case_convert_oracle_all_sizes) {
   constexpr std::string_view kAlnum = "abcxyzABCXYZ059";
   constexpr std::string_view kSeps = " ,.-_\t\n\x80\xC3\xA9\xFF";
-  auto lower =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Lower});
-  auto upper =
-    SplitByNonAlphaTokenizer::Make({.case_convert = irs::Case::Upper});
+  auto lower = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Lower}, tests::MakeCtx());
+  auto upper = SplitByNonAlphaTokenizer::Make(
+    {.case_convert = irs::Case::Upper}, tests::MakeCtx());
   uint64_t seed = 0xf01d;
   const auto next = [&] {
     seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -426,7 +427,8 @@ TEST(split_by_non_alpha_tokenizer_test, case_convert_oracle_all_sizes) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, ascii_bytes_pull) {
-  auto a = SplitByNonAlphaTokenizer::Make({.chars = Chars::AsciiBytes});
+  auto a = SplitByNonAlphaTokenizer::Make({.chars = Chars::AsciiBytes},
+                                          tests::MakeCtx());
   const auto tokens = Pull(*a,
                            "Grüße, Welt! 北京123 foo\xE2\x80\x94"
                            "bar");
@@ -448,7 +450,8 @@ TEST(split_by_non_alpha_tokenizer_test, ascii_bytes_pull) {
   EXPECT_EQ(34u, tokens[3].offs_end);
 
   auto lower = SplitByNonAlphaTokenizer::Make(
-    {.case_convert = irs::Case::Lower, .chars = Chars::AsciiBytes});
+    {.case_convert = irs::Case::Lower, .chars = Chars::AsciiBytes},
+    tests::MakeCtx());
   const auto lo = Pull(*lower, "ÜBER Grüße");
   ASSERT_EQ(2u, lo.size());
   EXPECT_EQ("über", lo[0].term);
@@ -467,7 +470,8 @@ TEST(split_by_non_alpha_tokenizer_test, ascii_bytes_oracle_all_sizes) {
        {irs::Case::None, irs::Case::Lower, irs::Case::Upper}) {
     SCOPED_TRACE(static_cast<int>(case_convert));
     auto a = SplitByNonAlphaTokenizer::Make(
-      {.case_convert = case_convert, .chars = Chars::AsciiBytes});
+      {.case_convert = case_convert, .chars = Chars::AsciiBytes},
+      tests::MakeCtx());
     for (size_t size = 0; size <= 300; size += size < 80 ? 1 : 11) {
       for (size_t iter = 0; iter < 8; ++iter) {
         const size_t sep_percent = (iter * 13) % 70;
@@ -559,7 +563,8 @@ TEST(split_by_non_alpha_tokenizer_test, marks_stay_in_words) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, letter_crosses_block_boundary) {
-  auto a = SplitByNonAlphaTokenizer::Make({.chars = Chars::Alnum});
+  auto a =
+    SplitByNonAlphaTokenizer::Make({.chars = Chars::Alnum}, tests::MakeCtx());
   for (size_t prefix = 25; prefix <= 40; ++prefix) {
     SCOPED_TRACE(prefix);
     std::string value(prefix, 'a');
@@ -580,7 +585,7 @@ TEST(split_by_non_alpha_tokenizer_test, fast_word_ranges_are_words) {
   };
   for (const auto chars : {Chars::Alnum, Chars::Letters}) {
     SCOPED_TRACE(static_cast<int>(chars));
-    auto a = SplitByNonAlphaTokenizer::Make({.chars = chars});
+    auto a = SplitByNonAlphaTokenizer::Make({.chars = chars}, tests::MakeCtx());
     for (const auto [lo, hi] : kRanges) {
       for (uint32_t cp = lo; cp <= hi; ++cp) {
         const re2::Rune rune = cp;
@@ -643,7 +648,7 @@ TEST(split_by_non_alpha_tokenizer_test, unicode_oracle_all_sizes) {
                    << "chars=" << static_cast<int>(chars)
                    << " case=" << static_cast<int>(case_convert));
       auto a = SplitByNonAlphaTokenizer::Make(
-        {.case_convert = case_convert, .chars = chars});
+        {.case_convert = case_convert, .chars = chars}, tests::MakeCtx());
       for (size_t pieces = 0; pieces <= 120; ++pieces) {
         for (size_t iter = 0; iter < 6; ++iter) {
           const size_t sep_percent = (iter * 17) % 80;
@@ -710,7 +715,8 @@ TEST(split_by_non_alpha_tokenizer_test, whitespace_goldens) {
 }
 
 TEST(split_by_non_alpha_tokenizer_test, whitespace_crosses_block_boundary) {
-  auto a = SplitByNonAlphaTokenizer::Make({.chars = Chars::Whitespace});
+  auto a = SplitByNonAlphaTokenizer::Make({.chars = Chars::Whitespace},
+                                          tests::MakeCtx());
   for (size_t prefix = 26; prefix <= 34; ++prefix) {
     SCOPED_TRACE(prefix);
     std::string value(prefix, 'a');
@@ -772,7 +778,8 @@ TEST(split_by_non_alpha_tokenizer_test, whitespace_oracle_all_sizes) {
        {irs::Case::None, irs::Case::Lower, irs::Case::Upper}) {
     SCOPED_TRACE(static_cast<int>(case_convert));
     auto a = SplitByNonAlphaTokenizer::Make(
-      {.case_convert = case_convert, .chars = Chars::Whitespace});
+      {.case_convert = case_convert, .chars = Chars::Whitespace},
+      tests::MakeCtx());
     for (size_t pieces = 0; pieces <= 120; ++pieces) {
       for (size_t iter = 0; iter < 6; ++iter) {
         const size_t sep_percent = (iter * 17) % 80;
@@ -834,8 +841,8 @@ TEST(split_by_non_alpha_tokenizer_test, native_fill_matches_pull) {
     SCOPED_TRACE(testing::Message()
                  << "chars=" << static_cast<int>(opts.chars)
                  << " case=" << static_cast<int>(opts.case_convert));
-    auto pull_a = SplitByNonAlphaTokenizer::Make(opts);
-    auto fill_a = SplitByNonAlphaTokenizer::Make(opts);
+    auto pull_a = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
+    auto fill_a = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
 
     for (const auto& v : values) {
       SCOPED_TRACE(v);
@@ -882,8 +889,8 @@ TEST(split_by_non_alpha_tokenizer_test, column_fill_matches_pull) {
     SCOPED_TRACE(testing::Message()
                  << "chars=" << static_cast<int>(opts.chars)
                  << " case=" << static_cast<int>(opts.case_convert));
-    auto pull_a = SplitByNonAlphaTokenizer::Make(opts);
-    auto fill_a = SplitByNonAlphaTokenizer::Make(opts);
+    auto pull_a = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
+    auto fill_a = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
 
     size_t flushes = 0;
     const auto check = [&](irs::TokenBatch& batch, irs::DocRuns runs) {

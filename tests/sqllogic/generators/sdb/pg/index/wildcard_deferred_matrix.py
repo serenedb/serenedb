@@ -123,12 +123,12 @@ def tags(i):
 
 
 DICTS = {
-    "wdm_kw3": "generate_wildcard_ngrams(keyword(), 3)",
-    "wdm_kw2": "generate_wildcard_ngrams(keyword(), 2)",
-    "wdm_kw4": "generate_wildcard_ngrams(keyword(), 4)",
-    "wdm_kw3_pos": "generate_wildcard_ngrams(keyword(), 3) WITH (frequency, position)",
-    "wdm_words": "generate_wildcard_ngrams(split_text_csv(' '), 3)",
-    "wdm_words_pos": "generate_wildcard_ngrams(split_text_csv(' '), 3) WITH (frequency, position)",
+    "wdm_kw3": "generate_wildcard_ngrams(keyword(), ngram_size := 3)",
+    "wdm_kw2": "generate_wildcard_ngrams(keyword(), ngram_size := 2)",
+    "wdm_kw4": "generate_wildcard_ngrams(keyword(), ngram_size := 4)",
+    "wdm_kw3_pos": "generate_wildcard_ngrams(keyword(), ngram_size := 3) WITH (frequency, position)",
+    "wdm_words": "generate_wildcard_ngrams(split_text_csv(' '), ngram_size := 3)",
+    "wdm_words_pos": "generate_wildcard_ngrams(split_text_csv(' '), ngram_size := 3) WITH (frequency, position)",
 }
 for name, template in DICTS.items():
     t.dictionary(name, template)

@@ -25,8 +25,8 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr MultiDelimitedTokenizer::Make(
-  MultiDelimitedTokenizer::Options opts) {
+Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
+                                             const MakeContext& /*ctx*/) {
   for (size_t i = 0; i < opts.delimiters.size(); ++i) {
     const bytes_view view{opts.delimiters[i]};
     if (view.empty()) {
@@ -44,7 +44,7 @@ Tokenizer::ptr MultiDelimitedTokenizer::Make(
     }
   }
   return delim::Make<MultiDelimitedTokenizer>(
-    delim::FinderFor(std::move(opts.delimiters)));
+    delim::FinderFor(std::vector<bstring>{opts.delimiters}));
 }
 
 }  // namespace irs::analysis

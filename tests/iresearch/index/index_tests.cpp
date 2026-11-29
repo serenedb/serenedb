@@ -51,6 +51,8 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 using namespace std::literals;
@@ -9162,11 +9164,10 @@ TEST_P(IndexTestCase, writer_remove_all_from_last_segment_compaction) {
 namespace {
 
 struct NoNormsEmptyTokenizer final
-  : irs::analysis::TypedTokenizer<NoNormsEmptyTokenizer> {
+  : tests::MockTokenizer<NoNormsEmptyTokenizer> {
   static constexpr std::string_view type_name() noexcept {
     return "NoNormsEmptyTokenizer";
   }
-  irs::TokenTraits Traits() const noexcept final { return {}; }
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) {
     return true;

@@ -114,7 +114,7 @@ TEST_F(NormalizingTokenizerTests, test_load) {
       irs::analysis::NormalizingTokenizer::Options{
         .locale = duckdb::text::Locale::FromName("en"),
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -131,7 +131,7 @@ TEST_F(NormalizingTokenizerTests, test_load) {
         .locale = duckdb::text::Locale::FromName("en"),
         .case_convert = irs::Case::Upper,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -148,7 +148,7 @@ TEST_F(NormalizingTokenizerTests, test_load) {
         .locale = duckdb::text::Locale::FromName("en"),
         .case_convert = irs::Case::Lower,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -165,7 +165,7 @@ TEST_F(NormalizingTokenizerTests, test_load) {
         .locale = duckdb::text::Locale::FromName("en"),
         .case_convert = irs::Case::None,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -185,7 +185,7 @@ TEST_F(NormalizingTokenizerTests, test_load) {
         .case_convert = irs::Case::Lower,
         .accent = false,
       },
-      tests::Cache());
+      tests::MakeCtx());
 
     ASSERT_NE(nullptr, stream);
 
@@ -541,7 +541,7 @@ TEST(NormalizingTokenizerAsciiFastPath, case_none_is_locale_safe) {
       SCOPED_TRACE(testing::Message()
                    << "locale=" << locale << " accent=" << accent);
       auto stream = irs::analysis::NormalizingTokenizer::Make(
-        irs::analysis::NormalizingTokenizer::Options{opts}, tests::Cache());
+        irs::analysis::NormalizingTokenizer::Options{opts}, tests::MakeCtx());
       auto* norm =
         dynamic_cast<irs::analysis::NormalizingTokenizer*>(stream.get());
       ASSERT_NE(nullptr, norm);
@@ -556,7 +556,7 @@ TEST(NormalizingTokenizerAsciiFastPath, case_none_is_locale_safe) {
       .case_convert = cc,
       .accent = true};
     auto stream = irs::analysis::NormalizingTokenizer::Make(std::move(opts),
-                                                            tests::Cache());
+                                                            tests::MakeCtx());
     auto* norm =
       dynamic_cast<irs::analysis::NormalizingTokenizer*>(stream.get());
     ASSERT_NE(nullptr, norm);
@@ -698,8 +698,8 @@ TEST(NormalizingTokenizerFold, turkic_locales_keep_dotless_i) {
     AssertBlockTerm(opts, "\xC7\xB0", "\xC7\xB0");
     AssertNormMatchesReference(opts,
                                "ISPARTA \xC4\xB0zmir \xC7\xB0 Stra\xC3\x9F");
-    auto stream =
-      irs::analysis::NormalizingTokenizer::Make(OptionsT{opts}, tests::Cache());
+    auto stream = irs::analysis::NormalizingTokenizer::Make(OptionsT{opts},
+                                                            tests::MakeCtx());
     auto* norm =
       dynamic_cast<irs::analysis::NormalizingTokenizer*>(stream.get());
     ASSERT_NE(nullptr, norm);

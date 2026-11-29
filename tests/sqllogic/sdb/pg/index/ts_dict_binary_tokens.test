@@ -68,13 +68,13 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY beast_bytes AS split_text_csv('')
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY beast_md5 AS (lambda x: unhex(md5(x)))
+CREATE TEXT SEARCH DICTIONARY beast_md5 AS transform_tokens(lambda x: unhex(md5(x)))
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY beast_hashes AS split_text() | (lambda x: unhex(md5(x)))
+CREATE TEXT SEARCH DICTIONARY beast_hashes AS split_text() | transform_tokens(lambda x: unhex(md5(x)))
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY beast_mixed AS [keyword(), (lambda x: unhex(md5(x)))]
+CREATE TEXT SEARCH DICTIONARY beast_mixed AS [keyword(), transform_tokens(lambda x: unhex(md5(x)))]
 
 statement ok
 CREATE TABLE beast_b (id INTEGER PRIMARY KEY, g VARCHAR, b VARCHAR, m VARCHAR, h VARCHAR, u VARCHAR) WITH (compaction_interval = 0)

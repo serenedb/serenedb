@@ -182,7 +182,7 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
  public:
   static catalog::ColumnTokenizer AnalyzerProvider(irs::field_id) {
     static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-      search::Features{}, irs::analysis::TokenizerConfig{
+      search::Features{}, irs::analysis::TokenizerOptions{
                             .config = irs::KeywordTokenizer::Options{}});
     auto& context = sdb::test::EngineContext();
     auto tokenizer =
@@ -206,7 +206,7 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
 TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
   auto dict = std::make_shared<catalog::Tokenizer>(
     search::Features{},
-    irs::analysis::TokenizerConfig{
+    irs::analysis::TokenizerOptions{
       .config = irs::analysis::GeoJsonTokenizer::Options{}});
 
   constexpr std::string_view kPoint =

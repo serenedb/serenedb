@@ -63,7 +63,7 @@ using irs::analysis::ShingleTokenizer;
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace";
@@ -82,9 +82,8 @@ class WhitespaceTokenizer final
 class PositionedTokenizer final
   : public irs::analysis::TypedTokenizer<PositionedTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  PositionedTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_positioned";
@@ -114,7 +113,7 @@ std::unique_ptr<ShingleTokenizer> MakeShingles(
   uint32_t min, uint32_t max, bool unigrams = true,
   std::vector<std::string_view> frequent = {},
   std::string_view separator = " ") {
-  ShingleTokenizer::Options options{
+  ShingleTokenizer::Bound options{
     .min_shingle_size = min,
     .max_shingle_size = max,
     .output_unigrams = unigrams,

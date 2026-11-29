@@ -21,25 +21,8 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 
-#include "pg/options_parser.h"
-#include "pg/tsdictionary.h"
-
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::pg {
-
-struct CompiledTSDictionary {
-  irs::analysis::TokenizerConfig config;
-  std::string definition;
-};
-
-CompiledTSDictionary CompileTSDictionarySpec(duckdb::ClientContext& context,
-                                             std::string_view spec);
 
 std::string FormatTSDictionaryHelp();
 

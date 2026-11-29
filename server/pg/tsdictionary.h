@@ -32,13 +32,13 @@ namespace sdb::pg {
 void CompileTokenizer(duckdb::ClientContext& context,
                       duckdb::CreateTokenizerInfo& info);
 
-using TokenizerConfigs =
-  std::vector<std::unique_ptr<irs::analysis::TokenizerConfig>>;
+using TokenizerOptionsList =
+  std::vector<std::unique_ptr<irs::analysis::TokenizerOptions>>;
 
-irs::analysis::TokenizerConfig BuildStage(duckdb::ClientContext& context,
-                                          std::string_view type,
-                                          Options options,
-                                          TokenizerConfigs children,
-                                          std::string_view operation);
+irs::analysis::TokenizerOptions BuildStage(duckdb::ClientContext& context,
+                                           std::string_view type,
+                                           Options options,
+                                           TokenizerOptionsList children,
+                                           std::string_view operation);
 
 }  // namespace sdb::pg

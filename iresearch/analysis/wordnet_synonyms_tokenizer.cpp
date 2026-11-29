@@ -136,7 +136,7 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
   duckdb::shared_ptr<const State> state) noexcept
-  : _state(std::move(state)) {
+  : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
@@ -150,16 +150,16 @@ WordnetSynonymsTokenizer::MakeState(std::string text) {
   return state;
 }
 
-Tokenizer::ptr WordnetSynonymsTokenizer::Make(
-  Options opts, duckdb::SharedObjectCache& cache) {
+Tokenizer::ptr WordnetSynonymsTokenizer::Make(const Options& opts,
+                                              const MakeContext& ctx) {
   duckdb::MD5Context digest;
   digest.Add(opts.synonyms_text);
   char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
   digest.FinishHex(hex);
   const auto key =
     absl::StrCat(State::ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-  auto state = cache.GetOrBuild<State>(
-    key, [&] { return MakeState(std::move(opts.synonyms_text)); });
+  auto state = ctx.cache.GetOrBuild<State>(
+    key, [&] { return MakeState(opts.synonyms_text); });
   return std::make_unique<WordnetSynonymsTokenizer>(std::move(state));
 }
 

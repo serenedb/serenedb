@@ -35,24 +35,28 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig;
+struct TokenizerOptions;
+struct BoundTokenizerOptions;
 
 class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
                                 private util::Noncopyable {
   using NGram = NGramTokenizer;
 
  public:
-  struct Options {
+  template<typename Config>
+  struct Fields {
     using Owner = WildcardTokenizer;
-    std::unique_ptr<TokenizerConfig> base_analyzer;
+    std::unique_ptr<Config> base_analyzer;
     size_t ngram_size = 3;
-    bool bytes = false;
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  using Options = Fields<TokenizerOptions>;
+  using Bound = Fields<BoundTokenizerOptions>;
+  static constexpr TokenTraits kTraits{.store = true};
+  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId BindInput(Options& opts,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx);
+  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_wildcard_ngrams";
@@ -73,8 +77,6 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   void FillRow(const duckdb::UnifiedVectorFormat& values, duckdb::idx_t offset,
                uint32_t count, doc_id_t doc, TokenSink& sink,
                FillCtx ctx) final;
-
-  TokenTraits Traits() const noexcept final { return {.store = true}; }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return {.ascii = true};

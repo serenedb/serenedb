@@ -63,7 +63,7 @@ A `sql` dictionary moves the hashing into the column's analyzer, so the query si
 
 ```sql
 CREATE TEXT SEARCH DICTIONARY mh_sql AS
-    (lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16));
+    transform_tokens(lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16));
 
 CREATE INDEX mh_sql_idx ON mh_docs USING inverted(id, body mh_sql);
 

@@ -1,0 +1,163 @@
+control substitution on
+
+
+statement ok
+DROP ROLE IF EXISTS ecsc_deployer;
+
+
+statement ok
+CREATE ROLE ecsc_deployer;
+
+
+statement ok
+GRANT CREATE ON DATABASE ${__DATABASE__} TO ecsc_deployer;
+
+
+statement ok
+CREATE SCHEMA ecsc_private;
+
+
+statement ok
+CREATE SCHEMA ecsc_private.billing;
+
+
+statement ok
+CREATE SCHEMA ecsc_reports;
+
+
+statement ok
+GRANT USAGE ON SCHEMA ecsc_reports TO ecsc_deployer;
+
+
+statement ok
+CREATE SCHEMA ecsc_ops;
+
+
+statement ok
+CREATE SCHEMA ecsc_reports.archive;
+
+
+statement ok
+SET ROLE ecsc_deployer;
+
+
+statement error
+CREATE SCHEMA ecsc_private.probe;
+----
+db error: ERROR: "ecsc_private" is not a catalog or schema
+
+
+statement error
+CREATE SCHEMA ecsc_private.billing;
+----
+db error: ERROR: "ecsc_private" is not a catalog or schema
+
+
+statement error
+CREATE SCHEMA ecsc_nosuch.probe;
+----
+db error: ERROR: "ecsc_nosuch" is not a catalog or schema
+
+
+statement error
+CREATE SCHEMA ecsc_reports.daily;
+----
+db error: ERROR: permission denied for schema ecsc_reports
+
+
+statement error
+CREATE OR REPLACE SCHEMA ecsc_ops;
+----
+db error: ERROR: must be owner of schema ecsc_ops
+
+
+statement error
+CREATE OR REPLACE SCHEMA ecsc_private;
+----
+db error: ERROR: must be owner of schema ecsc_private
+
+
+statement error
+CREATE OR REPLACE SCHEMA public;
+----
+db error: ERROR: must be owner of schema public
+
+
+statement ok
+CREATE SCHEMA ecsc_mine;
+
+
+statement ok
+CREATE OR REPLACE SCHEMA ecsc_mine;
+
+
+statement ok
+RESET ROLE;
+
+
+statement error
+CREATE SCHEMA information_schema.ecsc_x;
+----
+db error: ERROR: permission denied to create "information_schema.ecsc_x"
+DETAIL: System catalog modifications are currently disallowed.
+
+
+statement ok
+GRANT CREATE ON SCHEMA ecsc_reports TO ecsc_deployer;
+
+
+statement ok
+SET ROLE ecsc_deployer;
+
+
+statement ok
+CREATE SCHEMA ecsc_reports.daily;
+
+
+statement error
+CREATE OR REPLACE SCHEMA ecsc_reports.archive;
+----
+db error: ERROR: must be owner of schema archive
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT nspname, nspowner::regrole AS owner FROM pg_namespace
+WHERE nspname IN ('ecsc_ops', 'ecsc_private', 'ecsc_mine', 'daily', 'archive', 'billing', 'public')
+ORDER BY nspname;
+----
+nspname	owner
+archive	postgres
+billing	postgres
+daily	ecsc_deployer
+ecsc_mine	ecsc_deployer
+ecsc_ops	postgres
+ecsc_private	postgres
+public	pg_database_owner
+
+
+statement ok
+DROP SCHEMA ecsc_reports CASCADE;
+
+
+statement ok
+DROP SCHEMA ecsc_private CASCADE;
+
+
+statement ok
+DROP SCHEMA ecsc_ops;
+
+
+statement ok
+DROP SCHEMA ecsc_mine;
+
+
+statement ok
+REVOKE CREATE ON DATABASE ${__DATABASE__} FROM ecsc_deployer;
+
+
+statement ok
+DROP ROLE ecsc_deployer;

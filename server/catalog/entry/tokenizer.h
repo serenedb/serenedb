@@ -106,14 +106,9 @@ class Tokenizer final {
   search::Features GetFeatures() const noexcept { return _features; }
 
  private:
-  TokenizerBindingRef Intern(std::string packed,
-                             irs::analysis::BoundTokenizerOptions bound) const;
-
   irs::analysis::TokenizerOptions _config;
   search::Features _features;
   mutable absl::Mutex _mutex;
-  mutable irs::containers::FlatHashMap<std::string, TokenizerBindingRef>
-    _bindings ABSL_GUARDED_BY(_mutex);
   mutable irs::containers::FlatHashMap<duckdb::LogicalTypeId,
                                        TokenizerBindingRef>
     _by_input ABSL_GUARDED_BY(_mutex);

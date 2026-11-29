@@ -50,11 +50,12 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
   }
 }
 
-duckdb::LogicalTypeId UnionTokenizer::Bind(Options def, Bound& out,
+BoundTokenizerOptions UnionTokenizer::Bind(Options def,
                                            const duckdb::LogicalType& input,
                                            BindContext& ctx) {
+  Bound out;
   if (def.children.empty()) {
-    return TextOrBytes(type_name(), input);
+    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
   }
   auto terms = duckdb::LogicalTypeId::VARCHAR;
   out.children.reserve(def.children.size());
@@ -67,7 +68,7 @@ duckdb::LogicalTypeId UnionTokenizer::Bind(Options def, Bound& out,
         BindConfig(std::move(*child), input, ctx)));
     terms = CommonTerms(terms, bound.terms);
   }
-  return terms;
+  return {.config = std::move(out), .terms = terms};
 }
 
 Tokenizer::ptr UnionTokenizer::Make(const Bound& bound,

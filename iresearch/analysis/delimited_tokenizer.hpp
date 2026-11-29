@@ -49,11 +49,10 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
   static constexpr TokenTraits kTraits{.offsets = true, .keeps_ascii = true};
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId Bind(const Options& opts,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Terms(const Options& options,
+                                     const duckdb::LogicalType& input) {
     const auto terms = TextOrBytes(type_name(), input);
-    return opts.delimiter.empty() ? duckdb::LogicalTypeId::BLOB : terms;
+    return options.delimiter.empty() ? duckdb::LogicalTypeId::BLOB : terms;
   }
 
   explicit DelimitedTokenizer(std::string_view delimiter);

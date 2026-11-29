@@ -46,6 +46,11 @@ class SplitByNonAlphaTokenizer final
     Case case_convert{Case::None};
     Chars chars{Chars::Ascii};
   };
+
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
+    return TextOrBytes(type_name(), input);
+  }
   static TokenTraits TraitsFor(const Options& opts) noexcept {
     return {.offsets = true,
             .stable = opts.case_convert == Case::None,

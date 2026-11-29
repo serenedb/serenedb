@@ -405,6 +405,9 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY feat_identity AS (lambda x: x) WITH (frequency);
 
 statement ok
+CREATE TEXT SEARCH DICTIONARY feat_identity_offset AS (lambda x: x) WITH (frequency, position, offset);
+
+statement ok
 CREATE TEXT SEARCH DICTIONARY feat_union AS [split_text_csv(','), lower()] WITH (frequency, position, norm);
 
 statement error Unsupported index features
@@ -510,6 +513,22 @@ CREATE TEXT SEARCH DICTIONARY err_lambda_template AS split_text_csv(',') | (lamb
 statement error cannot be nested inside an SQL expression
 CREATE TEXT SEARCH DICTIONARY err_sql_template AS (lambda x: lower(stem_words(x)));
 
+statement error
+CREATE TEXT SEARCH DICTIONARY err_sql_pipe AS upper(split_text() | keyword());
+----
+db error: ERROR: analyzers cannot be nested inside an SQL expression
+HINT: chain analyzers with |
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sql_qualified AS split_text_csv(',') | pg_catalog.upper();
+
+query
+SELECT ts_lexize('sql_qualified', 'a,b') AS tokens;
+----
+tokens
+{A,B}
+
 statement error does not take an analyzer argument
 CREATE TEXT SEARCH DICTIONARY err_nested_call AS stem_words(split_text_csv(','), 'en_US.UTF-8');
 
@@ -527,6 +546,53 @@ CREATE TEXT SEARCH DICTIONARY err_sql_unknown_fn AS whaaat();
 
 statement error
 CREATE TEXT SEARCH DICTIONARY err_sql_type AS split_text_csv(',') | (lambda x: length(x));
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_catalog_call AS split_text_csv(',') | system.main.upper();
+----
+db error: ERROR: sql: function "upper": only built-in functions are allowed
+
+
+statement ok
+CREATE MACRO cv_upper(s) AS upper(s);
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_user_macro AS split_text_csv(',') | cv_upper();
+----
+db error: ERROR: sql: function "cv_upper": only built-in functions are allowed
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_aggregate AS split_text() | max();
+----
+db error: ERROR: sql: aggregate functions are not allowed in check constraints
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_named_list AS list_value(x := split_text());
+----
+db error: ERROR: a list stage must hold analyzers: [split_text(...), generate_ngrams(...)]
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_dotted_ref AS (lambda x: upper(x.y));
+----
+db error: ERROR: a lambda stage "(lambda x: upper(x.y))" does not use its parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
+
+statement ok
+SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
+
+statement error
+CREATE TEXT SEARCH DICTIONARY err_arrow_params AS split_text_csv(',') | (upper(x) -> x);
+----
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
+
+statement ok
+RESET lambda_syntax;
 
 statement ok
 DROP TABLE chain_docs CASCADE;

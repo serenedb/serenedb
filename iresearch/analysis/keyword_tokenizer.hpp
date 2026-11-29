@@ -33,6 +33,12 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
   struct Options {
     using Owner = KeywordTokenizer;
   };
+
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
+    return analysis::TextOrBytes(type_name(), input);
+  }
+
   static constexpr TokenTraits kTraits{
     .unique = true,
     .keyword = true,

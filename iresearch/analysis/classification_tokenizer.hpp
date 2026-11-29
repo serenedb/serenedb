@@ -56,9 +56,8 @@ class ClassificationTokenizer final
     .offsets = true,
   };
   static ptr Make(const Options& opts, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Bind(const Options& /*opts*/,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
     TextOrBytes(type_name(), input);
     return duckdb::LogicalTypeId::VARCHAR;
   }

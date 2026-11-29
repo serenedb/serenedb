@@ -66,7 +66,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     return "generate_shingles";
   }
   static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
   static TokenTraits TraitsFor(const Bound& bound);

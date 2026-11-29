@@ -32,6 +32,7 @@
 namespace irs::analysis {
 
 class SqlPredicate;
+struct BoundTokenizerOptions;
 
 class FilterTokensTokenizer final
   : public TypedTokenizer<FilterTokensTokenizer>,
@@ -53,7 +54,7 @@ class FilterTokensTokenizer final
   static constexpr TokenTraits kTraits{
     .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
   static ptr Make(const Bound& bound, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
 

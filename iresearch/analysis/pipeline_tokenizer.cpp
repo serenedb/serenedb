@@ -474,11 +474,12 @@ TokenTraits PipelineTokenizer::TraitsFor(const Bound& bound) {
   return traits;
 }
 
-duckdb::LogicalTypeId PipelineTokenizer::Bind(Options def, Bound& out,
+BoundTokenizerOptions PipelineTokenizer::Bind(Options def,
                                               const duckdb::LogicalType& input,
                                               BindContext& ctx) {
+  Bound out;
   if (def.children.empty()) {
-    return TextOrBytes(type_name(), input);
+    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
   }
   duckdb::LogicalType stage_input = input;
   out.children.reserve(def.children.size());
@@ -494,7 +495,7 @@ duckdb::LogicalTypeId PipelineTokenizer::Bind(Options def, Bound& out,
     out.children.emplace_back(
       std::make_unique<BoundTokenizerOptions>(std::move(bound)));
   }
-  return stage_input.id();
+  return {.config = std::move(out), .terms = stage_input.id()};
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,

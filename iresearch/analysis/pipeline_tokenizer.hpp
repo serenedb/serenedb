@@ -48,7 +48,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
   using Bound = ChildOptions<PipelineTokenizer, BoundTokenizerOptions>;
   static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
   static TokenTraits TraitsFor(const Bound& bound);

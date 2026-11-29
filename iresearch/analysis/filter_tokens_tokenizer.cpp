@@ -27,6 +27,7 @@
 
 #include "iresearch/analysis/sql_tokenizer.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -37,9 +38,10 @@ Tokenizer::ptr FilterTokensTokenizer::Make(const Bound& bound,
   return std::make_unique<FilterTokensTokenizer>(bound, ctx);
 }
 
-duckdb::LogicalTypeId FilterTokensTokenizer::Bind(
-  Options def, Bound& out, const duckdb::LogicalType& input, BindContext& ctx) {
+BoundTokenizerOptions FilterTokensTokenizer::Bind(
+  Options def, const duckdb::LogicalType& input, BindContext& ctx) {
   const auto terms = TextOrBytes(type_name(), input);
+  Bound out;
   out.min_length = def.min_length;
   out.max_length = def.max_length;
   if (!def.predicate.empty()) {
@@ -52,7 +54,7 @@ duckdb::LogicalTypeId FilterTokensTokenizer::Bind(
     }
     out.bound = std::move(bound.bytes);
   }
-  return terms;
+  return {.config = std::move(out), .terms = terms};
 }
 
 FilterTokensTokenizer::FilterTokensTokenizer(const Bound& bound,

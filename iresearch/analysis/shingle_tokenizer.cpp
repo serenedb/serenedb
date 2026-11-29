@@ -43,21 +43,22 @@ TokenTraits ShingleTokenizer::TraitsFor(const Bound& bound) {
                    bound);
 }
 
-duckdb::LogicalTypeId ShingleTokenizer::Bind(Options def, Bound& out,
+BoundTokenizerOptions ShingleTokenizer::Bind(Options def,
                                              const duckdb::LogicalType& input,
                                              BindContext& ctx) {
-  out.min_shingle_size = def.min_shingle_size;
-  out.max_shingle_size = def.max_shingle_size;
-  out.output_unigrams = def.output_unigrams;
-  out.fallback_unigrams = def.fallback_unigrams;
-  out.token_separator = std::move(def.token_separator);
-  out.frequent_words = std::move(def.frequent_words);
+  Bound out{.min_shingle_size = def.min_shingle_size,
+            .max_shingle_size = def.max_shingle_size,
+            .output_unigrams = def.output_unigrams,
+            .fallback_unigrams = def.fallback_unigrams,
+            .token_separator = std::move(def.token_separator),
+            .frequent_words = std::move(def.frequent_words)};
   if (!def.base_analyzer) {
-    return TextOrBytes(type_name(), input);
+    return {.config = std::move(out), .terms = TextOrBytes(type_name(), input)};
   }
   out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
     BindConfig(std::move(*def.base_analyzer), input, ctx));
-  return out.base_analyzer->terms;
+  const auto terms = out.base_analyzer->terms;
+  return {.config = std::move(out), .terms = terms};
 }
 
 ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Bound& bound)

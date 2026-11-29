@@ -73,11 +73,10 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   size_t max_gram() const noexcept { return _options.max_gram; }
   bool preserve_original() const noexcept { return _options.preserve_original; }
 
-  static duckdb::LogicalTypeId Bind(const Options& opts,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& /*ctx*/) {
+  static duckdb::LogicalTypeId Terms(const Options& options,
+                                     const duckdb::LogicalType& input) {
     const auto terms = TextOrBytes(type_name(), input);
-    return opts.stream_bytes_type == InputType::Binary
+    return options.stream_bytes_type == InputType::Binary
              ? duckdb::LogicalTypeId::BLOB
              : terms;
   }

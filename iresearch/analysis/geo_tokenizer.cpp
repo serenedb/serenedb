@@ -182,9 +182,8 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoPointTokenizer::Bind(const Options& /*opts*/,
-                                              const duckdb::LogicalType& input,
-                                              BindContext& /*ctx*/) {
+duckdb::LogicalTypeId GeoPointTokenizer::Terms(
+  const Options& /*options*/, const duckdb::LogicalType& input) {
   if (input.id() != duckdb::LogicalTypeId::VARCHAR &&
       input.id() != duckdb::LogicalTypeId::GEOMETRY) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -313,14 +312,14 @@ irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoJsonTokenizer::Bind(const Options& opts,
-                                             const duckdb::LogicalType& input,
-                                             BindContext& /*ctx*/) {
+duckdb::LogicalTypeId GeoJsonTokenizer::Terms(
+  const Options& options, const duckdb::LogicalType& input) {
   switch (input.id()) {
     case duckdb::LogicalTypeId::VARCHAR:
       break;
     case duckdb::LogicalTypeId::GEOMETRY:
-      if (opts.coding != Coding::Source && opts.coding != Coding::S2Point) {
+      if (options.coding != Coding::Source &&
+          options.coding != Coding::S2Point) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG(type_name(), ": a LatLng coding does not take GEOMETRY"),

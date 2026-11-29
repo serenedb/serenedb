@@ -762,8 +762,7 @@ void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
   const auto& bound = binding.Config();
   entry.features = dict.GetFeatures();
   entry.is_keyword = binding.Traits().keyword;
-  const bool wants_store =
-    binding.Traits().store && !IsGeoSourceAnalyzer(bound);
+  const bool wants_store = binding.Traits().store;
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");

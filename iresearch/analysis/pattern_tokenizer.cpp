@@ -258,18 +258,17 @@ bool MatchesAnyByte(re2::Regexp& re) {
 
 }  // namespace
 
-duckdb::LogicalTypeId PatternTokenizer::Bind(const Options& opts,
-                                             const duckdb::LogicalType& input,
-                                             BindContext& /*ctx*/) {
+duckdb::LogicalTypeId PatternTokenizer::Terms(
+  const Options& options, const duckdb::LogicalType& input) {
   const auto type = TextOrBytes(type_name(), input);
-  if (!absl::StrContains(opts.pattern, "\\C")) {
+  if (!absl::StrContains(options.pattern, "\\C")) {
     return type;
   }
   re2::RegexpStatus status;
-  auto* regexp = re2::Regexp::Parse(
-    opts.pattern,
-    static_cast<re2::Regexp::ParseFlags>(RegexOptions(opts.group).ParseFlags()),
-    &status);
+  auto* regexp = re2::Regexp::Parse(options.pattern,
+                                    static_cast<re2::Regexp::ParseFlags>(
+                                      RegexOptions(options.group).ParseFlags()),
+                                    &status);
   if (!regexp) {
     return type;
   }

@@ -109,22 +109,10 @@ TokenizerBindingRef Tokenizer::Bind(duckdb::ClientContext& context,
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
-  auto bound =
-    irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx);
-  auto packed = PackTokenizerOptions(bound);
-  auto binding = Intern(std::move(packed), std::move(bound));
+  auto binding = std::make_shared<TokenizerBinding>(
+    irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx));
   const absl::MutexLock lock{&_mutex};
   return _by_input.try_emplace(input.id(), std::move(binding)).first->second;
-}
-
-TokenizerBindingRef Tokenizer::Intern(
-  std::string packed, irs::analysis::BoundTokenizerOptions bound) const {
-  const absl::MutexLock lock{&_mutex};
-  auto& binding = _bindings[std::move(packed)];
-  if (!binding) {
-    binding = std::make_shared<TokenizerBinding>(std::move(bound));
-  }
-  return binding;
 }
 
 duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {

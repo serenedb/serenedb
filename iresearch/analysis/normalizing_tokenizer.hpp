@@ -56,6 +56,11 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     bool fold{false};
     std::vector<uint32_t> keep_marks;
   };
+
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
+    return TextOrBytes(type_name(), input);
+  }
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {

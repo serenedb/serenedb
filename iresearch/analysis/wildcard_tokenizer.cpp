@@ -46,16 +46,16 @@ Tokenizer::ptr WildcardTokenizer::Make(const Bound& bound,
                                              bytes, binary_terms);
 }
 
-duckdb::LogicalTypeId WildcardTokenizer::Bind(Options def, Bound& out,
+BoundTokenizerOptions WildcardTokenizer::Bind(Options def,
                                               const duckdb::LogicalType& input,
                                               BindContext& ctx) {
   TextOrBytes(type_name(), input);
-  out.ngram_size = def.ngram_size;
+  Bound out{.ngram_size = def.ngram_size};
   if (def.base_analyzer) {
     out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
       BindConfig(std::move(*def.base_analyzer), input, ctx));
   }
-  return duckdb::LogicalTypeId::BLOB;
+  return {.config = std::move(out), .terms = duckdb::LogicalTypeId::BLOB};
 }
 
 namespace {

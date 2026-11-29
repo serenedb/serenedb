@@ -750,6 +750,13 @@ CREATE TEXT SEARCH DICTIONARY bad_identifier AS split_text(en_US);
 statement error unknown option "cas"
 CREATE TEXT SEARCH DICTIONARY bad_option AS split_text(cas := 'lower');
 
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_value AS split_text(value := 'a b');
+----
+db error: ERROR: split_text(): unknown option "value"
+HINT: known names: case, break
+
+
 
 statement error required option "delimiter" not given
 CREATE TEXT SEARCH DICTIONARY bad_required AS split_text_csv();
@@ -789,6 +796,52 @@ CREATE TEXT SEARCH DICTIONARY bad_option_value AS split_text(case := 'x'::INTEGE
 ----
 db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
 
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_no_base AS generate_shingles(min_gram := 2);
+----
+db error: ERROR: generate_shingles() requires a nested analyzer as its first argument
+HINT: generate_shingles(split_text(...), ...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_pipe_option AS stem_words(locale := split_text() | keyword());
+----
+db error: ERROR: stem_words() does not take an analyzer argument
+HINT: chain analyzers with |: ... | stem_words(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_lambda_option AS split_text(case := lambda x: x);
+----
+db error: ERROR: split_text() does not take an analyzer argument
+HINT: chain analyzers with |: ... | split_text(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_stage_list AS remove_stopwords(stopwords := [split_text()]);
+----
+db error: ERROR: remove_stopwords() does not take an analyzer argument
+HINT: chain analyzers with |: ... | remove_stopwords(...)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY call_option AS split_text(case := pg_catalog.lower('LOWER'));
+
+query
+SELECT ts_lexize('call_option', 'A B') AS tokens;
+----
+tokens
+{a,b}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY no_stopwords AS split_text() | remove_stopwords(stopwords := []);
+
+query
+SELECT ts_lexize('no_stopwords', 'a b') AS tokens;
+----
+tokens
+{a,b}
 
 statement ok
 CREATE SCHEMA expr_outer;

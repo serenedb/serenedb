@@ -21,6 +21,7 @@
 #include <iresearch/analysis/path_hierarchy_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 
 #include "gtest/gtest.h"
 #include "test_resources.hpp"
@@ -80,6 +81,24 @@ TEST(PathHierarchyTokenizerTests, stable_only_without_replacement) {
       PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
     ASSERT_FALSE(stream->Traits().stable);
   }
+}
+
+TEST(PathHierarchyTokenizerTests, empty_replacement_keeps_the_delimiter) {
+  Options options;
+  options.delimiter = "-";
+  options.replacement = "";
+  auto stream =
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx());
+  ASSERT_TRUE(stream->Traits().stable);
+  AssertTokenStreamContents(stream.get(), "a-b", {"a", "a-b"}, {0, 0}, {1, 3});
+}
+
+TEST(PathHierarchyTokenizerTests, empty_delimiter_is_refused) {
+  Options options;
+  options.delimiter = "";
+  ASSERT_THROW(
+    PathHierarchyTokenizer::Make(std::move(options), tests::MakeCtx()),
+    irs::SqlException);
 }
 
 TEST(PathHierarchyTokenizerTests, test_forward_mode) {

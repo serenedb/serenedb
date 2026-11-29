@@ -36,25 +36,37 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
   return id;
 }
 
+namespace {
+
+template<typename T>
+struct Binding {
+  static BoundTokenizerOptions Bind(typename T::Options options,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& /*ctx*/) {
+    const auto terms = T::Terms(options, input);
+    return {.config = std::move(options), .terms = terms};
+  }
+};
+
+template<typename T>
+  requires requires { typename T::Bound; }
+struct Binding<T> {
+  static BoundTokenizerOptions Bind(typename T::Options options,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx) {
+    return T::Bind(std::move(options), input, ctx);
+  }
+};
+
+}  // namespace
+
 BoundTokenizerOptions BindConfig(TokenizerOptions definition,
                                  const duckdb::LogicalType& input,
                                  BindContext& ctx) {
-  BoundTokenizerOptions bound;
-  bound.terms = std::visit(
-    [&]<typename Options>(Options& def) {
-      using Owner = typename Options::Owner;
-      using Bound = typename BoundOf<Owner>::type;
-      auto& out = bound.config.template emplace<Bound>();
-      if constexpr (!std::is_same_v<Bound, Options>) {
-        return Owner::Bind(std::move(def), out, input, ctx);
-      } else {
-        out = std::move(def);
-        if constexpr (requires { Owner::Bind(out, input, ctx); }) {
-          return Owner::Bind(out, input, ctx);
-        } else {
-          return TextOrBytes(Owner::type_name(), input);
-        }
-      }
+  auto bound = std::visit(
+    [&]<typename Options>(Options& options) {
+      return Binding<typename Options::Owner>::Bind(std::move(options), input,
+                                                    ctx);
     },
     definition.config);
   bound.input = input.id();

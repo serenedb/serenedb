@@ -438,7 +438,8 @@ InvertedIndexConfig::InvertedIndexConfig(
     if (irs::field_limits::valid(field.synthetic_column)) {
       _owners.try_emplace(field.synthetic_column, owner);
     }
-    if (field.HasTextDictionary() && !field.tokenizer.empty()) {
+    if (field.HasTextDictionary()) {
+      SDB_ASSERT(!field.tokenizer.empty());
       _bindings.try_emplace(
         owner, std::make_shared<const TokenizerBinding>(UnpackBoundOptions(
                  absl::StrCat(field.text_dictionary), field.tokenizer)));

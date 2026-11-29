@@ -45,6 +45,11 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
     std::vector<std::string> mask;
     std::string stopwords_path;
   };
+
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
+    return TextOrBytes(type_name(), input);
+  }
   static constexpr TokenTraits kTraits{
     .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
   static ptr Make(const Options& opts, const MakeContext& ctx);

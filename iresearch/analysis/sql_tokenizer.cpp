@@ -46,6 +46,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
@@ -440,14 +441,16 @@ Tokenizer::ptr SqlTokenizer::Make(const Bound& bound, const MakeContext& ctx) {
   return std::make_unique<SqlTokenizer>(bound, ctx);
 }
 
-duckdb::LogicalTypeId SqlTokenizer::Bind(Options def, Bound& out,
+BoundTokenizerOptions SqlTokenizer::Bind(Options def,
                                          const duckdb::LogicalType& input,
                                          BindContext& ctx) {
   const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
   auto bound = BindSql(ctx, type_name(), def.expression, text);
-  out.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
-  out.bound = std::move(bound.bytes);
-  return TermType(bound.type);
+  const auto terms = TermType(bound.type);
+  return {
+    .config = Bound{.list = bound.type.id() == duckdb::LogicalTypeId::LIST,
+                    .bound = std::move(bound.bytes)},
+    .terms = terms};
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {

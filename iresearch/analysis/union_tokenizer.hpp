@@ -43,7 +43,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   using Bound = ChildOptions<UnionTokenizer, BoundTokenizerOptions>;
   static constexpr TokenTraits kTraits{.explicit_pos = true};
   static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
 

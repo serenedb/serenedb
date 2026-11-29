@@ -32,6 +32,7 @@
 namespace irs::analysis {
 
 struct SqlCall;
+struct BoundTokenizerOptions;
 
 struct BoundSql {
   std::string bytes;
@@ -80,7 +81,7 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
 
   static constexpr std::string_view type_name() noexcept { return "sql"; }
 
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
   static TokenTraits TraitsFor(const Bound& bound) noexcept {

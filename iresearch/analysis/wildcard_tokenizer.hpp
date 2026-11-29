@@ -54,7 +54,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   static constexpr TokenTraits kTraits{.store = true};
   static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId Bind(Options def, Bound& out,
+  static BoundTokenizerOptions Bind(Options def,
                                     const duckdb::LogicalType& input,
                                     BindContext& ctx);
 

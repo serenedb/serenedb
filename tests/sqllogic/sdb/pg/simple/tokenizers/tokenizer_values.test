@@ -91,6 +91,18 @@ SELECT split_text() AS t FROM (VALUES (1)) AS v(x) GROUP BY split_text();
 t
 split_text()
 
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT split_text() | keyword() AS a, split_text() | keyword() AS b;
+----
+a	b
+split_text() | keyword()	split_text() | keyword()
+
+statement ok
+RESET disabled_optimizers;
+
 query
 SELECT [split_text(), keyword()]::tokenizer AS t;
 ----
@@ -286,6 +298,122 @@ statement error
 SELECT split_text(case := 1);
 ----
 db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
+
+
+statement error
+SELECT split_text(case := split_text());
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not tokenizer
+
+
+statement error
+SELECT split_text(value := 'a', case := 1);
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
+
+
+statement error
+SELECT filter_tokens(predicate := lambda x: length(x) > 1, min_length := [1]);
+----
+db error: ERROR: filter_tokens(): option "min_length" takes INTEGER, not INTEGER[]
+
+
+statement error
+SELECT split_by_pattern(group := 1);
+----
+db error: ERROR: split_by_pattern(): required option "pattern" not given
+
+
+statement error
+SELECT split_text_csv(delimiter := ',', delimiter := ';');
+----
+db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
+	split_text_csv("delimiter" VARCHAR) -> tokenizer
+
+
+statement error
+SELECT generate_shingles(split_text(), min_gram := [1]);
+----
+db error: ERROR: generate_shingles(): option "min_gram" takes INTEGER, not INTEGER[]
+
+
+statement error
+SELECT generate_wildcard_ngrams(split_text(), [1]);
+----
+db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+
+
+statement error
+PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must be a constant
+
+
+statement error
+SELECT ts_lexize((42::VARCHAR)::tokenizer, 'a');
+----
+db error: ERROR: "42" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
+
+
+query
+SELECT [split_text(), NULL]::tokenizer AS t;
+----
+t
+[split_text(), NULL]
+
+query
+SELECT ts_lexize(greatest(split_text(), keyword()), 'a b') AS tokens;
+----
+tokens
+{a,b}
+
+query
+SELECT ts_lexize((lambda x: (-length(x))::VARCHAR), 'abc') AS tokens;
+----
+tokens
+{-3}
+
+query
+SELECT ts_lexize(filter_tokens(min_length := 2), 'a bb') AS tokens;
+----
+tokens
+{"a bb"}
+
+query
+SELECT split_text([NULL]) AS tokens;
+----
+tokens
+{}
+
+statement error
+SELECT [split_text(), nope, (lambda x: x)]::tokenizer;
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize([split_text(), nope, (lambda x: x)], 'a');
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize((lambda x: upper(x)));
+----
+db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'. You might need to add explicit type casts.
+	Candidate functions:
+	ts_lexize(col0 VARCHAR, col1 VARCHAR, /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
+	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
+	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
+	ts_lexize(col0 lambda, col1 ANY, /) -> VARCHAR[]
 
 
 statement error

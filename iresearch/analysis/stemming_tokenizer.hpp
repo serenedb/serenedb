@@ -42,6 +42,11 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
     using Owner = StemmingTokenizer;
     duckdb::text::Locale locale;
   };
+
+  static duckdb::LogicalTypeId Terms(const Options& /*options*/,
+                                     const duckdb::LogicalType& input) {
+    return TextOrBytes(type_name(), input);
+  }
   static constexpr TokenTraits kTraits{
     .unique = true,
     .offsets = true,

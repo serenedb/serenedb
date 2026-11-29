@@ -22,6 +22,7 @@
 
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
+#include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -163,6 +164,15 @@ TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
             wildcard->Bind(context, duckdb::LogicalType::BLOB));
   EXPECT_NE(wildcard->Bind(context, duckdb::LogicalType::BLOB),
             wildcard->Bind(context, duckdb::LogicalType::VARCHAR));
+}
+
+TEST(TokenizerEntry, AnInfoThatWasNeverParsedCopies) {
+  duckdb::CreateTokenizerInfo info;
+  info.definition = "keyword()";
+  const auto copy = info.Copy();
+  const auto& tokenizer = copy->Cast<duckdb::CreateTokenizerInfo>();
+  EXPECT_EQ("keyword()", tokenizer.definition);
+  EXPECT_FALSE(tokenizer.parsed_definition);
 }
 
 }  // namespace

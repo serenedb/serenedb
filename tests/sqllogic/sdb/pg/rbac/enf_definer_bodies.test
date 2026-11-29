@@ -94,12 +94,27 @@ AS 'SELECT token FROM public.edb_tok WHERE grantee = who';
 
 
 statement ok
+CREATE FUNCTION edb_masked() RETURNS TABLE (token TEXT) LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT CASE WHEN grantee = ''edb_probe'' THEN token ELSE ''***'' END FROM public.edb_tok';
+
+
+statement ok
+CREATE FUNCTION edb_inner(a TEXT, b TEXT) RETURNS TABLE (token TEXT) LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT token FROM public.edb_tok WHERE grantee = b AND a IS NOT NULL AND a <> ''zz''';
+
+
+statement ok
+CREATE FUNCTION edb_outer(who TEXT) RETURNS TABLE (token TEXT) LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT i.token FROM public.edb_tok t, LATERAL edb_inner(t.grantee, who) i';
+
+
+statement ok
 GRANT EXECUTE ON PROCEDURE edb_copy(), edb_note(TEXT) TO edb_probe;
 
 
 statement ok
 GRANT EXECUTE ON FUNCTION edb_def_f(), edb_def_upper(TEXT), edb_read_cfg(), edb_rows(TEXT), edb_tokens(TEXT),
-edb_token(TEXT) TO edb_probe;
+edb_token(TEXT), edb_masked(), edb_outer(TEXT) TO edb_probe;
 
 
 connection c_edb user=edb_probe password=edb_pw
@@ -330,6 +345,132 @@ edb_probe	42
 
 
 connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT count(*) FROM edb_tokens(grantee);
+----
+db error: ERROR: Referenced column "grantee" was not found because the FROM clause is missing
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT edb_token(CASE WHEN token = 'hidden-token' THEN grantee END);
+----
+db error: ERROR: Referenced column "token" was not found because the FROM clause is missing
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT edb_token(nosuch);
+----
+db error: ERROR: Referenced column "nosuch" was not found because the FROM clause is missing
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+CALL edb_note(k);
+----
+db error: ERROR: Referenced column "k" was not found because the FROM clause is missing
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TABLE edb_shared.edb_g (grantee TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+INSERT INTO edb_shared.edb_g VALUES ('edb_probe');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT g.grantee, t.token FROM edb_shared.edb_g g, LATERAL edb_tokens(grantee) t;
+----
+grantee	token
+edb_probe	42
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT token FROM edb_outer('edb_probe') ORDER BY token;
+----
+token
+42
+42
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT token FROM edb_outer("0_macro_values_0"."0_a");
+----
+db error: ERROR: Referenced table "0_macro_values_0" not found!
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT edb_token(upper(s)) AS token, "0_macro_bound_0" AS forged FROM edb_shared.edb_who;
+----
+db error: ERROR: Referenced column "0_macro_bound_0" not found in FROM clause!
+Candidate bindings: "s"
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE VIEW edb_shared.edb_token_view AS SELECT edb_token('edb_probe') AS token;
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT token FROM edb_shared.edb_token_view;
+----
+token
+42
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE MACRO edb_shared.edb_token_macro() AS edb_token('edb_probe');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT edb_shared.edb_token_macro() AS token;
+----
+token
+42
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE FUNCTION edb_shared.edb_tokens_fn() RETURNS TABLE (token TEXT) LANGUAGE SQL
+AS 'SELECT token FROM edb_tokens(''edb_probe'')';
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT token FROM edb_shared.edb_tokens_fn();
+----
+token
+42
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+WITH edb_cfg AS (SELECT 'forged' AS k) SELECT edb_read_cfg() AS scalar_body, (SELECT v FROM edb_rows('-x')) AS table_body;
+----
+scalar_body	table_body
+real-secret	real-secret-x
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT strpos(stats(token), 'hidden') AS leaked FROM edb_masked() LIMIT 1;
+----
+leaked
+0
+
+
+connection c_edb user=edb_probe password=edb_pw
 statement ok
 SET profiling_renderer_settings = {'deterministic': true};
 
@@ -351,7 +492,7 @@ QUERY PLAN
 ╰────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────╯
 ╭─ SECURE_VIEW ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────╮
 │ View: edb_read_cfg                                                                                                                                     │
-│ ~0 rows                                                                                                                                                │
+│ ~1,000 rows                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 
@@ -362,7 +503,7 @@ EXPLAIN SELECT v FROM edb_rows('-x');
 QUERY PLAN
 ╭─ SECURE_VIEW ──╮
 │ View: edb_rows │
-│ ~1 row         │
+│ ~1,000 rows    │
 ╰────────────────╯
 
 
@@ -372,26 +513,55 @@ EXPLAIN SELECT w.s, t.token FROM edb_shared.edb_who w, LATERAL edb_tokens(w.s) t
 ----
 QUERY PLAN
 ╭─ CTE ──────────────────────────────╮
-│ CTE Name: __duckdb_delim_23        │
-│ Table Index: 23                    │
+│ CTE Name: __duckdb_delim_46        │
+│ Table Index: 46                    │
 │ Execution Mode: PIPELINE_DEPENDENT │
 │ ~0 rows                            │
 ╰──────────────────┬─────────────────╯
                    ├─────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴───────────────────╮
-│ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0 │
-│ Projections: s                     │  │ ~2 rows                                │
-│ ~2 rows                            │  ╰────────────────────┬───────────────────╯
-╰────────────────────────────────────╯  ╭─ HASH_JOIN ────────┴───────────────────╮
-                                        │ Join Type: INNER                       │
-                                        │ Conditions: s IS NOT DISTINCT FROM s   │
-                                        │ ~2 rows                                │
-                                        ╰────────────────────┬───────────────────╯
-                                                             ├────────────────────────────────╮
-                                        ╭─ CTE_SCAN ─────────┴───────────────────╮  ╭─ SECURE_VIEW ────╮
-                                        │ CTE Index: 23                          │  │ View: edb_tokens │
-                                        │ ~2 rows                                │  │ ~1 row           │
-                                        ╰────────────────────────────────────────╯  ╰──────────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴────────────────────╮
+│ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0  │
+│ Projections: s                     │  │ ~0 rows                                 │
+│ ~2 rows                            │  ╰────────────────────┬────────────────────╯
+╰────────────────────────────────────╯  ╭─ CTE ──────────────┴────────────────────╮
+                                        │ CTE Name: __duckdb_delim_dedup_44       │
+                                        │ Table Index: 44                         │
+                                        │ Execution Mode: PIPELINE_DEPENDENT      │
+                                        │ ~0 rows                                 │
+                                        ╰────────────────────┬────────────────────╯
+                                                             ├─────────────────────────────────────────────╮
+                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ────────┴────────────────────╮
+                                        │ Projections:                            │  │ Projections: #1, #0                      │
+                                        │ __internal_decompress_string(#0)        │  │ ~1,000 rows                              │
+                                        │ ~1 row                                  │  ╰─────────────────────┬────────────────────╯
+                                        ╰────────────────────┬────────────────────╯  ╭─ PROJECTION ────────┴────────────────────╮
+                                        ╭─ HASH_GROUP_BY ────┴────────────────────╮  │ Projections:                             │
+                                        │ Groups: #0                              │  │ #0, __internal_decompress_string(#1)     │
+                                        │ ~1 row                                  │  │ ~1,000 rows                              │
+                                        ╰────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
+                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ HASH_JOIN ─────────┴────────────────────╮
+                                        │ Projections:                            │  │ Join Type: INNER                         │
+                                        │ __internal_compress_string_uhugeint(#0) │  │ Conditions: s IS NOT DISTINCT FROM s     │
+                                        │ ~2 rows                                 │  │ ~1,000 rows                              │
+                                        ╰────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
+                                        ╭─ CTE_SCAN ─────────┴────────────────────╮                        ├────────────────────────────────────────────╮
+                                        │ CTE Index: 46                           │  ╭─ PROJECTION ────────┴────────────────────╮  ╭─ PROJECTION ───────┴────────────────────╮
+                                        │ ~2 rows                                 │  │ Projections:                             │  │ Projections:                            │
+                                        ╰─────────────────────────────────────────╯  │ #0,                                      │  │ __internal_compress_string_uhugeint(#0) │
+                                                                                     │ __internal_compress_string_uhugeint(#1)  │  │ ~2 rows                                 │
+                                                                                     │ ~1,000 rows                              │  ╰────────────────────┬────────────────────╯
+                                                                                     ╰─────────────────────┬────────────────────╯  ╭─ CTE_SCAN ─────────┴────────────────────╮
+                                                                                     ╭─ HASH_JOIN ─────────┴────────────────────╮  │ CTE Index: 46                           │
+                                                                                     │ Join Type: INNER                         │  │ ~2 rows                                 │
+                                                                                     │ Conditions:                              │  ╰─────────────────────────────────────────╯
+                                                                                     │ 0_who IS NOT DISTINCT FROM 0_who         │
+                                                                                     │ ~1,000 rows                              │
+                                                                                     ╰─────────────────────┬────────────────────╯
+                                                                                                           ├───────────────────────────────╮
+                                                                                     ╭─ SECURE_VIEW ───────┴────────────────────╮  ╭─ CTE_SCAN ────╮
+                                                                                     │ View: edb_tokens                         │  │ CTE Index: 44 │
+                                                                                     │ ~1,000 rows                              │  │ ~1 row        │
+                                                                                     ╰──────────────────────────────────────────╯  ╰───────────────╯
 
 
 connection c_edb user=edb_probe password=edb_pw
@@ -409,28 +579,28 @@ QUERY PLAN
 ╭─ CTE ────────────┴─────────────────╮                                            ╭─ HASH_JOIN ───────┴──────────────────╮
 │ CTE Name: __duckdb_delim_27        │                                            │ Join Type: SINGLE                    │
 │ Table Index: 27                    │                                            │ Conditions: s IS NOT DISTINCT FROM s │
-│ Execution Mode: PIPELINE_DEPENDENT │                                            │ ~2 rows                              │
+│ Execution Mode: PIPELINE_DEPENDENT │                                            │ ~1,000 rows                          │
 │ ~0 rows                            │                                            ╰───────────────────┬──────────────────╯
 ╰──────────────────┬─────────────────╯                                                                ├──────────────────────────────╮
                    ├────────────────────────────────────────╮                     ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
 ╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮  │ CTE Index: 36                        │  │ View: edb_token │
-│ Table: edb_who                     │  │ Projections: #0                      │  │ ~0 rows                              │  │ ~2 rows         │
-│ Projections: s                     │  │ ~2 rows                              │  ╰──────────────────────────────────────╯  ╰─────────────────╯
+│ Table: edb_who                     │  │ Projections: #0                      │  │ ~0 rows                              │  │ ~1,000 rows     │
+│ Projections: s                     │  │ ~1,000 rows                          │  ╰──────────────────────────────────────╯  ╰─────────────────╯
 │ ~2 rows                            │  ╰───────────────────┬──────────────────╯
 ╰────────────────────────────────────╯  ╭─ FILTER ──────────┴──────────────────╮
                                         │ Expression:                          │
                                         │ CAST(SUBQUERY AS INTEGER) > 0        │
-                                        │ ~2 rows                              │
+                                        │ ~1,000 rows                          │
                                         ╰───────────────────┬──────────────────╯
                                         ╭─ HASH_JOIN ───────┴──────────────────╮
                                         │ Join Type: SINGLE                    │
                                         │ Conditions: s IS NOT DISTINCT FROM s │
-                                        │ ~2 rows                              │
+                                        │ ~1,000 rows                          │
                                         ╰───────────────────┬──────────────────╯
                                                             ├──────────────────────────────╮
                                         ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
                                         │ CTE Index: 27                        │  │ View: edb_token │
-                                        │ ~2 rows                              │  │ ~1 row          │
+                                        │ ~2 rows                              │  │ ~1,000 rows     │
                                         ╰──────────────────────────────────────╯  ╰─────────────────╯
 
 

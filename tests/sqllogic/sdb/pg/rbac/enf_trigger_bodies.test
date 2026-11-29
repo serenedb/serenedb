@@ -88,6 +88,96 @@ a
 42
 
 
+statement ok
+CREATE TABLE etb_who_audit (a INTEGER, who TEXT, note TEXT);
+
+
+statement ok
+GRANT INSERT ON etb_who_audit TO etb_writer;
+
+
+statement ok
+CREATE TABLE etb_who_rows (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON etb_who_rows TO etb_writer;
+
+
+statement ok
+CREATE TRIGGER etb_who_row AFTER INSERT ON etb_who_rows FOR EACH ROW
+INSERT INTO etb_who_audit VALUES (NEW.a, session_user, 'n=' || NEW.a);
+
+
+statement ok
+CREATE TABLE etb_who_statements (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON etb_who_statements TO etb_writer;
+
+
+statement ok
+CREATE TRIGGER etb_who_statement AFTER INSERT ON etb_who_statements FOR EACH STATEMENT
+INSERT INTO etb_who_audit VALUES (-1, session_user, upper('s'));
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+CREATE TEMP MACRO session_user() AS 'forged';
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+CREATE TEMP MACRO upper(x) AS 'forged';
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+CREATE TEMP MACRO "||"(a, b) AS 'forged';
+
+
+connection c_etb user=etb_writer password=etb_pw
+query
+SELECT session_user AS keyword, upper('s') AS temp_macro;
+----
+keyword	temp_macro
+etb_writer	forged
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+INSERT INTO public.etb_who_rows VALUES (5);
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+INSERT INTO public.etb_who_statements VALUES (6);
+
+
+query
+SELECT a, who, note FROM etb_who_audit ORDER BY a;
+----
+a	who	note
+-1	etb_writer	S
+5	etb_writer	n=5
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+DROP MACRO pg_temp."||";
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+DROP MACRO pg_temp.upper;
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+DROP MACRO pg_temp.session_user;
+
+
 connection c_etb user=etb_writer password=etb_pw
 statement ok
 DROP TABLE pg_temp.etb_audit;
@@ -112,6 +202,18 @@ DROP TABLE etb_rows;
 
 statement ok
 DROP TABLE etb_audit;
+
+
+statement ok
+DROP TABLE etb_who_statements;
+
+
+statement ok
+DROP TABLE etb_who_rows;
+
+
+statement ok
+DROP TABLE etb_who_audit;
 
 
 statement ok

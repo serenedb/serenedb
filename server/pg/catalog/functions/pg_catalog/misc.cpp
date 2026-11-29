@@ -1846,7 +1846,7 @@ duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
   duckdb::PlannerExtensionInput&, const std::string& column_name,
   duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
   if (duckdb::StringUtil::CIEquals(column_name, "system_user")) {
-    result = duckdb::make_uniq<duckdb::FunctionExpression>(
+    result = duckdb::FunctionExpression::Builtin(
       duckdb::Identifier{"system_user"},
       duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});
   }

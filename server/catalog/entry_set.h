@@ -50,18 +50,11 @@ enum class ChangeKind : uint8_t {
 class EntrySet;
 class OidIndex;
 
-inline bool IsStandardEntry(const duckdb::CatalogEntry& entry) {
-  return entry.type != duckdb::CatalogType::SCHEMA_ENTRY &&
-         entry.ParentSchemaOid() != 0;
-}
-
 void ForEachSubject(const duckdb::CatalogEntry& version,
                     absl::FunctionRef<void(duckdb::idx_t)> visit);
 
 void ForEachRoleReference(const duckdb::CatalogEntry& entry,
                           absl::FunctionRef<void(duckdb::idx_t)> visit);
-
-bool ReferencesRole(const duckdb::CatalogEntry& entry, duckdb::idx_t role);
 
 struct DroppedSubject {
   duckdb::idx_t oid = 0;

@@ -30,13 +30,13 @@ create them, from FirstUnpinnedObjectId.
 
 SereneDB's own choices live in scripts/pg_catalog/config.py (which PostgreSQL
 objects SereneDB names), in server/pg/types/mapping.cpp (which PostgreSQL
-types SereneDB supports), in server/catalog/entry/role.cpp (what each
-predefined role allows), in server/pg/catalog/tables/<schema>/<table>.cpp (which
+types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (which
 views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
 (the set-returning functions behind PostgreSQL views), in
 server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
 in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
-DuckDB's catalog entry types is, and where SereneDB keeps it).
+DuckDB's catalog entry types is, where SereneDB keeps it, and what each
+predefined role allows).
 Those outputs are server/pg/catalog/generated/*.gen.inc, and the DuckDB fork's
 src/include/duckdb/catalog/privileges.hpp and
 src/include/duckdb/common/enums/role_capability.hpp.

@@ -38,7 +38,6 @@
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/window_function_catalog_entry.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/database_manager.hpp>
@@ -89,19 +88,6 @@ bool IsRelation(duckdb::CatalogType type) {
       return true;
     default:
       return false;
-  }
-}
-
-bool InKind(const duckdb::CatalogEntry& entry, duckdb::CatalogType kind) {
-  switch (kind) {
-    case duckdb::CatalogType::TABLE_ENTRY:
-      return entry.type == duckdb::CatalogType::TABLE_ENTRY ||
-             entry.type == duckdb::CatalogType::VIEW_ENTRY;
-    case duckdb::CatalogType::MACRO_ENTRY:
-      return entry.type == duckdb::CatalogType::MACRO_ENTRY ||
-             entry.type == duckdb::CatalogType::TABLE_MACRO_ENTRY;
-    default:
-      return entry.type == kind;
   }
 }
 
@@ -514,8 +500,7 @@ void Schema::CheckRoutineName(
   const duckdb::Identifier& name,
   const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
-  if (!catalog.IsCaseSensitive() ||
-      (type != MACRO_ENTRY && type != TABLE_MACRO_ENTRY)) {
+  if (!catalog.IsCaseSensitive()) {
     return;
   }
   auto& sibling = Set(type == MACRO_ENTRY ? TABLE_MACRO_ENTRY : MACRO_ENTRY);
@@ -615,8 +600,7 @@ bool Schema::AlterExisting(duckdb::CatalogTransaction transaction,
               ", trying to replace with type ",
               duckdb::CatalogTypeToString(info.type)));
   }
-  if (!current->internal &&
-      InKind(*current, duckdb::CatalogType::MACRO_ENTRY)) {
+  if (!current->internal && IsMacro(*current)) {
     const bool retyped = ChangesReturnType(*current, info);
     RefuseDependents(
       transaction, *current, [&](const duckdb::CatalogEntry& dependent) {

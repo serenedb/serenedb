@@ -470,8 +470,7 @@ void XactReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   ReturnVoid(result);
 }
 
-void ResetSubscriptionStats(duckdb::DataChunk& args,
-                            duckdb::ExpressionState& state,
+void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
   auto ids = args.data[0].Values<int64_t>();
   for (idx_t i = 0; i < args.size(); ++i) {

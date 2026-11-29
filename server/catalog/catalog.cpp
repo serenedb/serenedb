@@ -57,7 +57,6 @@
 #include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
 #include <duckdb/storage/database_size.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -423,12 +422,6 @@ void SereneDBCatalog::ReplayCreate(
               *this, info->Cast<duckdb::CreateSubscriptionInfo>()),
             info->on_conflict);
       return;
-    case duckdb::CatalogType::FOREIGN_DATA_WRAPPER_ENTRY:
-      AddTo(_wrappers, GetCatalogTransaction(context),
-            duckdb::make_uniq<ForeignDataWrapperCatalogEntry>(
-              *this, info->Cast<duckdb::CreateForeignDataWrapperInfo>()),
-            info->on_conflict);
-      return;
     default:
       BaseCatalog::ReplayCreate(context, std::move(info));
   }
@@ -541,8 +534,7 @@ void SereneDBCatalog::Alter(duckdb::CatalogTransaction transaction,
 void SereneDBCatalog::AlterForeignServer(duckdb::CatalogTransaction transaction,
                                          duckdb::AlterInfo& info) {
   const auto [server, altered] = AlterIn(_servers, transaction, info);
-  if (altered && transaction.HasContext() &&
-      info.bind_mode == duckdb::AlterBindMode::BIND_ON_ALTER) {
+  if (altered && info.bind_mode == duckdb::AlterBindMode::BIND_ON_ALTER) {
     altered->Cast<ForeignServerCatalogEntry>().FollowOwner(
       transaction.GetContext(), server->permissions.owner);
   }
@@ -627,7 +619,10 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
         return;
       }
       for (const auto role : info.role_ids) {
-        if (ReferencesRole(entry, role)) {
+        if (duckdb::AnyRoleReference(
+              entry, [&](const duckdb::RoleReference& reference) {
+                return reference.role == role;
+              })) {
           revoke(role, 0);
         }
       }
@@ -655,7 +650,6 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
       auto& drop = overload_drops.emplace_back();
       drop.type = entry.type;
       drop.SetQualifiedName(name());
-      drop.func_parameters = overload->ParameterTypes();
       drop.has_func_args = true;
       drop.overload_oid = macro.OverloadOid(*overload);
       drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;

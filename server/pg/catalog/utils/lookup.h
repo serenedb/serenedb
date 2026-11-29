@@ -152,9 +152,6 @@ inline bool IsTemporary(const Relation& relation) {
 }
 
 std::optional<Relation> FindRelation(const Session& session, uint64_t oid);
-std::optional<Relation> FindRelation(
-  const Session& session, uint64_t oid,
-  duckdb::optional_ptr<duckdb::CatalogEntry> entry);
 std::optional<Relation> RowTypeOwner(const Session& session, uint64_t oid);
 ObjectName NameOf(duckdb::CatalogTransaction transaction,
                   const Relation& relation);

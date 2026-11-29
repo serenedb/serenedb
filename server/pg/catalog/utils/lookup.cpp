@@ -181,9 +181,7 @@ std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
   return databases;
 }
 
-std::optional<Relation> FindRelation(const Session& session, uint64_t oid) {
-  return FindRelation(session, oid, EntryByOid(session, oid));
-}
+namespace {
 
 std::optional<Relation> FindRelation(
   const Session& session, uint64_t oid,
@@ -211,6 +209,12 @@ std::optional<Relation> FindRelation(
     return Relation{entry, nullptr, nullptr, nullptr};
   }
   return std::nullopt;
+}
+
+}  // namespace
+
+std::optional<Relation> FindRelation(const Session& session, uint64_t oid) {
+  return FindRelation(session, oid, EntryByOid(session, oid));
 }
 
 std::optional<Relation> RowTypeOwner(const Session& session, uint64_t oid) {

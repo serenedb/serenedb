@@ -382,13 +382,15 @@ const duckdb::Permissions& SchemaPermissions() {
 }
 
 const duckdb::Permissions& PublicSchemaPermissions() {
+  constexpr auto kOwner =
+    duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner);
   static const duckdb::Permissions kPermissions{
-    .owner = kPgDatabaseOwnerRole,
-    .acl = {{.grantee = kPgDatabaseOwnerRole,
-             .grantor = kPgDatabaseOwnerRole,
+    .owner = kOwner,
+    .acl = {{.grantee = kOwner,
+             .grantor = kOwner,
              .privs = duckdb::AclMode::Usage | duckdb::AclMode::Create},
             {.grantee = duckdb::ACL_ID_PUBLIC,
-             .grantor = kPgDatabaseOwnerRole,
+             .grantor = kOwner,
              .privs = duckdb::AclMode::Usage}}};
   return kPermissions;
 }

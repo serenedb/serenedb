@@ -1005,15 +1005,13 @@ duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
   }
   auto database = duckdb::Catalog::GetCatalogEntry(
     *session.context, duckdb::Identifier{names->front()});
-  if (!database ||
-      !duckdb::CatalogEntryRetriever(*session.context, session.role)
-         .Shows(database->GetAttached())) {
+  duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
+  if (!database || !retriever.Shows(database->GetAttached())) {
     return nullptr;
   }
   const duckdb::QualifiedName name{duckdb::Identifier{(*names)[0]},
                                    duckdb::Identifier{(*names)[1]},
                                    duckdb::Identifier{(*names)[2]}};
-  duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
   for (const auto type : kRelationSets) {
     if (auto entry = retriever.GetEntry(duckdb::AclMode::NoRights,
                                         duckdb::EntryLookupInfo{type, name},

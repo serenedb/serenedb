@@ -72,12 +72,10 @@ void BindTarget(duckdb::ClientContext& context,
     duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
                           duckdb::Identifier{schema_name},
                           duckdb::Identifier{table_name}}};
-  auto table = binder ? binder->EntryRetriever().GetEntry(
-                          duckdb::AclMode::NoRights, lookup,
-                          duckdb::OnEntryNotFound::RETURN_NULL)
-                      : duckdb::CatalogEntryRetriever{context}.GetEntry(
-                          duckdb::AclMode::NoRights, lookup,
-                          duckdb::OnEntryNotFound::RETURN_NULL);
+  duckdb::CatalogEntryRetriever own{context};
+  auto table = (binder ? binder->EntryRetriever() : own)
+                 .GetEntry(duckdb::AclMode::NoRights, lookup,
+                           duckdb::OnEntryNotFound::RETURN_NULL);
   if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", schema_name, ".", table_name,

@@ -1351,8 +1351,7 @@ class SystemCursor<SystemEntries> final {
   }
 
   template<typename T>
-  std::span<const uint64_t> Visibility(
-    const T& table, const duckdb::SchemaCatalogEntry& schema) const {
+  std::span<const uint64_t> Visibility(const T& table) const {
     if (table.Viewer() == kVisibleToAll) {
       return {};
     }
@@ -1371,7 +1370,7 @@ class SystemCursor<SystemEntries> final {
   template<typename T, typename V>
   bool Walk(T& table, const duckdb::SchemaCatalogEntry& schema, V&& visit) {
     const auto entries = _set.entries;
-    const auto visibility = Visibility(table, schema);
+    const auto visibility = Visibility(table);
     const auto viewer = table.Viewer();
     const auto hidden = [&](size_t pos) {
       return !visibility.empty() && !(visibility[pos] & viewer);

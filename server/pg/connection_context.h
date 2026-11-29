@@ -88,8 +88,6 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
   const LoginCheck& login, std::string_view dbname);
 
-bool IsHbaMember(std::string_view user, std::string_view group);
-
 }  // namespace sdb::pg
 namespace sdb::network {
 
@@ -155,10 +153,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     security.session_role = role;
     SetEffectiveRole(role);
   }
-  void ResetIdentity() {
-    security.session_role = _login_role_id;
-    SetEffectiveRole(_login_role_id);
-  }
+  void ResetIdentity() { SetSessionRole(_login_role_id); }
   void ApplyRoleSettings();
 
   auto* GetSendBuffer() const { return _send_buffer; }

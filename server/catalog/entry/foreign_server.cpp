@@ -137,14 +137,10 @@ void ForeignServerCatalogEntry::Attach(
       }
     }
   }
-  if (!restricted) {
-    catalog::Attach(context, info, type, access_mode,
-                    duckdb::AttachVisibility::SHOWN, oid);
-    return;
-  }
-  const auto& owner = duckdb::Role(context, permissions.owner);
-  const duckdb::ClientContext::AccessScope scope{.role = &owner};
-  const duckdb::ClientContext::AccessScopeGuard guard{&context, scope};
+  const duckdb::ClientContext::AccessScope scope{
+    .role = &duckdb::Role(context, permissions.owner)};
+  const duckdb::ClientContext::AccessScopeGuard guard{
+    restricted ? &context : nullptr, scope};
   catalog::Attach(context, info, type, access_mode,
                   duckdb::AttachVisibility::SHOWN, oid);
 }

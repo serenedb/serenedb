@@ -144,8 +144,6 @@ class ClusterCatalog final : public BaseCatalog {
                  duckdb::AlterRoleInfo& info);
   void PrepareRoleAlter(duckdb::CatalogTransaction transaction,
                         duckdb::AlterRoleInfo& alter);
-  void AlterTablespace(duckdb::CatalogTransaction transaction,
-                       duckdb::AlterInfo& info);
   void RevokeMembership(duckdb::CatalogTransaction transaction,
                         duckdb::AlterRoleInfo& alter);
 
@@ -162,8 +160,6 @@ class ClusterCatalog final : public BaseCatalog {
                                std::shared_ptr<DatabaseDirectory>>
     _directories ABSL_GUARDED_BY(_directories_mutex);
 };
-
-inline constexpr std::string_view kRootRole = "postgres";
 
 ClusterCatalog& ClusterOf(duckdb::ClientContext& context);
 ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db);

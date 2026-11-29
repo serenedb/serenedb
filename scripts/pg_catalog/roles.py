@@ -25,12 +25,6 @@ def predefined(gen):
             if row['rolsuper'] == 'f'}
 
 
-def constants(gen):
-    return [f'inline constexpr duckdb::idx_t k{camel(name)}Role = '
-            f'{row["oid"]};'
-            for name, row in predefined(gen).items()]
-
-
 def generate(gen):
     roles = predefined(gen)
     member_of = {}

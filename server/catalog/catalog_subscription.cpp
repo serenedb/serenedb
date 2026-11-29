@@ -36,7 +36,6 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <span>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -626,7 +625,7 @@ duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> DefinitionOf(
     subscription.GetInfo());
 }
 
-void CheckPublicationNames(std::span<const std::string> publications) {
+void CheckPublicationNames(const std::vector<std::string>& publications) {
   irs::containers::FlatHashSet<std::string_view> seen;
   seen.reserve(publications.size());
   for (const auto& publication : publications) {
@@ -793,13 +792,13 @@ void SereneDBCatalog::DropSubscription(duckdb::CatalogTransaction transaction,
   if (engine) {
     engine->Stop(oid);
   }
-  absl::Cleanup resume = [&] {
+  absl::Cleanup resync = [&] {
     if (engine) {
       engine->Sync(GetName().GetIdentifierName(), oid);
     }
   };
   DropSlot(conn_ctx, *definition);
-  std::move(resume).Cancel();
+  std::move(resync).Cancel();
 }
 
 void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
@@ -807,8 +806,7 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
   const auto& name = info.GetQualifiedName().Name();
   if (info.type != duckdb::AlterType::ALTER_SUBSCRIPTION) {
     const auto altered = AlterIn(_subscriptions, transaction, info).after;
-    if (altered && transaction.HasContext() &&
-        info.bind_mode == duckdb::AlterBindMode::BIND_ON_ALTER &&
+    if (altered && info.bind_mode == duckdb::AlterBindMode::BIND_ON_ALTER &&
         info.type == duckdb::AlterType::ALTER_PERMISSIONS) {
       SyncAfterCommit(ConnectionContext::Get(transaction.GetContext()), *this,
                       altered->oid);

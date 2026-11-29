@@ -27,12 +27,28 @@
 
 #include "catalog/cluster.h"
 #include "catalog/entry/role.h"
-#include "pg/connection_context.h"
 
 namespace sdb::network::pg {
 
 hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
                           std::string_view database) {
+  const hba::MembershipFn is_member = [](std::string_view member,
+                                         std::string_view group) {
+    duckdb::idx_t member_oid = 0;
+    duckdb::idx_t group_oid = 0;
+    if (!catalog::ReadEntry<duckdb::RoleEntry>(
+          member,
+          [&](const duckdb::RoleEntry& role) { member_oid = role.oid; }) ||
+        !catalog::ReadEntry<duckdb::RoleEntry>(
+          group,
+          [&](const duckdb::RoleEntry& role) { group_oid = role.oid; })) {
+      return false;
+    }
+    const auto roles = catalog::RolesOf(nullptr);
+    const auto access = roles->Access(member_oid);
+    return access && access->BelongsTo(group_oid);
+  };
+
   hba::ClientInfo client;
   client.is_local = peer.is_local;
   client.is_ssl = peer.is_ssl;
@@ -47,7 +63,7 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
   }
   client.user = user;
   client.database = database;
-  return hba::Decide(*hba::GetHbaRuleset(), client, sdb::pg::IsHbaMember);
+  return hba::Decide(*hba::GetHbaRuleset(), client, is_member);
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {

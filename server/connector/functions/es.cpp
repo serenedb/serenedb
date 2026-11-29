@@ -102,14 +102,13 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
 }
 
 duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
-  duckdb::ClientContext& context, duckdb::CatalogEntryRetriever& retriever,
-  std::string_view index) {
+  duckdb::CatalogEntryRetriever& retriever, std::string_view index) {
   auto entry = retriever.GetEntry(
     duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName{
-        duckdb::DatabaseManager::GetDefaultDatabase(context),
+        duckdb::DatabaseManager::GetDefaultDatabase(retriever.GetContext()),
         duckdb::Identifier{kEsSchema}, duckdb::Identifier{index}}},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
@@ -517,7 +516,7 @@ void EsMappingExecute(duckdb::ClientContext& context,
   auto& data = input.bind_data->Cast<EsIndexBindData>();
 
   duckdb::CatalogEntryRetriever retriever{context, state.role};
-  auto table = FindEsTable(context, retriever, data.index);
+  auto table = FindEsTable(retriever, data.index);
   if (!table) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data.index, "]"));
@@ -561,7 +560,7 @@ void EsMappingExecute(duckdb::ClientContext& context,
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   return_types.push_back(duckdb::LogicalType::VARCHAR);
@@ -672,7 +671,7 @@ duckdb::unique_ptr<EsWriteBindData> BindWriteTarget(
 
   duckdb::CatalogEntryRetriever own{context};
   auto table =
-    FindEsTable(context, binder ? binder->EntryRetriever() : own, data->index);
+    FindEsTable(binder ? binder->EntryRetriever() : own, data->index);
   if (!table) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data->index, "]"));
@@ -1442,7 +1441,7 @@ void EsRefreshExecute(duckdb::ClientContext& context,
   state.done = true;
   auto& data = input.bind_data->Cast<EsIndexBindData>();
   duckdb::CatalogEntryRetriever retriever{context, state.role};
-  if (!data.index.empty() && !FindEsTable(context, retriever, data.index)) {
+  if (!data.index.empty() && !FindEsTable(retriever, data.index)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data.index, "]"));
   }

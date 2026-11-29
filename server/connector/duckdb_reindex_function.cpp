@@ -155,7 +155,6 @@ duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
 
 // Resolution plus every REINDEX precondition error.
 ReindexTarget ResolveTarget(duckdb::ClientContext& context,
-                            ConnectionContext& conn_ctx,
                             const std::string& name,
                             duckdb::vector<duckdb::Identifier> schema_path,
                             const std::string& catalog_p) {
@@ -950,7 +949,7 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
                                 const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
-    ResolveTarget(context, conn_ctx, name, std::move(schema_path), catalog_p);
+    ResolveTarget(context, name, std::move(schema_path), catalog_p);
   const auto storage = target.index->Storage();
   if (!storage) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -973,9 +972,8 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
                            conn_ctx.GetBackendPid(), conn_ctx};
     session.Context().config.user_settings = context.config.user_settings;
     session.Begin();
-    const auto current =
-      ResolveTarget(session.Context(), session.Conn(), target.name,
-                    target.schema_path, target.database);
+    const auto current = ResolveTarget(session.Context(), target.name,
+                                       target.schema_path, target.database);
     if (current.index->Storage() != storage) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("index \"", name, "\" does not exist"));
@@ -1122,8 +1120,8 @@ void ReindexByIdPragma(duckdb::ClientContext& context,
       conn_ctx.GetDatabaseId(), conn_ctx.GetBackendPid(), conn_ctx};
     session.Begin();
     const auto target =
-      ResolveTarget(session.Context(), session.Conn(), index_name,
-                    index->ParentSchemaPath(trx), database_name);
+      ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
+                    database_name);
     if (target.index->Storage() != storage) {
       return;
     }

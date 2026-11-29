@@ -78,7 +78,7 @@ struct CatalogSetsState final : duckdb::GlobalTableFunctionState {
 };
 
 duckdb::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   names.emplace_back("schema_name");
@@ -196,7 +196,7 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> DeferredCatalogBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   names.emplace_back("catalog_version");

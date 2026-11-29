@@ -78,6 +78,8 @@
 namespace sdb::catalog {
 namespace {
 
+constexpr std::string_view kRootRole = "postgres";
+
 struct PredefinedRole {
   duckdb::idx_t oid;
   std::string_view name;
@@ -498,9 +500,6 @@ void ClusterCatalog::Alter(duckdb::CatalogTransaction transaction,
     case duckdb::AlterType::ALTER_ROLE:
       AlterRole(transaction, info.Cast<duckdb::AlterRoleInfo>());
       return;
-    case duckdb::AlterType::ALTER_TABLESPACE:
-      AlterTablespace(transaction, info);
-      return;
     default:
       ApplyAlter(transaction, info);
   }
@@ -515,7 +514,6 @@ void ClusterCatalog::AlterRole(duckdb::CatalogTransaction transaction,
   }
   if (!HasOption(info.set_options | info.clear_options,
                  RoleOption::Superuser) ||
-      !transaction.HasContext() ||
       info.bind_mode != duckdb::AlterBindMode::BIND_ON_ALTER) {
     ApplyAlter(transaction, info);
     return;
@@ -561,33 +559,27 @@ void ClusterCatalog::ReassignOwned(duckdb::CatalogTransaction transaction,
 void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
                                const duckdb::AlterOwnedInfo& info) {
   std::vector<duckdb::unique_ptr<duckdb::AlterInfo>> alters;
-  for (const auto type : {duckdb::CatalogType::DATABASE_ENTRY,
-                          duckdb::CatalogType::TABLESPACE_ENTRY}) {
-    Set(type).Scan(transaction, [&](duckdb::CatalogEntry& entry) {
-      if (entry.internal) {
-        return;
+  ScanOwned(transaction, [&](duckdb::CatalogEntry& entry) {
+    for (const auto role : info.role_ids) {
+      if (entry.permissions.owner == role ||
+          absl::c_none_of(entry.permissions.acl,
+                          [&](const duckdb::AclItem& item) {
+                            return item.grantee == role;
+                          })) {
+        continue;
       }
-      for (const auto role : info.role_ids) {
-        if (entry.permissions.owner == role ||
-            absl::c_none_of(entry.permissions.acl,
-                            [&](const duckdb::AclItem& item) {
-                              return item.grantee == role;
-                            })) {
-          continue;
-        }
-        auto alter = duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
-          type,
-          duckdb::QualifiedName{GetName(), duckdb::Identifier{}, entry.name});
-        alter->privileges = duckdb::ObjectKindOf(type).privileges;
-        alter->revoke = true;
-        alter->cascade = true;
-        alter->grantee_id = role;
-        alter->grantors = info.grantors;
-        alter->best_grantor = true;
-        alters.push_back(std::move(alter));
-      }
-    });
-  }
+      auto alter = duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
+        entry.type,
+        duckdb::QualifiedName{GetName(), duckdb::Identifier{}, entry.name});
+      alter->privileges = duckdb::ObjectKindOf(entry.type).privileges;
+      alter->revoke = true;
+      alter->cascade = true;
+      alter->grantee_id = role;
+      alter->grantors = info.grantors;
+      alter->best_grantor = true;
+      alters.push_back(std::move(alter));
+    }
+  });
   _roles.Scan(transaction, [&](duckdb::CatalogEntry& member) {
     for (const auto& edge : member.Cast<duckdb::RoleEntry>().MemberOf()) {
       if (edge.grantor == pg::kRootUser ||
@@ -658,6 +650,9 @@ void ClusterCatalog::ApplyAlter(duckdb::CatalogTransaction transaction,
       AlterIn(Set(type), transaction, info);
       return;
     case duckdb::CatalogType::TABLESPACE_ENTRY:
+      if (info.type == duckdb::AlterType::ALTER_TABLESPACE) {
+        RequireUnreservedTablespaceName(info.GetNewName()->GetIdentifierName());
+      }
       AlterIn(Set(type), transaction, info);
       return;
     default:
@@ -770,12 +765,6 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
     ERR_MSG("ADMIN option cannot be granted back to your own grantor"));
-}
-
-void ClusterCatalog::AlterTablespace(duckdb::CatalogTransaction transaction,
-                                     duckdb::AlterInfo& info) {
-  RequireUnreservedTablespaceName(info.GetNewName()->GetIdentifierName());
-  AlterIn(_tablespaces, transaction, info);
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateRole(
@@ -1020,19 +1009,17 @@ void ClusterCatalog::DropReplicationOrigin(
 
 duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
   duckdb::CatalogTransaction transaction, duckdb::CreateTablespaceInfo& info) {
-  if (transaction.HasContext()) {
-    auto& context = transaction.GetContext();
-    ConnectionContext::Get(context).PreventInTransactionBlock(
-      "CREATE TABLESPACE");
-    if (!duckdb::DBConfig::GetConfig(context).CanAccessFile(
-          duckdb::FileSystem::GetFileSystem(context).CanonicalizePath(
-            info.location),
-          duckdb::FileType::FILE_TYPE_DIR)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                      ERR_MSG("cannot access directory \"", info.location,
-                              "\": file system operations are disabled by "
-                              "configuration"));
-    }
+  auto& context = transaction.GetContext();
+  ConnectionContext::Get(context).PreventInTransactionBlock(
+    "CREATE TABLESPACE");
+  if (!duckdb::DBConfig::GetConfig(context).CanAccessFile(
+        duckdb::FileSystem::GetFileSystem(context).CanonicalizePath(
+          info.location),
+        duckdb::FileType::FILE_TYPE_DIR)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("cannot access directory \"", info.location,
+                            "\": file system operations are disabled by "
+                            "configuration"));
   }
   DeclareModified(transaction, *this);
   const auto& name = info.GetQualifiedName().Name();
@@ -1070,10 +1057,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
 
 void ClusterCatalog::DropTablespace(duckdb::CatalogTransaction transaction,
                                     duckdb::DropInfo& info) {
-  if (transaction.HasContext()) {
-    ConnectionContext::Get(transaction.GetContext())
-      .PreventInTransactionBlock("DROP TABLESPACE");
-  }
+  ConnectionContext::Get(transaction.GetContext())
+    .PreventInTransactionBlock("DROP TABLESPACE");
   DeclareModified(transaction, *this,
                   duckdb::DatabaseModificationType::DROP_CATALOG_ENTRY);
   const auto& name = info.GetQualifiedName().Name();

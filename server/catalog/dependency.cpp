@@ -1344,7 +1344,8 @@ void CollectNestedDependents(duckdb::CatalogTransaction transaction,
 
 void ScanSubjects(duckdb::CatalogTransaction transaction,
                   duckdb::CatalogEntry& dependent, EdgeVisitor visit) {
-  if (!IsStandardEntry(dependent)) {
+  if (dependent.type == duckdb::CatalogType::SCHEMA_ENTRY ||
+      dependent.ParentSchemaOid() == 0) {
     return;
   }
   auto& catalog = dependent.ParentCatalog().Cast<BaseCatalog>();

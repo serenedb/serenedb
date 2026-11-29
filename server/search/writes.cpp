@@ -98,12 +98,6 @@ void AddChanged(StoreWrites& w, Tick snapshot,
   w.changed.back().rows.push_back(std::move(rows));
 }
 
-bool Sees(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-          const catalog::SearchTableEntry& table) {
-  return static_cast<bool>(
-    duckdb::Check<duckdb::AclMode::See>(context, role, table));
-}
-
 [[noreturn]] void ThrowMissingReference(duckdb::ClientContext& context,
                                         const duckdb::RoleAccess& role,
                                         const catalog::SearchTableEntry& table,
@@ -119,7 +113,7 @@ bool Sees(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     ERR_DETAIL(
       "Key ", text ? absl::StrCat(*text, " ") : std::string{},
       "is not present in ",
-      !parent || Sees(context, role, *parent)
+      !parent || duckdb::Check<duckdb::AclMode::See>(context, role, *parent)
         ? absl::StrCat("table \"", spec.referenced.GetIdentifierName(), "\"")
         : std::string{"another table"},
       "."));
@@ -134,7 +128,7 @@ bool Sees(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   const auto text =
     connector::ConstraintKeyText(context, role, table, unique, key);
   const auto key_text = text ? absl::StrCat(*text, " ") : std::string{};
-  if (!Sees(context, role, *referencing.table)) {
+  if (!duckdb::Check<duckdb::AclMode::See>(context, role, *referencing.table)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
       ERR_MSG("update or delete on table \"", table.name.GetIdentifierName(),
@@ -151,8 +145,8 @@ bool Sees(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                "\"."));
 }
 
-duckdb::RoleAccess WriterAccess(duckdb::ClientContext& context,
-                                std::optional<duckdb::idx_t> writer) {
+const duckdb::RoleAccess& WriterAccess(duckdb::ClientContext& context,
+                                       std::optional<duckdb::idx_t> writer) {
   if (!writer || *writer == context.security.current_role_id) {
     return duckdb::Role(context);
   }
@@ -1857,8 +1851,8 @@ void Writes::VerifyReferences(duckdb::ClientContext& context,
 
 void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
                              const catalog::SearchTableEntry& table,
-                             const std::shared_ptr<Store>& store,
                              const KeySpec& spec) {
+  const auto& store = table.Storage();
   auto read = LatestView(context, *store);
   std::vector<KeyProbe::Segment> segments;
   for (const auto& segment : read.Reader()) {
@@ -1886,7 +1880,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   if (w.keys.empty() && !w.removed_rows && !w.changes.truncate) {
     return;
   }
-  const auto role = WriterAccess(context, w.writer);
+  const auto& role = WriterAccess(context, w.writer);
   std::optional<LiveUnits> live;
   const auto now = [&]() -> const LiveUnits& {
     if (!live) {
@@ -1957,7 +1951,8 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
            LiveReferencing(*w.table, referencing, spec.key.field, latest)) {
         const auto* related = Related(*child.table->Storage(), w);
         if (related != &w && (!related || !related->changes.truncate)) {
-          if (!Sees(context, role, *child.table)) {
+          if (!duckdb::Check<duckdb::AclMode::See>(context, role,
+                                                   *child.table)) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
               ERR_MSG("cannot truncate a table referenced in a foreign key "

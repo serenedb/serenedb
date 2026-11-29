@@ -33,7 +33,6 @@
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "query/config.h"
 
 namespace sdb::pg {
 namespace {

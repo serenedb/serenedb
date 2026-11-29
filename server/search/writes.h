@@ -332,7 +332,6 @@ class Writes {
 
   void VerifyUniqueKey(duckdb::ClientContext& context,
                        const catalog::SearchTableEntry& table,
-                       const std::shared_ptr<Store>& store,
                        const KeySpec& spec);
 
   void PrepareCommit(duckdb::ClientContext& context);

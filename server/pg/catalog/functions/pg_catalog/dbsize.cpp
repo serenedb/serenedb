@@ -282,7 +282,8 @@ void SchemaSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<Key, int64_t>(
     args.data[0], result, args.size(), [&](Key key) -> int64_t {
-      auto schema = session.database ? SchemaEntry(session, key) : nullptr;
+      const auto schema =
+        session.database ? SchemaEntry(session, key) : nullptr;
       if (!schema) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
                         ERR_MSG("schema ", KeyText(key), " does not exist"));

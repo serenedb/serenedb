@@ -94,8 +94,8 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
                                std::string_view username,
                                std::string_view cleartext);
 
-bool VerifyCleartext(const Credential& credential, std::string_view username,
-                     std::string_view cleartext);
+// RFC 4013 SASLprep; falls back to the raw bytes on invalid-UTF8/prohibited.
+std::string SaslPrep(std::string_view password);
 
 // Cryptographically strong random bytes (pg_strong_random). false on failure.
 bool RandomBytes(std::span<uint8_t> out);
@@ -120,6 +120,9 @@ bool VerifyClientProof(const ScramVerifier& verifier,
 // credential store as the pg wire's SCRAM exchange.
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
                                  std::string_view password);
+
+bool VerifyCleartext(const Credential& stored, std::string_view username,
+                     std::string_view password);
 
 // ServerSignature = HMAC(ServerKey, AuthMessage), for the server-final v=.
 std::array<uint8_t, kScramKeyLen> ScramServerSignature(

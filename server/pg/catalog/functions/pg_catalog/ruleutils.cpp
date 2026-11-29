@@ -251,7 +251,7 @@ std::string ForeignKeyDefinition(const Session& session,
 }
 
 Definition ConstraintDefinition(const Session& session, int64_t oid) {
-  auto owner = OwnerTable(session, static_cast<uint64_t>(oid));
+  const auto owner = OwnerTable(session, static_cast<uint64_t>(oid));
   if (!owner) {
     return std::nullopt;
   }

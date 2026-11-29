@@ -91,13 +91,13 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
   std::optional<network::Credential> LookupCredential(
     std::string_view username) const final {
     std::string stored;
-    network::Credential credential;
     catalog::ReadEntry<duckdb::RoleEntry>(
       username,
       [&](const duckdb::RoleEntry& role) { stored = role.Password(); });
     if (stored.empty()) {
       return std::nullopt;
     }
+    network::Credential credential;
     if (auto verifier = network::ParseScramVerifier(stored)) {
       credential.scram = std::move(*verifier);
     } else if (network::IsMd5Verifier(stored)) {

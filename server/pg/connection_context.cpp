@@ -36,6 +36,7 @@
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/config.hpp>
+#include <duckdb/main/database_manager.hpp>
 #include <duckdb/main/settings.hpp>
 #include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/parser/parsed_data/extra_drop_info.hpp>
@@ -62,7 +63,6 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/role.h"
 #include "connector/duckdb_copy_filesystem.h"
-#include "connector/duckdb_storage_extension.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"
 #include "pg/catalog/oids.h"
@@ -157,20 +157,6 @@ std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
   return std::nullopt;
 }
 
-bool IsHbaMember(std::string_view user, std::string_view group) {
-  duckdb::idx_t user_oid = 0;
-  duckdb::idx_t group_oid = 0;
-  if (!catalog::ReadEntry<duckdb::RoleEntry>(
-        user, [&](const duckdb::RoleEntry& role) { user_oid = role.oid; }) ||
-      !catalog::ReadEntry<duckdb::RoleEntry>(
-        group, [&](const duckdb::RoleEntry& role) { group_oid = role.oid; })) {
-    return false;
-  }
-  const auto roles = catalog::RolesOf(nullptr);
-  const auto user_access = roles->Access(user_oid);
-  return user_access && user_access->BelongsTo(group_oid);
-}
-
 }  // namespace sdb::pg
 namespace sdb {
 namespace {
@@ -194,6 +180,22 @@ void LogRollbackFailure(std::string_view database,
             "rolling back the transaction of a server session in database \"",
             database, "\" failed: ", duckdb::ErrorData{e}.RawMessage());
 } catch (...) {
+}
+
+void RequireDatabaseNotBeingCreated(duckdb::ClientContext& context,
+                                    const duckdb::Identifier& name) {
+  auto database = duckdb::DatabaseManager::Get(context).GetDatabase(name);
+  if (!database || !catalog::IsSereneDB(database->GetCatalog()) ||
+      database->IsReadOnly()) {
+    return;
+  }
+  auto& cluster = catalog::ClusterOf(context);
+  if (!cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
+         .Get(cluster.GetCatalogTransaction(context), name)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_DATABASE),
+                    ERR_MSG("database \"", name.GetIdentifierName(),
+                            "\" is being created by another transaction"));
+  }
 }
 
 }  // namespace
@@ -716,11 +718,11 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
   }
   switch (root->type) {
     case duckdb::LogicalOperatorType::LOGICAL_ATTACH:
-      connector::RequireDatabaseNotBeingCreated(
+      RequireDatabaseNotBeingCreated(
         *this, root->Cast<duckdb::LogicalAttach>().info->name);
       break;
     case duckdb::LogicalOperatorType::LOGICAL_CREATE_DATABASE:
-      connector::RequireDatabaseNotBeingCreated(
+      RequireDatabaseNotBeingCreated(
         *this,
         root->Cast<duckdb::LogicalCreate>().info->GetQualifiedName().Name());
       break;

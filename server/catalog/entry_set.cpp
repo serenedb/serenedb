@@ -227,13 +227,6 @@ void ForEachRoleReference(const duckdb::CatalogEntry& entry,
   });
 }
 
-bool ReferencesRole(const duckdb::CatalogEntry& entry, duckdb::idx_t role) {
-  return duckdb::AnyRoleReference(entry,
-                                  [&](const duckdb::RoleReference& reference) {
-                                    return reference.role == role;
-                                  });
-}
-
 void DependentIndex::Add(duckdb::idx_t subject, duckdb::idx_t dependent,
                          OidIndex& index) {
   auto database = index.Database();

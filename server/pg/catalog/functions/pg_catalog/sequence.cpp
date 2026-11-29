@@ -25,7 +25,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
-#include <memory>
 #include <optional>
 
 #include "pg/catalog/builtin/builtin.h"
@@ -155,7 +154,7 @@ void PgSequenceParametersFunction(duckdb::DataChunk& args,
     const auto type =
       relation->entry ? relation->entry->type : CatalogType::TABLE_ENTRY;
     const auto target =
-      relation->entry && !relation->system
+      relation->entry
         ? duckdb::PrivilegeTarget{*relation->entry, *relation->permissions}
         : duckdb::PrivilegeTarget{CatalogType::TABLE_ENTRY,
                                   *relation->permissions};

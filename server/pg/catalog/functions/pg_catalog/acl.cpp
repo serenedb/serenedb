@@ -199,8 +199,10 @@ duckdb::unique_ptr<duckdb::FunctionData> AclExplodeBind(
 void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
               std::vector<ExplodedAcl>& rows) {
   const auto roles = catalog::RolesOf(&context);
-  auto lists = input.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
-  for (const auto list : lists) {
+  const auto lists =
+    input.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
+  for (duckdb::idx_t row = 0; row < input.size(); ++row) {
+    const auto list = lists[row];
     if (!list.IsValid()) {
       continue;
     }
@@ -344,7 +346,7 @@ bool OwnerOnly(const Relation& relation) {
 }
 
 ObjectTarget RelationTarget(const RelationAccess& relation) {
-  return {.entry = relation.system ? nullptr : relation.entry.get(),
+  return {.entry = relation.entry.get(),
           .permissions = relation.permissions,
           .owner_only = OwnerOnly(relation)};
 }
@@ -373,8 +375,6 @@ std::optional<ObjectTarget> TableTarget(const Session&,
                                         const Column*) {
   return RelationTarget(relation);
 }
-
-constexpr AclMode kColumnModes = duckdb::ACL_COLUMN_PRIVILEGES;
 
 std::optional<ObjectTarget> AnyColumnTarget(const Session&,
                                             const RelationAccess& relation,
@@ -697,28 +697,24 @@ struct PrivilegeKind {
   std::optional<ObjectTarget> (*find_named)(const Session&, std::string_view);
 };
 
-constexpr AclMode PrivilegesOf(CatalogType type) {
-  return duckdb::ObjectKindOf(type).privileges;
-}
-
 constexpr PrivilegeKind kTablePrivileges{
   .name = "has_table_privilege",
   .type = CatalogType::TABLE_ENTRY,
-  .modes = PrivilegesOf(CatalogType::TABLE_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::TABLE_ENTRY).privileges,
   .relation = TableTarget,
 };
 
 constexpr PrivilegeKind kAnyColumnPrivileges{
   .name = "has_any_column_privilege",
   .type = CatalogType::TABLE_ENTRY,
-  .modes = kColumnModes,
+  .modes = duckdb::ACL_COLUMN_PRIVILEGES,
   .relation = AnyColumnTarget,
 };
 
 constexpr PrivilegeKind kColumnPrivileges{
   .name = "has_column_privilege",
   .type = CatalogType::TABLE_ENTRY,
-  .modes = kColumnModes,
+  .modes = duckdb::ACL_COLUMN_PRIVILEGES,
   .column = true,
   .relation = ColumnTarget,
 };
@@ -726,14 +722,14 @@ constexpr PrivilegeKind kColumnPrivileges{
 constexpr PrivilegeKind kSequencePrivileges{
   .name = "has_sequence_privilege",
   .type = CatalogType::SEQUENCE_ENTRY,
-  .modes = PrivilegesOf(CatalogType::SEQUENCE_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::SEQUENCE_ENTRY).privileges,
   .relation = SequenceTarget,
 };
 
 constexpr PrivilegeKind kSchemaPrivileges{
   .name = "has_schema_privilege",
   .type = CatalogType::SCHEMA_ENTRY,
-  .modes = PrivilegesOf(CatalogType::SCHEMA_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::SCHEMA_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveSchema,
   .find = SchemaTarget,
@@ -742,7 +738,7 @@ constexpr PrivilegeKind kSchemaPrivileges{
 constexpr PrivilegeKind kFunctionPrivileges{
   .name = "has_function_privilege",
   .type = CatalogType::MACRO_ENTRY,
-  .modes = PrivilegesOf(CatalogType::MACRO_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::MACRO_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveFunction,
   .find = FunctionTarget,
@@ -751,7 +747,7 @@ constexpr PrivilegeKind kFunctionPrivileges{
 constexpr PrivilegeKind kTypePrivileges{
   .name = "has_type_privilege",
   .type = CatalogType::TYPE_ENTRY,
-  .modes = PrivilegesOf(CatalogType::TYPE_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::TYPE_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveType,
   .find = TypePrivilegeTarget,
@@ -760,7 +756,7 @@ constexpr PrivilegeKind kTypePrivileges{
 constexpr PrivilegeKind kDatabasePrivileges{
   .name = "has_database_privilege",
   .type = CatalogType::DATABASE_ENTRY,
-  .modes = PrivilegesOf(CatalogType::DATABASE_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::DATABASE_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveDatabase,
   .find = DatabaseTarget,
@@ -769,7 +765,7 @@ constexpr PrivilegeKind kDatabasePrivileges{
 constexpr PrivilegeKind kServerPrivileges{
   .name = "has_server_privilege",
   .type = CatalogType::FOREIGN_SERVER_ENTRY,
-  .modes = PrivilegesOf(CatalogType::FOREIGN_SERVER_ENTRY),
+  .modes = duckdb::ObjectKindOf(CatalogType::FOREIGN_SERVER_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveServer,
   .find = ServerTarget,
@@ -778,7 +774,8 @@ constexpr PrivilegeKind kServerPrivileges{
 constexpr PrivilegeKind kWrapperPrivileges{
   .name = "has_foreign_data_wrapper_privilege",
   .type = CatalogType::FOREIGN_DATA_WRAPPER_ENTRY,
-  .modes = PrivilegesOf(CatalogType::FOREIGN_DATA_WRAPPER_ENTRY),
+  .modes =
+    duckdb::ObjectKindOf(CatalogType::FOREIGN_DATA_WRAPPER_ENTRY).privileges,
   .superuser_first = true,
   .resolve = ResolveWrapper,
   .find = WrapperTarget,
@@ -835,7 +832,7 @@ class ObjectAcls final : public duckdb::FunctionLocalState {
                                                      uint64_t objid,
                                                      int32_t objsubid) const {
     const bool column = classid == kPgClassTable && objsubid != 0;
-    const auto target = Find(classid, objid, column ? objsubid : 0);
+    const auto target = Find(classid, objid, objsubid);
     if (!target || target->owner_only) {
       return std::nullopt;
     }
@@ -1208,16 +1205,16 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     }
     const auto& mask = _role_modes->modes;
     auto& context = *_session.context;
-    const auto& closure = duckdb::Role(context, member);
+    const auto& access = duckdb::Role(context, member);
     const auto target = duckdb::PrivilegeTarget::Role(role);
     return (mask.usage &&
-            duckdb::Check<AclMode::Usage>(context, closure, target)) ||
+            duckdb::Check<AclMode::Usage>(context, access, target)) ||
            (mask.member &&
-            duckdb::Check<AclMode::Member>(context, closure, target)) ||
+            duckdb::Check<AclMode::Member>(context, access, target)) ||
            (mask.set &&
-            duckdb::Check<AclMode::SetRole>(context, closure, target)) ||
+            duckdb::Check<AclMode::SetRole>(context, access, target)) ||
            (mask.admin &&
-            duckdb::Check<AclMode::Admin>(context, closure, target));
+            duckdb::Check<AclMode::Admin>(context, access, target));
   }
 
   Session _session;

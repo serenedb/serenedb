@@ -38,7 +38,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -240,7 +239,7 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifySchema(const Session& session, uint64_t oid) {
-  auto entry = SchemaByOid(session, oid);
+  const auto entry = SchemaByOid(session, oid);
   if (!entry) {
     return Missing("schema");
   }
@@ -264,7 +263,7 @@ ObjectIdentity IdentifyRole(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyConstraint(const Session& session, uint64_t oid) {
-  auto table = OwnerTable(session, oid);
+  const auto table = OwnerTable(session, oid);
   if (!table) {
     return Missing("constraint");
   }
@@ -288,7 +287,7 @@ ObjectIdentity IdentifyConstraint(const Session& session, uint64_t oid) {
 }
 
 ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
-  auto table = OwnerTable(session, oid);
+  const auto table = OwnerTable(session, oid);
   if (!table) {
     return Missing("default value");
   }

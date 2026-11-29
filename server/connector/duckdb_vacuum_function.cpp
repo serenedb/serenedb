@@ -291,20 +291,21 @@ struct InvertedStep {
   std::string name;
 };
 
-// Every base table of `database`, or of `schema` when it is set.
+// Every base table of `database`, or of one schema of it when `schema` is set.
 std::vector<duckdb::reference<duckdb::TableCatalogEntry>>
 CollectMaintainTargets(
   duckdb::ClientContext& context, duckdb::Catalog& database,
   duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
   std::vector<duckdb::reference<duckdb::TableCatalogEntry>> out;
+  const duckdb::CatalogEntryRetriever retriever{context};
   const auto collect = [&](duckdb::SchemaCatalogEntry& tables) {
+    const auto view = retriever.View(tables);
     tables.Scan(context, duckdb::CatalogType::TABLE_ENTRY,
                 [&](duckdb::CatalogEntry& entry) {
                   // Tables and views share one set, so the scan hands
                   // back both.
                   if (entry.type != duckdb::CatalogType::TABLE_ENTRY ||
-                      entry.internal ||
-                      !duckdb::CatalogEntryRetriever(context).Shows(entry)) {
+                      entry.internal || !retriever.Shows(entry, view)) {
                     return;
                   }
                   out.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());

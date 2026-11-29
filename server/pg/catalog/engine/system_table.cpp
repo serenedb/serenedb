@@ -24,9 +24,7 @@
 
 #include <algorithm>
 #include <compare>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/column_acls.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <duckdb/catalog/permissions.hpp>
 #include <duckdb/catalog/privileges.hpp>

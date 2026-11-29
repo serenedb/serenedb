@@ -103,8 +103,6 @@ namespace sdb::network::pg {
 
 // `ssl` is non-null when TLS is configured; then the pg endpoint runs as
 // SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
-// `credentials` is the role-decoupled auth seam (null => trust everyone, as
-// today); a future RBAC layer supplies a real provider.
 enum class AuthMethod : uint8_t {
   Scram,
   Md5,

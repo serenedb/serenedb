@@ -28,9 +28,9 @@
 
 #include <array>
 #include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/keyword_helper.hpp>
@@ -43,10 +43,8 @@
 #include "catalog/base_catalog.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/schema.h"
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
 #include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
 
 namespace sdb::pg {
 namespace {
@@ -294,8 +292,7 @@ void VisitRoleReferences(
     auto& database = db->GetCatalog().Cast<catalog::SereneDBCatalog>();
     const auto transaction = database.GetCatalogTransaction(context);
     const auto entry = [&](duckdb::CatalogEntry& object) {
-      if (object.type == INDEX_ENTRY || object.type == ROLE_ENTRY ||
-          !shown(object)) {
+      if (object.type == INDEX_ENTRY || !shown(object)) {
         return;
       }
       const auto classid = duckdb::ObjectKindOf(object.type).pg_class;

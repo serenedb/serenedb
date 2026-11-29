@@ -86,6 +86,7 @@ duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);
 
 struct VariableDescription {
+  duckdb::SettingAccess access;
   duckdb::LogicalTypeId type;
   std::string_view description;
   duckdb::Value (*default_value)() = nullptr;  // called at registration time

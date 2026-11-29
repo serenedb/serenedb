@@ -235,6 +235,7 @@ inline duckdb::optional_ptr<duckdb::TableCatalogEntry> FindCopyTable(
   context.RunFunctionInTransaction(
     [&] {
       auto entry = duckdb::CatalogEntryRetriever{context}.GetEntry(
+        duckdb::AclMode::NoRights,
         duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, qname},
         duckdb::OnEntryNotFound::RETURN_NULL);
       if (entry && entry->type == duckdb::TableCatalogEntry::Type) {

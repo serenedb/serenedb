@@ -148,7 +148,7 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemTableScanDeserialize(
   const auto table =
     deserializer.ReadProperty<duckdb::Identifier>(102, "table");
   auto& entry = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-                  deserializer.Get<duckdb::ClientContext&>(),
+                  duckdb::NoCheck, deserializer.Get<duckdb::ClientContext&>(),
                   duckdb::QualifiedName(catalog, schema, table))
                   .Cast<catalog::SystemTableEntry>();
   const auto& functions = entry.Table().Functions();

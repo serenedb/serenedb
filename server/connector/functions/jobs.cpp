@@ -276,8 +276,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ExecuteJobBind(
     duckdb::StringValue::Get(input.inputs[0]),
     duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context)));
   auto entry = input.binder->EntryRetriever().GetEntry(
-    duckdb::EntryLookupInfo{duckdb::CatalogType::JOB_ENTRY, name,
-                            duckdb::AclMode::Own},
+    duckdb::AclMode::Own,
+    duckdb::EntryLookupInfo{duckdb::CatalogType::JOB_ENTRY, name},
     duckdb::OnEntryNotFound::THROW_EXCEPTION);
   return duckdb::make_uniq<ExecuteJobData>(
     entry->Cast<catalog::JobCatalogEntry>());

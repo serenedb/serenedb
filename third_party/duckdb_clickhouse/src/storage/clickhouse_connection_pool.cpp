@@ -11,43 +11,43 @@ static dbconnector::pool::ConnectionPoolConfig CreateConfig(ClientContext &ctx) 
 
 	{
 		Value mode_val;
-		if (ctx.TryGetCurrentSetting("ch_pool_acquire_mode", mode_val)) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_acquire_mode", mode_val)) {
 			config.acquire_mode = dbconnector::pool::AcquireModeHelpers::FromString(mode_val.ToString());
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_max_connections", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_max_connections", val) && !val.IsNull()) {
 			config.max_connections = UBigIntValue::Get(val);
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_wait_timeout_millis", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_wait_timeout_millis", val) && !val.IsNull()) {
 			config.wait_timeout_millis = UBigIntValue::Get(val);
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_enable_thread_local_cache", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_enable_thread_local_cache", val) && !val.IsNull()) {
 			config.tl_cache_enabled = BooleanValue::Get(val);
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_max_lifetime_millis", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_max_lifetime_millis", val) && !val.IsNull()) {
 			config.max_lifetime_millis = UBigIntValue::Get(val);
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_idle_timeout_millis", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_idle_timeout_millis", val) && !val.IsNull()) {
 			config.idle_timeout_millis = UBigIntValue::Get(val);
 		}
 	}
 	{
 		Value val;
-		if (ctx.TryGetCurrentSetting("ch_pool_enable_reaper_thread", val) && !val.IsNull()) {
+		if (ctx.TryGetCurrentSetting(NoCheck, "ch_pool_enable_reaper_thread", val) && !val.IsNull()) {
 			config.start_reaper_thread = BooleanValue::Get(val);
 		}
 	}
@@ -94,7 +94,7 @@ void ClickHouseConnectionPool::ValidatePoolAcquireMode(ClientContext &context, S
 	dbconnector::pool::AcquireMode mode = dbconnector::pool::AcquireModeHelpers::FromString(parameter.ToString());
 	if (mode != dbconnector::pool::AcquireMode::FORCE) {
 		Value pool_size_val;
-		if (context.TryGetCurrentSetting("ch_pool_max_connections", pool_size_val)) {
+		if (context.TryGetCurrentSetting(NoCheck, "ch_pool_max_connections", pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
 				string mode_str = dbconnector::pool::AcquireModeHelpers::ToString(mode);

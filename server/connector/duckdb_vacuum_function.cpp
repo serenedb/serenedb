@@ -159,6 +159,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindEntry(
   duckdb::ClientContext& context, duckdb::CatalogType type,
   const ResolvedName& target) {
   return duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       type, duckdb::QualifiedName{duckdb::Identifier{target.database},
                                   duckdb::Identifier{target.schema},
@@ -379,6 +380,7 @@ void ForEachTable(duckdb::ClientContext& context, Scope scope,
     case Scope::Schema: {
       auto& database = LookupDatabase(context, target.database);
       const auto schema = duckdb::CatalogEntryRetriever{context}.GetSchema(
+        duckdb::AclMode::NoRights,
         duckdb::EntryLookupInfo{
           duckdb::CatalogType::SCHEMA_ENTRY,
           duckdb::QualifiedName{database.GetName(), duckdb::Identifier{},

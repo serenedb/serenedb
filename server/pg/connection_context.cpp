@@ -319,7 +319,7 @@ void ConnectionContext::PreventInTransactionBlock(
 
 int8_t ConnectionContext::GetExtraFloatDigits() const {
   duckdb::Value value;
-  auto ok = TryGetCurrentSetting("extra_float_digits", value);
+  auto ok = TryGetCurrentSetting(duckdb::NoCheck, "extra_float_digits", value);
   SDB_ASSERT(ok);
   return static_cast<int8_t>(value.GetValue<int32_t>());
 }
@@ -332,14 +332,14 @@ ByteaOutput ConnectionContext::GetByteaOutput() {
 
 std::string ConnectionContext::GetTimeZone() const {
   duckdb::Value value;
-  auto ok = TryGetCurrentSetting("TimeZone", value);
+  auto ok = TryGetCurrentSetting(duckdb::NoCheck, "TimeZone", value);
   SDB_ASSERT(ok && !value.IsNull());
   return value.ToString();
 }
 
 std::optional<std::string> ConnectionContext::Get(std::string_view key) {
   duckdb::Value value;
-  if (TryGetCurrentSetting(duckdb::Identifier{key}, value)) {
+  if (TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{key}, value)) {
     return duckdb::Settings::FormatDisplayValue(*this, value).ToString();
   }
   return std::nullopt;
@@ -373,7 +373,7 @@ void ConnectionContext::SetSettingChecked(std::string_view key,
 void ConnectionContext::KeepSettingAsDefault(std::string_view key) {
   duckdb::Identifier setting{key};
   duckdb::Value value;
-  if (TryGetCurrentSetting(setting, value)) {
+  if (TryGetCurrentSetting(duckdb::NoCheck, setting, value)) {
     duckdb::ClientConfig::GetConfig(*this).session_defaults.insert_or_assign(
       std::move(setting), std::move(value));
   }

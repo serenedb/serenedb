@@ -44,6 +44,7 @@ duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
   duckdb::ClientContext& context, duckdb::ReplacementScanInput& input,
   duckdb::optional_ptr<duckdb::ReplacementScanData> /*data*/) {
   const auto found = input.retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::INDEX_ENTRY,
       duckdb::Binder::BindTableName(input.retriever, input.name)},

@@ -199,7 +199,7 @@ bool FunctionExists(duckdb::ClientContext& ctx,
   const auto exists = [&](duckdb::CatalogType type) -> bool {
     const duckdb::EntryLookupInfo lookup{type, duckdb::QualifiedName{name}};
     return duckdb::CatalogEntryRetriever{ctx}.GetEntry(
-      lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+      duckdb::AclMode::NoRights, lookup, duckdb::OnEntryNotFound::RETURN_NULL);
   };
   return exists(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY) ||
          exists(duckdb::CatalogType::MACRO_ENTRY) ||
@@ -504,6 +504,7 @@ class SpecCompiler {
 
   bool DictionaryExists(std::string_view name) {
     return static_cast<bool>(duckdb::CatalogEntryRetriever{_context}.GetEntry(
+      duckdb::AclMode::NoRights,
       duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
                               duckdb::QualifiedName{duckdb::Identifier{name}}},
       duckdb::OnEntryNotFound::RETURN_NULL));
@@ -539,6 +540,7 @@ class SpecCompiler {
         ERR_MSG("invalid text search dictionary reference \"", spelled, "\""));
     }
     const auto tokenizer = duckdb::CatalogEntryRetriever{_context}.GetEntry(
+      duckdb::AclMode::NoRights,
       duckdb::EntryLookupInfo{
         duckdb::CatalogType::TOKENIZER_ENTRY,
         duckdb::QualifiedName{

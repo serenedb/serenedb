@@ -562,8 +562,9 @@ void BaseCatalog::ReplayCreate(duckdb::ClientContext& context,
       CreateSchema(context, info->Cast<duckdb::CreateSchemaInfo>());
       return;
     case duckdb::CatalogType::TABLE_ENTRY: {
-      auto& schema = GetEntrySchema(GetCatalogTransaction(context),
-                                    info->GetQualifiedName());
+      auto& schema =
+        GetEntrySchema(duckdb::NoCheck, GetCatalogTransaction(context),
+                       info->GetQualifiedName());
       auto bound =
         duckdb::Binder::BindCreateTableCheckpoint(std::move(info), schema);
       CreateTable(context, *bound);

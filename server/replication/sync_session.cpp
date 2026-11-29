@@ -377,7 +377,7 @@ catalog::SubscriptionCatalogEntry& SyncSession::RequireSubscription() const {
 duckdb::optional_ptr<duckdb::TableCatalogEntry> SyncSession::LookupTable(
   std::string_view schema, std::string_view table) {
   return duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    *this->_conn->context,
+    duckdb::NoCheck, *this->_conn->context,
     duckdb::QualifiedName::FromCatalogSchema(
       duckdb::Identifier{_target.database_name}, {duckdb::Identifier{schema}},
       duckdb::Identifier{table}),

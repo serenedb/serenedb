@@ -747,6 +747,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
   void BuildDictionary(irs::analysis::TokenizerConfig& out) {
     std::string from = Value<tokenizer_options::kFrom>();
     auto tokenizer = duckdb::CatalogEntryRetriever{_context}.GetEntry(
+      duckdb::AclMode::NoRights,
       duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
                               duckdb::QualifiedName::Parse(from)},
       duckdb::OnEntryNotFound::RETURN_NULL);

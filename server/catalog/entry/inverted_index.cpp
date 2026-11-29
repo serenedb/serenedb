@@ -200,7 +200,8 @@ void BindInvertedIndexOptions(
       if (search_table || (name == kReindexIntervalSetting && !view_backed)) {
         continue;
       }
-      context.TryGetCurrentSetting(duckdb::Identifier{name}, options[name]);
+      context.TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{name},
+                                   options[name]);
     } else {
       RequireViewBackedOption(name, view_backed);
       it->second = connector::ValidateSetting(context, name, it->second);
@@ -678,7 +679,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
       if (options.extract(duckdb::Identifier{kReindexIntervalSetting}) &&
           view_backed) {
         context.TryGetCurrentSetting(
-          duckdb::Identifier{kReindexIntervalSetting},
+          duckdb::NoCheck, duckdb::Identifier{kReindexIntervalSetting},
           reindex_interval.emplace());
       }
       for (const auto name : connector::SortedOptionNames(options)) {
@@ -690,7 +691,8 @@ duckdb::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
         if (const auto it = reset.values.find(name); it != reset.values.end()) {
           value = it->second;
         } else {
-          context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
+          context.TryGetCurrentSetting(duckdb::NoCheck,
+                                       duckdb::Identifier{name}, value);
           reset.values.emplace(name, value);
         }
       }

@@ -377,7 +377,7 @@ static unique_ptr<FunctionData> ClickHouseBind(ClientContext &context, TableFunc
 
 	Value binary_setting;
 	bool binary_as_blob =
-	    context.TryGetCurrentSetting("ch_binary_as_blob", binary_setting) && BooleanValue::Get(binary_setting);
+	    context.TryGetCurrentSetting(NoCheck, "ch_binary_as_blob", binary_setting) && BooleanValue::Get(binary_setting);
 	try {
 		auto connection = ClickHouseConnection::Open(bind_data->params);
 		ClickHouseDiscoverColumns(context, connection, describe_sql, return_types, column_names, binary_as_blob,

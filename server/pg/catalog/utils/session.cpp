@@ -85,7 +85,7 @@ Session MakeSession(
       std::string{irs::StaticStrings::kPgCatalogSchema},
       session.database
         ? session.database->GetSchema(
-            *session.transaction,
+            duckdb::NoCheck, *session.transaction,
             duckdb::Identifier{irs::StaticStrings::kPgCatalogSchema},
             duckdb::OnEntryNotFound::RETURN_NULL)
         : nullptr,
@@ -94,7 +94,8 @@ Session MakeSession(
   auto& temporary =
     duckdb::ClientData::Get(*context).temporary_objects->GetCatalog();
   const auto transaction = temporary.GetCatalogTransaction(*context);
-  auto schema = temporary.GetSchema(transaction, *temporary.GetDefaultSchema(),
+  auto schema = temporary.GetSchema(duckdb::NoCheck, transaction,
+                                    *temporary.GetDefaultSchema(),
                                     duckdb::OnEntryNotFound::RETURN_NULL);
   SDB_ASSERT(schema);
   for (const auto type : kRelationSets) {

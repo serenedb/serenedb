@@ -405,7 +405,7 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
   std::vector<IndexBlob> image;
   context.RunFunctionInTransaction([&] {
     const auto entry = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-      context,
+      duckdb::NoCheck, context,
       duckdb::QualifiedName{duckdb::Identifier{database},
                             duckdb::Identifier{kSchema},
                             duckdb::Identifier{table_name}},

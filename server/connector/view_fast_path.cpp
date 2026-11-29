@@ -332,6 +332,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   auto entry = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, name},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
@@ -549,7 +550,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   }
   auto& entry =
     duckdb::Catalog::GetEntry(
-      context, duckdb::CatalogType::TABLE_ENTRY,
+      duckdb::NoCheck, context, duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
                             duckdb::Identifier{fp.catalog_ref->schema},
                             duckdb::Identifier{fp.catalog_ref->table}))

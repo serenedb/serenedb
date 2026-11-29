@@ -109,13 +109,13 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> LookupSchema(
   }
   const auto lookup = [&] {
     return duckdb::CatalogEntryRetriever{*session.context, session.role}
-      .GetSchema(
-        duckdb::EntryLookupInfo{
-          duckdb::CatalogType::SCHEMA_ENTRY,
-          duckdb::QualifiedName{session.database->GetName(),
-                                duckdb::Identifier{}, duckdb::Identifier{name}},
-          use},
-        duckdb::OnEntryNotFound::RETURN_NULL);
+      .GetSchema(use,
+                 duckdb::EntryLookupInfo{
+                   duckdb::CatalogType::SCHEMA_ENTRY,
+                   duckdb::QualifiedName{session.database->GetName(),
+                                         duckdb::Identifier{},
+                                         duckdb::Identifier{name}}},
+                 duckdb::OnEntryNotFound::RETURN_NULL);
   };
   if (use != duckdb::AclMode::Usage) {
     return lookup();
@@ -1015,7 +1015,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
                                    duckdb::Identifier{(*names)[2]}};
   duckdb::CatalogEntryRetriever retriever{*session.context, session.role};
   for (const auto type : kRelationSets) {
-    if (auto entry = retriever.GetEntry(duckdb::EntryLookupInfo{type, name},
+    if (auto entry = retriever.GetEntry(duckdb::AclMode::NoRights,
+                                        duckdb::EntryLookupInfo{type, name},
                                         duckdb::OnEntryNotFound::RETURN_NULL)) {
       return entry;
     }

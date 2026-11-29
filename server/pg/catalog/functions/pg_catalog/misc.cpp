@@ -486,8 +486,7 @@ void CurrentSetting2Function(duckdb::DataChunk& args,
     }
     const auto key = AsView(name.GetValue());
     duckdb::Value value;
-    if (context.TryGetCurrentSetting(duckdb::Identifier{key}, value)) {
-      duckdb::Settings::CheckRead(context, duckdb::Identifier{key}, caller);
+    if (context.TryGetCurrentSetting(caller, duckdb::Identifier{key}, value)) {
       value = duckdb::Settings::FormatDisplayValue(context, value);
       last_found = row;
       last_value = value.IsNull()
@@ -672,7 +671,8 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                                            &caller);
     }
     duckdb::Value current;
-    const bool ok = context.TryGetCurrentSetting(setting, current);
+    const bool ok =
+      context.TryGetCurrentSetting(duckdb::NoCheck, setting, current);
     SDB_ASSERT(ok);
     return duckdb::Settings::FormatDisplayValue(context, current).ToString();
   };
@@ -987,8 +987,9 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto name = names[row];
     duckdb::Value value;
-    if (!name.IsValid() || !context.TryGetCurrentSetting(
-                             Identifier{AsView(name.GetValue())}, value)) {
+    if (!name.IsValid() ||
+        !context.TryGetCurrentSetting(
+          duckdb::NoCheck, Identifier{AsView(name.GetValue())}, value)) {
       writer.WriteNull();
       continue;
     }

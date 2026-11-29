@@ -96,7 +96,8 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
   duckdb::ClientContext& context) {
   auto& db_catalog = duckdb::Catalog::GetCatalog(
     context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  return db_catalog.GetSchema(context, duckdb::Identifier{kEsSchema},
+  return db_catalog.GetSchema(duckdb::NoCheck, context,
+                              duckdb::Identifier{kEsSchema},
                               duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
@@ -104,6 +105,7 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
   duckdb::ClientContext& context, duckdb::CatalogEntryRetriever& retriever,
   std::string_view index) {
   auto entry = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName{
@@ -398,9 +400,9 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   const auto owner = state.role.role;
   if (!EsSchema(context)) {
     duckdb::CatalogEntryRetriever{context, state.role}.GetEntry(
+      duckdb::AclMode::Create,
       duckdb::EntryLookupInfo{duckdb::CatalogType::DATABASE_ENTRY,
-                              duckdb::QualifiedName{db_catalog.GetName()},
-                              duckdb::AclMode::Create},
+                              duckdb::QualifiedName{db_catalog.GetName()}},
       duckdb::OnEntryNotFound::RETURN_NULL);
     duckdb::CreateSchemaInfo info;
     info.SetSchema(duckdb::Identifier{kEsSchema});
@@ -474,6 +476,7 @@ void EsDropIndexExecute(duckdb::ClientContext& context,
   // to a non-table relation, so gate the drop on an actual table existing.
   duckdb::CatalogEntryRetriever retriever{context, state.role};
   auto table = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, qname},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {

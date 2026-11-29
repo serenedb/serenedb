@@ -139,7 +139,8 @@ namespace {
 duckdb::Value GetSetting(duckdb::ClientContext& context,
                          std::string_view name) {
   duckdb::Value value;
-  auto found = context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
+  auto found = context.TryGetCurrentSetting(duckdb::NoCheck,
+                                            duckdb::Identifier{name}, value);
   SDB_ASSERT(found);
   SDB_ASSERT(!value.IsNull());
   return value;
@@ -281,7 +282,8 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
   constexpr std::string_view kName{Name};
   duckdb::Value current;
-  if (!ctx.TryGetCurrentSetting(duckdb::Identifier{kName}, current)) {
+  if (!ctx.TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{kName},
+                                current)) {
     return;
   }
   bool equal = false;
@@ -405,11 +407,13 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
     return;
   }
   auto& conn = ConnectionContext::Get(ctx);
-  const auto role = duckdb::CatalogEntryRetriever{ctx}
-                      .GetEntry(duckdb::EntryLookupInfo{
-                        duckdb::CatalogType::ROLE_ENTRY,
-                        duckdb::QualifiedName{duckdb::Identifier{name}}})
-                      ->oid;
+  const auto role =
+    duckdb::CatalogEntryRetriever{ctx}
+      .GetEntry(duckdb::AclMode::NoRights,
+                duckdb::EntryLookupInfo{
+                  duckdb::CatalogType::ROLE_ENTRY,
+                  duckdb::QualifiedName{duckdb::Identifier{name}}})
+      ->oid;
   if (!duckdb::Check<duckdb::AclMode::SetRole>(
         ctx, duckdb::Role(ctx, conn.GetSessionRoleId()),
         duckdb::PrivilegeTarget::Role(role))) {
@@ -423,11 +427,13 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                             duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
-  const auto role = duckdb::CatalogEntryRetriever{ctx}
-                      .GetEntry(duckdb::EntryLookupInfo{
-                        duckdb::CatalogType::ROLE_ENTRY,
-                        duckdb::QualifiedName{duckdb::Identifier{name}}})
-                      ->oid;
+  const auto role =
+    duckdb::CatalogEntryRetriever{ctx}
+      .GetEntry(duckdb::AclMode::NoRights,
+                duckdb::EntryLookupInfo{
+                  duckdb::CatalogType::ROLE_ENTRY,
+                  duckdb::QualifiedName{duckdb::Identifier{name}}})
+      ->oid;
   const auto login = conn.GetLoginRoleId();
   if (role != login) {
     const duckdb::Identifier identifier{name};
@@ -462,7 +468,8 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
 
   duckdb::Value current;
   bool got_current =
-    ctx.TryGetCurrentSetting("client_encoding", current) && !current.IsNull();
+    ctx.TryGetCurrentSetting(duckdb::NoCheck, "client_encoding", current) &&
+    !current.IsNull();
   std::string new_str = value.IsNull() ? std::string{} : value.ToString();
   std::string new_canonical = canonicalize(new_str);
   if (got_current && canonicalize(current.ToString()) == new_canonical) {

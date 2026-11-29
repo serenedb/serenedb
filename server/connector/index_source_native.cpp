@@ -44,7 +44,7 @@ duckdb::TableCatalogEntry& ResolveTableEntry(duckdb::ClientContext& context,
                                              const ViewFastPath& fast_path) {
   auto& entry =
     duckdb::Catalog::GetEntry(
-      context, duckdb::CatalogType::TABLE_ENTRY,
+      duckdb::NoCheck, context, duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName(duckdb::Identifier{fast_path.catalog_ref->catalog},
                             duckdb::Identifier{fast_path.catalog_ref->schema},
                             duckdb::Identifier{fast_path.catalog_ref->table}))

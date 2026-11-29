@@ -179,6 +179,7 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   target.database_id = database->GetOid();
   target.schema_path = std::move(schema_path);
   auto index_entry = duckdb::CatalogEntryRetriever{context}.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
@@ -844,10 +845,10 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
       return std::nullopt;
     }
     if (ic_catalog->attach_options.max_table_staleness_micros.IsValid()) {
-      auto schema =
-        ic_catalog->GetSchema(ic_catalog->GetCatalogTransaction(context),
-                              duckdb::Identifier{fp->catalog_ref->schema},
-                              duckdb::OnEntryNotFound::RETURN_NULL);
+      auto schema = ic_catalog->GetSchema(
+        duckdb::NoCheck, ic_catalog->GetCatalogTransaction(context),
+        duckdb::Identifier{fp->catalog_ref->schema},
+        duckdb::OnEntryNotFound::RETURN_NULL);
       if (!schema) {
         return std::nullopt;
       }

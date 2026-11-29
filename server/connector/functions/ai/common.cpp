@@ -60,7 +60,8 @@ constexpr size_t kMaxErrorBody = 256;
 std::string ReadStringSetting(duckdb::ClientContext& context,
                               std::string_view name) {
   duckdb::Value value;
-  if (!context.TryGetCurrentSetting(duckdb::Identifier{name}, value) ||
+  if (!context.TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{name},
+                                    value) ||
       value.IsNull()) {
     return {};
   }

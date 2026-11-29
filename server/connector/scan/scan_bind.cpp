@@ -672,7 +672,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
   duckdb::CatalogEntryRetriever own_retriever{context};
   auto& retriever =
     input.binder ? input.binder->EntryRetriever() : own_retriever;
-  auto found = retriever.GetEntry(lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+  auto found = retriever.GetEntry(duckdb::AclMode::NoRights, lookup,
+                                  duckdb::OnEntryNotFound::RETURN_NULL);
   if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
       !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),

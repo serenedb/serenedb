@@ -264,9 +264,10 @@ void DatabaseSizeFunction(duckdb::DataChunk& args,
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaEntry(
   const Session& session, duckdb::string_t name) {
-  auto schema = session.database->GetSchema(
-    *session.transaction, duckdb::Identifier{connector::AsView(name)},
-    duckdb::OnEntryNotFound::RETURN_NULL);
+  auto schema =
+    session.database->GetSchema(duckdb::NoCheck, *session.transaction,
+                                duckdb::Identifier{connector::AsView(name)},
+                                duckdb::OnEntryNotFound::RETURN_NULL);
   return schema && Shown(session, *schema) ? schema : nullptr;
 }
 

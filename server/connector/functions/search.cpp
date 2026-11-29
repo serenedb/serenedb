@@ -326,6 +326,7 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
     retriever.ReplaceSearchPath(*search_path);
   }
   auto dict = retriever.GetEntry(
+    duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TOKENIZER_ENTRY,
       duckdb::QualifiedName::Parse(
@@ -360,9 +361,11 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
   auto entry =
     input.HasBinder()
       ? input.GetBinder().EntryRetriever().GetEntry(
-          lookup, duckdb::OnEntryNotFound::RETURN_NULL)
+          duckdb::AclMode::NoRights, lookup,
+          duckdb::OnEntryNotFound::RETURN_NULL)
       : duckdb::CatalogEntryRetriever{input.GetClientContext()}.GetEntry(
-          lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+          duckdb::AclMode::NoRights, lookup,
+          duckdb::OnEntryNotFound::RETURN_NULL);
   if (!entry) {
     return nullptr;
   }

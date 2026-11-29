@@ -379,7 +379,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 	bool binary_as_blob = false;
 	if (context) {
 		Value binary_setting;
-		if (context->TryGetCurrentSetting("ch_binary_as_blob", binary_setting)) {
+		if (context->TryGetCurrentSetting(NoCheck, "ch_binary_as_blob", binary_setting)) {
 			binary_as_blob = BooleanValue::Get(binary_setting);
 		}
 	}

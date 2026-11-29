@@ -51,9 +51,9 @@ class PgSubscriptionRel final : public SystemTableScan<kPgSubscriptionRelSql> {
   void Row(const catalog::SubscriptionCatalogEntry& subscription) {
     for (const auto& relation : subscription.Relations(
            catalog::SessionOf(Context(), Database()).Snapshot())) {
-      auto schema =
-        Database().GetSchema(Transaction(), duckdb::Identifier{relation.schema},
-                             duckdb::OnEntryNotFound::RETURN_NULL);
+      auto schema = Database().GetSchema(duckdb::NoCheck, Transaction(),
+                                         duckdb::Identifier{relation.schema},
+                                         duckdb::OnEntryNotFound::RETURN_NULL);
       if (!schema) {
         continue;
       }

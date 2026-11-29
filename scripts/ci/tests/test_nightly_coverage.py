@@ -53,14 +53,16 @@ def test_the_report_counts_only_the_code_the_profile_list_instruments():
         record("third_party/duckdb/src/include/duckdb/common/types/vector.hpp", 2, 2),
         record("third_party/duckdb/third_party/fmt/format.cc", 0, 9),
         record("third_party/duckdb/extension/tpcds/dsdgen/include/dsdgen.hpp", 0, 7),
-        record("third_party/duckdb_clickhouse/src/clickhouse_connection.cpp", 0, 3),
+        record("third_party/duckdb_clickhouse/src/clickhouse_connection.cpp", 1, 3),
+        record("third_party/postgres/src/interfaces/libpq/fe-connect.c", 0, 3),
         record("third_party/curl/include/curl/curl.h", 0, 5),
         record("/usr/include/ctype.h", 0, 9),
         record("third_party/re2/re2/re2.cc", 5, 10),
     ])
     written = []
     components = nightly.collect(text, written.append)
-    assert sorted(components) == ["duckdb/common", "re2", "server/connector"]
+    assert sorted(components) == ["duckdb/common", "duckdb_clickhouse", "re2", "server/connector"]
+    assert components["duckdb_clickhouse"]["lines"] == [1, 3]
     common = components["duckdb/common"]
     assert common["category"] == "duckdb"
     assert common["lines"] == [3, 4]
@@ -70,8 +72,8 @@ def test_the_report_counts_only_the_code_the_profile_list_instruments():
     files = [line[3:].strip() for line in written if line.startswith("SF:")]
     assert files == ["server/connector/scan/scan.cpp", "third_party/duckdb/src/common/types/vector.cpp",
                      "third_party/duckdb/src/include/duckdb/common/types/vector.hpp",
-                     "third_party/re2/re2/re2.cc"]
-    assert written.count("end_of_record\n") == 4
+                     "third_party/duckdb_clickhouse/src/clickhouse_connection.cpp", "third_party/re2/re2/re2.cc"]
+    assert written.count("end_of_record\n") == 5
 
 
 def counts(hit, found):

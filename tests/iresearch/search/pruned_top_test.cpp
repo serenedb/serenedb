@@ -34,6 +34,7 @@
 #include <duckdb/common/page_residency.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
@@ -47,6 +48,7 @@
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -222,6 +224,27 @@ enum class Deletes : uint8_t {
   Bitset,
   Run,
 };
+
+irs::MaskKind KindOf(Deletes deletes) noexcept {
+  switch (deletes) {
+    case Deletes::Arrays:
+      return irs::MaskKind::Arrays;
+    case Deletes::Bitsets:
+      return irs::MaskKind::Bitsets;
+    case Deletes::Runs:
+    case Deletes::None:
+      return irs::MaskKind::Runs;
+    case Deletes::Mixed:
+      return irs::MaskKind::Mixed;
+    case Deletes::Array:
+      return irs::MaskKind::Array;
+    case Deletes::Bitset:
+      return irs::MaskKind::Bitset;
+    case Deletes::Run:
+      return irs::MaskKind::Run;
+  }
+  return irs::MaskKind::Mixed;
+}
 
 bool Deleted(Deletes deletes, doc_id_t i) noexcept {
   const doc_id_t doc = irs::doc_limits::min() + i;
@@ -414,6 +437,12 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
     _reader = writer->GetSnapshot();
     ASSERT_EQ(1, _reader.size());
+    if (deletes != Deletes::None) {
+      const auto* mask = _reader[0].docs_mask();
+      ASSERT_NE(nullptr, mask);
+      ASSERT_EQ(magic_enum::enum_name(KindOf(deletes)),
+                magic_enum::enum_name(mask->Kind()));
+    }
   }
 
   std::vector<irs::QueryBuilder::ptr> Prepare(const irs::Filter& filter) {
@@ -682,6 +711,12 @@ class PrunedTopTest : public tests::IndexTestBase {
                {.must = {"half"},
                 .must_not = {"rare"},
                 .must_not_phrases = {{"dense", "mid"}}},
+               {.must = {"mid"},
+                .must_not_phrases = {{"sparse", "holes", "cluster"}}},
+               {.must = {"holes"},
+                .must_not_phrases = {{"mid", "sparse", "cluster"}}},
+               {.must = {"mid"},
+                .must_not_phrases = {{"run", "half", "sparse", "holes"}}},
              }) {
           CheckHinted(shape);
         }

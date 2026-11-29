@@ -587,12 +587,35 @@ bool ReachesNullableKey(const FilterContext& ctx,
   return reaches;
 }
 
+bool ComparesGeoDistance(const duckdb::Expression& expr) {
+  bool found = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      found = found || TryGetGeoDistanceCall(child);
+    });
+  return found;
+}
+
+// A geometry without a centroid makes the distance UNKNOWN, so its FALSE
+// rows are exactly the inverted range.
+bool IsGeoDistanceRange(const duckdb::Expression& expr) {
+  switch (expr.GetExpressionType()) {
+    case duckdb::ExpressionType::COMPARE_LESSTHAN:
+    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
+    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
+    case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      return ComparesGeoDistance(expr);
+    default:
+      return false;
+  }
+}
+
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
 // is not provably strict.
 bool IsStrictPredicate(const duckdb::Expression& expr) {
   const auto& peeled = PeelGroupModifiers(expr);
   if (IsStrictComparisonShape(peeled)) {
-    return true;
+    return !ComparesGeoDistance(peeled);
   }
   if (peeled.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     return IsIndexOnlyPredicateName(
@@ -730,7 +753,16 @@ bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
     return IsStrictDisjunct(
       *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
   }
-  return IsStrictDisjunct(expr) || IsNullTest(expr);
+  return IsStrictDisjunct(expr) || IsNullTest(expr) || IsGeoDistanceRange(expr);
+}
+
+absl::Status FromNotFalse(BoolTarget group, const FilterContext& ctx,
+                          const duckdb::Expression& expr) {
+  const auto target =
+    group.occur == irs::Occur::Must ? group : AddGroup(group, irs::Occur::Must);
+  auto false_rows = ctx;
+  false_rows.negated = true;
+  return FromExpression({target.node, irs::Occur::MustNot}, false_rows, expr);
 }
 
 absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
@@ -739,6 +771,9 @@ absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
     return FromExpression(
       {group.node, irs::Occur::MustNot}, ctx,
       *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  if (IsGeoDistanceRange(expr)) {
+    return FromNotFalse(group, ctx, expr);
   }
   std::vector<NullMarker> markers;
   if (!IsNullTest(expr)) {
@@ -774,6 +809,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
   bool true_or_unknown = false;
+  bool excludes = false;
   const auto split = [&] {
     group_is_union = is_and;
     group = open(parent, group_is_union);
@@ -821,7 +857,8 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     const bool whole =
       (markers.empty() && !has_nullable_group) ||
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-        return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
+        return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
+               IsGeoDistanceRange(*child);
       }));
     true_or_unknown = !whole && is_and &&
                       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
@@ -829,6 +866,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
                       });
     if (whole || true_or_unknown) {
       group = open(Negate(parent), group_is_union);
+      excludes = true;
       sub_ctx.negated = false;
       if (true_or_unknown) {
         markers.clear();
@@ -861,6 +899,12 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         }
         continue;
       }
+    }
+    if (excludes && IsGeoDistanceRange(*child)) {
+      if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
+        return s;
+      }
+      continue;
     }
     if (true_or_unknown) {
       if (auto s = FromTrueOrUnknown(group, sub_ctx, *child); !s.ok()) {

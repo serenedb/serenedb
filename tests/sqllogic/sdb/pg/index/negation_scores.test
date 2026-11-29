@@ -247,3 +247,63 @@ id	score
 2	2
 4	1
 8	1
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ngs_s2 AS encode_geojson(coding := 's2point');
+
+
+statement ok
+CREATE TABLE ngg (id INT PRIMARY KEY, body TEXT, geo GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE INDEX ngg_idx ON ngg USING inverted (id, body ngs_d, geo ngs_s2);
+
+
+statement ok
+INSERT INTO ngg VALUES (1, 'dot', 'POINT(37.616 55.704)'), (2, 'fig', 'POINT(37.616 55.704)'), (3, 'dot', NULL),
+  (4, 'dot', 'POINT(10 10)'), (5, 'dot', 'GEOMETRYCOLLECTION EMPTY'), (6, 'fig', 'POINT(10 10)'),
+  (7, 'fig', 'GEOMETRYCOLLECTION EMPTY');
+
+
+query
+SELECT id, BM25(ngg_idx.tableoid) AS score FROM ngg_idx
+WHERE NOT (body @@ 'dot' AND ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0)
+ORDER BY id;
+----
+id	score
+2	0
+4	0
+6	0
+7	0
+
+
+query
+SELECT id FROM ngg_idx
+WHERE NOT (body @@ 'dot' AND ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0)
+ORDER BY id;
+----
+id
+2
+4
+6
+7
+
+
+query
+SELECT id, BM25(ngg_idx.tableoid) AS score FROM ngg_idx
+WHERE NOT (body @@ 'dot' OR ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0)
+ORDER BY id;
+----
+id	score
+6	0
+
+
+query
+SELECT id FROM ngg_idx
+WHERE NOT (body @@ 'dot' OR ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0)
+ORDER BY id;
+----
+id
+6

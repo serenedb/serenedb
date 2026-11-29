@@ -40,7 +40,6 @@
 #include <duckdb/planner/expression/bound_conjunction_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
 #include <duckdb/planner/logical_operator_visitor.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
@@ -213,15 +212,6 @@ void KeepBranches(duckdb::Expression& operand) {
       duckdb::ExpressionClass::BOUND_CONJUNCTION) {
     node->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
   }
-}
-
-void MarkUnscored(duckdb::Expression& expr) {
-  if (expr.GetRewriteGuard() == duckdb::RewriteGuard::NONE &&
-      expr.GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN) {
-    expr.SetRewriteGuard(duckdb::RewriteGuard::UNSCORED);
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [](duckdb::Expression& child) { MarkUnscored(child); });
 }
 
 [[noreturn]] bool ThrowingScoreCast(duckdb::Vector&, duckdb::Vector&,
@@ -588,9 +578,7 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
         !_claims.Scored(expr)) {
       return;
     }
-    if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
-      MarkUnscored(expr);
-    } else if (modified || ContainsIndexOnlyPredicate(expr)) {
+    if (modified || ContainsIndexOnlyPredicate(expr)) {
       expr.SetRewriteGuard(duckdb::RewriteGuard::SCORED);
     } else {
       _claims.Ask(expr);

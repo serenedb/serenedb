@@ -733,14 +733,18 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   BoolTarget group;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
+  const auto split = [&] {
+    group_is_union = is_and;
+    group = open(parent, group_is_union);
+    group.node->SetMergeType(irs::ScoreMergeType::Max);
+  };
   if (ctx.negated && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         SDB_ASSERT(child);
         return IsComparisonExpr(*child) || IsNullConstant(*child);
       })) {
     // De Morgan's law: if we negate a group of comparisons, comparisons
     // consume negation by inversion so we can reduce NOT filters.
-    group_is_union = is_and;
-    group = open(parent, group_is_union);
+    split();
   } else if (ctx.negated) {
     if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
           return ReachesNullableKey(ctx, *child);
@@ -773,30 +777,19 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         CollectNullableMarkers(ctx, *child, group_markers);
         return !group_markers.empty();
       });
-    if (!markers.empty() || has_nullable_group) {
-      const bool claimable =
-        !is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-          return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
-        });
-      if (!claimable) {
-        if (absl::c_any_of(conj.GetChildren(), [](const auto& child) {
-              return ContainsIndexOnlyPredicate(*child);
-            })) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("negated group over nullable columns mixes index-only "
-                    "search predicates with a shape that must stay a row "
-                    "filter"),
-            ERR_HINT("Rewrite the negation as a strict disjunction, or add "
-                     "`IS NOT NULL` conjuncts on the nullable columns."));
-        }
-        return absl::InvalidArgumentError(
-          "negated group over nullable columns is only index-claimable as a "
-          "strict disjunction");
-      }
+    const bool whole =
+      (markers.empty() && !has_nullable_group) ||
+      (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
+       }));
+    if (whole) {
+      group = open(Negate(parent), group_is_union);
+      sub_ctx.negated = false;
+    } else {
+      markers.clear();
+      null_aware_groups = false;
+      split();
     }
-    group = open(Negate(parent), group_is_union);
-    sub_ctx.negated = false;
   } else {
     group = open(parent, group_is_union);
     sub_ctx.negated = false;
@@ -1936,7 +1929,7 @@ bool HasScorableLeaf(const irs::Filter& filter) {
 
 void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
                         const irs::Scorer* scorer) {
-  if (ctx.negated || ctx.unscored) {
+  if (ctx.negated) {
     return;
   }
   const auto scored_clauses =
@@ -1973,23 +1966,6 @@ void CloseScope(BoolTarget parent, std::unique_ptr<irs::BooleanFilter> scope) {
   if (!scope->Empty()) {
     parent.Add(std::move(scope));
   }
-}
-
-void CloseUnscoredScope(BoolTarget parent,
-                        std::unique_ptr<irs::BooleanFilter> scope) {
-  if (parent.occur == irs::Occur::Must && scope->Size(irs::Occur::Must) == 0 &&
-      scope->Size(irs::Occur::Should) == 0) {
-    auto& excluded = scope->Bucket(irs::Occur::MustNot);
-    for (auto& term : excluded.terms) {
-      parent.node->Add(std::move(term), irs::Occur::MustNot);
-    }
-    for (auto& child : excluded.filters) {
-      parent.node->Add(std::move(child), irs::Occur::MustNot);
-    }
-    return;
-  }
-  scope->SetScorer(&irs::Unscored::Instance());
-  CloseScope(parent, std::move(scope));
 }
 
 irs::ScoreMergeType* WordsMerge(irs::Filter& filter) {
@@ -2425,17 +2401,6 @@ absl::Status FromOperatorExpression(
 
 absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
                             const duckdb::Expression& expr) {
-  if (!ctx.negated && !ctx.unscored &&
-      expr.GetRewriteGuard() == duckdb::RewriteGuard::UNSCORED) {
-    auto sub_ctx = ctx;
-    sub_ctx.unscored = true;
-    auto scope = OpenScope();
-    if (auto s = FromExpression(ScopeTarget(scope), sub_ctx, expr); !s.ok()) {
-      return s;
-    }
-    CloseUnscoredScope(filter, std::move(scope));
-    return absl::OkStatus();
-  }
   // Peel the TSQUERY_MODIFIER -> BOOLEAN coercion that the WHERE-binder
   // inserts around `(predicate)::boost(K)` at the predicate root.
   if (TryDispatchSqlBoostCast(filter, ctx, UnwrapBoostBoolCoercion(expr))) {

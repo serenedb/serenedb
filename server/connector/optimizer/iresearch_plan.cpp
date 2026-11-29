@@ -1754,6 +1754,7 @@ void SearchClaims::MarkAnswered() {
     PlannedScan* scan = nullptr;
     bool one_scan = true;
     auto conjunct = predicate.get().Copy();
+    conjunct->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
       conjunct, [&](duckdb::BoundColumnRefExpression& ref, auto&) {

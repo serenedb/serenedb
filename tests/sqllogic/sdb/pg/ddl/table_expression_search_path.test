@@ -508,7 +508,7 @@ SET search_path = tesp_own, public;
 
 
 statement ok
-CREATE TABLE tesp_own.tesp_l (s TEXT, g TEXT GENERATED ALWAYS AS (tesp_low(s)));
+CREATE TABLE tesp_own.tesp_l (s TEXT, g TEXT GENERATED ALWAYS AS (tesp_low(s)) STORED);
 
 
 statement ok
@@ -626,7 +626,7 @@ CREATE TABLE tesp_s.tesp_mv2 (a INT CHECK (abs(a) > 0));
 
 
 statement ok
-CREATE TABLE tesp_s.tesp_mvg (a INT, g BOOLEAN GENERATED ALWAYS AS (tesp_pos(a)));
+CREATE TABLE tesp_s.tesp_mvg (a INT, g BOOLEAN GENERATED ALWAYS AS (tesp_pos(a)) STORED);
 
 
 statement ok

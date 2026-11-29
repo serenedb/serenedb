@@ -79,6 +79,20 @@ CREATE TABLE suw_s.main.t2 (a int);
 db error: ERROR: permission denied for schema main
 
 
+connection c_bob user=suw_bob password=suw_pw
+statement error
+CREATE SCHEMA suw_s.bob_ns;
+----
+db error: ERROR: permission denied for database suw_s
+
+
+query
+SELECT count(*) AS n FROM sdb_schemas() WHERE database_name = 'suw_s' AND schema_name = 'bob_ns';
+----
+n
+0
+
+
 statement ok
 REVOKE USAGE ON FOREIGN SERVER suw_s FROM suw_bob;
 

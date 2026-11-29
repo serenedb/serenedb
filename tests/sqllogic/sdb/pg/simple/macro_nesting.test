@@ -807,10 +807,10 @@ db error: ERROR: CHECK constraint failed on table "mn_check" with expression CHE
 
 
 statement ok
-CREATE TABLE mn_generated (i BIGINT, g BIGINT GENERATED ALWAYS AS (mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(i))))))))))))))))))))))
+CREATE TABLE mn_generated (i BIGINT, g BIGINT GENERATED ALWAYS AS (mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(mn_twice(i))))))))))))))))))))) STORED)
 
 statement ok
-INSERT INTO mn_generated VALUES (3)
+INSERT INTO mn_generated (i) VALUES (3)
 
 query
 SELECT i, g FROM mn_generated

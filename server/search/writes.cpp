@@ -98,9 +98,16 @@ void AddChanged(StoreWrites& w, Tick snapshot,
   w.changed.back().rows.push_back(std::move(rows));
 }
 
+bool Sees(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+          const catalog::SearchTableEntry& table) {
+  return static_cast<bool>(
+    duckdb::Check<duckdb::AclMode::See>(context, role, table));
+}
+
 [[noreturn]] void ThrowMissingReference(duckdb::ClientContext& context,
                                         const duckdb::RoleAccess& role,
                                         const catalog::SearchTableEntry& table,
+                                        const catalog::SearchTableEntry* parent,
                                         const KeySpec& spec,
                                         std::string_view key) {
   const auto text =
@@ -109,9 +116,13 @@ void AddChanged(StoreWrites& w, Tick snapshot,
     ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
     ERR_MSG("insert or update on table \"", table.name.GetIdentifierName(),
             "\" violates foreign key constraint \"", spec.constraint, "\""),
-    ERR_DETAIL("Key ", text ? absl::StrCat(*text, " ") : std::string{},
-               "is not present in table \"",
-               spec.referenced.GetIdentifierName(), "\"."));
+    ERR_DETAIL(
+      "Key ", text ? absl::StrCat(*text, " ") : std::string{},
+      "is not present in ",
+      !parent || Sees(context, role, *parent)
+        ? absl::StrCat("table \"", spec.referenced.GetIdentifierName(), "\"")
+        : std::string{"another table"},
+      "."));
 }
 
 [[noreturn]] void ThrowStillReferenced(duckdb::ClientContext& context,
@@ -120,16 +131,24 @@ void AddChanged(StoreWrites& w, Tick snapshot,
                                        const KeySpec& unique,
                                        const ReferencingKey& referencing,
                                        std::string_view key) {
-  const auto& child = referencing.table->name.GetIdentifierName();
   const auto text =
     connector::ConstraintKeyText(context, role, table, unique, key);
+  const auto key_text = text ? absl::StrCat(*text, " ") : std::string{};
+  if (!Sees(context, role, *referencing.table)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
+      ERR_MSG("update or delete on table \"", table.name.GetIdentifierName(),
+              "\" violates a foreign key constraint of another table"),
+      ERR_DETAIL("Key ", key_text, "is still referenced from another table."));
+  }
+  const auto& child = referencing.table->name.GetIdentifierName();
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
     ERR_MSG("update or delete on table \"", table.name.GetIdentifierName(),
             "\" violates foreign key constraint \"",
             referencing.spec->constraint, "\" on table \"", child, "\""),
-    ERR_DETAIL("Key ", text ? absl::StrCat(*text, " ") : std::string{},
-               "is still referenced from table \"", child, "\"."));
+    ERR_DETAIL("Key ", key_text, "is still referenced from table \"", child,
+               "\"."));
 }
 
 duckdb::RoleAccess WriterAccess(duckdb::ClientContext& context,
@@ -1232,14 +1251,16 @@ void Writes::CheckReferences(duckdb::ClientContext& context,
                              std::span<const duckdb::string_t> keys) {
   const auto* parent = ReferencedTable(*w.table, spec, Latest(*w.table));
   if (!parent || spec.referenced_field == 0) {
-    ThrowMissingReference(context, role, *w.table, spec, KeyView(keys.front()));
+    ThrowMissingReference(context, role, *w.table, parent, spec,
+                          KeyView(keys.front()));
   }
   const auto& store = *parent->Storage();
   const TableRows rows{store, Related(store, w)};
   auto probe = rows.Probe(spec.referenced_field);
   for (const auto& key : keys) {
     if (!probe.Exists(KeyView(key))) {
-      ThrowMissingReference(context, role, *w.table, spec, KeyView(key));
+      ThrowMissingReference(context, role, *w.table, parent, spec,
+                            KeyView(key));
     }
   }
   w.related_checked.try_emplace(store.GetId(), rows.Live().State());
@@ -1797,10 +1818,10 @@ std::shared_ptr<const TableState> Writes::VerifyAllReferences(
     segments.push_back({.sub = &segment});
   }
   if (!parent || spec.referenced_field == 0) {
-    ForEachSegmentKey(segments, spec.key.field,
-                      [&](std::string_view key, size_t) -> bool {
-                        ThrowMissingReference(context, role, table, spec, key);
-                      });
+    ForEachSegmentKey(
+      segments, spec.key.field, [&](std::string_view key, size_t) -> bool {
+        ThrowMissingReference(context, role, table, parent, spec, key);
+      });
     return {};
   }
   const auto& store = *parent->Storage();
@@ -1812,13 +1833,13 @@ std::shared_ptr<const TableState> Writes::VerifyAllReferences(
   }
   const TableRows rows{store, related};
   auto probe = rows.Probe(spec.referenced_field);
-  ForEachSegmentKey(segments, spec.key.field,
-                    [&](std::string_view key, size_t) {
-                      if (!probe.Exists(key)) {
-                        ThrowMissingReference(context, role, table, spec, key);
-                      }
-                      return true;
-                    });
+  ForEachSegmentKey(
+    segments, spec.key.field, [&](std::string_view key, size_t) {
+      if (!probe.Exists(key)) {
+        ThrowMissingReference(context, role, table, parent, spec, key);
+      }
+      return true;
+    });
   return rows.Live().State();
 }
 
@@ -1936,6 +1957,14 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
            LiveReferencing(*w.table, referencing, spec.key.field, latest)) {
         const auto* related = Related(*child.table->Storage(), w);
         if (related != &w && (!related || !related->changes.truncate)) {
+          if (!Sees(context, role, *child.table)) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("cannot truncate a table referenced in a foreign key "
+                      "constraint"),
+              ERR_DETAIL("Another table references \"",
+                         w.table->name.GetIdentifierName(), "\"."));
+          }
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("cannot truncate a table referenced in a foreign key "

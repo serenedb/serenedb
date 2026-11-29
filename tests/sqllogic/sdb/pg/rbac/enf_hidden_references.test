@@ -1,0 +1,124 @@
+statement ok
+DROP ROLE IF EXISTS ehr_probe;
+
+
+statement ok
+CREATE ROLE ehr_probe LOGIN PASSWORD 'ehr_pw';
+
+
+statement ok
+CREATE TABLE ehr_parent (id INTEGER PRIMARY KEY, pub TEXT, secret TEXT);
+
+
+statement ok
+GRANT SELECT (id, pub), INSERT (id, pub), UPDATE (pub), DELETE ON ehr_parent TO ehr_probe;
+
+
+statement ok
+CREATE TABLE ehr_child (pid INTEGER REFERENCES ehr_parent (id), note TEXT);
+
+
+statement ok
+INSERT INTO ehr_parent VALUES (3, 'p', 's');
+
+
+statement ok
+INSERT INTO ehr_child VALUES (3, 'child-note');
+
+
+statement ok
+CREATE TABLE ehr_hidden_parent (k INTEGER PRIMARY KEY, secret TEXT);
+
+
+statement ok
+CREATE TABLE ehr_fk_child (pid INTEGER REFERENCES ehr_hidden_parent (k));
+
+
+statement ok
+GRANT INSERT, SELECT ON ehr_fk_child TO ehr_probe;
+
+
+statement ok
+CREATE TABLE ehr_truncated (id INTEGER PRIMARY KEY);
+
+
+statement ok
+GRANT TRUNCATE, SELECT ON ehr_truncated TO ehr_probe;
+
+
+statement ok
+CREATE TABLE ehr_truncated_child (pid INTEGER REFERENCES ehr_truncated (id));
+
+
+connection c_ehr user=ehr_probe password=ehr_pw
+statement error
+DELETE FROM ehr_parent WHERE id = 3;
+----
+db error: ERROR: update or delete on table "ehr_parent" violates a foreign key constraint of another table
+DETAIL: Key (id)=(3) is still referenced from another table.
+
+
+connection c_ehr user=ehr_probe password=ehr_pw
+statement error
+INSERT INTO ehr_fk_child VALUES (99);
+----
+db error: ERROR: insert or update on table "ehr_fk_child" violates foreign key constraint "ehr_fk_child_pid_fkey"
+DETAIL: Key (pid)=(99) is not present in another table.
+
+
+statement error
+DELETE FROM ehr_parent WHERE id = 3;
+----
+db error: ERROR: update or delete on table "ehr_parent" violates foreign key constraint "ehr_child_pid_fkey" on table "ehr_child"
+DETAIL: Key (id)=(3) is still referenced from table "ehr_child".
+
+
+connection c_ehr user=ehr_probe password=ehr_pw
+statement error
+TRUNCATE ehr_truncated;
+----
+db error: ERROR: cannot truncate a table referenced in a foreign key constraint
+DETAIL: Another table references "ehr_truncated".
+
+
+connection c_ehr user=ehr_probe password=ehr_pw
+statement error
+TRUNCATE ehr_truncated CASCADE;
+----
+db error: ERROR: permission denied for another table that references "ehr_truncated"
+
+
+statement error
+TRUNCATE ehr_truncated;
+----
+db error: ERROR: cannot truncate a table referenced in a foreign key constraint
+DETAIL: Table "ehr_truncated_child" references "ehr_truncated".
+HINT: Truncate table "ehr_truncated_child" at the same time, or use TRUNCATE ... CASCADE.
+
+
+statement ok
+DROP TABLE ehr_truncated_child;
+
+
+statement ok
+DROP TABLE ehr_truncated;
+
+
+statement ok
+DROP TABLE ehr_fk_child;
+
+
+statement ok
+DROP TABLE ehr_hidden_parent;
+
+
+statement ok
+DROP TABLE ehr_child;
+
+
+statement ok
+DROP TABLE ehr_parent;
+
+
+statement ok
+DROP ROLE ehr_probe;

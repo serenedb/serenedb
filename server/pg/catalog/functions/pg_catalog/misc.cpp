@@ -620,7 +620,13 @@ void SignalBackendFunction(duckdb::DataChunk& args,
   }
 }
 
-template<bool kSecurityDefinerBody>
+enum class SettingWrites : uint8_t {
+  kAll,
+  kNoSessionIdentity,
+  kNone,
+};
+
+template<SettingWrites kWrites>
 void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
@@ -636,7 +642,15 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       ERR_MSG("SET requires parameter name"));
     }
     const duckdb::Identifier setting{AsView(name.GetValue())};
-    if constexpr (kSecurityDefinerBody) {
+    if constexpr (kWrites == SettingWrites::kNone) {
+      const auto original = GetOriginalName(AsView(name.GetValue()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("cannot set parameter \"",
+                original.data() ? original : AsView(name.GetValue()),
+                "\" within security-restricted operation"));
+    }
+    if constexpr (kWrites == SettingWrites::kNoSessionIdentity) {
       if (const auto access = duckdb::Settings::GetAccess(context, setting);
           access && access->session_identity) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -676,8 +690,16 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionData> BindSetConfig(
   duckdb::BindScalarFunctionInput& input) {
-  if (input.HasBinder() && input.GetBinder().acting.security_definer) {
-    input.GetBoundFunction().SetFunctionCallback(SetConfigFunction<true>);
+  if (!input.HasBinder()) {
+    return nullptr;
+  }
+  const auto& acting = input.GetBinder().acting;
+  if (acting.restricted) {
+    input.GetBoundFunction().SetFunctionCallback(
+      SetConfigFunction<SettingWrites::kNone>);
+  } else if (acting.security_definer) {
+    input.GetBoundFunction().SetFunctionCallback(
+      SetConfigFunction<SettingWrites::kNoSessionIdentity>);
   }
   return nullptr;
 }
@@ -1631,7 +1653,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 
   {
     duckdb::ScalarFunction function{
-      {text, text, boolean}, text, SetConfigFunction<false>};
+      {text, text, boolean}, text, SetConfigFunction<SettingWrites::kAll>};
     function.SetBindCallback(BindSetConfig);
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();

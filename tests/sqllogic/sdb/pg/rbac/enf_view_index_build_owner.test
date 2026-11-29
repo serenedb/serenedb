@@ -1,0 +1,98 @@
+statement ok
+DROP ROLE IF EXISTS evi_owner;
+
+
+statement ok
+CREATE ROLE evi_owner LOGIN PASSWORD 'evi_pw';
+
+
+statement ok
+CREATE SCHEMA evi_s AUTHORIZATION evi_owner;
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE TABLE evi_s.src (id INTEGER PRIMARY KEY, body TEXT);
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+INSERT INTO evi_s.src VALUES (1, 'one');
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE VIEW evi_s.who AS SELECT id, current_user AS body FROM evi_s.src;
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE INDEX evi_who_idx ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+connection c_evi user=evi_owner password=evi_pw
+query
+SELECT id, body FROM evi_s.evi_who_idx;
+----
+id	body
+1	evi_owner
+
+
+statement ok
+REINDEX INDEX evi_s.evi_who_idx;
+
+
+connection c_evi user=evi_owner password=evi_pw
+query
+SELECT id, body FROM evi_s.evi_who_idx;
+----
+id	body
+1	evi_owner
+
+
+statement ok
+CREATE INDEX evi_who_admin ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+connection c_evi user=evi_owner password=evi_pw
+query
+SELECT id, body FROM evi_s.evi_who_admin;
+----
+id	body
+1	evi_owner
+
+
+query
+SELECT id, body FROM evi_s.who;
+----
+id	body
+1	postgres
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE VIEW evi_s.sets AS SELECT id, set_config('search_path', 'evi_s, public', false) || body AS body FROM evi_s.src;
+
+
+statement error
+CREATE INDEX evi_sets_admin ON evi_s.sets USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+----
+db error: ERROR: cannot set parameter "search_path" within security-restricted operation
+
+
+query
+SELECT current_setting('search_path') AS search_path;
+----
+search_path
+"$user", public
+
+
+statement ok
+DROP SCHEMA evi_s CASCADE;
+
+
+statement ok
+DROP ROLE evi_owner;

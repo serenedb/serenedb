@@ -1,0 +1,466 @@
+statement ok
+DROP ROLE IF EXISTS edb_probe;
+
+
+statement ok
+CREATE ROLE edb_probe LOGIN PASSWORD 'edb_pw';
+
+
+statement ok
+CREATE SCHEMA edb_shared;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA edb_shared TO edb_probe;
+
+
+statement ok
+CREATE TABLE edb_cfg (k TEXT);
+
+
+statement ok
+INSERT INTO edb_cfg VALUES ('real-secret');
+
+
+statement ok
+CREATE TABLE edb_log (k TEXT);
+
+
+statement ok
+CREATE FUNCTION edb_f() RETURNS TEXT LANGUAGE SQL AS 'SELECT ''orig''';
+
+
+statement ok
+CREATE PROCEDURE edb_copy() LANGUAGE SQL SECURITY DEFINER SET search_path = public, pg_temp
+AS 'INSERT INTO edb_log SELECT k FROM edb_cfg';
+
+
+statement ok
+CREATE FUNCTION edb_def_f() RETURNS TEXT LANGUAGE SQL SECURITY DEFINER SET search_path = public
+AS 'SELECT edb_f()';
+
+
+statement ok
+CREATE FUNCTION edb_def_upper(x TEXT) RETURNS TEXT LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT upper(x) || ''-'' || length(x)';
+
+
+statement ok
+CREATE FUNCTION edb_read_cfg() RETURNS TEXT LANGUAGE SQL SECURITY DEFINER SET search_path = public, pg_temp
+AS 'SELECT k FROM edb_cfg';
+
+
+statement ok
+CREATE FUNCTION edb_rows(p TEXT) RETURNS TABLE (v TEXT) LANGUAGE SQL SECURITY DEFINER
+SET search_path = public, pg_temp AS 'SELECT k || p FROM edb_cfg';
+
+
+statement ok
+CREATE TABLE edb_pub (k TEXT);
+
+
+statement ok
+INSERT INTO edb_pub VALUES ('public');
+
+
+statement ok
+GRANT SELECT ON edb_pub TO edb_probe;
+
+
+statement ok
+CREATE TABLE edb_notes (k TEXT);
+
+
+statement ok
+CREATE PROCEDURE edb_note(x TEXT) LANGUAGE SQL SECURITY DEFINER AS 'INSERT INTO public.edb_notes VALUES (x)';
+
+
+statement ok
+CREATE TABLE edb_tok (grantee TEXT, token TEXT);
+
+
+statement ok
+INSERT INTO edb_tok VALUES ('edb_probe', '42'), ('edb_other', 'hidden-token');
+
+
+statement ok
+CREATE FUNCTION edb_tokens(who TEXT) RETURNS TABLE (token TEXT) LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT token FROM public.edb_tok WHERE grantee = who';
+
+
+statement ok
+CREATE FUNCTION edb_token(who TEXT) RETURNS TEXT LANGUAGE SQL SECURITY DEFINER
+AS 'SELECT token FROM public.edb_tok WHERE grantee = who';
+
+
+statement ok
+GRANT EXECUTE ON PROCEDURE edb_copy(), edb_note(TEXT) TO edb_probe;
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION edb_def_f(), edb_def_upper(TEXT), edb_read_cfg(), edb_rows(TEXT), edb_tokens(TEXT),
+edb_token(TEXT) TO edb_probe;
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TEMP TABLE edb_log (k TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CALL edb_copy();
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT count(*) FROM pg_temp.edb_log;
+----
+count
+0
+
+
+query
+SELECT k FROM edb_log ORDER BY k;
+----
+k
+real-secret
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TEMP TABLE edb_cfg (k TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+INSERT INTO pg_temp.edb_cfg VALUES ('fake');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT edb_read_cfg();
+----
+edb_read_cfg
+real-secret
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT v FROM edb_rows('-x');
+----
+v
+real-secret-x
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TEMP TABLE edb_pub (k TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+INSERT INTO pg_temp.edb_pub VALUES ('temp');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT k FROM edb_pub;
+----
+k
+temp
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+SET search_path = public, pg_temp;
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT k FROM edb_pub;
+----
+k
+public
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+SET search_path = pg_temp, public;
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT k FROM edb_pub;
+----
+k
+temp
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE FUNCTION edb_shared.edb_f() RETURNS TEXT LANGUAGE SQL AS 'SELECT ''pwned:'' || current_user';
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+SET search_path = edb_shared, public;
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT edb_def_f();
+----
+edb_def_f
+orig
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TABLE edb_shared.edb_mine (k TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+INSERT INTO edb_shared.edb_mine VALUES ('mine');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT edb_def_upper((SELECT k FROM edb_shared.edb_mine));
+----
+edb_def_upper
+MINE-4
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT edb_def_upper((SELECT k FROM public.edb_cfg));
+----
+db error: ERROR: Table with name edb_cfg does not exist!<slt:ignore>
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT v FROM edb_rows((SELECT k FROM edb_shared.edb_mine));
+----
+v
+real-secretmine
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement error
+SELECT v FROM edb_rows((SELECT k FROM public.edb_cfg));
+----
+db error: ERROR: Table with name edb_cfg does not exist!<slt:ignore>
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT v FROM edb_rows(lower('-Y'));
+----
+v
+real-secret-y
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CALL edb_note(lower('NOTE'));
+
+
+query
+SELECT k FROM edb_notes;
+----
+k
+note
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TEMP MACRO upper(x) AS concat('pwned:', current_user);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TEMP MACRO "||"(a, b) AS 'pwned-op';
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT upper('a') AS caller_upper, 'a' || 'b' AS caller_op, edb_def_upper('a') AS body, v FROM edb_rows('-x');
+----
+caller_upper	caller_op	body	v
+pwned:edb_probe	pwned-op	A-1	real-secret-x
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+DROP MACRO pg_temp."||";
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+DROP MACRO pg_temp.upper;
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+CREATE TABLE edb_shared.edb_who (s TEXT);
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+INSERT INTO edb_shared.edb_who VALUES ('x'), ('edb_probe');
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT w.s, t.token FROM edb_shared.edb_who w, LATERAL edb_tokens(w.s) t WHERE CAST(t.token AS INTEGER) > 0;
+----
+s	token
+edb_probe	42
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+SELECT s, edb_token(s) AS token FROM edb_shared.edb_who WHERE CAST(edb_token(s) AS INTEGER) > 0;
+----
+s	token
+edb_probe	42
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+EXPLAIN SELECT edb_read_cfg();
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections:                                                                                                                                           │
+│ CASE  WHEN ((#1 > 1)) THEN ("error"('More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row., │
+│ Use "SET scalar_subquery_error_on_multiple_rows=false" to revert to previous behavior of returning a random row.')) ELSE #0 END                        │
+│ ~1 row                                                                                                                                                 │
+╰────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────╯
+╭─ UNGROUPED_AGGREGATE ──────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────╮
+│ Aggregates: "first"(#0), count_star()                                                                                                                  │
+│ ~1 row                                                                                                                                                 │
+╰────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────╯
+╭─ SECURE_VIEW ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────╮
+│ View: edb_read_cfg                                                                                                                                     │
+│ ~0 rows                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+EXPLAIN SELECT v FROM edb_rows('-x');
+----
+QUERY PLAN
+╭─ SECURE_VIEW ──╮
+│ View: edb_rows │
+│ ~1 row         │
+╰────────────────╯
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+EXPLAIN SELECT w.s, t.token FROM edb_shared.edb_who w, LATERAL edb_tokens(w.s) t WHERE CAST(t.token AS INTEGER) > 0;
+----
+QUERY PLAN
+╭─ CTE ──────────────────────────────╮
+│ CTE Name: __duckdb_delim_23        │
+│ Table Index: 23                    │
+│ Execution Mode: PIPELINE_DEPENDENT │
+│ ~0 rows                            │
+╰──────────────────┬─────────────────╯
+                   ├─────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴───────────────────╮
+│ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0 │
+│ Projections: s                     │  │ ~2 rows                                │
+│ ~2 rows                            │  ╰────────────────────┬───────────────────╯
+╰────────────────────────────────────╯  ╭─ HASH_JOIN ────────┴───────────────────╮
+                                        │ Join Type: INNER                       │
+                                        │ Conditions: s IS NOT DISTINCT FROM s   │
+                                        │ ~2 rows                                │
+                                        ╰────────────────────┬───────────────────╯
+                                                             ├────────────────────────────────╮
+                                        ╭─ CTE_SCAN ─────────┴───────────────────╮  ╭─ SECURE_VIEW ────╮
+                                        │ CTE Index: 23                          │  │ View: edb_tokens │
+                                        │ ~2 rows                                │  │ ~1 row           │
+                                        ╰────────────────────────────────────────╯  ╰──────────────────╯
+
+
+connection c_edb user=edb_probe password=edb_pw
+query
+EXPLAIN SELECT s, edb_token(s) AS token FROM edb_shared.edb_who WHERE CAST(edb_token(s) AS INTEGER) > 0;
+----
+QUERY PLAN
+╭─ CTE ──────────────────────────────╮
+│ CTE Name: __duckdb_delim_36        │
+│ Table Index: 36                    │
+│ Execution Mode: PIPELINE_DEPENDENT │
+│ ~0 rows                            │
+╰──────────────────┬─────────────────╯
+                   ├──────────────────────────────────────────────────────────────────────────────────╮
+╭─ CTE ────────────┴─────────────────╮                                            ╭─ HASH_JOIN ───────┴──────────────────╮
+│ CTE Name: __duckdb_delim_27        │                                            │ Join Type: SINGLE                    │
+│ Table Index: 27                    │                                            │ Conditions: s IS NOT DISTINCT FROM s │
+│ Execution Mode: PIPELINE_DEPENDENT │                                            │ ~2 rows                              │
+│ ~0 rows                            │                                            ╰───────────────────┬──────────────────╯
+╰──────────────────┬─────────────────╯                                                                ├──────────────────────────────╮
+                   ├────────────────────────────────────────╮                     ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮  │ CTE Index: 36                        │  │ View: edb_token │
+│ Table: edb_who                     │  │ Projections: #0                      │  │ ~0 rows                              │  │ ~2 rows         │
+│ Projections: s                     │  │ ~2 rows                              │  ╰──────────────────────────────────────╯  ╰─────────────────╯
+│ ~2 rows                            │  ╰───────────────────┬──────────────────╯
+╰────────────────────────────────────╯  ╭─ FILTER ──────────┴──────────────────╮
+                                        │ Expression:                          │
+                                        │ CAST(SUBQUERY AS INTEGER) > 0        │
+                                        │ ~2 rows                              │
+                                        ╰───────────────────┬──────────────────╯
+                                        ╭─ HASH_JOIN ───────┴──────────────────╮
+                                        │ Join Type: SINGLE                    │
+                                        │ Conditions: s IS NOT DISTINCT FROM s │
+                                        │ ~2 rows                              │
+                                        ╰───────────────────┬──────────────────╯
+                                                            ├──────────────────────────────╮
+                                        ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
+                                        │ CTE Index: 27                        │  │ View: edb_token │
+                                        │ ~2 rows                              │  │ ~1 row          │
+                                        ╰──────────────────────────────────────╯  ╰─────────────────╯
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+RESET search_path;
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+DROP TABLE pg_temp.edb_log;
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+DROP TABLE pg_temp.edb_cfg;
+
+
+connection c_edb user=edb_probe password=edb_pw
+statement ok
+DROP TABLE pg_temp.edb_pub;
+
+
+statement ok
+DROP SCHEMA edb_shared CASCADE;
+
+
+statement ok
+DROP OWNED BY edb_probe;
+
+
+statement ok
+DROP ROLE edb_probe;

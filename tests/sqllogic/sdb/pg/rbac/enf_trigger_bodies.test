@@ -1,0 +1,122 @@
+statement ok
+DROP ROLE IF EXISTS etb_writer;
+
+
+statement ok
+CREATE ROLE etb_writer LOGIN PASSWORD 'etb_pw';
+
+
+statement ok
+CREATE SCHEMA etb_open;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA etb_open TO etb_writer;
+
+
+statement ok
+CREATE TABLE etb_audit (a INTEGER);
+
+
+statement ok
+GRANT INSERT ON etb_audit TO etb_writer;
+
+
+statement ok
+CREATE TABLE etb_rows (a INTEGER);
+
+
+statement ok
+GRANT INSERT, SELECT ON etb_rows TO etb_writer;
+
+
+statement ok
+CREATE TRIGGER etb_row_trigger AFTER INSERT ON etb_rows FOR EACH ROW INSERT INTO etb_audit VALUES (NEW.a);
+
+
+statement ok
+CREATE TABLE etb_statements (a INTEGER);
+
+
+statement ok
+GRANT INSERT, SELECT ON etb_statements TO etb_writer;
+
+
+statement ok
+CREATE TRIGGER etb_statement_trigger AFTER INSERT ON etb_statements FOR EACH STATEMENT
+INSERT INTO etb_audit VALUES (-1);
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+CREATE TEMP TABLE etb_audit (a INTEGER);
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+CREATE TABLE etb_open.etb_audit (a INTEGER);
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+SET search_path = etb_open, public;
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+INSERT INTO public.etb_rows VALUES (42);
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+INSERT INTO public.etb_statements VALUES (7);
+
+
+connection c_etb user=etb_writer password=etb_pw
+query
+SELECT (SELECT count(*) FROM pg_temp.etb_audit) AS in_temp, (SELECT count(*) FROM etb_open.etb_audit) AS in_open;
+----
+in_temp	in_open
+0	0
+
+
+query
+SELECT a FROM etb_audit ORDER BY a;
+----
+a
+-1
+42
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+DROP TABLE pg_temp.etb_audit;
+
+
+connection c_etb user=etb_writer password=etb_pw
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA etb_open CASCADE;
+
+
+statement ok
+DROP TABLE etb_statements;
+
+
+statement ok
+DROP TABLE etb_rows;
+
+
+statement ok
+DROP TABLE etb_audit;
+
+
+statement ok
+DROP OWNED BY etb_writer;
+
+
+statement ok
+DROP ROLE etb_writer;

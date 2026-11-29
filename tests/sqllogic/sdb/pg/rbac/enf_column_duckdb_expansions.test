@@ -143,6 +143,65 @@ DROP TABLE ecde_kv;
 
 
 statement ok
+CREATE TABLE ecde_sys (id integer PRIMARY KEY, secret text, pub text);
+
+
+statement ok
+INSERT INTO ecde_sys VALUES (1, 'alpha', 'p'), (2, 'beta', 'p');
+
+
+statement ok
+GRANT UPDATE (pub), DELETE ON ecde_sys TO ecde_reader;
+
+
+connection c_ecde user=ecde_reader password=ecde_pw
+statement error
+SELECT a, rowid FROM ecde_t;
+----
+db error: ERROR: permission denied for table ecde_t
+
+
+connection c_ecde user=ecde_reader password=ecde_pw
+statement error
+SELECT a, ctid FROM ecde_t;
+----
+db error: ERROR: permission denied for table ecde_t
+
+
+connection c_ecde user=ecde_reader password=ecde_pw
+statement error
+UPDATE ecde_sys SET pub = 'changed' WHERE rowid = 1;
+----
+db error: ERROR: permission denied for table ecde_sys
+
+
+connection c_ecde user=ecde_reader password=ecde_pw
+statement error
+DELETE FROM ecde_sys WHERE rowid = 0;
+----
+db error: ERROR: permission denied for table ecde_sys
+
+
+connection c_ecde user=ecde_reader password=ecde_pw
+statement error
+DELETE FROM ecde_sys RETURNING ctid;
+----
+db error: ERROR: permission denied for table ecde_sys
+
+
+query
+SELECT id, pub FROM ecde_sys ORDER BY id;
+----
+id	pub
+1	p
+2	p
+
+
+statement ok
+DROP TABLE ecde_sys;
+
+
+statement ok
 DROP TABLE ecde_t;
 
 

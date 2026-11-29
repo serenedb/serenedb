@@ -47,7 +47,7 @@ connection c_etc user=etc_cleaner password=etc_pw
 statement error
 TRUNCATE etc_parent CASCADE;
 ----
-db error: ERROR: Table with name etc_child does not exist!<slt:ignore>
+db error: ERROR: permission denied for another table that references "etc_parent"
 
 
 onlyif postgres

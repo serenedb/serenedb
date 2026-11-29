@@ -27,7 +27,7 @@ CREATE TEXT SEARCH DICTIONARY [IF NOT EXISTS] name AS <chain> [WITH (<flag> [, .
 <stage> := <template>(<arguments>)
          | generate_shingles(<chain>, <arguments>) | generate_wildcard_ngrams(<chain>, <arguments>)
          | [<chain>, <chain>, ...]
-         | (lambda <x>: <expression over x>)
+         | <SQL function call> | (lambda <x>: <expression over x>)
          | <dictionary name>
 ```
 
@@ -35,13 +35,13 @@ CREATE TEXT SEARCH DICTIONARY [IF NOT EXISTS] name AS <chain> [WITH (<flag> [, .
 - **Chain.** `a | b | c` runs the stages in order, each one re-analyzing every token the previous one produced, and creates a [`pipeline`](./pipeline/index.md); a single stage creates that template directly. Parentheses group, and `(a | b) | c` is the same three-step pipeline as `a | b | c`.
 - **Wrappers.** [`generate_shingles`](../../functions/search/tokenizers/generate_shingles.md) and [`generate_wildcard_ngrams`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) analyze the tokens of a nested analyzer, so they take a chain as their first argument: `generate_shingles(split_text_csv(' ') | normalize_tokens(case := 'lower'), 2, 3)`.
 - **Union.** A list of chains runs all of them over the same input and merges the tokens, which is the [`union`](./union.md) template: `[keyword(), generate_ngrams(2, 2)]`.
-- **SQL stages.** `(lambda x: <expression>)` runs a scalar SQL expression over every value it receives: in front of a tokenizer it preprocesses the value, behind one it rewrites each token, and a list result fans a value out into several tokens, as in `split_text_csv(',') | (lambda x: upper(trim(x)))`. The lambda takes exactly one parameter, the value, and sees nothing else. A call whose name is not a template or a function fails with a binder error that suggests the nearest function name.
+- **SQL stages.** A call at a stage position takes the value as its first argument, so `lower()` in front of a tokenizer preprocesses the value, `upper()` behind one rewrites each token, and a list-returning function such as `string_split(',')` fans a value out into tokens. For anything a call cannot express — an operator, a cast, a `CASE`, or a value that is not the first argument — name the value with a lambda: `split_text_csv(',') | (lambda x: upper(trim(x)))`. The parentheses are needed whenever a stage follows the lambda, since the body would otherwise swallow the rest of the chain. A call whose name is neither a template nor a built-in function fails with `unknown stage "<name>"`, which suggests the nearest template name when there is one.
 - **Existing dictionaries.** A bare dictionary name, optionally schema-qualified, is a stage that runs that dictionary's analyzer, so `english_dict | remove_stopwords(['run'])` builds on a stored dictionary and `english_dict` alone duplicates one. The stage copies the dictionary's configuration as it stands when the new dictionary is created, so dropping or altering the source afterwards does not affect the copy; the source's feature flags are not copied. A dictionary is a stored analyzer rather than a function, so its name is callable nowhere: an expression names it as a stage, and [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs it over a value.
 - **Features.** `WITH (frequency, position)` carries the [feature flags](#feature-flags) and `help`, and nothing else: every analyzer option belongs in the expression.
 
-Inside a lambda the body is plain SQL, where a template name with a value is its function form: `(lambda x: split_text(x))` tokenizes every value with `split_text` and fans the tokens out.
+A template name always wins over an SQL function of the same name. At a stage position `stem_words(...)` is the template, and a template-named call inside an SQL stage is rejected rather than silently taken as a function; to call such a function, qualify it, as in `public.normalize_tokens()` for a user macro of that name. `|` binds tighter than `||` and the comparison operators, so an expression using them belongs in a lambda: `(lambda x: lower(x) || '-') | split_text_csv('-')`.
 
-SQL expressions as stages:
+SQL functions as stages:
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/index/example_005" />
 
@@ -93,7 +93,7 @@ Four more templates exist only inside an analyzer expression, because the expres
 | [`pipeline`](./pipeline/index.md) | `a \| b` | Chain analyzers, each re-analyzing the tokens of the one before |
 | [`union`](./union.md) | `[a, b]` | Merge the tokens of several analyzers over the same input |
 | [`keyword`](./keyword.md) | `keyword()` | Emit the whole input as one verbatim token |
-| [`sql`](./sql.md) | `(lambda x: x \|\| '!')` | Emit the result of a scalar expression over the value |
+| [`sql`](./sql.md) | `upper()`, `(lambda x: x \|\| '!')` | Emit the result of a scalar expression over the value |
 
 A stage may also be the name of a stored dictionary, which copies that dictionary's analyzer as it stands.
 

@@ -106,7 +106,7 @@ same
 t
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_pre AS (lambda x: lower(x)) | split_text_csv(',');
+CREATE TEXT SEARCH DICTIONARY expr_sql_pre AS lower() | split_text_csv(',');
 
 query
 SELECT ts_lexize('expr_sql_pre', 'RED,Green');
@@ -143,10 +143,10 @@ ts_lexize
 {hello,world,foo,bar}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_string AS (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_sql_string AS upper();
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_wrapped AS (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_sql_wrapped AS upper();
 
 query
 SELECT ts_lexize('expr_sql_string', 'abc'), ts_lexize('expr_sql_wrapped', 'abc');
@@ -235,7 +235,7 @@ ts_lexize
 {abcd,ab,bc,cd}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_list AS [(lambda x: upper(x)), (lambda x: lower(x))];
+CREATE TEXT SEARCH DICTIONARY expr_sql_list AS [upper(), lower()];
 
 query
 SELECT ts_lexize('expr_sql_list', 'Ab');
@@ -491,9 +491,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY expr_help AS split_text() | stem_words('en_US.UTF-8') WITH (help);
 ----
 db error: ERROR: 
-CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> [WITH (frequency, position, norm, offset)]
-<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | [<tokenizer>, ...] | (lambda <x>: <expression>) | <dictionary name>
-Required options may be given by position, the others only by name, as in split_text_icu('en_US', break := 'word')
+CREATE TEXT SEARCH DICTIONARY <name> AS <analyzer> [WITH (frequency, position, norm, offset)]
+<analyzer> := <template>(<arguments>) | <analyzer> | <analyzer> | [<analyzer>, ...] | <function>(<arguments>) | (lambda <x>: <expression>) | <dictionary name>
 
 split_text(case := 'none', break := 'alpha')
   as a function: split_text(value, case := 'none', break := 'alpha')
@@ -543,7 +542,7 @@ split_by_delimiters(delimiters)
   as a function: split_by_delimiters(value, delimiters)
   delimiters  Delimiters: a list of strings, or a comma-separated string of double-quoted delimiters (e.g. '",", "|", "!"')
 
-generate_wildcard_ngrams(<tokenizer>, ngram_size := 3)
+generate_wildcard_ngrams(<analyzer>, ngram_size := 3)
   as a function: generate_wildcard_ngrams(value, ngram_size := 3)
   ngram_size  N-gram size for wildcard prefix indexing (minimum 2)
 
@@ -565,7 +564,7 @@ split_by_non_alpha(case := 'none', break := 'ascii')
   case   Text case conversion: none, lower, upper
   break  Token boundary mode: ascii, ascii_bytes, alnum, letters, whitespace
 
-<tokenizer> | <tokenizer>
+<analyzer> | <analyzer>
   chain: each stage re-analyzes the tokens of the previous one
 
 split_by_pattern(pattern, group := -1)
@@ -580,7 +579,7 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
   reverse      Use reverse tokenization for domain-like hierarchies
   skip         Number of initial tokens to skip
 
-[<tokenizer>, <tokenizer>, ...]
+[<analyzer>, <analyzer>, ...]
   union: every branch analyzes the same input, the tokens are merged
 
 encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
@@ -605,7 +604,7 @@ encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level :
 
 keyword()
 
-generate_shingles(<tokenizer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
+generate_shingles(<analyzer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   as a function: generate_shingles(value, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   min_gram           Minimum shingle (word n-gram) size (minimum 2)
   max_gram           Maximum shingle (word n-gram) size (>= min_gram)
@@ -639,11 +638,14 @@ filter_tokens(lambda x: <predicate>, min_length := 0, max_length := 0)
   min_length  Drop tokens shorter than this many characters
   max_length  Drop tokens longer than this many characters; 0 means no limit
 
-(lambda <x>: <expression>)
-  an SQL stage: each value goes through the expression; a list result fans out into several tokens
+<function>(<arguments>)
+  an SQL stage: the value is passed as the first argument, so lower() folds case and string_split(',') fans a value out into tokens
+
+(lambda <parameter>: <expression>)
+  a lambda stage, for an expression the value does not lead, as in (lambda x: x || '!')
 
 <dictionary name>
-  a stored dictionary as a stage: its tokenizer is copied as it stands when the new dictionary is created
+  a stored dictionary as a stage: its analyzer is copied as it stands when the new dictionary is created
 
 WITH (frequency, position, norm, offset)
   norm       Enables norm feature in index
@@ -655,37 +657,33 @@ WITH (frequency, position, norm, offset)
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_nested AS (lambda x: split_text(lower(x), 'en_US.UTF-8'));
 ----
-db error: ERROR: sql: invalid value in "case" parameter
-HINT: Text case conversion: none, lower, upper
+db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
+HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_method AS split_text() | stem_words('en_US.UTF-8').stem('en_US.UTF-8');
 ----
-db error: ERROR: Scalar Function with name "stem" does not exist in SereneDB (DuckDB provides it in its fts extension). If you need it, tell us in https://github.com/serenedb/serenedb/issues/887.
+db error: ERROR: "stem_words" is a text search template and cannot be nested inside an SQL expression
+HINT: chain analyzers with |, or call the SQL function as main.stem_words(...)
 
 
-statement error
+statement error pipeline\(\) is not available in the expression form
 CREATE TEXT SEARCH DICTIONARY bad_pipeline AS pipeline(split_text_csv(','), stem_words('en_US.UTF-8'));
-----
-db error: ERROR: Scalar Function with name pipeline does not exist!
-Did you mean "pi"?
 
 
-statement error
-CREATE TEXT SEARCH DICTIONARY bad_union AS (lambda x: "union"(x, keyword(), generate_ngrams(2, 2)));
-----
-db error: ERROR: sql: function "union": only built-in functions are allowed
-
+statement error union\(\) is not available in the expression form
+CREATE TEXT SEARCH DICTIONARY bad_union AS "union"(keyword(), generate_ngrams(2, 2));
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_constant AS 'abc';
 ----
-db error: ERROR: "'abc'" is not a tokenizer but VARCHAR
+db error: ERROR: "'abc'" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_no_input AS (lambda x: upper(x, 'x'));
+CREATE TEXT SEARCH DICTIONARY bad_no_input AS upper('x');
 ----
 db error: ERROR: sql: No function matches the given name and argument types 'upper(VARCHAR, STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
@@ -698,48 +696,40 @@ db error: ERROR: sql: No function matches the given name and argument types 'upp
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_typo_close AS split_tex();
 ----
-db error: ERROR: Scalar Function with name split_tex does not exist!
-Did you mean "split_text"?
+db error: ERROR: unknown stage "split_tex"
+HINT: did you mean "split_text"?
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_typo_stem AS stem_word('en_US.UTF-8');
 ----
-db error: ERROR: Scalar Function with name stem_word does not exist!
-Did you mean "stem_words"?
+db error: ERROR: unknown stage "stem_word"
+HINT: did you mean "stem_words"?
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_typo_ngram AS generate_ngram(2, 3);
 ----
-db error: ERROR: Scalar Function with name generate_ngram does not exist!
-Did you mean "generate_ngrams"?
+db error: ERROR: unknown stage "generate_ngram"
+HINT: did you mean "generate_ngrams"?
 
 
 # An existing SQL function is never mistaken for a template typo.
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ok_real_fn AS split_text_csv(',') | (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY ok_real_fn AS split_text_csv(',') | upper();
 
 
-statement error
+statement error db error: ERROR: unknown stage "txt"
 CREATE TEXT SEARCH DICTIONARY bad_typo AS txt('en_US.UTF-8');
-----
-db error: ERROR: Scalar Function with name txt does not exist!
-Did you mean "textlen"?
 
 
-statement error
+statement error is a text search template and cannot be nested inside an SQL expression
 CREATE TEXT SEARCH DICTIONARY bad_sql_nested AS (lambda x: lower(split_text(x, 'en_US.UTF-8')));
-----
-db error: ERROR: sql: invalid value in "case" parameter
-HINT: Text case conversion: none, lower, upper
 
 
-statement error
+statement error a list stage must hold analyzers
 CREATE TEXT SEARCH DICTIONARY bad_list AS [keyword(), 'x'];
-----
-db error: ERROR: text search dictionary "x" does not exist
 
 
 statement error
@@ -784,10 +774,8 @@ db error: ERROR: No function matches the given name and argument types 'split_te
 statement error required parameter "delimiters" was not found
 CREATE TEXT SEARCH DICTIONARY repro_delims_null AS split_by_delimiters(NULL);
 
-statement error
+statement error requires a nested analyzer as its first argument
 CREATE TEXT SEARCH DICTIONARY bad_shingle AS generate_shingles(2, 3);
-----
-db error: ERROR: generate_shingles(): takes text or bytes, not INTEGER
 
 
 statement error text search dictionary "nosuchdict" does not exist

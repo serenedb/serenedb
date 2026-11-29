@@ -9,11 +9,11 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `sql` template derives the tokens of a value by evaluating a scalar expression over it. The expression returns either one token or a list of tokens, which turns the built-in SQL functions into an analyzer: `lower`, `trim`, `regexp_split_to_array`, `string_split`, `replace`, a `CASE`, a cast. Use it for a transformation no other template offers — a split rule a single regular expression cannot express, a token derived from a structured value, or normalization with the same function the rest of the schema uses.
 
-It is written `(lambda x: <expression>)`, where the lambda names the value: `AS (lambda x: string_split(x, ' '))` splits on spaces, `AS split_text_csv(',') | (lambda x: upper(x))` upper-cases each token, and an operator, a cast or a `CASE` works the same way, as in `(lambda x: x || '!')` or `(lambda x: nullif(x, 'skip'))`.
+There are two spellings, and neither names the value. A **call** at a stage position takes the value as its first argument, so `AS string_split(' ')` splits on spaces and `AS split_text_csv(',') | upper()` upper-cases each token. A **lambda** names the value, for everything a call cannot express: an operator, a cast, a `CASE`, or a value that is not the first argument. Write it `(lambda x: <expression>)`, as in `(lambda x: x || '!')` or `(lambda x: nullif(x, 'skip'))`.
 
-The parentheses around a lambda are needed whenever another stage follows it, because the body would otherwise swallow the rest of the chain.
+The parentheses around a lambda are needed whenever another stage follows it, because the body would otherwise swallow the rest of the chain. A few functions have their own SQL grammar and cannot be written with no arguments at all — `trim()` and `nullif()` are parse errors — so those need the lambda form too.
 
-In `CREATE TEXT SEARCH DICTIONARY` a lambda goes wherever a tokenizer does: alone, on either side of `|`, as a branch of a list, or as the base of a template that wraps another, such as `generate_shingles((lambda x: string_split(x, ' ')), 2, 2)`. In a query a lambda is a step of a `|` chain, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')`; a list in a query takes tokenizer values only.
+In a query, an SQL stage is written as a lambda: it is a step of a `|` chain, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')`.
 
 ## Options
 
@@ -21,20 +21,21 @@ In `CREATE TEXT SEARCH DICTIONARY` a lambda goes wherever a tokenizer does: alon
 |---|---|---|---|
 | `EXPRESSION` | string | **required** | Scalar expression over the value: `VARCHAR` when the dictionary tokenizes text, `BLOB` when it tokenizes bytes. It returns `VARCHAR` or `BLOB` — one token per value — or a list of them, which is one token per element. Built-in functions only, no subqueries, no parameters, no volatile functions, nothing that depends on session settings |
 
-The option is internal: a `sql` stage is written `(lambda x: ...)`, and `sql(...)` is not a function.
+The option is internal: a `sql` stage is written as a call or a lambda, never as `sql(...)`, which fails with `unknown stage "sql"` because there is neither a template nor a function of that name.
 
 A lambda parameter may appear any number of times. Nothing else is in scope, so a column reference fails.
 
-The lambda is checked where it is written, and `CREATE TEXT SEARCH DICTIONARY` binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
+`CREATE TEXT SEARCH DICTIONARY` parses and binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
 
 - `a lambda stage takes exactly one parameter` — the lambda names none or several.
-- `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — the column `input` when the parameter has another name.
+- `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — the pseudo-column earlier versions used. Both were replaced by the implicit first argument and the lambda.
 - `a lambda stage "<lambda>" does not use its parameter` — the body does not read the value; `keyword()` keeps the value as it is.
 - `sql: subqueries are not allowed` — a `SELECT` inside the expression.
+- `unknown stage "<name>"` — a call at a stage position whose name is neither a template nor a function of any catalog. The hint suggests the nearest template name when there is one, and points a call on a stored dictionary's name at the bare-name form.
 - `sql: function "<name>": only built-in functions are allowed` — the function is qualified with a database or with a schema other than `pg_catalog`, or its name is not a built-in scalar function, macro or aggregate. An unqualified name is resolved among the built-in functions only, which is why a user-defined function is rejected whether it is qualified or not.
 - `sql: text-search function "<name>" is not allowed in a sql tokenizer expression (it would recurse into the tokenizer)` — any function whose name starts with `ts_`, anywhere in the expression, since calling one would re-enter the tokenizer.
 - `sql: volatile expressions are not allowed` — `random()::VARCHAR` and the like. The same value has to produce the same tokens every time.
-- `sql: expression must return VARCHAR, BLOB, or a list of them, got <type>` — `(lambda x: length(x))` reports `BIGINT`, `(lambda x: [length(x)])` reports `BIGINT[]`.
+- `sql: expression must return VARCHAR, BLOB, or a list of them, got <type>` — `length()` reports `BIGINT`, `(lambda x: [length(x)])` reports `BIGINT[]`.
 - `sql: <binder message>` — whatever else the binder refuses: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function. The wording mentions check constraints, because the expression is bound the way a `CHECK` constraint is.
 
 The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags). `OFFSET` is rejected with `Unsupported index features are specified: offset`, because an expression result carries no offsets back into the source value; a [`pipeline`](./pipeline/index.md) that contains a `sql` step loses offsets for the same reason.
@@ -50,7 +51,7 @@ Positions are dense: with `POSITION` enabled the tokens of a value are numbered 
 | Input | `EXPRESSION` | Tokens |
 |---|---|---|
 | `Hello, World! FOO bar` | `(lambda x: regexp_split_to_array(lower(x), '\W+'))` | `hello`, `world`, `foo`, `bar` |
-| `Foo BAR baz` | `(lambda x: lower(x)) \| (lambda x: string_split(x, ' '))` | `foo`, `bar`, `baz` |
+| `Foo BAR baz` | `lower() \| string_split(' ')` | `foo`, `bar`, `baz` |
 | `  hello  ` | `(lambda x: upper(trim(x)))` | `HELLO` |
 | `Ab` | `(lambda x: list_value(upper(x), NULL, lower(x)))` | `AB`, `ab` |
 | `skip` | `(lambda x: nullif(x, 'skip'))` | _(none — the value is rejected)_ |

@@ -46,7 +46,7 @@ token
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_text AS
-    (lambda x: upper(x))
+    upper()
 
 
 query

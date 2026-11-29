@@ -9,8 +9,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY eng_err_bad_template AS
     edge_ngram_typo(min_gram := 2, max_gram := 3)
 ----
-db error: ERROR: Scalar Function with name edge_ngram_typo does not exist!
-Did you mean "era"?
+db error: ERROR: unknown stage "edge_ngram_typo"
 
 
 # --- Option not applicable (locale belongs to text/stem/...) ---

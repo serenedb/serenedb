@@ -5,10 +5,8 @@ control substitution on
 
 # --- Missing required parameter: template ---
 
-statement error
+statement error is not a stage
 CREATE TEXT SEARCH DICTIONARY t_err1 AS 'en_US.UTF-8'
-----
-db error: ERROR: "'en_US.UTF-8'" is not a tokenizer but VARCHAR
 
 
 # --- Invalid template value ---
@@ -17,8 +15,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err2 AS
     whaaat(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: Scalar Function with name whaaat does not exist!
-Did you mean "array_cat"?
+db error: ERROR: unknown stage "whaaat"
 
 
 
@@ -1189,8 +1186,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY pipe_err1 AS
     split_text(case := 'lower') | invalid_tokenizer()
 ----
-db error: ERROR: Scalar Function with name invalid_tokenizer does not exist!
-Did you mean "invoke"?
+db error: ERROR: unknown stage "invalid_tokenizer"
 
 
 statement ok
@@ -1315,8 +1311,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY copy_err AS
     t1(ngram_size := 2)
 ----
-db error: ERROR: Scalar Function with name t1 does not exist!
-Did you mean "tan"?
+db error: ERROR: text search dictionary "t1" takes no arguments
+HINT: use it as a stage by name: t1
 
 
 statement ok
@@ -1552,22 +1548,16 @@ CREATE TEXT SEARCH DICTIONARY union_empty_err AS
 
 # --- Error: empty union ---
 
-statement error
+statement error a list stage must hold analyzers
 CREATE TEXT SEARCH DICTIONARY union_sparse AS [] WITH (frequency, position)
-----
-db error: ERROR: "list_value()" tokenizes a value instead of defining a tokenizer
-HINT: give optional options by name, as in stem_words(locale := 'en_US.UTF-8')
 
 
 # --- Error: invalid child template ---
 
-statement error
+statement error db error: ERROR: unknown stage "nonexistent_type"
 CREATE TEXT SEARCH DICTIONARY union_badchild AS
     [nonexistent_type()]
     WITH (frequency)
-----
-db error: ERROR: Scalar Function with name nonexistent_type does not exist!
-Did you mean "inet_sort_key"?
 
 
 # --- Error: missing required child option (delimiter without delimiter=) ---
@@ -1653,10 +1643,8 @@ Did you mean "ngram_size"?
 
 # --- Invalid: missing required tokenizer_template ---
 
-statement error
+statement error requires a nested analyzer as its first argument
 CREATE TEXT SEARCH DICTIONARY wildcard_no_analyzer AS generate_wildcard_ngrams(3)
-----
-db error: ERROR: generate_wildcard_ngrams(): takes text or bytes, not INTEGER
 
 
 # --- Invalid: inner tokenizer missing its required option (delimiter without delimiter param) ---
@@ -2009,9 +1997,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY a AS keyword() WITH (help);
 ----
 db error: ERROR: 
-CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> [WITH (frequency, position, norm, offset)]
-<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | [<tokenizer>, ...] | (lambda <x>: <expression>) | <dictionary name>
-Required options may be given by position, the others only by name, as in split_text_icu('en_US', break := 'word')
+CREATE TEXT SEARCH DICTIONARY <name> AS <analyzer> [WITH (frequency, position, norm, offset)]
+<analyzer> := <template>(<arguments>) | <analyzer> | <analyzer> | [<analyzer>, ...] | <function>(<arguments>) | (lambda <x>: <expression>) | <dictionary name>
 
 split_text(case := 'none', break := 'alpha')
   as a function: split_text(value, case := 'none', break := 'alpha')
@@ -2061,7 +2048,7 @@ split_by_delimiters(delimiters)
   as a function: split_by_delimiters(value, delimiters)
   delimiters  Delimiters: a list of strings, or a comma-separated string of double-quoted delimiters (e.g. '",", "|", "!"')
 
-generate_wildcard_ngrams(<tokenizer>, ngram_size := 3)
+generate_wildcard_ngrams(<analyzer>, ngram_size := 3)
   as a function: generate_wildcard_ngrams(value, ngram_size := 3)
   ngram_size  N-gram size for wildcard prefix indexing (minimum 2)
 
@@ -2083,7 +2070,7 @@ split_by_non_alpha(case := 'none', break := 'ascii')
   case   Text case conversion: none, lower, upper
   break  Token boundary mode: ascii, ascii_bytes, alnum, letters, whitespace
 
-<tokenizer> | <tokenizer>
+<analyzer> | <analyzer>
   chain: each stage re-analyzes the tokens of the previous one
 
 split_by_pattern(pattern, group := -1)
@@ -2098,7 +2085,7 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
   reverse      Use reverse tokenization for domain-like hierarchies
   skip         Number of initial tokens to skip
 
-[<tokenizer>, <tokenizer>, ...]
+[<analyzer>, <analyzer>, ...]
   union: every branch analyzes the same input, the tokens are merged
 
 encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
@@ -2123,7 +2110,7 @@ encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level :
 
 keyword()
 
-generate_shingles(<tokenizer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
+generate_shingles(<analyzer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   as a function: generate_shingles(value, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
   min_gram           Minimum shingle (word n-gram) size (minimum 2)
   max_gram           Maximum shingle (word n-gram) size (>= min_gram)
@@ -2157,11 +2144,14 @@ filter_tokens(lambda x: <predicate>, min_length := 0, max_length := 0)
   min_length  Drop tokens shorter than this many characters
   max_length  Drop tokens longer than this many characters; 0 means no limit
 
-(lambda <x>: <expression>)
-  an SQL stage: each value goes through the expression; a list result fans out into several tokens
+<function>(<arguments>)
+  an SQL stage: the value is passed as the first argument, so lower() folds case and string_split(',') fans a value out into tokens
+
+(lambda <parameter>: <expression>)
+  a lambda stage, for an expression the value does not lead, as in (lambda x: x || '!')
 
 <dictionary name>
-  a stored dictionary as a stage: its tokenizer is copied as it stands when the new dictionary is created
+  a stored dictionary as a stage: its analyzer is copied as it stands when the new dictionary is created
 
 WITH (frequency, position, norm, offset)
   norm       Enables norm feature in index

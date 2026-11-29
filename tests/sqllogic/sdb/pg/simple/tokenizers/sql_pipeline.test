@@ -31,7 +31,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_mid_split AS
-    split_text_csv(' ') | (lambda x: string_split(x, '-'))
+    split_text_csv(' ') | string_split('-')
 
 query
 SELECT ts_lexize('sql_mid_split', 'a-b c-d');
@@ -44,7 +44,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_mid_then_stop AS
-    split_text_csv(',') | (lambda x: lower(x)) | remove_stopwords(['the'])
+    split_text_csv(',') | lower() | remove_stopwords(['the'])
 
 query
 SELECT ts_lexize('sql_mid_then_stop', 'The,Fox');

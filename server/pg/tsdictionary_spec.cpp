@@ -79,7 +79,7 @@ std::vector<std::string> Parameters(const OptionGroup& group) {
 std::string Signature(const OptionGroup& group) {
   auto params = Parameters(group);
   if (group.kind == TemplateKind::Wrapper) {
-    params.insert(params.begin(), "<tokenizer>");
+    params.insert(params.begin(), "<analyzer>");
   }
   const auto name = group.function.empty() ? group.name : group.function;
   return absl::StrCat(name, "(", absl::StrJoin(params, ", "), ")");
@@ -114,27 +114,25 @@ void AppendDescriptions(std::string& out, std::span<const OptionInfo> options) {
 
 std::string FormatTSDictionaryHelp() {
   std::string out;
-  absl::StrAppend(
-    &out,
-    "CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> "
-    "[WITH (frequency, position, norm, offset)]\n",
-    "<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | "
-    "[<tokenizer>, ...] | (lambda <x>: <expression>) | <dictionary name>\n",
-    "Required options may be given by position, the others only by name, as "
-    "in split_text_icu('en_US', break := 'word')\n\n");
+  absl::StrAppend(&out,
+                  "CREATE TEXT SEARCH DICTIONARY <name> AS <analyzer> "
+                  "[WITH (frequency, position, norm, offset)]\n",
+                  "<analyzer> := <template>(<arguments>) | <analyzer> | "
+                  "<analyzer> | [<analyzer>, ...] | <function>(<arguments>) | "
+                  "(lambda <x>: <expression>) | <dictionary name>\n\n");
   for (const auto& group : tokenizer_options::kTokenizerSubgroups) {
     if (group.kind == TemplateKind::Features ||
         group.name == tokenizer_options::kSqlGroup.name) {
       continue;
     }
     if (group.name == tokenizer_options::kPipelineGroup.name) {
-      absl::StrAppend(&out, "<tokenizer> | <tokenizer>\n",
+      absl::StrAppend(&out, "<analyzer> | <analyzer>\n",
                       "  chain: each stage re-analyzes the tokens of the "
                       "previous one\n\n");
       continue;
     }
     if (group.name == tokenizer_options::kUnionGroup.name) {
-      absl::StrAppend(&out, "[<tokenizer>, <tokenizer>, ...]\n",
+      absl::StrAppend(&out, "[<analyzer>, <analyzer>, ...]\n",
                       "  union: every branch analyzes the same input, the "
                       "tokens are merged\n\n");
       continue;
@@ -147,11 +145,15 @@ std::string FormatTSDictionaryHelp() {
     AppendDescriptions(out, group.FlatOptions());
     absl::StrAppend(&out, "\n");
   }
-  absl::StrAppend(&out, "(lambda <x>: <expression>)\n",
-                  "  an SQL stage: each value goes through the expression; a "
-                  "list result fans out into several tokens\n\n");
+  absl::StrAppend(&out, "<function>(<arguments>)\n",
+                  "  an SQL stage: the value is passed as the first "
+                  "argument, so lower() folds case and string_split(',') "
+                  "fans a value out into tokens\n\n");
+  absl::StrAppend(&out, "(lambda <parameter>: <expression>)\n",
+                  "  a lambda stage, for an expression the value does not "
+                  "lead, as in (lambda x: x || '!')\n\n");
   absl::StrAppend(&out, "<dictionary name>\n",
-                  "  a stored dictionary as a stage: its tokenizer is copied "
+                  "  a stored dictionary as a stage: its analyzer is copied "
                   "as it stands when the new dictionary is created\n\n");
   absl::StrAppend(&out, "WITH (frequency, position, norm, offset)\n");
   AppendDescriptions(out, tokenizer_options::kFeaturesOptions);

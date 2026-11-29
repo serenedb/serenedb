@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -68,6 +69,7 @@
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
 #include "pg/connection_context.h"
+#include "pg/option_help.h"
 #include "pg/tokenizer_options.h"
 #include "pg/tsdictionary.h"
 
@@ -597,11 +599,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
 
 TokenizerValue MakeUnion(std::vector<TokenizerValue> branches) {
   constexpr std::string_view kOperation = "[...]";
-  if (branches.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("a union of tokenizers needs at least one "
-                            "branch: [split_text(), generate_ngrams()]"));
-  }
+  SDB_ASSERT(!branches.empty());
   TokenizerValue value;
   value.definition = "[";
   pg::TokenizerOptionsList children;
@@ -635,6 +633,74 @@ duckdb::BoundFunctionExpression* TokenizerListValue(duckdb::Expression& expr) {
 }
 
 constexpr std::string_view kInput = "input";
+constexpr std::string_view kListValue = "list_value";
+
+const duckdb::FunctionExpression* AsCall(const duckdb::ParsedExpression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
+    return nullptr;
+  }
+  const auto& fn = expr.Cast<duckdb::FunctionExpression>();
+  return fn.IsOperator() ? nullptr : &fn;
+}
+
+bool IsPlainCall(const duckdb::FunctionExpression& fn) {
+  const auto& qualified = fn.GetQualifiedName();
+  return qualified.Catalog().empty() && qualified.Schema().empty();
+}
+
+std::string LowerName(const duckdb::FunctionExpression& fn) {
+  return absl::AsciiStrToLower(fn.FunctionName().GetIdentifierName());
+}
+
+bool IsPipe(const duckdb::ParsedExpression& expr) {
+  if (expr.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
+    return false;
+  }
+  const auto& fn = expr.Cast<duckdb::FunctionExpression>();
+  return fn.IsOperator() && fn.GetArguments().size() == 2 &&
+         fn.FunctionName().GetIdentifierName() == "|";
+}
+
+bool IsUserTemplate(const pg::OptionGroup& group) {
+  return group.kind != pg::TemplateKind::Features &&
+         group.name != pg::tokenizer_options::kSqlGroup.name;
+}
+
+const pg::OptionGroup* FindTemplate(std::string_view name) {
+  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
+    if (IsUserTemplate(group) && ConstructorName(group) == name) {
+      return &group;
+    }
+  }
+  return nullptr;
+}
+
+const pg::OptionGroup* AsTemplateCall(const duckdb::ParsedExpression& expr) {
+  const auto* fn = AsCall(expr);
+  return fn && IsPlainCall(*fn) ? FindTemplate(LowerName(*fn)) : nullptr;
+}
+
+void RejectNestedAnalyzers(const duckdb::ParsedExpression& expr) {
+  if (const auto* group = AsTemplateCall(expr)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("\"", ConstructorName(*group),
+              "\" is a text search template and cannot be nested inside "
+              "an SQL expression"),
+      ERR_HINT("chain analyzers with |, or call the SQL function as main.",
+               ConstructorName(*group), "(...)"));
+  }
+  duckdb::ParsedExpressionIterator::EnumerateChildren(
+    expr, [](const duckdb::ParsedExpression& child) {
+      if (IsPipe(child)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("analyzers cannot be nested inside an SQL expression"),
+          ERR_HINT("chain analyzers with |"));
+      }
+      RejectNestedAnalyzers(child);
+    });
+}
 
 bool IsColumn(const duckdb::ParsedExpression& expr, std::string_view name) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
@@ -654,8 +720,10 @@ bool RenameParameter(duckdb::unique_ptr<duckdb::ParsedExpression>& expr,
                     ERR_MSG(input ? absl::StrCat("column \"", kInput, "\"")
                                   : absl::StrCat("\"", expr->ToString(), "\""),
                             " is not available in an SQL stage"),
-                    ERR_HINT("the lambda sees only its parameter, as in "
-                             "(lambda x: nullif(x, 'skip'))"));
+                    ERR_HINT("the value is passed as the first argument, so "
+                             "write lower(); name it with a lambda when it is "
+                             "not the first argument, as in (lambda x: "
+                             "nullif(x, 'skip'))"));
   }
   if (IsColumn(*expr, param)) {
     expr = duckdb::make_uniq<duckdb::ColumnRefExpression>(
@@ -694,6 +762,7 @@ std::string CompileLambda(duckdb::ClientContext& context,
                             "\" does not use its parameter"),
                     ERR_HINT(hint));
   }
+  RejectNestedAnalyzers(*body);
   return body->ToString();
 }
 
@@ -772,23 +841,14 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must be a constant"));
   }
+  SDB_ASSERT(IsTokenizerType(expr->GetReturnType()));
   const auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);
-  const auto definition = [&](const duckdb::Value& item) -> std::string_view {
-    if (item.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
-                              " must not be NULL"));
-    }
-    return duckdb::StringValue::Get(item);
-  };
-  if (!IsTokenizerList(expr->GetReturnType())) {
-    return BindDefinition(context, definition(value), operation);
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
+                            " must not be NULL"));
   }
-  std::vector<TokenizerValue> branches;
-  for (const auto& item : duckdb::ListValue::GetChildren(value)) {
-    branches.push_back(BindDefinition(context, definition(item), operation));
-  }
-  return MakeUnion(std::move(branches));
+  return BindDefinition(context, duckdb::StringValue::Get(value), operation);
 }
 
 TokenizerValue TakeValue(duckdb::BindScalarFunctionInput& input,
@@ -1111,17 +1171,162 @@ duckdb::ScalarFunction MakeLambdaFunction() {
   return fn;
 }
 
-void UnionLambdas(duckdb::FunctionExpression& function) {
-  if (function.FunctionName().GetIdentifierName() != "list_value") {
-    return;
+bool IsSqlStage(const duckdb::ParsedExpression& expr) {
+  const auto* fn = AsCall(expr);
+  if (!fn) {
+    return false;
   }
-  for (auto& arg : function.GetArgumentsMutable()) {
-    auto& expr = arg.GetExpressionMutable();
-    if (expr->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
-      expr = duckdb::make_uniq<duckdb::CastExpression>(
-        TokenizerType(), duckdb::ConstantExpression::String(expr->ToString()));
+  if (!IsPlainCall(*fn)) {
+    return true;
+  }
+  const auto name = LowerName(*fn);
+  if (name == pg::tokenizer_options::kPipelineGroup.name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("pipeline() is not available in the expression form"),
+      ERR_HINT("chain the stages with |: a | b"));
+  }
+  if (name == pg::tokenizer_options::kUnionGroup.name) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("union() is not available in the expression form"),
+                    ERR_HINT("write the branches as a list: [a, b]"));
+  }
+  return name != kListValue && !FindTemplate(name);
+}
+
+bool FunctionExists(duckdb::ClientContext& context,
+                    const duckdb::Identifier& name) {
+  const auto exists = [&](duckdb::CatalogType type) -> bool {
+    const duckdb::EntryLookupInfo lookup{type, duckdb::QualifiedName{name}};
+    return duckdb::Catalog::GetEntry(context, lookup,
+                                     duckdb::OnEntryNotFound::RETURN_NULL);
+  };
+  return exists(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY) ||
+         exists(duckdb::CatalogType::MACRO_ENTRY) ||
+         exists(duckdb::CatalogType::AGGREGATE_FUNCTION_ENTRY);
+}
+
+bool DictionaryExists(duckdb::ClientContext& context,
+                      const duckdb::Identifier& name) {
+  return duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
+    context,
+    duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{}, name},
+    duckdb::OnEntryNotFound::RETURN_NULL);
+}
+
+[[noreturn]] void ThrowUnknownStage(duckdb::ClientContext& context,
+                                    const duckdb::FunctionExpression& fn) {
+  const auto spelled = fn.GetQualifiedName().Name().GetIdentifierName();
+  if (DictionaryExists(context, fn.FunctionName())) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("text search dictionary \"", spelled, "\" takes no arguments"),
+      ERR_HINT("use it as a stage by name: ", spelled));
+  }
+  std::vector<std::string_view> templates;
+  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
+    if (IsUserTemplate(group)) {
+      templates.push_back(ConstructorName(group));
     }
   }
+  const auto closest = pg::FindClosestName(templates, LowerName(fn));
+  if (closest.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("unknown stage \"", spelled, "\""));
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("unknown stage \"", spelled, "\""),
+                  ERR_HINT("did you mean \"", closest, "\"?"));
+}
+
+TokenizerValue SqlCallStage(duckdb::ClientContext& context,
+                            const duckdb::FunctionExpression& fn) {
+  duckdb::unique_ptr<duckdb::ParsedExpression> call = fn.Copy();
+  RenameParameter(call, {});
+  RejectNestedAnalyzers(fn);
+  if (IsPlainCall(fn) && (DictionaryExists(context, fn.FunctionName()) ||
+                          !FunctionExists(context, fn.FunctionName()))) {
+    ThrowUnknownStage(context, fn);
+  }
+  auto& args = call->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
+  args.insert(args.begin(), duckdb::FunctionArgument{
+                              duckdb::make_uniq<duckdb::ColumnRefExpression>(
+                                duckdb::Identifier{kInput})});
+  const auto expression = call->ToString();
+  pg::Options options;
+  Put(options, pg::tokenizer_options::kSqlExpression.name,
+      duckdb::Value{expression});
+  return {.definition = absl::StrCat("(lambda ", kInput, ": ", expression, ")"),
+          .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,
+                                    std::move(options), {}, "an SQL stage")};
+}
+
+bool IsStage(const duckdb::ParsedExpression& expr) {
+  return IsPipe(expr) || AsCall(expr) ||
+         expr.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA ||
+         expr.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF;
+}
+
+void CheckStage(const duckdb::ParsedExpression& expr) {
+  if (!IsStage(expr)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("\"", expr.ToString(), "\" is not a stage"),
+      ERR_HINT("a stage is a template call, an SQL function call taking the "
+               "value as its first argument, a lambda, a list of stages or a "
+               "dictionary name; wrap anything else in a lambda, as in "
+               "(lambda x: x || '!')"));
+  }
+}
+
+void PrepareStage(duckdb::unique_ptr<duckdb::ParsedExpression>& expr) {
+  CheckStage(*expr);
+  const auto* call = AsCall(*expr);
+  if (call && IsPlainCall(*call) && LowerName(*call) == kListValue) {
+    auto& args = expr->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
+    if (args.empty() ||
+        !absl::c_all_of(args, [](const duckdb::FunctionArgument& arg) {
+          return !arg.HasName() && IsStage(arg.GetExpression());
+        })) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("a list stage must hold analyzers: "
+                              "[split_text(...), generate_ngrams(...)]"));
+    }
+    for (auto& arg : args) {
+      PrepareStage(arg.GetExpressionMutable());
+    }
+    return;
+  }
+  if (expr->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA ||
+      IsSqlStage(*expr)) {
+    expr = duckdb::make_uniq<duckdb::CastExpression>(
+      TokenizerType(), duckdb::ConstantExpression::String(expr->ToString()));
+  }
+}
+
+void PrepareStages(duckdb::FunctionExpression& function) {
+  auto& args = function.GetArgumentsMutable();
+  if (IsPipe(function)) {
+    for (auto& arg : args) {
+      PrepareStage(arg.GetExpressionMutable());
+    }
+    return;
+  }
+  const auto* group = AsTemplateCall(function);
+  if (!group || group->kind != pg::TemplateKind::Wrapper) {
+    return;
+  }
+  const auto base = absl::c_find_if(
+    args, [](const duckdb::FunctionArgument& arg) { return !arg.HasName(); });
+  if (base == args.end() || !IsStage(base->GetExpression())) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(ConstructorName(*group),
+              "() requires a nested analyzer as its first "
+              "argument"),
+      ERR_HINT(ConstructorName(*group), "(split_text(...), ...)"));
+  }
+  PrepareStage(base->GetExpressionMutable());
 }
 
 void NameOptionalOptions(duckdb::FunctionExpression& function) {
@@ -1191,7 +1396,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
     bool root_expression) final {
     if (expr->GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
       auto& function = expr->Cast<duckdb::FunctionExpression>();
-      UnionLambdas(function);
+      PrepareStages(function);
       NameOptionalOptions(function);
     }
     if (expr->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
@@ -1228,6 +1433,10 @@ TokenizerValue BindTokenizer(
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
     return LambdaStage(context, parsed->Cast<duckdb::LambdaExpression>());
   }
+  if (IsSqlStage(*parsed)) {
+    return SqlCallStage(context, parsed->Cast<duckdb::FunctionExpression>());
+  }
+  PrepareStage(parsed);
   auto binder = duckdb::Binder::CreateBinder(context);
   DictionaryBinder dictionary_binder{*binder, context, operation};
   auto bound = dictionary_binder.Bind(parsed);

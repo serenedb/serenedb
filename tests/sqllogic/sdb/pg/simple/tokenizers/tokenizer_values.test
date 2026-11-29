@@ -116,9 +116,10 @@ db error: ERROR: "split_text(), keyword()" is not a tokenizer
 
 
 statement error
-SELECT ts_lexize('upper(''x'')'::tokenizer, 'a');
+SELECT ts_lexize('42'::tokenizer, 'a');
 ----
-db error: ERROR: "upper('x')" is not a tokenizer but VARCHAR
+db error: ERROR: "42" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
 
 
 statement error
@@ -256,22 +257,22 @@ db error: ERROR: text search dictionary "tv_nope" does not exist
 statement error
 CREATE TEXT SEARCH DICTIONARY tv_text AS 'split_text()';
 ----
-db error: ERROR: "'split_text()'" is not a tokenizer but VARCHAR
+db error: ERROR: "'split_text()'" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
 
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
-
-query
-SELECT ts_lexize('tv_concat', 'a b') AS tokens;
-----
-tokens
-{a,"a b",b}
 
 statement error
-CREATE TEXT SEARCH DICTIONARY tv_empty AS []::tokenizer[];
+CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
 ----
-db error: ERROR: a union of tokenizers needs at least one branch: [split_text(), generate_ngrams()]
+db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
+HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_empty AS [];
+----
+db error: ERROR: a list stage must hold analyzers: [split_text(...), generate_ngrams(...)]
+
 
 
 # A pipeline headed by keyword() still runs its later stages when it indexes.

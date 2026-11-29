@@ -1657,9 +1657,15 @@ class WideDictionaryReader {
       _parts->Read(row, count, out);
       return;
     }
-    const auto* codes = ReadCodes(row, count);
-    for (uint64_t i = 0; i < count; ++i) {
-      out[i] = duckdb::Load<W>(_entries + size_t{codes[i]} * sizeof(W));
+    while (count != 0) {
+      const auto n = std::min<uint64_t>(count, STANDARD_VECTOR_SIZE);
+      const auto* codes = ReadCodes(row, n);
+      for (uint64_t i = 0; i < n; ++i) {
+        out[i] = duckdb::Load<W>(_entries + size_t{codes[i]} * sizeof(W));
+      }
+      row += n;
+      out += n;
+      count -= n;
     }
   }
 

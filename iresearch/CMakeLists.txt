@@ -105,7 +105,6 @@ endif()
 
 target_include_directories(
     iresearch
-    SYSTEM
     PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/core_functions/include
 )

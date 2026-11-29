@@ -76,10 +76,12 @@ target_link_libraries(sereneserver PRIVATE simdjson absl::demangle_internal)
 # headers include yyjson unprefixed.
 target_include_directories(
     sereneserver
+    PRIVATE "${CMAKE_SOURCE_DIR}/third_party/duckdb_iceberg/src/include"
+)
+target_include_directories(
+    sereneserver
     SYSTEM
-    PRIVATE
-        "${CMAKE_SOURCE_DIR}/third_party/duckdb_iceberg/src/include"
-        "${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/yyjson/include"
+    PRIVATE "${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/yyjson/include"
 )
 
 add_subdirectory(functions)

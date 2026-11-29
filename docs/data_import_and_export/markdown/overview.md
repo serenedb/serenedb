@@ -164,7 +164,7 @@ A file larger than `maximum_file_size` is an error, with `ignore_errors` as well
 
 ## Writing Markdown
 
-`COPY ... TO ... (FORMAT markdown)` writes the rows as a Markdown table by default. Number columns are aligned right, `BOOLEAN` columns centered and the others left; a `|` in a value is written as `\|` and a line break as `<br>`:
+`COPY ... TO ... (FORMAT markdown)` writes the rows as a Markdown table by default, on several threads. Number columns are aligned right, `BOOLEAN` columns centered and the others left; a `|` in a value is written as `\|` and a line break as `<br>`:
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_008" />
 
@@ -172,7 +172,7 @@ A file larger than `maximum_file_size` is an error, with `ignore_errors` as well
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_009" />
 
-`markdown_mode = 'blocks'` writes rows in the columns `read_markdown_blocks` returns, so a file can be read as blocks, changed and written back:
+`markdown_mode = 'blocks'` writes rows in the columns `read_markdown_blocks` returns, so a file can be read as blocks, changed and written back. Blocks are written in the order of their rows, even when `preserve_insertion_order` is off:
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_010" />
 

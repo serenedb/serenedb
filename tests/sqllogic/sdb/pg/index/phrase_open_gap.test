@@ -595,6 +595,9 @@ db error: ERROR: No function matches the given name and argument types '##(STRIN
 	"##"(col0 VARCHAR, col1 VARCHAR, /) -> TSQUERY
 	"##"(col0 VARCHAR, col1 INTEGER, /) -> TSQUERY
 	"##"(col0 VARCHAR, col1 INTEGER[], /) -> TSQUERY
+	"##"(col0 BLOB, col1 VARCHAR, /) -> TSQUERY
+	"##"(col0 BLOB, col1 INTEGER, /) -> TSQUERY
+	"##"(col0 BLOB, col1 INTEGER[], /) -> TSQUERY
 
 
 # ----------------------------------------------------------------------

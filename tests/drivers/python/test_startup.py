@@ -185,7 +185,6 @@ SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
 LISTENERS_FAULT = "listeners_start_throws"
-UNBOUND_FIELD_FAULT = "inverted_index_field_binding_fails"
 
 
 @pytest.mark.faults
@@ -202,45 +201,6 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "serened terminated because of an exception" in output, output
     assert "SereneDB is shut down" in output, output
     assert "ready for business" not in output, output
-
-
-@pytest.mark.faults
-def test_an_index_whose_dictionary_no_longer_binds_fails_when_used(
-        tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    server = _Server(datadir)
-    try:
-        assert server.wait_ready(), server.output()
-        with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres",
-                             autocommit=True) as conn:
-            conn.execute("CREATE TEXT SEARCH DICTIONARY unbound_words AS "
-                         "split_text(case := 'lower')")
-            conn.execute("CREATE TABLE unbound_docs (id INT PRIMARY KEY, "
-                         "body TEXT)")
-            conn.execute(
-                "SET sdb_faults = 'inverted_index_fields_without_binding'")
-            conn.execute("CREATE INDEX unbound_docs_idx ON unbound_docs "
-                         "USING inverted (id, body unbound_words)")
-    finally:
-        server.proc.kill()
-        server.proc.wait(timeout=60)
-        server.stop()
-
-    restarted = _Server(datadir, env={"SDB_FAULTS": UNBOUND_FIELD_FAULT})
-    try:
-        assert restarted.wait_ready(), restarted.output()
-        with psycopg.connect(host="127.0.0.1", port=restarted.port,
-                             user="postgres", dbname="postgres") as conn:
-            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState,
-                               match='text search dictionary "unbound_words" '
-                                     'does not apply'):
-                conn.execute(
-                    "SELECT id FROM unbound_docs WHERE body @@ 'dogs'")
-    finally:
-        restarted.stop()
-    assert ("does not apply to its column, so the index fails when used"
-            in restarted.output()), restarted.output()
 
 
 def _setting(server: _Server, name: str) -> str:

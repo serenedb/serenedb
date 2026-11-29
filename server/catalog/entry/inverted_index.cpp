@@ -31,7 +31,6 @@
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/dependency_manager.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/query_context.hpp>
@@ -52,7 +51,6 @@
 #include <duckdb/storage/table/data_table_info.hpp>
 #include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -331,82 +329,6 @@ duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   return catalog;
 }
 
-duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::LIST:
-      return ColumnInput(duckdb::ListType::GetChildType(type));
-    case duckdb::LogicalTypeId::ARRAY:
-      return ColumnInput(duckdb::ArrayType::GetChildType(type));
-    default:
-      return type.IsJSONType() ? duckdb::LogicalType::VARCHAR : type;
-  }
-}
-
-void BindUnboundFields(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                       duckdb::CatalogEntry& relation,
-                       duckdb::CreateIndexInfo& info) {
-  const auto index = info.GetIndexName().GetIdentifierName();
-  auto data = Unpack(index, info.options);
-  SDB_ASSERT(data);
-  auto dictionaries = DictionaryCatalog(context, catalog);
-  const auto column_type = [&](irs::field_id column_id) {
-    if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
-      auto& view = relation.Cast<duckdb::ViewCatalogEntry>();
-      view.BindView(context);
-      const auto columns = view.GetColumnInfo();
-      SDB_ASSERT(columns && column_id < columns->types.size());
-      return columns->types[column_id];
-    }
-    duckdb::LogicalType type;
-    for (const auto& column :
-         relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
-      if (connector::TableColumnId(column) == column_id) {
-        type = column.Type();
-        break;
-      }
-    }
-    SDB_ASSERT(type.id() != duckdb::LogicalTypeId::INVALID);
-    return type;
-  };
-  bool bound = false;
-  for (auto& [field_id, record] : data->fields) {
-    const auto dict =
-      dictionaries && record.text_dictionary != 0 && record.tokenizer.empty()
-        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-            dictionaries->GetCatalogTransaction(context),
-            record.text_dictionary)
-        : nullptr;
-    if (!dict) {
-      continue;
-    }
-    const auto key =
-      absl::c_find_if(data->keys, [&](const persistence::KeyRecord& key) {
-        return key.field_id == field_id;
-      });
-    SDB_ASSERT(key != data->keys.end());
-    const auto type = key->normalized_expression.empty()
-                        ? column_type(key->column_id)
-                        : key->type;
-    try {
-      SDB_IF_FAILURE("inverted_index_field_binding_fails") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-      }
-      record.tokenizer = PackTokenizerOptions(
-        dict->GetTokenizer()->Bind(context, ColumnInput(type))->Config());
-      bound = true;
-    } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "index \"", index, "\": text search dictionary \"",
-               dict->name.GetIdentifierName(),
-               "\" does not apply to its column, so the index fails when "
-               "used: ",
-               e.what());
-    }
-  }
-  if (bound) {
-    info.options.insert_or_assign(kPayloadOption, Pack(*data));
-  }
-}
-
 IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
                                  duckdb::Catalog& catalog,
                                  const InvertedIndexConfig& config)
@@ -430,19 +352,11 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
   for (const auto& [field_id, field] : config.fields) {
     Field resolved;
     if (field.HasTextDictionary()) {
-      const auto dict = find(field);
-      if (!dict) {
+      if (!find(field)) {
         continue;
       }
       const auto it = bindings.find(field_id);
-      if (it == bindings.end()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-          ERR_MSG("text search dictionary \"", dict->name.GetIdentifierName(),
-                  "\" does not apply to the column an earlier release indexed "
-                  "with it"),
-          ERR_HINT("Drop the index and create it again."));
-      }
+      SDB_ASSERT(it != bindings.end());
       resolved.binding = it->second;
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
@@ -636,10 +550,7 @@ persistence::InvertedIndexData InvertedIndexEntry::ToPersisted() const {
   }
   data.fields.reserve(_config->fields.size());
   for (const auto& [field_id, field] : _config->fields) {
-    auto& record = data.fields.emplace(field_id, field).first->second;
-    SDB_IF_FAILURE("inverted_index_fields_without_binding") {
-      record.tokenizer.clear();
-    }
+    data.fields.emplace(field_id, field);
   }
   SDB_ASSERT(_config->constraint_keys.size() <= 1);
   if (!_config->constraint_keys.empty()) {

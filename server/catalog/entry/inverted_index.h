@@ -252,12 +252,6 @@ std::optional<ScorerOptions> TopKScorer(
 duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   duckdb::ClientContext& context, duckdb::Catalog& catalog);
 
-duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type);
-
-void BindUnboundFields(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                       duckdb::CatalogEntry& relation,
-                       duckdb::CreateIndexInfo& info);
-
 class IndexTokenizers {
  public:
   IndexTokenizers() = default;

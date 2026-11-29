@@ -21,7 +21,6 @@ The log holds every committed transaction of the server: the changes to the cata
 - **Breaks:** a release that can't read logs from earlier releases says so in its release notes.
 - **Integrity:** every log record records a CRC32C checksum. A record cut off by a crash at the end of the log is dropped when the server starts. The server replays the log when it starts, so a record whose checksum does not match, or an intact record that the release cannot read, stops the server from starting; its log names the file and the error.
 - **Foreign servers:** a server keeps the options it was created with. An option that a later release adds takes its default for servers created before it. If the connector no longer accepts an option a server has, that server fails to connect at startup and the error is logged; the rest of the server starts, and the foreign server can be dropped and created again.
-- **Inverted indexes:** an index keeps each column's text search dictionary as it was bound to the column's type when the index was created. An index from a release that did not record that binding binds its dictionaries when the server starts, the way `CREATE INDEX` does. If a dictionary no longer applies to its column, the server starts and logs it, and statements that use the index fail with `text search dictionary "<name>" does not apply to the column an earlier release indexed with it` until the index is dropped and created again.
 
 ## Data directory
 

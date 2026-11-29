@@ -907,12 +907,23 @@ void ValidateColumn(std::string_view column_name,
   }
 }
 
+duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::LIST:
+      return ColumnInput(duckdb::ListType::GetChildType(type));
+    case duckdb::LogicalTypeId::ARRAY:
+      return ColumnInput(duckdb::ArrayType::GetChildType(type));
+    default:
+      return type.IsJSONType() ? duckdb::LogicalType::VARCHAR : type;
+  }
+}
+
 catalog::TokenizerBindingRef BindColumn(duckdb::ClientContext& context,
                                         std::string_view column_name,
                                         const duckdb::LogicalType& type,
                                         const TokenizerCatalogEntry& dict) {
   try {
-    return dict.GetTokenizer()->Bind(context, catalog::ColumnInput(type));
+    return dict.GetTokenizer()->Bind(context, ColumnInput(type));
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(absl::StrCat("Column '", column_name, "'"), e);
   }

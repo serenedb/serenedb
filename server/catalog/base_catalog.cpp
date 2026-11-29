@@ -43,7 +43,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "catalog/dependency.h"
-#include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/transaction.h"
 
@@ -484,7 +483,6 @@ void BaseCatalog::ReplayCreate(duckdb::ClientContext& context,
       SDB_ENSURE(relation, "replayed index ", index.oid,
                  " names a missing relation ", index.table_oid);
       index.table = relation->name;
-      BindUnboundFields(context, *this, *relation, index);
       relation->ParentSchema(context).CreateIndex(context, index, *relation);
       return;
     }

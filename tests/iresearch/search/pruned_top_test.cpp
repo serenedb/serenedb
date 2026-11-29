@@ -324,6 +324,7 @@ struct Shape {
   std::vector<std::string_view> should;
   std::vector<std::string_view> must_not_prefixes;
   std::vector<std::string_view> should_prefixes;
+  std::vector<std::vector<std::string_view>> must_not_phrases;
 };
 
 irs::Filter::ptr PrefixOf(std::string_view prefix) {
@@ -673,6 +674,12 @@ class PrunedTopTest : public tests::IndexTestBase {
                {.must = {"half"}, .must_not_prefixes = {"pfx1"}},
                {.must = {"common"}, .must_not_prefixes = {"pfx"}},
                {.must = {"rare"}, .must_not_prefixes = {"pfx"}},
+               {.must = {"common"}, .must_not_phrases = {{"half", "dense"}}},
+               {.must = {"common"},
+                .must_not_phrases = {{"half", "dense"}, {"mid", "sparse"}}},
+               {.must = {"half"},
+                .must_not = {"rare"},
+                .must_not_phrases = {{"dense", "mid"}}},
              }) {
           CheckHinted(shape);
         }
@@ -729,9 +736,15 @@ class PrunedTopTest : public tests::IndexTestBase {
     for (const auto prefix : shape.must_not_prefixes) {
       filter.Add(PrefixOf(prefix), irs::Occur::MustNot);
     }
+    std::vector<std::string> phrases;
+    for (const auto& parts : shape.must_not_phrases) {
+      filter.Add(PhraseOf(parts), irs::Occur::MustNot);
+      phrases.push_back(absl::StrCat("-\"", absl::StrJoin(parts, " "), "\""));
+    }
     SCOPED_TRACE(absl::StrCat("+", absl::StrJoin(shape.must, " +"), " -",
                               absl::StrJoin(shape.must_not, " -"), " -",
-                              absl::StrJoin(shape.must_not_prefixes, "* -")));
+                              absl::StrJoin(shape.must_not_prefixes, "* -"),
+                              " ", absl::StrJoin(phrases, " ")));
     CheckRanking(filter, kRankingK, kHintRuns);
   }
 

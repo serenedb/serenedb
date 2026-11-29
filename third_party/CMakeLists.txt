@@ -152,6 +152,7 @@ add_library(Boost::headers ALIAS boost_boost)
 ################################################################################
 
 add_library(sdb_icu INTERFACE)
+set_property(TARGET sdb_icu PROPERTY SYSTEM OFF)
 target_include_directories(
     sdb_icu
     INTERFACE

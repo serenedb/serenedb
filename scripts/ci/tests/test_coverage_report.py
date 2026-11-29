@@ -146,39 +146,6 @@ def test_is_test(path, test):
     assert diff.is_test(path) is test
 
 
-@pytest.mark.parametrize("path,measured", [
-    ("server/connector/scan/scan.cpp", True),
-    ("iresearch/search/filters/regexp_filter.cpp", True),
-    ("third_party/re2/re2/literal_finder.h", True),
-    ("third_party/croaring/include/roaring/roaring.h", True),
-    ("third_party/croaring/cpp/roaring/roaring.hh", True),
-    ("third_party/croaring/tests/toplevel_unit.c", False),
-    ("third_party/simdjson/include/simdjson.h", True),
-    ("third_party/duckdb/src/include/duckdb/common/helper.hpp", True),
-    ("third_party/duckdb/extension/parquet/parquet_reader.cpp", True),
-    ("third_party/duckdb/extension/tpcds/tpcds_extension.cpp", True),
-    ("third_party/duckdb/extension/tpcds/dsdgen/dsdgen.cpp", False),
-    ("third_party/duckdb/tools/cpp/duckdb_cpp.hpp", True),
-    ("third_party/duckdb/tools/cpp/tests/test_cpp_api.hpp", False),
-    ("third_party/duckdb/tools/shell/shell.cpp", True),
-    ("third_party/duckdb/tools/shell/linenoise/linenoise.cpp", False),
-    ("third_party/duckdb/third_party/fmt/format.cc", False),
-    ("third_party/duckdb_spatial/src/spatial/modules/main/spatial_functions_scalar.cpp", True),
-    ("third_party/duckdb_spatial/src/third_party/shapelib/shpopen.cpp", False),
-    ("third_party/duckdb_clickhouse/src/clickhouse_connection.cpp", True),
-    ("third_party/duckdb_clickhouse/src/include/storage/clickhouse_catalog.hpp", True),
-    ("third_party/duckdb_versions/include/duckdb_versions/storage_version.hpp", True),
-    ("third_party/database-connector/src/include/connection_pool.hpp", True),
-    ("third_party/database-connector/test/test_pool.cpp", False),
-    ("third_party/clickhouse-cpp/clickhouse/client.cpp", False),
-    ("third_party/postgres/src/interfaces/libpq/fe-connect.c", False),
-    ("third_party/lz4/lib/lz4.h", False),
-    ("/usr/include/ctype.h", False),
-])
-def test_the_reports_measure_what_the_profile_list_instruments(path, measured):
-    assert diff.measured(path) is measured
-
-
 def test_uncovered_items_are_listed_with_their_code():
     coverage = [{"summary": "coverage dev/x86_64: lines 1/2", "uncovered": [
         {"kind": "branch", "file": "server/a.cpp", "line": 3, "direction": "false",

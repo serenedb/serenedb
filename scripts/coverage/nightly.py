@@ -15,6 +15,7 @@ import diff
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACT = "coverage-nightly"
 IGNORE = "-ignore-filename-regex=(^|/)(tests|build[^/]*|_deps)/|^third_party/.*/(test|testing)/"
+SOURCE = re.compile(r"\.(c|cc|cpp|cxx)$")
 DUCKDB_FAMILY = re.compile(r"^(duckdb_.*|database-connector)$")
 OWN = ("server", "iresearch", "duckdb")
 CATEGORIES = ("server", "iresearch", "duckdb", "re2", "other")
@@ -66,7 +67,19 @@ def locate(path):
     return category, project, component, rest[0] if len(rest) > 1 else ""
 
 
+def instrumented(lines):
+    projects = set()
+    for line in lines:
+        if line.startswith("SF:"):
+            path = diff.normalize(line[3:].strip())
+            found = place(path)
+            if found and SOURCE.search(path):
+                projects.add(found[1])
+    return projects
+
+
 def collect(text, write):
+    projects = instrumented(io.StringIO(text))
     components = {}
     targets = None
     for line in io.StringIO(text):
@@ -74,7 +87,7 @@ def collect(text, write):
             path = diff.normalize(line[3:].strip())
             where = locate(path)
             targets = None
-            if where and diff.measured(path):
+            if where and where[1] in projects:
                 category, _, component, subdir = where
                 entry = components.setdefault(component, {"category": category, "subdirs": {}})
                 targets = (entry, entry["subdirs"].setdefault(subdir, {}))

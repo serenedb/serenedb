@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-import fnmatch
 import functools
 import json
 import re
@@ -10,7 +9,6 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILE_LIST = ROOT / "scripts" / "coverage" / "profile.list"
 SOURCE = re.compile(r"\.(c|cc|cpp|cxx|h|hh|hpp|hxx|ipp|tpp|inc)$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 ASSERTIONS = {"SDB_ASSERT", "SDB_VERIFY", "SDB_ENSURE", "SDB_UNREACHABLE", "D_ASSERT", "D_ASSERT_V",
@@ -29,24 +27,6 @@ CODE, EXPANSION, MCDC_BRANCH = 0, 1, 6
 def is_test(path):
     return path.startswith(("tests/", "resources/tests/")) or (
         path.startswith("third_party/") and ("/test/" in path or "/testing/" in path))
-
-
-@functools.cache
-def profile_list():
-    rules = defaultdict(list)
-    for line in PROFILE_LIST.read_text().splitlines():
-        if line.startswith("source:"):
-            pattern, _, kind = line.removeprefix("source:").rpartition("=")
-            rules[kind].append(pattern)
-    return rules
-
-
-def measured(path):
-    full = str(ROOT / path)
-    rules = profile_list()
-    if any(fnmatch.fnmatchcase(full, p) for p in rules["allow"]):
-        return True
-    return not any(fnmatch.fnmatchcase(full, p) for kind in ("skip", "forbid") for p in rules[kind])
 
 
 def git(*args, cwd=ROOT):
@@ -416,7 +396,7 @@ def main():
     args.objects = args.objects or objects(args.build_dir)
     changed = changed_lines(args.base)
     sources = [p for p in changed if (ROOT / p).is_file()]
-    reported = [p for p in sources if not is_test(p) and measured(p)]
+    reported = [p for p in sources if not is_test(p)]
     if args.html and reported:
         html(args.profdata, args.objects, reported, out / "html")
     summary = {"lines": [0, 0], "functions": [0, 0], "branches": [0, 0], "mcdc": [0, 0]}

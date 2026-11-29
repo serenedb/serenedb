@@ -754,15 +754,6 @@ if(TARGET iceberg_planning_scan_plan)
 endif()
 if(TARGET libpq)
     target_compile_options(libpq PRIVATE -w)
-    if(SDB_COVERAGE)
-        target_compile_options(
-            libpq
-            PRIVATE
-                -fno-profile-instr-generate
-                -fno-coverage-mapping
-                -fno-coverage-mcdc
-        )
-    endif()
 endif()
 
 if(TARGET duckdb_shell)
@@ -777,7 +768,11 @@ target_include_directories(
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/src/include
         ${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/utf8proc/include
+)
+target_include_directories(
+    duckdb_static
+    SYSTEM
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/utf8proc/include
 )
 
 # Link extension objects that aren't automatically included in duckdb_static

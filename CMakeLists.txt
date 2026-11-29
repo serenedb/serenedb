@@ -422,13 +422,11 @@ elseif(SDB_USE_PGO)
 endif()
 
 if(SDB_COVERAGE)
-    sdb_copy_by_hash(scripts/coverage/profile.list SDB_COVERAGE_LIST)
     set(SDB_COVERAGE_FLAGS
         -fprofile-instr-generate
         -fcoverage-mapping
         -fcoverage-mcdc
         "SHELL:-Xclang -fmcdc-max-conditions=8"
-        -fprofile-list=${SDB_COVERAGE_LIST}
         -Wno-pgo-coverage
         "SHELL:-mllvm -enable-single-byte-coverage=true"
         "SHELL:-mllvm -conditional-counter-update"

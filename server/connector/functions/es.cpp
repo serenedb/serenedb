@@ -396,7 +396,8 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   // duckdb's operations, and serenedb's are the same ones.
   auto& db_catalog = duckdb::Catalog::GetCatalog(
     context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  const auto owner = state.role.role;
+  auto binder = duckdb::Binder::CreateBinder(context);
+  binder->BindAsFunctionBody(state.role);
   if (!EsSchema(context)) {
     duckdb::CatalogEntryRetriever{context, state.role}.GetEntry(
       duckdb::AclMode::Create,
@@ -407,7 +408,8 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
     info.SetSchema(duckdb::Identifier{kEsSchema});
     info.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
     db_catalog.AssignOwner(context, info.permissions,
-                           duckdb::CatalogType::SCHEMA_ENTRY, nullptr, owner);
+                           duckdb::CatalogType::SCHEMA_ENTRY, nullptr,
+                           binder->CreationOwner(info, db_catalog));
     db_catalog.CreateSchema(db_catalog.GetCatalogTransaction(context), info);
   }
   auto options = duckdb::make_uniq<duckdb::CreateTableInfo>();
@@ -434,8 +436,6 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   }
   add_column(kSourceColumn, duckdb::LogicalType::VARCHAR);
 
-  auto binder = duckdb::Binder::CreateBinder(context);
-  binder->BindAsFunctionBody(state.role);
   auto bound = binder->BindCreateTableInfo(std::move(options));
   binder->RequirePlacement(db_catalog, bound->Base(), nullptr);
   auto table = db_catalog.CreateTable(context, *bound);
@@ -445,8 +445,8 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   }
 
   if (!text_columns.empty()) {
-    CreateTextIndex(context, owner, table->Cast<duckdb::TableCatalogEntry>(),
-                    text_columns);
+    CreateTextIndex(context, table->permissions.owner,
+                    table->Cast<duckdb::TableCatalogEntry>(), text_columns);
   }
 
   output.SetChildCardinality(1);

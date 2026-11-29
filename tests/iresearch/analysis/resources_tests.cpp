@@ -171,6 +171,17 @@ TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
+TEST_F(SharedResourcesTest, unkeyed_pool_dies_with_its_holder) {
+  const auto before = pool.GetUsedMemory();
+  auto own = duckdb::make_shared_ptr<TokenizerPool>(*db.instance, std::string{},
+                                                    KeywordConfig());
+  TokenizerPool::Release(own, MakeTokenizer());
+  EXPECT_EQ(1u, own->IdleCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  own.reset();
+  EXPECT_EQ(before, pool.GetUsedMemory());
+}
+
 TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
   const auto before = pool.GetUsedMemory();
   auto pool_a = GetPool(*db.instance, "42");

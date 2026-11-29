@@ -16,7 +16,7 @@ A pipeline is a chain: each `|` feeds the tokens of the stage on its left into t
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/pipeline/index/example_007" />
 
-A chain of one stage is that template alone, `(a | b) | c` is the same flat pipeline as `a | b | c`, and an SQL function call or a lambda joins the chain as a [`sql`](../sql.md) stage:
+A chain of one stage is that template alone, `(a | b) | c` is the same flat pipeline as `a | b | c`, and `transform_tokens(lambda x: <expression>)` joins the chain as a [`sql`](../sql.md) stage:
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/pipeline/index/example_008" />
 

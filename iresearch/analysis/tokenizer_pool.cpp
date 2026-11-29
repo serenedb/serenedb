@@ -126,7 +126,7 @@ void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
     core.bytes += bytes;
     core.reservation.Resize(core.bytes);
     core.idle.emplace_back(std::move(tokenizer), bytes);
-    if (!core.handle_registered) {
+    if (!core.handle_registered && !pool->_key.empty()) {
       core.handle_registered = true;
       handle_bytes = std::max<size_t>(core.bytes, 1);
     }

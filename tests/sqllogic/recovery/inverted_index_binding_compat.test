@@ -1,0 +1,119 @@
+control substitution on
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ibc_words AS split_text(case := 'lower') | stem_words('en_US.UTF-8') WITH (frequency);
+
+
+statement ok
+CREATE TABLE ibc_checkpointed (id INT PRIMARY KEY, body TEXT[]);
+
+
+statement ok
+CREATE TABLE ibc_logged (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO ibc_checkpointed VALUES (1, ['Running dogs']);
+
+
+statement ok
+INSERT INTO ibc_logged VALUES (1, 'Running dogs');
+
+
+statement ok
+CREATE VIEW ibc_view AS SELECT id, body FROM ibc_logged;
+
+
+statement ok
+SET sdb_faults = 'inverted_index_fields_without_binding';
+
+
+statement ok
+CREATE INDEX ibc_checkpointed_idx ON ibc_checkpointed USING inverted (id, body ibc_words);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE INDEX ibc_logged_idx ON ibc_logged USING inverted (id, body ibc_words, (upper(body)) ibc_words);
+
+
+statement ok
+CREATE INDEX ibc_view_idx ON ibc_view USING inverted (id, body ibc_words);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+
+connection after_crash
+statement ok
+INSERT INTO ibc_checkpointed VALUES (2, ['Sleeping cats']);
+
+
+connection after_crash
+statement ok
+INSERT INTO ibc_logged VALUES (2, 'Sleeping cats');
+
+
+connection after_crash
+statement ok
+VACUUM ibc_checkpointed;
+
+
+connection after_crash
+statement ok
+VACUUM ibc_logged;
+
+
+connection after_crash
+query
+SELECT id FROM ibc_checkpointed WHERE body @@ 'run' OR body @@ 'sleep' ORDER BY id;
+----
+id
+1
+2
+
+
+connection after_crash
+query
+SELECT id FROM ibc_logged WHERE body @@ 'run' OR body @@ 'sleep' ORDER BY id;
+----
+id
+1
+2
+
+
+connection after_crash
+query
+SELECT id FROM ibc_logged WHERE upper(body) @@ 'cat' ORDER BY id;
+----
+id
+2
+
+
+connection after_crash
+query
+SELECT id FROM ibc_view WHERE body @@ 'dog' ORDER BY id;
+----
+id
+1

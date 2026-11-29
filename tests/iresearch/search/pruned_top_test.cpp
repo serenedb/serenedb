@@ -42,6 +42,7 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
+#include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
@@ -418,8 +419,8 @@ class PrunedTopTest : public tests::IndexTestBase {
     irs::PreparedCollector collector{filter, *_ranking, _stats, 1};
     std::vector<irs::QueryBuilder::ptr> queries;
     for (const auto& segment : _reader) {
-      queries.emplace_back(filter.PrepareSegment(
-        segment, {.collector = collector.Get(), .profile = _profile}));
+      queries.emplace_back(irs::PrepareMasked(
+        filter, segment, {.collector = collector.Get(), .profile = _profile}));
     }
     collector.Finish();
     return queries;

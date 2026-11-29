@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -57,6 +58,7 @@ struct CopyBatch {
   }
 
   void AddOwned(std::string rows) {
+    rows.reserve(rows.size() + message::kChunkPadding);
     AddView(owned.emplace_back(std::move(rows)));
   }
 
@@ -81,6 +83,7 @@ class CopyInBatches {
   void OnStarve(std::function<void()> callback) {
     _on_starve = std::move(callback);
   }
+  void UsePool(message::ChunkPool* pool) noexcept { _pool = pool; }
   bool Starving() const;
   bool Pending() const;
   bool NeedSpace();
@@ -114,6 +117,7 @@ class CopyInBatches {
     DUCKDB_REQUIRES(_waiters.lock);
   void Starve() const;
   void ThrowIfFailed(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
+  bool SpinForPush(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
   void WaitForPush(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
 
   duckdb::StateWithBlockableTasks _waiters;
@@ -133,6 +137,9 @@ class CopyInBatches {
   bool _space_waiter = false;
   yaclib::OneShotEvent _space;
   std::function<void()> _on_starve;
+  message::ChunkPool* _pool = nullptr;
+  std::atomic<uint64_t> _changes{0};
+  std::atomic<int64_t> _last_push{0};
 };
 
 class CopyBatchLease {

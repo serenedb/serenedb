@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -30,6 +32,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "server/utils/message_chunk.h"
 #include "server/utils/message_sequence_view.h"
@@ -79,6 +82,22 @@ struct Chain {
     other.head = nullptr;
     bytes += std::exchange(other.bytes, 0);
   }
+};
+
+class ChunkPool {
+ public:
+  explicit ChunkPool(size_t limit) noexcept : _limit{limit} {}
+  ChunkPool(const ChunkPool&) = delete;
+  ChunkPool& operator=(const ChunkPool&) = delete;
+  ~ChunkPool();
+
+  Chunk* Take(size_t capacity);
+  void Give(Chain chain);
+
+ private:
+  absl::Mutex _lock;
+  std::vector<Chunk*> _chunks ABSL_GUARDED_BY(_lock);
+  const size_t _limit;
 };
 
 // The byte buffer's cold/consumer half. The producer side -- the per-message
@@ -131,6 +150,7 @@ class Buffer {
   std::string_view Front() noexcept;
   void Consume(size_t size);
   void RetainConsumed(Chain* sink) noexcept { _retained = sink; }
+  void UsePool(ChunkPool* pool) noexcept { _pool = pool; }
 
   size_t ReadableSize() noexcept;
   SequenceView ReadableView(size_t length) noexcept;
@@ -191,6 +211,7 @@ class Buffer {
   Chunk* _head{nullptr};
   Chunk* _tail{nullptr};
   Chain* _retained{nullptr};
+  ChunkPool* _pool{nullptr};
 };
 
 // RAII handle for writing one message into a Buffer, and the ONLY producer-side

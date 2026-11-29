@@ -21,12 +21,15 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <iresearch/utils/assert.hpp>
 #include <new>
 #include <span>
 #include <string_view>
 
 namespace sdb::message {
+
+inline constexpr size_t kChunkPadding = 64;
 
 class Chunk {
  public:
@@ -74,6 +77,8 @@ class Chunk {
 
   size_t FreeSpace() const { return _capacity - _end; }
 
+  size_t Capacity() const { return _capacity; }
+
   size_t Size() const { return _end - _begin; }
 
   Chunk* Next() const { return _next; }
@@ -85,14 +90,16 @@ class Chunk {
 
   ~Chunk() {
     if (_data) {
-      ::operator delete(_data, _capacity);
+      ::operator delete(_data, _capacity + kChunkPadding);
     }
   }
 
  private:
   Chunk(size_t capacity)
-    : _data{static_cast<uint8_t*>(::operator new(capacity))},
-      _capacity{capacity} {}
+    : _data{static_cast<uint8_t*>(::operator new(capacity + kChunkPadding))},
+      _capacity{capacity} {
+    std::memset(_data + capacity, 0, kChunkPadding);
+  }
 
   uint8_t* _data;
   size_t _begin{0};

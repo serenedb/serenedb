@@ -280,7 +280,42 @@ Chunk* Buffer::CreateChunk(size_t size) const {
   }
   size = std::max(size, _growth);
   _growth = std::min(_max_growth, _growth * 2);
+  if (_pool) {
+    if (auto* chunk = _pool->Take(size)) {
+      return chunk;
+    }
+  }
   return Chunk::Create(size);
+}
+
+ChunkPool::~ChunkPool() {
+  for (auto* chunk : _chunks) {
+    delete chunk;
+  }
+}
+
+Chunk* ChunkPool::Take(size_t capacity) {
+  absl::MutexLock lock{&_lock};
+  if (_chunks.empty() || _chunks.back()->Capacity() < capacity) {
+    return nullptr;
+  }
+  auto* chunk = _chunks.back();
+  _chunks.pop_back();
+  chunk->Reset();
+  return chunk;
+}
+
+void ChunkPool::Give(Chain chain) {
+  absl::MutexLock lock{&_lock};
+  while (chain.head) {
+    auto* chunk = std::exchange(chain.head, chain.head->DetachNext());
+    if (_chunks.size() < _limit) {
+      _chunks.push_back(chunk);
+    } else {
+      delete chunk;
+    }
+  }
+  chain.tail = nullptr;
 }
 
 void Buffer::FreeTill(const Chunk* end) {

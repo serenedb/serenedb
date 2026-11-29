@@ -268,6 +268,106 @@ def test_copy_from_stdin_csv_record_across_messages(conn: psycopg.Connection,
         _drop(conn, table_name)
 
 
+_SPLIT_LABELS = ["plain", 'with "quotes"', "comma, inside", "multi\nline",
+                 "tab\there", "back\\slash", "crlf\r\nlabel", "ünïcødé €",
+                 "", "trailing \\"]
+_SPLIT_ROWS = {1: 300, 13: 40_000, 8191: 120_000, 65539: 120_000}
+
+
+def _split_rows(count: int) -> list[tuple[int, str]]:
+    return [(i, _SPLIT_LABELS[i % len(_SPLIT_LABELS)] + " " + "z" * (i % 53))
+            for i in range(count)]
+
+
+def _split_payload(fmt: str, rows: list[tuple[int, str]], crlf: bool) -> bytes:
+    if fmt == "csv":
+        lines = [f'{x},"' + label.replace('"', '""') + '"' for x, label in rows]
+    elif fmt == "csv_escape":
+        lines = [f'{x},"' + label.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                 for x, label in rows]
+    elif fmt == "text":
+        lines = [f"{x}\t" + label.replace("\\", "\\\\").replace("\t", "\\t")
+                 .replace("\n", "\\n").replace("\r", "\\r") for x, label in rows]
+    else:
+        lines = [json.dumps({"x": x, "label": label}) for x, label in rows]
+    end = "\r\n" if crlf else "\n"
+    return (end.join(lines) + end).encode()
+
+
+_SPLIT_OPTIONS = {"csv": "FORMAT csv", "csv_escape": "FORMAT csv, ESCAPE '\\'",
+                  "text": "FORMAT text", "json": "FORMAT json"}
+
+
+@pytest.mark.parametrize("chunk", list(_SPLIT_ROWS))
+@pytest.mark.parametrize("crlf", [False, True], ids=["lf", "crlf"])
+@pytest.mark.parametrize("fmt", list(_SPLIT_OPTIONS))
+def test_copy_from_stdin_reads_rows_split_across_messages(
+        conn: psycopg.Connection, table_name: str, fmt: str, crlf: bool,
+        chunk: int) -> None:
+    rows = _split_rows(_SPLIT_ROWS[chunk])
+    payload = _split_payload(fmt, rows, crlf)
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                          f"({_SPLIT_OPTIONS[fmt]})") as cp:
+                for start in range(0, len(payload), chunk):
+                    cp.write(payload[start:start + chunk])
+            cur.execute(f'SELECT x, label FROM public."{table_name}" ORDER BY x')
+            assert cur.fetchall() == rows
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.usefixtures("own_server")
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_copy_from_stdin_fails_while_readers_wait_for_small_messages(
+        conn: psycopg.Connection, table_name: str, fmt: str) -> None:
+    conn.execute("SET threads = 2")
+    rows = _split_rows(30_000)
+    head = _split_payload(fmt, rows[:2000], False)
+    bad = b'oops,"x"\n' if fmt == "csv" else b'{"x": "oops"}\n'
+    tail = _split_payload(fmt, rows[2000:], False)
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.Error, match="oops"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"({_SPLIT_OPTIONS[fmt]})") as cp:
+                    cp.write(head + bad)
+                    for start in range(0, len(tail), 7):
+                        cp.write(tail[start:start + 7])
+            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            assert cur.fetchone() == (0,)
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("chunk", [13, 8191, 65539])
+def test_copy_avro_from_stdin_reads_blocks_split_across_messages(
+        conn: psycopg.Connection, table_name: str, chunk: int) -> None:
+    rows = _split_rows(3000 if chunk == 13 else 120_000)
+    dest = f"{table_name}_dst"
+    _create_int_varchar(conn, table_name)
+    _create_int_varchar(conn, dest)
+    try:
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN') as cp:
+                for x, label in rows:
+                    cp.write_row((x, label))
+            with cur.copy(f'COPY public."{table_name}" TO STDOUT '
+                          "(FORMAT avro)") as cp:
+                blob = b"".join(bytes(part) for part in cp)
+            with cur.copy(f'COPY public."{dest}" FROM STDIN (FORMAT avro)') as cp:
+                for start in range(0, len(blob), chunk):
+                    cp.write(blob[start:start + chunk])
+            cur.execute(f'SELECT x, label FROM public."{dest}" ORDER BY x')
+            assert cur.fetchall() == rows
+    finally:
+        _drop(conn, table_name)
+        _drop(conn, dest)
+
+
 def test_copy_from_stdin_end_marker_inside_a_field(conn: psycopg.Connection,
                                                    table_name: str) -> None:
     _create_int_varchar(conn, table_name)

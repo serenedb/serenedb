@@ -35,6 +35,8 @@ namespace {
 
 constexpr size_t kSpareUnits = 64;
 
+static_assert(message::kChunkPadding >= duckdb::RowWindow::PADDING);
+
 }  // namespace
 
 duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
@@ -120,12 +122,13 @@ duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
 void CopyInStream::Spill() const {
   auto& unit = _units[_units.size() - _leased];
   duckdb::AllocatedData owned;
-  if (!_spare.empty() && _spare.back().GetSize() >= unit.size) {
+  const auto need = unit.size + message::kChunkPadding;
+  if (!_spare.empty() && _spare.back().GetSize() >= need) {
     owned = std::move(_spare.back());
     _spare.pop_back();
   } else {
     owned = duckdb::Allocator::DefaultAllocator().Allocate(
-      std::max<duckdb::idx_t>(unit.size, kCopyBatchBytes));
+      std::max<duckdb::idx_t>(need, kCopyBatchBytes + message::kChunkPadding));
   }
   auto* out = owned.get();
   for (const auto segment : unit.bytes->lease->segments) {

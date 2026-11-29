@@ -21,6 +21,7 @@
 #include "pg/copy_in_batches.h"
 
 #include <algorithm>
+#include <chrono>
 #include <duckdb/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -31,11 +32,28 @@ using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
 namespace {
 
 constexpr uint64_t kWindowFactor = 4;
+constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
+constexpr int64_t kSpinFor = 250'000;
+constexpr int kRelaxesPerCheck = 32;
 
 void Wake(const std::vector<duckdb::InterruptState>& waiters) {
   for (const auto& waiter : waiters) {
     waiter.Callback();
   }
+}
+
+int64_t SteadyNanos() noexcept {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+           std::chrono::steady_clock::now().time_since_epoch())
+    .count();
+}
+
+void Relax() noexcept {
+#if defined(__x86_64__) || defined(__i386__)
+  __builtin_ia32_pause();
+#elif defined(__aarch64__)
+  asm volatile("yield");
+#endif
 }
 
 }  // namespace
@@ -88,6 +106,8 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
     }
     ++_pushed;
     ++_outstanding;
+    _last_push.store(SteadyNanos(), std::memory_order_relaxed);
+    _changes.fetch_add(1, std::memory_order_release);
     waiters = TakeWaiters(1);
   }
   Wake(waiters);
@@ -97,9 +117,15 @@ void CopyInBatches::Release(message::Chain released) {
   if (!released.head) {
     return;
   }
-  Guard guard{_waiters.lock};
-  if (_pushed != _watermark) {
-    _released.emplace_back(_pushed - 1, std::move(released));
+  {
+    Guard guard{_waiters.lock};
+    if (_pushed != _watermark) {
+      _released.emplace_back(_pushed - 1, std::move(released));
+      return;
+    }
+  }
+  if (_pool) {
+    _pool->Give(std::move(released));
   }
 }
 
@@ -183,8 +209,31 @@ CopyBatchLease CopyInBatches::Next() {
     if (_finished || _aborted || std::exchange(_nudged, false)) {
       return {};
     }
+    if (SpinForPush(lock)) {
+      continue;
+    }
     WaitForPush(lock);
   }
+}
+
+bool CopyInBatches::SpinForPush(Lock& lock) {
+  const auto now = SteadyNanos();
+  const auto last = _last_push.load(std::memory_order_relaxed);
+  if (now - last > kSpinWhilePushedWithin) {
+    return false;
+  }
+  const auto deadline = std::min(last + kSpinWhilePushedWithin, now + kSpinFor);
+  const auto seen = _changes.load(std::memory_order_acquire);
+  lock.unlock();
+  bool changed = false;
+  do {
+    for (int i = 0; i < kRelaxesPerCheck; ++i) {
+      Relax();
+    }
+    changed = _changes.load(std::memory_order_acquire) != seen;
+  } while (!changed && SteadyNanos() < deadline);
+  lock.lock();
+  return changed;
 }
 
 void CopyInBatches::Done(uint64_t seq) {
@@ -209,6 +258,11 @@ void CopyInBatches::Done(uint64_t seq) {
       space = std::exchange(_space_waiter, false);
     }
   }
+  if (_pool) {
+    for (auto& chain : chunks) {
+      _pool->Give(std::move(chain));
+    }
+  }
   if (space) {
     _space.Set();
   }
@@ -225,6 +279,7 @@ std::vector<duckdb::InterruptState> CopyInBatches::TakeWaiters(uint64_t count) {
 
 std::vector<duckdb::InterruptState> CopyInBatches::TakeAllWaiters() {
   _parked = 0;
+  _changes.fetch_add(1, std::memory_order_release);
   return _waiters.TakeBlockedTasks();
 }
 

@@ -21,6 +21,7 @@
 #include "connector/copy_from_batches.h"
 
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
@@ -240,18 +241,11 @@ class BinaryRanges {
 
   void Finish(duckdb::idx_t range) { _ranges->Finish(range); }
 
+  void FailIntake() { _ranges->FailIntake(); }
+
   bool Live() const { return _ranges->stream && _file->Rows().Live(); }
 
-  bool Park(duckdb::TableFunctionInput& input) {
-    if (!Live() || !input.interrupt_state ||
-        input.results_execution_mode !=
-          duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR ||
-        !_ranges->Park(*input.interrupt_state)) {
-      return false;
-    }
-    input.async_result = duckdb::AsyncResultType::BLOCKED;
-    return true;
-  }
+  bool Park(duckdb::TableFunctionInput& input) { return _ranges->Park(input); }
 
  private:
   bool NextViews(BinaryRangeScan& scan, duckdb::idx_t range) {
@@ -801,7 +795,9 @@ void ScanCopyFrom(duckdb::ClientContext& context,
   if (!l.parser) {
     l.parser.emplace(context, g.target);
   }
+  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
   ScanRanges(g, l, input, *l.parser, output);
+  std::move(fail).Cancel();
 }
 
 }  // namespace sdb::connector

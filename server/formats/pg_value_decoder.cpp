@@ -69,15 +69,15 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     _dctx.string_t_fields = true;
   }
 
-  bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t count,
-              duckdb::ErrorData& error) final {
+  bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
+              duckdb::idx_t count, duckdb::ErrorData& error) final {
     duckdb::UnifiedVectorFormat format;
-    text.ToUnifiedFormat(count, format);
+    text.ToUnifiedFormat(offset + count, format);
     const auto* values =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     _fields.resize(count);
     for (duckdb::idx_t row = 0; row < count; ++row) {
-      const auto index = format.sel->get_index(row);
+      const auto index = format.sel->get_index(offset + row);
       _fields[row] =
         format.validity.RowIsValid(index)
           ? std::string_view{values[index].GetData(), values[index].GetSize()}
@@ -85,7 +85,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     }
     _failed.assign((count + 63) / 64, 0);
     _dctx.column_error = nullptr;
-    if (_decode(_dctx, _fields, out, 0, _failed.data()) == 0) {
+    if (_decode(_dctx, _fields, out, offset, _failed.data()) == 0) {
       return true;
     }
     bool first = true;
@@ -93,7 +93,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
       for (auto bits = _failed[word]; bits != 0; bits &= bits - 1) {
         const auto row =
           word * 64 + static_cast<size_t>(std::countr_zero(bits));
-        duckdb::FlatVector::SetNull(out, row, true);
+        duckdb::FlatVector::SetNull(out, offset + row, true);
         if (std::exchange(first, false)) {
           error = DecodeError(
             _dctx.column_error ? _dctx.column_error

@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -325,6 +326,26 @@ TEST(PgCopyInBatches, WaitingConsumerSignalsStarvationUntilPush) {
   EXPECT_FALSE(queue.Starving());
   EXPECT_FALSE(queue.Next());
   EXPECT_EQ(starved.load(), 1);
+}
+
+TEST(PgCopyInBatches, ConsumerRightAfterAPushTakesTheNextOneOrParks) {
+  for (const auto delay :
+       {std::chrono::microseconds{0}, std::chrono::microseconds{2000}}) {
+    CopyInBatches queue;
+    queue.Push(MakeBatch("0"), {});
+    auto first = queue.Next();
+    ASSERT_TRUE(first);
+    std::thread consumer{[&] {
+      auto batch = queue.Next();
+      ASSERT_TRUE(batch);
+      EXPECT_EQ(Join(*batch), "1");
+    }};
+    std::this_thread::sleep_for(delay);
+    queue.Push(MakeBatch("1"), {});
+    consumer.join();
+    queue.Finish();
+    EXPECT_FALSE(queue.Next());
+  }
 }
 
 TEST(PgCopyInBatches, FailRethrowsAfterTheBatchesPushedBeforeIt) {

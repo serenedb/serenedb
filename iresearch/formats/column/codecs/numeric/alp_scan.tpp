@@ -349,4 +349,32 @@ IRS_NO_INLINE duckdb::idx_t CopyDecoded(FetchState<State>& fetch_state,
   return i;
 }
 
+template<typename State>
+void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
+               const duckdb::idx_t* rows, duckdb::idx_t count,
+               duckdb::Vector& result,
+               const duckdb::SelectionVector& result_sel,
+               duckdb::idx_t result_offset) {
+  SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
+  auto& fetch_state = state.GetOrCreateSegmentState<FetchState<State>>([&] {
+    return std::make_unique<FetchState<State>>(segment.Pin(), segment);
+  });
+  auto* result_data =
+    duckdb::FlatVector::GetDataMutableUnsafe<typename State::Value>(result) +
+    result_offset;
+  if (CopyOneDecoded(fetch_state, rows, count, result_data, result_sel)) {
+    return;
+  }
+  const duckdb::idx_t last_vector = rows[count - 1] / kVectorSize;
+  for (duckdb::idx_t i = 0; i < count;) {
+    if (rows[i] / kVectorSize == fetch_state.decoded_vector ||
+        Dense(fetch_state, rows, i, count, last_vector)) {
+      i = CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
+      continue;
+    }
+    result_data[result_sel.get_index(i)] = FetchValue(fetch_state, rows[i]);
+    ++i;
+  }
+}
+
 }  // namespace irs::codecs::alp

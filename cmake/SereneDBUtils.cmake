@@ -12,6 +12,74 @@ function(sdb_dir_compile_options dir)
     endforeach()
 endfunction()
 
+function(sdb_copy_by_hash source out_var)
+    file(SHA256 ${CMAKE_SOURCE_DIR}/${source} hash)
+    string(SUBSTRING ${hash} 0 16 hash)
+    get_filename_component(name ${source} NAME)
+    set(copy ${CMAKE_BINARY_DIR}/${hash}-${name})
+    configure_file(${CMAKE_SOURCE_DIR}/${source} ${copy} COPYONLY)
+    set(${out_var} ${copy} PARENT_SCOPE)
+endfunction()
+
+function(sdb_dir_coverage dir)
+    file(RELATIVE_PATH project_path ${CMAKE_SOURCE_DIR}/third_party ${dir})
+    get_filename_component(name ${dir} NAME)
+    if(
+        project_path MATCHES "/third_party(/|$)"
+        OR name MATCHES "^(dbgen|dsdgen|linenoise|libpq)$"
+    )
+        return()
+    endif()
+    get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        set_property(TARGET ${target} PROPERTY SYSTEM OFF)
+        set_property(
+            TARGET ${target}
+            PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+        )
+        get_target_property(type ${target} TYPE)
+        if(SDB_COVERAGE AND NOT type MATCHES "^(INTERFACE_LIBRARY|UTILITY)$")
+            target_compile_options(${target} PRIVATE ${SDB_COVERAGE_FLAGS})
+            get_target_property(sources ${target} SOURCES)
+            foreach(source IN LISTS sources)
+                if(source MATCHES "^\\$<")
+                    continue()
+                endif()
+                cmake_path(
+                    ABSOLUTE_PATH source
+                    BASE_DIRECTORY ${dir}
+                    NORMALIZE
+                    OUTPUT_VARIABLE path
+                )
+                file(
+                    RELATIVE_PATH
+                    project_path
+                    ${CMAKE_SOURCE_DIR}/third_party
+                    ${path}
+                )
+                if(
+                    NOT project_path MATCHES "^\\.\\./"
+                    AND project_path MATCHES "/third_party/"
+                )
+                    set_property(
+                        SOURCE ${path} TARGET_DIRECTORY ${target}
+                        APPEND
+                        PROPERTY
+                            COMPILE_OPTIONS
+                                -fno-profile-instr-generate
+                                -fno-coverage-mapping
+                                -fno-coverage-mcdc
+                    )
+                endif()
+            endforeach()
+        endif()
+    endforeach()
+    get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+    foreach(subdir IN LISTS subdirs)
+        sdb_dir_coverage(${subdir})
+    endforeach()
+endfunction()
+
 function(sdb_update_module)
     if(NOT SDB_UPDATE_SUBMODULES)
         return()
@@ -87,8 +155,8 @@ macro(sdb_add_module module)
     if(_sdb_add_module_NO_WARNINGS)
         sdb_dir_compile_options(${_sdb_add_module_DIR} -w)
     endif()
-    if(_sdb_add_module_COVERAGE AND SDB_COVERAGE)
-        sdb_dir_compile_options(${_sdb_add_module_DIR} ${SDB_COVERAGE_FLAGS})
+    if(_sdb_add_module_COVERAGE)
+        sdb_dir_coverage(${_sdb_add_module_DIR})
     endif()
 endmacro()
 

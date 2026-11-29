@@ -347,9 +347,7 @@ void BindUnboundFields(duckdb::ClientContext& context, duckdb::Catalog& catalog,
                        duckdb::CreateIndexInfo& info) {
   const auto index = info.GetIndexName().GetIdentifierName();
   auto data = Unpack(index, info.options);
-  if (!data) {
-    return;
-  }
+  SDB_ASSERT(data);
   auto dictionaries = DictionaryCatalog(context, catalog);
   const auto column_type = [&](irs::field_id column_id) {
     if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
@@ -359,22 +357,21 @@ void BindUnboundFields(duckdb::ClientContext& context, duckdb::Catalog& catalog,
       SDB_ASSERT(columns && column_id < columns->types.size());
       return columns->types[column_id];
     }
+    duckdb::LogicalType type;
     for (const auto& column :
          relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
       if (connector::TableColumnId(column) == column_id) {
-        return column.Type();
+        type = column.Type();
+        break;
       }
     }
-    SDB_ASSERT(false);
-    return duckdb::LogicalType{duckdb::LogicalType::INVALID};
+    SDB_ASSERT(type.id() != duckdb::LogicalTypeId::INVALID);
+    return type;
   };
   bool bound = false;
   for (auto& [field_id, record] : data->fields) {
-    if (record.text_dictionary == 0 || !record.tokenizer.empty()) {
-      continue;
-    }
     const auto dict =
-      dictionaries
+      dictionaries && record.text_dictionary != 0 && record.tokenizer.empty()
         ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
             dictionaries->GetCatalogTransaction(context),
             record.text_dictionary)

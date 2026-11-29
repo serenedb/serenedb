@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -28,10 +29,14 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstring>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/page_residency.hpp>
+#include <duckdb/main/connection.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
+#include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
@@ -42,6 +47,7 @@
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,6 +63,7 @@ namespace {
 using irs::doc_id_t;
 
 inline constexpr irs::field_id kBodyId = 1;
+inline constexpr irs::field_id kDelId = 2;
 inline constexpr doc_id_t kDocs = 150000;
 
 uint64_t Mix(uint64_t x) noexcept {
@@ -180,6 +187,129 @@ std::string PhrasesText(doc_id_t i) {
   return text;
 }
 
+inline constexpr doc_id_t kHintDocs = 1440000;
+inline constexpr doc_id_t kFarTops = 1080000;
+
+uint32_t HintTimes(doc_id_t i) noexcept {
+  if (i < 16) {
+    return 28;
+  }
+  if (i >= kFarTops && i < kFarTops + 32000 && i % 1000 == 0) {
+    return 29 + (i - kFarTops) / 1000;
+  }
+  return Chance(12, i, 250) ? 1 : 0;
+}
+
+std::string HintText(doc_id_t i) {
+  std::string text = "doc";
+  for (uint32_t n = 0, times = HintTimes(i); n != times; ++n) {
+    absl::StrAppend(&text,
+                    " kilo lima mike november oscar papa quebec romeo sierra"
+                    " tango whiskey uniform xray victor yankee",
+                    Mix(uint64_t{i} * 7 + n) % 9);
+  }
+  return text;
+}
+
+enum class Deletes : uint8_t {
+  None,
+  Arrays,
+  Bitsets,
+  Runs,
+  Mixed,
+  Array,
+  Bitset,
+  Run,
+};
+
+bool Deleted(Deletes deletes, doc_id_t i) noexcept {
+  const doc_id_t doc = irs::doc_limits::min() + i;
+  const auto chunk = doc >> 16;
+  const auto low = doc & 0xFFFF;
+  const bool array = low % 997 == 0;
+  const bool bitset = low % 3 == 0;
+  const bool run = low >= 1000 && low < 3000;
+  switch (deletes) {
+    case Deletes::None:
+      return false;
+    case Deletes::Arrays:
+      return array;
+    case Deletes::Bitsets:
+      return bitset;
+    case Deletes::Runs:
+      return run;
+    case Deletes::Mixed:
+      return chunk == 0 ? bitset : chunk == 1 ? array : run;
+    case Deletes::Array:
+      return chunk == 0 && array;
+    case Deletes::Bitset:
+      return chunk == 0 && bitset;
+    case Deletes::Run:
+      return chunk == 0 && run;
+  }
+  return false;
+}
+
+class AlternateRuns final : public irs::detail::TableFilter {
+ public:
+  static constexpr doc_id_t kRun = 1000;
+
+  static bool Keeps(doc_id_t doc) noexcept {
+    return (doc - irs::doc_limits::min()) / kRun % 2 == 0;
+  }
+
+  doc_id_t Live(doc_id_t doc) final {
+    if (Keeps(doc)) {
+      return doc;
+    }
+    return irs::doc_limits::min() +
+           ((doc - irs::doc_limits::min()) / kRun + 1) * kRun;
+  }
+
+  bool Foldable() const noexcept final { return true; }
+
+  double Share() const final { return 0.5; }
+
+  uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {
+    const uint64_t kept = Narrow(base, mask, mask, nullptr, words);
+    std::memset(mask, 0, words * sizeof(uint64_t));
+    return kept;
+  }
+
+  uint32_t Narrow(doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      if (!Keeps(docs[i])) {
+        continue;
+      }
+      docs[kept] = docs[i];
+      if (scores != nullptr) {
+        scores[kept] = scores[i];
+      }
+      ++kept;
+    }
+    return kept;
+  }
+
+  uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
+                  irs::score_t* /*scores*/, uint32_t words) final {
+    uint32_t kept = 0;
+    for (uint32_t w = 0; w != words; ++w) {
+      auto word = in[w];
+      for (auto bits = in[w]; bits != 0; bits &= bits - 1) {
+        const auto bit = static_cast<uint32_t>(std::countr_zero(bits));
+        if (Keeps(base + w * 64 + bit)) {
+          ++kept;
+        } else {
+          word &= ~(uint64_t{1} << bit);
+        }
+      }
+      out[w] = word;
+    }
+    return kept;
+  }
+};
+
 bool HasPhrase(std::string_view text, std::span<const std::string_view> parts) {
   const std::vector<std::string_view> tokens = absl::StrSplit(text, ' ');
   return std::search(tokens.begin(), tokens.end(), parts.begin(),
@@ -236,22 +366,50 @@ irs::Filter::ptr GappedPhraseOf(std::string_view first,
   return filter;
 }
 
+irs::Filter::ptr GappedOf(std::span<const std::string_view> parts) {
+  auto filter = std::make_unique<irs::ByPhrase>();
+  *filter->mutable_field_id() = kBodyId;
+  auto& options = *filter->mutable_options();
+  options.push_back<irs::ByTermOptions>().term =
+    irs::bstring{irs::ViewCast<irs::byte_type>(parts.front())};
+  for (const auto part : parts.subspan(1)) {
+    options.push_back<irs::ByTermOptions>(1, 3).term =
+      irs::bstring{irs::ViewCast<irs::byte_type>(part)};
+  }
+  return filter;
+}
+
 class PrunedTopTest : public tests::IndexTestBase {
  protected:
-  void Build(std::string (*text)(doc_id_t) = TermsText) {
+  void Build(std::string (*text)(doc_id_t) = TermsText,
+             Deletes deletes = Deletes::None, doc_id_t docs = kDocs) {
+    _docs = docs;
     irs::IndexWriterOptions options;
-    options.reader_options.scorer = &_scorer;
+    options.reader_options.scorer = _ranking;
     auto writer = open_writer(tests::kOmCreate, std::move(options));
     auto body = std::make_shared<tests::TextField<std::string>>(
       "body", false, irs::IndexFeatures::Norm);
     body->id = kBodyId;
+    auto del = std::make_shared<tests::TextField<std::string>>(
+      "del", false, irs::IndexFeatures::None);
+    del->id = kDelId;
+    del->value("x");
     tests::Document doc;
     doc.insert(body, true, false);
-    for (doc_id_t i = 0; i != kDocs; ++i) {
+    tests::Document deleted;
+    deleted.insert(body, true, false);
+    deleted.insert(del, true, false);
+    for (doc_id_t i = 0; i != _docs; ++i) {
       body->value(text(i));
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(*writer, Deleted(deletes, i) ? deleted : doc));
     }
     writer->RefreshCommit();
+    if (deletes != Deletes::None) {
+      auto batch = writer->GetBatch();
+      batch.Remove(tests::RemovalOfTerms({.field = kDelId, .values = {"x"}}));
+      ASSERT_TRUE(batch.Commit());
+      writer->RefreshCommit();
+    }
     _reader = writer->GetSnapshot();
     ASSERT_EQ(1, _reader.size());
   }
@@ -280,11 +438,14 @@ class PrunedTopTest : public tests::IndexTestBase {
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
     irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
-    const auto end = irs::doc_limits::min() + kDocs;
+    const auto end = irs::doc_limits::min() + _docs;
     for (auto min = irs::doc_limits::min(); min < end; min += kBatch) {
       const auto n = plan->Run(min, std::min<doc_id_t>(min + kBatch, end),
                                docs.data(), scores.data());
       for (uint32_t j = 0; j != n; ++j) {
+        if (_table && !AlternateRuns::Keeps(docs.data()[j])) {
+          continue;
+        }
         out.emplace(docs.data()[j], scores.data()[j]);
       }
     }
@@ -296,6 +457,9 @@ class PrunedTopTest : public tests::IndexTestBase {
                                  bool reuse, uint64_t& total) {
     const auto queries = Prepare(filter);
     tests::DropScriptedMappings();
+    if (_cold_store) {
+      duckdb::ExternalFileCache::Get(dir().Db()).ForgetDirectory(dir().Root());
+    }
     duckdb::PageResidency::Invalidate();
     std::vector<irs::ScoreDoc> hits(k);
     std::atomic<irs::score_t> threshold{
@@ -303,10 +467,11 @@ class PrunedTopTest : public tests::IndexTestBase {
     irs::LoserScoreCollector collector{threshold, hits};
     collector.SetSegment(0);
     if (queries[0] && !irs::QueryBuilder::IsEmpty(*queries[0])) {
-      const auto end = irs::doc_limits::min() + kDocs;
+      const auto end = irs::doc_limits::min() + _docs;
       const auto plan_top = [&](irs::ColumnArgsFetcher& fetcher) {
         return queries[0]->PlanTop({.scorer = *_ranking,
                                     .fetcher = fetcher,
+                                    .table = _table,
                                     .prune = prune,
                                     .bounds = bounds,
                                     .k = static_cast<uint32_t>(k)});
@@ -395,7 +560,28 @@ class PrunedTopTest : public tests::IndexTestBase {
     CheckRanking(filter);
   }
 
-  void CheckRanking(const irs::Filter& filter) {
+  using Run = std::tuple<doc_id_t, bool, bool, bool>;
+  static constexpr size_t kRankingK[]{1, 10, 100, 1000};
+  static constexpr Run kRankingRuns[]{
+    {kDocs, true, true, false},  {9973, true, true, false},
+    {9973, true, true, true},    {kDocs, true, false, false},
+    {9973, true, false, true},   {kDocs, false, false, false},
+    {9973, false, false, false},
+  };
+  static constexpr size_t kHintK[]{1, 10};
+  static constexpr Run kHintRuns[]{
+    {kDocs, true, true, false}, {9973, true, true, false},
+    {9973, true, true, true},   {kDocs, true, false, false},
+    {9973, true, false, true},
+  };
+  static constexpr Run kHintPhraseRuns[]{
+    {kHintDocs, true, true, false},
+    {9973, true, true, true},
+  };
+
+  void CheckRanking(const irs::Filter& filter,
+                    std::span<const size_t> ks = kRankingK,
+                    std::span<const Run> runs = kRankingRuns) {
     const auto matches = Matches(filter);
     std::vector<irs::score_t> ranked;
     ranked.reserve(matches.size());
@@ -403,15 +589,8 @@ class PrunedTopTest : public tests::IndexTestBase {
       ranked.push_back(score);
     }
     absl::c_sort(ranked, std::greater<>{});
-    for (const size_t k : {size_t{1}, size_t{10}, size_t{100}, size_t{1000}}) {
-      for (const auto [span, prune, bounds, reuse] :
-           {std::tuple{doc_id_t{kDocs}, true, true, false},
-            std::tuple{doc_id_t{9973}, true, true, false},
-            std::tuple{doc_id_t{9973}, true, true, true},
-            std::tuple{doc_id_t{kDocs}, true, false, false},
-            std::tuple{doc_id_t{9973}, true, false, true},
-            std::tuple{doc_id_t{kDocs}, false, false, false},
-            std::tuple{doc_id_t{9973}, false, false, false}}) {
+    for (const size_t k : ks) {
+      for (const auto [span, prune, bounds, reuse] : runs) {
         SCOPED_TRACE(absl::StrCat("k ", k, " span ", span, " prune ", prune,
                                   " bounds ", bounds, " reuse ", reuse));
         uint64_t total = 0;
@@ -444,11 +623,125 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
   }
 
+  bool HintsRun() const {
+    const auto name = std::get<0>(GetParam()).name;
+    return name == "scripted" || name == "sim";
+  }
+
+  template<typename F>
+  void InColdStore(F&& check) {
+    std::optional<duckdb::Connection> store;
+    if (std::get<0>(GetParam()).name == "sim") {
+      store.emplace(dir().Db());
+      store->Query(
+        "SET GLOBAL external_file_cache_remote_max_block_size = 65536");
+      store->Query(
+        "SET GLOBAL external_file_cache_remote_min_block_size = 32768");
+      _cold_store = true;
+    }
+    absl::Cleanup restore = [&] {
+      if (store) {
+        store->Query("RESET GLOBAL external_file_cache_remote_max_block_size");
+        store->Query("RESET GLOBAL external_file_cache_remote_min_block_size");
+      }
+      _cold_store = false;
+      _table = nullptr;
+      _ranking = &_scorer;
+    };
+    check();
+  }
+
+  void CheckHints(Deletes deletes) {
+    InColdStore([&] {
+      AlternateRuns runs;
+      Build(TermsText, deletes);
+      for (auto* table : {static_cast<AlternateRuns*>(nullptr), &runs}) {
+        SCOPED_TRACE(table ? "table filter" : "no table filter");
+        _table = table;
+        for (const auto& shape : std::vector<Shape>{
+               {{"common"}, {}},
+               {{"rare"}, {"half"}},
+               {{"sparse"}, {"dense", "mid"}},
+               {{"mid"}, {"half", "single"}},
+               {{"cluster"}, {"half", "run"}},
+               {{"sparse"}, {"holes", "cluster"}},
+               {{"half"}, {"sparse", "rare"}},
+               {{"common"}, {"rare"}},
+               {{"burst"}, {"edge"}},
+               {{"common"}, {"single", "edge"}},
+               {.must = {"half"}, .must_not_prefixes = {"pfx1"}},
+               {.must = {"common"}, .must_not_prefixes = {"pfx"}},
+               {.must = {"rare"}, .must_not_prefixes = {"pfx"}},
+             }) {
+          CheckHinted(shape);
+        }
+      }
+    });
+  }
+
+  void CheckPhraseShapes(std::span<const size_t> ks,
+                         std::span<const Run> runs) {
+    AlternateRuns alternate;
+    absl::Cleanup restore = [&] { _table = nullptr; };
+    for (auto* table : {static_cast<AlternateRuns*>(nullptr), &alternate}) {
+      SCOPED_TRACE(table ? "table filter" : "no table filter");
+      _table = table;
+      for (const auto& parts : std::vector<std::vector<std::string_view>>{
+             {"kilo", "lima"},
+             {"mike", "november", "oscar"},
+             {"papa", "quebec", "romeo", "sierra"},
+             {"victor", "yankee*"},
+           }) {
+        SCOPED_TRACE(absl::StrJoin(parts, " "));
+        CheckRanking(*PhraseOf(parts), ks, runs);
+      }
+      for (const auto& parts : std::vector<std::vector<std::string_view>>{
+             {"tango", "uniform"},
+             {"tango", "uniform", "xray"},
+             {"tango", "uniform", "xray", "victor"},
+           }) {
+        SCOPED_TRACE(absl::StrCat("gapped ", absl::StrJoin(parts, " ")));
+        CheckRanking(*GappedOf(parts), ks, runs);
+      }
+      SCOPED_TRACE("gapped xray yankee*");
+      CheckRanking(*GappedPhraseOf("xray", "yankee*"), ks, runs);
+    }
+  }
+
+  void CheckHintedPhrases() {
+    const irs::BM25 bm15{irs::BM25::K(), 0.f};
+    InColdStore([&] {
+      _ranking = &bm15;
+      Build(HintText, Deletes::None, kHintDocs);
+      CheckPhraseShapes(kHintK, kHintPhraseRuns);
+    });
+  }
+
+  void CheckHinted(const Shape& shape) {
+    irs::BooleanFilter filter;
+    for (const auto term : shape.must) {
+      filter.Add(Clause(term), irs::Occur::Must);
+    }
+    for (const auto term : shape.must_not) {
+      filter.Add(Clause(term), irs::Occur::MustNot);
+    }
+    for (const auto prefix : shape.must_not_prefixes) {
+      filter.Add(PrefixOf(prefix), irs::Occur::MustNot);
+    }
+    SCOPED_TRACE(absl::StrCat("+", absl::StrJoin(shape.must, " +"), " -",
+                              absl::StrJoin(shape.must_not, " -"), " -",
+                              absl::StrJoin(shape.must_not_prefixes, "* -")));
+    CheckRanking(filter, kRankingK, kHintRuns);
+  }
+
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
   irs::StatsArena _stats{duckdb::Allocator::DefaultAllocator()};
   irs::CompositeReader _reader;
   irs::QueryProfile* _profile = nullptr;
+  AlternateRuns* _table = nullptr;
+  bool _cold_store = false;
+  doc_id_t _docs = kDocs;
 };
 
 TEST_P(PrunedTopTest, conjunctions_across_block_kinds) {
@@ -974,6 +1267,26 @@ TEST_P(PrunedTopTest, phrases_ranked_by_a_scorer_without_bounds) {
   CheckRanking(phrases);
 }
 
+TEST_P(PrunedTopTest, phrase_shapes_without_score_bounds) {
+  const irs::IndriDirichlet indri;
+  const auto ks = std::span<const size_t>{kHintK}.first(1);
+  const auto runs = std::span<const Run>{kHintPhraseRuns}.first(1);
+  Build(HintText);
+  _ranking = &indri;
+  {
+    SCOPED_TRACE("a scorer without bounds");
+    CheckPhraseShapes(ks, runs);
+  }
+  Build(HintText);
+  for (const irs::Scorer* scorer : {static_cast<const irs::Scorer*>(&_scorer),
+                                    static_cast<const irs::Scorer*>(&indri)}) {
+    SCOPED_TRACE(absl::StrCat("a field without score bounds, ",
+                              scorer == &indri ? "indri" : "bm25"));
+    _ranking = scorer;
+    CheckPhraseShapes(ks, runs);
+  }
+}
+
 TEST_P(PrunedTopTest, a_lone_phrase_beside_an_unscored_all) {
   Build(PhrasesText);
   irs::BooleanFilter filter;
@@ -1142,6 +1455,69 @@ TEST_P(PrunedTopTest, required_term_with_sparser_optional_ones) {
        }) {
     Check(shape);
   }
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_without_deletes) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::None);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_arrays) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Arrays);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_bitsets) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Bitsets);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_runs) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Runs);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_mixed_deletes) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Mixed);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_one_array) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Array);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_one_bitset) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Bitset);
+}
+
+TEST_P(PrunedTopTest, hinted_plans_rank_the_same_with_deletes_in_one_run) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHints(Deletes::Run);
+}
+
+TEST_P(PrunedTopTest, hinted_phrase_plans_rank_the_same) {
+  if (!HintsRun()) {
+    GTEST_SKIP() << "only mapped files and the object store miss pages";
+  }
+  CheckHintedPhrases();
 }
 
 INSTANTIATE_TEST_SUITE_P(

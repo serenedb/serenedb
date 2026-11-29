@@ -463,6 +463,9 @@ class PrunedTopTest : public tests::IndexTestBase {
     if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
       return out;
     }
+    if (_cold) {
+      DropCaches();
+    }
     irs::ColumnArgsFetcher fetcher;
     auto plan =
       queries[0]->PlanScored({.scorer = *_ranking, .fetcher = fetcher});
@@ -483,10 +486,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     return out;
   }
 
-  std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
-                                 doc_id_t span, bool prune, bool bounds,
-                                 bool reuse, uint64_t& total) {
-    const auto queries = Prepare(filter);
+  void DropCaches() {
     tests::DropScriptedMappings();
     if (_cold_store) {
       auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
@@ -494,6 +494,73 @@ class PrunedTopTest : public tests::IndexTestBase {
       cache.SetEnabled(true);
     }
     duckdb::PageResidency::Invalidate();
+  }
+
+  static constexpr doc_id_t kGapSpan = 9973;
+
+  static bool InKeptSpan(doc_id_t doc) noexcept {
+    return (doc - irs::doc_limits::min()) / kGapSpan % 2 == 0;
+  }
+
+  void CheckGapped(const irs::Filter& filter,
+                   const absl::flat_hash_map<doc_id_t, irs::score_t>& matches) {
+    uint64_t expected = 0;
+    for (const auto& [doc, score] : matches) {
+      expected += InKeptSpan(doc) ? 1 : 0;
+    }
+    const auto queries = Prepare(filter);
+    if (!queries[0] || irs::QueryBuilder::IsEmpty(*queries[0])) {
+      ASSERT_EQ(0, expected);
+      return;
+    }
+    const auto end = irs::doc_limits::min() + _docs;
+    const auto kept_end = [&](doc_id_t from) {
+      return static_cast<doc_id_t>(
+        std::min<uint64_t>(uint64_t{from} + kGapSpan, end));
+    };
+    DropCaches();
+    auto count = queries[0]->PlanCount(
+      {.table = _table, .span = kGapSpan, .partial = true});
+    ASSERT_NE(nullptr, count);
+    uint64_t counted = 0;
+    for (auto from = irs::doc_limits::min(); from < end; from += 2 * kGapSpan) {
+      counted += count->Run(from, kept_end(from));
+    }
+    counted += count->Finish();
+    ASSERT_EQ(expected, counted);
+    DropCaches();
+    irs::ColumnArgsFetcher fetcher;
+    auto plan =
+      queries[0]->PlanScored({.scorer = *_ranking, .fetcher = fetcher});
+    constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
+    irs::SlackBuf<doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
+    irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
+    uint64_t scored = 0;
+    for (auto from = irs::doc_limits::min(); from < end; from += 2 * kGapSpan) {
+      const auto to = kept_end(from);
+      for (auto at = from; at < to; at += kBatch) {
+        const auto n = plan->Run(at, std::min<doc_id_t>(at + kBatch, to),
+                                 docs.data(), scores.data());
+        for (uint32_t j = 0; j != n; ++j) {
+          const auto doc = docs.data()[j];
+          if (_table && !AlternateRuns::Keeps(doc)) {
+            continue;
+          }
+          const auto it = matches.find(doc);
+          ASSERT_NE(it, matches.end()) << doc;
+          ASSERT_TRUE(AlmostEqual(it->second, scores.data()[j])) << doc;
+          ++scored;
+        }
+      }
+    }
+    ASSERT_EQ(expected, scored);
+  }
+
+  std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
+                                 doc_id_t span, bool prune, bool bounds,
+                                 bool reuse, uint64_t& total) {
+    const auto queries = Prepare(filter);
+    DropCaches();
     std::vector<irs::ScoreDoc> hits(k);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
@@ -616,6 +683,9 @@ class PrunedTopTest : public tests::IndexTestBase {
                     std::span<const size_t> ks = kRankingK,
                     std::span<const Run> runs = kRankingRuns) {
     const auto matches = Matches(filter);
+    if (_cold) {
+      CheckGapped(filter, matches);
+    }
     std::vector<irs::score_t> ranked;
     ranked.reserve(matches.size());
     for (const auto& [doc, score] : matches) {
@@ -663,6 +733,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   template<typename F>
   void InColdStore(F&& check) {
+    _cold = true;
     std::optional<duckdb::Connection> store;
     if (std::get<0>(GetParam()).name == "sim") {
       store.emplace(dir().Db());
@@ -677,6 +748,7 @@ class PrunedTopTest : public tests::IndexTestBase {
         store->Query("RESET GLOBAL external_file_cache_remote_max_block_size");
         store->Query("RESET GLOBAL external_file_cache_remote_min_block_size");
       }
+      _cold = false;
       _cold_store = false;
       _table = nullptr;
       _ranking = &_scorer;
@@ -791,6 +863,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   irs::CompositeReader _reader;
   irs::QueryProfile* _profile = nullptr;
   AlternateRuns* _table = nullptr;
+  bool _cold = false;
   bool _cold_store = false;
   doc_id_t _docs = kDocs;
 };

@@ -604,6 +604,12 @@ bool IsStrictPredicate(const duckdb::Expression& expr) {
   return false;
 }
 
+bool IsNullTest(const duckdb::Expression& expr) {
+  const auto type = expr.GetExpressionType();
+  return type == duckdb::ExpressionType::OPERATOR_IS_NULL ||
+         type == duckdb::ExpressionType::OPERATOR_IS_NOT_NULL;
+}
+
 bool IsStrictDisjunct(const duckdb::Expression& expr) {
   const auto& peeled = PeelGroupModifiers(expr);
   if (peeled.GetExpressionType() != duckdb::ExpressionType::CONJUNCTION_OR) {
@@ -733,6 +739,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   BoolTarget group;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
+  bool markers_per_child = false;
   const auto split = [&] {
     group_is_union = is_and;
     group = open(parent, group_is_union);
@@ -782,9 +789,25 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
       }));
-    if (whole) {
+    markers_per_child =
+      !whole && is_and &&
+      absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+        return IsStrictPredicate(*child) || IsNullTest(*child);
+      });
+    if (whole || markers_per_child) {
       group = open(Negate(parent), group_is_union);
       sub_ctx.negated = false;
+      if (markers_per_child) {
+        markers.clear();
+      }
+    } else if (!is_and && parent.occur == irs::Occur::Must &&
+               ctx.boost == irs::kNoBoost) {
+      for (const auto& child : conj.GetChildren()) {
+        if (auto s = FromExpression(parent, sub_ctx, *child); !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
     } else {
       markers.clear();
       null_aware_groups = false;
@@ -803,6 +826,22 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
             !s.ok()) {
           return s;
         }
+        continue;
+      }
+    }
+    if (markers_per_child && IsStrictPredicate(*child)) {
+      std::vector<NullMarker> child_markers;
+      CollectNullableMarkers(ctx, *child, child_markers);
+      if (!child_markers.empty()) {
+        UniqueMarkers(child_markers);
+        const auto either = AddGroup(group, irs::Occur::Should);
+        if (auto s = FromExpression(either, sub_ctx, *child); !s.ok()) {
+          return s;
+        }
+        for (const auto& marker : child_markers) {
+          AddNullMarkers(either, marker);
+        }
+        SetMinMatch(*either.node, 1);
         continue;
       }
     }

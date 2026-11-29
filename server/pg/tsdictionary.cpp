@@ -765,28 +765,6 @@ search::Features ParseFeatures(const duckdb::named_parameter_map_t& with,
   return std::move(FeatureOptions{with}).Take(type);
 }
 
-std::string RenderDefault(const OptionInfo& info) {
-  if (info.type == OptionInfo::Type::StringList) {
-    return "[]";
-  }
-  return std::visit(
-    [](const auto& value) -> std::string {
-      using T = std::decay_t<decltype(value)>;
-      if constexpr (std::is_same_v<T, std::string_view>) {
-        return absl::StrCat("'", value, "'");
-      } else if constexpr (std::is_same_v<T, bool>) {
-        return value ? "true" : "false";
-      } else if constexpr (std::is_same_v<T, char>) {
-        return absl::StrCat("'", std::string_view{&value, 1}, "'");
-      } else if constexpr (std::is_same_v<T, std::monostate>) {
-        return {};
-      } else {
-        return absl::StrCat(value);
-      }
-    },
-    info.default_value);
-}
-
 std::vector<std::string> Parameters(const OptionGroup& group) {
   std::vector<std::string> params;
   for (const auto& info : group.FlatOptions()) {
@@ -798,7 +776,8 @@ std::vector<std::string> Parameters(const OptionGroup& group) {
       params.emplace_back(info.name);
       continue;
     }
-    params.push_back(absl::StrCat(info.name, " := ", RenderDefault(info)));
+    params.push_back(absl::StrCat(
+      info.name, " := ", connector::DefaultValue(info).ToSQLString()));
   }
   return params;
 }

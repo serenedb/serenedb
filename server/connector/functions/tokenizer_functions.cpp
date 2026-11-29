@@ -76,6 +76,27 @@
 #include "pg/tsdictionary.h"
 
 namespace sdb::connector {
+
+duckdb::Value DefaultValue(const pg::OptionInfo& info) {
+  switch (info.type) {
+    case pg::OptionInfo::Type::Boolean:
+      return duckdb::Value::BOOLEAN(info.GetDefaultValue<bool>());
+    case pg::OptionInfo::Type::Integer:
+      return duckdb::Value::INTEGER(info.GetDefaultValue<int>());
+    case pg::OptionInfo::Type::Double:
+      return duckdb::Value::DOUBLE(info.GetDefaultValue<double>());
+    case pg::OptionInfo::Type::String:
+      return duckdb::Value{info.GetDefaultValue<std::string>()};
+    case pg::OptionInfo::Type::Character:
+      return duckdb::Value{std::string(1, info.GetDefaultValue<char>())};
+    case pg::OptionInfo::Type::StringList:
+      return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {});
+    case pg::OptionInfo::Type::Lambda:
+      return duckdb::Value{};
+  }
+  return duckdb::Value{};
+}
+
 namespace {
 
 const duckdb::LogicalType& StringListType() {
@@ -102,26 +123,6 @@ duckdb::LogicalType ParameterType(const pg::OptionInfo& info) {
       return duckdb::LogicalType::LAMBDA;
   }
   return duckdb::LogicalType::VARCHAR;
-}
-
-duckdb::Value DefaultValue(const pg::OptionInfo& info) {
-  switch (info.type) {
-    case pg::OptionInfo::Type::Boolean:
-      return duckdb::Value::BOOLEAN(info.GetDefaultValue<bool>());
-    case pg::OptionInfo::Type::Integer:
-      return duckdb::Value::INTEGER(info.GetDefaultValue<int>());
-    case pg::OptionInfo::Type::Double:
-      return duckdb::Value::DOUBLE(info.GetDefaultValue<double>());
-    case pg::OptionInfo::Type::String:
-      return duckdb::Value{info.GetDefaultValue<std::string>()};
-    case pg::OptionInfo::Type::Character:
-      return duckdb::Value{std::string(1, info.GetDefaultValue<char>())};
-    case pg::OptionInfo::Type::StringList:
-      return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {});
-    case pg::OptionInfo::Type::Lambda:
-      return duckdb::Value{};
-  }
-  return duckdb::Value{};
 }
 
 std::vector<pg::OptionInfo> SignatureOptions(const pg::OptionGroup& group) {
@@ -1344,14 +1345,10 @@ bool IsSqlStage(const duckdb::ParsedExpression& expr) {
 
 bool FunctionExists(duckdb::ClientContext& context,
                     const duckdb::Identifier& name) {
-  const auto exists = [&](duckdb::CatalogType type) -> bool {
-    const duckdb::EntryLookupInfo lookup{type, duckdb::QualifiedName{name}};
-    return duckdb::Catalog::GetEntry(context, lookup,
-                                     duckdb::OnEntryNotFound::RETURN_NULL);
-  };
-  return exists(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY) ||
-         exists(duckdb::CatalogType::MACRO_ENTRY) ||
-         exists(duckdb::CatalogType::AGGREGATE_FUNCTION_ENTRY);
+  const duckdb::EntryLookupInfo lookup{
+    duckdb::CatalogType::SCALAR_FUNCTION_ENTRY, duckdb::QualifiedName{name}};
+  return duckdb::Catalog::GetEntry(context, lookup,
+                                   duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
 bool DictionaryExists(duckdb::ClientContext& context,

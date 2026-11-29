@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/common/types/value.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parsed_expression.hpp>
@@ -27,11 +28,15 @@
 #include <string>
 #include <string_view>
 
+#include "pg/option_help.h"
+
 namespace sdb::connector {
 
 inline constexpr std::string_view kTokenizerValueTypeName = "tokenizer";
 
 duckdb::LogicalType TokenizerType();
+
+duckdb::Value DefaultValue(const pg::OptionInfo& info);
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
 

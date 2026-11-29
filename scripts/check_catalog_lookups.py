@@ -11,12 +11,15 @@ PLANNER = "third_party/duckdb/src/planner"
 FUNCTIONS = "third_party/duckdb/src/function"
 EXTENSIONS = "third_party/duckdb/extension"
 ICEBERG = "third_party/duckdb_iceberg/src"
+EXECUTION = "third_party/duckdb/src/execution"
 SERVER = "server"
 DIRECT_LOOKUP = re.compile(r"Catalog::(?:GetEntry(?:<[\w:]+>)?|GetSchema)\(\s*([^,()]*)")
+INSTANCE_LOOKUP = re.compile(r"(?:\.|->)\s*(?:GetEntry|GetSchema)(?:<[\w:]+>)?\(\s*([^,()]*(?:\([^()]*\))?)")
+INTERNAL_FIRST_ARGUMENT = re.compile(r"context|transaction|Transaction|\bctx\b")
 ROUTED_ARGUMENTS = frozenset({"retriever", "entry_retriever"})
 ALLOWED = {
-    f"{PLANNER}/binder/statement/bind_create.cpp": 2,
-    f"{PLANNER}/binder/statement/bind_create_table.cpp": 2,
+    f"{PLANNER}/binder/statement/bind_create.cpp": 3,
+    f"{PLANNER}/binder/statement/bind_create_table.cpp": 3,
     f"{PLANNER}/binder/statement/bind_detach.cpp": 1,
     f"{PLANNER}/binder/statement/bind_grant.cpp": 1,
     f"{PLANNER}/binder/tableref/bind_pivot.cpp": 1,
@@ -27,17 +30,41 @@ ALLOWED = {
     f"{PLANNER}/operator/logical_insert.cpp": 1,
     f"{PLANNER}/operator/logical_merge_into.cpp": 1,
     f"{PLANNER}/operator/logical_update.cpp": 1,
-    f"{PLANNER}/binder_privileges.cpp": 1,
+    f"{PLANNER}/binder_privileges.cpp": 2,
     f"{FUNCTIONS}/aggregate/distributive/minmax.cpp": 1,
+    f"{FUNCTIONS}/function_binder.cpp": 1,
     f"{FUNCTIONS}/scalar/sequence/nextval.cpp": 1,
+    f"{FUNCTIONS}/table/read_duckdb.cpp": 1,
     f"{FUNCTIONS}/table/table_scan.cpp": 2,
     f"{EXTENSIONS}/core_functions/scalar/generic/system_functions.cpp": 2,
+    f"{EXTENSIONS}/tpcds/dsdgen/dsdgen.cpp": 2,
+    f"{EXTENSIONS}/tpch/dbgen/dbgen.cpp": 2,
+    f"{ICEBERG}/catalog/rest/catalog_entry/schema/iceberg_schema_entry.cpp": 6,
+    f"{ICEBERG}/catalog/rest/iceberg_catalog.cpp": 2,
+    f"{ICEBERG}/catalog/rest/storage/iceberg_table_secret_provider.cpp": 1,
+    f"{ICEBERG}/catalog/rest/transaction/iceberg_transaction.cpp": 1,
+    f"{ICEBERG}/maintenance/maintenance_table_loader.cpp": 1,
+    f"{EXECUTION}/operator/persistent/csv_rejects_table.cpp": 4,
+    f"{EXECUTION}/operator/schema/physical_create_index.cpp": 1,
+    f"{EXECUTION}/operator/schema/physical_create_trigger.cpp": 1,
+    f"{EXECUTION}/operator/schema/physical_drop.cpp": 3,
+    f"{EXECUTION}/physical_plan/plan_create.cpp": 1,
+    f"{EXECUTION}/physical_plan/plan_delete.cpp": 1,
     f"{SERVER}/catalog/catalog_subscription.cpp": 1,
+    f"{SERVER}/connector/duckdb_physical_create_index.cpp": 1,
+    f"{SERVER}/connector/duckdb_reindex_function.cpp": 1,
+    f"{SERVER}/connector/functions/es.cpp": 1,
     f"{SERVER}/connector/index_source_external_lookup.cpp": 1,
     f"{SERVER}/connector/index_source_native.cpp": 1,
     f"{SERVER}/connector/view_fast_path.cpp": 1,
     f"{SERVER}/docs/builder/docs_loader.cpp": 1,
+    f"{SERVER}/pg/catalog/builtin/builtin.cpp": 1,
     f"{SERVER}/pg/catalog/engine/scan_function.cpp": 1,
+    f"{SERVER}/pg/catalog/engine/system_source.cpp": 1,
+    f"{SERVER}/pg/catalog/functions/pg_catalog/dbsize.cpp": 1,
+    f"{SERVER}/pg/catalog/tables/pg_catalog/pg_subscription_rel.cpp": 1,
+    f"{SERVER}/pg/catalog/utils/lookup.cpp": 1,
+    f"{SERVER}/pg/catalog/utils/session.cpp": 2,
     f"{SERVER}/replication/sync_session.cpp": 1,
 }
 ROUTE = {
@@ -45,6 +72,7 @@ ROUTE = {
     FUNCTIONS: "resolve a name the function takes through its input's binder",
     EXTENSIONS: "resolve a name the function takes through its input's binder",
     ICEBERG: "resolve a name the function takes through its input's binder",
+    EXECUTION: "let the binder resolve the name and execute on the entry it found, qualified",
     SERVER: "resolve a name the client wrote through a binder's entry_retriever, or a CatalogEntryRetriever on the context outside a binder",
 }
 
@@ -52,11 +80,13 @@ ROUTE = {
 def direct_lookups(path):
     with open(path, encoding="utf-8") as source:
         text = blanked(source.read())
-    return [
-        text.count("\n", 0, match.start()) + 1
-        for match in DIRECT_LOOKUP.finditer(text)
-        if match.group(1).strip() not in ROUTED_ARGUMENTS
+    starts = [match.start() for match in DIRECT_LOOKUP.finditer(text) if match.group(1).strip() not in ROUTED_ARGUMENTS]
+    starts += [
+        match.start()
+        for match in INSTANCE_LOOKUP.finditer(text)
+        if INTERNAL_FIRST_ARGUMENT.search(match.group(1))
     ]
+    return sorted(text.count("\n", 0, start) + 1 for start in starts)
 
 
 def main():

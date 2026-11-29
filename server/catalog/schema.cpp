@@ -978,10 +978,11 @@ void Schema::DropEntry(duckdb::ClientContext& context, duckdb::DropInfo& info,
               "\" because it is an internal system entry"));
   }
   if (info.has_func_args) {
-    auto create = entry->GetInfo();
+    const auto& macro = entry->Cast<duckdb::MacroCatalogEntry>();
+    auto create = macro.GetInfo();
     auto& macros = create->Cast<duckdb::CreateMacroInfo>().macros;
     const auto overload = absl::c_find_if(macros, [&](const auto& function) {
-      return function->HasParameterTypes(info.func_parameters);
+      return macro.OverloadOid(*function) == info.overload_oid;
     });
     if (overload == macros.end()) {
       if (info.if_not_found == duckdb::OnEntryNotFound::RETURN_NULL) {

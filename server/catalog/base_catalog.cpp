@@ -326,7 +326,7 @@ duckdb::DatabaseSize BaseCatalog::GetDatabaseSize(duckdb::ClientContext&) {
 
 void BaseCatalog::ScanSubjects(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
-  const std::function<void(duckdb::CatalogEntry&)>& callback) {
+  absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   catalog::ScanSubjects(
     transaction, entry,
     [&](duckdb::CatalogEntry& subject,

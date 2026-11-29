@@ -91,10 +91,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> TemporaryEntryByOid(
                       .Cast<catalog::BaseCatalog>();
   auto entry =
     temporary.LookupOid(temporary.GetCatalogTransaction(*session.context), oid);
-  if (!entry || entry->internal) {
-    return nullptr;
-  }
-  return entry;
+  return entry && !entry->internal && Shown(session, *entry) ? entry : nullptr;
 }
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaByOid(

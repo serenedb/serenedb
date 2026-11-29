@@ -197,10 +197,9 @@ uint64_t TemporaryRelationOid(const Session& session, std::string_view name) {
   }
   const duckdb::Identifier identifier{name};
   for (const auto type : kRelationSets) {
-    if (const auto member =
-          FindMember(session.temporary->transaction, session.temporary->schema,
-                     type, identifier)) {
-      return member->oid;
+    if (auto member = FindMember(session.temporary->transaction,
+                                 session.temporary->schema, type, identifier)) {
+      return Shown(session, *member) ? member->oid : kInvalidOid;
     }
   }
   return kInvalidOid;

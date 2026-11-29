@@ -656,6 +656,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
       drop.SetQualifiedName(name());
       drop.func_parameters = overload->ParameterTypes();
       drop.has_func_args = true;
+      drop.overload_oid = macro.OverloadOid(*overload);
       drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
     }
   });

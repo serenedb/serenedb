@@ -327,6 +327,42 @@ usable	1	4
 
 
 statement ok
+CREATE TABLE elu_unusable.elu_audited (a INTEGER);
+
+
+statement ok
+CREATE TABLE elu_unusable.elu_audit_log (a INTEGER);
+
+
+statement ok
+CREATE TRIGGER elu_audit_tr AFTER INSERT ON elu_unusable.elu_audited FOR EACH ROW INSERT INTO elu_unusable.elu_audit_log VALUES (NEW.a);
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+CREATE TABLE elu_usable.elu_audited (a INTEGER);
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement error
+DROP TRIGGER elu_audit_tr ON elu_audited;
+----
+db error: ERROR: Trigger with name "elu_audit_tr" does not exist on table "elu_audited"
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement ok
+DROP TRIGGER IF EXISTS elu_audit_tr ON elu_audited;
+
+
+query
+SELECT tgname FROM pg_trigger WHERE tgname = 'elu_audit_tr';
+----
+tgname
+elu_audit_tr
+
+
+statement ok
 DROP SCHEMA elu_usable CASCADE;
 
 

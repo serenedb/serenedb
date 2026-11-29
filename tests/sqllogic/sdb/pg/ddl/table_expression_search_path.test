@@ -1176,3 +1176,50 @@ DROP TABLE public.tesp_st;
 
 statement ok
 DROP SCHEMA tesp_s CASCADE;
+
+
+statement ok
+CREATE SCHEMA tesp_pin;
+
+
+statement ok
+CREATE FUNCTION public.tesp_pin_f() RETURNS TEXT LANGUAGE SQL AS 'SELECT ''public''';
+
+
+statement ok
+CREATE SEQUENCE public.tesp_pin_seq;
+
+
+statement ok
+CREATE TABLE tesp_pin.tesp_pinned (a TEXT DEFAULT tesp_pin_f(), n BIGINT DEFAULT nextval('tesp_pin_seq'), CHECK (tesp_pin_f() = 'public'));
+
+
+statement ok
+CREATE FUNCTION tesp_pin.tesp_pin_f() RETURNS TEXT LANGUAGE SQL AS 'SELECT ''shadow''';
+
+
+statement ok
+CREATE SEQUENCE tesp_pin.tesp_pin_seq START 777;
+
+
+statement ok
+INSERT INTO tesp_pin.tesp_pinned DEFAULT VALUES;
+
+
+query
+SELECT a, n FROM tesp_pin.tesp_pinned;
+----
+a	n
+public	1
+
+
+statement ok
+DROP SCHEMA tesp_pin CASCADE;
+
+
+statement ok
+DROP FUNCTION public.tesp_pin_f();
+
+
+statement ok
+DROP SEQUENCE public.tesp_pin_seq;

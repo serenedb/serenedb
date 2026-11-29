@@ -115,7 +115,7 @@ class BaseCatalog : public duckdb::Catalog {
 
   void ScanSubjects(
     duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
-    const std::function<void(duckdb::CatalogEntry&)>& callback) final;
+    absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) final;
 
   void ScanIndexes(
     duckdb::ClientContext& context, const duckdb::TableCatalogEntry& table,

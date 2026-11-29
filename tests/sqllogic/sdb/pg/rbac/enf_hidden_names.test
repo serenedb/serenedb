@@ -126,6 +126,179 @@ b
 
 
 statement ok
+CREATE SCHEMA ehn_home AUTHORIZATION ehn_reader;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE TABLE ehn_home.ehn_mine (a INTEGER);
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE SEQUENCE ehn_home.ehn_mine_seq;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE VIEW ehn_home.ehn_mine_view AS SELECT 1 AS a;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE FUNCTION ehn_home.ehn_mine_fn() RETURNS INTEGER LANGUAGE SQL AS 'SELECT 1';
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE TYPE ehn_home.ehn_mine_type AS ENUM ('a');
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER TABLE ehn_home.ehn_mine SET SCHEMA ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER TABLE ehn_home.ehn_mine SET SCHEMA ehn_missing;
+----
+db error: ERROR: schema "ehn_missing" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER SEQUENCE ehn_home.ehn_mine_seq SET SCHEMA ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER VIEW ehn_home.ehn_mine_view SET SCHEMA ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER FUNCTION ehn_home.ehn_mine_fn() SET SCHEMA ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER TYPE ehn_home.ehn_mine_type SET SCHEMA ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+query
+SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'ehn_closed') AS relations,
+       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'ehn_closed') AS functions,
+       (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'ehn_closed') AS types;
+----
+relations	functions	types
+0	1	0
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+VACUUM (compact_schema) ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+VACUUM (flush_schema) ehn_closed;
+----
+db error: ERROR: schema "ehn_closed" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+VACUUM (compact_schema) ehn_missing;
+----
+db error: ERROR: schema "ehn_missing" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER SEQUENCE ehn_home.ehn_mine_seq OWNED BY ehn_hidden.a;
+----
+db error: ERROR: relation "ehn_hidden" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER SEQUENCE ehn_home.ehn_mine_seq OWNED BY ehn_missing.a;
+----
+db error: ERROR: relation "ehn_missing" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+CREATE SEQUENCE ehn_home.ehn_owned_seq OWNED BY ehn_hidden.a;
+----
+db error: ERROR: relation "ehn_hidden" does not exist
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+ALTER FUNCTION IF EXISTS ehn_closed.ehn_fn(TEXT) RENAME TO ehn_renamed;
+
+
+query
+SELECT proname FROM pg_proc WHERE proname IN ('ehn_fn', 'ehn_renamed') ORDER BY 1;
+----
+proname
+ehn_fn
+
+
+statement ok
+CREATE TEMP VIEW ehn_temp_view AS SELECT 'ehn-temp-definition' AS a;
+
+
+statement ok
+SET ROLE ehn_reader;
+
+
+statement error
+SELECT 'ehn_temp_view'::regclass;
+----
+db error: ERROR: relation "ehn_temp_view" does not exist
+
+
+query
+SELECT to_regclass('ehn_temp_view') IS NULL AS missing;
+----
+missing
+t
+
+
+statement error
+SELECT pg_get_viewdef('ehn_temp_view');
+----
+db error: ERROR: relation "ehn_temp_view" does not exist
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP VIEW ehn_temp_view;
+
+
+statement ok
+DROP SCHEMA ehn_home CASCADE;
+
+
+statement ok
 DROP SCHEMA ehn_closed CASCADE;
 
 

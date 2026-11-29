@@ -290,26 +290,31 @@ struct InvertedStep {
   std::string name;
 };
 
-// Every base table of `database`, or of one schema of it when `schema` is set.
+// Every base table of `database`, or of `schema` when it is set.
 std::vector<duckdb::reference<duckdb::TableCatalogEntry>>
-CollectMaintainTargets(duckdb::ClientContext& context,
-                       duckdb::Catalog& database, std::string_view schema) {
+CollectMaintainTargets(
+  duckdb::ClientContext& context, duckdb::Catalog& database,
+  duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
   std::vector<duckdb::reference<duckdb::TableCatalogEntry>> out;
+  const auto collect = [&](duckdb::SchemaCatalogEntry& tables) {
+    tables.Scan(context, duckdb::CatalogType::TABLE_ENTRY,
+                [&](duckdb::CatalogEntry& entry) {
+                  // Tables and views share one set, so the scan hands
+                  // back both.
+                  if (entry.type != duckdb::CatalogType::TABLE_ENTRY ||
+                      entry.internal ||
+                      !duckdb::CatalogEntryRetriever(context).Shows(entry)) {
+                    return;
+                  }
+                  out.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
+                });
+  };
+  if (schema) {
+    collect(*schema);
+    return out;
+  }
   for (auto& schema_ref : database.GetSchemas(context)) {
-    schema_ref.get().Scan(
-      context, duckdb::CatalogType::TABLE_ENTRY,
-      [&](duckdb::CatalogEntry& entry) {
-        // Tables and views share one set, so the scan hands
-        // back both.
-        if (entry.type != duckdb::CatalogType::TABLE_ENTRY || entry.internal ||
-            !duckdb::CatalogEntryRetriever(context).Shows(entry)) {
-          return;
-        }
-        auto& table = entry.Cast<duckdb::TableCatalogEntry>();
-        if (schema.empty() || table.ParentSchemaName() == schema) {
-          out.emplace_back(table);
-        }
-      });
+    collect(schema_ref.get());
   }
   return out;
 }
@@ -353,7 +358,8 @@ bool MayMaintain(ConnectionContext& conn_ctx,
 void ForEachTable(duckdb::ClientContext& context, Scope scope,
                   const ResolvedName& target,
                   absl::FunctionRef<void(duckdb::TableCatalogEntry&)> visit) {
-  auto walk = [&](duckdb::Catalog& database, std::string_view schema) {
+  auto walk = [&](duckdb::Catalog& database,
+                  duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
     for (duckdb::TableCatalogEntry& table :
          CollectMaintainTargets(context, database, schema)) {
       visit(table);
@@ -372,13 +378,18 @@ void ForEachTable(duckdb::ClientContext& context, Scope scope,
     } break;
     case Scope::Schema: {
       auto& database = LookupDatabase(context, target.database);
-      if (!database.GetSchema(context, duckdb::Identifier{target.schema},
-                              duckdb::OnEntryNotFound::RETURN_NULL)) {
+      const auto schema = duckdb::CatalogEntryRetriever{context}.GetSchema(
+        duckdb::EntryLookupInfo{
+          duckdb::CatalogType::SCHEMA_ENTRY,
+          duckdb::QualifiedName{database.GetName(), duckdb::Identifier{},
+                                duckdb::Identifier{target.schema}}},
+        duckdb::OnEntryNotFound::RETURN_NULL);
+      if (!schema) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
           ERR_MSG("schema \"", target.schema, "\" does not exist"));
       }
-      walk(database, target.schema);
+      walk(database, schema);
     } break;
     case Scope::Database:
       walk(LookupDatabase(context, target.database), {});

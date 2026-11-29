@@ -675,6 +675,7 @@ add_compile_options(
     -Wno-deprecated-copy-with-dtor
     -Wno-deprecated-declarations
     -Wno-missing-designated-field-initializers
+    -Wno-missing-field-initializers
     -Wno-unused-parameter
 )
 sdb_copy_by_hash(cmake/third_party_warnings.txt SDB_THIRD_PARTY_WARNINGS)

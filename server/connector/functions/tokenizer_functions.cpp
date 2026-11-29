@@ -76,27 +76,6 @@
 #include "pg/tsdictionary.h"
 
 namespace sdb::connector {
-
-duckdb::Value DefaultValue(const pg::OptionInfo& info) {
-  switch (info.type) {
-    case pg::OptionInfo::Type::Boolean:
-      return duckdb::Value::BOOLEAN(info.GetDefaultValue<bool>());
-    case pg::OptionInfo::Type::Integer:
-      return duckdb::Value::INTEGER(info.GetDefaultValue<int>());
-    case pg::OptionInfo::Type::Double:
-      return duckdb::Value::DOUBLE(info.GetDefaultValue<double>());
-    case pg::OptionInfo::Type::String:
-      return duckdb::Value{info.GetDefaultValue<std::string>()};
-    case pg::OptionInfo::Type::Character:
-      return duckdb::Value{std::string(1, info.GetDefaultValue<char>())};
-    case pg::OptionInfo::Type::StringList:
-      return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {});
-    case pg::OptionInfo::Type::Lambda:
-      return duckdb::Value{};
-  }
-  return duckdb::Value{};
-}
-
 namespace {
 
 const duckdb::LogicalType& StringListType() {
@@ -124,6 +103,30 @@ duckdb::LogicalType ParameterType(const pg::OptionInfo& info) {
   }
   return duckdb::LogicalType::VARCHAR;
 }
+
+}  // namespace
+
+duckdb::Value DefaultValue(const pg::OptionInfo& info) {
+  switch (info.type) {
+    case pg::OptionInfo::Type::Boolean:
+      return duckdb::Value::BOOLEAN(info.GetDefaultValue<bool>());
+    case pg::OptionInfo::Type::Integer:
+      return duckdb::Value::INTEGER(info.GetDefaultValue<int>());
+    case pg::OptionInfo::Type::Double:
+      return duckdb::Value::DOUBLE(info.GetDefaultValue<double>());
+    case pg::OptionInfo::Type::String:
+      return duckdb::Value{info.GetDefaultValue<std::string>()};
+    case pg::OptionInfo::Type::Character:
+      return duckdb::Value{std::string(1, info.GetDefaultValue<char>())};
+    case pg::OptionInfo::Type::StringList:
+      return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {});
+    case pg::OptionInfo::Type::Lambda:
+      return duckdb::Value{};
+  }
+  return duckdb::Value{};
+}
+
+namespace {
 
 std::vector<pg::OptionInfo> SignatureOptions(const pg::OptionGroup& group) {
   auto options = group.FlatOptions();

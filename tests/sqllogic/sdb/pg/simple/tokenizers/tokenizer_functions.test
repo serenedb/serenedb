@@ -469,6 +469,23 @@ SELECT filter_tokens([1, 22], lambda x: length(x) > 1);
 db error: ERROR: filter_tokens(): takes text or bytes, not INTEGER[]
 
 
+statement ok
+CREATE TYPE tf_mood AS ENUM ('Happy Sad', 'calm');
+
+
+query
+SELECT split_text('Happy Sad'::tf_mood, case := 'lower') AS one,
+       split_text(['Happy Sad'::tf_mood, 'calm'::tf_mood], case := 'lower') AS many;
+----
+one	many
+{happy,sad}	{happy,sad,calm}
+
+statement error
+SELECT split_text(42);
+----
+db error: ERROR: split_text(): takes text or bytes, not INTEGER
+
+
 # A call reads the bytes another call returns, as a pipeline step reads the
 # terms of the step before it.
 

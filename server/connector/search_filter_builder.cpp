@@ -780,8 +780,8 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     const bool whole =
       (markers.empty() && !has_nullable_group) ||
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
-       }));
+        return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
+      }));
     if (whole) {
       group = open(Negate(parent), group_is_union);
       sub_ctx.negated = false;

@@ -385,6 +385,10 @@ statement ok
 GRANT CREATE ON DATABASE ${__DATABASE__} TO PUBLIC;
 
 
+statement ok
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO PUBLIC;
+
+
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement ok
 SET ROLE pg_database_owner;
@@ -414,7 +418,58 @@ db error: ERROR: permission denied for database <slt:ignore>
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement ok
+USE ${__DATABASE__};
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE SERVER ecdr_pdo_server FOREIGN DATA WRAPPER postgres_fdw
+OPTIONS (host '127.0.0.1', port '1', dbname 'ecdr_nowhere', user 'ecdr_tenant', password 'ecdr_pw');
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+USE ecdr_tenant_db;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
 RESET ROLE;
+
+
+statement ok
+CREATE TABLESPACE ecdr_ts LOCATION '${__TEST_DIR__}/ecdr/ts';
+
+
+statement ok
+GRANT CREATE ON TABLESPACE ecdr_ts TO pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE TABLE ${__DATABASE__}.ecdr_scratch.ecdr_placed (x INT) TABLESPACE ecdr_ts;
+----
+db error: ERROR: permission denied for tablespace ecdr_ts
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TABLE public.ecdr_placed_home (x INT) TABLESPACE ecdr_ts;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+DROP TABLE public.ecdr_placed_home;
+
+
+statement ok
+DROP TABLESPACE ecdr_ts;
+
+
+statement ok
+REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM PUBLIC;
 
 
 statement ok

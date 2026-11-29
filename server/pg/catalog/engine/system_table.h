@@ -620,13 +620,14 @@ class SystemScan {
   }
   bool ShowsColumn(const duckdb::CatalogEntry& relation,
                    std::span<const duckdb::LogicalIndex> column);
-  bool ShowsActivityOf(duckdb::idx_t role) const {
+  bool ShowsActivityOf(duckdb::idx_t role, std::string_view database) const {
+    const auto& observer = _context.security.AccessIn(_role, database);
     return duckdb::Check<duckdb::AclMode::Usage>(
-             _context, _role,
+             _context, observer,
              duckdb::PrivilegeTarget::Role(
                duckdb::RoleCapability::ReadAllStats)) ||
            duckdb::Check<duckdb::AclMode::Usage>(
-             _context, _role, duckdb::PrivilegeTarget::Role(role));
+             _context, observer, duckdb::PrivilegeTarget::Role(role));
   }
   catalog::BaseCatalog& Database() const noexcept { return _database; }
   const duckdb::CatalogTransaction& Transaction() const noexcept {

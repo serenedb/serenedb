@@ -159,7 +159,7 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
     kProgressBase, kProgressSession, kProgressActive, kProgressCommand);
 
   void Row(const ProgressSnapshot& s) {
-    if (!ShowsActivityOf(s.role)) {
+    if (!ShowsActivityOf(s.role, s.database)) {
       Emit<kHidden>(s);
       return;
     }

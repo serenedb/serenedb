@@ -91,8 +91,8 @@ WHERE NOT (body @@ 'dot' AND tag @@ 'dog') AND id > 1
 ORDER BY id;
 ----
 id	score
-2	2
-4	2
+2	1
+4	1
 
 
 query
@@ -103,3 +103,123 @@ ORDER BY id;
 id	score
 2	1
 3	1
+
+
+statement ok
+CREATE TABLE ngn (id INT PRIMARY KEY, body TEXT, tag TEXT, note TEXT);
+
+
+statement ok
+CREATE INDEX ngn_idx ON ngn USING inverted (id, body ngs_d, tag ngs_d, note);
+
+
+statement ok
+INSERT INTO ngn VALUES (1, 'dot zzz', 'dog zzz', 'a'), (2, 'zzz', 'cat', 'b'), (3, 'dot', 'dog', 'a'), (4, 'fig', 'fig', 'b'),
+  (5, NULL, NULL, NULL), (6, 'dot', NULL, NULL), (7, NULL, 'dog', 'a'), (8, 'fig', NULL, 'a'), (9, NULL, 'cat', NULL);
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE NOT (body @@ 'dot' AND tag @@ 'dog')
+ORDER BY id;
+----
+id	score
+2	1
+4	1
+8	1
+9	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE id > 0 AND NOT (body @@ 'dot' AND tag @@ 'dog')
+ORDER BY id;
+----
+id	score
+2	1
+4	1
+8	1
+9	1
+
+
+query
+EXPLAIN SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE id > 0 AND NOT (body @@ 'dot' AND tag @@ 'dog');
+----
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE id > 0 AND NOT (body @@ 'dot' AND NOT tag @@ 'dog')
+ORDER BY id;
+----
+id	score
+1	1
+2	1
+3	1
+4	1
+7	1
+8	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE NOT (body @@ 'dot' AND note IS NULL)
+ORDER BY id;
+----
+id	score
+1	1
+2	1
+3	1
+4	1
+7	1
+8	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE id > 0 AND NOT (body @@ 'dot' AND (tag @@ 'dog' OR tag @@ 'cat'))
+ORDER BY id;
+----
+id	score
+2	1
+4	1
+8	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE NOT (note = 'a' AND id < 5)
+ORDER BY id;
+----
+id	score
+2	1
+4	1
+5	1
+6	1
+7	1
+8	1
+9	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE id > 0 AND NOT (body @@ 'dot' OR note IS NULL)
+ORDER BY id;
+----
+id	score
+2	1
+4	1
+8	1
+
+
+query
+SELECT id, constant(ngn_idx.tableoid, 1) AS score FROM ngn_idx
+WHERE body @@ 'zzz' OR NOT (body @@ 'dot' OR note IS NULL)
+ORDER BY id;
+----
+id	score
+1	1
+2	2
+4	1
+8	1

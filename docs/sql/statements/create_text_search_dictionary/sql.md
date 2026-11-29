@@ -13,7 +13,7 @@ There are two spellings, and neither names the value. A **call** at a stage posi
 
 The parentheses around a lambda are needed whenever another stage follows it, because the body would otherwise swallow the rest of the chain. A few functions have their own SQL grammar and cannot be written with no arguments at all — `trim()` and `nullif()` are parse errors — so those need the lambda form too.
 
-In a query, an SQL stage is written as a lambda: it is a step of a `|` chain, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')`.
+In a query, an SQL stage is written as a lambda: it is a step of a `|` chain, an element of a list, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')` or `ts_lexize([split_text(), (lambda x: upper(x))], 'a b')`.
 
 ## Options
 

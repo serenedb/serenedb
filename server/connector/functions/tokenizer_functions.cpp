@@ -34,6 +34,7 @@
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/cast/cast_function_set.hpp>
+#include <duckdb/function/combine_types_rule.hpp>
 #include <duckdb/function/function_binder.hpp>
 #include <duckdb/function/function_set.hpp>
 #include <duckdb/function/scalar_function.hpp>
@@ -280,10 +281,25 @@ bool IsTokenizerType(const duckdb::LogicalType& type) {
          type.GetAlias() == kTokenizerValueTypeName;
 }
 
+bool IsLambdaSourceType(const duckdb::LogicalType& type) {
+  static const auto kLambdaSource =
+    duckdb::FunctionSignature::LambdaSourceType();
+  return type.id() == duckdb::LogicalTypeId::VARCHAR && type.HasAlias() &&
+         type == kLambdaSource;
+}
+
+bool IsTokenizerList(const duckdb::LogicalType& type) {
+  if (type.id() != duckdb::LogicalTypeId::LIST) {
+    return false;
+  }
+  const auto& element = duckdb::ListType::GetChildType(type);
+  return IsTokenizerType(element) || IsLambdaSourceType(element);
+}
+
 duckdb::LogicalType TextValueType(duckdb::ClientContext& context,
                                   std::string_view operation,
                                   const duckdb::LogicalType& value) {
-  if (IsTokenizerType(value)) {
+  if (IsTokenizerType(value) || IsTokenizerList(value)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG(operation, ": takes text or bytes, not a ",
                             kTokenizerValueTypeName));
@@ -575,11 +591,6 @@ duckdb::unique_ptr<duckdb::Expression> TokenizerPlaceholder() {
     duckdb::Value{std::string{}}.WithType(TokenizerType()));
 }
 
-bool IsTokenizerList(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::LIST &&
-         IsTokenizerType(duckdb::ListType::GetChildType(type));
-}
-
 TokenizerValueBindData* ConstructedValue(duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
@@ -822,7 +833,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
     expr = TokenizerPlaceholder();
     return value;
   }
-  if (expr->GetReturnType() == duckdb::FunctionSignature::LambdaSourceType()) {
+  if (IsLambdaSourceType(expr->GetReturnType())) {
     const auto lambda = ParseLambda(duckdb::StringValue::Get(
       expr->Cast<duckdb::BoundConstantExpression>().GetValue()));
     expr = TokenizerPlaceholder();
@@ -1354,14 +1365,6 @@ void NameOptionalOptions(duckdb::FunctionExpression& function) {
     }
     if (base) {
       base = false;
-      auto& expr = arg.GetExpressionMutable();
-      if (expr->GetExpressionClass() == duckdb::ExpressionClass::FUNCTION &&
-          expr->Cast<duckdb::FunctionExpression>()
-              .FunctionName()
-              .GetIdentifierName() == "list_value") {
-        expr = duckdb::make_uniq<duckdb::CastExpression>(TokenizerType(),
-                                                         std::move(expr));
-      }
       continue;
     }
     if (position < flat.size() &&
@@ -1496,22 +1499,37 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
 
 void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
   loader.RegisterType(std::string{kTokenizerValueTypeName}, TokenizerType());
-  loader.RegisterCastFunction(duckdb::LogicalType::LIST(TokenizerType()),
-                              TokenizerType(),
-                              duckdb::BoundCastInfo{CastTokenizerList}, 1);
   const auto lambda = duckdb::FunctionSignature::LambdaSourceType();
   for (const auto& type : {TokenizerType(), lambda}) {
+    loader.RegisterCastFunction(duckdb::LogicalType::LIST(type),
+                                TokenizerType(),
+                                duckdb::BoundCastInfo{CastTokenizerList}, 1);
     loader.RegisterCastFunction(
       type, duckdb::LogicalType::VARCHAR,
       duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, -1);
   }
+  loader.RegisterCastFunction(
+    lambda, TokenizerType(),
+    duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, 1);
+  loader.RegisterCombineTypesRule(duckdb::CombineTypesRule{
+    .matches =
+      [](const duckdb::LogicalType& left, const duckdb::LogicalType& right) {
+        const auto is_stage = [](const duckdb::LogicalType& type) {
+          return IsTokenizerType(type) || IsLambdaSourceType(type) ||
+                 IsTokenizerList(type);
+        };
+        return is_stage(left) && is_stage(right) && left != right;
+      },
+    .function =
+      [](duckdb::LogicalTypeResolver&, const duckdb::LogicalType&,
+         const duckdb::LogicalType&, duckdb::LogicalType& result) {
+        result = TokenizerType();
+        return true;
+      }});
   {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{"|"}};
-    for (const auto& lhs : {TokenizerType(), lambda}) {
-      for (const auto& rhs : {TokenizerType(), lambda}) {
-        set.AddFunction(MakePipe(lhs, rhs));
-      }
-    }
+    set.AddFunction(MakePipe(TokenizerType(), TokenizerType()));
+    set.AddFunction(MakePipe(lambda, lambda));
     loader.RegisterFunction(std::move(set));
   }
   {

@@ -104,6 +104,73 @@ tokens
 {a,"a b",b}
 
 query
+SELECT ts_lexize([split_text(), keyword()], 'a b') AS tokens;
+----
+tokens
+{a,"a b",b}
+
+query
+SELECT ts_lexize([split_text(), (lambda x: upper(x))], 'a b') AS tokens;
+----
+tokens
+{a,"A B",b}
+
+query
+SELECT ts_lexize([(lambda x: upper(x)), (lambda x: lower(x))], 'Ab') AS tokens;
+----
+tokens
+{AB,ab}
+
+query
+SELECT ts_lexize(split_text() | [(lambda x: upper(x)), (lambda x: x || '!')], 'a b') AS tokens;
+----
+tokens
+{A,a!,B,b!}
+
+query
+SELECT [split_text(), keyword()] | [(lambda x: upper(x))] AS t;
+----
+t
+[split_text(), keyword()] | [(lambda x: upper(x))]
+
+query
+SELECT [keyword(), [split_text(), (lambda x: upper(x))]] | keyword() AS t;
+----
+t
+[keyword(), [split_text(), (lambda x: upper(x))]] | keyword()
+
+query
+SELECT [split_text(), (lambda x: upper(x))]::tokenizer AS t, (lambda x: lower(x))::tokenizer AS l;
+----
+t	l
+[split_text(), (lambda x: upper(x))]	(lambda x: lower(x))
+
+query
+SELECT generate_shingles([split_text_csv(' '), (lambda x: upper(x))], min_gram := 2, max_gram := 3) AS t;
+----
+t
+generate_shingles([split_text_csv(delimiter := ' '), (lambda x: upper(x))], max_gram := 3)
+
+query
+SELECT ts_lexize(generate_shingles([(lambda x: string_split(x, ' '))], output_unigrams := false), 'a b c') AS tokens;
+----
+tokens
+{"a b","b c"}
+
+statement error
+SELECT ts_lexize([split_text(), (lambda x, y: x)], 'a');
+----
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
+
+statement error
+SELECT split_text([split_text(), keyword()]);
+----
+db error: ERROR: split_text(): takes text or bytes, not a tokenizer
+
+
+query
 SELECT ts_lexize(encode_geojson(), '{"type": "Point", "coordinates": [1, 2]}'::JSON) = ts_lexize(encode_geojson(), ST_Point(1, 2)::GEOMETRY('OGC:CRS84')) AS same;
 ----
 same

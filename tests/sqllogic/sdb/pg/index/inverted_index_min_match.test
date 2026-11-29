@@ -994,9 +994,12 @@ id
 4
 
 
-query error negated group over nullable columns mixes index-only search predicates
+statement error
 SELECT id FROM nm_idx
 WHERE NOT ((skills @@ 'gcp' OR bonus IS NULL)::min_match(2) OR tenure <= 10);
+----
+db error: ERROR: NOT on a ::min_match(K) group is not supported
+HINT: Fewer than K of n branches is at least n-K+1 of their negations: (NOT a OR NOT b OR ...)::min_match(n-K+1).
 
 
 query error ::min_match used on a predicate the inverted index could not claim

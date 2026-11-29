@@ -28,6 +28,7 @@
 #include <functional>
 #include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_reader.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -48,6 +49,15 @@ SegmentRowGroups::SegmentRowGroups(const irs::SubReader& segment,
   if (const auto* columns = segment.GetColReader()) {
     starts = columns->RowGroupStarts();
   }
+}
+
+uint64_t DeletedRows(const irs::SubReader& segment, uint64_t begin,
+                     uint64_t end) {
+  const auto* mask = segment.docs_mask();
+  return mask ? mask->CountInRange(
+                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
+                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
+              : 0;
 }
 
 UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
@@ -627,7 +637,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     work.first_row = rows;
     work.rg_count = work.groups.Count();
     row_groups += work.rg_count;
-    rows += work.groups.docs;
+    rows += (*g.reader)[seg].live_docs_count();
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);

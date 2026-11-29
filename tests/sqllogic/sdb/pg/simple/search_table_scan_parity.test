@@ -258,7 +258,7 @@ SELECT count(*) AS n, sum(k) AS s, count(*) FILTER (WHERE (40000 - k) % 3 = 0) A
 FROM (SELECT k FROM ssp USING SAMPLE 400 ROWS (system, 7));
 ----
 n	s	deleted
-400	7994974	0
+400	7992061	0
 
 
 # A sample keeps the same rows whether the scan reads a column or only counts rows
@@ -324,14 +324,39 @@ query
 SELECT count(*) AS n, sum(rowid) AS r FROM ssr USING SAMPLE 400 ROWS (system, 7);
 ----
 n	r
-400	8005026
+400	8007939
 
 
 query
 SELECT count(k) AS n, sum(rowid) AS r FROM ssr USING SAMPLE 400 ROWS (system, 7);
 ----
 n	r
-400	8005026
+400	8007939
+
+
+# A row-count sample counts live rows, so deletes in step with it leave its rows
+statement ok
+CREATE TABLE ssa (id BIGINT PRIMARY KEY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssa SELECT i FROM range(10000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssa;
+
+
+statement ok
+DELETE FROM ssa WHERE id % 2 = 1;
+
+
+query
+SELECT (SELECT count(*) FROM ssa USING SAMPLE 10 ROWS (system, 1)) AS s1,
+       (SELECT count(*) FROM ssa USING SAMPLE 10 ROWS (system, 2)) AS s2;
+----
+s1	s2
+10	10
 
 
 # A scan that scores every row of an index keeps the rows the other scans keep
@@ -367,6 +392,18 @@ SELECT count(*) AS n, sum(bm25(tableoid)) AS score, sum(id) AS ids FROM ssx_idx 
 ----
 n	score	ids
 2048	0	52427776
+
+
+statement ok
+DELETE FROM ssx WHERE id % 2 = 1;
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT bm25(tableoid) FROM ssx_idx USING SAMPLE 10 ROWS (system, 1))) AS s1,
+       (SELECT count(*) FROM (SELECT bm25(tableoid) FROM ssx_idx USING SAMPLE 10 ROWS (system, 2))) AS s2;
+----
+s1	s2
+10	10
 
 
 # A row group whose rows are all deleted is no partition: the partitions precomputed from statistics and the row

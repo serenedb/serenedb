@@ -118,8 +118,7 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
     const auto ann_fields = config.AnnFields(column);
     const bool scan_ann =
       !ann_fields.empty() &&
-      (!target.added.empty() ||
-       !CanCopyIvfColumn(config, target.column_types[i], ann_fields));
+      !CanCopyIvfColumn(config, target.column_types[i], ann_fields);
     if (scan_ann ||
         config.GetColumnOptions(column).distinct != irs::DistinctStats::None) {
       plan.scanned.insert(column);

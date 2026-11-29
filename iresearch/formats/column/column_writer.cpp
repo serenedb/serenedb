@@ -246,6 +246,10 @@ bool SelfContained(const ColumnBlockMeta& block) noexcept {
            duckdb::PhysicalType::VARCHAR;
 }
 
+bool CopyableType(const duckdb::LogicalType& type) noexcept {
+  return !type.IsNested() && type.id() != duckdb::LogicalTypeId::VARIANT;
+}
+
 bool CopyableWithoutNulls(const ColumnReader& column) {
   return !column.InMemory() && !column.Patched() &&
          !column.MergedStatistics().CanHaveNull();
@@ -770,8 +774,7 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
 }
 
 bool ColumnWriter::LayoutMatches(const ColumnReader& column) const noexcept {
-  return !_type.IsNested() && !_deferred &&
-         _type.id() != duckdb::LogicalTypeId::VARIANT && !column.InMemory() &&
+  return CopyableType(_type) && !_deferred && !column.InMemory() &&
          !column.Patched() && column.Type() == _type &&
          !(_options.skip_validity && column.HasValidity()) &&
          column.CompressionLevel() == _options.codec_params.compression_level;
@@ -937,7 +940,7 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
     _type.id() == duckdb::LogicalTypeId::ARRAY ? column.Child() : nullptr;
   const bool layout_matches =
     elements ? !_deferred && column.Type() == _type &&
-                 elements->Type().id() == duckdb::LogicalTypeId::FLOAT &&
+                 CopyableType(elements->Type()) &&
                  column.CompressionLevel() ==
                    _options.codec_params.compression_level &&
                  CopyableWithoutNulls(column) && CopyableWithoutNulls(*elements)

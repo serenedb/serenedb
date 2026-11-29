@@ -1,0 +1,110 @@
+statement ok
+CREATE TABLE ivf_copy (
+  id INTEGER PRIMARY KEY,
+  emb FLOAT[8] USING COMPRESSION uncompressed,
+  dbl DOUBLE[4] USING COMPRESSION uncompressed,
+  big BIGINT[4] USING COMPRESSION uncompressed,
+  txt VARCHAR[2],
+  tag INTEGER)
+  WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO ivf_copy SELECT i,
+  [sin(i), cos(i), sin(2 * i), cos(2 * i),
+   sin(3 * i), cos(3 * i), sin(5 * i), cos(5 * i)]::FLOAT[8],
+  [i / 7, i / 11, i / 13, i / 17]::DOUBLE[4],
+  [i, i * 3, i * 5, i * 7]::BIGINT[4],
+  ['t' || i % 13, repeat('long string ', 2) || i]::VARCHAR[2],
+  i % 10
+FROM range(5000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_copy;
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN emb SET COMPRESSION auto;
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN dbl SET COMPRESSION auto;
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN big SET COMPRESSION auto;
+
+statement ok
+CREATE INDEX ivf_copy_idx ON ivf_copy
+  USING inverted (emb ivf (metric = 'l2', quant = 'none'));
+
+query
+SELECT column_name,
+  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('ivf_copy')
+WHERE column_name IN ('emb', 'dbl', 'big')
+  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+big	Uncompressed
+dbl	Uncompressed
+emb	Uncompressed
+
+statement ok
+ALTER TABLE ivf_copy ADD COLUMN z INTEGER DEFAULT 7;
+
+query
+SELECT column_name,
+  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('ivf_copy')
+WHERE column_name IN ('emb', 'dbl', 'big')
+  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+big	Uncompressed
+dbl	Uncompressed
+emb	Uncompressed
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN tag TYPE BIGINT;
+
+query
+SELECT column_name,
+  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('ivf_copy')
+WHERE column_name IN ('emb', 'dbl', 'big')
+  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+big	Uncompressed
+dbl	Uncompressed
+emb	Uncompressed
+
+query
+SELECT count(*) FROM ivf_copy
+WHERE z IS DISTINCT FROM 7 OR tag IS DISTINCT FROM id % 10
+  OR emb IS DISTINCT FROM [sin(id), cos(id), sin(2 * id), cos(2 * id),
+     sin(3 * id), cos(3 * id), sin(5 * id), cos(5 * id)]::FLOAT[8]
+  OR dbl IS DISTINCT FROM [id / 7, id / 11, id / 13, id / 17]::DOUBLE[4]
+  OR big IS DISTINCT FROM [id, id * 3, id * 5, id * 7]::BIGINT[4]
+  OR txt IS DISTINCT FROM
+     ['t' || id % 13, repeat('long string ', 2) || id]::VARCHAR[2];
+----
+count
+0
+
+statement ok
+SET sdb_ivf_search_nprobe = 5000;
+
+query
+SELECT
+  (SELECT list(id ORDER BY id) FROM (SELECT id FROM ivf_copy_idx
+     ORDER BY emb <-> [sin(42), cos(42), sin(84), cos(84),
+                       sin(126), cos(126), sin(210), cos(210)]::FLOAT[8]
+     LIMIT 5)) =
+  (SELECT list(id ORDER BY id) FROM (SELECT id FROM ivf_copy
+     ORDER BY array_distance(emb, [sin(42), cos(42), sin(84), cos(84),
+                       sin(126), cos(126), sin(210), cos(210)]::FLOAT[8])
+     LIMIT 5)) AS same;
+----
+same
+t

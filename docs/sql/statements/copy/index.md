@@ -487,9 +487,10 @@ The `BLOB` format option allows you to select a single column of a SereneDB tabl
 
 The below options are applicable when writing `BLOB` files.
 
-| Name          | Description                                                                                                                                                                                                                                             | Type      | Default |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------- | :------ |
-| `COMPRESSION` | The compression type for the file. By default this will be detected automatically from the file extension (e.g., `file.blob.gz` will use `gzip`, `file.blob.zst` will use `zstd`, and `file.blob` will use `none`). Options are `none`, `gzip`, `zstd`. | `VARCHAR` | `auto`  |
+| Name                | Description                                                                                                                                                                                                                                             | Type      | Default                        |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-------- | :----------------------------- |
+| `COMPRESSION`       | The compression type for the file. By default this will be detected automatically from the file extension (e.g., `file.blob.gz` will use `gzip`, `file.blob.zst` will use `zstd`, and `file.blob` will use `none`). Options are `none`, `gzip`, `zstd`. | `VARCHAR` | `auto`                         |
+| `COMPRESSION_LEVEL` | The level of a `gzip` file, from 0 to 9, or of a `zstd` file, from -131072 to 22. A lower level compresses faster, a higher one smaller.                                                                                                                | `BIGINT`  | `6` for `gzip`, `3` for `zstd` |
 
 Type casts the string value `foo` to the `BLOB` data type and outputs the results to `blob_output.blob`:
 

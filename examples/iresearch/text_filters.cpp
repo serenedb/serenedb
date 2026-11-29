@@ -71,8 +71,10 @@ inline constexpr irs::field_id kBodyFieldId = 1;
 struct TextField {
   irs::field_id id{kBodyFieldId};
   std::string_view text;
-  irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+  irs::analysis::Tokenizer::ptr tokenizer{
+    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
+                                       {.input = duckdb::LogicalTypeId::VARCHAR,
+                                        .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 

@@ -73,7 +73,9 @@ struct GeoField {
   irs::field_id id{kGeoColumnId};
   std::string_view shape_text;
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{})};
+    irs::analysis::GeoJsonTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 

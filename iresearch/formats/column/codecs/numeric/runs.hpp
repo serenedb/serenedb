@@ -48,11 +48,10 @@ inline constexpr uint32_t kSparseRunRows = 16;
 inline constexpr uint32_t kRunSlack = 8;
 inline constexpr double kMostRunsPerRow = 0.5;
 
-template<typename T>
+template<typename T, typename U = Bits<sizeof(T)>>
 bool EveryRowDiffers(std::span<const WriteChunk> chunks) {
-  using U = Bits<sizeof(T)>;
   bool any = false;
-  U last = 0;
+  U last{};
   for (const auto& chunk : chunks) {
     const auto& input = chunk.data;
     const size_t count = input.size();

@@ -260,32 +260,10 @@ struct WideValues final : State {
   std::string out;
 
   bool WithoutRuns(ColumnDataCheckpointData& data) {
-    if (runs_checked) {
-      return runs_absent;
+    if (!runs_checked) {
+      runs_checked = true;
+      runs_absent = EveryRowDiffers<W, W>(data.rows.chunks);
     }
-    runs_checked = true;
-    bool any = false;
-    W last{};
-    for (const auto& chunk : data.rows.chunks) {
-      const size_t count = chunk.data.size();
-      SDB_ASSERT(chunk.data.GetVectorType() ==
-                   duckdb::VectorType::FLAT_VECTOR &&
-                 count != 0);
-      if (!duckdb::FlatVector::Validity(chunk.data).CannotHaveNull()) {
-        return false;
-      }
-      const W* values = duckdb::FlatVector::GetData<W>(chunk.data);
-      bool repeats = any && values[0] == last;
-      for (size_t i = 1; i < count; ++i) {
-        repeats |= values[i] == values[i - 1];
-      }
-      if (repeats) {
-        return false;
-      }
-      last = values[count - 1];
-      any = true;
-    }
-    runs_absent = any;
     return runs_absent;
   }
 

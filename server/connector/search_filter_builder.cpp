@@ -792,7 +792,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     markers_per_child =
       !whole && is_and &&
       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-        return IsStrictPredicate(*child) || IsNullTest(*child);
+        return IsStrictDisjunct(*child) || IsNullTest(*child);
       });
     if (whole || markers_per_child) {
       group = open(Negate(parent), group_is_union);
@@ -829,7 +829,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (markers_per_child && IsStrictPredicate(*child)) {
+    if (markers_per_child && IsStrictDisjunct(*child)) {
       std::vector<NullMarker> child_markers;
       CollectNullableMarkers(ctx, *child, child_markers);
       if (!child_markers.empty()) {

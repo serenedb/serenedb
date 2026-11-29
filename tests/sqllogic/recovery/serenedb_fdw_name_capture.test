@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+CREATE TABLE public.sfnc_docs (body TEXT);
+
+statement ok
+INSERT INTO public.sfnc_docs VALUES ('original');
+
+connection holder
+query
+SELECT pg_backup_start('sfnc') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfnc_copy && mkdir -p $__TEST_DIR__/sfnc_copy/engine_v1 && cp -r ${SDB_DATADIR}/engine_v1/wal $__TEST_DIR__/sfnc_copy/engine_v1/ && cp -r ${SDB_DATADIR}/engine_v1/store $__TEST_DIR__/sfnc_copy/engine_v1/ && cp ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfnc_copy/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+CREATE SERVER sfnc_archive FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfnc_copy', database '${__DATABASE__}');
+
+statement ok
+CREATE ROLE sfnc_tenant LOGIN PASSWORD 'sfnc_pw' CREATEDB;
+
+connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
+statement error
+CREATE DATABASE sfnc_archive;
+----
+db error: ERROR: database "sfnc_archive" already exists
+
+
+connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
+statement ok
+BEGIN;
+
+connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
+statement error
+CREATE DATABASE sfnc_archive;
+----
+db error: ERROR: database "sfnc_archive" already exists
+
+
+connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
+statement ok
+ROLLBACK;
+
+query
+SELECT body FROM sfnc_archive.public.sfnc_docs;
+----
+body
+original
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT body FROM sfnc_archive.public.sfnc_docs;
+----
+body
+original
+
+connection after_restart
+query
+SELECT count(*) AS databases FROM pg_database WHERE datname = 'sfnc_archive';
+----
+databases
+0

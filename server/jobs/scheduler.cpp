@@ -27,9 +27,11 @@
 #include <absl/time/time.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
+#include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/operator/date_trunc_operators.hpp>
@@ -208,10 +210,26 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       database->GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
     return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT, "Interrupted!"};
   }
+  const auto& database_name = database->GetName().GetIdentifierName();
+  if (!temporary) {
+    const auto in_database = roles->InDatabase(database_name);
+    const auto owner = in_database ? in_database->Access(job.owner) : nullptr;
+    bool connect = false;
+    catalog::ReadEntry<duckdb::DatabaseEntry>(
+      database_name, [&](const duckdb::DatabaseEntry& entry) {
+        connect =
+          owner && duckdb::Check<duckdb::AclMode::Connect>(*owner, entry);
+      });
+    if (!connect) {
+      return duckdb::ErrorData{
+        duckdb::ExceptionType::PERMISSION,
+        absl::StrCat("permission denied for database \"", database_name, "\"")};
+    }
+  }
   SystemConnection connection{
     {.user = user,
      .role = job.owner,
-     .database = database->GetName().GetIdentifierName(),
+     .database = database_name,
      .database_id = database->oid,
      .temporary = temporary},
     {.what = "job", .name = job.name.GetIdentifierName()}};

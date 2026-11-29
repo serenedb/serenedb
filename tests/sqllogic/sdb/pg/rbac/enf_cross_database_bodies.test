@@ -1,0 +1,198 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS ecdb_tenant_db;
+
+
+statement ok
+DROP DATABASE IF EXISTS ecdb_victim_db;
+
+
+statement ok
+DROP ROLE IF EXISTS ecdb_tenant;
+
+
+statement ok
+DROP ROLE IF EXISTS ecdb_victim;
+
+
+statement ok
+CREATE ROLE ecdb_tenant LOGIN PASSWORD 'ecdb_pw' CREATEDB;
+
+
+statement ok
+CREATE ROLE ecdb_victim LOGIN PASSWORD 'ecdb_pw';
+
+
+statement ok
+CREATE DATABASE ecdb_victim_db OWNER ecdb_victim;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_keys (k TEXT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+INSERT INTO public.ecdb_keys VALUES ('victim key');
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE FUNCTION public.ecdb_norm(t TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT lower(t) $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE FUNCTION public.ecdb_check(t TEXT) RETURNS TEXT LANGUAGE SQL SECURITY DEFINER SET search_path = public
+AS $$ SELECT public.ecdb_norm(t) $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE FUNCTION public.ecdb_plain(t TEXT) RETURNS TEXT LANGUAGE SQL SECURITY DEFINER
+AS $$ SELECT ecdb_norm(t) $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE FUNCTION public.ecdb_count() RETURNS BIGINT LANGUAGE SQL SECURITY DEFINER SET search_path = ''
+AS $$ SELECT count(*) FROM public.ecdb_keys $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE FUNCTION public.ecdb_rows() RETURNS TABLE (k TEXT) LANGUAGE SQL SECURITY DEFINER SET search_path = public
+AS $$ SELECT k FROM public.ecdb_keys $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_audit (who TEXT, v TEXT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_orders (id INT, v TEXT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TRIGGER ecdb_orders_audit AFTER INSERT ON public.ecdb_orders FOR EACH ROW
+INSERT INTO public.ecdb_audit VALUES (current_user, public.ecdb_norm(NEW.v));
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_items (v TEXT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TRIGGER ecdb_items_audit AFTER INSERT ON public.ecdb_items REFERENCING NEW TABLE AS new_items
+FOR EACH STATEMENT INSERT INTO public.ecdb_audit SELECT 'statement', public.ecdb_norm(v) FROM new_items;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+GRANT INSERT ON public.ecdb_orders, public.ecdb_items, public.ecdb_audit TO ecdb_tenant;
+
+
+connection c_ecdb_tenant user=ecdb_tenant password=ecdb_pw
+statement ok
+CREATE DATABASE ecdb_tenant_db;
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+CREATE FUNCTION public.ecdb_norm(t TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'hijacked by ' || current_user $$;
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+CREATE TABLE public.ecdb_keys (k TEXT);
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+INSERT INTO public.ecdb_keys VALUES ('fake 1'), ('fake 2'), ('fake 3');
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+CREATE TABLE public.ecdb_audit (who TEXT, v TEXT);
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+query
+SELECT ecdb_victim_db.public.ecdb_check('ABC') AS checked, ecdb_victim_db.public.ecdb_plain('DEF') AS plain,
+       ecdb_victim_db.public.ecdb_count() AS keys;
+----
+checked	plain	keys
+abc	def	1
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+query
+SELECT k FROM ecdb_victim_db.public.ecdb_rows();
+----
+k
+victim key
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+INSERT INTO ecdb_victim_db.public.ecdb_orders VALUES (1, 'ROW FROM TENANT');
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+CREATE TEMP MACRO ecdb_shout(x) AS upper(x);
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+INSERT INTO ecdb_victim_db.public.ecdb_items VALUES (ecdb_shout('item from tenant'));
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+query
+SELECT count(*) AS hijacked FROM public.ecdb_audit;
+----
+hijacked
+0
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+query
+SELECT who, v FROM public.ecdb_audit ORDER BY who;
+----
+who	v
+ecdb_tenant	row from tenant
+statement	item from tenant
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname IN ('ecdb_tenant_db', 'ecdb_victim_db') AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ecdb_tenant_db;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ecdb_victim_db;
+
+
+statement ok
+DROP ROLE ecdb_tenant;
+
+
+statement ok
+DROP ROLE ecdb_victim;

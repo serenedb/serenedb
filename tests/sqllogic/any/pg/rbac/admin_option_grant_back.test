@@ -1,0 +1,77 @@
+statement ok
+DROP ROLE IF EXISTS aogb_payroll;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_ana;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_bob;
+
+
+statement ok
+CREATE ROLE aogb_payroll;
+
+
+statement ok
+CREATE ROLE aogb_ana LOGIN PASSWORD 'aogb_pw';
+
+
+statement ok
+CREATE ROLE aogb_bob LOGIN PASSWORD 'aogb_pw';
+
+
+statement ok
+GRANT aogb_payroll TO aogb_ana WITH ADMIN OPTION;
+
+
+connection c_aogb_ana user=aogb_ana password=aogb_pw
+statement ok
+GRANT aogb_payroll TO aogb_bob WITH ADMIN OPTION;
+
+
+connection c_aogb_bob user=aogb_bob password=aogb_pw
+statement error
+GRANT aogb_payroll TO aogb_ana WITH ADMIN OPTION;
+----
+db error: ERROR: ADMIN option cannot be granted back to your own grantor
+
+
+connection c_aogb_bob user=aogb_bob password=aogb_pw
+statement ok
+GRANT aogb_payroll TO aogb_ana;
+
+
+connection c_aogb_ana user=aogb_ana password=aogb_pw
+statement error
+GRANT aogb_payroll TO postgres WITH ADMIN OPTION;
+----
+db error: ERROR: ADMIN option cannot be granted back to your own grantor
+
+
+statement ok
+REVOKE aogb_payroll FROM aogb_ana CASCADE;
+
+
+query
+SELECT member.rolname AS member, grantor.rolname AS grantor, m.admin_option
+FROM pg_auth_members m
+JOIN pg_roles member ON member.oid = m.member
+JOIN pg_roles grantor ON grantor.oid = m.grantor
+WHERE m.roleid = 'aogb_payroll'::regrole
+ORDER BY member, grantor;
+----
+member	grantor	admin_option
+
+
+statement ok
+DROP ROLE aogb_bob;
+
+
+statement ok
+DROP ROLE aogb_ana;
+
+
+statement ok
+DROP ROLE aogb_payroll;

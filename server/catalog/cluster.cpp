@@ -269,7 +269,8 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
 void RequireDatabaseUnused(duckdb::ClientContext& context,
                            duckdb::AttachedDatabase& database) {
   if (duckdb::DatabaseManager::GetDefaultDatabase(context) ==
-      database.GetName()) {
+        database.GetName() ||
+      ConnectionContext::Get(context).GetDatabaseId() == database.oid) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
                     ERR_MSG("cannot drop the currently open database"));
   }
@@ -301,6 +302,68 @@ void RequireDatabaseUnused(duckdb::ClientContext& context,
                            : absl::StrCat("There are ", others,
                                           " other sessions using the "
                                           "database.")));
+}
+
+struct MembershipGrant {
+  duckdb::Identifier member;
+  duckdb::idx_t member_oid;
+  duckdb::idx_t grantor;
+  bool admin;
+};
+
+enum class RevokePlan : uint8_t {
+  Keep,
+  RevokeAdmin,
+  Revoke,
+};
+
+std::vector<MembershipGrant> GrantsOf(EntrySet& roles,
+                                      duckdb::CatalogTransaction transaction,
+                                      duckdb::idx_t granted) {
+  std::vector<MembershipGrant> grants;
+  roles.Scan(transaction, [&](duckdb::CatalogEntry& entry) {
+    for (const auto& edge : entry.Cast<duckdb::RoleEntry>().MemberOf()) {
+      if (edge.role == granted) {
+        grants.push_back(
+          {entry.name, entry.oid, edge.grantor, edge.admin_option});
+      }
+    }
+  });
+  return grants;
+}
+
+void PlanRevoke(std::span<const MembershipGrant> grants,
+                std::vector<RevokePlan>& plans, size_t index, bool admin_only,
+                bool cascade) {
+  if (plans[index] == RevokePlan::Revoke ||
+      (plans[index] == RevokePlan::RevokeAdmin && admin_only)) {
+    return;
+  }
+  if (!grants[index].admin) {
+    if (!admin_only) {
+      plans[index] = RevokePlan::Revoke;
+    }
+    return;
+  }
+  plans[index] = admin_only ? RevokePlan::RevokeAdmin : RevokePlan::Revoke;
+  const auto holder = grants[index].member_oid;
+  for (size_t i = 0; i < grants.size(); ++i) {
+    if (grants[i].member_oid == holder && grants[i].admin &&
+        plans[i] == RevokePlan::Keep) {
+      return;
+    }
+  }
+  for (size_t i = 0; i < grants.size(); ++i) {
+    if (grants[i].grantor != holder || plans[i] == RevokePlan::Revoke) {
+      continue;
+    }
+    if (!cascade) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+                      ERR_MSG("dependent privileges exist"),
+                      ERR_HINT("Use CASCADE to revoke them too."));
+    }
+    PlanRevoke(grants, plans, i, false, cascade);
+  }
 }
 
 }  // namespace
@@ -552,71 +615,22 @@ void ClusterCatalog::RevokeMembership(duckdb::CatalogTransaction transaction,
     ApplyAlter(transaction, alter);
     return;
   }
-  struct Grant {
-    duckdb::Identifier member;
-    duckdb::idx_t member_oid;
-    duckdb::idx_t grantor;
-    bool admin;
-  };
-  enum class Plan : uint8_t {
-    Keep,
-    RevokeAdmin,
-    Revoke,
-  };
-  std::vector<Grant> grants;
-  _roles.Scan(transaction, [&](duckdb::CatalogEntry& entry) {
-    for (const auto& edge : entry.Cast<duckdb::RoleEntry>().MemberOf()) {
-      if (edge.role == granted->oid) {
-        grants.push_back(
-          {entry.name, entry.oid, edge.grantor, edge.admin_option});
-      }
-    }
-  });
-  const auto target = absl::c_find_if(grants, [&](const Grant& grant) {
-    return grant.member_oid == member->oid && grant.grantor == alter.grantor_id;
-  });
+  const auto grants = GrantsOf(_roles, transaction, granted->oid);
+  const auto target =
+    absl::c_find_if(grants, [&](const MembershipGrant& grant) {
+      return grant.member_oid == member->oid &&
+             grant.grantor == alter.grantor_id;
+    });
   if (target == grants.end()) {
     ApplyAlter(transaction, alter);
     return;
   }
-  std::vector<Plan> plans(grants.size(), Plan::Keep);
-  const auto plan = [&](this const auto& self, size_t index,
-                        bool admin_only) -> void {
-    if (plans[index] == Plan::Revoke ||
-        (plans[index] == Plan::RevokeAdmin && admin_only)) {
-      return;
-    }
-    if (!grants[index].admin) {
-      if (!admin_only) {
-        plans[index] = Plan::Revoke;
-      }
-      return;
-    }
-    plans[index] = admin_only ? Plan::RevokeAdmin : Plan::Revoke;
-    const auto holder = grants[index].member_oid;
-    for (size_t i = 0; i < grants.size(); ++i) {
-      if (grants[i].member_oid == holder && grants[i].admin &&
-          plans[i] == Plan::Keep) {
-        return;
-      }
-    }
-    for (size_t i = 0; i < grants.size(); ++i) {
-      if (grants[i].grantor != holder || plans[i] == Plan::Revoke) {
-        continue;
-      }
-      if (!alter.cascade) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-                        ERR_MSG("dependent privileges exist"),
-                        ERR_HINT("Use CASCADE to revoke them too."));
-      }
-      self(i, false);
-    }
-  };
+  std::vector<RevokePlan> plans(grants.size(), RevokePlan::Keep);
   const size_t revoked = target - grants.begin();
-  plan(revoked, alter.option_only);
+  PlanRevoke(grants, plans, revoked, alter.option_only, alter.cascade);
   ApplyAlter(transaction, alter);
   for (size_t i = 0; i < grants.size(); ++i) {
-    if (i == revoked || plans[i] != Plan::Revoke) {
+    if (i == revoked || plans[i] != RevokePlan::Revoke) {
       continue;
     }
     duckdb::AlterRoleInfo cascaded{grants[i].member};
@@ -714,7 +728,7 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("role \"", granted.GetIdentifierName(), "\" does not exist"));
   }
-  const auto roles = RolesOf(&context);
+  const auto roles = duckdb::SecuritySnapshot::Build(*this, transaction);
   const auto target_access = roles->Access(target->oid);
   if (!alter.revoke &&
       (role.oid == target->oid ||
@@ -725,16 +739,37 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
                             role.name.GetIdentifierName(), "\""));
   }
   alter.grant_role_id = target->oid;
-  if (alter.grantor_id) {
-    return;
-  }
-  alter.grantor_id = GrantorOfMembership(context);
-  if (alter.grantor_id != pg::kRootUser) {
-    if (const auto admin = roles->BestAdmin(alter.grantor_id, target->oid);
-        admin.IsValid()) {
-      alter.grantor_id = admin.GetIndex();
+  if (!alter.grantor_id) {
+    alter.grantor_id = GrantorOfMembership(context);
+    if (alter.grantor_id != pg::kRootUser) {
+      if (const auto admin = roles->BestAdmin(alter.grantor_id, target->oid);
+          admin.IsValid()) {
+        alter.grantor_id = admin.GetIndex();
+      }
     }
   }
+  if (alter.revoke || alter.admin_option != 1 ||
+      alter.grantor_id == pg::kRootUser) {
+    return;
+  }
+  if (role.oid != pg::kRootUser) {
+    const auto grants = GrantsOf(_roles, transaction, target->oid);
+    std::vector<RevokePlan> plans(grants.size(), RevokePlan::Keep);
+    for (size_t i = 0; i < grants.size(); ++i) {
+      if (grants[i].member_oid == role.oid) {
+        PlanRevoke(grants, plans, i, false, true);
+      }
+    }
+    for (size_t i = 0; i < grants.size(); ++i) {
+      if (grants[i].member_oid == alter.grantor_id && grants[i].admin &&
+          plans[i] == RevokePlan::Keep) {
+        return;
+      }
+    }
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+    ERR_MSG("ADMIN option cannot be granted back to your own grantor"));
 }
 
 void ClusterCatalog::AlterTablespace(duckdb::CatalogTransaction transaction,
@@ -919,7 +954,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
   auto& database = *entry;
   const auto attached = duckdb::DatabaseManager::Get(transaction.GetContext())
                           .GetDatabase(info.GetQualifiedName().Name());
-  if ((attached && !IsSereneDB(attached->GetCatalog())) ||
+  if ((attached && (!IsSereneDB(attached->GetCatalog()) ||
+                    attached->ForeignServer().IsValid())) ||
       !_databases.Create(transaction, std::move(entry))) {
     if (info.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT) {
       return nullptr;

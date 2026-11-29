@@ -46,13 +46,16 @@ def record(path, hit, found):
             "end_of_record\n")
 
 
-def test_the_report_counts_the_projects_built_with_coverage_without_what_they_vendor():
+def test_the_report_counts_only_the_code_the_profile_list_instruments():
     text = "".join([
         record("server/connector/scan/scan.cpp", 3, 4),
         record("third_party/duckdb/src/common/types/vector.cpp", 1, 2),
         record("third_party/duckdb/src/include/duckdb/common/types/vector.hpp", 2, 2),
         record("third_party/duckdb/third_party/fmt/format.cc", 0, 9),
+        record("third_party/duckdb/extension/tpcds/dsdgen/include/dsdgen.hpp", 0, 7),
+        record("third_party/duckdb_clickhouse/src/clickhouse_connection.cpp", 0, 3),
         record("third_party/curl/include/curl/curl.h", 0, 5),
+        record("/usr/include/ctype.h", 0, 9),
         record("third_party/re2/re2/re2.cc", 5, 10),
     ])
     written = []

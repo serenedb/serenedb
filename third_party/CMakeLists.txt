@@ -61,7 +61,7 @@ sdb_add_module(fast_float)
 set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
-sdb_add_module(simdjson)
+sdb_add_module(simdjson COVERAGE)
 
 ################################################################################
 ## YACLib
@@ -559,7 +559,7 @@ endif()
 set(ROARING_USE_CPM OFF CACHE BOOL "" FORCE)
 set(TEST_DATA_DIR tests/testdata/)
 set(BENCHMARK_DATA_DIR benchmarks/realdata/)
-sdb_add_module(croaring)
+sdb_add_module(croaring COVERAGE)
 unset(TEST_DATA_DIR)
 unset(BENCHMARK_DATA_DIR)
 if(ENABLE_ROARING_TESTS)

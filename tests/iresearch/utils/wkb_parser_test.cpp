@@ -33,10 +33,30 @@
 
 #include "gtest/gtest.h"
 
+#ifdef SERENEDB_HAVE_JEMALLOC
+#include <jemalloc/jemalloc.h>
+#endif
+
 namespace {
 
 using irs::geo::ParseShapeWKB;
 using irs::geo::ShapeContainer;
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+uint64_t ThreadAllocatedBytes() {
+  uint64_t epoch = 1;
+  size_t epoch_size = sizeof(epoch);
+  mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
+  uint64_t allocated = 0;
+  size_t size = sizeof(allocated);
+  if (mallctl("thread.allocated", &allocated, &size, nullptr, 0) != 0) {
+    return 0;
+  }
+  return allocated;
+}
+#else
+uint64_t ThreadAllocatedBytes() { return 0; }
+#endif
 
 // Little-endian WKB builder. Matches what native x86/arm emit by default.
 class WkbBuilder {
@@ -241,9 +261,18 @@ TEST(WkbParser, RejectsCountsBeyondInput) {
         .PutU32(little_endian ? type : std::byteswap(type))
         .PutU32(std::numeric_limits<uint32_t>::max());
       ShapeContainer shape;
+      const auto before = ThreadAllocatedBytes();
       EXPECT_NO_THROW({ EXPECT_FALSE(ParseShapeWKB(b.View(), shape)); });
+      EXPECT_LT(ThreadAllocatedBytes() - before, 1U << 20);
     }
   }
+}
+
+TEST(WkbParser, RejectsTruncatedCount) {
+  WkbBuilder b;
+  b.Header(2).PutU8(1);
+  ShapeContainer shape;
+  EXPECT_FALSE(ParseShapeWKB(b.View(), shape));
 }
 
 TEST(WkbParser, RejectsRingVertexCountBeyondInput) {
@@ -253,7 +282,9 @@ TEST(WkbParser, RejectsRingVertexCountBeyondInput) {
     b.PutXY(0.0, 0.0);
   }
   ShapeContainer shape;
+  const auto before = ThreadAllocatedBytes();
   EXPECT_NO_THROW({ EXPECT_FALSE(ParseShapeWKB(b.View(), shape)); });
+  EXPECT_LT(ThreadAllocatedBytes() - before, 1U << 20);
 }
 
 TEST(WkbParser, RejectsBadByteOrder) {

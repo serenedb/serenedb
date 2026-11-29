@@ -201,6 +201,7 @@ bool CopyInBatches::Ended() const {
 
 CopyBatchLease CopyInBatches::Next() {
   Lock lock{_waiters.lock};
+  bool spin = true;
   for (;;) {
     if (_taken != _pushed) {
       return CopyBatchLease{*this, *_window[_taken++ - _watermark]};
@@ -209,10 +210,12 @@ CopyBatchLease CopyInBatches::Next() {
     if (_finished || _aborted || std::exchange(_nudged, false)) {
       return {};
     }
-    if (SpinForPush(lock)) {
+    if (spin) {
+      spin = SpinForPush(lock);
       continue;
     }
     WaitForPush(lock);
+    spin = true;
   }
 }
 
@@ -232,6 +235,7 @@ bool CopyInBatches::SpinForPush(Lock& lock) {
     }
     changed = _changes.load(std::memory_order_acquire) != seen;
   } while (!changed && SteadyNanos() < deadline);
+  SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_spun");
   lock.lock();
   return changed;
 }

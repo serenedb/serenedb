@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <gtest/gtest.h>
 
@@ -42,6 +44,7 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
+#include "duckdb/common/fault_points.hpp"
 #include "pg/copy_batch_builder.h"
 #include "pg/copy_in_batches.h"
 #include "pg/copy_in_stream.h"
@@ -346,6 +349,44 @@ TEST(PgCopyInBatches, ConsumerRightAfterAPushTakesTheNextOneOrParks) {
     queue.Finish();
     EXPECT_FALSE(queue.Next());
   }
+}
+
+TEST(PgCopyInBatches, FinishAfterAConsumerSpunInVainEndsIt) {
+  constexpr std::string_view kSpun = "pause_copy_take_spun";
+  if (!duckdb::FaultPoints::Arm(kSpun)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  CopyInBatches queue;
+  std::atomic<bool> ended{false};
+  std::thread consumer{[&] {
+    while (queue.Next()) {
+    }
+    ended = true;
+  }};
+  const auto parked = [&] {
+    return duckdb::FaultPoints::Armed(absl::StrCat(kSpun, ":parked"));
+  };
+  for (size_t pushed = 0; pushed < 100 && !parked(); ++pushed) {
+    queue.Push(MakeBatch(std::to_string(pushed)), {});
+    const auto until =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+    while (!parked() && std::chrono::steady_clock::now() < until) {
+      std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+  }
+  ASSERT_TRUE(parked());
+  queue.Finish();
+  duckdb::FaultPoints::Arm(absl::StrCat(kSpun, ":release"));
+  const auto deadline =
+    std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!ended && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const bool ended_alone = ended;
+  queue.Abort();
+  consumer.join();
+  EXPECT_TRUE(ended_alone);
 }
 
 TEST(PgCopyInBatches, FailRethrowsAfterTheBatchesPushedBeforeIt) {

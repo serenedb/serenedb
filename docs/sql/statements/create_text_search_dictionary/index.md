@@ -10,7 +10,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `CREATE TEXT SEARCH DICTIONARY` statement defines a *text search dictionary* — the analyzer that turns raw text into the tokens stored in an [inverted index](../create_index/index.md). The dictionary controls every stage of that transformation: how text is split into tokens, how each token is normalized (case folding, accent folding, stemming) and which extra information (term positions, frequencies) is recorded for searching and ranking. The same dictionary is applied both when a column is indexed and when a full-text query runs against that column, so the data and the query are always analyzed the same way.
 
-What follows `AS` is an *analyzer expression*, a value of type `tokenizer`. Each stage of it is a call to a **template** — one analysis strategy, with its own options: split on word boundaries, cut on a delimiter, emit character n-grams, drop stop words. `|` chains stages, so every token one stage emits is re-analyzed by the next; a list merges stages over the same input; `transform_tokens` drops to plain SQL for anything no template covers. The statement evaluates the expression once, builds the analyzer it describes, checks it against the requested feature flags and stores it under the given name. Nothing is analyzed yet: the name is what `CREATE INDEX` and every full-text query refer to later, and because both sides run the same stored analyzer, a document and a query term are always reduced the same way.
+What follows `AS` is an *analyzer expression*, a value of type `tokenizer`. Each stage of it is a call to a **template** — one analysis strategy, with its own options: split on word boundaries, cut on a delimiter, emit character n-grams, drop stop words. `|` chains stages, so every token one stage emits is re-analyzed by the next; a list merges stages over the same input; a lambda drops to plain SQL for anything no template covers. The statement evaluates the expression once, builds the analyzer it describes, checks it against the requested feature flags and stores it under the given name. Nothing is analyzed yet: the name is what `CREATE INDEX` and every full-text query refer to later, and because both sides run the same stored analyzer, a document and a query term are always reduced the same way.
 
 Every template that analyzes text is also a scalar function of the same name, in two forms. Called with a value as its first argument it tokenizes that value: `split_text(body, case := 'lower')` produces what a dictionary created `AS split_text(case := 'lower')` produces for `body`. Called with options only, it returns the `tokenizer` itself, the same expression a dictionary stores, and [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs such an expression over a value: `ts_lexize(split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8'), body)`. Outside a dictionary a call with a value is the function form, so a `tokenizer` expression there gives the options that have a default by name. The per-template reference — options, defaults, errors, examples — lives with those functions, under [tokenizer functions](../../functions/search/tokenizers/index.md).
 
@@ -27,7 +27,7 @@ CREATE TEXT SEARCH DICTIONARY [IF NOT EXISTS] name AS <chain> [WITH (<flag> [, .
 <stage> := <template>(<arguments>)
          | generate_shingles(<chain>, <arguments>) | generate_wildcard_ngrams(<chain>, <arguments>)
          | [<chain>, <chain>, ...]
-         | transform_tokens(lambda <x>: <expression over x>)
+         | (lambda <x>: <expression over x>)
          | <dictionary name>
 ```
 
@@ -35,11 +35,11 @@ CREATE TEXT SEARCH DICTIONARY [IF NOT EXISTS] name AS <chain> [WITH (<flag> [, .
 - **Chain.** `a | b | c` runs the stages in order, each one re-analyzing every token the previous one produced, and creates a [`pipeline`](./pipeline/index.md); a single stage creates that template directly. Parentheses group, and `(a | b) | c` is the same three-step pipeline as `a | b | c`.
 - **Wrappers.** [`generate_shingles`](../../functions/search/tokenizers/generate_shingles.md) and [`generate_wildcard_ngrams`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) analyze the tokens of a nested analyzer, so they take a chain as their first argument: `generate_shingles(split_text_csv(' ') | normalize_tokens(case := 'lower'), 2, 3)`.
 - **Union.** A list of chains runs all of them over the same input and merges the tokens, which is the [`union`](./union.md) template: `[keyword(), generate_ngrams(2, 2)]`.
-- **SQL stages.** `transform_tokens(lambda x: <expression>)` runs a scalar SQL expression over every value it receives: in front of a tokenizer it preprocesses the value, behind one it rewrites each token, and a list result fans a value out into several tokens, as in `split_text_csv(',') | transform_tokens(lambda x: upper(trim(x)))`. The lambda takes exactly one parameter, the value, and sees nothing else. A call whose name is not a template or a function fails with a binder error that suggests the nearest function name.
+- **SQL stages.** `(lambda x: <expression>)` runs a scalar SQL expression over every value it receives: in front of a tokenizer it preprocesses the value, behind one it rewrites each token, and a list result fans a value out into several tokens, as in `split_text_csv(',') | (lambda x: upper(trim(x)))`. The lambda takes exactly one parameter, the value, and sees nothing else. A call whose name is not a template or a function fails with a binder error that suggests the nearest function name.
 - **Existing dictionaries.** A bare dictionary name, optionally schema-qualified, is a stage that runs that dictionary's analyzer, so `english_dict | remove_stopwords(['run'])` builds on a stored dictionary and `english_dict` alone duplicates one. The stage copies the dictionary's configuration as it stands when the new dictionary is created, so dropping or altering the source afterwards does not affect the copy; the source's feature flags are not copied. A dictionary is a stored analyzer rather than a function, so its name is callable nowhere: an expression names it as a stage, and [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs it over a value.
 - **Features.** `WITH (frequency, position)` carries the [feature flags](#feature-flags) and `help`, and nothing else: every analyzer option belongs in the expression.
 
-Inside a `transform_tokens` lambda the body is plain SQL, where a template name with a value is its function form: `transform_tokens(lambda x: split_text(x))` tokenizes every value with `split_text` and fans the tokens out.
+Inside a lambda the body is plain SQL, where a template name with a value is its function form: `(lambda x: split_text(x))` tokenizes every value with `split_text` and fans the tokens out.
 
 SQL expressions as stages:
 
@@ -93,7 +93,7 @@ Four more templates exist only inside an analyzer expression, because the expres
 | [`pipeline`](./pipeline/index.md) | `a \| b` | Chain analyzers, each re-analyzing the tokens of the one before |
 | [`union`](./union.md) | `[a, b]` | Merge the tokens of several analyzers over the same input |
 | [`keyword`](./keyword.md) | `keyword()` | Emit the whole input as one verbatim token |
-| [`sql`](./sql.md) | `transform_tokens(lambda x: x \|\| '!')` | Emit the result of a scalar expression over the value |
+| [`sql`](./sql.md) | `(lambda x: x \|\| '!')` | Emit the result of a scalar expression over the value |
 
 A stage may also be the name of a stored dictionary, which copies that dictionary's analyzer as it stands.
 

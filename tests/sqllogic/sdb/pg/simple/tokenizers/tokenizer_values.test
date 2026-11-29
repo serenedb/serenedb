@@ -50,7 +50,7 @@ tokens
 <slt:ignore>
 
 query
-SELECT ts_lexize(transform_tokens(lambda x: upper(trim(x))), '  abc ') AS tokens;
+SELECT ts_lexize((lambda x: upper(trim(x))), '  abc ') AS tokens;
 ----
 tokens
 {ABC}
@@ -62,10 +62,22 @@ tokens
 {bcd}
 
 query
-SELECT transform_tokens(lambda w: w || '!') AS t;
+SELECT split_text_csv(',') | (lambda w: w || '!') AS t;
 ----
 t
-transform_tokens(lambda w: (w || '!'))
+split_text_csv(delimiter := ',') | (lambda w: (w || '!'))
+
+query
+SELECT ts_lexize((lambda x: lower(x)) | split_text() | (lambda x: x || '!') | (lambda x: upper(x)), 'A B') AS tokens;
+----
+tokens
+{A!,B!}
+
+query
+SELECT ts_lexize(generate_shingles((lambda v: string_split(lower(v), ' ')), min_gram := 2, max_gram := 2), 'A B C') AS tokens;
+----
+tokens
+<slt:ignore>
 
 query
 SELECT ts_lexize(CASE WHEN length('x') = 1 THEN split_text(case := 'upper') ELSE keyword() END, 'a b') AS tokens;
@@ -100,13 +112,13 @@ t
 statement error
 SELECT ts_lexize('split_text(), keyword()'::tokenizer, 'a');
 ----
-db error: ERROR: ts_lexize(): "split_text(), keyword()" is not a tokenizer
+db error: ERROR: "split_text(), keyword()" is not a tokenizer
 
 
 statement error
 SELECT ts_lexize('upper(''x'')'::tokenizer, 'a');
 ----
-db error: ERROR: ts_lexize(): "upper('x')" is not a tokenizer
+db error: ERROR: "upper('x')" is not a tokenizer but VARCHAR
 
 
 statement error
@@ -170,20 +182,14 @@ db error: ERROR: split_text(): takes text or bytes, not a tokenizer
 
 
 statement error
-SELECT ts_lexize(transform_tokens('upper(x)'), 'a');
+SELECT ts_lexize((lambda x, y: x), 'a');
 ----
-db error: ERROR: <slt:ignore>
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
 
 
 statement error
-SELECT ts_lexize(transform_tokens(lambda x, y: x), 'a');
-----
-db error: ERROR: transform_tokens(): the lambda takes exactly one parameter
-HINT: transform_tokens(lambda x: upper(x))
-
-
-statement error
-SELECT ts_lexize(transform_tokens(lambda x: 'constant'), 'a');
+SELECT ts_lexize((lambda x: 'constant'), 'a');
 ----
 db error: ERROR: <slt:ignore>
 

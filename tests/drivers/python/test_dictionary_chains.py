@@ -71,14 +71,13 @@ TOKENIZERS = [
     ("remove_stopwords(['the', 'a'])", "remove_stopwords({x}, ['the', 'a'])"),
 ]
 
-# SQL stages are transform_tokens lambdas; their function form maps over the
-# list {l}.
+# SQL stages are lambdas; their function form maps over the list {l}.
 SQL_STAGES = [
-    ("transform_tokens(lambda x: upper(x))", "list_transform({l}, lambda x: upper(x))"),
-    ("transform_tokens(lambda x: trim(x))", "list_transform({l}, lambda x: trim(x))"),
-    ("transform_tokens(lambda x: replace(x, 'o', '0'))", "list_transform({l}, lambda x: replace(x, 'o', '0'))"),
-    ("transform_tokens(lambda x: string_split(x, ','))", "flatten(list_transform({l}, lambda x: string_split(x, ',')))"),
-    ("transform_tokens(lambda x: x)", "{l}"),
+    ("(lambda x: upper(x))", "list_transform({l}, lambda x: upper(x))"),
+    ("(lambda x: trim(x))", "list_transform({l}, lambda x: trim(x))"),
+    ("(lambda x: replace(x, 'o', '0'))", "list_transform({l}, lambda x: replace(x, 'o', '0'))"),
+    ("(lambda x: string_split(x, ','))", "flatten(list_transform({l}, lambda x: string_split(x, ',')))"),
+    ("(lambda x: x)", "{l}"),
 ]
 
 BYTE_ORIENTED = ("generate_sparse_ngrams",)

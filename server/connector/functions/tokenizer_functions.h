@@ -33,7 +33,7 @@ inline constexpr std::string_view kTokenizerValueTypeName = "tokenizer";
 
 duckdb::LogicalType TokenizerType();
 
-duckdb::ScalarFunction MakeTokenizerLexize();
+duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
 
 struct CompiledTokenizer {
   irs::analysis::TokenizerOptions options;

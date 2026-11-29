@@ -119,8 +119,7 @@ std::string FormatTSDictionaryHelp() {
     "CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> "
     "[WITH (frequency, position, norm, offset)]\n",
     "<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | "
-    "[<tokenizer>, ...] | transform_tokens(lambda <x>: <expression>) | "
-    "<dictionary name>\n",
+    "[<tokenizer>, ...] | (lambda <x>: <expression>) | <dictionary name>\n",
     "Required options may be given by position, the others only by name, as "
     "in split_text_icu('en_US', break := 'word')\n\n");
   for (const auto& group : tokenizer_options::kTokenizerSubgroups) {
@@ -148,7 +147,7 @@ std::string FormatTSDictionaryHelp() {
     AppendDescriptions(out, group.FlatOptions());
     absl::StrAppend(&out, "\n");
   }
-  absl::StrAppend(&out, "transform_tokens(lambda <x>: <expression>)\n",
+  absl::StrAppend(&out, "(lambda <x>: <expression>)\n",
                   "  an SQL stage: each value goes through the expression; a "
                   "list result fans out into several tokens\n\n");
   absl::StrAppend(&out, "<dictionary name>\n",

@@ -106,7 +106,7 @@ same
 t
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_pre AS transform_tokens(lambda x: lower(x)) | split_text_csv(',');
+CREATE TEXT SEARCH DICTIONARY expr_sql_pre AS (lambda x: lower(x)) | split_text_csv(',');
 
 query
 SELECT ts_lexize('expr_sql_pre', 'RED,Green');
@@ -115,7 +115,7 @@ ts_lexize
 {red,green}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_post AS split_text_csv(',') | transform_tokens(lambda x: upper(trim(x)));
+CREATE TEXT SEARCH DICTIONARY expr_sql_post AS split_text_csv(',') | (lambda x: upper(trim(x)));
 
 query
 SELECT ts_lexize('expr_sql_post', 'red, green ,blue');
@@ -125,7 +125,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY expr_sql_split AS
-    transform_tokens(lambda x: string_split(lower(x), ',')) | stem_words('en_US.UTF-8');
+    (lambda x: string_split(lower(x), ',')) | stem_words('en_US.UTF-8');
 
 query
 SELECT ts_lexize('expr_sql_split', 'Cats,RUNNING');
@@ -134,7 +134,7 @@ ts_lexize
 {cat,run}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_only AS transform_tokens(lambda x: regexp_split_to_array(lower(x), '\W+'));
+CREATE TEXT SEARCH DICTIONARY expr_sql_only AS (lambda x: regexp_split_to_array(lower(x), '\W+'));
 
 query
 SELECT ts_lexize('expr_sql_only', 'Hello, World! FOO bar');
@@ -143,10 +143,10 @@ ts_lexize
 {hello,world,foo,bar}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_string AS transform_tokens(lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_sql_string AS (lambda x: upper(x));
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_wrapped AS transform_tokens(lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_sql_wrapped AS (lambda x: upper(x));
 
 query
 SELECT ts_lexize('expr_sql_string', 'abc'), ts_lexize('expr_sql_wrapped', 'abc');
@@ -155,7 +155,7 @@ ts_lexize	ts_lexize
 {ABC}	{ABC}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_concat AS transform_tokens(lambda x: lower(x) || '!') | split_text_csv(',');
+CREATE TEXT SEARCH DICTIONARY expr_sql_concat AS (lambda x: lower(x) || '!') | split_text_csv(',');
 
 query
 SELECT ts_lexize('expr_sql_concat', 'A,B');
@@ -235,7 +235,7 @@ ts_lexize
 {abcd,ab,bc,cd}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_sql_list AS [transform_tokens(lambda x: upper(x)), transform_tokens(lambda x: lower(x))];
+CREATE TEXT SEARCH DICTIONARY expr_sql_list AS [(lambda x: upper(x)), (lambda x: lower(x))];
 
 query
 SELECT ts_lexize('expr_sql_list', 'Ab');
@@ -373,7 +373,7 @@ statement ok
 DROP TEXT SEARCH DICTIONARY expr_source;
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_identity AS transform_tokens(lambda x: x) WITH (frequency);
+CREATE TEXT SEARCH DICTIONARY expr_identity AS (lambda x: x) WITH (frequency);
 
 query
 SELECT ts_lexize('expr_identity', 'Hello World');
@@ -401,7 +401,7 @@ dropped	kept
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_lambda AS split_text_csv(',') | transform_tokens(lambda x: upper(trim(x)));
+CREATE TEXT SEARCH DICTIONARY expr_lambda AS split_text_csv(',') | (lambda x: upper(trim(x)));
 
 query
 SELECT ts_lexize('expr_lambda', 'red, green ,blue');
@@ -411,7 +411,7 @@ ts_lexize
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY expr_lambda_head AS
-    transform_tokens(lambda v: string_split(lower(v), ','))
+    (lambda v: string_split(lower(v), ','))
     | stem_words('en_US.UTF-8');
 
 query
@@ -421,7 +421,7 @@ ts_lexize
 {cat,run}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_lambda_identity AS transform_tokens(lambda x: x) WITH (frequency);
+CREATE TEXT SEARCH DICTIONARY expr_lambda_identity AS (lambda x: x) WITH (frequency);
 
 query
 SELECT ts_lexize('expr_lambda_identity', 'Hello World');
@@ -430,14 +430,14 @@ ts_lexize
 {"Hello World"}
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_lambda AS split_text_csv(',') | transform_tokens(lambda x, y: upper(x));
+CREATE TEXT SEARCH DICTIONARY bad_lambda AS split_text_csv(',') | (lambda x, y: upper(x));
 ----
-db error: ERROR: transform_tokens(): the lambda takes exactly one parameter
-HINT: transform_tokens(lambda x: upper(x))
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_lambda_last AS split_text_csv(',') | transform_tokens(lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_lambda_last AS split_text_csv(',') | (lambda x: upper(x));
 
 query
 SELECT ts_lexize('expr_lambda_last', 'red,green');
@@ -448,25 +448,24 @@ ts_lexize
 statement error
 CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
 ----
-db error: ERROR: text search dictionary "x" does not exist
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+Use SET lambda_syntax='ENABLE_SINGLE_ARROW' to revert to the deprecated behavior.
 
 
 statement ok
 SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
 
-statement error
+statement ok
 CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
-----
-db error: ERROR: text search dictionary "x" does not exist
-
 
 statement ok
 RESET lambda_syntax;
 
-query error
+query
 SELECT ts_lexize('expr_lambda_arrow', 'red,green');
 ----
-db error: ERROR: text search dictionary "expr_lambda_arrow" does not exist
+ts_lexize
+{RED,GREEN}
 
 
 statement ok
@@ -493,7 +492,7 @@ CREATE TEXT SEARCH DICTIONARY expr_help AS split_text() | stem_words('en_US.UTF-
 ----
 db error: ERROR: 
 CREATE TEXT SEARCH DICTIONARY <name> AS <tokenizer> [WITH (frequency, position, norm, offset)]
-<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | [<tokenizer>, ...] | transform_tokens(lambda <x>: <expression>) | <dictionary name>
+<tokenizer> := <template>(<options>) | <tokenizer> | <tokenizer> | [<tokenizer>, ...] | (lambda <x>: <expression>) | <dictionary name>
 Required options may be given by position, the others only by name, as in split_text_icu('en_US', break := 'word')
 
 split_text(case := 'none', break := 'alpha')
@@ -640,7 +639,7 @@ filter_tokens(lambda x: <predicate>, min_length := 0, max_length := 0)
   min_length  Drop tokens shorter than this many characters
   max_length  Drop tokens longer than this many characters; 0 means no limit
 
-transform_tokens(lambda <x>: <expression>)
+(lambda <x>: <expression>)
   an SQL stage: each value goes through the expression; a list result fans out into several tokens
 
 <dictionary name>
@@ -654,7 +653,7 @@ WITH (frequency, position, norm, offset)
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_nested AS transform_tokens(lambda x: split_text(lower(x), 'en_US.UTF-8'));
+CREATE TEXT SEARCH DICTIONARY bad_nested AS (lambda x: split_text(lower(x), 'en_US.UTF-8'));
 ----
 db error: ERROR: sql: invalid value in "case" parameter
 HINT: Text case conversion: none, lower, upper
@@ -674,7 +673,7 @@ Did you mean "pi"?
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_union AS transform_tokens(lambda x: "union"(x, keyword(), generate_ngrams(2, 2)));
+CREATE TEXT SEARCH DICTIONARY bad_union AS (lambda x: "union"(x, keyword(), generate_ngrams(2, 2)));
 ----
 db error: ERROR: sql: function "union": only built-in functions are allowed
 
@@ -686,7 +685,7 @@ db error: ERROR: "'abc'" is not a tokenizer but VARCHAR
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_no_input AS transform_tokens(lambda x: upper(x, 'x'));
+CREATE TEXT SEARCH DICTIONARY bad_no_input AS (lambda x: upper(x, 'x'));
 ----
 db error: ERROR: sql: No function matches the given name and argument types 'upper(VARCHAR, STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
@@ -720,7 +719,7 @@ Did you mean "generate_ngrams"?
 # An existing SQL function is never mistaken for a template typo.
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ok_real_fn AS split_text_csv(',') | transform_tokens(lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY ok_real_fn AS split_text_csv(',') | (lambda x: upper(x));
 
 
 statement error
@@ -731,7 +730,7 @@ Did you mean "textlen"?
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY bad_sql_nested AS transform_tokens(lambda x: lower(split_text(x, 'en_US.UTF-8')));
+CREATE TEXT SEARCH DICTIONARY bad_sql_nested AS (lambda x: lower(split_text(x, 'en_US.UTF-8')));
 ----
 db error: ERROR: sql: invalid value in "case" parameter
 HINT: Text case conversion: none, lower, upper
@@ -740,7 +739,7 @@ HINT: Text case conversion: none, lower, upper
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_list AS [keyword(), 'x'];
 ----
-db error: ERROR: tokenizer cannot contain column names
+db error: ERROR: text search dictionary "x" does not exist
 
 
 statement error

@@ -333,7 +333,9 @@ void RegisterTsLexize(duckdb::ExtensionLoader& loader) {
     MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY()},
            duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic,
            TsLexizeBind<TsLexizeFunctionConstant<1>>));
-  set.AddFunction(MakeTokenizerLexize());
+  set.AddFunction(MakeTokenizerLexize(TokenizerType()));
+  set.AddFunction(
+    MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));
   loader.RegisterFunction(std::move(set));
 }
 

@@ -619,6 +619,72 @@ QUERY PLAN
 ╰────────────────────────────────────────╯
 
 # ----------------------------------------------------------------------
+# ts_explain shows an open gap with no maximum.
+# ----------------------------------------------------------------------
+
+query
+SELECT ts_explain(og_pos.tableoid)::JSON->'phrase' AS phrase, split_part(ts_explain_json(ts_explain(og_pos.tableoid))->>'description', ' [', 1) AS description
+FROM og_pos
+WHERE b @@ ts_phrase('brown', [1, NULL], 'fox')
+ORDER BY BM25(og_pos.tableoid) DESC, a
+LIMIT 1;
+----
+phrase	description
+["brown",{"max":null,"min":1},"fox"]	weight(b:"brown ?{1,*} fox")
+
+query
+SELECT ts_explain(og_pos.tableoid)::JSON->'phrase' AS phrase, split_part(ts_explain_json(ts_explain(og_pos.tableoid))->>'description', ' [', 1) AS description
+FROM og_pos
+WHERE b @@ to_tsquery('"brown 0-* fox"')
+ORDER BY BM25(og_pos.tableoid) DESC, a
+LIMIT 1;
+----
+phrase	description
+["brown",{"max":null,"min":0},"fox"]	weight(b:"brown ?{0,*} fox")
+
+# ----------------------------------------------------------------------
+# A Lucene distance of 0-0 is the same position, not the next one.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 0-0 fox"') ORDER BY a;
+----
+a
+
+query
+SELECT a FROM og_txt WHERE b @@ to_tsquery('"brown 0-0 fox"') ORDER BY a;
+----
+a
+
+query
+SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 0-0 brown"') ORDER BY a;
+----
+a
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+query
+SELECT a FROM og_txt WHERE b @@ to_tsquery('"brown 0-0 brown"') ORDER BY a;
+----
+a
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# ----------------------------------------------------------------------
 # The values of an array column are contiguous, so an open gap matches across elements.
 # ----------------------------------------------------------------------
 

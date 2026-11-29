@@ -2170,6 +2170,33 @@ TEST_F(LuceneParserTest, PhraseTooWideIsRefused) {
     irs::ParseQuery(fresh_ctx, "\"a 2147483647-2147483647 b 1-1 c\""));
 }
 
+TEST_F(LuceneParserTest, NumberOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"fn:maxgaps(4294967296 fn:ordered(a b))",
+        "fn:maxwidth(4294967296 fn:ordered(a b))", "(a b c)@4294967298",
+        "fn:atLeast(4294967296 a b)", "fn:fuzzyTerm(a 4294967296)",
+        "fn:ngram(4294967296 a b)"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  EXPECT_TRUE(irs::ParseQuery(ctx, "4294967296"));
+}
+
+TEST_F(LuceneParserTest, PhraseGapZeroIsTheSamePosition) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 0-0 b\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto& b = *std::next(phrase.options().begin());
+  EXPECT_EQ(0, b.offs_min);
+  EXPECT_EQ(0, b.offs_max);
+}
+
 TEST_F(LuceneParserTest, PhraseGapAtTheLimit) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 2147483646-* b 0-1 c\""));
   ASSERT_EQ(1, Optional().filters.size());

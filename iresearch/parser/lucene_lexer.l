@@ -155,8 +155,10 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
                             }
 
 {DIGIT}+                    {
-                              fast_float::from_chars(yytext, yytext + yyleng,
-                                                     yylval->num.value);
+                              yylval->num.fits =
+                                fast_float::from_chars(yytext, yytext + yyleng,
+                                                       yylval->num.value)
+                                  .ec == std::errc{};
                               yylval->num.text = {yytext,
                                                   static_cast<size_t>(yyleng)};
                               return NUMBER;

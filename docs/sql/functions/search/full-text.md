@@ -657,7 +657,7 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 | `a*~N` | Fuzzy prefix: tokens that start within edit distance `N` of `a`, as [`ts_levenshtein`](#ts_levenshtein) with `starts_with := true`. A bare `~` allows two edits. Also a phrase part, `"a b*~N"`; write `"a b\*\~N"` to search those characters instead, as the column's dictionary analyzes them. |
 | `"a b"` | Phrase match. |
 | `"a b"~N` | Proximity phrase: `a` and `b` within `N` positions. |
-| `"a N-M b"` | Phrase gap: `b` at a distance of `N` to `M` from `a` (`1` is adjacent). |
+| `"a N-M b"` | Phrase gap: `b` at a distance of `N` to `M` from `a` (`1` is adjacent, `0` the same position). |
 | `"a N-* b"` | Open phrase gap: `b` at least `N` positions after `a`, at any distance. |
 | `fn:ordered(a b c)` | The words in this order, at any distance. |
 | `(a b)` | Grouping. |

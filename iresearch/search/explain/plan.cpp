@@ -47,6 +47,7 @@
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
 namespace {
@@ -85,8 +86,10 @@ std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
   for (size_t i = 0; i != words.size(); ++i) {
     auto& position = words[i];
     if (i != 0) {
-      position.gap_min = query.positions[i].offs_min - 1;
-      position.gap_max = query.positions[i].offs_max - 1;
+      const auto& gap = query.positions[i];
+      position.open = gap.offs_max == pos_limits::kOpenGap;
+      position.gap_min = std::max(gap.offs_min, 1U) - 1;
+      position.gap_max = position.open ? 0 : std::max(gap.offs_max, 1U) - 1;
     }
     for (auto j = state.offsets[i]; j != state.offsets[i + 1]; ++j) {
       const auto* name = names.Find(*state.reader, state.metas[j]);

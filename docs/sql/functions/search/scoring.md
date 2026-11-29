@@ -348,7 +348,7 @@ The explanation is a tree of objects, and clients receive it as `json`. Every ob
 | `clauses` | The clauses a `sum` or `max` combines. Optional clauses that the row does not match are left out. |
 | `parts` | The terms of a phrase or an n-gram match: the idf of each term, which its `idf` adds up, or with `lm_jm`, `lm_dirichlet`, `indri_dirichlet` and `dfi`, the score of each term, which the clause adds up. |
 | `column`, `term` | The column and the term a clause matched; `terms` lists several terms of one clause. |
-| `phrase`, `slop` | A phrase's words in order: `null` for each word the phrase skips, `{"min": m, "max": n}` for a gap of `m` to `n` words, and an array for a position several words can fill, such as the words a prefix in the phrase expanded to. `slop` is the slop of a sloppy phrase. |
+| `phrase`, `slop` | A phrase's words in order: `null` for each word the phrase skips, `{"min": m, "max": n}` for a gap of `m` to `n` words, `{"min": m, "max": null}` for an open gap of at least `m` words, and an array for a position several words can fill, such as the words a prefix in the phrase expanded to. `slop` is the slop of a sloppy phrase. |
 | `scorer` | The scorer function of a clause, such as `bm25(k1=1.2, b=0.75)`. |
 | `scored` | `false` for a clause excluded from scoring with [`::score(NULL)`](#score-modifier): it matched and added nothing. |
 | `note` | Why a clause scores `0`, or only its boost, without an expression; on an input, how it was counted, such as a `dl` of `1` on a column without the [`norm`](#requirements) flag. |
@@ -368,7 +368,7 @@ The names in `inputs` are:
 | `p` | The term's share of all text in the column, `(ttf + 1) / (L + 1)`, from its occurrences `ttf` over all rows; with `mu` or `lambda`, the smoothing parameter of a language model. |
 | `expected` | For DFI, the term's occurrences in the row if they were spread evenly, `p * dl`. |
 | `value` | The score of `constant(value)`. |
-| `count`, `scale` | For a sloppy phrase or an n-gram similarity match, `freq` is computed as `count * scale`: the matches in the row weighted by how well they match. A scorer without `freq` multiplies by `scale` directly. |
+| `count`, `scale` | For a sloppy phrase, a phrase with an open gap or an n-gram similarity match, `freq` is computed as `count * scale`: the matches in the row weighted by how well they match. A scorer without `freq` multiplies by `scale` directly. |
 | `scale`, `score` | For an n-gram similarity match that needs every n-gram of the query the column contains, the clause scores `scale * score`: the scorer's `score`, weighted by `scale`, the share of the query's n-grams the column contains. |
 | `constant` | In a `sum` or `max`, the score of clauses every row matches. |
 

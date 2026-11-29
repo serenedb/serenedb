@@ -1559,7 +1559,7 @@ yyreduce:
 
   case 38: /* base_term: group AT NUMBER  */
 #line 198 "iresearch/parser/lucene_parser.y"
-                                    { ctx.SetMinMatch((yyvsp[-2].filter), (yyvsp[0].num).value); (yyval.filter) = (yyvsp[-2].filter); }
+                                    { ctx.SetMinMatch((yyvsp[-2].filter), ctx.Count((yyvsp[0].num))); (yyval.filter) = (yyvsp[-2].filter); }
 #line 1563 "iresearch/parser/lucene_parser.cpp"
     break;
 
@@ -1684,7 +1684,7 @@ yyreduce:
 
   case 61: /* ngram_expr: FN_FUZZY LPAREN TERM NUMBER RPAREN  */
 #line 246 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), (yyvsp[-1].num).value); }
+                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), ctx.Count((yyvsp[-1].num))); }
 #line 1688 "iresearch/parser/lucene_parser.cpp"
     break;
 
@@ -1720,7 +1720,7 @@ yyreduce:
 
   case 67: /* ngram_expr: FN_ATLEAST LPAREN NUMBER $@8 fn_terms RPAREN  */
 #line 255 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnAtLeast((yyvsp[-3].num).value); }
+                                    { (yyval.filter) = &ctx.EndFnAtLeast(ctx.Count((yyvsp[-3].num))); }
 #line 1724 "iresearch/parser/lucene_parser.cpp"
     break;
 
@@ -1744,7 +1744,7 @@ yyreduce:
 
   case 71: /* ngram_expr: FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN $@10 fn_terms RPAREN RPAREN  */
 #line 262 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxGaps((yyvsp[-6].num).value); }
+                                    { (yyval.filter) = &ctx.EndFnMaxGaps(ctx.Count((yyvsp[-6].num))); }
 #line 1748 "iresearch/parser/lucene_parser.cpp"
     break;
 
@@ -1756,7 +1756,7 @@ yyreduce:
 
   case 73: /* ngram_expr: FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN $@11 fn_terms RPAREN RPAREN  */
 #line 264 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxWidth((yyvsp[-6].num).value); }
+                                    { (yyval.filter) = &ctx.EndFnMaxWidth(ctx.Count((yyvsp[-6].num))); }
 #line 1760 "iresearch/parser/lucene_parser.cpp"
     break;
 
@@ -1804,7 +1804,7 @@ yyreduce:
 
   case 87: /* threshold: NUMBER  */
 #line 296 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.fnum) = static_cast<float>((yyvsp[0].num).value); }
+                                    { (yyval.fnum) = static_cast<float>(ctx.Count((yyvsp[0].num))); }
 #line 1808 "iresearch/parser/lucene_parser.cpp"
     break;
 

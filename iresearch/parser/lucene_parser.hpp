@@ -153,7 +153,7 @@ union YYSTYPE
     StringSpan sv;
     // A number is a count where one is asked for and a term everywhere else,
     // so it carries both what it means and what it said.
-    struct { int value; StringSpan text; } num;
+    struct { int value; bool fits; StringSpan text; } num;
     struct { bool has_value; float value; } fuzzy;
     // A float is a threshold where one is asked for and a term everywhere
     // else, the same way a number is.

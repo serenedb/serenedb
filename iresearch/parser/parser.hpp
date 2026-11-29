@@ -95,6 +95,7 @@ struct ParserContext {
   std::string_view fn_other;
   size_t offs_min{0};
   size_t offs_max{0};
+  bool has_gap{false};
 
   ParserContext(irs::BooleanFilter& root, irs::field_id field_id,
                 irs::DictRef dict, irs::analysis::Tokenizer& tokenizer)
@@ -251,8 +252,7 @@ struct ParserContext {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     phrase = &f;
-    offs_min = 0;
-    offs_max = 0;
+    has_gap = false;
   }
 
   irs::ByPhrase& EndPhrase() {
@@ -274,6 +274,16 @@ struct ParserContext {
   void SetGap(size_t min, size_t max) {
     offs_min = min;
     offs_max = max;
+    has_gap = true;
+  }
+
+  int Count(const auto& number) {
+    if (!number.fits) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("number out of range: ", std::string_view{number.text}));
+    }
+    return number.value;
   }
 
   void SetSlop(irs::Filter* f, int slop) {
@@ -336,7 +346,7 @@ struct ParserContext {
         }
       }
       if (end < tokens.size()) {
-        offs_min = offs_max = pos[end] - pos[i];
+        SetGap(pos[end] - pos[i], pos[end] - pos[i]);
       }
       i = end;
     }
@@ -672,11 +682,9 @@ struct ParserContext {
   Part& Emplace() {
     SDB_ASSERT(phrase != nullptr);
     auto* options = phrase->mutable_options();
-    auto& part = offs_min == 0 && offs_max == 0
-                   ? options->push_back<Part>()
-                   : options->push_back<Part>(offs_min, offs_max);
-    offs_min = 0;
-    offs_max = 0;
+    auto& part = has_gap ? options->push_back<Part>(offs_min, offs_max)
+                         : options->push_back<Part>();
+    has_gap = false;
     return part;
   }
 

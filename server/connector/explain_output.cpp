@@ -182,7 +182,7 @@ class Emitter {
     };
     absl::InlinedVector<Element, 8> elements;
     for (const auto& position : subject.phrase) {
-      if (position.gap_min != position.gap_max) {
+      if (position.open || position.gap_min != position.gap_max) {
         elements.push_back({&position, true});
       } else {
         elements.insert(elements.end(), position.gap_min, {nullptr, true});
@@ -200,7 +200,11 @@ class Emitter {
             return duckdb::string_t{j == 0 ? "max" : "min"};
           },
           [&](duckdb::idx_t j) {
-            Whole(j == 0 ? position->gap_max : position->gap_min);
+            if (j == 0 && position->open) {
+              _builder->EmitNull();
+            } else {
+              Whole(j == 0 ? position->gap_max : position->gap_min);
+            }
           });
       } else if (position->terms.size() == 1) {
         Term(subject, position->terms.front());
@@ -486,13 +490,15 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
         break;
       case VariantLogicalType::OBJECT: {
         uint64_t min = 0;
-        uint64_t max = 0;
+        std::string max = "0";
         for (const auto& entry : element.GetObjectChildren()) {
           const auto key = View(entry.key);
           if (key == "min") {
             min = WholeOf(entry.value);
           } else if (key == "max") {
-            max = WholeOf(entry.value);
+            max = Is(entry.value, VariantLogicalType::VARIANT_NULL)
+                    ? "*"
+                    : absl::StrCat(WholeOf(entry.value));
           }
         }
         absl::StrAppend(&text, "?{", min, ",", max, "}");

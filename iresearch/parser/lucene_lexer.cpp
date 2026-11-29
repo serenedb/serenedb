@@ -1186,8 +1186,10 @@ YY_RULE_SETUP
 case 40:
 YY_RULE_SETUP
 {
-                              fast_float::from_chars(yytext, yytext + yyleng,
-                                                     yylval->num.value);
+                              yylval->num.fits =
+                                fast_float::from_chars(yytext, yytext + yyleng,
+                                                       yylval->num.value)
+                                  .ec == std::errc{};
                               yylval->num.text = {yytext,
                                                   static_cast<size_t>(yyleng)};
                               return NUMBER;

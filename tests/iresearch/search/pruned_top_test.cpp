@@ -250,7 +250,7 @@ bool Deleted(Deletes deletes, doc_id_t i) noexcept {
   const doc_id_t doc = irs::doc_limits::min() + i;
   const auto chunk = doc >> 16;
   const auto low = doc & 0xFFFF;
-  const bool array = low % 997 == 0;
+  const bool array = low % 4999 == 0;
   const bool bitset = low % 3 == 0;
   const bool run = low >= 1000 && low < 3000;
   switch (deletes) {

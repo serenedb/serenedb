@@ -603,13 +603,8 @@ sdb_add_module(fmt)
 ################################################################################
 
 set(NANOARROW_IPC ON CACHE BOOL "" FORCE)
-set(NANOARROW_IPC_WITH_ZSTD ON CACHE BOOL "" FORCE)
-set(NANOARROW_IPC_WITH_LZ4 ON CACHE BOOL "" FORCE)
-file(WRITE ${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/zstd-config.cmake "")
-add_library(zstd::libzstd_static INTERFACE IMPORTED)
-target_link_libraries(zstd::libzstd_static INTERFACE libzstd_static)
-set(LZ4_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/lz4/lib)
-set(LZ4_LIBRARIES lz4_static)
+set(NANOARROW_IPC_WITH_ZSTD OFF CACHE BOOL "" FORCE)
+set(NANOARROW_IPC_WITH_LZ4 OFF CACHE BOOL "" FORCE)
 sdb_add_module(nanoarrow NO_WARNINGS)
 set_target_properties(flatccrt PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 

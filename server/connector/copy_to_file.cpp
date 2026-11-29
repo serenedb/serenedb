@@ -194,7 +194,8 @@ duckdb::unique_ptr<duckdb::GlobalFunctionData> InitGlobal(
   auto g = duckdb::make_uniq<CopyToFileGlobal>();
   const auto separator = bind.RowSeparator();
   g->file = duckdb::make_uniq<duckdb::CopyFileWriter>(
-    context, file_path, bind.Compression(), std::string{separator});
+    context, file_path, bind.Compression(), std::string{separator},
+    bind.CompressionLevel());
   g->strip = separator.size();
   g->encoding = bind.Encoding();
   message::Buffer header{kBufferChunkMin, kBufferChunkMax};

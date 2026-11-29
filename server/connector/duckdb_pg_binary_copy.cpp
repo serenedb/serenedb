@@ -48,11 +48,12 @@
 namespace sdb::connector {
 namespace {
 
-void CheckBinaryOptions(const duckdb::CopyInfo& info, bool from) {
-  duckdb::CheckCopyFormatOptions(
-    duckdb::ParseCopyFormatOptions(duckdb::CopyFormat::BINARY, from,
-                                   info.options),
-    from);
+duckdb::CopyFormatOptions CheckBinaryOptions(const duckdb::CopyInfo& info,
+                                             bool from) {
+  auto options = duckdb::ParseCopyFormatOptions(duckdb::CopyFormat::BINARY,
+                                                from, info.options);
+  duckdb::CheckCopyFormatOptions(options, from);
+  return options;
 }
 
 sdb::pg::SerializationContext BinaryCopyContext(
@@ -83,14 +84,22 @@ class PgBinaryCopyEncoder final : public CopyChunkEncoder {
 
 class PgBinaryCopyBindData final : public CopyToFileBindData {
  public:
-  explicit PgBinaryCopyBindData(duckdb::vector<duckdb::LogicalType> types)
-    : _sql_types{std::move(types)} {}
+  PgBinaryCopyBindData(duckdb::vector<duckdb::LogicalType> types,
+                       std::optional<int64_t> compression_level)
+    : _sql_types{std::move(types)}, _compression_level{compression_level} {}
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<PgBinaryCopyBindData>(_sql_types);
+    return duckdb::make_uniq<PgBinaryCopyBindData>(_sql_types,
+                                                   _compression_level);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return _sql_types == other.Cast<PgBinaryCopyBindData>()._sql_types;
+    const auto& o = other.Cast<PgBinaryCopyBindData>();
+    return _sql_types == o._sql_types &&
+           _compression_level == o._compression_level;
+  }
+
+  std::optional<int64_t> CompressionLevel() const final {
+    return _compression_level;
   }
 
   std::unique_ptr<CopyChunkEncoder> MakeEncoder(
@@ -113,14 +122,15 @@ class PgBinaryCopyBindData final : public CopyToFileBindData {
 
  private:
   duckdb::vector<duckdb::LogicalType> _sql_types;
+  std::optional<int64_t> _compression_level;
 };
 
 duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
   const duckdb::vector<duckdb::Identifier>&,
   const duckdb::vector<duckdb::LogicalType>& sql_types) {
-  CheckBinaryOptions(input.info, false);
-  return duckdb::make_uniq<PgBinaryCopyBindData>(sql_types);
+  return duckdb::make_uniq<PgBinaryCopyBindData>(
+    sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }
 
 struct PgBinaryCopyFromBindData final : public duckdb::TableFunctionData {

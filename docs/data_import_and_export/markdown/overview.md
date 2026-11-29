@@ -127,7 +127,7 @@ SELECT 1;
 
 ## Reading Several Files
 
-Each function takes a path, a glob such as `docs/*.md` or `docs/**/*.md`, a directory, for its `.md` and `.markdown` files without its subdirectories, or a list of these. Every file must end in `.md` or `.markdown`. `filename = true`, or `include_filepath = true`, adds a `filename` column with the path of each row's file:
+Each function takes a path, a glob such as `docs/*.md` or `docs/**/*.md`, a directory, for its `.md` and `.markdown` files without its subdirectories, or a list of these. Every file must end in `.md` or `.markdown`, or in one of them and `.gz` or `.zst` for a `gzip` or `zstd` file, which is decompressed as it is read. `filename = true`, or `include_filepath = true`, adds a `filename` column with the path of each row's file:
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_006" />
 
@@ -137,7 +137,7 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_007" />
 
-A file larger than `maximum_file_size` is an error, with `ignore_errors` as well.
+A file larger than `maximum_file_size` is an error, with `ignore_errors` as well; a compressed file must not exceed it either before or after it is decompressed.
 
 ## Parameters
 
@@ -176,19 +176,21 @@ A file larger than `maximum_file_size` is an error, with `ignore_errors` as well
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_010" />
 
-| Name                  | Description                                                                                                      | Type      | Default        |
-| :-------------------- | :--------------------------------------------------------------------------------------------------------------- | :-------- | :------------- |
-| `markdown_mode`       | `table`, `document`, or `blocks` (also `duck_block`).                                                            | `VARCHAR` | `table`        |
-| `header`              | Write the row of column names and the alignment row. `table` mode.                                               | `BOOL`    | `true`         |
-| `escape_pipes`        | Put a backslash before each pipe character in a value. `table` mode.                                             | `BOOL`    | `true`         |
-| `escape_newlines`     | Write a line break in a value as `<br>`. `table` mode.                                                           | `BOOL`    | `true`         |
-| `null_value`          | The text written for `NULL`. `table` mode.                                                                       | `VARCHAR` | (empty)        |
-| `level_column`        | The column with the heading level of a section, or the nesting depth of a block.                                 | `VARCHAR` | `level`        |
-| `title_column`        | The column with the heading text of a section. `document` mode.                                                  | `VARCHAR` | `title`        |
-| `content_column`      | The column with the text of a section or a block.                                                                | `VARCHAR` | `content`      |
-| `frontmatter`         | Text written as frontmatter at the start of the file. `document` mode.                                           | `VARCHAR` | (empty)        |
-| `blank_lines`         | The number of blank lines written after each section. `document` mode.                                           | `INTEGER` | `1`            |
-| `kind_column`         | The column with the `kind` of a block. `blocks` mode.                                                            | `VARCHAR` | `kind`         |
-| `element_type_column` | The column with the `element_type` of a block. `blocks` mode.                                                    | `VARCHAR` | `element_type` |
-| `encoding_column`     | The column with the `encoding` of a block. `blocks` mode.                                                        | `VARCHAR` | `encoding`     |
-| `attributes_column`   | The column with the `attributes` of a block. `blocks` mode.                                                      | `VARCHAR` | `attributes`   |
+| Name                  | Description                                                                                                                              | Type      | Default                        |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :-------- | :----------------------------- |
+| `markdown_mode`       | `table`, `document`, or `blocks` (also `duck_block`).                                                                                    | `VARCHAR` | `table`                        |
+| `header`              | Write the row of column names and the alignment row. `table` mode.                                                                       | `BOOL`    | `true`                         |
+| `escape_pipes`        | Put a backslash before each pipe character in a value. `table` mode.                                                                     | `BOOL`    | `true`                         |
+| `escape_newlines`     | Write a line break in a value as `<br>`. `table` mode.                                                                                   | `BOOL`    | `true`                         |
+| `null_value`          | The text written for `NULL`. `table` mode.                                                                                               | `VARCHAR` | (empty)                        |
+| `compression`         | `none`, `gzip` or `zstd`.                                                                                                                | `VARCHAR` | from the file name             |
+| `compression_level`   | The level of a `gzip` file, from 0 to 9, or of a `zstd` file, from -131072 to 22. A lower level compresses faster, a higher one smaller. | `BIGINT`  | `6` for `gzip`, `3` for `zstd` |
+| `level_column`        | The column with the heading level of a section, or the nesting depth of a block.                                                         | `VARCHAR` | `level`                        |
+| `title_column`        | The column with the heading text of a section. `document` mode.                                                                          | `VARCHAR` | `title`                        |
+| `content_column`      | The column with the text of a section or a block.                                                                                        | `VARCHAR` | `content`                      |
+| `frontmatter`         | Text written as frontmatter at the start of the file. `document` mode.                                                                   | `VARCHAR` | (empty)                        |
+| `blank_lines`         | The number of blank lines written after each section. `document` mode.                                                                   | `INTEGER` | `1`                            |
+| `kind_column`         | The column with the `kind` of a block. `blocks` mode.                                                                                    | `VARCHAR` | `kind`                         |
+| `element_type_column` | The column with the `element_type` of a block. `blocks` mode.                                                                            | `VARCHAR` | `element_type`                 |
+| `encoding_column`     | The column with the `encoding` of a block. `blocks` mode.                                                                                | `VARCHAR` | `encoding`                     |
+| `attributes_column`   | The column with the `attributes` of a block. `blocks` mode.                                                                              | `VARCHAR` | `attributes`                   |

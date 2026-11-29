@@ -102,7 +102,8 @@ class PgTextCopyBindData final : public CopyToFileBindData {
            _options.escape == o._options.escape &&
            _options.null_str == o._options.null_str &&
            _options.header == o._options.header &&
-           _options.compression == o._options.compression;
+           _options.compression == o._options.compression &&
+           _options.compression_level == o._options.compression_level;
   }
 
   std::unique_ptr<CopyChunkEncoder> MakeEncoder(
@@ -135,6 +136,10 @@ class PgTextCopyBindData final : public CopyToFileBindData {
     return _options.compression;
   }
 
+  std::optional<int64_t> CompressionLevel() const final {
+    return _options.compression_level;
+  }
+
   std::string_view RowSeparator() const final {
     return _options.suffix.empty() ? std::string_view{} : _options.new_line;
   }
@@ -158,12 +163,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
   auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
-  const auto& compression = options.compression;
-  if ((compression == duckdb::FileCompressionType::GZIP ||
-       compression == duckdb::FileCompressionType::ZSTD) &&
-      !duckdb::IsFileCompressed(input.file_extension, compression)) {
-    input.file_extension += duckdb::CompressionExtensionFromType(compression);
-  }
+  duckdb::AppendCompressionExtension(input.file_extension, options.compression);
   auto formats = CopyFieldFormats(options, CopyNames(names));
   return duckdb::make_uniq<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));

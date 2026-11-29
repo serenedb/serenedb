@@ -51,6 +51,7 @@ class CopyToFileBindData : public duckdb::FunctionData {
   virtual duckdb::FileCompressionType Compression() const {
     return duckdb::FileCompressionType::AUTO_DETECT;
   }
+  virtual std::optional<int64_t> CompressionLevel() const { return {}; }
   virtual std::string_view RowSeparator() const { return {}; }
   virtual std::optional<duckdb::TextEncoding> Encoding() const { return {}; }
 };

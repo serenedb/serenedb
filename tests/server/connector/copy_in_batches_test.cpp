@@ -23,6 +23,7 @@
 #include <absl/strings/str_join.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -51,7 +52,6 @@ using sdb::pg::CopyBatchBuilder;
 using sdb::pg::CopyBatchFormat;
 using sdb::pg::CopyBatchLease;
 using sdb::pg::CopyInBatches;
-using sdb::pg::CopyTake;
 
 std::string Join(const CopyBatch& batch) {
   std::string out;
@@ -289,10 +289,6 @@ std::unique_ptr<CopyBatch> MakeBatch(std::string bytes) {
   return batch;
 }
 
-duckdb::TableFunctionInput NoInput() {
-  return duckdb::TableFunctionInput{nullptr, nullptr, nullptr};
-}
-
 TEST(PgCopyInBatches, NextReadsInOrderUntilFinish) {
   CopyInBatches queue;
   for (int i = 0; i < 3; ++i) {
@@ -306,156 +302,29 @@ TEST(PgCopyInBatches, NextReadsInOrderUntilFinish) {
     EXPECT_EQ(Join(*batch), std::to_string(i));
   }
   EXPECT_FALSE(queue.Next());
-  EXPECT_EQ(queue.RetainedBytes(), 0);
 }
 
-TEST(PgCopyInBatches, TakeHandsOutBatches) {
+TEST(PgCopyInBatches, WaitingConsumerSignalsStarvationUntilPush) {
   CopyInBatches queue;
-  for (int i = 0; i < 5; ++i) {
-    queue.Push(MakeBatch(std::to_string(i)), {});
-  }
-  queue.Finish();
-  auto input = NoInput();
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(input, 3, taken), CopyTake::Batches);
-  ASSERT_EQ(taken.size(), 3);
-  ASSERT_EQ(queue.Take(input, 3, taken), CopyTake::Batches);
-  ASSERT_EQ(taken.size(), 5);
-  for (uint64_t i = 0; i < taken.size(); ++i) {
-    EXPECT_EQ(taken[i]->seq, i);
-  }
-  EXPECT_EQ(queue.Take(input, 3, taken), CopyTake::End);
-  EXPECT_FALSE(queue.TryTake(1, taken));
-  EXPECT_EQ(queue.RetainedBytes(), 5);
-  taken.clear();
-  EXPECT_EQ(queue.RetainedBytes(), 0);
-}
-
-struct BlockingInput {
-  BlockingInput() {
-    input.interrupt_state = &state;
-    input.results_execution_mode =
-      duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR;
-  }
-
-  duckdb::shared_ptr<duckdb::InterruptDoneSignalState> signal =
-    duckdb::make_shared_ptr<duckdb::InterruptDoneSignalState>();
-  duckdb::InterruptState state{
-    duckdb::weak_ptr<duckdb::InterruptDoneSignalState>{signal}};
-  duckdb::TableFunctionInput input{nullptr, nullptr, nullptr};
-};
-
-TEST(PgCopyInBatches, ParkedTaskWakesOnPush) {
-  CopyInBatches queue;
-  BlockingInput consumer;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Blocked);
-  queue.Push(MakeBatch("0"), {});
-  consumer.signal->Await();
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Batches);
-  EXPECT_EQ(taken.size(), 1);
-  queue.Finish();
-  EXPECT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::End);
-}
-
-TEST(PgCopyInBatches, PushWakesOneParkedTaskPerBatch) {
-  CopyInBatches queue;
-  BlockingInput first;
-  BlockingInput second;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(first.input, 1, taken), CopyTake::Blocked);
-  ASSERT_EQ(queue.Take(second.input, 1, taken), CopyTake::Blocked);
-  queue.Push(MakeBatch("0"), {});
-  auto input = NoInput();
-  ASSERT_EQ(queue.Take(input, 1, taken), CopyTake::Batches);
-  EXPECT_TRUE(queue.Starving());
-  queue.Push(MakeBatch("1"), {});
-  first.signal->Await();
-  second.signal->Await();
-  EXPECT_FALSE(queue.Starving());
-  ASSERT_EQ(queue.Take(input, 1, taken), CopyTake::Batches);
-  ASSERT_EQ(taken.size(), 2);
-  EXPECT_EQ(Join(*taken[0]), "0");
-  EXPECT_EQ(Join(*taken[1]), "1");
-  taken.clear();
-  queue.Finish();
-}
-
-TEST(PgCopyInBatches, ParkingOnAnEmptyQueueSignalsStarvation) {
-  CopyInBatches queue;
-  size_t starved = 0;
+  std::atomic<size_t> starved{0};
   queue.OnStarve([&] { ++starved; });
   EXPECT_FALSE(queue.Starving());
-  BlockingInput consumer;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Blocked);
-  EXPECT_EQ(starved, 1);
+  std::thread consumer{[&] {
+    auto batch = queue.Next();
+    ASSERT_TRUE(batch);
+    EXPECT_EQ(Join(*batch), "0");
+  }};
+  while (starved.load() == 0) {
+    std::this_thread::yield();
+  }
   EXPECT_TRUE(queue.Starving());
   queue.Push(MakeBatch("0"), {});
   EXPECT_FALSE(queue.Starving());
-  consumer.signal->Await();
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Batches);
-  EXPECT_EQ(starved, 1);
-  taken.clear();
+  consumer.join();
   queue.Finish();
   EXPECT_FALSE(queue.Starving());
-  EXPECT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::End);
-  EXPECT_EQ(starved, 1);
-}
-
-TEST(PgCopyInBatches, FinishWakesParkedTaskForFewBatches) {
-  CopyInBatches queue;
-  BlockingInput consumer;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Blocked);
-  queue.Push(MakeBatch("0"), {});
-  queue.Finish();
-  consumer.signal->Await();
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Batches);
-  EXPECT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::End);
-}
-
-TEST(PgCopyInBatches, FlushWakesParkedTaskForFewBatches) {
-  CopyInBatches queue;
-  BlockingInput consumer;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Blocked);
-  queue.Push(MakeBatch("0"), {});
-  queue.Flush();
-  consumer.signal->Await();
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Batches);
-  taken.clear();
-  queue.Finish();
-}
-
-TEST(PgCopyInBatches, FullQueueWakesParkedTasks) {
-  CopyInBatches queue{2};
-  BlockingInput consumer;
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(consumer.input, 1, taken), CopyTake::Blocked);
-  queue.Push(MakeBatch("0"), {});
-  queue.Push(MakeBatch("1"), {});
-  EXPECT_TRUE(queue.NeedSpace());
-  consumer.signal->Await();
-  ASSERT_EQ(queue.Take(consumer.input, 2, taken), CopyTake::Batches);
-  EXPECT_EQ(taken.size(), 2);
-  taken.clear();
-  queue.Finish();
-}
-
-TEST(PgCopyInBatches, RetainedBytesCountUntilBatchesAreFreedInOrder) {
-  CopyInBatches queue;
-  queue.Push(MakeBatch("abc"), {});
-  queue.Push(MakeBatch("de"), {});
-  EXPECT_EQ(queue.RetainedBytes(), 5);
-  auto input = NoInput();
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(input, 2, taken), CopyTake::Batches);
-  EXPECT_EQ(queue.RetainedBytes(), 5);
-  taken[1].Reset();
-  EXPECT_EQ(queue.RetainedBytes(), 5);
-  taken[0].Reset();
-  EXPECT_EQ(queue.RetainedBytes(), 0);
+  EXPECT_FALSE(queue.Next());
+  EXPECT_EQ(starved.load(), 1);
 }
 
 TEST(PgCopyInBatches, FailRethrowsAfterTheBatchesPushedBeforeIt) {
@@ -463,17 +332,12 @@ TEST(PgCopyInBatches, FailRethrowsAfterTheBatchesPushedBeforeIt) {
   queue.Push(MakeBatch("0"), {});
   queue.Push(MakeBatch("1"), {});
   queue.Fail(std::make_exception_ptr(std::runtime_error{"boom"}));
-  EXPECT_EQ(queue.FailedAt(), 2);
   auto first = queue.Next();
   ASSERT_TRUE(first);
   EXPECT_EQ(first->seq, 0);
-  auto input = NoInput();
-  std::vector<CopyBatchLease> taken;
-  ASSERT_EQ(queue.Take(input, 3, taken), CopyTake::Batches);
-  ASSERT_EQ(taken.size(), 1);
-  EXPECT_EQ(taken[0]->seq, 1);
-  EXPECT_FALSE(queue.TryTake(1, taken));
-  EXPECT_THROW(queue.Take(input, 1, taken), std::runtime_error);
+  auto second = queue.Next();
+  ASSERT_TRUE(second);
+  EXPECT_EQ(second->seq, 1);
   EXPECT_THROW(queue.Next(), std::runtime_error);
 }
 
@@ -484,7 +348,6 @@ TEST(PgCopyInBatches, AbortEndsConsumersAndDropsPushes) {
   queue.Push(MakeBatch("0"), {});
   EXPECT_FALSE(queue.Next());
   EXPECT_FALSE(queue.NeedSpace());
-  EXPECT_EQ(queue.RetainedBytes(), 0);
 }
 
 TEST(PgCopyInBatches, AbortDropsBatchesNobodyTook) {
@@ -495,30 +358,32 @@ TEST(PgCopyInBatches, AbortDropsBatchesNobodyTook) {
   auto taken = queue.Next();
   ASSERT_TRUE(taken);
   queue.Abort();
-  EXPECT_EQ(queue.RetainedBytes(), 3);
   EXPECT_FALSE(queue.Next());
-  std::vector<CopyBatchLease> more;
-  auto input = NoInput();
-  EXPECT_EQ(queue.Take(input, 2, more), CopyTake::End);
+  EXPECT_EQ(Join(*taken), "abc");
   taken.Reset();
-  EXPECT_EQ(queue.RetainedBytes(), 0);
+  EXPECT_FALSE(queue.Next());
 }
 
 TEST(PgCopyInBatches, DroppedLeaseMarksItsBatchDone) {
-  CopyInBatches queue;
+  CopyInBatches queue{2};
   queue.Push(MakeBatch("abc"), {});
   queue.Push(MakeBatch("de"), {});
-  auto input = NoInput();
-  std::vector<CopyBatchLease> run;
-  ASSERT_EQ(queue.Take(input, 2, run), CopyTake::Batches);
-  auto moved = std::move(run[0]);
-  EXPECT_FALSE(run[0]);
-  run.clear();
-  EXPECT_EQ(queue.RetainedBytes(), 5);
+  EXPECT_TRUE(queue.NeedSpace());
+  auto first = queue.Next();
+  auto second = queue.Next();
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(second);
+  auto moved = std::move(first);
+  EXPECT_FALSE(first);
+  second.Reset();
+  queue.ResetSpace();
+  EXPECT_FALSE(queue.NeedSpace());
+  queue.Push(MakeBatch("f"), {});
+  EXPECT_TRUE(queue.NeedSpace());
   {
     auto last = std::move(moved);
   }
-  EXPECT_EQ(queue.RetainedBytes(), 0);
+  EXPECT_FALSE(queue.NeedSpace());
 }
 
 TEST(PgCopyInBatches, NeedSpaceUntilBatchesAreDone) {
@@ -573,18 +438,13 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
     std::vector<std::thread> consumers;
     for (size_t c = 0; c < kConsumers; ++c) {
       consumers.emplace_back([&, c] {
-        auto input = NoInput();
-        std::vector<CopyBatchLease> taken;
         for (;;) {
-          taken.clear();
-          if (queue.Take(input, 1 + c, taken) != CopyTake::Batches) {
+          auto batch = queue.Next();
+          if (!batch) {
             return;
           }
-          for (auto& batch : taken) {
-            EXPECT_EQ(Join(*batch), std::to_string(batch->seq));
-            seen[c].emplace_back(batch->seq);
-            batch.Reset();
-          }
+          EXPECT_EQ(Join(*batch), std::to_string(batch->seq));
+          seen[c].emplace_back(batch->seq);
         }
       });
     }
@@ -625,7 +485,7 @@ yaclib::Future<> ProduceStream(CopyInBatches& queue, yaclib::IExecutor& io,
   co_return {};
 }
 
-TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
+void ReadConcurrently(bool viewed) {
   constexpr size_t kReaders = 16;
   std::string data(2 << 20, '\0');
   for (size_t i = 0; i < data.size(); ++i) {
@@ -644,12 +504,27 @@ TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
         for (size_t offset = r * region; offset < (r + 1) * region;) {
           const auto want = std::min<size_t>(1 + rng() % buffer.size(),
                                              (r + 1) * region - offset);
-          const auto got = stream.Read(buffer.data(), want, offset);
+          duckdb::idx_t got = 0;
+          if (viewed) {
+            duckdb::vector<duckdb::RowView> views;
+            got = stream.View(offset, want, views);
+            auto expected = offset;
+            for (const auto& view : views) {
+              ASSERT_EQ(view.offset, expected);
+              ASSERT_EQ(std::string_view(view.data, view.size),
+                        std::string_view(data).substr(view.offset, view.size))
+                << "offset " << view.offset << " round " << round;
+              expected += view.size;
+            }
+            ASSERT_EQ(expected, offset + got);
+          } else {
+            got = stream.Read(buffer.data(), want, offset);
+            ASSERT_EQ(std::string_view(buffer.data(), got),
+                      std::string_view(data).substr(offset, got))
+              << "offset " << offset << " round " << round;
+          }
           ASSERT_GT(got, 0) << "offset " << offset;
           ASSERT_LE(got, want);
-          ASSERT_EQ(std::string_view(buffer.data(), got),
-                    std::string_view(data).substr(offset, got))
-            << "offset " << offset << " round " << round;
           offset += got;
         }
       });
@@ -661,6 +536,14 @@ TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
     io.Stop();
     io.Wait();
   }
+}
+
+TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
+  ReadConcurrently(false);
+}
+
+TEST(PgCopyInStream, ConcurrentViewersSeeTheStreamInOrder) {
+  ReadConcurrently(true);
 }
 
 }  // namespace

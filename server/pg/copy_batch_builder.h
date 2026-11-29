@@ -56,6 +56,10 @@ class CopyBatchBuilder {
   bool Feed(std::string_view bytes, bool stable);
   bool AddRows(std::string_view rows, bool stable);
   void Finish();
+  void SkipHeader() noexcept { _header_done = true; }
+  std::string_view Partial() const noexcept {
+    return _open ? std::string_view{_partial} : std::string_view{};
+  }
   bool Ready() const noexcept { return Full(); }
   bool HasRows() const noexcept { return _batch && !_batch->Empty(); }
   bool Ended() const noexcept { return _ended; }

@@ -39,10 +39,25 @@ constexpr size_t kSpareUnits = 64;
 
 duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
                                  duckdb::idx_t offset) const {
-  struct Covering {
-    duckdb::idx_t offset;
-    std::shared_ptr<UnitBytes> bytes;
-  };
+  return Cover(offset, count,
+               [&](const duckdb::shared_ptr<UnitBytes>&, duckdb::idx_t from,
+                   const char* bytes, duckdb::idx_t size) {
+                 std::memcpy(data + (from - offset), bytes, size);
+               });
+}
+
+duckdb::idx_t CopyInStream::View(duckdb::idx_t offset, duckdb::idx_t want,
+                                 duckdb::vector<duckdb::RowView>& views) const {
+  return Cover(offset, want,
+               [&](const duckdb::shared_ptr<UnitBytes>& bytes,
+                   duckdb::idx_t from, const char* data, duckdb::idx_t size) {
+                 views.push_back({bytes, data, from, size});
+               });
+}
+
+template<typename Visit>
+duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
+                                  Visit visit) const {
   const auto end = offset + count;
   absl::InlinedVector<Covering, 4> covering;
   const auto readable = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
@@ -82,7 +97,7 @@ duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
     }
     Pull(offset, end);
   }
-  duckdb::idx_t copied = 0;
+  duckdb::idx_t covered = 0;
   for (const auto& [unit_offset, bytes] : covering) {
     auto position = unit_offset;
     const std::span<const std::string_view> segments =
@@ -93,14 +108,13 @@ duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
       const auto from = std::max(position, offset);
       const auto to = std::min(segment_end, end);
       if (from < to) {
-        std::memcpy(data + (from - offset), segment.data() + (from - position),
-                    to - from);
-        copied = to - offset;
+        visit(bytes, from, segment.data() + (from - position), to - from);
+        covered = to - offset;
       }
       position = segment_end;
     }
   }
-  return copied;
+  return covered;
 }
 
 void CopyInStream::Spill() const {
@@ -120,7 +134,7 @@ void CopyInStream::Spill() const {
       out += segment.size();
     }
   }
-  auto spilled = std::make_shared<UnitBytes>();
+  auto spilled = duckdb::make_shared_ptr<UnitBytes>();
   spilled->segments.emplace_back(reinterpret_cast<const char*>(owned.get()),
                                  unit.size);
   spilled->owned = std::move(owned);
@@ -154,7 +168,7 @@ void CopyInStream::Pull(duckdb::idx_t offset, duckdb::idx_t end) const {
       return;
     }
     const auto size = static_cast<duckdb::idx_t>(lease->bytes);
-    auto bytes = std::make_shared<UnitBytes>();
+    auto bytes = duckdb::make_shared_ptr<UnitBytes>();
     bytes->lease = std::move(lease);
     absl::MutexLock lock{&_lock};
     _units.push_back({_pulled, size, std::move(bytes)});

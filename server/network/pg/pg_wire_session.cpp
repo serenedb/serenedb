@@ -334,7 +334,7 @@ inline bool IsNativeCopyFormat(CopyFormat format) {
 
 inline bool ScansCopyStream(const duckdb::CopyInfo& info) {
   if (info.format != "csv" && info.format != "text" && info.format != "json" &&
-      info.format != "avro") {
+      info.format != "avro" && info.format != "binary") {
     return false;
   }
   for (const auto& [name, values] : info.options) {
@@ -1539,8 +1539,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
         static_cast<int16_t>(table->GetColumns().LogicalColumnCount());
     }
   }
-  const bool scans_stream =
-    format != CopyFormat::Binary && ScansCopyStream(*bound_info);
+  const bool scans_stream = ScansCopyStream(*bound_info);
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
                       (scans_stream || format == CopyFormat::Binary
                          ? sdb::pg::kCopyStreamBatchesPerThread

@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <deque>
 #include <duckdb/common/types.hpp>
-#include <duckdb/function/table_function.hpp>
 #include <duckdb/parallel/interrupt.hpp>
 #include <exception>
 #include <functional>
@@ -70,12 +69,6 @@ struct CopyInTarget {
   std::vector<std::string> names;
 };
 
-enum class CopyTake : uint8_t {
-  Batches,
-  End,
-  Blocked,
-};
-
 class CopyBatchLease;
 
 class CopyInBatches {
@@ -93,26 +86,18 @@ class CopyInBatches {
   bool NeedSpace();
   auto SpaceReady(yaclib::IExecutor& io) noexcept { return _space.AwaitOn(io); }
   void ResetSpace() noexcept { _space.Reset(); }
-  size_t RetainedBytes() const;
   void Push(std::unique_ptr<CopyBatch> batch, message::Chain released);
   void Release(message::Chain released);
-  void Flush();
   void Finish();
   void Fail(std::exception_ptr error);
-  uint64_t FailedAt() const;
   void Abort();
   bool Aborted() const;
   void Nudge();
   bool Ended() const;
   size_t Capacity() const noexcept { return _capacity; }
 
-  CopyTake Take(duckdb::TableFunctionInput& input, size_t max,
-                std::vector<CopyBatchLease>& out);
-  bool TryTake(size_t max, std::vector<CopyBatchLease>& out);
   CopyBatchLease Next();
   void Done(uint64_t seq);
-
-  static bool CanPark(const duckdb::TableFunctionInput& input);
 
  private:
   using Lock = duckdb::annotated_unique_lock<duckdb::annotated_mutex>;
@@ -123,7 +108,6 @@ class CopyInBatches {
   };
 
   bool Full() const;
-  bool TakeReady(size_t max, std::vector<CopyBatchLease>& out);
   std::vector<duckdb::InterruptState> TakeWaiters(uint64_t count)
     DUCKDB_REQUIRES(_waiters.lock);
   std::vector<duckdb::InterruptState> TakeAllWaiters()
@@ -140,10 +124,8 @@ class CopyInBatches {
   uint64_t _pushed = 0;
   uint64_t _taken = 0;
   uint64_t _watermark = 0;
-  uint64_t _failed_at = 0;
   uint64_t _outstanding = 0;
   uint64_t _parked = 0;
-  size_t _retained_bytes = 0;
   std::exception_ptr _error;
   bool _finished = false;
   bool _aborted = false;

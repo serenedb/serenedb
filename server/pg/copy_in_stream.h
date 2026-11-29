@@ -44,6 +44,9 @@ class CopyInStream final : public duckdb::RowSource {
 
   duckdb::idx_t Read(char* data, duckdb::idx_t count,
                      duckdb::idx_t offset) const final;
+  bool Viewable() const final { return true; }
+  duckdb::idx_t View(duckdb::idx_t offset, duckdb::idx_t want,
+                     duckdb::vector<duckdb::RowView>& views) const final;
   void Release(duckdb::idx_t position) final;
   duckdb::optional_idx End() const final;
   bool Live() const final { return true; }
@@ -51,7 +54,7 @@ class CopyInStream final : public duckdb::RowSource {
   void Nudge() final;
 
  private:
-  struct UnitBytes {
+  struct UnitBytes final : duckdb::RowBuffer {
     CopyBatchLease lease;
     duckdb::AllocatedData owned;
     std::vector<std::string_view> segments;
@@ -60,9 +63,17 @@ class CopyInStream final : public duckdb::RowSource {
   struct Unit {
     duckdb::idx_t offset;
     duckdb::idx_t size;
-    std::shared_ptr<UnitBytes> bytes;
+    duckdb::shared_ptr<UnitBytes> bytes;
   };
 
+  struct Covering {
+    duckdb::idx_t offset;
+    duckdb::shared_ptr<UnitBytes> bytes;
+  };
+
+  template<typename Visit>
+  duckdb::idx_t Cover(duckdb::idx_t offset, duckdb::idx_t count,
+                      Visit visit) const;
   void Pull(duckdb::idx_t offset, duckdb::idx_t end) const;
   void Spill() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
 

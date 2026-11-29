@@ -213,12 +213,10 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
   this->_connection_ctx->SetSideChannel(&batches);
   _copy_stmt =
     BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
-  std::optional<sdb::pg::CopyInStreamOffer> stream;
-  if (!binary) {
-    stream.emplace(*this->_connection_ctx,
-                   _copy_stmt->Cast<duckdb::CopyStatement>().info->file_path,
-                   batches, sdb::pg::kCopyBatchesInFlight);
-  }
+  sdb::pg::CopyInStreamOffer stream{
+    *this->_connection_ctx,
+    _copy_stmt->Cast<duckdb::CopyStatement>().info->file_path, batches,
+    sdb::pg::kCopyBatchesInFlight};
   if (!PostJob(Job::Copy)) {
     this->_connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
     co_return false;

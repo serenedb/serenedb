@@ -241,6 +241,190 @@ statement ok
 GRANT CREATE ON SCHEMA ${__DATABASE__}.public TO ecdr_victim GRANTED BY pg_database_owner;
 
 
+statement ok
+CREATE TABLE public.ecdr_pdo_owned (x TEXT);
+
+
+statement ok
+ALTER TABLE public.ecdr_pdo_owned OWNER TO pg_database_owner;
+
+
+statement ok
+GRANT INSERT ON public.ecdr_pdo_owned TO PUBLIC;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+USE ${__DATABASE__};
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+GRANT SELECT, DELETE ON public.ecdr_pdo_owned TO ecdr_tenant WITH GRANT OPTION;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+GRANT SELECT ON ecdr_pdo_owned TO ecdr_tenant;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+REVOKE INSERT ON public.ecdr_pdo_owned FROM PUBLIC;
+
+
+query
+SELECT has_table_privilege('ecdr_tenant', 'public.ecdr_pdo_owned', 'SELECT') AS tenant_reads,
+       has_table_privilege('ecdr_victim', 'public.ecdr_pdo_owned', 'INSERT') AS public_inserts;
+----
+tenant_reads	public_inserts
+f	t
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+SET ROLE pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TEMP TABLE ecdr_job_out (db TEXT);
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TEMP JOB ecdr_where AFTER 1 HOUR AS INSERT INTO ecdr_job_out SELECT current_database();
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+EXECUTE JOB ecdr_where;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+query
+SELECT db = '${__DATABASE__}' AS used_database FROM ecdr_job_out;
+----
+used_database
+t
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TEMP JOB ecdr_drop_boss AFTER 1 HOUR AS DROP TABLE public.ecdr_boss;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+EXECUTE JOB ecdr_drop_boss;
+----
+db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+RESET ROLE;
+
+
+connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
+statement ok
+CREATE TABLE public.ecdr_memo (x TEXT);
+
+
+connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
+statement ok
+GRANT SELECT ON public.ecdr_memo TO ecdr_tenant;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TEMP TABLE ecdr_memo_out (x TEXT);
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+USE ecdr_victim_db;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TEMP JOB ecdr_read_memo AFTER 1 HOUR AS INSERT INTO ecdr_memo_out SELECT x FROM public.ecdr_memo;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+USE ecdr_tenant_db;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+EXECUTE JOB ecdr_read_memo;
+
+
+connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
+statement ok
+REVOKE CONNECT ON DATABASE ecdr_victim_db FROM PUBLIC;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+EXECUTE JOB ecdr_read_memo;
+----
+db error: ERROR: Catalog "ecdr_victim_db" does not exist!
+
+
+statement ok
+CREATE SCHEMA ecdr_scratch;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA ecdr_scratch TO PUBLIC;
+
+
+statement ok
+GRANT CREATE ON DATABASE ${__DATABASE__} TO PUBLIC;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+SET ROLE pg_database_owner;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE FUNCTION ${__DATABASE__}.ecdr_scratch.ecdr_dump(t TEXT) RETURNS TABLE (n BIGINT) LANGUAGE SQL
+SECURITY DEFINER AS $$ SELECT count(*) FROM query_table(t) $$;
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE JOB ${__DATABASE__}.ecdr_scratch.ecdr_plant AFTER 1 HOUR AS DROP TABLE public.ecdr_boss;
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE SCHEMA ${__DATABASE__}.ecdr_from_pdo;
+----
+db error: ERROR: permission denied for database <slt:ignore>
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE CREATE ON DATABASE ${__DATABASE__} FROM PUBLIC;
+
+
+statement ok
+DROP SCHEMA ecdr_scratch;
+
+
 connection c_ecdr_victim user=ecdr_victim password=ecdr_pw database=ecdr_victim_db
 query
 SELECT x FROM public.ecdr_owned;
@@ -290,6 +474,10 @@ DROP DATABASE ecdr_victim_db;
 
 statement ok retry 40 backoff 250ms
 DROP DATABASE ecdr_project_db;
+
+
+statement ok
+DROP TABLE public.ecdr_pdo_owned;
 
 
 statement ok

@@ -129,8 +129,35 @@ FOR EACH STATEMENT INSERT INTO ecdb_audit SELECT 'lot', (SELECT max(r) FROM ecdb
 
 connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
 statement ok
-GRANT INSERT ON public.ecdb_orders, public.ecdb_items, public.ecdb_priced, public.ecdb_lots, public.ecdb_audit
-TO ecdb_tenant;
+CREATE FUNCTION public.ecdb_rate() RETURNS TEXT LANGUAGE SQL AS $$ SELECT max(r) FROM ecdb_rates $$;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_quoted (id INT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TRIGGER ecdb_quoted_audit AFTER INSERT ON public.ecdb_quoted FOR EACH ROW
+INSERT INTO ecdb_audit VALUES ('quoted', public.ecdb_rate() || NEW.id::TEXT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TABLE public.ecdb_queried (id INT);
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+CREATE TRIGGER ecdb_queried_audit AFTER INSERT ON public.ecdb_queried REFERENCING NEW TABLE AS new_queried
+FOR EACH STATEMENT INSERT INTO ecdb_audit SELECT 'queried', r || id::TEXT FROM query_table('ecdb_rates'), new_queried;
+
+
+connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
+statement ok
+GRANT INSERT ON public.ecdb_orders, public.ecdb_items, public.ecdb_priced, public.ecdb_lots, public.ecdb_quoted,
+public.ecdb_queried, public.ecdb_audit TO ecdb_tenant;
 
 
 connection c_ecdb_victim user=ecdb_victim password=ecdb_pw database=ecdb_victim_db
@@ -146,6 +173,16 @@ WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO public.ecdb_priced VALUES
 connection c_ecdb_tenant_victim user=ecdb_tenant password=ecdb_pw database=ecdb_victim_db
 statement ok
 WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO public.ecdb_lots VALUES (1);
+
+
+connection c_ecdb_tenant_victim user=ecdb_tenant password=ecdb_pw database=ecdb_victim_db
+statement ok
+WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO public.ecdb_quoted VALUES (1);
+
+
+connection c_ecdb_tenant_victim user=ecdb_tenant password=ecdb_pw database=ecdb_victim_db
+statement ok
+WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO public.ecdb_queried VALUES (1);
 
 
 connection c_ecdb_tenant user=ecdb_tenant password=ecdb_pw
@@ -216,6 +253,16 @@ WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO ecdb_victim_db.public.ecd
 
 
 connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO ecdb_victim_db.public.ecdb_quoted VALUES (2);
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
+statement ok
+WITH ecdb_rates AS (SELECT 'forged ' AS r) INSERT INTO ecdb_victim_db.public.ecdb_queried VALUES (2);
+
+
+connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
 query
 SELECT count(*) AS hijacked FROM public.ecdb_audit;
 ----
@@ -233,6 +280,10 @@ lot	real rate 1
 lot	real rate 2
 priced	real rate 1
 priced	real rate 2
+queried	real rate 1
+queried	real rate 2
+quoted	real rate 1
+quoted	real rate 2
 statement	item from tenant
 
 

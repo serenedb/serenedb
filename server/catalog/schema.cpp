@@ -40,6 +40,7 @@
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
 #include <duckdb/main/attached_database.hpp>
+#include <duckdb/main/client_data.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/parsed_data/alter_info.hpp>
 #include <duckdb/parser/parsed_data/alter_scalar_function_info.hpp>
@@ -73,6 +74,7 @@
 #include "catalog/entry/tokenizer.h"
 #include "catalog/record.h"
 #include "jobs/scheduler.h"
+#include "pg/connection_context.h"
 #include "pg/tsdictionary.h"
 
 namespace sdb::catalog {
@@ -875,11 +877,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateJob(
   auto state = std::make_shared<JobState>();
   if (catalog.IsTemporaryCatalog()) {
     auto& context = transaction.GetContext();
-    state->session_database =
-      duckdb::Catalog::GetCatalog(
-        context, duckdb::DatabaseManager::GetDefaultDatabase(context))
-        .GetAttached()
-        .oid;
+    auto& client_data = duckdb::ClientData::Get(context);
+    state->session_database = ConnectionContext::Get(context).GetDatabaseId();
+    if (duckdb::DatabaseManager::GetDefaultDatabase(context) !=
+        client_data.default_database) {
+      state->session_path = {client_data.catalog_search_path->GetDefault()};
+    }
     absl::MutexLock lock{&state->mutex};
     state->temporary = catalog.GetAttached().shared_from_this();
   }

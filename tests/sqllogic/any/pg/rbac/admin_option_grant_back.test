@@ -11,7 +11,39 @@ DROP ROLE IF EXISTS aogb_bob;
 
 
 statement ok
+DROP ROLE IF EXISTS aogb_pal;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_la;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_lb;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_lc;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_made;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_made_back;
+
+
+statement ok
+DROP ROLE IF EXISTS aogb_creator;
+
+
+statement ok
 CREATE ROLE aogb_payroll;
+
+
+statement ok
+CREATE ROLE aogb_pal;
 
 
 statement ok
@@ -43,6 +75,13 @@ statement ok
 GRANT aogb_payroll TO aogb_ana;
 
 
+connection c_aogb_bob user=aogb_bob password=aogb_pw
+statement error
+GRANT aogb_payroll TO aogb_pal, aogb_ana WITH ADMIN OPTION;
+----
+db error: ERROR: ADMIN option cannot be granted back to your own grantor
+
+
 connection c_aogb_ana user=aogb_ana password=aogb_pw
 statement error
 GRANT aogb_payroll TO postgres WITH ADMIN OPTION;
@@ -63,6 +102,99 @@ WHERE m.roleid = 'aogb_payroll'::regrole
 ORDER BY member, grantor;
 ----
 member	grantor	admin_option
+
+
+statement ok
+CREATE ROLE aogb_la;
+
+
+statement ok
+CREATE ROLE aogb_lb;
+
+
+statement ok
+CREATE ROLE aogb_lc;
+
+
+statement ok
+GRANT aogb_lb TO aogb_la;
+
+
+statement error
+GRANT aogb_la TO aogb_lc, aogb_lb;
+----
+db error: ERROR: role "aogb_la" is a member of role "aogb_lb"
+
+
+statement error
+ALTER GROUP aogb_la ADD USER aogb_lc, aogb_lb;
+----
+db error: ERROR: role "aogb_la" is a member of role "aogb_lb"
+
+
+query
+SELECT member.rolname AS member, granted.rolname AS granted
+FROM pg_auth_members m
+JOIN pg_roles member ON member.oid = m.member
+JOIN pg_roles granted ON granted.oid = m.roleid
+WHERE granted.rolname IN ('aogb_la', 'aogb_lb', 'aogb_lc')
+ORDER BY member, granted;
+----
+member	granted
+aogb_la	aogb_lb
+
+
+statement ok
+CREATE ROLE aogb_creator LOGIN PASSWORD 'aogb_pw' CREATEROLE;
+
+
+connection c_aogb_creator user=aogb_creator password=aogb_pw
+statement ok
+CREATE ROLE aogb_made ADMIN aogb_bob;
+
+
+connection c_aogb_creator user=aogb_creator password=aogb_pw
+statement error
+CREATE ROLE aogb_made_back ADMIN aogb_creator;
+----
+db error: ERROR: ADMIN option cannot be granted back to your own grantor
+
+
+query
+SELECT member.rolname AS member, grantor.rolname AS grantor, m.admin_option
+FROM pg_auth_members m
+JOIN pg_roles member ON member.oid = m.member
+JOIN pg_roles grantor ON grantor.oid = m.grantor
+WHERE m.roleid = 'aogb_made'::regrole
+ORDER BY member, grantor;
+----
+member	grantor	admin_option
+aogb_bob	aogb_creator	t
+aogb_creator	postgres	t
+
+
+statement ok
+DROP ROLE aogb_made;
+
+
+statement ok
+DROP ROLE aogb_creator;
+
+
+statement ok
+DROP ROLE aogb_lc;
+
+
+statement ok
+DROP ROLE aogb_la;
+
+
+statement ok
+DROP ROLE aogb_lb;
+
+
+statement ok
+DROP ROLE aogb_pal;
 
 
 statement ok

@@ -240,6 +240,10 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       {duckdb::CatalogSearchEntry{database->GetName(), job.schema->Name()}},
       duckdb::CatalogSetPathType::SET_DIRECTLY);
   }
+  if (!state.session_path.empty()) {
+    context->client_data->catalog_search_path->Set(
+      state.session_path, duckdb::CatalogSetPathType::SET_DIRECTLY);
+  }
   {
     absl::MutexLock lock{&state.mutex};
     state.contexts.emplace_back(context);

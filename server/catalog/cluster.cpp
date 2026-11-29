@@ -747,19 +747,32 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
       alter.grantor_id == pg::kRootUser) {
     return;
   }
-  if (role.oid != pg::kRootUser) {
-    const auto grants = GrantsOf(_roles, transaction, target->oid);
-    std::vector<RevokePlan> plans(grants.size(), RevokePlan::Keep);
+  const auto grants = GrantsOf(_roles, transaction, target->oid);
+  std::vector<RevokePlan> plans(grants.size(), RevokePlan::Keep);
+  const auto plan = [&](duckdb::idx_t member) {
+    if (member == pg::kRootUser) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+        ERR_MSG("ADMIN option cannot be granted back to your own grantor"));
+    }
     for (size_t i = 0; i < grants.size(); ++i) {
-      if (grants[i].member_oid == role.oid) {
+      if (grants[i].member_oid == member) {
         PlanRevoke(grants, plans, i, false, true);
       }
     }
-    for (size_t i = 0; i < grants.size(); ++i) {
-      if (grants[i].member_oid == alter.grantor_id && grants[i].admin &&
-          plans[i] == RevokePlan::Keep) {
-        return;
-      }
+  };
+  if (alter.members.empty()) {
+    plan(role.oid);
+  }
+  for (const auto& member : alter.members) {
+    if (const auto entry = _roles.Get(transaction, member.name)) {
+      plan(entry->oid);
+    }
+  }
+  for (size_t i = 0; i < grants.size(); ++i) {
+    if (grants[i].member_oid == alter.grantor_id && grants[i].admin &&
+        plans[i] == RevokePlan::Keep) {
+      return;
     }
   }
   THROW_SQL_ERROR(
@@ -799,12 +812,6 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateRole(
   for (const auto& spec : info.in_roles) {
     grant(role->name, spec.name, false);
   }
-  for (const auto& spec : info.role_members) {
-    grant(spec.name, role->name, false);
-  }
-  for (const auto& spec : info.admin_members) {
-    grant(spec.name, role->name, true);
-  }
   if (const auto creator = GrantorOfMembership(context);
       creator != pg::kRootUser) {
     duckdb::AlterRoleInfo alter{
@@ -825,6 +832,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateRole(
       own.set_option = self_grant.set;
       ApplyAlter(transaction, own);
     }
+  }
+  for (const auto& spec : info.role_members) {
+    grant(spec.name, role->name, false);
+  }
+  for (const auto& spec : info.admin_members) {
+    grant(spec.name, role->name, true);
   }
   return role;
 }

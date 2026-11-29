@@ -460,7 +460,9 @@ class PrunedTopTest : public tests::IndexTestBase {
     const auto queries = Prepare(filter);
     tests::DropScriptedMappings();
     if (_cold_store) {
-      duckdb::ExternalFileCache::Get(dir().Db()).ForgetDirectory(dir().Root());
+      auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
+      cache.SetEnabled(false);
+      cache.SetEnabled(true);
     }
     duckdb::PageResidency::Invalidate();
     std::vector<irs::ScoreDoc> hits(k);

@@ -82,6 +82,74 @@ COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT binary);
 db error: ERROR: COPY FROM: negative field length
 
 
+statement count 200000
+COPY cbp_src TO '${__TEST_DIR__}/cbp.bin.gz' (FORMAT binary);
+
+
+statement ok
+TRUNCATE cbp_dst;
+
+
+statement count 200000
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp.bin.gz' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n, sum(id) AS total
+FROM cbp_dst
+JOIN cbp_src USING (id, payload);
+----
+n	total
+200000	19999900000
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_junk.bin')) TO '${__TEST_DIR__}/cbp_junk.bin.gz' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_junk.bin.gz' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: received copy data after EOF marker
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_cut.bin')) TO '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: truncated row
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_count.bin')) TO '${__TEST_DIR__}/cbp_negative_count.bin.gz' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin.gz' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: negative field count
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_length.bin')) TO '${__TEST_DIR__}/cbp_negative_length.bin.gz' (FORMAT blob);
+
+
+statement error
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin.gz' (FORMAT binary);
+----
+db error: ERROR: COPY FROM: negative field length
+
+
+query
+SELECT count(*) AS n FROM cbp_dst;
+----
+n
+200000
+
+
 statement count 1
 COPY (
   SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000004deadbeef'::BYTEA || substr(content, 20)
@@ -95,6 +163,27 @@ TRUNCATE cbp_dst;
 
 statement count 200000
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_extension.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n, sum(id) AS total
+FROM cbp_dst
+JOIN cbp_src USING (id, payload);
+----
+n	total
+200000	19999900000
+
+
+statement count 1
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_extension.bin')) TO '${__TEST_DIR__}/cbp_extension.bin.gz' (FORMAT blob);
+
+
+statement ok
+TRUNCATE cbp_dst;
+
+
+statement count 200000
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_extension.bin.gz' (FORMAT binary);
 
 
 query
@@ -318,6 +407,29 @@ SELECT count(*) AS n, sum(octet_length(payload)) AS bytes FROM cbp_edges_dst JOI
 ----
 n	bytes
 15	16777111
+
+
+statement ok
+CREATE TABLE cbp_huge AS SELECT id::INTEGER AS id, repeat('y', 9000000)::BYTEA AS payload FROM range(3) t(id);
+
+
+statement count 3
+COPY cbp_huge TO '${__TEST_DIR__}/cbp_huge.bin.gz' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbp_huge_dst (id INTEGER, payload BYTEA);
+
+
+statement count 3
+COPY cbp_huge_dst FROM '${__TEST_DIR__}/cbp_huge.bin.gz' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n, sum(octet_length(payload)) AS bytes FROM cbp_huge_dst JOIN cbp_huge USING (id, payload);
+----
+n	bytes
+3	27000000
 
 
 statement count 1

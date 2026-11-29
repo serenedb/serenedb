@@ -27,10 +27,8 @@
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/async_memory_governor.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_buffer_manager.hpp>
-#include <duckdb/execution/operator/csv_scanner/csv_file_handle.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_reader_options.hpp>
 #include <duckdb/formats/copy_from.hpp>
 #include <duckdb/formats/range_lines.hpp>
@@ -120,19 +118,6 @@ size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
 
 class CopyFileReader {
  public:
-  CopyFileReader(duckdb::ClientContext& context,
-                 std::unique_ptr<duckdb::FileHandle> file)
-    : _file{std::move(file)},
-      _batches{duckdb::TaskScheduler::QueryThreads(context) *
-               pg::kCopyBatchesPerThread},
-      _memory{context},
-      _fixed_budget{duckdb::TaskScheduler::QueryThreads(context) *
-                    pg::kCopyBatchesPerThread * pg::kCopyBatchBytes},
-      _executor{context, duckdb::TaskSchedulerType::ASYNC},
-      _chunk(pg::kCopyBatchBytes, '\0') {
-    UpdateBudget();
-  }
-
   CopyFileReader(duckdb::ClientContext& context, pg::CopyInBatches& source)
     : _source{&source},
       _batches{duckdb::TaskScheduler::QueryThreads(context) *
@@ -146,9 +131,7 @@ class CopyFileReader {
 
   ~CopyFileReader() {
     _ended.store(true, std::memory_order_release);
-    if (_source) {
-      _source->Nudge();
-    }
+    _source->Nudge();
     _executor.CancelAndDrain();
   }
 
@@ -201,7 +184,7 @@ class CopyFileReader {
   void ReadWhileRoom() {
     try {
       while (!_ended.load(std::memory_order_acquire) && HasRoom()) {
-        ReadBatch();
+        ReadStream();
       }
       _batches.Flush();
     } catch (...) {
@@ -240,23 +223,6 @@ class CopyFileReader {
     }
   }
 
-  void ReadBatch() {
-    if (_source) {
-      ReadStream();
-      return;
-    }
-    while (!_builder.Ready()) {
-      const auto got =
-        static_cast<size_t>(_file->Read(_chunk.data(), _chunk.size()));
-      if (got == 0) {
-        FinishFile();
-        return;
-      }
-      _builder.Feed({_chunk.data(), got}, false);
-    }
-    PushBuilt();
-  }
-
   void PushBuilt() {
     auto batch = _builder.Take();
     if (_fed.size() == 1) {
@@ -285,8 +251,7 @@ class CopyFileReader {
 
   using Owners = std::vector<std::shared_ptr<void>>;
 
-  std::unique_ptr<duckdb::FileHandle> _file;
-  pg::CopyInBatches* _source = nullptr;
+  pg::CopyInBatches* _source;
   Owners _fed;
   pg::CopyBatchBuilder _builder{pg::CopyBatchFormat::Binary,
                                 pg::kCopyBatchBytes};
@@ -297,7 +262,6 @@ class CopyFileReader {
   std::atomic_bool _reading{false};
   std::atomic_bool _ended{false};
   duckdb::TaskExecutor _executor;
-  std::string _chunk;
 };
 
 constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
@@ -377,15 +341,10 @@ class BinaryRanges {
     std::span<const duckdb::LogicalType> types) {
     duckdb::CSVReaderOptions options;
     const duckdb::OpenFileInfo info{path};
-    auto manager = duckdb::CSVBufferManager::Open(
-      context, options, info, false,
-      duckdb::CSVFileHandle::OpenFile(context, info, options,
-                                      duckdb::CachingMode::ALWAYS_CACHE));
+    auto manager =
+      duckdb::CSVBufferManager::Open(context, options, info, false);
     auto file =
       std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
-    if (file->Stream()) {
-      return nullptr;
-    }
     return std::unique_ptr<BinaryRanges>{
       new BinaryRanges{context, std::move(file), types}};
   }
@@ -399,6 +358,11 @@ class BinaryRanges {
     }
     scan.range = range;
     scan.error = nullptr;
+    scan.batch = {};
+    scan.batch.seq = range;
+    if (_ranges->Intake()) {
+      return NextPiece(scan, range);
+    }
     size_t exact = kNoPos;
     size_t end = kNoPos;
     try {
@@ -415,8 +379,6 @@ class BinaryRanges {
       Fail();
       throw;
     }
-    scan.batch = {};
-    scan.batch.seq = range;
     if (exact != kNoPos && end > exact) {
       const auto& bytes = *scan.window->bytes;
       scan.batch.AddView({bytes.data + (exact - bytes.offset), end - exact});
@@ -427,6 +389,55 @@ class BinaryRanges {
   void Finish(duckdb::idx_t range) { _ranges->Finish(range); }
 
  private:
+  bool NextPiece(BinaryRangeScan& scan, duckdb::idx_t range) {
+    if (!scan.window) {
+      scan.window = std::make_unique<duckdb::RowWindow>(*_ranges);
+    }
+    auto& window = *scan.window;
+    duckdb::RowIntake intake{window};
+    if (!intake.Start(range, _stream_bytes)) {
+      return false;
+    }
+    const auto begin = intake.claim.begin;
+    const auto& bytes = *window.bytes;
+    const std::string_view view{bytes.data, window.read_to - bytes.offset};
+    const auto end = bytes.offset + pg::WalkBinaryRows(
+                                      view, begin - bytes.offset, view.size());
+    if (end > begin) {
+      intake.Cut(end);
+      scan.batch.AddView({bytes.data + (begin - bytes.offset), end - begin});
+      return true;
+    }
+    const auto stop = StopAt(view, begin - bytes.offset);
+    const auto left = window.read_to - begin;
+    if (window.read_to < _ranges->Size() &&
+        (stop == BinaryStop::More ||
+         (stop == BinaryStop::Trailer && left == sizeof(int16_t)))) {
+      intake.CarryOn(duckdb::RowSearch{});
+      return true;
+    }
+    intake.Cut(window.read_to);
+    switch (stop) {
+      case BinaryStop::Trailer:
+        if (left != sizeof(int16_t)) {
+          scan.error = CopyFormatError("received copy data after EOF marker");
+        }
+        break;
+      case BinaryStop::NegativeCount:
+        scan.error = CopyFormatError("negative field count");
+        break;
+      case BinaryStop::NegativeLength:
+        scan.error = CopyFormatError("negative field length");
+        break;
+      case BinaryStop::More:
+        if (left != 0) {
+          scan.error = CopyFormatError("truncated row");
+        }
+        break;
+    }
+    return true;
+  }
+
   BinaryRanges(duckdb::ClientContext& context,
                std::unique_ptr<duckdb::ScanFile> file,
                std::span<const duckdb::LogicalType> types)
@@ -443,6 +454,14 @@ class BinaryRanges {
     _start = header.size() + pg::BinaryCopyHeaderExtension(header);
     if (_start > size) {
       pg::ThrowCopyFormat("invalid PGCOPY signature");
+    }
+    if (_file->Stream()) {
+      _file->ReadInOrder();
+      _stream_bytes = duckdb::RowInput::StreamBytes(_file->HostStream());
+      _ranges = std::make_unique<duckdb::RowRanges>(
+        duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
+        _stream_bytes);
+      return;
     }
     const auto range_bytes = duckdb::RowRanges::RangeBytes(
       size - _start, duckdb::TaskScheduler::QueryThreads(context),
@@ -659,6 +678,7 @@ class BinaryRanges {
   std::unique_ptr<duckdb::RowRanges> _ranges;
   std::vector<int32_t> _widths;
   size_t _start = 0;
+  duckdb::idx_t _stream_bytes = 0;
   absl::Mutex _lock;
   std::vector<BinaryWalk> _walks ABSL_GUARDED_BY(_lock);
   duckdb::idx_t _scheduled ABSL_GUARDED_BY(_lock) = 0;
@@ -738,17 +758,6 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
   }
 
   CopyFromGlobalState(duckdb::ClientContext& context,
-                      std::unique_ptr<duckdb::FileHandle> file,
-                      pg::CopyInTarget target, bool ordered)
-    : target{std::move(target)},
-      ordered{ordered},
-      max_threads{duckdb::TaskScheduler::QueryThreads(context)} {
-    reader.emplace(context, std::move(file));
-    queue = &reader->Batches();
-    reader->Resume();
-  }
-
-  CopyFromGlobalState(duckdb::ClientContext& context,
                       std::unique_ptr<BinaryRanges> ranges_p,
                       pg::CopyInTarget target, bool ordered)
     : target{std::move(target)},
@@ -821,20 +830,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
     return duckdb::make_uniq<CopyFromGlobalState>(context, *queue,
                                                   std::move(target), ordered);
   }
-  auto file = duckdb::FileSystem::GetFileSystem(context).OpenFile(
-    path, duckdb::FileFlags::FILE_FLAGS_READ |
-            duckdb::FileCompressionType::AUTO_DETECT);
-  if (file->OnDiskFile()) {
-    file.reset();
-    if (auto ranges = BinaryRanges::Open(context, path, target.types)) {
-      return duckdb::make_uniq<CopyFromGlobalState>(context, std::move(ranges),
-                                                    std::move(target), ordered);
-    }
-    file = duckdb::FileSystem::GetFileSystem(context).OpenFile(
-      path, duckdb::FileFlags::FILE_FLAGS_READ |
-              duckdb::FileCompressionType::AUTO_DETECT);
-  }
-  return duckdb::make_uniq<CopyFromGlobalState>(context, std::move(file),
+  auto ranges = BinaryRanges::Open(context, path, target.types);
+  return duckdb::make_uniq<CopyFromGlobalState>(context, std::move(ranges),
                                                 std::move(target), ordered);
 }
 

@@ -247,10 +247,11 @@ void CompactInvertedStorage(search::Store& inverted,
     bool empty_compaction = false;
     bool contended = false;
     const irs::CompactionPolicy policy =
-      [&contended](irs::Compaction& candidates, const irs::IndexReader& reader,
+      [&contended](irs::Compaction& candidates,
+                   std::span<const irs::SegmentView> reader,
                    const irs::CompactingSegments& busy) {
         for (size_t i = 0; i < reader.size() && !contended; ++i) {
-          contended = busy.contains(reader[i].Meta().name);
+          contended = busy.contains(reader[i].Base().Id());
         }
         kPolicy(candidates, reader, busy);
       };

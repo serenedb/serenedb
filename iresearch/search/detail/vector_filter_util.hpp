@@ -31,7 +31,7 @@
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
@@ -65,14 +65,14 @@ inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
 
 inline bool PrepareVectorState(
   const CentroidsTree& ivf, const duckdb::InputFile& idx,
-  const SubReader& segment, const PrepareContext& ctx,
+  const SegmentView& segment, const PrepareContext& ctx,
   const VectorFilterOptions& opts, uint32_t nprobe, VectorState& state,
   QueryBuilder::ptr& inner_query, CodebookUse use, uint32_t beam = 0) {
   if (opts.query.empty() || nprobe == 0 || !field_limits::valid(opts.ann_id)) {
     return false;
   }
 
-  const auto* postings = segment.field(opts.ann_id);
+  const auto* postings = segment.Field(opts.ann_id);
   if (!postings || ivf.Empty() || opts.query.size() != ivf.Dim()) {
     return false;
   }
@@ -116,7 +116,7 @@ inline bool PrepareVectorState(
 
   state.reader = postings;
   state.vector_column = segment.Column(opts.column_id);
-  state.col_reader = segment.GetColReader();
+  state.col_reader = &segment.Base().Columns();
   state.quant = opts.quant;
   state.d = d;
   state.codebook = std::move(codebook);

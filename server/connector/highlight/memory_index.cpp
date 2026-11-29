@@ -28,7 +28,9 @@
 namespace sdb::connector::highlight {
 
 MemoryIndex::MemoryIndex()
-  : _db{irs::DuckDBEngine::Instance().instance()},
-    _root{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight")} {}
+  : _directory{std::make_shared<const irs::SegmentDirectory>(
+      irs::DuckDBEngine::Instance().instance(), _fs,
+      absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
+      /*pack=*/true)} {}
 
 }  // namespace sdb::connector::highlight

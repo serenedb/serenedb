@@ -98,7 +98,7 @@ class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:
   ByWildcard() noexcept { SetScorer(&DefaultConstScore()); }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;

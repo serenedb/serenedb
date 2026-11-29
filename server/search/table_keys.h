@@ -28,7 +28,7 @@
 #include <duckdb/common/types.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -108,7 +108,7 @@ class KeyProbe {
  public:
   struct Segment {
     uint64_t unit = 0;
-    const irs::SubReader* sub = nullptr;
+    irs::SegmentView sub;
     const irs::DocumentMask* removed = nullptr;
   };
 

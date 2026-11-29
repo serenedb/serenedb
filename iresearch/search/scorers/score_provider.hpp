@@ -26,7 +26,7 @@
 
 namespace irs {
 
-struct SubReader;
+class SegmentView;
 struct TermReader;
 
 namespace detail {
@@ -51,7 +51,7 @@ struct ScaleProvider final : AttributeProvider {
 };
 
 inline ScoreFunction PrepareBlockScorer(const ScoreArgs& args,
-                                        const NormProvider& segment,
+                                        const SegmentView& segment,
                                         const FieldProperties& field,
                                         ScaleProvider& provider,
                                         score_t* block) {
@@ -60,7 +60,7 @@ inline ScoreFunction PrepareBlockScorer(const ScoreArgs& args,
 }
 
 struct LeafRecipe {
-  const SubReader* segment = nullptr;
+  const SegmentView* segment = nullptr;
   const TermReader* field = nullptr;
   ScoreArgs args;
 };

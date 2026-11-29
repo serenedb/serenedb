@@ -56,7 +56,7 @@ Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
 }
 
 template<typename Scoring>
-auto ClauseFor(const SubReader& segment, const detail::ScoredCtx& ctx,
+auto ClauseFor(const SegmentView& segment, const detail::ScoredCtx& ctx,
                const Scoring& scoring) {
   if constexpr (detail::kScores<Scoring>) {
     return ScoredClauseOf(segment, ctx, scoring.recipe);
@@ -76,7 +76,7 @@ Node::ptr MakeSparse(Score score, Args&&... args) {
 template<typename Term, typename Scoring>
 Node::ptr MakeSparseDisjunction(
   std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
-  const TermReader* field, const SubReader& segment, uint64_t interrogations,
+  const TermReader* field, const SegmentView& segment, uint64_t interrogations,
   const Scoring& scoring, const detail::ScoredCtx& ctx, score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   return detail::BuildProbeLeaves<Node::ptr>(
@@ -153,14 +153,14 @@ bool TakeTermSetsWindow(std::span<const Term> terms,
 template<typename Term, typename Scoring>
 Node::ptr MakeDisjunction(std::span<const Term> terms,
                           std::span<const QueryBuilder::ptr> filters,
-                          const TermReader* field, const SubReader& segment,
+                          const TermReader* field, const SegmentView& segment,
                           uint64_t interrogations, const Scoring& scoring,
                           const detail::ScoredCtx& ctx, score_t absorbed = 0) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   if constexpr (detail::kScores<Scoring>) {
     if (!filters.empty() &&
         TakeTermSetsWindow(terms, filters, field,
-                           static_cast<doc_id_t>(segment.docs_count()),
+                           static_cast<doc_id_t>(segment.Docs()),
                            interrogations)) {
       if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
                                                 ctx, absorbed)) {
@@ -171,7 +171,7 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
   if (filters.empty() && !terms.empty()) {
     const auto* const doc =
       detail::DocOf(detail::FieldOf(terms.front(), field));
-    const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+    const auto docs_count = static_cast<doc_id_t>(segment.Docs());
     if (doc != nullptr &&
         detail::TakeProbeBitset(terms, *doc, docs_count, interrogations)) {
       if constexpr (detail::kScores<Scoring>) {
@@ -192,7 +192,7 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
 template<typename Scoring>
 Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
                               std::span<const QueryBuilder::ptr> filters,
-                              const SubReader& segment, uint32_t min_match,
+                              const SegmentView& segment, uint32_t min_match,
                               uint64_t interrogations, const Scoring& scoring,
                               const detail::ScoredCtx& ctx, score_t absorbed) {
   SDB_ASSERT(min_match > 1);

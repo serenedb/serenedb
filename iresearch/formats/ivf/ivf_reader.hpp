@@ -41,7 +41,7 @@
 namespace irs {
 
 class ReadContext;
-class ColReader;
+class SegmentColumns;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 
@@ -102,12 +102,12 @@ class IvfIndex final : public AnnIndex {
 
   bool SupportsRange() const noexcept final { return true; }
 
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
+  QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,
                                const VectorFilterOptions& opts, uint32_t effort,
                                AnnQueryCache* cache) const final;
 
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
+  QueryBuilder::ptr PrepareRange(const SegmentView& segment,
                                  const PrepareContext& ctx,
                                  const VectorFilterOptions& opts, float radius,
                                  bool inclusive, uint32_t effort,

@@ -36,7 +36,7 @@
 
 namespace irs {
 
-class CompositeReader;
+class SegmentView;
 
 struct DocMap {
   uint64_t source = 0;
@@ -62,15 +62,15 @@ class DocRemovalBuilder {
   void AddRange(uint32_t index, doc_id_t first, doc_id_t last);
   DocumentMaskBuilder& Group(uint32_t index);
   static DocRemovalBuilder Union(std::span<DocRemovalBuilder> parts,
-                                 ParallelFor parallel = SerialFor);
+                                 Parallel parallel = Serial);
 
   bool Empty() const noexcept {
     return absl::c_all_of(
       _groups, [](const auto& group) { return group.second.Empty(); });
   }
 
-  std::shared_ptr<const DocRemoval> Finish(const CompositeReader& reader,
-                                           ParallelFor parallel = SerialFor) &&;
+  std::shared_ptr<const DocRemoval> Finish(
+    std::span<const SegmentView> segments, Parallel parallel = Serial) &&;
 
  private:
   std::vector<std::pair<uint32_t, DocumentMaskBuilder>> _groups;

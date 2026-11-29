@@ -38,13 +38,14 @@ static_assert(kPageShift <= kRowPositionDocBits);
 
 }  // namespace
 
-RowPositionDeduplicator::RowPositionDeduplicator(const irs::IndexReader& view)
+RowPositionDeduplicator::RowPositionDeduplicator(
+  std::span<const irs::SegmentView> view)
   : _units{static_cast<uint32_t>(view.size())},
     _first_page{std::make_unique<uint32_t[]>(_units + 1)} {
   for (uint32_t unit = 0; unit != _units; ++unit) {
     _first_page[unit + 1] =
       _first_page[unit] +
-      static_cast<uint32_t>(view[unit].docs_count() >> kPageShift) + 1;
+      static_cast<uint32_t>(view[unit].Docs() >> kPageShift) + 1;
   }
   _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_units]);
 }

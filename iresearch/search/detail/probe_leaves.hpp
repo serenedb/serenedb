@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
@@ -90,7 +90,7 @@ template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename Make>
 Result BuildProbeLeaves(std::span<const Term> terms,
                         std::span<const QueryBuilder::ptr> filters,
-                        const TermReader* field, const SubReader& segment,
+                        const TermReader* field, const SegmentView& segment,
                         uint64_t interrogations, ProbeOrder order,
                         const Scoring& scoring, ProbeClause&& clause,
                         Make&& make) {

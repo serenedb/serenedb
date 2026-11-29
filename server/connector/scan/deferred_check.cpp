@@ -24,7 +24,7 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/filter/expression_filter.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
@@ -62,7 +62,7 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
       case irs::DeferredKind::Phrase:
         checks.emplace_back(MakePhraseCheck(std::move(deferred.owned),
                                             deferred.column, deferred.type,
-                                            deferral.reader));
+                                            deferral.segments));
         break;
       case irs::DeferredKind::Wildcard:
         checks.emplace_back(

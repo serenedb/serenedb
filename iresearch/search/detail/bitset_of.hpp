@@ -29,7 +29,7 @@
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fold_reach.hpp"
@@ -177,9 +177,9 @@ inline ClauseCost TermClauseCost(uint64_t docs, doc_id_t docs_count) noexcept {
           .nested = false};
 }
 
-inline ClauseCost MaskClauseCost(const SubReader& segment,
+inline ClauseCost MaskClauseCost(const SegmentView& segment,
                                  doc_id_t docs_count) noexcept {
-  const auto* mask = segment.docs_mask();
+  const auto* mask = segment.Deleted();
   double fill = 0;
   double spans = 0;
   bool words = false;

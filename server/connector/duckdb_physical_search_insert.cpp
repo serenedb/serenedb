@@ -383,17 +383,18 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
       }
       lstate.patches.emplace(std::move(columns));
     }
-    search::ForEachUnitRows(gstate.sdb_txn->SearchTxn().PinnedReader(
-                              context.client, *gstate.table.store),
-                            lstate.unit_rows,
-                            [&](uint64_t unit, std::span<const uint64_t> rows,
-                                const duckdb::SelectionVector& sel) {
-                              lstate.patches->Add(unit, rows, [&](size_t c) {
-                                return duckdb::Vector{
-                                  chunk.data[_patched[c].input], sel,
-                                  rows.size()};
-                              });
-                            });
+    search::ForEachUnitRows(
+      gstate.sdb_txn->SearchTxn()
+        .PinnedVersion(context.client, *gstate.table.store)
+        .Segments(),
+      lstate.unit_rows,
+      [&](uint64_t unit, std::span<const uint64_t> rows,
+          const duckdb::SelectionVector& sel) {
+        lstate.patches->Add(unit, rows, [&](size_t c) {
+          return duckdb::Vector{chunk.data[_patched[c].input], sel,
+                                rows.size()};
+        });
+      });
   }
   duckdb::idx_t inserted = 0;
   for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {

@@ -21,18 +21,18 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "connector/file_manifest.h"
+#include "search/store_version.h"
 
 namespace sdb::connector {
 
 irs::DocRemovalBuilder ResolveRemoves(
-  const irs::CompositeReader& snapshot, std::vector<uint64_t> deleted_files,
+  const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
   std::vector<std::pair<uint64_t, int64_t>> eq_rows);
 

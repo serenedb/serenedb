@@ -99,7 +99,7 @@ auto ExecuteLevenshtein(uint8_t max_distance,
 
 class ByEditDistance final : public FilterWithField<ByEditDistanceOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;
@@ -142,12 +142,12 @@ class LevenshteinAutomatonFilter final
   : public FilterWithField<LevenshteinAutomatonOptions> {
  public:
   static QueryBuilder::ptr PrepareSegment(
-    const SubReader& segment, const PrepareContext& ctx, irs::field_id id,
+    const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
     DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
 
   static field_visitor visitor(const LevenshteinAutomatonOptions& options);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

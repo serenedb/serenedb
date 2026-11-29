@@ -76,7 +76,7 @@ DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
 
 DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
                               const duckdb::LogicalType& type,
-                              const irs::IndexReader& reader);
+                              std::span<const irs::SegmentView> reader);
 
 DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const irs::GeoFilterOptionsBase& options,

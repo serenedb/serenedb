@@ -23,16 +23,43 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstddef>
+#include <duckdb/common/shared_ptr.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 
+namespace duckdb {
+
+class ClientContext;
+class DatabaseInstance;
+
+}  // namespace duckdb
 namespace irs {
 
-using ParallelFor =
+struct Workers {
+  duckdb::TaskScheduler& scheduler;
+  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  duckdb::TaskSchedulerType queue = duckdb::TaskSchedulerType::REGULAR;
+  size_t width = 1;
+};
+
+Workers QueryWorkers(duckdb::ClientContext& context);
+Workers IoWorkers(duckdb::DatabaseInstance& db);
+
+void ParallelFor(const Workers& workers, size_t count,
+                 absl::FunctionRef<void(size_t)> body);
+
+using Parallel =
   absl::FunctionRef<void(size_t count, absl::FunctionRef<void(size_t)> body)>;
 
-inline void SerialFor(size_t count, absl::FunctionRef<void(size_t)> body) {
+inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
   for (size_t i = 0; i != count; ++i) {
     body(i);
   }
+}
+
+inline auto On(duckdb::ClientContext& context) {
+  return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
+    ParallelFor(QueryWorkers(context), count, body);
+  };
 }
 
 }  // namespace irs

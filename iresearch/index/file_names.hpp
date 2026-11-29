@@ -55,7 +55,8 @@ using SegmentFileSizes = std::array<FileSizes, kFileKinds>;
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
 
-std::vector<std::string> SegmentFiles(std::string_view segment, uint8_t kinds);
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds);
 
 std::string FileName(uint64_t id);
 

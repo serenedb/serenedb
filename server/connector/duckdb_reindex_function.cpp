@@ -272,7 +272,7 @@ class PassConnection {
       const auto& store = target.index->Storage();
       writes.RegisterIndex(store, *target.index);
       auto removed =
-        ResolveRemoves(writes.PinnedReader(context, *store), std::move(files),
+        ResolveRemoves(writes.PinnedVersion(context, *store), std::move(files),
                        std::move(masks), std::move(rows));
       if (!removed.Empty()) {
         SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
@@ -897,8 +897,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
-  if (manifest->version && manifest->entries.empty() &&
-      storage->GetTable().Reader(*state).live_docs_count() > 0) {
+  if (manifest->version && manifest->entries.empty() && state->LiveDocs() > 0) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }

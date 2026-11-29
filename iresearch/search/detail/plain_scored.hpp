@@ -76,13 +76,13 @@ class ConstFillScored {
   ConstFillScored() = default;
 
   ConstFillScored(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                  bool has_score_bounds, const SubReader& segment,
+                  bool has_score_bounds, const SegmentView& segment,
                   const TermReader& field, const ScoreArgs& args) {
     Prepare(meta, doc_in, has_score_bounds, segment, field, args);
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
@@ -151,7 +151,7 @@ class ConstCountScored {
   ConstCountScored() = default;
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,

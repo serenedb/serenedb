@@ -24,7 +24,7 @@
 #include <span>
 
 #include "iresearch/formats/column/norm_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -44,12 +44,12 @@ class ColumnArgsFetcher {
   }
   ~ColumnArgsFetcher() { Free(); }
 
-  const uint32_t* AddNorms(const NormProvider& segment, field_id field) {
+  const uint32_t* AddNorms(const SegmentView& segment, field_id field) {
     auto [it, emplaced] = _index.try_emplace(field, nullptr);
     if (!emplaced) {
       return it->second;
     }
-    auto reader = segment.norms(field);
+    auto reader = segment.Norms(field);
     if (!reader) {
       return nullptr;
     }

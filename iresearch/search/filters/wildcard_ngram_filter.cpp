@@ -31,10 +31,10 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/wildcard_tokenizer.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -61,7 +61,7 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
   return phrase;
 }
 
-QueryBuilder::ptr Wrap(const SubReader& segment, const PrepareContext& ctx,
+QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
                        const std::shared_ptr<const re2::RE2>& matcher,
                        field_id store_field_id, QueryBuilder::ptr&& approx) {
@@ -74,8 +74,7 @@ QueryBuilder::ptr Wrap(const SubReader& segment, const PrepareContext& ctx,
     query->SetStats(ctx.Record());
     return query;
   }
-  const auto* col_reader = segment.GetColReader();
-  if (!col_reader || !col_reader->Column(store_field_id)) {
+  if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
   auto query = memory::make_tracked<WildcardNGramQuery>(
@@ -140,11 +139,11 @@ bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
 
 class GramQueryPreparer {
  public:
-  GramQueryPreparer(const ByWildcardNGram& filter, const SubReader& segment,
+  GramQueryPreparer(const ByWildcardNGram& filter, const SegmentView& segment,
                     const PrepareContext& ctx, const PrepareContext& sub_ctx)
     : _filter{filter},
       _segment{segment},
-      _reader{segment.field(filter.field_id(), filter.dict())},
+      _reader{segment.Field(filter.field_id(), filter.dict())},
       _ctx{ctx},
       _sub_ctx{sub_ctx} {}
 
@@ -224,7 +223,7 @@ class GramQueryPreparer {
   }
 
   const ByWildcardNGram& _filter;
-  const SubReader& _segment;
+  const SegmentView& _segment;
   const TermReader* _reader;
   const PrepareContext& _ctx;
   const PrepareContext& _sub_ctx;
@@ -255,7 +254,7 @@ PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   const auto& opts = options();
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());

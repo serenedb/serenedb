@@ -28,7 +28,7 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/fill/leaves.hpp"
@@ -62,19 +62,19 @@ bool OnlyMask(std::span<const Term> terms,
 
 template<typename Make>
 decltype(auto) ResolveExcludePins(std::span<const QueryBuilder::ptr> filters,
-                                  const SubReader& segment, Make&& make) {
+                                  const SegmentView& segment, Make&& make) {
   const auto* doc = SegmentDoc(segment);
   if (!SplitMask(filters).masked) {
     return ResolvePinsFrom<Pins<Pin<MaskedAxis, false>>, InputAxis>(
       std::forward_as_tuple(doc), std::forward<Make>(make));
   }
   return ResolvePinsFrom<Pins<Pin<MaskedAxis, true>>, DocsMaskAxis, InputAxis>(
-    std::forward_as_tuple(DocsMaskOf{segment.docs_mask()}, doc),
+    std::forward_as_tuple(DocsMaskOf{segment.Deleted()}, doc),
     std::forward<Make>(make));
 }
 
 template<typename P, typename Result, typename Unmasked, typename Make>
-Result ResolveMask(bool masked, const SubReader& segment, Unmasked&& unmasked,
+Result ResolveMask(bool masked, const SegmentView& segment, Unmasked&& unmasked,
                    Make&& make) {
   if constexpr (P::template Pinned<MaskedAxis>(false)) {
     SDB_ASSERT(!masked);

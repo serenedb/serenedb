@@ -36,14 +36,11 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -70,6 +67,7 @@
 #include "pg/progress_registry.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
+#include "search/store_version.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
@@ -188,8 +186,7 @@ void InitRowSource(duckdb::ClientContext& context,
   source.written.InitializeEmpty(types);
 }
 
-void CopyLiveRows(irs::IndexWriter::Transaction& trx,
-                  const irs::ColReader& from,
+void CopyLiveRows(irs::SegmentSession& trx, const irs::SegmentView& from,
                   std::span<const irs::field_id> columns, uint64_t row,
                   uint64_t count, std::span<const duckdb::sel_t> live) {
   if (live.empty()) {
@@ -226,56 +223,60 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
 // Feeds every live row of `sub` in [begin, end) into `sink`. A range with
 // deletes is scanned in full and sliced down to the unmasked rows, which keeps
 // this off the scan operator's hit-batching machinery.
-uint64_t FeedSegment(duckdb::ClientContext& context, const irs::SubReader& sub,
-                     uint64_t begin, uint64_t end, RowSource& source,
-                     SearchSinkInsertBaseImpl& sink,
+uint64_t FeedSegment(duckdb::ClientContext& context,
+                     const irs::SegmentView& sub, uint64_t begin, uint64_t end,
+                     RowSource& source, SearchSinkInsertBaseImpl& sink,
                      const SearchBackfillTarget& target,
-                     irs::IndexWriter::Transaction* trx = nullptr) {
+                     irs::SegmentSession* trx = nullptr) {
   uint64_t fed = 0;
-  ScanLiveRows(context, sub, begin, end, source.projections,
-               source.filter_states, source.live, source.chunk,
-               [&](duckdb::DataChunk& chunk, uint64_t row,
-                   std::span<const duckdb::sel_t> live) {
-                 WriteChunkToSearchSink(sink, Rewritten(source, chunk),
-                                        source.write_ids, target.table_id,
-                                        context, source.copied);
-                 if (!source.copied.empty()) {
-                   SDB_ASSERT(trx);
-                   CopyLiveRows(*trx, *sub.GetColReader(), source.copied, row,
-                                chunk.size(), live);
-                 }
-                 fed += chunk.size();
-                 return true;
-               });
+  ScanLiveRows(
+    context, sub, begin, end, source.projections, source.filter_states,
+    source.live, source.chunk,
+    [&](duckdb::DataChunk& chunk, uint64_t row,
+        std::span<const duckdb::sel_t> live) {
+      WriteChunkToSearchSink(sink, Rewritten(source, chunk), source.write_ids,
+                             target.table_id, context, source.copied);
+      if (!source.copied.empty()) {
+        SDB_ASSERT(trx);
+        CopyLiveRows(*trx, sub, source.copied, row, chunk.size(), live);
+      }
+      fed += chunk.size();
+      return true;
+    });
   return fed;
 }
 
+struct Member {
+  const irs::SegmentView* segment = nullptr;
+  const search::StoreEntry* entry = nullptr;
+};
+
 struct Piece {
-  const irs::SubReader* segment = nullptr;
+  const irs::SegmentView* segment = nullptr;
+  const search::StoreEntry* entry = nullptr;
   uint64_t begin = 0;
   uint64_t end = 0;
 };
 
 struct Slice {
   RowSource source;
-  irs::IndexWriter::Transaction trx;
+  irs::SegmentSession trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
   std::vector<Piece> pieces;
-  std::span<const irs::IndexWriter::FlushedSegment> flushed;
+  std::span<const irs::WrittenSegment> flushed;
 };
 
 void AppendReplacements(const Slice& slice,
-                        std::vector<irs::IndexWriter::Replacement>& out) {
+                        std::vector<search::SegmentReplacement>& out) {
   const auto first = out.size();
   for (const auto& flushed : slice.flushed) {
-    out.push_back({.meta = flushed.meta, .reader = flushed.reader});
+    out.push_back({.written = flushed});
   }
   size_t i = 0;
   uint64_t used = 0;
   for (const auto& piece : slice.pieces) {
-    const auto& segment =
-      *irs::utils::downCast<irs::SegmentReader>(*piece.segment).GetImpl();
-    const auto* mask = piece.segment->docs_mask();
+    const auto& segment = *piece.segment;
+    const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
       return mask ? mask->CountInRange(
                       static_cast<irs::doc_id_t>(irs::doc_limits::min() + from),
@@ -288,11 +289,11 @@ void AppendReplacements(const Slice& slice,
     for (uint64_t rank = begin; rank < live;) {
       SDB_ENSURE(i < slice.flushed.size(),
                  "index build: fed more rows than its segments hold");
-      const uint64_t docs = slice.flushed[i].meta.docs_count;
+      const uint64_t docs = slice.flushed[i].segment->Docs();
       const auto take = std::min(live - rank, docs - used);
       out[first + i].absorbed.push_back({
         .source = segment.Id(),
-        .mask = segment.SharedDocsMask(),
+        .mask = piece.entry->deleted,
         .rank_begin = static_cast<irs::doc_id_t>(rank),
         .rank_end = static_cast<irs::doc_id_t>(rank + take),
         .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
@@ -314,7 +315,7 @@ bool StartsBlock(const irs::ColumnReader& column, uint64_t row) {
          column.DataBlocks().empty() || column.Locate(row).begin == row;
 }
 
-uint64_t BlockBoundaryNear(const irs::ColReader& columns,
+uint64_t BlockBoundaryNear(const irs::SegmentView& columns,
                            std::span<const irs::field_id> copied, uint64_t row,
                            uint64_t docs) {
   const irs::ColumnReader* coarsest = nullptr;
@@ -356,22 +357,23 @@ uint64_t BlockBoundaryNear(const irs::ColReader& columns,
 // By rows, not by segment count: a group is only as fast as its heaviest
 // slice, and one big segment would otherwise leave every other thread idle.
 std::vector<std::vector<Piece>> CutPieces(
-  std::span<const irs::SubReader* const> group, size_t slices,
+  std::span<const Member> group, size_t slices,
   std::span<const irs::field_id> copied) {
   uint64_t total = 0;
-  for (const auto* sub : group) {
-    total += sub->Meta().docs_count;
+  for (const auto& member : group) {
+    total += member.segment->Docs();
   }
   std::vector<uint64_t> cuts;
   cuts.reserve(slices - 1);
   uint64_t start = 0;
-  for (const auto* sub : group) {
-    const uint64_t docs = sub->Meta().docs_count;
+  for (const auto& member : group) {
+    const auto* sub = member.segment;
+    const uint64_t docs = sub->Docs();
     for (auto target = (cuts.size() + 1) * total / slices;
          cuts.size() + 1 < slices && target < start + docs;
          target = (cuts.size() + 1) * total / slices) {
-      cuts.push_back(start + BlockBoundaryNear(*sub->GetColReader(), copied,
-                                               target - start, docs));
+      cuts.push_back(start +
+                     BlockBoundaryNear(*sub, copied, target - start, docs));
     }
     start += docs;
   }
@@ -379,15 +381,18 @@ std::vector<std::vector<Piece>> CutPieces(
   std::vector<std::vector<Piece>> out(slices);
   size_t slice = 0;
   start = 0;
-  for (const auto* sub : group) {
-    const uint64_t docs = sub->Meta().docs_count;
+  for (const auto& member : group) {
+    const uint64_t docs = member.segment->Docs();
     for (uint64_t row = 0; row < docs;) {
       while (slice < cuts.size() && cuts[slice] <= start + row) {
         ++slice;
       }
       const auto end =
         slice < cuts.size() ? std::min(docs, cuts[slice] - start) : docs;
-      out[slice].push_back({.segment = sub, .begin = row, .end = end});
+      out[slice].push_back({.segment = member.segment,
+                            .entry = member.entry,
+                            .begin = row,
+                            .end = end});
       row = end;
     }
     start += docs;
@@ -422,7 +427,7 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
     SDB_WAIT_ON_FAILURE("pause_search_backfill_fed");
     // On the worker, like SereneDBSearchInsert::Combine: serialising this tail
     // costs more than the feeding it follows.
-    slice.flushed = slice.trx.FlushAndFsync();
+    slice.flushed = slice.trx.Flush(true);
     return duckdb::TaskExecutionResult::TASK_FINISHED;
   }
 
@@ -436,13 +441,16 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
 };
 
 // Rewrites one group of stale segments into fresh ones and swaps them in.
-std::shared_ptr<const search::TableState> RebuildGroup(
+std::shared_ptr<const search::StoreVersion> RebuildGroup(
   duckdb::ClientContext& context, const SearchBackfillTarget& target,
-  std::span<const irs::SubReader* const> group, pg::ProgressMetrics* progress) {
+  std::span<const Member> group, pg::ProgressMetrics* progress) {
   auto& shard = *target.shard;
   uint64_t rows = 0;
-  for (const auto* sub : group) {
-    rows += sub->Meta().docs_count;
+  std::vector<const irs::SegmentView*> replaced;
+  replaced.reserve(group.size());
+  for (const auto& member : group) {
+    rows += member.segment->Docs();
+    replaced.push_back(member.segment);
   }
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
   const auto slice_count = static_cast<size_t>(
@@ -456,7 +464,7 @@ std::shared_ptr<const search::TableState> RebuildGroup(
   std::optional<ColumnPlan> plan;
   for (size_t k = 0; k < slice_count; ++k) {
     auto slice = std::make_unique<Slice>();
-    slice->trx = shard.GetTransaction();
+    slice->trx = shard.Session();
     slice->sink =
       MakeSearchTableInsertSink(slice->trx, shard, *target.catalog, context)
         .sink;
@@ -499,13 +507,13 @@ std::shared_ptr<const search::TableState> RebuildGroup(
   // swap carries it through the absorbed doc maps.
   SDB_WAIT_ON_FAILURE("pause_search_backfill_before_swap");
 
-  std::vector<irs::IndexWriter::Replacement> adopted;
+  std::vector<search::SegmentReplacement> adopted;
   for (const auto& slice : slices) {
     AppendReplacements(*slice, adopted);
   }
-  std::shared_ptr<const search::TableState> published;
+  std::shared_ptr<const search::StoreVersion> published;
   try {
-    published = shard.ReplaceSegments(group, std::move(adopted));
+    published = shard.ReplaceSegments(replaced, std::move(adopted));
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(
       absl::StrCat(
@@ -555,7 +563,7 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
   std::optional<RowSource> source;
   writes.TakeIndexedPatches(
     context, *target.shard,
-    [&](const irs::CompositeReader& reader, size_t index,
+    [&](const search::StoreVersion& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
         InitRowSource(context, target, source.emplace());
@@ -564,16 +572,16 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
       std::array<irs::MaskRun, 64> runs;
       while (const auto count = cursor.ReadRuns(runs)) {
         for (const auto& run : std::span{runs}.first(count)) {
-          ScanLiveRows(context, reader[index], run.min - irs::doc_limits::min(),
-                       run.max + 1 - irs::doc_limits::min(),
-                       source->projections, source->filter_states, source->live,
-                       source->chunk,
-                       [&](duckdb::DataChunk& chunk, uint64_t row,
-                           std::span<const duckdb::sel_t> live) {
-                         rows.Append(context, table, chunk);
-                         AddLiveRows(positions, index, row, chunk.size(), live);
-                         return true;
-                       });
+          ScanLiveRows(
+            context, reader.Segments()[index], run.min - irs::doc_limits::min(),
+            run.max + 1 - irs::doc_limits::min(), source->projections,
+            source->filter_states, source->live, source->chunk,
+            [&](duckdb::DataChunk& chunk, uint64_t row,
+                std::span<const duckdb::sel_t> live) {
+              rows.Append(context, table, chunk);
+              AddLiveRows(positions, index, row, chunk.size(), live);
+              return true;
+            });
         }
       }
     });
@@ -621,7 +629,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
            shard.GetTable().LastWrite() > transaction.Snapshot();
   };
   const bool adopt = !target.added.empty() || !newer();
-  std::shared_ptr<const search::TableState> rebuilt;
+  std::shared_ptr<const search::StoreVersion> rebuilt;
   // One group per pass, and the reader that named it dies with the pass: it
   // references every segment it can see, so holding it across groups would
   // keep the ones already swapped out unreclaimable and make the budget above
@@ -629,18 +637,19 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   // on a later pass as a sub-floor segment; loop until none do.
   for (;;) {
     const auto reader = shard.BuildSnapshot();
-    std::vector<const irs::SubReader*> group;
+    std::vector<Member> group;
     uint64_t live = 0;
     uint64_t bytes = 0;
-    for (const auto& sub : reader) {
-      const auto& segment = irs::utils::downCast<irs::SegmentReader>(sub);
-      if (segment.GetImpl()->Id() > floor.Floor()) {
+    const auto segments = reader->Segments();
+    for (size_t i = 0; i != segments.size(); ++i) {
+      const auto& sub = segments[i];
+      if (sub.Id() > floor.Floor()) {
         continue;
       }
-      live += sub.live_docs_count();
+      live += sub.LiveDocs();
       if (unlimited || bytes < target.group_bytes) {
-        group.push_back(&sub);
-        bytes += sub.Meta().byte_size;
+        group.push_back({.segment = &sub, .entry = reader->entries[i].get()});
+        bytes += sub.Base().Bytes();
       }
     }
     if (group.empty()) {
@@ -672,8 +681,8 @@ void RewriteOwnRows(duckdb::ClientContext& context,
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
     context, target.shard, *target.catalog,
-    [&](const irs::SubReader& sub, SearchSinkInsertBaseImpl& sink) {
-      FeedSegment(context, sub, 0, sub.Meta().docs_count, source, sink, target);
+    [&](const irs::SegmentView& sub, SearchSinkInsertBaseImpl& sink) {
+      FeedSegment(context, sub, 0, sub.Docs(), source, sink, target);
     });
 }
 

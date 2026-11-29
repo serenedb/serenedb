@@ -31,7 +31,7 @@
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -66,13 +66,13 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-ColFilterLeaf::ColFilterLeaf(const Filter& filter, const SubReader& segment)
+ColFilterLeaf::ColFilterLeaf(const Filter& filter, const SegmentView& segment)
   : _query{filter.PrepareSegment(segment, {})} {
   if (QueryBuilder::IsEmpty(*_query)) {
     return;
   }
-  _set = std::make_unique<detail::LazyBitset>(detail::MakeDocSet(
-    _query.get(), static_cast<doc_id_t>(segment.docs_count())));
+  _set = std::make_unique<detail::LazyBitset>(
+    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(segment.Docs())));
 }
 
 bool ColFilterLeaf::Contains(doc_id_t doc) {
@@ -129,7 +129,7 @@ duckdb::DataChunk& ColFilterStateCache::Chunk(
 }
 
 std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
-  const duckdb::TableFilter& filter, const SubReader& segment,
+  const duckdb::TableFilter& filter, const SegmentView& segment,
   std::span<const std::shared_ptr<const Filter>> leaves) {
   auto& e = Find(filter);
   e.leaves.clear();
@@ -150,14 +150,14 @@ ColFilterStateCache::Entry& ColFilterStateCache::Find(
   return _entries.emplace_back(Entry{.filter = &filter});
 }
 
-void ColFilterChain::Bind(const irs::ColReader& col_reader,
+void ColFilterChain::Bind(const irs::SegmentView& segment,
                           irs::ReadContext& ctx,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
                           ColFilterStateCache& states) {
   _context = &context;
   _states = &states;
-  _col_reader = &col_reader;
+  _col_reader = &segment.Base().Columns();
   _cols.clear();
   _rows.clear();
   _cols.reserve(specs.size());
@@ -170,7 +170,7 @@ void ColFilterChain::Bind(const irs::ColReader& col_reader,
       row.state = &states.State(context, *spec.filter);
       row.chunk = &states.Chunk(context, *spec.filter, spec.row_types);
       for (const auto field : spec.row_fields) {
-        const auto* column = col_reader.Column(field);
+        const auto* column = segment.Column(field);
         row.readers.push_back(column);
         row.scans.push_back(column ? column->InitScan(ctx)
                                    : irs::ColumnReader::ScanState{});
@@ -179,7 +179,7 @@ void ColFilterChain::Bind(const irs::ColReader& col_reader,
       row.leaves = spec.row_leaves;
       continue;
     }
-    const auto* column = col_reader.Column(spec.field);
+    const auto* column = segment.Column(spec.field);
     SDB_ASSERT(column != nullptr,
                "classification resolves filters on absent columns");
     const auto* reader = FilteredColumn(*column, spec);

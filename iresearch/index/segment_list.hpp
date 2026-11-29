@@ -20,23 +20,19 @@
 
 #pragma once
 
-#include <cstdint>
-#include <duckdb/common/file_system.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
-#include "iresearch/index/composite_reader.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader_options.hpp"
+#include "iresearch/index/segment.hpp"
 
 namespace irs {
 
-void AppendSegmentList(std::string& out, uint64_t id, const SegmentMeta& meta,
-                       doc_id_t docs);
+void AppendSegmentList(std::string& out, const Segment& segment);
 
-CompositeReader OpenSegmentList(duckdb::DatabaseInstance& db,
-                                duckdb::FileSystem& fs, std::string_view root,
-                                std::string_view text,
-                                const IndexReaderOptions& options);
+std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  std::string_view text);
 
 }  // namespace irs

@@ -28,11 +28,11 @@
 
 #include "search/maintenance.h"
 
-namespace irs {
+namespace sdb::search {
 
-class CompositeReader;
+class StoreVersion;
 
-}  // namespace irs
+}  // namespace sdb::search
 namespace sdb::search {
 
 struct StoreStats {
@@ -49,7 +49,7 @@ struct StoreStats {
   uint64_t avgConsolidationTimeMs = 0;
   // NOLINTEND
 
-  static StoreStats FromReader(const irs::CompositeReader& reader);
+  static StoreStats FromVersion(const StoreVersion& version);
 };
 
 class MovingAverageMs {

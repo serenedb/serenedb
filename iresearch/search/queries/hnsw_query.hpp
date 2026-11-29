@@ -29,8 +29,8 @@
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/blocking_once.hpp"
@@ -40,7 +40,7 @@ namespace irs {
 
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
-  HnswQuery(const SubReader& segment, std::shared_ptr<const HnswData> data,
+  HnswQuery(const SegmentView& segment, std::shared_ptr<const HnswData> data,
             const VectorFilterOptions& opts, uint32_t record_size,
             HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
             QueryBuilder::ptr&& index_part, AnnQueryCache* cache);

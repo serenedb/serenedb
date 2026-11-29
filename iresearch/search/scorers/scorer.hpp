@@ -48,10 +48,9 @@
 
 namespace irs {
 
-struct IndexReader;
-struct SubReader;
+class SegmentView;
 struct ScorerOptions;
-struct NormProvider;
+class SegmentColumns;
 struct TermReader;
 class ColumnArgsFetcher;
 
@@ -84,6 +83,7 @@ constexpr std::nullptr_t TryGetValue(utils::Empty) noexcept { return nullptr; }
 inline constexpr uint32_t kMaxFreq = std::numeric_limits<int32_t>::max();
 
 struct Scorer;
+using ScorerPtr = const Scorer*;
 struct FieldCollector;
 struct TermCollector;
 
@@ -100,8 +100,8 @@ struct ScoreBoundWriter {
 
   virtual ~ScoreBoundWriter() = default;
 
-  virtual bool Prepare(const NormProvider& norms, const FieldProperties& field,
-                       bool has_freq) = 0;
+  virtual bool Prepare(const SegmentColumns& norms,
+                       const FieldProperties& field, bool has_freq) = 0;
 
   virtual void Reset() = 0;
 
@@ -115,7 +115,7 @@ struct ScoreBoundWriter {
 };
 
 struct ScoreContext {
-  const NormProvider& segment;
+  const SegmentView& segment;
   const FieldProperties& field;
   const AttributeProvider& doc_attrs;
   ColumnArgsFetcher& fetcher;

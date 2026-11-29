@@ -79,13 +79,13 @@ struct AnnIndex {
 
   virtual bool SupportsRange() const noexcept = 0;
 
-  virtual QueryBuilder::ptr PrepareKnn(const SubReader& segment,
+  virtual QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                        const PrepareContext& ctx,
                                        const VectorFilterOptions& opts,
                                        uint32_t effort,
                                        AnnQueryCache* cache) const = 0;
 
-  virtual QueryBuilder::ptr PrepareRange(const SubReader& segment,
+  virtual QueryBuilder::ptr PrepareRange(const SegmentView& segment,
                                          const PrepareContext& ctx,
                                          const VectorFilterOptions& opts,
                                          float radius, bool inclusive,
@@ -100,7 +100,7 @@ struct AnnIndex {
 };
 
 inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
-                               const SubReader& segment,
+                               const SegmentView& segment,
                                const PrepareContext& ctx,
                                QueryBuilder::ptr& out) {
   auto inner_ctx = ctx;
@@ -110,7 +110,7 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
     if (out == nullptr || QueryBuilder::IsEmpty(*out)) {
       return false;
     }
-  } else if (HasRemovals(segment.Meta())) {
+  } else if (segment.HasDeletes()) {
     out = MakeAllQuery(segment, {.memory = ctx.memory}, kNoBoost);
   }
   out = WithDocsMask(std::move(out), segment, inner_ctx);
@@ -125,7 +125,7 @@ struct VectorPrefilter {
 
 inline VectorPrefilter PrefilterOf(
   QueryBuilder::ptr&& inner, const std::shared_ptr<const Filter>& index_part,
-  bool has_column_part, const SubReader& segment, const PrepareContext& ctx) {
+  bool has_column_part, const SegmentView& segment, const PrepareContext& ctx) {
   VectorPrefilter prefilter{.inner = std::move(inner)};
   prefilter.has_column_part =
     has_column_part &&

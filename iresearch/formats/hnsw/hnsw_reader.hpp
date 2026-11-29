@@ -26,7 +26,7 @@
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/utils/blocking_once.hpp"
@@ -70,12 +70,12 @@ class HnswIndex final : public AnnIndex {
 
   bool SupportsRange() const noexcept final { return true; }
 
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
+  QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,
                                const VectorFilterOptions& opts, uint32_t effort,
                                AnnQueryCache* cache) const final;
 
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
+  QueryBuilder::ptr PrepareRange(const SegmentView& segment,
                                  const PrepareContext& ctx,
                                  const VectorFilterOptions& opts, float radius,
                                  bool inclusive, uint32_t effort,
@@ -85,12 +85,12 @@ class HnswIndex final : public AnnIndex {
                              std::span<const float> query,
                              VectorMetric metric) const final;
 
-  std::shared_ptr<const HnswData> Load(ParallelFor parallel) const;
+  std::shared_ptr<const HnswData> Load(Parallel parallel) const;
 
   const HnswHeader& Header() const noexcept { return _meta.header; }
 
  private:
-  QueryBuilder::ptr PrepareSearch(const SubReader& segment,
+  QueryBuilder::ptr PrepareSearch(const SegmentView& segment,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts,
                                   HnswSearchLimits limits,

@@ -391,8 +391,8 @@ void IvfWriter::Flush() {
                                });
 }
 
-const BasicTermReader* IvfWriter::ClusterReader(ReadContext& ctx,
-                                                const ColReader& col_reader) {
+const BasicTermReader* IvfWriter::ClusterReader(
+  ReadContext& ctx, const SegmentColumns& col_reader) {
   if (!_built) {
     return nullptr;
   }

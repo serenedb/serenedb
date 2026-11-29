@@ -679,7 +679,7 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
     checks.duals.push_back(check_of(cf));
   }
   checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
-                         absl::c_any_of(*g.reader, RowsOnlySegment);
+                         absl::c_any_of(g.reader, RowsOnlySegment);
   if (!g.pushed_filters) {
     return checks;
   }

@@ -26,7 +26,6 @@
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/filter/table_filter_functions.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/index_meta.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -34,12 +33,13 @@
 namespace sdb::connector {
 
 FullScanner::FullScanner(
-  const irs::ColReader& reader,
+  const irs::SegmentView& segment,
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads)
-  : _ctx{std::make_shared<irs::ReadContext>(reader)}, _context{context} {
+  : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Columns())},
+    _context{context} {
   _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
   _multi.reserve(multi.size());
@@ -52,12 +52,12 @@ FullScanner::FullScanner(
   }
 
   // `.col` filters (the score is computed, not stored -- never a bulk filter).
-  _filters.Bind(reader, *_ctx, filters, *context, states);
+  _filters.Bind(segment, *_ctx, filters, *context, states);
 
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {
     const auto* column_reader =
-      reader.Column(static_cast<irs::field_id>(projection.column_id));
+      segment.Column(static_cast<irs::field_id>(projection.column_id));
     if (!column_reader) {
       _absent.push_back(projection.output_slot);
       continue;
@@ -238,21 +238,19 @@ duckdb::idx_t FullScanner::Scan(uint64_t start_row, duckdb::idx_t count,
   return survivors;
 }
 
-void ScanLiveRows(duckdb::ClientContext& context, const irs::SubReader& segment,
-                  uint64_t begin, uint64_t end,
+void ScanLiveRows(duckdb::ClientContext& context,
+                  const irs::SegmentView& segment, uint64_t begin, uint64_t end,
                   std::span<const irs::ColumnstoreProjection> projections,
                   irs::ColFilterStateCache& filter_states,
                   duckdb::SelectionVector& live, duckdb::DataChunk& chunk,
                   absl::FunctionRef<bool(duckdb::DataChunk&, uint64_t,
                                          std::span<const duckdb::sel_t>)>
                     visit) {
-  const auto* col_reader = segment.GetColReader();
-  SDB_ENSURE(col_reader, "table segment has no columnstore");
-  SDB_ASSERT(begin <= end && end <= segment.Meta().docs_count);
-  FullScanner scanner{*col_reader, projections,   {},   {},
-                      &context,    filter_states, false};
-  const bool has_mask = segment.docs_mask() != nullptr;
-  auto mask = irs::MakeGenericDocsMask(segment.docs_mask());
+  SDB_ASSERT(begin <= end && end <= segment.Docs());
+  FullScanner scanner{segment,  projections,   {},   {},
+                      &context, filter_states, false};
+  const bool has_mask = segment.Deleted() != nullptr;
+  auto mask = irs::MakeGenericDocsMask(segment.Deleted());
   for (uint64_t row = begin; row < end; row += STANDARD_VECTOR_SIZE) {
     const auto take = std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row);
     chunk.Reset();

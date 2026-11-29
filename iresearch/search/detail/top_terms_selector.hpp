@@ -69,11 +69,11 @@ struct TopTermComparer {
 template<typename T>
 struct TopTermState : TopTerm<T> {
   struct SegmentState {
-    SegmentState(const SubReader& segment, const TermReader& field,
+    SegmentState(const SegmentView& segment, const TermReader& field,
                  uint32_t docs_count) noexcept
       : segment(&segment), field(&field), docs_count(docs_count) {}
 
-    const SubReader* segment;
+    const SegmentView* segment;
     const TermReader* field;
     size_t terms_count{1};
     uint32_t docs_count;
@@ -117,7 +117,7 @@ struct TopTermState : TopTerm<T> {
 };
 
 struct TermSelectorState {
-  void Bind(const SubReader* owner, const TermReader& term_reader,
+  void Bind(const SegmentView* owner, const TermReader& term_reader,
             TermIterator& iterator) noexcept {
     segment = owner;
     field = &term_reader;
@@ -131,7 +131,7 @@ struct TermSelectorState {
     }
   }
 
-  const SubReader* segment{};
+  const SegmentView* segment{};
   const TermReader* field{};
   TermIterator* terms{};
   const bytes_view* term{};
@@ -149,7 +149,7 @@ class TopTermsSelector : private util::Noncopyable {
   explicit TopTermsSelector(size_t size, const Comparer& comp = {})
     : _comparer{comp}, _heap{std::max(size_t(1), size), comp} {}
 
-  void Prepare(const SubReader& segment, const TermReader& field,
+  void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
     _state.Bind(&segment, field, terms);
   }
@@ -193,7 +193,7 @@ class TiedTermsSelector : private util::Noncopyable {
   explicit TiedTermsSelector(size_t size)
     : _size{std::max(size_t{1}, size)}, _compact_at{2 * _size} {}
 
-  void Prepare(const SubReader& segment, const TermReader& field,
+  void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
     _state.Bind(&segment, field, terms);
   }

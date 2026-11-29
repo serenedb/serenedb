@@ -26,7 +26,7 @@
 #include <duckdb/storage/external_file_cache/read_ahead_window.hpp>
 #include <utility>
 
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"

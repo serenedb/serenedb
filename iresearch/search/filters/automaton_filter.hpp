@@ -56,7 +56,7 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
 
   static field_visitor visitor(TermAcceptorSource::ptr source);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

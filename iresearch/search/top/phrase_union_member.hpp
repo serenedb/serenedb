@@ -22,7 +22,7 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/detail/two_phase.hpp"
@@ -45,7 +45,7 @@ class PhraseUnionMember : public UnionMember,
 
  public:
   template<typename... Args>
-  PhraseUnionMember(const SubReader& segment, const TermReader& field,
+  PhraseUnionMember(const SegmentView& segment, const TermReader& field,
                     const irs::detail::ScoreArgs& args, bool stored,
                     Args&&... slots)
     : Base{segment, field, args, std::forward<Args>(slots)...},

@@ -23,7 +23,7 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/live_count.hpp"
@@ -36,7 +36,7 @@
 namespace irs::count {
 namespace {
 
-Root::ptr MakeLiveCount(const SubReader& segment) {
+Root::ptr MakeLiveCount(const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
                            return memory::make_managed<LiveCount<Mask>>(
@@ -47,7 +47,7 @@ Root::ptr MakeLiveCount(const SubReader& segment) {
 }  // namespace
 
 Root::ptr MakeLiveTerm(const detail::PostingClause& term,
-                       const SubReader& segment) {
+                       const SegmentView& segment) {
   const auto& field = *term.state.reader;
   const auto* doc = detail::DocOf(field);
   if (doc == nullptr) {
@@ -66,7 +66,7 @@ Root::ptr MakeLiveTerm(const detail::PostingClause& term,
 }
 
 Root::ptr Family::MakeNegation(const BooleanQuery& query,
-                               const SubReader& segment, uint64_t candidates,
+                               const SegmentView& segment, uint64_t candidates,
                                const Context& ctx) {
   const auto exclude_terms = query.Terms(Occur::MustNot);
   const auto exclude_filters = query.Queries(Occur::MustNot);
@@ -94,8 +94,7 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
                                                  ctx, ScoreMergeType::Noop);
     }
     if (exclude_filters.empty() &&
-        SubtractsPair(exclude_terms,
-                      static_cast<doc_id_t>(segment.docs_count()))) {
+        SubtractsPair(exclude_terms, static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted = MakeSubtractDisjunction(
             exclude_terms.front(), exclude_terms.back(), segment, ctx)) {
         return subtracted;
@@ -116,8 +115,8 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
     return {};
   }
   return memory::make_managed<Subtract>(
-    MakeAllCount(static_cast<doc_id_t>(segment.docs_count())),
-    std::move(excluded), ctx.partial);
+    MakeAllCount(static_cast<doc_id_t>(segment.Docs())), std::move(excluded),
+    ctx.partial);
 }
 
 }  // namespace irs::count

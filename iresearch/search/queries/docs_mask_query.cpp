@@ -23,8 +23,7 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/probe/impl.hpp"
@@ -35,15 +34,13 @@
 namespace irs {
 namespace {
 
-uint32_t MaskedCount(const SubReader& segment) noexcept {
-  const auto& meta = segment.Meta();
-  SDB_ASSERT(meta.live_docs_count <= meta.docs_count);
-  return meta.docs_count - meta.live_docs_count;
+uint32_t MaskedCount(const SegmentView& segment) noexcept {
+  return segment.Docs() - segment.LiveDocs();
 }
 
 class MaskQuery : public QueryBuilder {
  public:
-  MaskQuery(const SubReader& segment, uint32_t masked) noexcept
+  MaskQuery(const SegmentView& segment, uint32_t masked) noexcept
     : QueryBuilder{segment, masked, QueryKind::DocsMask} {}
 
   probe::Node::ptr PlanProbe(const detail::ScoredCtx&, uint64_t) const final {
@@ -75,7 +72,7 @@ class MaskQuery : public QueryBuilder {
 }  // namespace
 
 QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
-                               const SubReader& segment,
+                               const SegmentView& segment,
                                const PrepareContext& ctx) {
   const auto masked = MaskedCount(segment);
   if (!query || masked == 0 || QueryBuilder::IsEmpty(*query) ||

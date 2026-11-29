@@ -23,7 +23,7 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -37,8 +37,8 @@ namespace irs::top {
 Root::ptr MakePrunedPosting(
   const irs::detail::PostingClause& posting,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx) {
   SDB_ASSERT(posting.state.reader != nullptr);
   if (posting.stats.stats == nullptr) {
     return {};
@@ -77,7 +77,7 @@ Root::ptr MakePrunedPosting(
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx) {
+                            const SegmentView& segment, const Context& ctx) {
   return MakePrunedPosting(posting, {}, {}, segment, ctx);
 }
 

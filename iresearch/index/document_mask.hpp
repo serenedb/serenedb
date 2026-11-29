@@ -92,7 +92,7 @@ class DocumentMask final {
 
   static DocumentMask Union(const std::shared_ptr<const DocumentMask>& base,
                             const DocumentMask& added,
-                            ParallelFor parallel = SerialFor);
+                            Parallel parallel = Serial);
 
   size_t FrozenSize() const noexcept {
     return roaring::api::roaring_bitmap_frozen_size_in_bytes(&_set);
@@ -216,7 +216,7 @@ class DocumentMaskBuilder final {
   void Merge(const DocumentMask& published);
   static std::vector<DocumentMaskBuilder> Union(
     std::span<std::vector<DocumentMaskBuilder>> groups,
-    ParallelFor parallel = SerialFor);
+    Parallel parallel = Serial);
   void Subtract(const DocumentMask& mask);
 
   using Bitset = roaring::internal::bitset_container_t;

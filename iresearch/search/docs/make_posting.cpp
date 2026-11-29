@@ -28,7 +28,7 @@
 namespace irs::docs {
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SubReader&, const Context&,
+                              const SegmentView&, const Context&,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);

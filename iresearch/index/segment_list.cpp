@@ -27,7 +27,7 @@
 #include <bit>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -39,29 +39,32 @@ namespace {
                   ERR_MSG("malformed segment list line: ", line));
 }
 
-std::vector<SegmentMeta> ReadSegmentList(std::string_view text) {
-  std::vector<SegmentMeta> segments;
+struct ListedSegment {
+  uint64_t id = 0;
+  doc_id_t docs = 0;
+  SegmentFiles files;
+};
+
+std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
+  std::vector<ListedSegment> segments;
   for (const std::string_view line :
        absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
-    uint64_t id = 0;
     uint32_t kinds = 0;
-    auto& meta = segments.emplace_back();
-    if (parts.size() < 3 || !absl::SimpleAtoi(parts[0], &id) ||
+    auto& segment = segments.emplace_back();
+    if (parts.size() < 3 || !absl::SimpleAtoi(parts[0], &segment.id) ||
         !absl::SimpleAtoi(parts[1], &kinds) || kinds >= (1U << kFileKinds) ||
-        !absl::SimpleAtoi(parts[2], &meta.docs_count) ||
+        !absl::SimpleAtoi(parts[2], &segment.docs) ||
         parts.size() != 3 + 2 * static_cast<size_t>(std::popcount(kinds))) {
       ThrowMalformed(line);
     }
-    meta.name = FileName(id);
-    meta.kinds = static_cast<uint8_t>(kinds);
-    meta.live_docs_count = meta.docs_count;
+    segment.files.kinds = static_cast<uint8_t>(kinds);
     size_t at = 3;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
       if ((kinds & (1U << kind)) == 0) {
         continue;
       }
-      auto& sizes = meta.files[kind];
+      auto& sizes = segment.files.sizes[kind];
       if (!absl::SimpleAtoi(parts[at], &sizes.file) ||
           !absl::SimpleAtoi(parts[at + 1], &sizes.footer)) {
         ThrowMalformed(line);
@@ -74,28 +77,28 @@ std::vector<SegmentMeta> ReadSegmentList(std::string_view text) {
 
 }  // namespace
 
-void AppendSegmentList(std::string& out, uint64_t id, const SegmentMeta& meta,
-                       doc_id_t docs) {
-  absl::StrAppend(&out, id, " ", static_cast<uint32_t>(meta.kinds), " ", docs);
+void AppendSegmentList(std::string& out, const Segment& segment) {
+  const auto& files = segment.Files();
+  absl::StrAppend(&out, segment.Id(), " ", static_cast<uint32_t>(files.kinds),
+                  " ", segment.Docs());
   for (size_t kind = 0; kind != kFileKinds; ++kind) {
-    if ((meta.kinds & (1U << kind)) != 0) {
-      absl::StrAppend(&out, " ", meta.files[kind].file, " ",
-                      meta.files[kind].footer);
+    if ((files.kinds & (1U << kind)) != 0) {
+      absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
+                      files.sizes[kind].footer);
     }
   }
   absl::StrAppend(&out, "\n");
 }
 
-CompositeReader OpenSegmentList(duckdb::DatabaseInstance& db,
-                                duckdb::FileSystem& fs, std::string_view root,
-                                std::string_view text,
-                                const IndexReaderOptions& options) {
-  std::vector<SegmentReader> readers;
-  for (const auto& meta : ReadSegmentList(text)) {
-    readers.emplace_back(
-      SegmentReaderImpl::Open(db, fs, root, meta, options, nullptr));
+std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  std::string_view text) {
+  std::vector<std::shared_ptr<const Segment>> segments;
+  for (const auto& [id, docs, files] : ReadSegmentList(text)) {
+    segments.push_back(
+      std::make_shared<const Segment>(directory, id, docs, files));
   }
-  return {std::move(readers), /*stats=*/true};
+  return segments;
 }
 
 }  // namespace irs

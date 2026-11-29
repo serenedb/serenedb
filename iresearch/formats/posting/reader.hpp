@@ -26,26 +26,10 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_meta.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
-
-inline duckdb::shared_ptr<duckdb::InputFile> PrepareInput(
-  const ReaderState& state, std::string_view ext, uint8_t kind) {
-  const auto sizes = SizesOf(state.meta, kind);
-  if (sizes.file == 0) {
-    return nullptr;
-  }
-  const auto name = irs::FileName(state.meta.name, ext);
-  auto file = state.fs.OpenInputFile(state.fs.JoinPath(state.root, name),
-                                     duckdb::MappedFileAccess::RANDOM);
-  format_utils::ReadFooter(*file, name, sizes);
-  return file;
-}
 
 inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
@@ -56,7 +40,11 @@ class PostingsReader final {
       .doc = _doc_file.get(), .pos = _pos_file.get(), .pay = _pay_file.get()};
   }
 
-  void prepare(const ReaderState& state);
+  void Open(PostingsInputs inputs) noexcept {
+    _doc_file = std::move(inputs.doc);
+    _pos_file = std::move(inputs.pos);
+    _pay_file = std::move(inputs.pay);
+  }
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
                        PostingMeta& state);
@@ -78,25 +66,6 @@ class PostingsReader final {
   duckdb::shared_ptr<duckdb::InputFile> _pos_file;
   duckdb::shared_ptr<duckdb::InputFile> _pay_file;
 };
-
-inline void PostingsReader::prepare(const ReaderState& state) {
-  if (state.postings) {
-    _doc_file = std::move(state.postings->doc);
-    _pos_file = std::move(state.postings->pos);
-    _pay_file = std::move(state.postings->pay);
-  } else {
-    _doc_file = PrepareInput(state, PostingsWriter::kDocExt, kDocFile);
-    _pos_file = PrepareInput(state, PostingsWriter::kPosExt, kPosFile);
-    _pay_file = PrepareInput(state, PostingsWriter::kPayExt, kPayFile);
-  }
-  if (!_doc_file) {
-    _doc_file = format_utils::EmptyInput(
-      state.db,
-      state.fs.JoinPath(
-        state.root, irs::FileName(state.meta.name, PostingsWriter::kDocExt)),
-      _pos_file ? _pos_file.get() : _pay_file.get());
-  }
-}
 
 inline size_t PostingsReader::decode(const byte_type* in,
                                      IndexFeatures features,

@@ -94,28 +94,28 @@ using FrameSource = absl::FunctionRef<void(FrameVisitor)>;
 
 Compressed Compress(Method method, bytes_view raw,
                     uint32_t frame_bytes = kFrameBytes,
-                    ParallelFor parallel = SerialFor);
+                    Parallel parallel = Serial);
 
 std::vector<Compressed> Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  ParallelFor parallel = SerialFor);
+  Parallel parallel = Serial);
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                std::span<byte_type> slots, ParallelFor parallel = SerialFor);
+                std::span<byte_type> slots, Parallel parallel = Serial);
 
 void ForEachStored(const Frames& frames, const byte_type* slots,
                    absl::FunctionRef<void(bytes_view)> visit);
 
 void Decompress(const Frames& frames, bytes_view stored,
-                std::span<byte_type> raw, ParallelFor parallel = SerialFor);
+                std::span<byte_type> raw, Parallel parallel = Serial);
 
 void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
-                ParallelFor parallel = SerialFor);
+                Parallel parallel = Serial);
 
 std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        ParallelFor parallel = SerialFor);
+                                        Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

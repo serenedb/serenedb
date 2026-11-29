@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
@@ -32,7 +32,7 @@ namespace irs::count {
 
 Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
                                   std::span<const QueryBuilder::ptr> filters,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const Context& ctx) {
   SDB_ASSERT(terms.size() + filters.size() == 2);
   SDB_ASSERT(!ctx.table);
@@ -40,7 +40,7 @@ Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
   if (!detail::WindowTerms(terms, filters, nullptr, doc)) {
     return {};
   }
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   auto disjunction = detail::builder::MakeDisjunctionOfTerms<Family>(
     terms, nullptr, *doc, docs_count, ctx);
   if (!disjunction) {

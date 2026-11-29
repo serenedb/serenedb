@@ -27,7 +27,7 @@
 
 namespace irs {
 
-QueryBuilder::ptr ByRadius::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   const auto& opts = options();
   const auto* ann = segment.Ann(opts.ann_id);

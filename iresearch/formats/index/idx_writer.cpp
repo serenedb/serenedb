@@ -85,9 +85,9 @@ bool IdxWriter::Empty() const noexcept {
          _footer.terms.fields.empty();
 }
 
-std::unique_ptr<IdxReader> IdxWriter::Commit(HnswBases* hnsw_bases) {
+IndexInputs IdxWriter::Commit(PostingsInputs postings) {
   if (Empty() && !_out) {
-    return std::make_unique<IdxReader>(nullptr, IdxFooter{}, hnsw_bases);
+    return {.postings = std::move(postings)};
   }
 
   EnsureOut();
@@ -141,8 +141,11 @@ std::unique_ptr<IdxReader> IdxWriter::Commit(HnswBases* hnsw_bases) {
     });
   auto file = format_utils::CloseOutput(*_out, _tracker, kIdxFile, footer_len);
   _out.reset();
-  return std::make_unique<IdxReader>(std::move(file), std::move(_footer),
-                                     hnsw_bases);
+  return {
+    .file = std::move(file),
+    .footer = std::move(_footer),
+    .postings = std::move(postings),
+  };
 }
 
 }  // namespace irs

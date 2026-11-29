@@ -22,7 +22,7 @@
 
 #include "filter.hpp"
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/query_builder_impl.tpp"
 #include "iresearch/utils/singleton.hpp"
 
@@ -31,26 +31,20 @@ namespace irs {
 struct EmptyQueryBuilder : public QueryBuilderImpl<EmptyQueryBuilder> {
  public:
   EmptyQueryBuilder() noexcept
-    : QueryBuilderImpl{SubReader::empty(), 0, QueryKind::Empty} {}
+    : QueryBuilderImpl{SegmentView::Empty(), 0, QueryKind::Empty} {}
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
 
   score_t Boost() const noexcept final { return kNoBoost; }
 };
 
-namespace {
-
-EmptyQueryBuilder gEmptyQuery;
-
-}  // namespace
-
 QueryBuilder::ptr QueryBuilder::Empty() {
-  return memory::to_managed<QueryBuilder>(gEmptyQuery);
+  static EmptyQueryBuilder query;
+  return memory::to_managed<QueryBuilder>(query);
 }
 
 bool QueryBuilder::IsEmpty(const QueryBuilder& query) noexcept {
-  SDB_ASSERT((&query == &gEmptyQuery) == (query.Kind() == QueryKind::Empty));
-  return &query == &gEmptyQuery;
+  return query.Kind() == QueryKind::Empty;
 }
 
 PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
@@ -71,7 +65,7 @@ TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
                                                     std::move(predicate));
 }
 
-QueryBuilder::ptr Empty::PrepareSegment(const SubReader&,
+QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,
                                         const PrepareContext&) const {
   return QueryBuilder::Empty();
 }

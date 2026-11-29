@@ -3,10 +3,11 @@ target_sources(
     PRIVATE
         engine.cpp
         hot_keys.cpp
+        compaction_claims.cpp
         log_entry.cpp
-        parallel.cpp
         store.cpp
         store_stats.cpp
+        store_version.cpp
         search_analyzer_impl.cpp
         scorer_options.cpp
         table.cpp

@@ -31,10 +31,10 @@ namespace irs {
 
 class ByNestedQuery : public QueryBuilderImpl<ByNestedQuery> {
  public:
-  static uint32_t EstimateOf(const SubReader& segment,
+  static uint32_t EstimateOf(const SegmentView& segment,
                              const ByNestedOptions::MatchType& match,
                              const QueryBuilder& child) noexcept {
-    const auto docs = static_cast<uint32_t>(segment.docs_count());
+    const auto docs = static_cast<uint32_t>(segment.Docs());
     const auto* const range = std::get_if<Match>(&match);
     if (range == nullptr || range->min == 0) {
       return docs;
@@ -42,7 +42,7 @@ class ByNestedQuery : public QueryBuilderImpl<ByNestedQuery> {
     return std::min(docs, child.EstimateMax());
   }
 
-  ByNestedQuery(const SubReader& segment, ParentProvider parent,
+  ByNestedQuery(const SegmentView& segment, ParentProvider parent,
                 QueryBuilder::ptr&& child, ScoreMergeType merge_type,
                 ByNestedOptions::MatchType match, score_t constant) noexcept;
 

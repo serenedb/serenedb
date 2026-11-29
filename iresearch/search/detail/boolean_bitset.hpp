@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -76,8 +76,8 @@ bool CollectConjunctionBuckets(std::span<const Term> terms,
 template<typename Result, typename P = NoPins, typename Term>
 Result MakeConjunctionBitset(std::span<const Term> terms,
                              std::span<const QueryBuilder::ptr> filters,
-                             const TermReader* field, const SubReader& segment,
-                             TableFilter* table) {
+                             const TermReader* field,
+                             const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const auto* const doc = SegmentDoc(segment);
   if (doc == nullptr) {
@@ -87,7 +87,7 @@ Result MakeConjunctionBitset(std::span<const Term> terms,
   if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
     return {};
   }
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if (!TakeConjunctionFold(buckets, *doc, docs_count,
                            HeadEstimate(terms, filters))) {
     return {};
@@ -174,9 +174,10 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
 }
 
 template<typename Result, typename P = NoPins>
-Result MakeBooleanBitset(const BooleanGroups& groups, const SubReader& segment,
-                         TableFilter* table, doc_id_t span) {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+Result MakeBooleanBitset(const BooleanGroups& groups,
+                         const SegmentView& segment, TableFilter* table,
+                         doc_id_t span) {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if (span < docs_count) {
     return {};
   }

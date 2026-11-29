@@ -30,9 +30,8 @@ namespace {
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
-  SearchSinkWriter writer{.trx =
-                            std::make_unique<irs::IndexWriter::Transaction>(
-                              table.store->GetTransaction())};
+  SearchSinkWriter writer{
+    .trx = std::make_unique<irs::SegmentSession>(table.store->Session())};
   auto made = MakeSearchTableInsertSink(*writer.trx, *table.store,
                                         *table.catalog, context);
   writer.sink = std::move(made.sink);
@@ -51,7 +50,7 @@ void WriteRows(duckdb::ClientContext& context, const SearchSinkTable& table,
 void HandOver(const SearchSinkTable& table, SearchSinkWriter& writer,
               search::Writes& writes) {
   writer.sink.reset();
-  const auto flushed = writer.trx->FlushAndFsync();
+  const auto flushed = writer.trx->Flush(true);
   writes.AddOwnSegments(table.store, std::move(writer.trx), flushed,
                         writer.version);
 }

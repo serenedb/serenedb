@@ -32,6 +32,7 @@
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -42,7 +43,6 @@
 
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
-#include "search/parallel.h"
 #include "server/utils/frame_stream.h"
 
 namespace sdb::search {
@@ -209,7 +209,7 @@ void WriteChunks(duckdb::BinarySerializer& object, const LoggedRows& rows) {
 
 void PackBlobs(std::span<LoggedRows* const> runs,
                std::span<const PackJob> values, uint32_t frame_bytes,
-               irs::ParallelFor parallel) {
+               irs::Parallel parallel) {
   SDB_IF_FAILURE("search_log_plain") { return; }
   const auto blobs = runs.size() + values.size();
   if (blobs == 0) {
@@ -325,7 +325,7 @@ class RowsReader {
     if (_pending.empty()) {
       return;
     }
-    const auto parallel = ParallelOn(_context);
+    const auto parallel = irs::On(_context);
     std::vector<std::unique_ptr<irs::byte_type[]>> raw(_pending.size());
     parallel(_pending.size(), [&](size_t i) {
       raw[i] = irs::compression::Decompress(_pending[i].packed, parallel);
@@ -443,7 +443,7 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
 template<typename Apply>
 void ReadUnits(duckdb::BinaryDeserializer& object, duckdb::MemoryStream& stream,
                duckdb::field_id_t field, const char* tag, bool piece,
-               const TableReplay* replay, irs::ParallelFor parallel,
+               const TableReplay* replay, irs::Parallel parallel,
                const Apply& apply) {
   object.ReadOptionalList(
     field, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -486,14 +486,13 @@ void ReadUnits(duckdb::BinaryDeserializer& object, duckdb::MemoryStream& stream,
 
 }  // namespace
 
-void PackRows(LoggedRows& rows, uint32_t frame_bytes,
-              irs::ParallelFor parallel) {
+void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel) {
   LoggedRows* const runs[] = {&rows};
   PackBlobs(runs, {}, frame_bytes, parallel);
 }
 
 void PackPatches(std::span<UnitPatch> patches, uint32_t frame_bytes,
-                 irs::ParallelFor parallel) {
+                 irs::Parallel parallel) {
   std::vector<PackJob> jobs;
   for (auto& patch : patches) {
     AddPackJobs(patch.fields, patch.staged, jobs);
@@ -502,7 +501,7 @@ void PackPatches(std::span<UnitPatch> patches, uint32_t frame_bytes,
 }
 
 void PackDelta(TableDelta& delta, uint32_t frame_bytes,
-               irs::ParallelFor parallel) {
+               irs::Parallel parallel) {
   std::vector<LoggedRows*> runs;
   runs.reserve(delta.rows.size());
   for (auto& rows : delta.rows) {
@@ -615,7 +614,7 @@ void ReplayTableDelta(duckdb::ClientContext& context, TableReplay* replay,
       list.ReadObject([&](duckdb::BinaryDeserializer& run) { rows.Read(run); });
     });
   rows.Flush();
-  const auto parallel = ParallelOn(context);
+  const auto parallel = irs::On(context);
   ReadUnits(object, stream, 104, "segments", false, replay, parallel,
             [&](uint64_t segment, const irs::DocumentMask* deleted,
                 std::span<const irs::FieldPatch> patches) {

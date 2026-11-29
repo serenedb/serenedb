@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/token_phrase.hpp"
@@ -52,7 +52,7 @@ class AnchorFreqs {
 template<typename Input>
 class AnchorFreqsOf final : public AnchorFreqs {
  public:
-  AnchorFreqsOf(const PostingMeta& meta, const SubReader& segment,
+  AnchorFreqsOf(const PostingMeta& meta, const SegmentView& segment,
                 const TermReader& field)
     : _posting{meta, *DocOf(field), segment, field, ScoreArgs{}} {}
 
@@ -81,7 +81,7 @@ inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count)
-    : _col_reader{query.Segment().GetColReader()},
+    : _col_reader{&query.Segment().Base().Columns()},
       _ctx{*_col_reader},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
@@ -115,7 +115,7 @@ class PhraseRows {
   }
 
  private:
-  const ColReader* _col_reader;
+  const SegmentColumns* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;

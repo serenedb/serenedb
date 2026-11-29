@@ -32,12 +32,12 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -113,7 +113,7 @@ inline bool MayHaveNullRows(const ColumnReader& column) {
 
 struct RawRecipe {
   const ColumnReader* column = nullptr;
-  const ColReader* reader = nullptr;
+  const SegmentColumns* reader = nullptr;
   std::span<const float> query;
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
@@ -123,7 +123,7 @@ struct RawRecipe {
 class RawVectorReader {
  public:
   RawVectorReader(const ColumnReader& vector_column,
-                  const ColReader& col_reader, uint32_t d)
+                  const SegmentColumns& col_reader, uint32_t d)
     : _read_ctx{col_reader, true},
       _vreader{vector_column, _read_ctx},
       _column{&vector_column},

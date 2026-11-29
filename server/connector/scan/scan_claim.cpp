@@ -26,9 +26,9 @@
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/table/row_group_reorderer.hpp>
 #include <functional>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
@@ -42,12 +42,10 @@
 
 namespace sdb::connector {
 
-SegmentRowGroups::SegmentRowGroups(const irs::SubReader& segment,
+SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
-  : row_group_size{row_group_size}, docs{segment.Meta().docs_count} {
-  if (const auto* columns = segment.GetColReader()) {
-    starts = columns->RowGroupStarts();
-  }
+  : row_group_size{row_group_size}, docs{segment.Docs()} {
+  starts = segment.Base().Columns().RowGroupStarts();
 }
 
 UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
@@ -61,7 +59,7 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   const auto rows = RowsOf(unit);
   return {
     .begin = irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.begin),
-    .end = rows.end == (*reader)[unit.seg].Meta().docs_count
+    .end = rows.end == reader[unit.seg].Docs()
              ? irs::doc_limits::eof()
              : irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.end)};
 }
@@ -85,9 +83,7 @@ duckdb::RowGroupOrderKey OrderKey(const ScanGlobalState& g,
 }
 
 const irs::ColumnReader* OrderColumn(const ScanGlobalState& g, uint32_t seg) {
-  const auto* col_reader = (*g.reader)[seg].GetColReader();
-  const auto* column =
-    col_reader ? col_reader->Column(g.Bind().scan_order->column) : nullptr;
+  const auto* column = g.reader[seg].Column(g.Bind().scan_order->column);
   return column && column->MergedStatistics().GetType() == g.order_type
            ? column
            : nullptr;
@@ -622,7 +618,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   size_t row_groups = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& work = g.Segment(seg);
-    work.groups = SegmentRowGroups{(*g.reader)[seg], g.rg_size};
+    work.groups = SegmentRowGroups{g.reader[seg], g.rg_size};
     work.rg_count = work.groups.Count();
     row_groups += work.rg_count;
   }
@@ -651,7 +647,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         work.live_rgs = {live.data() + open_begin, count};
       }
     };
-    SelectScannedRowGroups(bind, *g.reader, order_prunes, limit_prunes,
+    SelectScannedRowGroups(bind, g.reader, order_prunes, limit_prunes,
                            [&](ScanRowGroup position) {
                              if (position.seg != open) {
                                close();
@@ -667,9 +663,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   g.live_segments = static_cast<uint32_t>(g.segment_order.size());
 
   if (!ordered) {
-    const auto& reader = *g.reader;
+    const auto& reader = g.reader;
     absl::c_sort(g.segment_order, [&](uint32_t l, uint32_t r) {
-      return reader[l].live_docs_count() > reader[r].live_docs_count();
+      return reader[l].LiveDocs() > reader[r].LiveDocs();
     });
   }
 
@@ -689,10 +685,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (auto i = g.live_segments; i-- != 0;) {
     const auto seg = g.segment_order[i];
     auto& work = g.Segment(seg);
-    const auto& sub = (*g.reader)[seg];
-    const bool split = g.splittable && work.rg_count > 1 &&
-                       !(constant_count && !work.skips &&
-                         sub.live_docs_count() == sub.docs_count());
+    const auto& sub = g.reader[seg];
+    const bool split =
+      g.splittable && work.rg_count > 1 &&
+      !(constant_count && !work.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !work.skips || !bind.partitions_to_scan);
     work.done_rgs.store(
       work.skips ? work.rg_count - static_cast<uint32_t>(work.live_rgs.size())
@@ -722,7 +718,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       continue;
     }
     rgs += work.rg_count;
-    const auto& sub = (*g.reader)[seg];
+    const auto& sub = g.reader[seg];
     if (split) {
       parallel += live;
       work.base = static_cast<uint32_t>(positions);
@@ -732,7 +728,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       SDB_ASSERT(positions <= std::numeric_limits<uint32_t>::max());
     } else {
       ++whole;
-      whole_docs += sub.Meta().docs_count;
+      whole_docs += sub.Docs();
     }
   }
   g.done_segments.store(skipped, std::memory_order_relaxed);
@@ -872,10 +868,8 @@ bool TrimDeadRowGroups(ScanGlobalState& g, ScanLocalState& l) {
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
-    if (const auto* col_reader = (*g.reader)[unit.seg].GetColReader()) {
-      BuildRowGroupChecks(g, *col_reader, l.seg_cls.active, *g.client_context,
-                          l.filter_states, l.rg_checks);
-    }
+    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
+                        *g.client_context, l.filter_states, l.rg_checks);
   }
   if (l.rg_checks.Empty()) {
     return true;
@@ -909,7 +903,7 @@ bool TrimDeadRowGroups(ScanGlobalState& g, ScanLocalState& l) {
 }  // namespace
 
 void BuildRowGroupChecks(const ScanGlobalState& g,
-                         const irs::ColReader& col_reader,
+                         const irs::SegmentView& col_reader,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
@@ -937,7 +931,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
 }
 
 void BuildMultiColumnChecks(const ScanGlobalState& g,
-                            const irs::ColReader& col_reader,
+                            const irs::SegmentView& col_reader,
                             std::vector<MultiColumnCheck>& checks) {
   if (!g.pushed_filters) {
     return;

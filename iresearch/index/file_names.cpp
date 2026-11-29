@@ -30,8 +30,8 @@
 #include <array>
 #include <system_error>
 
-#include "iresearch/formats/column/col_reader.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -61,7 +61,8 @@ uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
   return bytes;
 }
 
-std::vector<std::string> SegmentFiles(std::string_view segment, uint8_t kinds) {
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds) {
   std::vector<std::string> files;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((kinds & kind) != 0) {

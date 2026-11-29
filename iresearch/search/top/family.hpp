@@ -24,7 +24,7 @@
 #include <duckdb/common/fault_points.hpp>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/root_family.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -89,7 +89,7 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
   static Result MakeExcludedPosting(const Context& ctx, ExcludeArgs&& negated,
                                     const irs::detail::PostingClause& posting,
                                     const duckdb::InputFile& doc,
-                                    const SubReader& segment,
+                                    const SegmentView& segment,
                                     const TermReader& own,
                                     const irs::detail::ScoreRecipe& recipe) {
     SDB_IF_FAILURE("irs::PruningIterator") {
@@ -119,10 +119,10 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
   }
 
   static Result MakePosting(const irs::detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType);
 
-  static Result MakeAll(const SubReader& segment, const Context& ctx,
+  static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
 
   static Result Make(const TermQuery& query, const Context& ctx);

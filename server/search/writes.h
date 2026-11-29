@@ -33,9 +33,8 @@
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/vector_size.hpp>
 #include <duckdb/main/client_context.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -55,6 +54,7 @@
 #include "search/hot_keys.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
+#include "search/store_version.h"
 #include "search/table.h"
 #include "search/table_keys.h"
 
@@ -65,30 +65,28 @@ struct StoreWrites {
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
-  std::vector<std::unique_ptr<irs::IndexWriter::Transaction>> transactions;
+  std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
   LocalTableChangesEntry changes;
-  std::vector<OwnSegment> own_segments;
+  std::vector<irs::WrittenSegment> own_segments;
   std::optional<uint64_t> version;
   std::vector<irs::DocMap> own_maps;
   uint64_t rows_generation = 0;
-  std::shared_ptr<const TableState> rebuilt;
+  std::shared_ptr<const StoreVersion> rebuilt;
   bool rebuilt_newer = false;
   bool adopting = false;
   uint64_t revision = 0;
   struct Pin {
-    const TableState* state = nullptr;
-    std::optional<irs::CompositeReader> own;
+    const StoreVersion* state = nullptr;
+    std::unique_ptr<const StoreVersion> own;
     const FileManifest* manifest = nullptr;
     uint64_t revision = 0;
 
-    const irs::CompositeReader& Reader() const noexcept {
-      return own ? *own : state->reader;
-    }
+    const StoreVersion& Version() const noexcept { return own ? *own : *state; }
   };
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
   StoreWrites* listed = nullptr;
-  std::shared_ptr<const irs::SegmentReaderImpl> piece;
+  irs::WrittenSegment piece;
   std::shared_ptr<const FileManifest> manifest;
   struct ChangedRows {
     Tick snapshot = 0;
@@ -112,7 +110,7 @@ struct StoreWrites {
   bool merge_inserted = false;
   struct VerifiedKey {
     KeySpec spec;
-    std::shared_ptr<const TableState> state;
+    std::shared_ptr<const StoreVersion> state;
   };
   std::vector<VerifiedKey> verified_keys;
   // The unique keys of the rows this transaction removed, for every unique
@@ -132,7 +130,8 @@ struct StoreWrites {
   duckdb::StringHeap statement_heap;
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
-  irs::containers::FlatHashMap<duckdb::idx_t, std::shared_ptr<const TableState>>
+  irs::containers::FlatHashMap<duckdb::idx_t,
+                               std::shared_ptr<const StoreVersion>>
     related_checked;
 };
 
@@ -183,7 +182,7 @@ class ConflictArbiter {
   };
 
   ConflictArbiter(duckdb::ClientContext& context, const StoreWrites& w,
-                  const irs::CompositeReader& reader,
+                  const StoreVersion& reader,
                   std::span<const irs::field_id> fields);
 
   duckdb::idx_t Admit(duckdb::DataChunk& chunk,
@@ -256,22 +255,21 @@ class Writes {
 
   void RewriteOwn(duckdb::ClientContext& context,
                   const std::shared_ptr<Store>& store, duckdb::Catalog& catalog,
-                  absl::FunctionRef<void(const irs::SubReader&,
+                  absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
-  void TakeIndexedPatches(
-    duckdb::ClientContext& context, Store& store,
-    absl::FunctionRef<void(const irs::CompositeReader&, size_t,
-                           const irs::DocumentMask&)>
-      feed);
+  void TakeIndexedPatches(duckdb::ClientContext& context, Store& store,
+                          absl::FunctionRef<void(const StoreVersion&, size_t,
+                                                 const irs::DocumentMask&)>
+                            feed);
 
   void Adopting(const std::shared_ptr<Store>& store);
   void Rebuilt(const std::shared_ptr<Store>& store,
-               std::shared_ptr<const TableState> state, bool newer);
+               std::shared_ptr<const StoreVersion> state, bool newer);
 
   void AddOwnSegments(const std::shared_ptr<Store>& store,
-                      std::unique_ptr<irs::IndexWriter::Transaction> trx,
-                      std::span<const irs::IndexWriter::FlushedSegment> flushed,
+                      std::unique_ptr<irs::SegmentSession> trx,
+                      std::span<const irs::WrittenSegment> flushed,
                       uint64_t version);
 
   void AddInlineRows(duckdb::ClientContext& context,
@@ -303,8 +301,8 @@ class Writes {
   ReadView Read(duckdb::ClientContext& context, Store& store);
   Tick PlanVersion(const Store& store);
   Tick LayoutVersion(const Store& store);
-  const irs::CompositeReader& PinnedReader(duckdb::ClientContext& context,
-                                           Store& store);
+  const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
+                                    Store& store);
   void ResetPins(bool all) noexcept;
   TableRead LatestView(duckdb::ClientContext& context, Store& store);
 
@@ -374,14 +372,14 @@ class Writes {
   void CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
-  std::shared_ptr<const TableState> VerifyAllReferences(
+  std::shared_ptr<const StoreVersion> VerifyAllReferences(
     duckdb::ClientContext& context, const catalog::SearchTableEntry& table,
     const KeySpec& spec);
 
   struct ReferenceCheck {
     const catalog::SearchTableEntry* table = nullptr;
     KeySpec spec;
-    std::shared_ptr<const TableState> referenced;
+    std::shared_ptr<const StoreVersion> referenced;
   };
 
   duckdb::transaction_t _session;

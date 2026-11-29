@@ -38,12 +38,14 @@
 #include <iresearch/formats/ann_build_env.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/async.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
@@ -61,6 +63,7 @@
 #include "catalog/persistence/inverted_index.h"
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
+#include "search/compaction_claims.h"
 #include "search/maintenance.h"
 #include "search/store_stats.h"
 #include "search/table.h"
@@ -82,8 +85,8 @@ using persistence::InvertedIndexSettings;
 namespace sdb::search {
 
 struct ReadView {
-  const irs::CompositeReader* reader = nullptr;
-  const TableState* state = nullptr;
+  const StoreVersion* version = nullptr;
+  const StoreVersion* state = nullptr;
   const FileManifest* manifest = nullptr;
 };
 
@@ -99,6 +102,11 @@ inline const StoreSnapshots* FindSnapshots(
     stores, [&](const StoreSnapshots& own) { return own.store == store; });
   return it == stores.end() ? nullptr : &*it;
 }
+
+struct SegmentReplacement {
+  irs::WrittenSegment written;
+  std::vector<irs::DocMap> absorbed;
+};
 
 enum class TableChange : uint8_t {
   Layout,
@@ -135,7 +143,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Absent() const;
   bool Opened() const noexcept { return !_root.empty(); }
   bool Remote() const noexcept { return _remote; }
-  bool ReadOnly() const noexcept { return !_writer; }
+  bool ReadOnly() const noexcept { return !_writes; }
 
   void Open();
 
@@ -143,7 +151,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   // removes its segment files once the last of them lets go. Never set on
   // shutdown or detach, where the files must survive.
   void MarkDropped() noexcept {
-    if (_writer && !_read_only) {
+    if (_writes && !_read_only) {
       _dropped.store(true, std::memory_order_release);
     }
   }
@@ -151,7 +159,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     return _dropped.load(std::memory_order_acquire);
   }
 
-  irs::CompositeReader BuildSnapshot();
+  std::shared_ptr<const StoreVersion> BuildSnapshot();
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();
 
@@ -162,12 +170,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   const Table& GetTable() const noexcept { return *_table; }
   Tick LastWrite() const noexcept { return _table ? _table->LastWrite() : 0; }
   bool Unsettled() const { return _table && _table->Unsettled(); }
-  irs::IndexWriter& Writer() noexcept { return *_writer; }
-  std::vector<OwnSegment> OpenFlushed(
-    std::span<const irs::IndexWriter::FlushedSegment> flushed) const;
 
   struct Piece {
-    irs::IndexWriter::Transaction trx;
+    irs::SegmentSession session;
     uint64_t id = 0;
   };
   Piece StartPiece();
@@ -189,10 +194,10 @@ class Store final : public std::enable_shared_from_this<Store>,
   void SyncSegments() const;
   bool RewriteDirtiest();
 
-  irs::IndexWriter::Transaction GetTransaction() {
-    SDB_ASSERT(_writer);
-    return _writer->GetBatch();
-  }
+  irs::SegmentSession Session() const;
+  irs::SegmentLimits Limits() const noexcept;
+  irs::SegmentWriterOptions MergeOptions(
+    const irs::IndexFieldOptions* options) const;
 
   void StartTasks();
   void ApplyOptions(const catalog::InvertedIndexSettings& options);
@@ -307,24 +312,24 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool BuildInFlight() const;
   bool HasIndexes() const;
 
-  irs::IndexWriter::CompactionFloorGuard ArmCompactionFloor(
+  CompactionClaims::FloorGuard ArmCompactionFloor(
     duckdb::ClientContext& context);
   void AwaitMerges(duckdb::ClientContext& context);
-  std::shared_ptr<const TableState> ReplaceSegments(
-    std::span<const irs::SubReader* const> replaced,
-    std::vector<irs::IndexWriter::Replacement> replacements);
+  std::shared_ptr<const StoreVersion> ReplaceSegments(
+    std::span<const irs::SegmentView* const> replaced,
+    std::vector<SegmentReplacement> replacements);
 
   TableReplay* Replay();
   void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();
-  void OpenFiles() const;
+  std::shared_ptr<const StoreVersion> PreloadState() const;
 
-  std::shared_ptr<const TableState> SnapshotState(Tick snapshot,
-                                                  catalog::WalkCounters& walks);
-  catalog::RecordBuffer SnapshotRecord(const TableState& state,
-                                       irs::ParallelFor parallel) const;
+  std::shared_ptr<const StoreVersion> SnapshotState(
+    Tick snapshot, catalog::WalkCounters& walks);
+  catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
+                                       irs::Parallel parallel) const;
 
   // One REINDEX at a time per index, across all connections: claim the
   // store for the whole refresh (observe -> delta/rebuild -> publish).
@@ -347,7 +352,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   };
 
   yaclib::Future<GroupCompaction> CompactGroupAsync(
-    duckdb::ClientContext& context, std::span<const std::string> names,
+    duckdb::ClientContext& context, std::span<const uint64_t> ids,
     const irs::MergeWriter::FlushProgress& progress,
     const irs::AnnBuildEnv* env);
 
@@ -376,7 +381,6 @@ class Store final : public std::enable_shared_from_this<Store>,
     std::shared_ptr<const catalog::InvertedIndexConfig> compaction_config;
   };
   bool IsSearchTable() const noexcept { return _table_columns.has_value(); }
-  irs::IndexReaderOptions ReaderOptions() const;
   void OpenWriter();
   void EnsureOpen();
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
@@ -385,20 +389,20 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool OwnerDropped() const noexcept {
     return Dropped() || _directory->Dropped();
   }
-  std::shared_ptr<const TableState> CommitReplace(
+  std::shared_ptr<const StoreVersion> CommitReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,
-    std::vector<std::shared_ptr<TableUnit>> added,
+    std::vector<std::shared_ptr<StoreEntry>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
-  std::shared_ptr<const irs::SegmentReaderImpl> ReplayPiece(
-    duckdb::ClientContext& context, std::span<const TableReplay::Chunk> chunks);
+  irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
+                                  std::span<const TableReplay::Chunk> chunks);
   void MaintainPieces();
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
                     void (*work)(Store&), std::string_view what) noexcept;
   bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
   bool MergePiecesLocked(
-    std::span<const std::shared_ptr<const TableUnit>> pieces)
+    std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
   auto CompactUnsafeImpl(const irs::CompactionPolicy& policy,
                          const irs::MergeWriter::FlushProgress& progress,
@@ -425,20 +429,19 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<catalog::DatabaseDirectory> _directory;
   std::string _path;
   std::string _root;
-  std::string _piece_root;
   std::shared_ptr<irs::ReleasedSegments> _released =
     std::make_shared<irs::ReleasedSegments>();
   bool _in_memory;
   bool _read_only;
   std::atomic<bool> _dropped{false};
-  uint64_t _segment_memory_max;
-  uint32_t _segment_docs_max = 0;
+  std::atomic<uint64_t> _segment_memory_max;
+  std::atomic<uint32_t> _segment_docs_max{0};
   std::optional<irs::ScorerOptions> _topk_options;
   std::unique_ptr<irs::Scorer> _topk_scorer;
-  std::unique_ptr<irs::HnswBases> _hnsw_bases =
-    std::make_unique<irs::HnswBases>();
-  std::shared_ptr<irs::IndexWriter> _writer;
-  std::shared_ptr<irs::IndexWriter> _piece_writer;
+  std::shared_ptr<const irs::SegmentDirectory> _segments;
+  std::shared_ptr<const irs::SegmentDirectory> _writes;
+  std::shared_ptr<const irs::SegmentDirectory> _pieces;
+  CompactionClaims _claims;
   absl::Mutex _write_out_mutex;
   std::atomic<Tick> _storage_tick{0};
 

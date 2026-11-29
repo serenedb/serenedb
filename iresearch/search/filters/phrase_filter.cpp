@@ -30,9 +30,9 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/col_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
@@ -72,7 +72,7 @@ struct TopTerms {
   }
 };
 
-void VisitTopTerms(const SubReader& segment, const TermReader& field,
+void VisitTopTerms(const SegmentView& segment, const TermReader& field,
                    std::span<const TopTerm<score_t>> terms,
                    FilterVisitor& visitor) {
   SeekTermsIterator<const TopTerm<score_t>*, TopTerms> itr{
@@ -87,7 +87,7 @@ void VisitTopTerms(const SubReader& segment, const TermReader& field,
 struct TopTermsVisitor final : FilterVisitor {
   explicit TopTermsVisitor(size_t size) : _impl{size} { SDB_ASSERT(size); }
 
-  void Prepare(const SubReader& segment, const TermReader& field,
+  void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) final {
     _impl.Prepare(segment, field, terms);
   }
@@ -105,7 +105,7 @@ struct TopTermsVisitor final : FilterVisitor {
                  [](const TopTerm<score_t>& lhs, const TopTerm<score_t>& rhs) {
                    return lhs.term < rhs.term;
                  });
-    return [terms = std::move(terms)](const SubReader& segment,
+    return [terms = std::move(terms)](const SegmentView& segment,
                                       const TermReader& field,
                                       FilterVisitor& visitor) {
       return VisitTopTerms(segment, field, terms, visitor);
@@ -205,7 +205,7 @@ class WordTermsVisitor final : public FilterVisitor {
   WordTermsVisitor(FilterVisitor& words, bytes_view separator) noexcept
     : _words{words}, _separator{separator} {}
 
-  void Prepare(const SubReader& segment, const TermReader& field,
+  void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) final {
     _terms = &terms;
     _words.Prepare(segment, field, terms);
@@ -233,7 +233,7 @@ struct GetVisitor {
       return visitor;
     }
     return [visitor = std::move(visitor), separator = separator](
-             const SubReader& segment, const TermReader& field,
+             const SegmentView& segment, const TermReader& field,
              FilterVisitor& out) mutable {
       WordTermsVisitor words{out, separator};
       visitor(segment, field, words);
@@ -242,7 +242,7 @@ struct GetVisitor {
 
   template<typename Bounds>
   field_visitor WordWalk(Bounds bounds) const {
-    return [bounds, separator = separator](const SubReader& segment,
+    return [bounds, separator = separator](const SegmentView& segment,
                                            const TermReader& field,
                                            FilterVisitor& visitor) {
       WordIterator<Bounds> terms{field, bounds, separator};
@@ -258,7 +258,7 @@ struct GetVisitor {
     if (!separator.empty()) {
       return WordWalk(PrefixBounds{options.term});
     }
-    return [&](const SubReader& segment, const TermReader& field,
+    return [&](const SegmentView& segment, const TermReader& field,
                FilterVisitor& visitor) {
       return ByPrefix::visit(segment, field, options, visitor);
     };
@@ -281,7 +281,7 @@ struct GetVisitor {
     if (!separator.empty()) {
       return WordWalk(RangeBounds{&options.range});
     }
-    return [&](const SubReader& segment, const TermReader& field,
+    return [&](const SegmentView& segment, const TermReader& field,
                FilterVisitor& visitor) {
       return ByRange::visit(segment, field, options, visitor);
     };
@@ -294,7 +294,7 @@ class PhraseTermVisitor final : public FilterVisitor,
   PhraseTermVisitor(PhraseState& state, bool boosted) noexcept
     : _state(state), _boosted{boosted} {}
 
-  void Prepare(const SubReader&, const TermReader&,
+  void Prepare(const SegmentView&, const TermReader&,
                TermIterator& terms) noexcept final {
     _terms = &terms;
   }
@@ -441,9 +441,10 @@ void ApplyTermGroups(const ByPhraseOptions& options,
 }
 
 QueryBuilder::ptr MakeTokenPhraseQuery(
-  const SubReader& segment, const PrepareContext& ctx, const TermReader& reader,
-  const PhraseState& state, const ByPhraseOptions& options,
-  const ColumnReader& column, std::vector<std::vector<bstring>> part_terms) {
+  const SegmentView& segment, const PrepareContext& ctx,
+  const TermReader& reader, const PhraseState& state,
+  const ByPhraseOptions& options, const ColumnReader& column,
+  std::vector<std::vector<bstring>> part_terms) {
   SDB_ASSERT(state.Slots() == options.size());
   const bool covered = absl::c_any_of(options, [](const auto& info) {
     return std::holds_alternative<ShingleOptions>(info.part);
@@ -489,7 +490,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
   return query;
 }
 
-QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
+QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                                        const PrepareContext& ctx,
                                        irs::field_id field, DictRef dict,
                                        const ByPhraseOptions& options) {
@@ -500,7 +501,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
   PhraseState state{ctx.memory};
-  const auto* reader = segment.field(field, dict);
+  const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
   if (!detail::ResolvePhrase(reader, state.handles)) {
@@ -508,8 +509,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
         !detail::DocOf(*reader)) {
       return QueryBuilder::Empty();
     }
-    const auto* col_reader = segment.GetColReader();
-    column = col_reader ? col_reader->Column(options.text()) : nullptr;
+    column = segment.Column(options.text());
     if (!column) {
       return QueryBuilder::Empty();
     }
@@ -662,7 +662,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
 
 }  // namespace
 
-QueryBuilder::ptr ByPhrase::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
@@ -674,8 +674,8 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SubReader& segment,
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }
 
-bool ByPhrase::Prefetch(const SubReader& segment) const {
-  const auto* reader = segment.field(field_id());
+bool ByPhrase::Prefetch(const SegmentView& segment) const {
+  const auto* reader = segment.Field(field_id());
   if (!reader) {
     return false;
   }
@@ -726,7 +726,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
   collector->Describe(field_id(), [&](size_t i) { return terms[i]; }, out);
 }
 
-void ByPhrase::ExplainTerms(const SubReader& segment,
+void ByPhrase::ExplainTerms(const SegmentView& segment,
                             explain::TermNames& out) const {
   for (const auto& word : options()) {
     PartFilter(field_id(), dict(), word.part, false)

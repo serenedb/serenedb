@@ -27,7 +27,7 @@
 #include <duckdb/common/types/column/column_data_collection.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/main/client_context.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -40,7 +40,7 @@
 namespace sdb::connector {
 
 struct SearchSinkWriter {
-  std::unique_ptr<irs::IndexWriter::Transaction> trx;
+  std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
   uint64_t version = 0;
 };

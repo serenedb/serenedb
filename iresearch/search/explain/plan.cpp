@@ -32,7 +32,7 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -105,7 +105,7 @@ struct Constant {
   score_t scale = 1;
 };
 
-uint32_t ConstantFreq(const SubReader& segment, const TermReader& field,
+uint32_t ConstantFreq(const SegmentView& segment, const TermReader& field,
                       const detail::ScoreArgs& args) {
   if (args.scorer->Constant({
         .segment = segment,
@@ -121,7 +121,7 @@ uint32_t ConstantFreq(const SubReader& segment, const TermReader& field,
 }
 
 Constant ConstantOf(const detail::PostingClause& clause,
-                    const SubReader& segment, const detail::ScoreArgs& args) {
+                    const SegmentView& segment, const detail::ScoreArgs& args) {
   const auto& meta = clause.state.cookie;
   const auto& field = *clause.state.reader;
   if (meta.docs_count == 1) {
@@ -152,7 +152,7 @@ struct Cursor {
 
 class LeafPart {
  public:
-  LeafPart(Planner plan, const SubReader& segment,
+  LeafPart(Planner plan, const SegmentView& segment,
            const detail::ScoreArgs& args, const SlotStats* stats,
            Subject subject, Constant constant)
     : _cursor{.plan = std::move(plan)},
@@ -236,7 +236,7 @@ class LeafPart {
   }
 
   Cursor _cursor;
-  const SubReader& _segment;
+  const SegmentView& _segment;
   detail::ScoreArgs _args;
   const SlotStats* _stats;
   Subject _subject;
@@ -311,7 +311,7 @@ Outcome GroupPart::Explain(doc_id_t doc, Node& out) {
 class Builder {
  public:
   Builder(const Scorer& scorer, const StatsIndex& stats, const Filter& filter,
-          const SubReader& segment, ColumnArgsFetcher& fetcher) noexcept
+          const SegmentView& segment, ColumnArgsFetcher& fetcher) noexcept
     : _scorer{scorer},
       _stats{stats},
       _filter{filter},
@@ -482,7 +482,7 @@ class Builder {
   const Scorer& _scorer;
   const StatsIndex& _stats;
   const Filter& _filter;
-  const SubReader& _segment;
+  const SegmentView& _segment;
   ColumnArgsFetcher& _fetcher;
   std::optional<TermNames> _names;
 };

@@ -25,10 +25,10 @@
 #include <functional>
 #include <span>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -40,7 +40,7 @@ using column_internal::FetchSegmentRows;
 
 }  // namespace
 
-ColumnReader::PointReader::PointReader(const ColReader& col_reader,
+ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
                                        const ColumnReader& col,
                                        bool random_access)
   : _ctx{col_reader, random_access},

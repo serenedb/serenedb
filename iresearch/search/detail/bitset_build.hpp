@@ -349,7 +349,7 @@ struct BitsetBuckets {
   std::vector<PostingClause> must_not;
   std::vector<FillNode::ptr> fills;
   std::vector<FillNode::ptr> exclude_fills;
-  const SubReader* masked = nullptr;
+  const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {
     if (must.empty() || must.front().size() > 1) {

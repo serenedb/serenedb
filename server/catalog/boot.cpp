@@ -34,12 +34,13 @@
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/parsed_data/attach_info.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -80,12 +81,8 @@ struct StoreListing {
 
 std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
   std::vector<StoreListing> listings(directories.size());
-  irs::ForEach(
-    irs::DuckDBEngine::Instance().instance(),
-    absl::c_any_of(directories,
-                   [](std::string_view directory) {
-                     return duckdb::Path::IsRemote(directory);
-                   }),
+  irs::ParallelFor(
+    irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
     directories.size(), [&](size_t i) {
       auto& listing = listings[i];
       listing.directory = std::move(directories[i]);
@@ -158,11 +155,9 @@ void RequirePresent(std::span<const LiveStorage> live) {
     }
   }
   std::vector<uint8_t> absent(first.size());
-  irs::ForEach(
-    irs::DuckDBEngine::Instance().instance(),
-    absl::c_any_of(
-      first, [](const LiveStorage* one) { return one->storage->Remote(); }),
-    first.size(), [&](size_t i) { absent[i] = first[i]->storage->Absent(); });
+  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+                   first.size(),
+                   [&](size_t i) { absent[i] = first[i]->storage->Absent(); });
   for (size_t i = 0; i != first.size(); ++i) {
     if (absent[i]) {
       SDB_FATAL(STARTUP, "the directory '", first[i]->storage->Path(), "' of ",

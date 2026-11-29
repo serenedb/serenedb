@@ -98,12 +98,12 @@ class ByRange : public FilterWithField<ByRangeOptions> {
  public:
   ByRange() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const options_type& options);

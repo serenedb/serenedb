@@ -21,9 +21,10 @@
 #pragma once
 
 #include <duckdb/common/types.hpp>
+#include <span>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types.hpp"
 
@@ -45,7 +46,7 @@ struct DeferredFilter {
 };
 
 struct Deferral {
-  const IndexReader& reader;
+  std::span<const SegmentView> segments;
   std::vector<DeferredFilter> filters;
 };
 

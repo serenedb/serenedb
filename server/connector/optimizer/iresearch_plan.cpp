@@ -1417,7 +1417,7 @@ bool ClaimSearchConjuncts(
   irs::OptimizeContext optimize{.scored = static_cast<bool>(scan.score.text),
                                 .analyzed_fields = std::move(analyzed_fields),
                                 .scorer = scorer.get()};
-  irs::Deferral deferral{.reader = *scan.Read(context).reader};
+  irs::Deferral deferral{.segments = scan.Read(context).version->Segments()};
   if (scan.DefersChecks()) {
     optimize.deferral = &deferral;
   }

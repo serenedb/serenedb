@@ -158,11 +158,11 @@ std::vector<TableReplay::Piece>& TableReplay::Cut() {
   return _pieces;
 }
 
-std::vector<std::shared_ptr<TableUnit>> TableReplay::Units(
+std::vector<std::shared_ptr<StoreEntry>> TableReplay::Units(
   const Table& table) && {
-  std::vector<std::shared_ptr<TableUnit>> units;
+  std::vector<std::shared_ptr<StoreEntry>> units;
   units.reserve(_segments.size() + _pieces.size());
-  const auto finish = [&](std::shared_ptr<TableUnit> unit,
+  const auto finish = [&](std::shared_ptr<StoreEntry> unit,
                           irs::DocumentMaskBuilder& deleted,
                           std::vector<irs::FieldPatch>& patches) {
     if (!deleted.Empty()) {
@@ -171,29 +171,28 @@ std::vector<std::shared_ptr<TableUnit>> TableReplay::Units(
       }
       unit->deleted =
         std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
-      unit->reader = unit->reader->WithDocsMask(unit->deleted);
     }
-    if (unit->deleted && unit->deleted->Count() >= unit->docs) {
+    if (unit->deleted && unit->deleted->Count() >= unit->Docs()) {
       return;
     }
     if (!patches.empty()) {
-      unit->patches = std::move(patches);
-      unit->reader = unit->reader->WithPatches(unit->patches);
+      unit->patches =
+        std::make_shared<const irs::SegmentPatches>(std::move(patches));
     }
     units.push_back(std::move(unit));
   };
   for (auto& [id, segment] : _segments) {
-    SDB_ENSURE(segment.opened.reader, "segment ", id,
+    SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the log was never opened");
     auto unit = table.SegmentUnit(std::move(segment.opened));
-    SDB_ENSURE(unit->id == id && unit->docs == segment.logged.rows,
+    SDB_ENSURE(unit->Id() == id && unit->Docs() == segment.logged.rows,
                "the log gives segment ", id, " ", segment.logged.rows,
-               " rows, its files segment ", unit->id, " ", unit->docs);
+               " rows, its files segment ", unit->Id(), " ", unit->Docs());
     finish(std::move(unit), segment.deleted, segment.patches);
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto unit = PieceUnit(std::move(piece.reader), chunks.front().first);
+    auto unit = PieceUnit(std::move(piece.written), chunks.front().first);
     irs::DocumentMaskBuilder deleted;
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {
@@ -201,7 +200,7 @@ std::vector<std::shared_ptr<TableUnit>> TableReplay::Units(
       offset += static_cast<irs::doc_id_t>(chunk.rows->size());
     }
     std::vector<irs::FieldPatch> patches;
-    SlicePatches(_memory_patches, unit->first, unit->first + unit->docs,
+    SlicePatches(_memory_patches, unit->first, unit->first + unit->Docs(),
                  patches);
     finish(std::move(unit), deleted, patches);
   }

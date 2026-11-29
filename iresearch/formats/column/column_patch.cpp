@@ -315,7 +315,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
 std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
                                                       const ColumnPatch& added,
                                                       uint64_t tick,
-                                                      ParallelFor parallel) {
+                                                      Parallel parallel) {
   auto next = std::make_shared<ColumnPatch>(added._type);
   if (base) {
     next->_groups = base->_groups;

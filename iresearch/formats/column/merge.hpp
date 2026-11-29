@@ -30,18 +30,17 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_meta.hpp"
 
 namespace irs {
 
-struct SubReader;
+class SegmentView;
 
-class ColReader;
+class SegmentColumns;
 class ColWriter;
 
 struct MergeSource {
-  const SubReader* reader;
-  const ColReader* col_reader;
+  const SegmentView* reader;
+  const SegmentColumns* col_reader;
   uint64_t alive_count;
 };
 

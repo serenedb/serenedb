@@ -20,7 +20,7 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/constant_scored.hpp"
 #include "iresearch/search/probe/impl.hpp"
@@ -28,7 +28,7 @@
 
 namespace irs::probe {
 
-Node::ptr MakeAllScored(const SubReader& segment, score_t score) {
+Node::ptr MakeAllScored(const SegmentView& segment, score_t score) {
   using Node = ConstantScored<AllDocs>;
   return memory::make_managed<Impl<Node>>(score, segment);
 }

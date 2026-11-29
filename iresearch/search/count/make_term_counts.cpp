@@ -20,7 +20,7 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/count/term_counts_of.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"

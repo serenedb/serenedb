@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2023 ArangoDB GmbH, Cologne, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -15,24 +15,16 @@
 /// See the License for the specific language governing permissions and
 /// limitations under the License.
 ///
-/// Copyright holder is ArangoDB GmbH, Cologne, Germany
-///
-/// @author Andrey Abramov
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
-
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/resource_manager.hpp"
 
 namespace irs {
 
-// The scorer a score-bound-pruning iterator ranks by.
-using ScorerPtr = const Scorer*;
-
-struct IndexReaderOptions {
-  ScorerPtr scorer = nullptr;
-  HnswBases* hnsw_bases = nullptr;
-};
+#ifdef SDB_DEV
+IResourceManager IResourceManager::gForbidden;
+#endif
+IResourceManager IResourceManager::gNoop;
 
 }  // namespace irs

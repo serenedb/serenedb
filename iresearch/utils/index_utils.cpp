@@ -27,10 +27,26 @@
 #include <set>
 #include <utility>
 
-#include "iresearch/index/index_meta.hpp"
+#include "iresearch/index/segment_view.hpp"
 
 namespace irs::index_utils {
 namespace {
+
+struct SegmentInfo {
+  uint64_t id = 0;
+  uint64_t docs_count = 0;
+  uint64_t live_docs_count = 0;
+  uint64_t byte_size = 0;
+};
+
+SegmentInfo Info(const SegmentView& segment) noexcept {
+  return {
+    .id = segment.Id(),
+    .docs_count = segment.Docs(),
+    .live_docs_count = segment.LiveDocs(),
+    .byte_size = segment.Base().Bytes(),
+  };
+}
 
 // Returns percentage of live documents
 inline double FillFactor(const SegmentInfo& segment) noexcept {
@@ -52,16 +68,16 @@ inline size_t SizeWithoutRemovals(const SegmentInfo& segment) noexcept {
 namespace tier {
 
 struct SegmentStats {
-  SegmentStats(const SubReader& reader, const SegmentInfo& meta) noexcept
+  SegmentStats(const SegmentView& reader) noexcept
     : reader{&reader},
-      meta{&meta},
+      meta{Info(reader)},
       fill_factor{FillFactor(meta)},
       size{SizeWithoutRemovals(meta, fill_factor)} {}
 
-  operator const SubReader*() const noexcept { return reader; }
+  operator const SegmentView*() const noexcept { return reader; }
 
-  const SubReader* reader;
-  const SegmentInfo* meta;
+  const SegmentView* reader;
+  SegmentInfo meta;
   double fill_factor;
   size_t size;  // approximate size of segment without removals
 };
@@ -74,7 +90,7 @@ bool operator<(const SegmentStats& lhs, const SegmentStats& rhs) noexcept {
     // TODO: why less deleted documents should be first?
     return lhs.fill_factor > rhs.fill_factor;
   }
-  return lhs.meta->name < rhs.meta->name;
+  return lhs.meta.id < rhs.meta.id;
 }
 
 struct CompactionCandidate {
@@ -111,7 +127,7 @@ double CompactionScore(const CompactionCandidate& compaction,
       // empty compaction makes not sense
       return 0;
     case 1: {
-      auto& meta = *compaction.segments.first->meta;
+      auto& meta = compaction.segments.first->meta;
       const auto dirty = meta.docs_count - meta.live_docs_count +
                          compaction.segments.first->reader->PatchedDocs();
 
@@ -134,7 +150,7 @@ double CompactionScore(const CompactionCandidate& compaction,
   size_t size_after_compaction = 0;
   size_t size_after_compaction_floored = 0;
   for (auto& segment_stat : compaction) {
-    size_before_compaction += segment_stat.meta->byte_size;
+    size_before_compaction += segment_stat.meta.byte_size;
     size_after_compaction += segment_stat.size;
     size_after_compaction_floored +=
       std::max(segment_stat.size, floor_segment_bytes);
@@ -181,14 +197,14 @@ double CompactionScore(const CompactionCandidate& compaction,
 }  // namespace
 
 CompactionPolicy MakePolicy(const CompactionBytes& options) {
-  return [options](Compaction& candidates, const IndexReader& reader,
+  return [options](Compaction& candidates, std::span<const SegmentView> reader,
                    const CompactingSegments& compacting_segments) {
     const auto byte_threshold = options.threshold;
     size_t all_segment_bytes_size = 0;
     const auto segment_count = reader.size();
 
     for (auto& segment : reader) {
-      all_segment_bytes_size += segment.Meta().byte_size;
+      all_segment_bytes_size += Info(segment).byte_size;
     }
 
     const auto threshold = std::clamp(byte_threshold, 0.f, 1.f);
@@ -200,10 +216,10 @@ CompactionPolicy MakePolicy(const CompactionBytes& options) {
     // merge segment if: {threshold} > segment_bytes / (all_segment_bytes /
     // #segments)
     for (auto& segment : reader) {
-      if (compacting_segments.contains(segment.Meta().name)) {
+      if (compacting_segments.contains(segment.Id())) {
         continue;
       }
-      const auto segment_bytes_size = segment.Meta().byte_size;
+      const auto segment_bytes_size = Info(segment).byte_size;
       if (threshold_bytes_avg >= static_cast<float>(segment_bytes_size)) {
         candidates.emplace_back(&segment);
       }
@@ -212,18 +228,18 @@ CompactionPolicy MakePolicy(const CompactionBytes& options) {
 }
 
 CompactionPolicy MakePolicy(const CompactionBytesAccum& options) {
-  return [options](Compaction& candidates, const IndexReader& reader,
+  return [options](Compaction& candidates, std::span<const SegmentView> reader,
                    const CompactingSegments& compacting_segments) {
     auto byte_threshold = options.threshold;
     size_t all_segment_bytes_size = 0;
-    std::vector<std::pair<size_t, const SubReader*>> segments;
+    std::vector<std::pair<size_t, const SegmentView*>> segments;
     segments.reserve(reader.size());
 
     for (auto& segment : reader) {
-      if (compacting_segments.contains(segment.Meta().name)) {
+      if (compacting_segments.contains(segment.Id())) {
         continue;  // segment is already under compaction
       }
-      segments.emplace_back(SizeWithoutRemovals(segment.Meta()), &segment);
+      segments.emplace_back(SizeWithoutRemovals(Info(segment)), &segment);
       all_segment_bytes_size += segments.back().first;
     }
 
@@ -251,13 +267,13 @@ CompactionPolicy MakePolicy(const CompactionBytesAccum& options) {
 }
 
 CompactionPolicy MakePolicy(const CompactionCount& options) {
-  return [options](Compaction& candidates, const IndexReader& reader,
+  return [options](Compaction& candidates, std::span<const SegmentView> reader,
                    const CompactingSegments& compacting_segments) {
     // merge first 'threshold' segments not already owned by another compaction
     for (size_t i = 0, count = std::min(options.threshold, reader.size());
          i < count; ++i) {
       auto& segment = reader[i];
-      if (compacting_segments.contains(segment.Meta().name)) {
+      if (compacting_segments.contains(segment.Id())) {
         continue;
       }
       candidates.emplace_back(&segment);
@@ -266,7 +282,7 @@ CompactionPolicy MakePolicy(const CompactionCount& options) {
 }
 
 CompactionPolicy MakePolicy(const CompactionDocsFill& options) {
-  return [options](Compaction& candidates, const IndexReader& reader,
+  return [options](Compaction& candidates, std::span<const SegmentView> reader,
                    const CompactingSegments& compacting_segments) {
     auto fill_threshold = options.threshold;
     auto threshold = std::clamp(fill_threshold, 0.f, 1.f);
@@ -274,8 +290,8 @@ CompactionPolicy MakePolicy(const CompactionDocsFill& options) {
     // merge segment if: {threshold} >= #segment_docs{valid} /
     // (#segment_docs{valid} + #segment_docs{removed})
     for (auto& segment : reader) {
-      auto& meta = segment.Meta();
-      if (compacting_segments.contains(meta.name)) {
+      const auto meta = Info(segment);
+      if (compacting_segments.contains(meta.id)) {
         continue;
       }
       if (!meta.live_docs_count  // if no valid doc_ids left in segment
@@ -288,10 +304,13 @@ CompactionPolicy MakePolicy(const CompactionDocsFill& options) {
 }
 
 CompactionPolicy MakePolicy(const CompactionDocsLive& options) {
-  return [options](Compaction& candidates, const IndexReader& meta,
+  return [options](Compaction& candidates, std::span<const SegmentView> meta,
                    const CompactingSegments& compacting_segments) {
     const auto docs_threshold = options.threshold;
-    const auto all_segment_docs_count = meta.live_docs_count();
+    uint64_t all_segment_docs_count = 0;
+    for (const auto& segment : meta) {
+      all_segment_docs_count += segment.LiveDocs();
+    }
     const auto segment_count = meta.size();
 
     const auto threshold = std::clamp<float>(docs_threshold, 0, 1);
@@ -303,8 +322,8 @@ CompactionPolicy MakePolicy(const CompactionDocsLive& options) {
     // merge segment if: {threshold} >= segment_docs{valid} /
     // (all_segment_docs{valid} / #segments)
     for (auto& segment : meta) {
-      auto& info = segment.Meta();
-      if (compacting_segments.contains(info.name)) {
+      const auto info = Info(segment);
+      if (compacting_segments.contains(info.id)) {
         continue;
       }
       if (!info.live_docs_count  // if no valid doc_ids left in segment
@@ -333,7 +352,8 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
   return [max_segments_per_tier, min_segments_per_tier, floor_segment_bytes,
           max_segments_bytes, min_score, min_singleton_removals,
-          max_largest_share](Compaction& candidates, const IndexReader& reader,
+          max_largest_share](Compaction& candidates,
+                             std::span<const SegmentView> reader,
                              const CompactingSegments& compacting_segments) {
     // total number of documents in index
     size_t total_docs_count = 0;
@@ -347,7 +367,7 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
     // get segments from index meta
     for (auto& sub_reader : reader) {
-      const auto& meta = sub_reader.Meta();
+      const auto meta = Info(sub_reader);
       if (!meta.live_docs_count) {
         // skip empty segments,
         // they'll be removed from index by index_writer during 'commit'
@@ -355,12 +375,12 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
       }
 
       total_live_docs_count += meta.live_docs_count;
-      if (compacting_segments.contains(meta.name)) {
+      if (compacting_segments.contains(meta.id)) {
         total_docs_count += meta.live_docs_count;
         continue;
       }
       total_docs_count += meta.docs_count;
-      sorted_segments.emplace_back(sub_reader, meta);
+      sorted_segments.emplace_back(sub_reader);
     }
 
     if (sorted_segments.size() < min_segments_per_tier) {

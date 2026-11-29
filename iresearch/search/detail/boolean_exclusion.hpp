@@ -50,7 +50,7 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
   auto candidates = IncludeCandidates(must, must_filters, segment);
   if (no_must && min_match != 0) {
     candidates = std::min(
-      candidates, LeadCandidates(should, should_filters, segment.docs_count()));
+      candidates, LeadCandidates(should, should_filters, segment.Docs()));
   }
   if constexpr (kScoredPlan<Family, Ctx>) {
     if constexpr (Family::kRoot) {

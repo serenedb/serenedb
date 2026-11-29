@@ -21,16 +21,16 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/fault_points.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
 #include <iresearch/search/queries/posting_heads.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "search/parallel.h"
 
 namespace sdb::connector {
 
@@ -47,8 +47,8 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       }
       collector = g.collector->Get();
     }
-    const auto& segment = (*g.reader)[seg_idx];
-    const auto parallel = search::ParallelOn(*g.client_context);
+    const auto& segment = g.reader[seg_idx];
+    const auto parallel = irs::On(*g.client_context);
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,

@@ -26,9 +26,8 @@
 #include <duckdb/common/types/column/column_data_collection.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
@@ -39,6 +38,7 @@
 
 #include "connector/column_id.h"
 #include "connector/row_position.h"
+#include "search/store_version.h"
 #include "search/table.h"
 
 namespace duckdb {
@@ -71,7 +71,7 @@ struct UnitRows {
 };
 
 inline void ForEachUnitRows(
-  const irs::CompositeReader& reader, UnitRows& scratch,
+  std::span<const irs::SegmentView> reader, UnitRows& scratch,
   absl::FunctionRef<void(uint64_t unit, std::span<const uint64_t> rows,
                          const duckdb::SelectionVector& sel)>
     visit) {
@@ -88,9 +88,7 @@ inline void ForEachUnitRows(
       rows.push_back(connector::RowPositionDoc(order[i].first) -
                      irs::doc_limits::min());
     }
-    visit(
-      irs::utils::downCast<irs::SegmentReader>(reader[index]).GetImpl()->Id(),
-      rows, sel);
+    visit(reader[index].Id(), rows, sel);
   }
 }
 

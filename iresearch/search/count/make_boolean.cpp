@@ -21,7 +21,7 @@
 #include <span>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/live_count.hpp"
@@ -36,8 +36,8 @@ namespace irs::count {
 namespace {
 
 bool FewRuns(const detail::PostingClause& term,
-             const SubReader& segment) noexcept {
-  const auto* mask = segment.docs_mask();
+             const SegmentView& segment) noexcept {
+  const auto* mask = segment.Deleted();
   const uint64_t runs = mask != nullptr ? mask->RunsBound() : 0;
   return runs * doc_limits::kBlockSize <
          uint64_t{kDenseRuns} * detail::CookieOf(term).docs_count;
@@ -82,7 +82,7 @@ Root::ptr MakeShortcut(const BooleanQuery& query, const Context& ctx) {
         should_filters.empty() && must_filters.empty() &&
         must_terms.size() == 2 &&
         !detail::ProbeBeatsFold(RarestOf(must_terms), DensestOf(must_terms),
-                                static_cast<doc_id_t>(segment.docs_count()))) {
+                                static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted =
             MakeSubtractConjunction(must_terms, must_filters, segment, ctx)) {
         return subtracted;
@@ -90,7 +90,7 @@ Root::ptr MakeShortcut(const BooleanQuery& query, const Context& ctx) {
     } else if (ctx.table == nullptr && no_must && query.MinShouldMatch() == 1 &&
                should_filters.empty() &&
                SubtractsPair(should_terms,
-                             static_cast<doc_id_t>(segment.docs_count()))) {
+                             static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted = MakeSubtractDisjunction(
             should_terms.front(), should_terms.back(), segment, ctx)) {
         return subtracted;

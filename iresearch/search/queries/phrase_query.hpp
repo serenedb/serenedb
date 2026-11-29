@@ -42,7 +42,7 @@ class PhraseQuery : public QueryBuilder {
   static constexpr IndexFeatures kRequiredFeatures =
     IndexFeatures::Freq | IndexFeatures::Pos;
 
-  PhraseQuery(const SubReader& segment, PhraseState&& state,
+  PhraseQuery(const SegmentView& segment, PhraseState&& state,
               Positions&& positions, score_t boost,
               PosAttr::value_t slop = 0) noexcept
     : QueryBuilder{segment},
@@ -56,7 +56,7 @@ class PhraseQuery : public QueryBuilder {
                     })} {
     uint32_t least = std::numeric_limits<uint32_t>::max();
     const double docs_count =
-      static_cast<double>(std::max<uint64_t>(segment.docs_count(), 1));
+      static_cast<double>(std::max<uint64_t>(segment.Docs(), 1));
     double density = 1.0;
     uint64_t postings = 0;
     uint32_t leaves = 0;
@@ -101,7 +101,7 @@ class PhraseQueryOf
   using Base = QueryBuilderImpl<PhraseQueryOf, PhraseQuery>;
 
  public:
-  PhraseQueryOf(const SubReader& segment, PhraseState&& state,
+  PhraseQueryOf(const SegmentView& segment, PhraseState&& state,
                 PhraseQuery::Positions&& positions, score_t boost,
                 PosAttr::value_t slop = 0) noexcept
     : Base{segment, std::move(state), std::move(positions), boost, slop} {

@@ -38,9 +38,12 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
-namespace irs::term_dict {
+namespace irs {
 
-class FieldReader;
+class SegmentIndex;
+
+}  // namespace irs
+namespace irs::term_dict {
 
 struct PinnedRange {
   duckdb::FilePin pinned;
@@ -49,7 +52,7 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(FieldReader& owner, const FieldHead& head, bytes_view prefix,
+  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
                  const Separators& separators, duckdb::ReadStream& in,
                  std::span<const TermReaderImpl> levels = {});
 
@@ -109,7 +112,7 @@ class TermReaderImpl final : public TermReader {
   bool Excludes(bytes_view term) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
-  const FieldReader* _owner;
+  const SegmentIndex* _owner;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;

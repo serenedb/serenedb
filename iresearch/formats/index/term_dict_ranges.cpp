@@ -28,7 +28,7 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 
 namespace irs::term_dict {

@@ -36,12 +36,11 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb/storage/table/row_group_reorderer.hpp>
 #include <duckdb/storage/table/scan_state.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/hit_batcher.hpp>
-#include <iresearch/index/index_meta.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
@@ -73,11 +72,6 @@
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_profile.h"
 
-namespace irs {
-
-struct IndexReader;
-
-}  // namespace irs
 namespace sdb::connector {
 
 struct ScanBindData;
@@ -235,7 +229,7 @@ class ScanBarrier {
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
-  const irs::IndexReader* reader = nullptr;
+  std::span<const irs::SegmentView> reader;
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
@@ -612,13 +606,13 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g,
-                         const irs::ColReader& col_reader,
+                         const irs::SegmentView& col_reader,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
-                            const irs::ColReader& col_reader,
+                            const irs::SegmentView& col_reader,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
@@ -630,18 +624,18 @@ void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row);
 
 void ClassifySegmentColFilters(
-  const irs::SubReader& seg, ScanGlobalState& g,
+  const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
   bool prepare_leaves);
 
-bool UsesColumnForms(const ScanGlobalState& g, const irs::SubReader& seg);
+bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg);
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
-                                      const irs::SubReader& seg,
+                                      const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l);
 
-irs::detail::TableFilter* BeginColumnVerify(const irs::SubReader& seg,
+irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
                                             ScanGlobalState& g,
                                             AnnLocalState& l);
 

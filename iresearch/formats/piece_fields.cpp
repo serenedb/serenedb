@@ -26,6 +26,7 @@
 #include <limits>
 #include <utility>
 
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
@@ -169,7 +170,7 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
 
 }  // namespace
 
-PieceTermReader::PieceTermReader(const PieceFields& owner, FieldMeta meta,
+PieceTermReader::PieceTermReader(const SegmentIndex& owner, FieldMeta meta,
                                  uint32_t width) noexcept
   : _owner{&owner}, _meta{std::move(meta)} {
   key_width = width;
@@ -311,47 +312,6 @@ TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
                                      false, std::move(reuse));
 }
 
-std::span<const TermReader* const> PieceFields::fields(field_id id) const {
-  const auto it = _by_id.find(id);
-  if (it == _by_id.end()) {
-    return {};
-  }
-  return std::span{_dicts}.subspan(it->second.first, it->second.count);
-}
-
-PieceTermReader& PieceFields::Add(FieldMeta meta, uint32_t width) {
-  return _readers.emplace_back(*this, std::move(meta), width);
-}
-
-void PieceFields::Seal(PieceTermReader& reader, uint64_t docs,
-                       uint64_t total_freq) {
-  SDB_ASSERT(&reader == &_readers.back());
-  if (reader.size() == 0) {
-    _readers.pop_back();
-    return;
-  }
-  reader.Seal(docs, total_freq);
-  const auto id = reader.meta().id;
-  _dicts.push_back(&reader);
-  ++_by_id
-      .try_emplace(id,
-                   Members{.first = static_cast<uint32_t>(_dicts.size() - 1)})
-      .first->second.count;
-  if (_ids.empty() || _ids.back() != id) {
-    _ids.push_back(id);
-  }
-}
-
-void PieceFields::Open(const ReaderState& state) { _pr.prepare(state); }
-
-size_t PieceFields::Bytes() const noexcept {
-  size_t bytes = _dicts.capacity() * sizeof(const TermReader*);
-  for (const auto& reader : _readers) {
-    bytes += sizeof(PieceTermReader) + reader.Bytes();
-  }
-  return bytes;
-}
-
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
   _pw.Prepare(state);
 }
@@ -363,7 +323,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   FieldMeta meta{reader.id(), props.index_features};
   meta.norm = props.norm;
   meta.dict = dict;
-  auto& field = _fields->Add(std::move(meta), reader.key_width);
+  auto& field = _fields->AddPiece(std::move(meta), reader.key_width);
   const bool freq =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
   uint64_t total_freq = 0;
@@ -395,7 +355,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
     }
   }
   const auto stats = _pw.EndField();
-  _fields->Seal(field, stats.docs_count, total_freq);
+  _fields->SealPiece(field, stats.docs_count, total_freq);
 }
 
 void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
@@ -420,7 +380,7 @@ PieceTermReader& PieceFieldWriter::BeginSlot(field_id id, DictRef dict) {
   _pw.BeginField({});
   FieldMeta meta{id, IndexFeatures::None};
   meta.dict = dict;
-  return _fields->Add(std::move(meta), 0);
+  return _fields->AddPiece(std::move(meta), 0);
 }
 
 void PieceFieldWriter::EndSlot(PieceTermReader& field,
@@ -429,7 +389,7 @@ void PieceFieldWriter::EndSlot(PieceTermReader& field,
     field.Add(kSlotTerm, posting);
   }
   _pw.EndField();
-  _fields->Seal(field, posting.docs_count, 0);
+  _fields->SealPiece(field, posting.docs_count, 0);
 }
 
 void PieceFieldWriter::end() { _pw.End(); }

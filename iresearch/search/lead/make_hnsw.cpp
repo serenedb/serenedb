@@ -36,7 +36,7 @@ namespace {
 
 class HnswHits : public Node {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(std::vector<ScoreDoc>&& hits, const SegmentView& segment,
            const detail::ScoreArgs& args)
     : _hits{hits.size(),
             [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }} {

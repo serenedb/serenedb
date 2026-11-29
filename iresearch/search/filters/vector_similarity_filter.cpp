@@ -27,7 +27,7 @@
 namespace irs {
 
 QueryBuilder::ptr ByVectorSimilarity::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   const auto& opts = options();
   const auto* ann = segment.Ann(opts.ann_id);
   if (!ann) {

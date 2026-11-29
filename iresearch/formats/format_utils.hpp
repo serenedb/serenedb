@@ -96,7 +96,7 @@ class LazyOutput {
     return *_out;
   }
 
-  duckdb::shared_ptr<duckdb::InputFile> Close(uint32_t footer);
+  duckdb::shared_ptr<duckdb::InputFile> Close();
 
  private:
   void Open();

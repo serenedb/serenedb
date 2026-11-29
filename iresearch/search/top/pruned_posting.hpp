@@ -69,16 +69,15 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   PrunedPosting& operator=(PrunedPosting&&) = delete;
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
       _doc = doc_limits::min() + meta.doc_delta;
     }
-    _least_score =
-      irs::detail::DensePosting(meta.docs_count, segment.docs_count())
-        ? std::numeric_limits<score_t>::max()
-        : BoundScore({.freq = 1, .norm = 1});
+    _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
+                     ? std::numeric_limits<score_t>::max()
+                     : BoundScore({.freq = 1, .norm = 1});
     if (_walk.Armed()) {
       _most_freq = _walk.Index().Root().freq;
     }

@@ -20,7 +20,7 @@
 
 #include <algorithm>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/full_scanner.h"
@@ -30,7 +30,7 @@ namespace sdb::connector {
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
-  const auto& reader = *g.reader;
+  const auto& reader = g.reader;
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
@@ -39,13 +39,11 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot.reset();
   }
   if (!slot) {
-    const auto* col_reader = reader[l.unit.seg].GetColReader();
-    SDB_ENSURE(col_reader != nullptr,
-               "bulk cs scan: segment has no columnstore reader");
+    const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
-    BuildMultiColumnChecks(g, *col_reader, multi);
+    BuildMultiColumnChecks(g, segment, multi);
     slot = std::make_unique<FullScanner>(
-      *col_reader, g.cs_projections, l.seg_cls.active, multi, g.client_context,
+      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads);
   }
   l.scanner = slot.get();
@@ -148,11 +146,11 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     if (!NextLiveUnit(g, l)) {
       break;
     }
-    const auto& sub = (*g.reader)[l.unit.seg];
+    const auto& sub = g.reader[l.unit.seg];
     const auto rows = g.RowsOf(l.unit);
     l.doc_cursor = rows.begin;
     l.doc_end = rows.end;
-    l.has_mask = sub.docs_mask() != nullptr;
+    l.has_mask = sub.Deleted() != nullptr;
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
   }

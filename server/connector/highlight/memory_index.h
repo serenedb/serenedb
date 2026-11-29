@@ -20,8 +20,9 @@
 
 #pragma once
 
+#include <atomic>
 #include <duckdb/common/memory_file_system.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <memory>
 #include <string>
 
@@ -32,25 +33,21 @@ class MemoryIndex {
   MemoryIndex();
 
   template<typename WriteDocs>
-  std::shared_ptr<const irs::SubReader> IndexChunk(size_t row_count,
-                                                   WriteDocs&& write_docs) {
-    irs::IndexWriterOptions opts;
-    auto writer = irs::IndexWriter::Make(_db, _fs, _root, std::move(opts));
-    auto trx = writer->GetBatch();
-    const auto id = writer->NextSegmentId();
-    trx.SetHot(id);
+  irs::WrittenSegment IndexChunk(size_t row_count, WriteDocs&& write_docs) {
+    irs::SegmentSession session{_directory, {}, _ids, {}};
+    session.SetHot(irs::NextSegmentId(_ids));
     {
-      auto doc = trx.Insert(static_cast<irs::doc_id_t>(row_count));
+      auto doc = session.Insert(static_cast<irs::doc_id_t>(row_count));
       doc.NextFieldBatch();
       write_docs(doc);
     }
-    return trx.SealPiece(id);
+    return session.Seal();
   }
 
  private:
-  duckdb::DatabaseInstance& _db;
   duckdb::MemoryFileSystem _fs;
-  std::string _root;
+  std::shared_ptr<const irs::SegmentDirectory> _directory;
+  std::atomic_uint64_t _ids{0};
 };
 
 }  // namespace sdb::connector::highlight

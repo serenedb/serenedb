@@ -248,9 +248,9 @@ void LazyOutput::Open() {
   _out = PrepareOutput(*_tracker, _ext, _kind);
 }
 
-duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close(uint32_t footer) {
+duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
   SDB_ASSERT(_out);
-  auto file = CloseOutput(*_out, *_tracker, _kind, footer);
+  auto file = CloseOutput(*_out, *_tracker, _kind, 0);
   _out.reset();
   return file;
 }

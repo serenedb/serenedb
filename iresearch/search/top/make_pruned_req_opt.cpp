@@ -20,7 +20,7 @@
 
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
@@ -32,7 +32,7 @@ namespace irs::top {
 
 Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            std::span<const irs::detail::PostingClause> optional,
-                           const SubReader& segment, const Context& ctx,
+                           const SegmentView& segment, const Context& ctx,
                            ScoreMergeType merge) {
   if (merge != ScoreMergeType::Sum || optional.empty()) {
     return {};

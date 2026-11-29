@@ -29,11 +29,11 @@
 #include <duckdb/planner/table_filter.hpp>
 #include <duckdb/planner/table_filter_state.hpp>
 #include <duckdb/storage/statistics/base_statistics.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_extract.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <memory>
 #include <span>
@@ -48,7 +48,7 @@ struct MultiColumnCheck {
 
 class FullScanner {
  public:
-  FullScanner(const irs::ColReader& reader,
+  FullScanner(const irs::SegmentView& segment,
               std::span<const irs::ColumnstoreProjection> projections,
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
@@ -121,8 +121,8 @@ class FullScanner {
   uint64_t _scanned_end = 0;
 };
 
-void ScanLiveRows(duckdb::ClientContext& context, const irs::SubReader& segment,
-                  uint64_t begin, uint64_t end,
+void ScanLiveRows(duckdb::ClientContext& context,
+                  const irs::SegmentView& segment, uint64_t begin, uint64_t end,
                   std::span<const irs::ColumnstoreProjection> projections,
                   irs::ColFilterStateCache& filter_states,
                   duckdb::SelectionVector& live, duckdb::DataChunk& chunk,

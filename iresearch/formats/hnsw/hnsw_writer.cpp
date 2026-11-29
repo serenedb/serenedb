@@ -47,11 +47,11 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -113,7 +113,7 @@ struct HnswRawDist {
 
 struct MergeDonor {
   const HnswIndex* index = nullptr;
-  const SubReader* reader = nullptr;
+  const SegmentView* reader = nullptr;
   uint64_t out_base = 0;
   uint64_t alive = 0;
 };
@@ -767,7 +767,7 @@ auto BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
 
   std::vector<uint32_t> remap(src_rows, kHnswInvalidNode);
   uint64_t rank = 0;
-  auto mask = MakeGenericDocsMask(donor.reader->docs_mask());
+  auto mask = MakeGenericDocsMask(donor.reader->Deleted());
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
   const auto end = static_cast<doc_id_t>(src_rows + doc_limits::min());
   for (auto window = doc_limits::min(); window < end;) {

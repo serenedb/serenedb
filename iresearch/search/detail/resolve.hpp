@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
@@ -99,9 +99,9 @@ struct PhraseHandles {
   }
 };
 
-inline const duckdb::InputFile* SegmentDoc(const SubReader& segment) {
-  for (const auto id : segment.field_ids()) {
-    for (const auto* reader : segment.fields(id)) {
+inline const duckdb::InputFile* SegmentDoc(const SegmentView& segment) {
+  for (const auto id : segment.FieldIds()) {
+    for (const auto* reader : segment.Fields(id)) {
       if (const auto* doc = reader->Handles().doc) {
         return doc;
       }

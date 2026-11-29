@@ -107,7 +107,7 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
     duckdb::ArrayVector::GetChildMutable(out));
 }
 
-QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
+QueryBuilder::ptr IvfIndex::PrepareKnn(const SegmentView& segment,
                                        const PrepareContext& ctx,
                                        const VectorFilterOptions& opts,
                                        uint32_t effort,
@@ -115,10 +115,9 @@ QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
   const auto nprobe =
-    effort != 0
-      ? effort
-      : IvfAutoNprobe(segment.docs_count(), opts.posting_size, opts.top_k,
-                      _tree.Levels() == 1 ? _tree.RootSize() : 0);
+    effort != 0 ? effort
+                : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
+                                _tree.Levels() == 1 ? _tree.RootSize() : 0);
   if (!PrepareVectorState(_tree, _file, segment, ctx, opts, nprobe, state,
                           inner, CodebookUse::Search,
                           IvfSearchBeam(nprobe, opts.min_search_fanout,
@@ -137,7 +136,7 @@ QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
   return query;
 }
 
-QueryBuilder::ptr IvfIndex::PrepareRange(const SubReader& segment,
+QueryBuilder::ptr IvfIndex::PrepareRange(const SegmentView& segment,
                                          const PrepareContext& ctx,
                                          const VectorFilterOptions& opts,
                                          float radius, bool inclusive,

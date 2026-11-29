@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
@@ -30,7 +30,7 @@ namespace irs::hits {
 
 class SinglePosting : public Root {
  public:
-  void Prepare(const PostingMeta& meta, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count == 1);
     _doc = doc_limits::min() + meta.doc_delta;

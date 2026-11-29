@@ -27,12 +27,12 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/posting/block_encode.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -286,7 +286,7 @@ class PostingsWriter final {
   PayBuffer _pay;  // Payloads and offsets stream
   BlockGroup _pos_group;
   BlockGroup _pay_group;
-  const NormProvider* _norms{};
+  const SegmentColumns* _norms{};
   ScoreBoundWriter::ptr _writer;      // Score bound writer
   ScoreBoundWriter* _valid_writer{};  // Valid score bound writer
   IndexFeatures _features = IndexFeatures::None;
@@ -721,9 +721,8 @@ inline duckdb::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
   if (!out.Opened()) {
     return nullptr;
   }
-  auto& stream = out.Get();
-  block_io::WriteSlack(stream);
-  return out.Close(format_utils::WriteFooter(stream));
+  block_io::WriteSlack(out.Get());
+  return out.Close();
 }
 
 inline void PostingsWriter::End() {

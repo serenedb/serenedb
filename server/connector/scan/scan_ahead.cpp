@@ -23,9 +23,9 @@
 #include <algorithm>
 #include <atomic>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
@@ -68,7 +68,7 @@ UnitRows RowGroupRows(const SegmentWork& work, uint32_t rg) {
   return {.begin = work.groups.Begin(rg), .end = work.groups.End(rg)};
 }
 
-uint64_t CollectRowGroup(const irs::ColReader& col_reader,
+uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
                          std::span<const irs::field_id> fields, UnitRows group,
                          std::vector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
@@ -84,7 +84,7 @@ uint64_t CollectRowGroup(const irs::ColReader& col_reader,
   return bytes;
 }
 
-bool Cached(const irs::ColReader& col_reader,
+bool Cached(const irs::SegmentColumns& col_reader,
             std::span<const duckdb::FileRange> extents) {
   return absl::c_all_of(extents, [&](const auto& extent) {
     return col_reader.File()->Warm(extent.offset, extent.size) == extent.size;
@@ -93,13 +93,13 @@ bool Cached(const irs::ColReader& col_reader,
 
 void DeclareRowGroups(ScanGlobalState& g, const AheadScratch& scratch,
                       uint32_t seg, uint32_t from, uint32_t to) {
-  const auto& sub = (*g.reader)[seg];
-  const auto* col_reader = sub.GetColReader();
-  SDB_ASSERT(col_reader && sub.Meta().docs_count != 0);
+  const auto& sub = g.reader[seg];
+  SDB_ASSERT(sub.Docs() != 0);
   const auto& work = g.Segment(seg);
   if (from >= to || work.dead) {
     return;
   }
+  const auto& columns = sub.Base().Columns();
   bool classified = g.col_filters.empty() && !g.pushed_filters;
   scratch.checks.Clear();
   auto& extents = scratch.extents;
@@ -107,8 +107,8 @@ void DeclareRowGroups(ScanGlobalState& g, const AheadScratch& scratch,
   for (auto rg = from; rg != to; ++rg) {
     const auto kept = extents.size();
     const auto group = RowGroupRows(work, rg);
-    CollectRowGroup(*col_reader, g.ahead_fields, group, extents);
-    if (Cached(*col_reader, std::span{extents}.subspan(kept))) {
+    CollectRowGroup(columns, g.ahead_fields, group, extents);
+    if (Cached(columns, std::span{extents}.subspan(kept))) {
       extents.resize(kept);
       continue;
     }
@@ -118,7 +118,7 @@ void DeclareRowGroups(ScanGlobalState& g, const AheadScratch& scratch,
       if (scratch.cls.segment_dead) {
         return;
       }
-      BuildRowGroupChecks(g, *col_reader, scratch.cls.active, scratch.context,
+      BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
                           scratch.states, scratch.checks);
       classified = true;
     }
@@ -128,7 +128,7 @@ void DeclareRowGroups(ScanGlobalState& g, const AheadScratch& scratch,
     }
   }
   if (!extents.empty()) {
-    col_reader->File()->Prefetch(extents);
+    columns.File()->Prefetch(extents);
   }
 }
 
@@ -184,7 +184,7 @@ uint32_t AheadEnd(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
-                      const irs::ColReader& col_reader, uint64_t row) {
+                      const irs::SegmentColumns& col_reader, uint64_t row) {
   if (row < l.projected_until) {
     return;
   }
@@ -203,7 +203,7 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
 }
 
 void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
-                           const irs::ColReader& col_reader, uint32_t rg,
+                           const irs::SegmentColumns& col_reader, uint32_t rg,
                            uint32_t end) {
   const auto& work = g.segments[l.unit.seg];
   const auto stop = static_cast<uint32_t>(
@@ -274,15 +274,14 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (uint32_t i = 0; i != g.live_segments && rg_bytes == 0; ++i) {
     const auto seg = g.segment_order[i];
     const auto& work = g.Segment(seg);
-    const auto* col_reader = (*g.reader)[seg].GetColReader();
-    SDB_ASSERT(col_reader);
+    const auto& columns = g.reader[seg].Base().Columns();
     const auto rgs = static_cast<uint32_t>(
       std::min<uint64_t>(work.rg_count, kSampleRowGroups));
     extents.clear();
     uint64_t bytes = 0;
     for (uint32_t rg = 0; rg != rgs; ++rg) {
-      bytes += CollectRowGroup(*col_reader, g.ahead_fields,
-                               RowGroupRows(work, rg), extents);
+      bytes += CollectRowGroup(columns, g.ahead_fields, RowGroupRows(work, rg),
+                               extents);
     }
     rg_bytes = bytes / rgs;
   }
@@ -300,14 +299,12 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
   l.ahead_check = std::numeric_limits<uint64_t>::max();
   l.projected_until = std::numeric_limits<uint64_t>::max();
   const auto seg = l.unit.seg;
-  const auto* col_reader = (*g.reader)[seg].GetColReader();
-  if (const auto rows = g.RowsOf(l.unit);
-      col_reader && rows.begin != rows.end) {
+  if (const auto rows = g.RowsOf(l.unit); rows.begin != rows.end) {
     const auto rg = g.Segment(seg).groups.Of(rows.begin);
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;
       l.ahead_checks.Clear();
-      BuildRowGroupChecks(g, *col_reader, l.seg_cls.active, *g.client_context,
+      BuildRowGroupChecks(g, g.reader[seg], l.seg_cls.active, *g.client_context,
                           l.filter_states, l.ahead_checks);
       l.ahead_live.clear();
       l.ahead_rg = rg;
@@ -332,8 +329,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
-  const auto* col_reader = (*g.reader)[l.unit.seg].GetColReader();
-  SDB_ASSERT(col_reader);
+  const auto& columns = g.reader[l.unit.seg].Base().Columns();
   const auto& work = g.Segment(l.unit.seg);
   const auto rg = work.groups.Of(row);
   const auto end = AheadEnd(g, l);
@@ -348,8 +344,8 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
     const auto group = RowGroupRows(work, next);
     const auto kept = l.ahead_extents.size();
     const auto bytes =
-      CollectRowGroup(*col_reader, g.ahead_fields, group, l.ahead_extents);
-    if (Cached(*col_reader, std::span{l.ahead_extents}.subspan(kept))) {
+      CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
+    if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
     } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                              group.end)) {
@@ -367,13 +363,13 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto passed =
     l.produced_rows - std::exchange(l.ahead_produced, l.produced_rows);
   if (passed * kProjectedPass >= g.rg_size && !g.ahead_projections.empty()) {
-    CollectProjected(g, l, *col_reader, row);
+    CollectProjected(g, l, columns, row);
     if (g.ahead_projected) {
-      CollectProjectedAhead(g, l, *col_reader, rg, end);
+      CollectProjectedAhead(g, l, columns, rg, end);
     }
   }
   if (!l.ahead_extents.empty()) {
-    col_reader->File()->Prefetch(l.ahead_extents);
+    columns.File()->Prefetch(l.ahead_extents);
   }
   l.ahead_check = l.ahead_rg >= end && g.ahead_projections.empty()
                     ? std::numeric_limits<uint64_t>::max()
@@ -382,12 +378,11 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
 
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row) {
-  const auto* col_reader = (*g.reader)[l.unit.seg].GetColReader();
-  SDB_ASSERT(col_reader);
+  const auto& columns = g.reader[l.unit.seg].Base().Columns();
   l.ahead_extents.clear();
-  CollectProjected(g, l, *col_reader, row);
+  CollectProjected(g, l, columns, row);
   if (!l.ahead_extents.empty()) {
-    col_reader->File()->Prefetch(l.ahead_extents);
+    columns.File()->Prefetch(l.ahead_extents);
   }
 }
 

@@ -35,6 +35,7 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
+#include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -60,25 +61,23 @@ struct ColFooter {
   std::vector<uint64_t> row_group_starts;
 };
 
-class ColReader final {
+class SegmentColumns final {
  public:
-  ColReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-            std::string_view root, std::string_view segment_name,
-            FileSizes sizes, duckdb::MappedFileAccess access);
-  ColReader(duckdb::DatabaseInstance& db,
-            duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
-  ColReader(duckdb::DatabaseInstance& db,
-            std::vector<std::unique_ptr<ColumnReader>> columns);
-  ColReader(duckdb::DatabaseInstance& db,
-            std::vector<std::unique_ptr<ColumnReader>> columns,
-            duckdb::shared_ptr<duckdb::InputFile> norms_file,
-            std::vector<NormColumnSpec> norms);
-  ColReader(const ColReader& base,
-            std::vector<std::shared_ptr<const ColumnReader>> replaced);
-  ~ColReader();
+  SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                 std::string_view root, std::string_view segment_name,
+                 FileSizes sizes, duckdb::MappedFileAccess access);
+  SegmentColumns(duckdb::DatabaseInstance& db,
+                 duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
+  SegmentColumns(duckdb::DatabaseInstance& db,
+                 std::vector<std::unique_ptr<ColumnReader>> columns);
+  SegmentColumns(duckdb::DatabaseInstance& db,
+                 std::vector<std::unique_ptr<ColumnReader>> columns,
+                 duckdb::shared_ptr<duckdb::InputFile> norms_file,
+                 std::vector<NormColumnSpec> norms);
+  ~SegmentColumns();
 
-  ColReader(const ColReader&) = delete;
-  ColReader& operator=(const ColReader&) = delete;
+  SegmentColumns(const SegmentColumns&) = delete;
+  SegmentColumns& operator=(const SegmentColumns&) = delete;
 
   bool HasColumn(field_id id) const noexcept { return _by_id.contains(id); }
   const ColumnReader* Column(field_id id) const noexcept;
@@ -87,14 +86,13 @@ class ColReader final {
   }
 
   const NormColumnReader* NormColumn(field_id id) const noexcept;
+  NormReader::ptr Norms(field_id id) const;
   ReadContext& Ctx() noexcept { return _ctx; }
 
-  const duckdb::InputFile* File() const noexcept {
-    return _base ? _base->File() : _file.get();
-  }
+  const duckdb::InputFile* File() const noexcept { return _file.get(); }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
-    return _base ? _base->RowGroupStarts() : _row_group_starts;
+    return _row_group_starts;
   }
 
  private:
@@ -104,9 +102,7 @@ class ColReader final {
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
-  const ColReader* _base = nullptr;
   std::vector<std::unique_ptr<ColumnReader>> _owned;
-  std::vector<std::shared_ptr<const ColumnReader>> _replaced;
   std::vector<const ColumnReader*> _columns;
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<std::unique_ptr<NormColumnReader>> _norm_columns;

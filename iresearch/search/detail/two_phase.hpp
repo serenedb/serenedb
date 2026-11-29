@@ -27,7 +27,7 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
@@ -49,7 +49,7 @@ class SlotsScore {
   static constexpr bool kHasSpread =
     requires(const Slots& slots) { slots.Spread(); };
 
-  SlotsScore(const SubReader& segment, const TermReader& field,
+  SlotsScore(const SegmentView& segment, const TermReader& field,
              const ScoreArgs& args) {
     _provider.recipe = {.segment = &segment, .field = &field, .args = args};
   }
@@ -127,7 +127,7 @@ class TwoPhaseBase {
     : _slots{std::forward<Args>(args)...} {}
 
   template<typename... Args>
-  TwoPhaseBase(const SubReader& segment, const TermReader& field,
+  TwoPhaseBase(const SegmentView& segment, const TermReader& field,
                const ScoreArgs& args, Args&&... slots)
     requires Scored
     : _score{segment, field, args}, _slots{std::forward<Args>(slots)...} {}

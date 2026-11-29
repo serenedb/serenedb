@@ -490,10 +490,10 @@ void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,
   state.view = bind_data.Read(context);
   std::optional<DeferredBuild> built;
   if (bind_data.plan_cache.deferred) {
-    built = BuildDeferredFilter(context, bind_data, *state.view.reader);
+    built = BuildDeferredFilter(context, bind_data, *state.view.version);
   }
-  state.reader = state.view.reader;
-  state.total_segments = state.view.reader->size();
+  state.reader = state.view.version->Segments();
+  state.total_segments = state.view.version->Segments().size();
   if (built) {
     ApplyDeferredClaim(state, std::move(*built));
   }
@@ -848,7 +848,7 @@ std::unique_ptr<irs::explain::Explainer> MakeExplainer(const ScanGlobalState& g,
                                                        uint32_t seg) {
   if (const auto* vs = g.vector_scorer) {
     return std::make_unique<DistanceExplainer>(
-      (*g.reader)[seg], *vs, g.Bind().DisplayColumnName(vs->field_id));
+      g.reader[seg], *vs, g.Bind().DisplayColumnName(vs->field_id));
   }
   const auto& seg_query = g.queries[seg];
   SDB_ASSERT(seg_query && g.scorer_obj);

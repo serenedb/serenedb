@@ -23,7 +23,7 @@
 #include <span>
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/disjoint.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
@@ -40,8 +40,8 @@ Root::ptr PlanTerms(const MultiTermQuery& query, const Context& ctx) {
   const auto& state = query.State();
   const auto* const field = state.Reader();
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  if (!ctx.table && SubtractsPair(terms, static_cast<doc_id_t>(
-                                           query.Segment().docs_count()))) {
+  if (!ctx.table &&
+      SubtractsPair(terms, static_cast<doc_id_t>(query.Segment().Docs()))) {
     if (auto subtracted = MakeSubtractDisjunction(
           detail::ClauseOf(terms.front(), field),
           detail::ClauseOf(terms.back(), field), query.Segment(), ctx)) {
@@ -68,7 +68,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   SDB_ASSERT(field);
   const auto& segment = query.Segment();
   if (!ctx.table && field->single_valued &&
-      segment.live_docs_count() == segment.docs_count()) {
+      segment.LiveDocs() == segment.Docs()) {
     return MakeWholeCount(query.Postings(), ctx, [&query, field, ctx] {
       return MakeTermsSum(std::span{query.State().Terms()}, field, ctx);
     });

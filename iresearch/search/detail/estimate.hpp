@@ -22,13 +22,13 @@
 
 #include <cstdint>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 
 namespace irs {
 
 inline uint32_t ClampEstimate(uint64_t estimate,
-                              const SubReader& segment) noexcept {
-  const uint64_t docs_count = segment.docs_count();
+                              const SegmentView& segment) noexcept {
+  const uint64_t docs_count = segment.Docs();
   return static_cast<uint32_t>(estimate < docs_count ? estimate : docs_count);
 }
 

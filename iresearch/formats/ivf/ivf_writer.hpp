@@ -47,7 +47,7 @@ class Vector;
 
 namespace irs {
 
-class ColReader;
+class SegmentColumns;
 class ColumnReader;
 class ReadContext;
 class IdxWriter;
@@ -144,7 +144,7 @@ class IvfWriter final : public AnnWriter {
   VectorMetric Metric() const noexcept { return _info.metric; }
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const ColReader& col_reader) final;
+                                       const SegmentColumns& col_reader) final;
 
  private:
   struct Result {

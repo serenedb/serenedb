@@ -36,7 +36,7 @@ namespace sdb::search {
 
 struct TableSnapshot {
   std::shared_ptr<Store> store;
-  std::shared_ptr<const TableState> state;
+  std::shared_ptr<const StoreVersion> state;
 };
 
 bool RecoverSearchStorages(

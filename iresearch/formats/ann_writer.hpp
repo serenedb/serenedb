@@ -34,7 +34,7 @@
 namespace irs {
 
 struct BasicTermReader;
-class ColReader;
+class SegmentColumns;
 class ColumnReader;
 class IdxWriter;
 struct MergeSource;
@@ -56,7 +56,8 @@ class AnnWriter {
 
   virtual void Flush() = 0;
 
-  virtual const BasicTermReader* ClusterReader(ReadContext&, const ColReader&) {
+  virtual const BasicTermReader* ClusterReader(ReadContext&,
+                                               const SegmentColumns&) {
     return nullptr;
   }
 
@@ -65,8 +66,8 @@ class AnnWriter {
 };
 
 inline std::vector<const BasicTermReader*> PrepareIvfClusterReaders(
-  std::span<const std::unique_ptr<AnnWriter>> writers, ColReader* col_reader,
-  std::optional<ReadContext>& ctx) {
+  std::span<const std::unique_ptr<AnnWriter>> writers,
+  const SegmentColumns* col_reader, std::optional<ReadContext>& ctx) {
   std::vector<const BasicTermReader*> out;
   if (col_reader == nullptr || writers.empty()) {
     return out;

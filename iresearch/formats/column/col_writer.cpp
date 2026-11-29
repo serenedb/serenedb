@@ -330,7 +330,7 @@ bool ColWriter::Commit(uint64_t target_row,
     }
   }
   if (Empty() && !_out && footer.norms.empty()) {
-    _reader = std::make_unique<ColReader>(*_db, nullptr, ColFooter{});
+    _reader = std::make_unique<SegmentColumns>(*_db, nullptr, ColFooter{});
     _committed = true;
     return true;
   }
@@ -376,7 +376,7 @@ bool ColWriter::Commit(uint64_t target_row,
   auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
   _out.reset();
   _reader =
-    std::make_unique<ColReader>(*_db, std::move(file), std::move(footer));
+    std::make_unique<SegmentColumns>(*_db, std::move(file), std::move(footer));
   _committed = true;
   return true;
 }

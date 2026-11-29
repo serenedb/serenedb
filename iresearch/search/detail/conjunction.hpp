@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -47,7 +47,7 @@ template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename LeadClause, typename Make>
 Result BuildConjunction(std::span<const Term> terms,
                         std::span<const QueryBuilder::ptr> filters,
-                        const TermReader* field, const SubReader& segment,
+                        const TermReader* field, const SegmentView& segment,
                         const Scoring& scoring, ProbeClause&& probe_clause,
                         LeadClause&& lead_clause, Make&& make) {
   constexpr bool kScored = kScores<Scoring>;
@@ -66,7 +66,7 @@ Result BuildConjunction(std::span<const Term> terms,
     if constexpr (kScored) {
       const auto posting = clause(term);
       return std::tuple<const PostingMeta&, const duckdb::InputFile&,
-                        const SubReader&, const TermReader&, ScoreArgs>{
+                        const SegmentView&, const TermReader&, ScoreArgs>{
         CookieOf(term), *DocOf(own), segment, own,
         scoring.recipe.Args(posting.stats, posting.boost)};
     } else {

@@ -29,7 +29,7 @@
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
@@ -50,7 +50,7 @@ std::vector<float> NormalizedQuery(std::span<const float> query,
 
 }  // namespace
 
-std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
+std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
   _load.Call([&] {
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
@@ -109,7 +109,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
   return _data;
 }
 
-QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareKnn(const SegmentView& segment,
                                         const PrepareContext& ctx,
                                         const VectorFilterOptions& opts,
                                         uint32_t /*effort*/,
@@ -119,7 +119,7 @@ QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
                        {.ef = std::max(opts.ef_search, opts.min_ef)}, cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const VectorFilterOptions& opts,
                                           float radius, bool inclusive,
@@ -132,7 +132,7 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
                        cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareSearch(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const VectorFilterOptions& opts,
                                            HnswSearchLimits limits,

@@ -456,7 +456,7 @@ struct FrameRef {
   size_t frame = 0;
 };
 
-void EncodePlans(Method method, std::span<Plan> plans, ParallelFor parallel) {
+void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
   if (plans.size() == 1) {
     auto& plan = plans.front();
     parallel(plan.raws.size(),
@@ -513,7 +513,7 @@ uint64_t StoredBytes(const Frames& frames) noexcept {
 }
 
 Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                    ParallelFor parallel) {
+                    Parallel parallel) {
   auto plan = PlanFrames(method, frame_bytes,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
@@ -529,7 +529,7 @@ Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
 std::vector<Compressed> Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  ParallelFor parallel) {
+  Parallel parallel) {
   std::vector<Plan> plans;
   plans.reserve(blobs);
   std::vector<Compressed> out(blobs);
@@ -548,7 +548,7 @@ std::vector<Compressed> Compress(
 }
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                std::span<byte_type> slots, ParallelFor parallel) {
+                std::span<byte_type> slots, Parallel parallel) {
   auto plan = PlanFrames(method, frame_bytes,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
@@ -581,7 +581,7 @@ absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames) {
 
 void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
-                ParallelFor parallel) {
+                Parallel parallel) {
   SDB_ASSERT(first <= last && last <= frames.sizes.size());
   absl::InlinedVector<FrameStart, 1> starts(last - first + 1);
   for (size_t frame = first; frame != last; ++frame) {
@@ -603,7 +603,7 @@ void Decompress(const Frames& frames, size_t first, size_t last,
 }
 
 void Decompress(const Frames& frames, bytes_view stored,
-                std::span<byte_type> raw, ParallelFor parallel) {
+                std::span<byte_type> raw, Parallel parallel) {
   if (raw.size() != frames.raw_bytes) {
     Corrupted("its sizes do not match its frames");
   }
@@ -611,7 +611,7 @@ void Decompress(const Frames& frames, bytes_view stored,
 }
 
 std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        ParallelFor parallel) {
+                                        Parallel parallel) {
   const auto size = packed.frames.raw_bytes;
   auto raw = std::make_unique_for_overwrite<byte_type[]>(size);
   Decompress(packed.frames, packed.stored, {raw.get(), size}, parallel);

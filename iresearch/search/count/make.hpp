@@ -56,6 +56,6 @@ Root::ptr MakeTermsSum(std::span<const Term> terms, const TermReader* field,
 }
 
 Root::ptr MakeLiveTerm(const detail::PostingClause& term,
-                       const SubReader& segment);
+                       const SegmentView& segment);
 
 }  // namespace irs::count

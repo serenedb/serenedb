@@ -31,7 +31,7 @@ template<typename Scoring>
 Node::ptr OptionalMaker<Scoring>::Make(
   std::span<const detail::PostingClause> should,
   std::span<const QueryBuilder::ptr> should_filters, uint32_t min_match,
-  const SubReader& segment, uint64_t interrogations, const Scoring& scoring,
+  const SegmentView& segment, uint64_t interrogations, const Scoring& scoring,
   const detail::ScoredCtx& ctx, score_t absorbed) {
   SDB_ASSERT(min_match != 0);
   return min_match == 1

@@ -1,0 +1,169 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <duckdb/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/utils/blocking_once.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "catalog/entry/inverted_index.h"
+#include "connector/file_manifest.h"
+#include "search/version_chain.h"
+
+namespace sdb::search {
+
+struct PatchedRows {
+  PatchedRows(Tick tick_p, std::shared_ptr<const irs::DocumentMask> rows_p);
+
+  bool Intersects(const irs::DocumentMask& docs, irs::doc_id_t docs_first,
+                  irs::doc_id_t docs_last) const noexcept;
+  std::shared_ptr<const irs::DocumentMask> Rows() const;
+
+  Tick tick;
+  irs::doc_id_t first;
+  irs::doc_id_t last;
+  std::shared_ptr<const irs::DocumentMask> rows;
+};
+
+struct StoreEntry {
+  irs::SegmentView View() const noexcept {
+    return {*segment, deleted.get(), patches.get(), first};
+  }
+  uint64_t Id() const noexcept { return segment->Id(); }
+  irs::doc_id_t Docs() const noexcept { return segment->Docs(); }
+  bool Piece() const noexcept { return piece; }
+
+  std::shared_ptr<const irs::Segment> segment;
+  std::shared_ptr<const irs::DocumentMask> deleted;
+  std::shared_ptr<const irs::SegmentPatches> patches;
+  std::vector<PatchedRows> patched;
+  uint64_t first = 0;
+  uint64_t deleted_bytes = 0;
+  bool piece = false;
+};
+
+struct MovedSegment {
+  Tick tick = 0;
+  std::vector<irs::DocMap> maps;
+};
+
+using MovedSegments =
+  irs::containers::FlatHashMap<uint64_t, std::shared_ptr<const MovedSegment>>;
+
+struct FieldTermRange {
+  irs::bytes_view min;
+  irs::bytes_view max;
+  uint64_t distinct = 0;
+  uint64_t docs = 0;
+};
+
+class StoreVersion {
+ public:
+  StoreVersion() = default;
+  StoreVersion(const StoreVersion& other);
+  StoreVersion& operator=(const StoreVersion&) = delete;
+  ~StoreVersion();
+
+  void Seal(const StoreVersion* prev);
+  void SealView();
+
+  std::span<const irs::SegmentView> Segments() const noexcept { return _views; }
+  size_t Find(uint64_t id) const noexcept;
+  uint64_t Docs() const noexcept { return _docs; }
+  uint64_t LiveDocs() const noexcept { return _live; }
+  uint64_t PatchedDocs() const noexcept { return _patched; }
+
+  void OpenColumns() const;
+  void OpenIndex() const;
+  void LoadStats() const;
+  void LoadColumnStats() const { LoadedColumns(); }
+  void LoadTermStats() const { LoadedTerms(); }
+  const duckdb::BaseStatistics* ColumnStats(irs::field_id field) const;
+  const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
+
+  std::vector<std::shared_ptr<const StoreEntry>> entries;
+  std::shared_ptr<const MovedSegments> moved;
+  std::shared_ptr<const catalog::InvertedIndexConfig> config;
+  std::shared_ptr<const FileManifest> manifest;
+  Tick tick = 0;
+  Tick layout = 0;
+  uint64_t memory_end = 0;
+
+ private:
+  struct ColumnStatsEntry {
+    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
+    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
+    duckdb::unique_ptr<duckdb::BaseStatistics> published;
+    uint64_t docs = 0;
+  };
+  struct SegmentTerms {
+    const irs::TermReader* field = nullptr;
+    irs::bytes_view min;
+    irs::bytes_view max;
+    uint64_t terms = 0;
+    uint64_t docs = 0;
+  };
+  struct TermStats {
+    std::vector<SegmentTerms> segments;
+    FieldTermRange range;
+  };
+  using Columns = irs::containers::FlatHashMap<irs::field_id, ColumnStatsEntry>;
+  using Terms =
+    irs::containers::NodeHashMap<std::pair<irs::field_id, irs::DictRef>,
+                                 TermStats>;
+
+  void Count() noexcept;
+  void UpdateStats(const StoreVersion& prev);
+  void RecomputeLost(std::span<const irs::SegmentView> added,
+                     std::span<const irs::SegmentView> removed);
+  const Columns& LoadedColumns() const;
+  const Terms& LoadedTerms() const;
+  Columns BuildColumns() const;
+  Terms BuildTerms() const;
+  void PublishColumns(Columns& columns) const;
+  static void PublishTerms(Terms& terms);
+  static void AddColumns(Columns& columns, const irs::SegmentView& segment);
+  static void RemoveColumns(Columns& columns, const irs::SegmentView& segment);
+  static void AddTerms(Terms& terms, const irs::SegmentView& segment,
+                       bool keep_sorted);
+  static void RemoveTerms(Terms& terms, const irs::SegmentView& segment);
+
+  std::vector<irs::SegmentView> _views;
+  uint64_t _docs = 0;
+  uint64_t _live = 0;
+  uint64_t _patched = 0;
+  mutable irs::BlockingOnce _columns_once;
+  mutable Columns _columns;
+  mutable irs::BlockingOnce _terms_once;
+  mutable Terms _terms;
+};
+
+}  // namespace sdb::search

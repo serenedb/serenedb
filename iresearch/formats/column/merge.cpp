@@ -31,14 +31,14 @@
 #include <vector>
 
 #include "iresearch/formats/ann_writer.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs {
@@ -102,7 +102,7 @@ RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
   for (size_t si = 0; si < sources.size(); ++si) {
     const auto& source = sources[si];
     const uint64_t rows = source.alive_count;
-    if (source.col_reader && !HasRemovals(source.reader->Meta()) &&
+    if (source.col_reader && !source.reader->HasDeletes() &&
         rows >= row_group_size) {
       auto starts = SourceRowGroupStarts(source, row_group_size);
       if (open != 0) {
@@ -168,7 +168,7 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
     if (!s.col_reader) {
       continue;
     }
-    for (const auto& col : s.col_reader->Columns()) {
+    for (const auto& col : s.reader->Columns()) {
       if (field_options &&
           field_options->GetFieldKind(col->Id()) == FieldKind::None) {
         continue;
@@ -186,16 +186,14 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options) {
-  SDB_ASSERT(absl::c_none_of(sources, [](const MergeSource& s) {
-    return HasRemovals(s.reader->Meta());
-  }));
+  SDB_ASSERT(absl::c_none_of(
+    sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
   std::vector<std::unique_ptr<ColumnReader>> columns;
   std::vector<HotColumnPart> parts(sources.size());
   for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
-      parts[i] = {.column = s.col_reader ? s.col_reader->Column(id) : nullptr,
-                  .rows = s.alive_count};
+      parts[i] = {.column = s.reader->Column(id), .rows = s.alive_count};
     }
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
@@ -225,7 +223,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   std::vector<std::vector<std::optional<std::vector<duckdb::sel_t>>>>
     kept_cache(sources.size());
-  auto kept_for = [&](size_t si, const SubReader& reader,
+  auto kept_for = [&](size_t si, const SegmentView& reader,
                       uint64_t pos) -> const std::vector<duckdb::sel_t>& {
     auto& windows = kept_cache[si];
     const size_t w = pos / STANDARD_VECTOR_SIZE;
@@ -236,7 +234,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
     if (!slot) {
       slot.emplace(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack);
       const auto first_doc = static_cast<doc_id_t>(pos + doc_limits::min());
-      slot->resize(MakeGenericDocsMask(reader.docs_mask())
+      slot->resize(MakeGenericDocsMask(reader.Deleted())
                      .FillLive(first_doc, STANDARD_VECTOR_SIZE, slot->data()));
     }
     return *slot;
@@ -287,14 +285,14 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
         out_doc = source_target;
         continue;
       }
-      const auto* col = src->Column(field_id_v);
+      const auto* col = s.reader->Column(field_id_v);
       if (!col) {
         out_doc = source_target;
         continue;
       }
       SDB_ASSERT(col->Type() == first_col->Type(),
                  "schema evolution between merge sources not supported");
-      const bool has_mask = HasRemovals(s.reader->Meta());
+      const bool has_mask = s.reader->HasDeletes();
 
       const bool stored_distinct = distinct && !has_mask && !col->Patched() &&
                                    distinct_merger.MergeStored(*col);

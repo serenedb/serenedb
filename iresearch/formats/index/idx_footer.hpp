@@ -100,32 +100,16 @@ struct IdxFooter {
   term_dict::TermsMeta terms;
 };
 
-class IdxReader final {
- public:
-  IdxReader(duckdb::FileSystem& fs, std::string_view root,
-            std::string_view segment_name, FileSizes sizes,
-            HnswBases* hnsw_bases);
-  IdxReader(duckdb::shared_ptr<duckdb::InputFile> file, IdxFooter footer,
-            HnswBases* hnsw_bases);
-  ~IdxReader();
+struct PostingsInputs {
+  duckdb::shared_ptr<duckdb::InputFile> doc;
+  duckdb::shared_ptr<duckdb::InputFile> pos;
+  duckdb::shared_ptr<duckdb::InputFile> pay;
+};
 
-  IdxReader(const IdxReader&) = delete;
-  IdxReader& operator=(const IdxReader&) = delete;
-
-  const AnnIndex* Ann(field_id id) const noexcept;
-
-  term_dict::TermsMeta TakeTerms() noexcept {
-    return std::exchange(_terms, {});
-  }
-
-  const duckdb::InputFile* File() const noexcept { return _file.get(); }
-
- private:
-  void Adopt(IdxFooter footer, HnswBases* hnsw_bases);
-
-  duckdb::shared_ptr<duckdb::InputFile> _file;
-  containers::FlatHashMap<field_id, std::unique_ptr<AnnIndex>> _anns;
-  term_dict::TermsMeta _terms;
+struct IndexInputs {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  IdxFooter footer;
+  PostingsInputs postings;
 };
 
 }  // namespace irs

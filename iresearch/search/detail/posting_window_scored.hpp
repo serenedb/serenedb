@@ -23,7 +23,7 @@
 #include <algorithm>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -53,13 +53,13 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
   PostingWindowScored() = default;
 
   PostingWindowScored(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                      bool has_score_bounds, const SubReader& segment,
+                      bool has_score_bounds, const SegmentView& segment,
                       const TermReader& field, const ScoreArgs& args) {
     Prepare(meta, doc_in, has_score_bounds, segment, field, args);
   }
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     this->MakeScore(segment, field, args);
     if (!this->OpenList(meta, doc_in, field.meta().index_features,

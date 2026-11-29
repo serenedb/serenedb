@@ -33,19 +33,19 @@
 namespace irs::fill {
 
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
-                          const SubReader& segment);
+                          const SegmentView& segment);
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoredCtx& ctx, ScoreMergeType merge);
 
 Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting);
 Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const detail::ScoredCtx& ctx,
                                   ScoreMergeType merge);
 
-Node::ptr MakeAllDocs(const SubReader& segment);
-Node::ptr MakeAllScored(const SubReader& segment, ScoreMergeType merge,
+Node::ptr MakeAllDocs(const SegmentView& segment);
+Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score);
 
 Node::ptr MakeRoot(const QueryBuilder& query);

@@ -61,7 +61,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   using Clauses = std::array<PreparedBucket, kNumOccur>;
 
-  BooleanQuery(const SubReader& segment, Clauses&& clauses,
+  BooleanQuery(const SegmentView& segment, Clauses&& clauses,
                uint32_t declared_msm, uint32_t min_should_match, score_t boost,
                uint32_t estimate_min, uint32_t estimate_matches,
                uint32_t estimate, ScoreMergeType merge_type)
@@ -143,7 +143,7 @@ extern template class QueryBuilderImpl<BooleanQuery>;
 
 class BooleanBuilder {
  public:
-  BooleanBuilder(const SubReader& segment, IResourceManager& memory,
+  BooleanBuilder(const SegmentView& segment, IResourceManager& memory,
                  uint32_t min_should_match, score_t boost,
                  ScoreMergeType merge_type,
                  PrepareCollector* collector = nullptr,
@@ -206,7 +206,7 @@ class BooleanBuilder {
     const BooleanQuery::PreparedBucket& bucket) const noexcept;
 
   BooleanQuery::Clauses _clauses;
-  const SubReader& _segment;
+  const SegmentView& _segment;
   IResourceManager& _memory;
   PrepareCollector* _collector;
   uint32_t _msm;

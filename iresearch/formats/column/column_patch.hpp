@@ -73,9 +73,10 @@ class ColumnPatch final {
   static std::shared_ptr<const ColumnPatch> Merge(
     const ColumnPatch* base, const duckdb::LogicalType& type,
     std::span<const uint64_t> rows, const duckdb::Vector& values);
-  static std::shared_ptr<const ColumnPatch> Merge(
-    const ColumnPatch* base, const ColumnPatch& added, uint64_t tick,
-    ParallelFor parallel = SerialFor);
+  static std::shared_ptr<const ColumnPatch> Merge(const ColumnPatch* base,
+                                                  const ColumnPatch& added,
+                                                  uint64_t tick,
+                                                  Parallel parallel = Serial);
 
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t Count() const noexcept { return _count; }

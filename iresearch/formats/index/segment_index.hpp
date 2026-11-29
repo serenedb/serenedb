@@ -20,48 +20,57 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-#include <fsst.h>
-
-#include <algorithm>
-#include <cstdint>
 #include <deque>
-#include <iterator>
+#include <duckdb/common/file_system.hpp>
+#include <duckdb/main/database.hpp>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
+#include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
-#include "iresearch/formats/index/term_dict_key.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/index/term_dict_single.hpp"
 #include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/formats/posting/reader.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
-namespace irs::term_dict {
+namespace irs {
 
-class FieldReader final {
+struct AnnIndex;
+
+class SegmentIndex final {
  public:
-  FieldReader() = default;
+  SegmentIndex();
+  SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+               std::string_view root, std::string_view segment,
+               const SegmentFileSizes& sizes, HnswBases* hnsw);
+  SegmentIndex(duckdb::DatabaseInstance& db, std::string_view root,
+               std::string_view segment, IndexInputs inputs, HnswBases* hnsw);
+  SegmentIndex(const SegmentIndex&) = delete;
+  SegmentIndex& operator=(const SegmentIndex&) = delete;
+  ~SegmentIndex();
 
-  FieldReader(const FieldReader&) = delete;
-  FieldReader& operator=(const FieldReader&) = delete;
-
-  void prepare(const ReaderState& state);
-
-  std::span<const TermReader* const> fields(field_id id) const;
-  std::span<const field_id> field_ids() const noexcept { return _ids; }
-  size_t size() const noexcept { return _dicts.size(); }
-
-  const PostingsReader& Postings() const noexcept { return _pr; }
+  std::span<const field_id> FieldIds() const noexcept { return _ids; }
+  std::span<const TermReader* const> Fields(field_id field) const;
+  const AnnIndex* Ann(field_id field) const noexcept;
+  const PostingsReader& Postings() const noexcept { return _postings; }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
   }
+  const duckdb::InputFile* File() const noexcept { return _file.get(); }
+
+  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
+  void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
+  size_t PieceBytes() const noexcept;
+  void OpenPostings(duckdb::DatabaseInstance& db, std::string_view root,
+                    std::string_view segment, PostingsInputs postings);
 
  private:
   struct FieldDicts {
@@ -69,15 +78,24 @@ class FieldReader final {
     uint32_t count = 0;
   };
 
-  Separators _separators;
-  std::vector<TermReaderImpl> _keyed;
-  std::deque<SingleTermReader> _singles;
+  void Adopt(duckdb::DatabaseInstance& db, std::string_view root,
+             std::string_view segment, IndexInputs inputs, HnswBases* hnsw);
+  void AddDict(field_id field, const TermReader& dict);
+
+  duckdb::shared_ptr<duckdb::InputFile> _file;
+  term_dict::BlockStore _store;
+  term_dict::Separators _separators;
+  PostingsReader _postings;
+  std::vector<term_dict::TermReaderImpl> _keyed;
+  std::deque<term_dict::SingleTermReader> _singles;
+  std::deque<PieceTermReader> _pieces;
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_id;
   std::vector<field_id> _ids;
-  PostingsReader _pr;
-  BlockStore _store;
+  containers::FlatHashMap<field_id, std::unique_ptr<AnnIndex>> _anns;
 };
+
+namespace term_dict {
 
 inline TermPostings::ptr TermReaderImpl::PostingsOf(
   IndexFeatures features, const PostingMeta& meta,
@@ -107,4 +125,5 @@ inline bytes_view TermReaderImpl::Block(size_t block,
   return {PinBlock(block, pinned), size};
 }
 
-}  // namespace irs::term_dict
+}  // namespace term_dict
+}  // namespace irs

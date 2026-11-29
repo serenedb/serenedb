@@ -26,8 +26,8 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -43,7 +43,8 @@ inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
 }
 
 inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
-                        const ColReader& col_reader, const ColumnReader& column,
+                        const SegmentColumns& col_reader,
+                        const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
                         duckdb::Vector& out, duckdb::idx_t at) {
   const auto hits = static_cast<duckdb::idx_t>(docs.size());

@@ -32,7 +32,7 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -108,7 +108,7 @@ inline const catalog::InvertedIndexField* AllStoredEntry() {
 class SearchSinkInsertBaseImpl {
  public:
   SearchSinkInsertBaseImpl(
-    irs::IndexWriter::Transaction& trx, TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     EntryInfoProvider&& entry_info_provider,
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has,
     std::vector<IndexedExpression>&& indexed_exprs = {},
@@ -265,8 +265,8 @@ class SearchSinkInsertBaseImpl {
   Field _field;
   irs::field_id _id = irs::field_limits::invalid();
   irs::DictLayout _layout = irs::DictLayout::String;
-  irs::IndexWriter::Transaction* _trx;
-  std::optional<irs::IndexWriter::Document> _document;
+  irs::SegmentSession* _trx;
+  std::optional<irs::SegmentWriter::Batch> _document;
 
   irs::containers::FlatHashMap<irs::field_id, irs::ColumnWriter*>
     _column_writers;
@@ -323,7 +323,7 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
                                            public SearchSinkInsertBaseImpl {
  public:
   DuckDBSearchSinkInsertWriter(
-    irs::IndexWriter::Transaction& trx, TokenizerProvider&& tokenizer_provider,
+    irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
     std::span<const ColumnId> indexed_columns,
     EntryInfoProvider&& entry_info_provider = NoEntryInfoProvider(),
     catalog::PkColumnKind pk = catalog::PkColumnKind::Has)
@@ -361,9 +361,10 @@ struct SearchTableInsertSink {
   uint64_t version = 0;
 };
 
-SearchTableInsertSink MakeSearchTableInsertSink(
-  irs::IndexWriter::Transaction& trx, const search::Store& shard,
-  duckdb::Catalog& catalog, duckdb::ClientContext& context);
+SearchTableInsertSink MakeSearchTableInsertSink(irs::SegmentSession& trx,
+                                                const search::Store& shard,
+                                                duckdb::Catalog& catalog,
+                                                duckdb::ClientContext& context);
 
 void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             duckdb::DataChunk& chunk,

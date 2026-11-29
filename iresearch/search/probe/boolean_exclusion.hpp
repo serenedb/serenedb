@@ -49,7 +49,7 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
   const auto min_match = query.MinShouldMatch();
   SDB_ASSERT(!excludes.empty() || !exclude_filters.empty());
   const bool no_must = must.empty() && must_filters.empty();
-  const uint64_t docs_count = segment.docs_count();
+  const uint64_t docs_count = segment.Docs();
   uint64_t lead = detail::IncludeCandidates(must, must_filters, segment);
   if (no_must && min_match != 0) {
     lead = std::min(docs_count,

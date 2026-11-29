@@ -38,7 +38,7 @@ namespace {
 class HnswHits : public Root {
  public:
   HnswHits(std::vector<ScoreDoc>&& hits, std::vector<score_t>&& spreads,
-           const SubReader& segment, ColumnArgsFetcher& fetcher,
+           const SegmentView& segment, ColumnArgsFetcher& fetcher,
            irs::detail::TableFilter* table, const irs::detail::ScoreArgs& args)
     : _hits{std::move(hits)},
       _spreads{std::move(spreads)},

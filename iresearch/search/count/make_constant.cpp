@@ -20,7 +20,7 @@
 
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/constant.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/plan.hpp"
@@ -258,7 +258,7 @@ Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
 }
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SubReader&, const Context& ctx,
+                              const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
   if (ctx.table == nullptr) {
     return MakeTermCount(posting, ctx.partial);
@@ -266,12 +266,11 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
   return MakeTermWalk(posting, ctx);
 }
 
-Root::ptr Family::MakeAll(const SubReader& segment, const Context& ctx,
+Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
-  if (ctx.table == nullptr &&
-      segment.live_docs_count() == segment.docs_count()) {
+  if (ctx.table == nullptr && segment.LiveDocs() == segment.Docs()) {
     return memory::make_managed<AllCount>(
-      static_cast<doc_id_t>(segment.docs_count()));
+      static_cast<doc_id_t>(segment.Docs()));
   }
   return MakeShape<Walk, lead::AllDocs>(ctx, segment);
 }

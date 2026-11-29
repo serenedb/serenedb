@@ -25,8 +25,8 @@
 
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/search/detail/estimate.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
@@ -72,7 +72,7 @@ class VectorQueryBase {
 class KnnVectorQuery : public QueryBuilderImpl<KnnVectorQuery>,
                        public VectorQueryBase {
  public:
-  KnnVectorQuery(const SubReader& segment, VectorState&& state,
+  KnnVectorQuery(const SegmentView& segment, VectorState&& state,
                  std::span<const float> query, VectorMetric metric,
                  score_t boost, VectorPrefilter&& prefilter)
     : QueryBuilderImpl{segment, ClampEstimate(state.estimation, segment),
@@ -95,7 +95,7 @@ extern template class QueryBuilderImpl<KnnVectorQuery>;
 class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
                          public VectorQueryBase {
  public:
-  RangeVectorQuery(const SubReader& segment, VectorState&& state,
+  RangeVectorQuery(const SegmentView& segment, VectorState&& state,
                    std::span<const float> query, VectorMetric metric,
                    float radius, bool inclusive, score_t boost,
                    VectorPrefilter&& prefilter)
@@ -126,7 +126,7 @@ class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
 
 extern template class QueryBuilderImpl<RangeVectorQuery>;
 
-void RerankExactDistances(const SubReader& segment,
+void RerankExactDistances(const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits);

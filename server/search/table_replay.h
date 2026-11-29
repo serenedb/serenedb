@@ -27,7 +27,7 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -44,7 +44,7 @@ class TableReplay {
     LoggedSegment logged;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
-    OwnSegment opened;
+    irs::WrittenSegment opened;
   };
 
   struct Chunk {
@@ -57,7 +57,7 @@ class TableReplay {
   struct Piece {
     size_t begin = 0;
     size_t end = 0;
-    std::shared_ptr<const irs::SegmentReaderImpl> reader;
+    irs::WrittenSegment written;
   };
 
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
@@ -86,7 +86,7 @@ class TableReplay {
   std::span<Chunk> Chunks(const Piece& piece) noexcept {
     return std::span{_chunks}.subspan(piece.begin, piece.end - piece.begin);
   }
-  std::vector<std::shared_ptr<TableUnit>> Units(const Table& table) &&;
+  std::vector<std::shared_ptr<StoreEntry>> Units(const Table& table) &&;
 
  private:
   Segment& Find(uint64_t id);

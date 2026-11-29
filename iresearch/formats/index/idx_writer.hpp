@@ -30,7 +30,7 @@
 #include <vector>
 
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
@@ -52,7 +52,7 @@ class IdxWriter final {
 
   void SetTerms(term_dict::TermsMeta terms) noexcept;
 
-  std::unique_ptr<IdxReader> Commit(HnswBases* hnsw_bases);
+  IndexInputs Commit(PostingsInputs postings);
 
  private:
   void EnsureOut();

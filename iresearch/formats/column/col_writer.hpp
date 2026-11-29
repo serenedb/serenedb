@@ -36,11 +36,11 @@
 
 #include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/formats/ann_writer.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_writer.hpp"
@@ -96,7 +96,7 @@ class ColWriter final {
 
   std::vector<std::unique_ptr<AnnWriter>> TakeAnnWriters() noexcept;
 
-  std::unique_ptr<ColReader> TakeReader() noexcept {
+  std::unique_ptr<SegmentColumns> TakeReader() noexcept {
     return std::move(_reader);
   }
 
@@ -138,7 +138,7 @@ class ColWriter final {
   const IndexFieldOptions* _field_options = nullptr;
   HnswBases* _hnsw_bases = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  std::unique_ptr<ColReader> _reader;
+  std::unique_ptr<SegmentColumns> _reader;
   std::unique_ptr<WriteContext> _write_ctx;
   std::vector<ColumnEntry> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;

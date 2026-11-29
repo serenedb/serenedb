@@ -611,6 +611,7 @@ TokenizerValueBindData* ConstructedValue(duckdb::Expression& expr) {
 }
 
 TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> binder,
                              duckdb::unique_ptr<duckdb::Expression>& expr,
                              std::string_view operation);
 
@@ -814,11 +815,12 @@ duckdb::unique_ptr<duckdb::ParsedExpression> ParseLambda(
 }
 
 TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context,
+  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
   duckdb::unique_ptr<duckdb::ParsedExpression> parsed,
   std::string_view operation);
 
 TokenizerValue BindDefinition(duckdb::ClientContext& context,
+                              duckdb::optional_ptr<duckdb::Binder> binder,
                               std::string_view definition,
                               std::string_view operation) {
   auto parsed =
@@ -828,10 +830,11 @@ TokenizerValue BindDefinition(duckdb::ClientContext& context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("\"", definition, "\" is not a ", kTokenizerValueTypeName));
   }
-  return BindTokenizer(context, std::move(parsed[0]), operation);
+  return BindTokenizer(context, binder, std::move(parsed[0]), operation);
 }
 
 TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> binder,
                              duckdb::unique_ptr<duckdb::Expression>& expr,
                              std::string_view operation) {
   if (auto* constructed = ConstructedValue(*expr)) {
@@ -842,7 +845,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
   if (auto* list = TokenizerListValue(*expr)) {
     std::vector<TokenizerValue> branches;
     for (auto& branch : list->GetChildrenMutable()) {
-      branches.push_back(TakeValueFrom(context, branch, operation));
+      branches.push_back(TakeValueFrom(context, binder, branch, operation));
     }
     expr = TokenizerPlaceholder();
     return MakeUnion(std::move(branches));
@@ -860,13 +863,15 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must not be NULL"));
   }
-  return BindDefinition(context, duckdb::StringValue::Get(value), operation);
+  return BindDefinition(context, binder, duckdb::StringValue::Get(value),
+                        operation);
 }
 
 TokenizerValue TakeValue(duckdb::BindScalarFunctionInput& input,
                          duckdb::idx_t i, std::string_view operation) {
-  return TakeValueFrom(input.GetClientContext(), input.GetArguments()[i],
-                       operation);
+  return TakeValueFrom(input.GetClientContext(),
+                       input.HasBinder() ? &input.GetBinder() : nullptr,
+                       input.GetArguments()[i], operation);
 }
 
 bool CastTokenizerList(duckdb::Vector& source, duckdb::Vector& result,
@@ -1500,6 +1505,15 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
   }
   const auto name = ConstructorName(*group);
   const auto flat = group->FlatOptions();
+  std::vector<std::string_view> given;
+  const auto give = [&](std::string_view option) {
+    if (absl::c_linear_search(given, option)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(name, "(): option \"", option, "\" given more than once"));
+    }
+    given.push_back(option);
+  };
   bool base = group->kind == pg::TemplateKind::Wrapper;
   size_t position = 0;
   for (auto& arg : function.GetArgumentsMutable()) {
@@ -1516,6 +1530,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
       if (info == flat.end()) {
         ThrowUnknownOption(*group, option);
       }
+      give(info->name);
       if (!lambda || info->type != pg::OptionInfo::Type::Lambda) {
         CheckOptionValue(name, value);
       }
@@ -1529,6 +1544,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
         flat[position].type == pg::OptionInfo::Type::Lambda) {
       ++position;
       if (lambda) {
+        give(flat[position - 1].name);
         continue;
       }
     }
@@ -1537,6 +1553,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
                       ERR_MSG(name, "() takes at most ", flat.size(),
                               " positional arguments"));
     }
+    give(flat[position].name);
     CheckOptionValue(name, value);
     if (!flat[position].IsRequired()) {
       arg = duckdb::FunctionArgument{duckdb::Identifier{flat[position].name},
@@ -1550,8 +1567,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
  public:
   DictionaryBinder(duckdb::Binder& binder, duckdb::ClientContext& context,
                    std::string_view operation)
-    : duckdb::ConstantBinder{binder, context, std::string{operation}},
-      _context{context} {}
+    : duckdb::ConstantBinder{binder, context, std::string{operation}} {}
 
  protected:
   duckdb::BindResult BindExpression(
@@ -1574,30 +1590,28 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("invalid text search dictionary reference \"", spelled, "\""));
     }
-    auto* dictionary =
-      duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-        _context,
-        duckdb::QualifiedName{
-          duckdb::Identifier{},
-          names.size() == 2 ? names[0] : duckdb::Identifier{}, names.back()},
-        duckdb::OnEntryNotFound::RETURN_NULL)
-        .get();
-    if (!dictionary) {
+    const duckdb::EntryLookupInfo lookup{
+      duckdb::CatalogType::TOKENIZER_ENTRY,
+      duckdb::QualifiedName{duckdb::Identifier{},
+                            names.size() == 2 ? names[0] : duckdb::Identifier{},
+                            names.back()}};
+    const auto entry = binder.EntryRetriever().GetEntry(
+      lookup, duckdb::OnEntryNotFound::RETURN_NULL);
+    if (!entry) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("text search dictionary \"", spelled, "\" does not exist"));
     }
     return duckdb::BindResult{
       duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{dictionary->Definition()}.WithType(TokenizerType()))};
+        duckdb::Value{
+          entry->Cast<catalog::TokenizerCatalogEntry>().Definition()}
+          .WithType(TokenizerType()))};
   }
-
- private:
-  duckdb::ClientContext& _context;
 };
 
 TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context,
+  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
   duckdb::unique_ptr<duckdb::ParsedExpression> parsed,
   std::string_view operation) {
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
@@ -1607,12 +1621,12 @@ TokenizerValue BindTokenizer(
     return SqlCallStage(context, parsed->Cast<duckdb::FunctionExpression>());
   }
   PrepareStage(parsed);
-  auto binder = duckdb::Binder::CreateBinder(context);
+  auto binder = duckdb::Binder::CreateBinder(context, parent);
   DictionaryBinder dictionary_binder{*binder, context, operation};
   auto bound = dictionary_binder.Bind(parsed);
   SDB_ASSERT(IsTokenizerType(bound->GetReturnType()) ||
              IsTokenizerList(bound->GetReturnType()));
-  return TakeValueFrom(context, bound, operation);
+  return TakeValueFrom(context, binder.get(), bound, operation);
 }
 
 }  // namespace
@@ -1631,8 +1645,8 @@ CompiledTokenizer CompileTokenizerDefinition(
     SDB_ASSERT(list.size() == 1);
     parsed = std::move(list[0]);
   }
-  auto value =
-    BindTokenizer(context, std::move(parsed), "CREATE TEXT SEARCH DICTIONARY");
+  auto value = BindTokenizer(context, nullptr, std::move(parsed),
+                             "CREATE TEXT SEARCH DICTIONARY");
   return {.options = std::move(value.options),
           .definition = std::move(value.definition)};
 }

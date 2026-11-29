@@ -732,10 +732,14 @@ statement error a list stage must hold analyzers
 CREATE TEXT SEARCH DICTIONARY bad_list AS [keyword(), 'x'];
 
 
-statement error
+statement error given more than once
 CREATE TEXT SEARCH DICTIONARY bad_twice AS split_text('lower', case := 'upper');
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_twice_named AS split_text(case := 'lower', case := 'upper');
 ----
-db error: ERROR: Duplicate named argument "case" in function call to "split_text"
+db error: ERROR: split_text(): option "case" given more than once
 
 
 statement error takes at most 2 positional arguments

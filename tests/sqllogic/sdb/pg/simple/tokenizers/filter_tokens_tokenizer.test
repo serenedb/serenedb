@@ -54,6 +54,20 @@ db error: ERROR: filter_tokens(): option "predicate" must be a lambda
 HINT: filter_tokens(lambda x: length(x) > 2)
 
 
+query
+SELECT filter_tokens(split_text('a bb ccc'), predicate := lambda x: length(x) > 1) AS named_predicate,
+       filter_tokens(value := split_text('a bb ccc'), predicate := lambda x: length(x) > 2) AS named_value;
+----
+named_predicate	named_value
+{bb,ccc}	{ccc}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY ft_twice AS
+    split_text() | filter_tokens(lambda x: length(x) > 1, predicate := lambda x: length(x) > 2)
+----
+db error: ERROR: filter_tokens(): option "predicate" given more than once
+
+
 statement error does not use its parameter
 CREATE TEXT SEARCH DICTIONARY ft_err7 AS
     split_text() | filter_tokens(lambda x: true)

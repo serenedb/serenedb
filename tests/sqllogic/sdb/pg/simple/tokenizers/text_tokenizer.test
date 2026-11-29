@@ -21,11 +21,9 @@ db error: ERROR: unknown stage "whaaat"
 
 # --- Duplicate option ---
 
-statement error
+statement error given more than once
 CREATE TEXT SEARCH DICTIONARY t_err3 AS
     split_text('lower', case := 'upper')
-----
-db error: ERROR: Duplicate named argument "case" in function call to "split_text"
 
 
 # --- Invalid case value ---

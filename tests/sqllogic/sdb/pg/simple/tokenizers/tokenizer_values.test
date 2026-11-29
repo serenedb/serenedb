@@ -354,6 +354,54 @@ PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a');
 db error: ERROR: ts_lexize(): the tokenizer must be a constant
 
 
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_prepared AS (lambda x: upper(x));
+
+statement ok
+PREPARE tv_dictionary_plan AS SELECT ts_lexize(split_text() | 'tv_prepared', 'a b') AS tokens;
+
+query
+EXECUTE tv_dictionary_plan;
+----
+tokens
+{A,B}
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tv_prepared;
+
+statement error
+EXECUTE tv_dictionary_plan;
+----
+db error: ERROR: text search dictionary "tv_prepared" does not exist
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_prepared AS (lambda x: x || '!');
+
+query
+EXECUTE tv_dictionary_plan;
+----
+tokens
+{a!,b!}
+
+statement ok
+DEALLOCATE tv_dictionary_plan;
+
+statement ok
+CREATE MACRO tv_upper_words() AS split_text(case := 'upper');
+
+query
+SELECT ts_lexize(tv_upper_words(), 'a b') AS tokens;
+----
+tokens
+{A,B}
+
+statement error
+CREATE MACRO tv_case_words(c) AS split_text(case := c);
+----
+db error: ERROR: split_text(): option "case" must be a constant
+
+
 statement error
 SELECT ts_lexize((42::VARCHAR)::tokenizer, 'a');
 ----

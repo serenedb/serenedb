@@ -40,6 +40,38 @@ function(sdb_dir_coverage dir)
         get_target_property(type ${target} TYPE)
         if(SDB_COVERAGE AND NOT type MATCHES "^(INTERFACE_LIBRARY|UTILITY)$")
             target_compile_options(${target} PRIVATE ${SDB_COVERAGE_FLAGS})
+            get_target_property(sources ${target} SOURCES)
+            foreach(source IN LISTS sources)
+                if(source MATCHES "^\\$<")
+                    continue()
+                endif()
+                cmake_path(
+                    ABSOLUTE_PATH source
+                    BASE_DIRECTORY ${dir}
+                    NORMALIZE
+                    OUTPUT_VARIABLE path
+                )
+                file(
+                    RELATIVE_PATH
+                    project_path
+                    ${CMAKE_SOURCE_DIR}/third_party
+                    ${path}
+                )
+                if(
+                    NOT project_path MATCHES "^\\.\\./"
+                    AND project_path MATCHES "/third_party/"
+                )
+                    set_property(
+                        SOURCE ${path} TARGET_DIRECTORY ${target}
+                        APPEND
+                        PROPERTY
+                            COMPILE_OPTIONS
+                                -fno-profile-instr-generate
+                                -fno-coverage-mapping
+                                -fno-coverage-mcdc
+                    )
+                endif()
+            endforeach()
         endif()
     endforeach()
     get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)

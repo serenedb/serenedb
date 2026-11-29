@@ -353,7 +353,7 @@ TEST(SerializerTest, testVariable) {
 
 TEST(SerializerTest, testComplexObject) {
   struct ComplexObject {
-    Dummy dummy{1, false};
+    Dummy dummy{.i = 1};
     std::optional<Dummy> optDummy;
     std::optional<int> optInt{444};
     int intValue{42};
@@ -377,7 +377,7 @@ TEST(SerializerTest, testComplexObject) {
 
 TEST(SerializerTest, testComplexObject2) {
   struct ComplexObject2 {
-    Dummy dummy{1, false};
+    Dummy dummy{.i = 1};
     std::optional<Dummy> optionalDummy;
     std::optional<int> optInt{444};
     int intValue{42};

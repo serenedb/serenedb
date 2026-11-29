@@ -725,6 +725,40 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
   return absl::OkStatus();
 }
 
+bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return IsStrictDisjunct(
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  return IsStrictDisjunct(expr) || IsNullTest(expr);
+}
+
+absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
+                               const duckdb::Expression& expr) {
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return FromExpression(
+      {group.node, irs::Occur::MustNot}, ctx,
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  std::vector<NullMarker> markers;
+  if (!IsNullTest(expr)) {
+    CollectNullableMarkers(ctx, expr, markers);
+  }
+  if (markers.empty()) {
+    return FromExpression(group, ctx, expr);
+  }
+  UniqueMarkers(markers);
+  const auto either = AddGroup(group, irs::Occur::Should);
+  if (auto s = FromExpression(either, ctx, expr); !s.ok()) {
+    return s;
+  }
+  for (const auto& marker : markers) {
+    AddNullMarkers(either, marker);
+  }
+  SetMinMatch(*either.node, 1);
+  return absl::OkStatus();
+}
+
 absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
                        const duckdb::BoundConjunctionExpression& conj,
                        bool is_and) {
@@ -739,7 +773,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   BoolTarget group;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
-  bool markers_per_child = false;
+  bool true_or_unknown = false;
   const auto split = [&] {
     group_is_union = is_and;
     group = open(parent, group_is_union);
@@ -789,15 +823,15 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
       }));
-    markers_per_child =
+    true_or_unknown =
       !whole && is_and &&
       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-        return IsStrictDisjunct(*child) || IsNullTest(*child);
+        return CanBuildTrueOrUnknown(*child);
       });
-    if (whole || markers_per_child) {
+    if (whole || true_or_unknown) {
       group = open(Negate(parent), group_is_union);
       sub_ctx.negated = false;
-      if (markers_per_child) {
+      if (true_or_unknown) {
         markers.clear();
       }
     } else if (!is_and && parent.occur == irs::Occur::Must &&
@@ -829,21 +863,11 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (markers_per_child && IsStrictDisjunct(*child)) {
-      std::vector<NullMarker> child_markers;
-      CollectNullableMarkers(ctx, *child, child_markers);
-      if (!child_markers.empty()) {
-        UniqueMarkers(child_markers);
-        const auto either = AddGroup(group, irs::Occur::Should);
-        if (auto s = FromExpression(either, sub_ctx, *child); !s.ok()) {
-          return s;
-        }
-        for (const auto& marker : child_markers) {
-          AddNullMarkers(either, marker);
-        }
-        SetMinMatch(*either.node, 1);
-        continue;
+    if (true_or_unknown) {
+      if (auto s = FromTrueOrUnknown(group, sub_ctx, *child); !s.ok()) {
+        return s;
       }
+      continue;
     }
     if (group_is_union && !ctx.negated &&
         child->GetExpressionClass() ==

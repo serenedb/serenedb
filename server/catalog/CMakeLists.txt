@@ -15,7 +15,6 @@ target_sources(
         schema.cpp
         secret_store.cpp
         transaction.cpp
-        entry/database.cpp
         entry/foreign_data_wrapper.cpp
         entry/foreign_server.cpp
         entry/inverted_index.cpp

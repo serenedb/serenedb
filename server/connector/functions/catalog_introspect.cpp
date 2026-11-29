@@ -40,7 +40,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/foreign_server.h"
 #include "catalog/entry/role.h"
 #include "pg/connection_context.h"

@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/common/types/cast_helpers.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -48,7 +49,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/database_directory.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/tablespace.h"
@@ -300,7 +300,7 @@ duckdb::idx_t SessionTablespace(const Session& session) {
       ? FindDatabase(*session.context,
                      session.database->GetName().GetIdentifierName())
       : nullptr;
-  return database ? database->Cast<catalog::DatabaseCatalogEntry>().Tablespace()
+  return database ? database->Cast<duckdb::DatabaseEntry>().Tablespace()
                   : kPgDefaultTablespace;
 }
 

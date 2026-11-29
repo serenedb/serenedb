@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <string_view>
 
-#include "catalog/entry/database.h"
 #include "catalog/entry/role.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
@@ -49,11 +49,11 @@ class PgShdescription final : public SystemTableScan<kPgShdescriptionSql> {
     Col<"classoid">(&SharedDescription::classoid),
     Col<"description">(&SharedDescription::text));
 
-  void Row(const catalog::DatabaseCatalogEntry& database) {
+  void Row(const duckdb::DatabaseEntry& database) {
     Comment(kPgDatabaseTable, database.oid, database.comment);
   }
 
-  void Row(const catalog::RoleCatalogEntry& role) {
+  void Row(const duckdb::RoleEntry& role) {
     Comment(kPgAuthidTable, role.oid, role.comment);
   }
 

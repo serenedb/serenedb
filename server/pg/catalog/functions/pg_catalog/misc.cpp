@@ -26,6 +26,7 @@
 
 #include <cmath>
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
@@ -76,7 +77,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/search_table.h"
 #include "connector/common.h"
 #include "network/cancel_registry.h"
@@ -1034,7 +1034,7 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
         });
       for (const auto& database : Databases(context)) {
         if (placed.contains(database.get().oid) ||
-            database.get().Cast<catalog::DatabaseCatalogEntry>().Tablespace() ==
+            database.get().Cast<duckdb::DatabaseEntry>().Tablespace() ==
               tablespace->oid) {
           rows.emplace_back(static_cast<int64_t>(database.get().oid));
         }

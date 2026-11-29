@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -709,8 +710,13 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
   duckdb::BinarySerializer serializer{out};
   serializer.Begin();
   if (change.kind == ChangeKind::Create) {
-    serializer.WritePropertyWithDefault(100, "info",
-                                        subject.GetSerializedInfo());
+    auto info = subject.GetSerializedInfo();
+    SDB_IF_FAILURE("database_without_tablespace") {
+      if (subject.type == duckdb::CatalogType::DATABASE_ENTRY) {
+        info->tablespace_oid = 0;
+      }
+    }
+    serializer.WritePropertyWithDefault(100, "info", info);
   } else {
     if (!change.alter.empty()) {
       serializer.OnPropertyBegin(101, "alter");

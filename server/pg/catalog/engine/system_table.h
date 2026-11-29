@@ -30,6 +30,7 @@
 #include <bitset>
 #include <compare>
 #include <cstddef>
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
@@ -74,7 +75,6 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/foreign_server.h"
 #include "catalog/entry/role.h"
 #include "catalog/entry/subscription.h"
@@ -1142,9 +1142,9 @@ void Dispatch(T& table, duckdb::CatalogEntry& entry) {
     case duckdb::CatalogType::TRIGGER_ENTRY:
       return Visit<duckdb::TriggerCatalogEntry>(table, entry);
     case duckdb::CatalogType::ROLE_ENTRY:
-      return Visit<catalog::RoleCatalogEntry>(table, entry);
+      return Visit<duckdb::RoleEntry>(table, entry);
     case duckdb::CatalogType::DATABASE_ENTRY:
-      return Visit<catalog::DatabaseCatalogEntry>(table, entry);
+      return Visit<duckdb::DatabaseEntry>(table, entry);
     case duckdb::CatalogType::FOREIGN_SERVER_ENTRY:
       return Visit<catalog::ForeignServerCatalogEntry>(table, entry);
     case duckdb::CatalogType::TOKENIZER_ENTRY:

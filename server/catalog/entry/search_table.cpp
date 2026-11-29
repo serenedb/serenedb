@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
@@ -82,7 +83,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/dependency.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/schema.h"
@@ -425,9 +425,9 @@ SearchTableEntry::SearchTableEntry(
   }
   auto& base = info.Base();
   if (base.oid == 0) {
-    ReadEntry<DatabaseCatalogEntry>(
+    ReadEntry<duckdb::DatabaseEntry>(
       catalog.GetName().GetIdentifierName(),
-      [&](const DatabaseCatalogEntry& database) {
+      [&](const duckdb::DatabaseEntry& database) {
         const auto& defaults = database.Options();
         for (const auto name : {kRowGroupSizeSetting, kBlockSizeSetting}) {
           const auto it = defaults.find(name);

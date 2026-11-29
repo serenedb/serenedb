@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <cstdint>
 #include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/parser/parsed_data/create_role_info.hpp>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -36,39 +33,5 @@ void RequireUnreservedRoleName(const duckdb::Identifier& name);
 std::string StoredPassword(duckdb::ClientContext& context,
                            std::string_view role, std::string_view password);
 duckdb::idx_t GrantorOfMembership(duckdb::ClientContext& context);
-
-class RoleCatalogEntry final : public duckdb::RoleEntry {
- public:
-  RoleCatalogEntry(duckdb::Catalog& catalog, duckdb::CreateRoleInfo& info);
-
-  bool CanLogin() const noexcept {
-    return HasOption(Options(), RoleOption::Login);
-  }
-
-  int32_t ConnLimit() const noexcept { return _conn_limit; }
-  int64_t ValidUntil() const noexcept { return _valid_until; }
-  bool HasValidUntil() const noexcept { return _valid_until != 0; }
-
-  const std::string& Password() const noexcept { return _password; }
-  const duckdb::vector<std::string>& Config() const noexcept { return _config; }
-
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
-    duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
-    duckdb::ClientContext& context, duckdb::AlterInfo& info) final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  std::string ToSQL() const final { return GetInfo()->ToString(); }
-
- private:
-  int32_t _conn_limit;
-  int64_t _valid_until;
-  std::string _password;
-  duckdb::vector<std::string> _config;
-};
-
-void ApplyConfigChange(duckdb::vector<std::string>& config,
-                       std::span<const std::string> set_config,
-                       std::span<const std::string> reset_config,
-                       bool reset_all_config);
 
 }  // namespace sdb::catalog

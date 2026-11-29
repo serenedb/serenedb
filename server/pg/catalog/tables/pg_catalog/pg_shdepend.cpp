@@ -59,7 +59,7 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
     Col<"refobjid">(&SharedDependency::refobjid),
     Col<"deptype">(&SharedDependency::deptype));
 
-  void Row(catalog::RoleCatalogEntry& role) {
+  void Row(duckdb::RoleEntry& role) {
     if (role.oid == kRootUser) {
       return;
     }

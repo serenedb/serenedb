@@ -52,8 +52,8 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
 
 RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login;
-  catalog::ReadEntry<catalog::RoleCatalogEntry>(
-    user, [&](const catalog::RoleCatalogEntry& role) {
+  catalog::ReadEntry<duckdb::RoleEntry>(
+    user, [&](const duckdb::RoleEntry& role) {
       login.can_login = role.CanLogin();
       login.password_expired =
         role.HasValidUntil() &&

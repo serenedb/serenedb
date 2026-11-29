@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/default/default_schemas.hpp>
@@ -64,7 +65,6 @@
 #include <vector>
 
 #include "catalog/cluster.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/foreign_data_wrapper.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/job.h"
@@ -308,7 +308,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
   }
   duckdb::idx_t own = pg::kPgDefaultTablespace;
   if (const auto database = cluster.LookupOid(at, GetAttached().oid)) {
-    own = database->Cast<DatabaseCatalogEntry>().Tablespace();
+    own = database->Cast<duckdb::DatabaseEntry>().Tablespace();
   }
   if (tablespace->oid == own) {
     return nullptr;
@@ -461,7 +461,8 @@ void SereneDBCatalog::DropSchemaEntry(
     return;
   }
   std::vector<duckdb::unique_ptr<duckdb::AlterPermissionsInfo>> revokes;
-  for (const auto& row : database->Cast<DatabaseCatalogEntry>().DefaultAcls()) {
+  for (const auto& row :
+       database->Cast<duckdb::DatabaseEntry>().DefaultAcls()) {
     if (row.scope != schema.oid) {
       continue;
     }
@@ -669,7 +670,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
                               .Get(cluster_transaction, GetName());
       database && !database->internal) {
     for (const auto role : info.role_ids) {
-      if (absl::c_none_of(database->Cast<DatabaseCatalogEntry>().DefaultAcls(),
+      if (absl::c_none_of(database->Cast<duckdb::DatabaseEntry>().DefaultAcls(),
                           [&](const duckdb::DefaultAcl& row) {
                             return row.role == role ||
                                    absl::c_any_of(
@@ -1110,8 +1111,8 @@ duckdb::DatabaseSize SereneDBCatalog::GetDatabaseSize(
   duckdb::DatabaseSize size;
   size.block_size =
     duckdb::Settings::Get<duckdb::DefaultBlockSizeSetting>(context);
-  ReadEntry<DatabaseCatalogEntry>(
-    GetName().GetIdentifierName(), [&](const DatabaseCatalogEntry& database) {
+  ReadEntry<duckdb::DatabaseEntry>(
+    GetName().GetIdentifierName(), [&](const duckdb::DatabaseEntry& database) {
       const auto& options = database.Options();
       if (const auto it = options.find(kBlockSizeSetting);
           it != options.end()) {

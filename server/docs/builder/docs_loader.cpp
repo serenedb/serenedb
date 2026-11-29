@@ -350,9 +350,9 @@ class Loader {
 Image BuildImage(std::span<const Doc> docs) {
   std::string name;
   duckdb::idx_t oid = 0;
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
         irs::StaticStrings::kDefaultDatabase,
-        [&](const catalog::DatabaseCatalogEntry& database) {
+        [&](const duckdb::DatabaseEntry& database) {
           name = database.name.GetIdentifierName();
           oid = database.oid;
         })) {

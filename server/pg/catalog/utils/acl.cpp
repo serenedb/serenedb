@@ -243,8 +243,7 @@ void VisitDefaultAcls(
   }
   auto& catalog = attached->GetCatalog().Cast<catalog::BaseCatalog>();
   const auto transaction = catalog.GetCatalogTransaction(context);
-  for (const auto& row :
-       database.Cast<catalog::DatabaseCatalogEntry>().DefaultAcls()) {
+  for (const auto& row : database.Cast<duckdb::DatabaseEntry>().DefaultAcls()) {
     if (row.scope == kInvalidOid || catalog.LookupOid(transaction, row.scope)) {
       visitor(row);
     }

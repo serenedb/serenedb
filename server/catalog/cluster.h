@@ -20,19 +20,24 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/constants.hpp>
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/create_replication_origin_info.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "catalog/base_catalog.h"
 #include "catalog/boot.h"
-#include "catalog/entry/database.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/role.h"
 #include "catalog/entry/tablespace.h"
 #include "catalog/snapshot.h"
@@ -120,6 +125,7 @@ class ClusterCatalog final : public BaseCatalog {
 
   void OnCommit() final;
   void PublishSecurity();
+  void DropDatabaseStorage(duckdb::idx_t database);
 
   CatalogSnapshots& Snapshots() noexcept { return _snapshots; }
   EntrySet& Secrets(bool persistent) noexcept {
@@ -127,12 +133,17 @@ class ClusterCatalog final : public BaseCatalog {
   }
 
  private:
-  std::shared_ptr<DatabaseDirectory> DatabaseDirectoryOf(
-    duckdb::CatalogTransaction transaction, duckdb::idx_t tablespace);
+  std::shared_ptr<DatabaseDirectory> DirectoryOf(
+    duckdb::CatalogTransaction transaction,
+    const duckdb::DatabaseEntry& database);
+  void PrepareDatabaseAlter(duckdb::CatalogTransaction transaction,
+                            const duckdb::AlterDatabaseSettingsInfo& alter);
   void ApplyAlter(duckdb::CatalogTransaction transaction,
                   duckdb::AlterInfo& info);
   void AlterRole(duckdb::CatalogTransaction transaction,
                  duckdb::AlterRoleInfo& info);
+  void PrepareRoleAlter(duckdb::CatalogTransaction transaction,
+                        duckdb::AlterRoleInfo& alter);
   void AlterTablespace(duckdb::CatalogTransaction transaction,
                        duckdb::AlterInfo& info);
   void RevokeMembership(duckdb::CatalogTransaction transaction,
@@ -146,6 +157,10 @@ class ClusterCatalog final : public BaseCatalog {
   EntrySet _temporary_secrets;
   EntrySet _persistent_secrets;
   CatalogSnapshots _snapshots{*this};
+  absl::Mutex _directories_mutex;
+  irs::containers::FlatHashMap<duckdb::idx_t,
+                               std::shared_ptr<DatabaseDirectory>>
+    _directories ABSL_GUARDED_BY(_directories_mutex);
 };
 
 inline constexpr std::string_view kRootRole = "postgres";

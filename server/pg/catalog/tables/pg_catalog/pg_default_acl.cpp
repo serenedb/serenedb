@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/main/attached_database.hpp>
 
-#include "catalog/entry/database.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/acl.h"
@@ -60,7 +60,7 @@ class PgDefaultAcl final : public SystemTableScan<kPgDefaultAclSql> {
       [](const auto& row) { return DefaultAclType(row.objtype); }),
     Col<"defaclacl">(&duckdb::DefaultAcl::acl));
 
-  void Row(const catalog::DatabaseCatalogEntry& database) {
+  void Row(const duckdb::DatabaseEntry& database) {
     if (database.oid != Database().GetAttached().oid) {
       return;
     }

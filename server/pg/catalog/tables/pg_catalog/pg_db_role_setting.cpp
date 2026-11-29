@@ -18,7 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/database.h"
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
+
 #include "catalog/entry/role.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
@@ -41,10 +42,9 @@ class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
     CatalogSetSource{
       SystemCatalog::Cluster, duckdb::CatalogType::DATABASE_ENTRY, {}}};
 
-  static constexpr auto kRoleSetting =
-    Shape<kSql, const catalog::RoleCatalogEntry>(
-      Col<"setrole">(&duckdb::CatalogEntry::oid),
-      Col<"setconfig">(&catalog::RoleCatalogEntry::Config));
+  static constexpr auto kRoleSetting = Shape<kSql, const duckdb::RoleEntry>(
+    Col<"setrole">(&duckdb::CatalogEntry::oid),
+    Col<"setconfig">(&duckdb::RoleEntry::Config));
 
   static constexpr auto kDatabaseSetting =
     Shape<kSql, const DatabaseSettingRow>(
@@ -53,13 +53,13 @@ class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
       Col<"setconfig">(
         [](const auto& row) -> const auto& { return row.setting.config; }));
 
-  void Row(const catalog::RoleCatalogEntry& role) {
+  void Row(const duckdb::RoleEntry& role) {
     if (!role.Config().empty()) {
       Emit<kRoleSetting>(role);
     }
   }
 
-  void Row(const catalog::DatabaseCatalogEntry& database) {
+  void Row(const duckdb::DatabaseEntry& database) {
     for (const auto& setting : database.Settings()) {
       Emit<kDatabaseSetting>({database.oid, setting});
     }

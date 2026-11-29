@@ -39,6 +39,7 @@
 #include <string>
 
 #include "catalog/base_catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/record.h"
 #include "iresearch/utils/log.hpp"
 #include "pg/connection_context.h"
@@ -595,9 +596,15 @@ void Transactions::Commit(SessionTransaction& transaction,
       }
     }
     for (const auto& change : transaction.Changes()) {
-      if (change.kind == ChangeKind::Drop) {
-        change.version->Child().OnDrop();
+      if (change.kind != ChangeKind::Drop) {
+        continue;
       }
+      auto& dropped = change.version->Child();
+      if (dropped.type == duckdb::CatalogType::DATABASE_ENTRY) {
+        dropped.ParentCatalog().Cast<ClusterCatalog>().DropDatabaseStorage(
+          dropped.oid);
+      }
+      dropped.OnDrop();
     }
     writes.Apply(context, commit, layouts);
   }

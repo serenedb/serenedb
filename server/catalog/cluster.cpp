@@ -68,6 +68,7 @@
 #include "catalog/entry/job.h"
 #include "catalog/entry/replication_lsn.h"
 #include "catalog/schema.h"
+#include "network/credentials.h"
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
@@ -111,7 +112,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
     .Scan(
       cluster.GetCatalogTransaction(context),
       [&](duckdb::CatalogEntry& member) {
-        for (const auto& edge : member.Cast<RoleCatalogEntry>().MemberOf()) {
+        for (const auto& edge : member.Cast<duckdb::RoleEntry>().MemberOf()) {
           if (edge.grantor == role.oid) {
             lines.push_back(absl::StrCat("privileges for membership of role ",
                                          member.name.GetIdentifierName(),
@@ -146,7 +147,9 @@ void AssignObjectOid(duckdb::Catalog& catalog, duckdb::CreateInfo& info) {
 }
 
 void AttachDatabaseCatalog(duckdb::ClientContext& context,
-                           const DatabaseCatalogEntry& database, bool durable) {
+                           const duckdb::DatabaseEntry& database,
+                           std::shared_ptr<DatabaseDirectory> directory,
+                           bool durable) {
   auto& manager = duckdb::DatabaseManager::Get(context);
   if (auto attached = manager.GetDatabase(database.name)) {
     if (attached->oid == database.oid) {
@@ -162,7 +165,7 @@ void AttachDatabaseCatalog(duckdb::ClientContext& context,
     db.oid = database.oid;
     return duckdb::InternalCatalog{
       .catalog =
-        duckdb::make_uniq<SereneDBCatalog>(db, database.Directory(), durable),
+        duckdb::make_uniq<SereneDBCatalog>(db, std::move(directory), durable),
       .transaction_manager = duckdb::make_uniq<TransactionManager>(db),
     };
   };
@@ -389,7 +392,7 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     }
     DeclareModified(transaction, *this);
     _roles.Create(transaction,
-                  duckdb::make_uniq<RoleCatalogEntry>(*this, info));
+                  duckdb::make_uniq<duckdb::RoleEntry>(*this, info));
   }
   for (const auto& predefined : kPredefinedRoles) {
     const duckdb::Identifier name{predefined.name};
@@ -405,7 +408,7 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     }
     DeclareModified(transaction, *this);
     _roles.Create(transaction,
-                  duckdb::make_uniq<RoleCatalogEntry>(*this, info));
+                  duckdb::make_uniq<duckdb::RoleEntry>(*this, info));
   }
   const duckdb::Identifier postgres{irs::StaticStrings::kDefaultDatabase};
   if (default_database && !_databases.Get(transaction, postgres)) {
@@ -457,9 +460,9 @@ void ClusterCatalog::AlterRole(duckdb::CatalogTransaction transaction,
   const auto& name = info.GetQualifiedName().Name();
   const auto previous = _roles.Get(transaction, name);
   const bool was_superuser =
-    previous && previous->Cast<RoleCatalogEntry>().IsSuperuser();
+    previous && previous->Cast<duckdb::RoleEntry>().IsSuperuser();
   ApplyAlter(transaction, info);
-  const auto& role = _roles.Get(transaction, name)->Cast<RoleCatalogEntry>();
+  const auto& role = _roles.Get(transaction, name)->Cast<duckdb::RoleEntry>();
   if (role.IsSuperuser() != was_superuser) {
     FollowOwnerStatus(transaction.GetContext(), role.oid, role.IsSuperuser());
   }
@@ -523,7 +526,7 @@ void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
     });
   }
   _roles.Scan(transaction, [&](duckdb::CatalogEntry& member) {
-    for (const auto& edge : member.Cast<RoleCatalogEntry>().MemberOf()) {
+    for (const auto& edge : member.Cast<duckdb::RoleEntry>().MemberOf()) {
       if (edge.grantor == pg::kRootUser ||
           !absl::c_linear_search(info.role_ids, edge.grantor)) {
         continue;
@@ -562,7 +565,7 @@ void ClusterCatalog::RevokeMembership(duckdb::CatalogTransaction transaction,
   };
   std::vector<Grant> grants;
   _roles.Scan(transaction, [&](duckdb::CatalogEntry& entry) {
-    for (const auto& edge : entry.Cast<RoleCatalogEntry>().MemberOf()) {
+    for (const auto& edge : entry.Cast<duckdb::RoleEntry>().MemberOf()) {
       if (edge.role == granted->oid) {
         grants.push_back(
           {entry.name, entry.oid, edge.grantor, edge.admin_option});
@@ -628,12 +631,109 @@ void ClusterCatalog::ApplyAlter(duckdb::CatalogTransaction transaction,
                                 duckdb::AlterInfo& info) {
   switch (const auto type = info.GetCatalogType()) {
     case duckdb::CatalogType::ROLE_ENTRY:
+      if (info.type == duckdb::AlterType::ALTER_ROLE) {
+        PrepareRoleAlter(transaction, info.Cast<duckdb::AlterRoleInfo>());
+      }
+      AlterIn(Set(type), transaction, info);
+      return;
     case duckdb::CatalogType::DATABASE_ENTRY:
+      if (info.type == duckdb::AlterType::ALTER_DATABASE_SETTINGS) {
+        PrepareDatabaseAlter(transaction,
+                             info.Cast<duckdb::AlterDatabaseSettingsInfo>());
+      }
+      AlterIn(Set(type), transaction, info);
+      return;
     case duckdb::CatalogType::TABLESPACE_ENTRY:
       AlterIn(Set(type), transaction, info);
       return;
     default:
       BaseCatalog::Alter(transaction, info);
+  }
+}
+
+void ClusterCatalog::PrepareDatabaseAlter(
+  duckdb::CatalogTransaction transaction,
+  const duckdb::AlterDatabaseSettingsInfo& alter) {
+  if (!alter.set_allow_connections || alter.allow_connections) {
+    return;
+  }
+  const auto database =
+    _databases.Get(transaction, alter.GetQualifiedName().Name());
+  if (database &&
+      ConnectionContext::Get(transaction.GetContext()).GetDatabaseId() ==
+        database->oid) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot disallow connections for current database"));
+  }
+}
+
+void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
+                                      duckdb::AlterRoleInfo& alter) {
+  const auto found = _roles.Get(transaction, alter.GetQualifiedName().Name());
+  if (!found) {
+    return;
+  }
+  const auto& role = found->Cast<duckdb::RoleEntry>();
+  auto& context = transaction.GetContext();
+  if (!alter.new_name.empty()) {
+    RequireUnreservedRoleName(alter.new_name);
+    const auto& session = ConnectionContext::Get(context);
+    if (role.oid == session.GetRoleId() ||
+        role.oid == session.GetSessionRoleId()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("session user cannot be renamed"));
+    }
+    if (role.oid == pg::kRootUser) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_IN_USE),
+        ERR_MSG("cannot rename role \"", role.name.GetIdentifierName(),
+                "\" because it is required by the database system"));
+    }
+    if (network::IsMd5Verifier(role.Password())) {
+      alter.set_password = true;
+      alter.null_password = true;
+      alter.password.clear();
+      ConnectionContext::Get(context).AddNotice(
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                       ERR_MSG("MD5 password cleared because of role rename")));
+    }
+  }
+  if (alter.set_password && !alter.null_password) {
+    alter.password =
+      StoredPassword(context, role.name.GetIdentifierName(), alter.password);
+    alter.null_password = alter.password.empty();
+  }
+  if (alter.grant_role.empty() || alter.grant_role_id != 0) {
+    return;
+  }
+  const auto& granted = alter.grant_role.name;
+  auto target = _roles.Get(transaction, granted);
+  if (!target) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("role \"", granted.GetIdentifierName(), "\" does not exist"));
+  }
+  const auto roles = RolesOf(&context);
+  const auto target_access = roles->Access(target->oid);
+  if (!alter.revoke &&
+      (role.oid == target->oid ||
+       (target_access && target_access->BelongsTo(role.oid)))) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+                    ERR_MSG("role \"", target->name.GetIdentifierName(),
+                            "\" is a member of role \"",
+                            role.name.GetIdentifierName(), "\""));
+  }
+  alter.grant_role_id = target->oid;
+  if (alter.grantor_id) {
+    return;
+  }
+  alter.grantor_id = GrantorOfMembership(context);
+  if (alter.grantor_id != pg::kRootUser) {
+    if (const auto admin = roles->BestAdmin(alter.grantor_id, target->oid);
+        admin.IsValid()) {
+      alter.grantor_id = admin.GetIndex();
+    }
   }
 }
 
@@ -654,7 +754,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateRole(
       context, info.GetQualifiedName().Name().GetIdentifierName(),
       info.password);
   }
-  auto entry = duckdb::make_uniq<RoleCatalogEntry>(*this, info);
+  auto entry = duckdb::make_uniq<duckdb::RoleEntry>(*this, info);
   duckdb::optional_ptr<duckdb::CatalogEntry> role = entry.get();
   if (!_roles.Create(transaction, std::move(entry))) {
     if (info.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT) {
@@ -751,7 +851,7 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
       names.push_back(other.name);
     }
     std::vector<duckdb::idx_t> granted;
-    for (const auto& membership : other.Cast<RoleCatalogEntry>().MemberOf()) {
+    for (const auto& membership : other.Cast<duckdb::RoleEntry>().MemberOf()) {
       if ((listed || absl::c_linear_search(dropped, membership.role)) &&
           !absl::c_linear_search(granted, membership.role)) {
         granted.push_back(membership.role);
@@ -771,7 +871,7 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
   };
   std::vector<Setting> settings;
   _databases.Scan(transaction, [&](duckdb::CatalogEntry& database) {
-    for (const auto& row : database.Cast<DatabaseCatalogEntry>().Settings()) {
+    for (const auto& row : database.Cast<duckdb::DatabaseEntry>().Settings()) {
       if (absl::c_linear_search(dropped, row.role)) {
         settings.push_back({database.name, row.role});
       }
@@ -812,8 +912,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
     }
     info.tablespace_oid = tablespace.oid;
   }
-  auto entry = duckdb::make_uniq<DatabaseCatalogEntry>(
-    *this, info, DatabaseDirectoryOf(transaction, info.tablespace_oid));
+  if (!info.tablespace_oid) {
+    info.tablespace_oid = pg::kPgDefaultTablespace;
+  }
+  auto entry = duckdb::make_uniq<duckdb::DatabaseEntry>(*this, info);
   auto& database = *entry;
   const auto attached = duckdb::DatabaseManager::Get(transaction.GetContext())
                           .GetDatabase(info.GetQualifiedName().Name());
@@ -831,6 +933,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
     THROW_SQL_ERROR(ERR_MSG("internal error"));
   }
   AttachDatabaseCatalog(transaction.GetContext(), database,
+                        DirectoryOf(transaction, database),
                         !_layout.InMemory());
   return &database;
 }
@@ -999,12 +1102,29 @@ std::vector<std::string> ClusterCatalog::TablespaceDirs(
   return directories;
 }
 
-std::shared_ptr<DatabaseDirectory> ClusterCatalog::DatabaseDirectoryOf(
-  duckdb::CatalogTransaction transaction, duckdb::idx_t tablespace) {
-  return std::make_shared<DatabaseDirectory>(
+std::shared_ptr<DatabaseDirectory> ClusterCatalog::DirectoryOf(
+  duckdb::CatalogTransaction transaction,
+  const duckdb::DatabaseEntry& database) {
+  auto path =
     _layout.InMemory()
       ? std::string{}
-      : StoreDirOf(TablespaceDirectoryOf(transaction, tablespace)));
+      : StoreDirOf(TablespaceDirectoryOf(transaction, database.Tablespace()));
+  absl::MutexLock lock{&_directories_mutex};
+  auto& directory = _directories[database.oid];
+  if (!directory) {
+    directory = std::make_shared<DatabaseDirectory>(std::move(path));
+  }
+  return directory;
+}
+
+void ClusterCatalog::DropDatabaseStorage(duckdb::idx_t database) {
+  {
+    absl::MutexLock lock{&_directories_mutex};
+    if (auto node = _directories.extract(database)) {
+      node.mapped()->MarkDropped();
+    }
+  }
+  pg::ProgressRegistry::Instance().ForgetDatabase(database);
 }
 
 void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
@@ -1014,16 +1134,20 @@ void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
   switch (info->type) {
     case duckdb::CatalogType::ROLE_ENTRY:
       _roles.Create(transaction,
-                    duckdb::make_uniq<RoleCatalogEntry>(
+                    duckdb::make_uniq<duckdb::RoleEntry>(
                       *this, info->Cast<duckdb::CreateRoleInfo>()));
       return;
     case duckdb::CatalogType::DATABASE_ENTRY: {
-      auto entry = duckdb::make_uniq<DatabaseCatalogEntry>(
-        *this, info->Cast<duckdb::CreateDatabaseInfo>(),
-        DatabaseDirectoryOf(transaction, info->tablespace_oid));
+      if (!info->tablespace_oid) {
+        info->tablespace_oid = pg::kPgDefaultTablespace;
+      }
+      auto entry = duckdb::make_uniq<duckdb::DatabaseEntry>(
+        *this, info->Cast<duckdb::CreateDatabaseInfo>());
       auto& database = *entry;
       _databases.Create(transaction, std::move(entry));
-      AttachDatabaseCatalog(context, database, !_layout.InMemory());
+      AttachDatabaseCatalog(context, database,
+                            DirectoryOf(transaction, database),
+                            !_layout.InMemory());
       return;
     }
     case duckdb::CatalogType::TABLESPACE_ENTRY: {

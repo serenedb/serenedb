@@ -236,8 +236,8 @@ std::unique_ptr<AcceptorBase> ListenHttp(const ListenContext& context,
       api->start(spec);
     }
   }
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
-        database, [](const catalog::DatabaseCatalogEntry&) {})) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+        database, [](const duckdb::DatabaseEntry&) {})) {
     SDB_FATAL(GENERAL, "endpoint '", spec.url, "': database '", database,
               "' does not exist");
   }

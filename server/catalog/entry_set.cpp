@@ -128,7 +128,8 @@ void ForEachSubject(
   ForEachRoleReference(version,
                        [&](duckdb::idx_t role) { subject(role, nullptr); });
   if (version.type == duckdb::CatalogType::ROLE_ENTRY) {
-    for (const auto& membership : version.Cast<RoleCatalogEntry>().MemberOf()) {
+    for (const auto& membership :
+         version.Cast<duckdb::RoleEntry>().MemberOf()) {
       subject(membership.role, nullptr);
     }
   }
@@ -1042,6 +1043,11 @@ void EntrySet::Undo(duckdb::CatalogEntry& version, ChangeKind kind) {
     version.Cast<duckdb::SchemaCatalogEntry>()
       .GetSchemaInfo()
       ->versions->Rollback(version);
+  }
+  if (kind == ChangeKind::Create &&
+      version.type == duckdb::CatalogType::DATABASE_ENTRY) {
+    version.ParentCatalog().Cast<ClusterCatalog>().DropDatabaseStorage(
+      version.oid);
   }
   if (kind != ChangeKind::Alter ||
       !duckdb::CatalogEntry::CreatedObject(version.Child())) {

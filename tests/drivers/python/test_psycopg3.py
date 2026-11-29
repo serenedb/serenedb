@@ -1195,6 +1195,38 @@ def test_partial_grant_and_revoke_warn_as_postgresql():
         admin.close()
 
 
+def test_repeated_membership_grant_and_revoke_notify_as_postgresql():
+    suffix = os.getpid()
+    group = f"mbn_group_{suffix}"
+    member = f"mbn_member_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    admin.add_notice_handler(lambda d: diags.append((d.severity, d.sqlstate, d.message_primary)))
+    try:
+        admin.execute(f"CREATE ROLE {group}")
+        admin.execute(f"CREATE ROLE {member}")
+        admin.execute(f"GRANT {group} TO {member}")
+        admin.execute(f"GRANT {group} TO {member}")
+        admin.execute(f"REVOKE {group} FROM {member}")
+        admin.execute(f"REVOKE {group} FROM {member}")
+        assert diags == [
+            (
+                "NOTICE",
+                "00000",
+                f'role "{member}" has already been granted membership in role "{group}" by role "postgres"',
+            ),
+            (
+                "WARNING",
+                "01000",
+                f'role "{member}" has not been granted membership in role "{group}" by role "postgres"',
+            ),
+        ], diags
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {member}")
+        admin.execute(f"DROP ROLE IF EXISTS {group}")
+        admin.close()
+
+
 def test_unenforced_setting_warns_when_its_value_changes():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     notices: list[str] = []

@@ -26,7 +26,7 @@ namespace sdb::pg {
 namespace {
 
 struct AuthMember {
-  const catalog::RoleCatalogEntry& role;
+  const duckdb::RoleEntry& role;
   const duckdb::Membership& edge;
   int64_t oid;
 };
@@ -48,7 +48,7 @@ class PgAuthMembers final : public SystemTableScan<kPgAuthMembersSql> {
       [](const auto& row) { return row.edge.inherit_option; }),
     Col<"set_option">([](const auto& row) { return row.edge.set_option; }));
 
-  void Row(const catalog::RoleCatalogEntry& role) {
+  void Row(const duckdb::RoleEntry& role) {
     if (&role != _role) {
       _role = &role;
       _first = _next;
@@ -61,7 +61,7 @@ class PgAuthMembers final : public SystemTableScan<kPgAuthMembersSql> {
   }
 
  private:
-  const catalog::RoleCatalogEntry* _role = nullptr;
+  const duckdb::RoleEntry* _role = nullptr;
   int64_t _first = 1;
   int64_t _next = 1;
 };

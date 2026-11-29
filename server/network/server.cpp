@@ -92,9 +92,9 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
     std::string_view username) const final {
     std::string stored;
     network::Credential credential;
-    catalog::ReadEntry<catalog::RoleCatalogEntry>(
+    catalog::ReadEntry<duckdb::RoleEntry>(
       username,
-      [&](const catalog::RoleCatalogEntry& role) { stored = role.Password(); });
+      [&](const duckdb::RoleEntry& role) { stored = role.Password(); });
     if (stored.empty()) {
       return std::nullopt;
     }

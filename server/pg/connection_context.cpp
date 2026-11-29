@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/catalog/permissions.hpp>
@@ -59,7 +60,6 @@
 #include "backup/commit_gate.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/database.h"
 #include "catalog/entry/role.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/duckdb_storage_extension.h"
@@ -80,8 +80,8 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
     int32_t conn_limit = -1;
     std::string name;
   } role;
-  if (!catalog::ReadEntry<catalog::RoleCatalogEntry>(
-        user, [&](const catalog::RoleCatalogEntry& entry) {
+  if (!catalog::ReadEntry<duckdb::RoleEntry>(
+        user, [&](const duckdb::RoleEntry& entry) {
           role.oid = entry.oid;
           role.can_login = entry.CanLogin();
           role.superuser = entry.IsSuperuser();
@@ -105,9 +105,9 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
     bool allow_connections = true;
     int32_t conn_limit = -1;
   } database;
-  if (!catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
         dbname,
-        [&](const catalog::DatabaseCatalogEntry& entry) {
+        [&](const duckdb::DatabaseEntry& entry) {
           database.oid = entry.oid;
           database.connect =
             principal &&
@@ -160,12 +160,10 @@ std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
 bool IsHbaMember(std::string_view user, std::string_view group) {
   duckdb::idx_t user_oid = 0;
   duckdb::idx_t group_oid = 0;
-  if (!catalog::ReadEntry<catalog::RoleCatalogEntry>(
-        user,
-        [&](const catalog::RoleCatalogEntry& role) { user_oid = role.oid; }) ||
-      !catalog::ReadEntry<catalog::RoleCatalogEntry>(
-        group,
-        [&](const catalog::RoleCatalogEntry& role) { group_oid = role.oid; })) {
+  if (!catalog::ReadEntry<duckdb::RoleEntry>(
+        user, [&](const duckdb::RoleEntry& role) { user_oid = role.oid; }) ||
+      !catalog::ReadEntry<duckdb::RoleEntry>(
+        group, [&](const duckdb::RoleEntry& role) { group_oid = role.oid; })) {
     return false;
   }
   const auto roles = catalog::RolesOf(nullptr);
@@ -277,8 +275,8 @@ std::string ConnectionContext::SessionUserName() {
 void ConnectionContext::ApplyRoleSettings() {
   duckdb::vector<std::string> database_config;
   duckdb::vector<std::string> database_role_config;
-  catalog::ReadEntry<catalog::DatabaseCatalogEntry>(
-    GetDatabase(), [&](const catalog::DatabaseCatalogEntry& database) {
+  catalog::ReadEntry<duckdb::DatabaseEntry>(
+    GetDatabase(), [&](const duckdb::DatabaseEntry& database) {
       if (const auto config = database.SettingsOf(0)) {
         database_config = *config;
       }
@@ -287,10 +285,8 @@ void ConnectionContext::ApplyRoleSettings() {
       }
     });
   duckdb::vector<std::string> role_config;
-  catalog::ReadEntry<catalog::RoleCatalogEntry>(
-    _user, [&](const catalog::RoleCatalogEntry& role) {
-      role_config = role.Config();
-    });
+  catalog::ReadEntry<duckdb::RoleEntry>(
+    _user, [&](const duckdb::RoleEntry& role) { role_config = role.Config(); });
   for (const auto* config :
        {&database_config, &role_config, &database_role_config}) {
     for (const std::string_view entry : *config) {
@@ -556,7 +552,9 @@ void ConnectionContext::ValidateIsolationLevel(
 bool ConnectionContext::EmitWarning(const char* message,
                                     std::string_view subtype) {
   auto code = ERRCODE_WARNING;
-  if (subtype == "NO_ACTIVE_SQL_TRANSACTION") {
+  if (subtype == "SUCCESSFUL_COMPLETION") {
+    code = ERRCODE_SUCCESSFUL_COMPLETION;
+  } else if (subtype == "NO_ACTIVE_SQL_TRANSACTION") {
     code = ERRCODE_NO_ACTIVE_SQL_TRANSACTION;
   } else if (subtype == "ACTIVE_SQL_TRANSACTION") {
     code = ERRCODE_ACTIVE_SQL_TRANSACTION;

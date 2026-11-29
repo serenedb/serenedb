@@ -63,7 +63,6 @@ class SegmentAllDocs : public lead::Node {
 SegmentPatches::SegmentPatches(std::vector<FieldPatch> fields)
   : _fields{std::move(fields)} {
   for (const auto& [field, patch] : _fields) {
-    _tick = std::max(_tick, patch->MaxTick());
     _docs = std::max(_docs, static_cast<doc_id_t>(patch->Count()));
   }
 }

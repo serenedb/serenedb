@@ -77,13 +77,13 @@ auto BuildPhrase(const FixedPhraseQuery& query, F&& f) {
   const std::span<const TermInterval> intervals{query.positions};
   const PhraseTerms terms{{state.metas.data(), state.metas.size()}, intervals};
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
-    return Resolve(*h.doc, [&]<typename Input> {
+    return Resolve<InputAxis>(h.doc, [&]<typename Input> {
       using Leaf = PostingPos<Input, Bounds, Offs>;
       const auto build = [&]<size_t N> {
         return ResolveMatcherOf<M, N, Input, HasFreq, Offs>(
           query, [&]<typename Matcher>(auto&&... args) {
             return f.template operator()<PhraseSlots<Matcher, Leaf, N>>(
-              terms, intervals, *h.doc, h.Layout(), *h.pos, h.pay,
+              terms, intervals, h.doc, h.Layout(), *h.pos, h.pay,
               std::forward<decltype(args)>(args)...);
           });
       };
@@ -109,7 +109,7 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f) {
   const std::span<const TermInterval> intervals{query.positions};
   SDB_ASSERT(!state.Fixed());
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
-    return Resolve(*h.doc, [&]<typename Input> {
+    return Resolve<InputAxis>(h.doc, [&]<typename Input> {
       const auto build = [&]<bool HasBoost> {
         return ResolveSlotMatcherOf<M, Bounds, Input, HasFreq, Offs, HasBoost>(
           query, [&]<typename Matcher, typename Leaf>(auto&&... args) {
@@ -118,7 +118,7 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f) {
                        : std::span<const score_t>{};
             return f.template operator()<
               PhraseSlots<Matcher, Leaf, 0, PhraseVariadicPos<Leaf, HasBoost>>>(
-              metas, offsets, boosts, intervals, *h.doc, h.Layout(), *h.pos,
+              metas, offsets, boosts, intervals, h.doc, h.Layout(), *h.pos,
               h.pay, std::forward<decltype(args)>(args)...);
           });
       };

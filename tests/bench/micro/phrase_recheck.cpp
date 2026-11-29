@@ -43,8 +43,8 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
@@ -62,7 +62,7 @@
 #include <utility>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -184,7 +184,7 @@ struct Field {
 };
 
 struct Index {
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 constinit std::array<std::unique_ptr<Index>, std::size(kDictionaries)>
@@ -206,11 +206,12 @@ const Index& IndexOf(size_t dictionary) {
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = path.string();
   tests::IndexDir dir{*db, fs, root};
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.reader_options.scorer = &Bm25();
-  writer_opts.norm_column_id = [](irs::field_id id) { return id + kNormBase; };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
+  tests::IndexOptions writer_opts;
+  writer_opts.scorer = &Bm25();
+  writer_opts.fields =
+    tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+                        [](irs::field_id id) { return id + kNormBase; });
+  auto writer = dir.Session(std::move(writer_opts));
   auto plain_tokens = spec.make();
   auto positional_tokens = spec.make();
   Field plain{.tokenizer = plain_tokens.get(),
@@ -223,7 +224,7 @@ const Index& IndexOf(size_t dictionary) {
                                irs::IndexFeatures::Norm};
   duckdb::Vector one{duckdb::LogicalType::VARCHAR, 1};
   for (size_t begin = 0; begin < docs.size(); begin += kSegmentDocs) {
-    auto batch = writer->GetBatch();
+    auto& batch = writer;
     const auto end = std::min(docs.size(), begin + kSegmentDocs);
     for (size_t i = begin; i < end; ++i) {
       plain.value = docs[i];
@@ -232,16 +233,14 @@ const Index& IndexOf(size_t dictionary) {
       tests::InsertField(doc, plain);
       tests::InsertField(doc, positional);
       auto& column =
-        doc.GetColWriter()->OpenColumn(kStoreId, duckdb::LogicalType::VARCHAR);
+        doc.Columns()->OpenColumn(kStoreId, duckdb::LogicalType::VARCHAR);
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(one)[0] =
         duckdb::string_t{docs[i].data(), static_cast<uint32_t>(docs[i].size())};
       column.Append(doc.DocId() - irs::doc_limits::min(), one, 1);
     }
-    batch.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  irs::IndexReaderOptions reader_opts;
-  index->reader = tests::OpenReader(dir, reader_opts);
+  index->reader = dir.Read();
   std::fprintf(stderr, "[index] %-8s %zu segments\n", spec.name,
                index->reader.size());
   return *index;
@@ -327,7 +326,7 @@ irs::Filter::ptr MakeFilter(size_t dictionary,
   return root;
 }
 
-uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
+uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
   uint64_t hits = 0;
   for (const auto& segment : reader) {
     auto query = filter.PrepareSegment(segment, {});
@@ -341,7 +340,7 @@ uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
   return hits;
 }
 
-double Scored(const irs::CompositeReader& reader, const irs::Filter& filter,
+double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
   irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
   irs::PreparedCollector collector{filter, Bm25(), stats, 1};
@@ -375,7 +374,7 @@ double Scored(const irs::CompositeReader& reader, const irs::Filter& filter,
   return total;
 }
 
-std::vector<irs::score_t> Top(const irs::CompositeReader& reader,
+std::vector<irs::score_t> Top(const tests::Reader& reader,
                               const irs::Filter& filter) {
   std::vector<irs::ScoreDoc> hits(kTopK);
   irs::ExecuteTopK(reader, filter, Bm25(), kTopK, true, hits);

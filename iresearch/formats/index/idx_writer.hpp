@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
@@ -52,7 +53,7 @@ class IdxWriter final {
 
   void SetTerms(term_dict::TermsMeta terms) noexcept;
 
-  IndexInputs Commit(PostingsInputs postings);
+  IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
   void EnsureOut();

@@ -40,7 +40,6 @@ namespace {
 }
 
 struct ListedSegment {
-  uint64_t id = 0;
   doc_id_t docs = 0;
   SegmentFiles files;
 };
@@ -52,14 +51,16 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
     const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
     uint32_t kinds = 0;
     auto& segment = segments.emplace_back();
-    if (parts.size() < 3 || !absl::SimpleAtoi(parts[0], &segment.id) ||
-        !absl::SimpleAtoi(parts[1], &kinds) || kinds >= (1U << kFileKinds) ||
-        !absl::SimpleAtoi(parts[2], &segment.docs) ||
-        parts.size() != 3 + 2 * static_cast<size_t>(std::popcount(kinds))) {
+    if (parts.size() < 4 ||
+        !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
+        !absl::SimpleAtoi(parts[1], &segment.files.index) ||
+        !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
+        !absl::SimpleAtoi(parts[3], &segment.docs) ||
+        parts.size() != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
       ThrowMalformed(line);
     }
     segment.files.kinds = static_cast<uint8_t>(kinds);
-    size_t at = 3;
+    size_t at = 4;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
       if ((kinds & (1U << kind)) == 0) {
         continue;
@@ -79,8 +80,8 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
 
 void AppendSegmentList(std::string& out, const Segment& segment) {
   const auto& files = segment.Files();
-  absl::StrAppend(&out, segment.Id(), " ", static_cast<uint32_t>(files.kinds),
-                  " ", segment.Docs());
+  absl::StrAppend(&out, files.columns, " ", files.index, " ",
+                  static_cast<uint32_t>(files.kinds), " ", segment.Docs());
   for (size_t kind = 0; kind != kFileKinds; ++kind) {
     if ((files.kinds & (1U << kind)) != 0) {
       absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
@@ -94,9 +95,8 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view text) {
   std::vector<std::shared_ptr<const Segment>> segments;
-  for (const auto& [id, docs, files] : ReadSegmentList(text)) {
-    segments.push_back(
-      std::make_shared<const Segment>(directory, id, docs, files));
+  for (const auto& [docs, files] : ReadSegmentList(text)) {
+    segments.push_back(std::make_shared<const Segment>(directory, docs, files));
   }
   return segments;
 }

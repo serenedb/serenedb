@@ -30,10 +30,10 @@
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -255,7 +255,7 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -293,7 +293,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     w.Commit(rows);
     sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::ColReader>(
+  seg->reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {

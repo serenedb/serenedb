@@ -142,8 +142,14 @@ class StoreVersion {
 
   void Count() noexcept;
   void UpdateStats(const StoreVersion& prev);
+  struct ReplacedColumn {
+    const irs::ColumnReader* before;
+    const irs::ColumnReader* after;
+  };
+
   void RecomputeLost(std::span<const irs::SegmentView> added,
-                     std::span<const irs::SegmentView> removed);
+                     std::span<const irs::SegmentView> removed,
+                     std::span<const ReplacedColumn> replaced);
   const Columns& LoadedColumns() const;
   const Terms& LoadedTerms() const;
   Columns BuildColumns() const;

@@ -85,18 +85,6 @@ enum class ScanShape : uint8_t {
   Stream,
 };
 
-constexpr uint64_t PackRange(uint32_t next, uint32_t end) noexcept {
-  return uint64_t{end} << 32 | next;
-}
-
-constexpr uint32_t RangeNext(uint64_t range) noexcept {
-  return static_cast<uint32_t>(range);
-}
-
-constexpr uint32_t RangeEnd(uint64_t range) noexcept {
-  return static_cast<uint32_t>(range >> 32);
-}
-
 struct ScanUnit {
   uint32_t seg = 0;
   uint32_t rg_begin = 0;
@@ -110,17 +98,201 @@ struct UnitRows {
   uint64_t end = 0;
 };
 
-struct ScanOrderKey {
-  duckdb::RowGroupOrderKey key;
-  uint32_t id = 0;
+class ScanMorsels {
+ public:
+  struct Range {
+    uint32_t next = 0;
+    uint32_t end = 0;
+  };
+  using Slot = std::atomic_uint64_t;
 
-  auto operator<=>(const ScanOrderKey&) const = default;
-};
+  static constexpr uint64_t Pack(Range range) noexcept {
+    return uint64_t{range.end} << 32 | range.next;
+  }
+  static constexpr Range Unpack(uint64_t packed) noexcept {
+    return {.next = static_cast<uint32_t>(packed),
+            .end = static_cast<uint32_t>(packed >> 32)};
+  }
 
-struct OrderedUnits {
-  std::vector<ScanUnit> units;
-  std::vector<duckdb::RowGroupOrderKey> keys;
-  uint32_t next = 0;
+  void AddSegment(uint32_t seg, const SegmentRowGroups& groups,
+                  std::span<const uint32_t> live, bool whole) {
+    const auto count = whole          ? 1U
+                       : live.empty() ? groups.Count()
+                                      : static_cast<uint32_t>(live.size());
+    _runs.push_back({.seg = seg,
+                     .first = _size,
+                     .count = count,
+                     .whole = whole,
+                     .live = whole || live.empty() ? nullptr : live.data(),
+                     .groups = &groups});
+    _size += count;
+  }
+  void KeepLive(std::vector<uint32_t> live) noexcept {
+    _live = std::move(live);
+  }
+  void Seal(size_t segments, uint32_t workers);
+  void Slice();
+  void Order(std::vector<duckdb::RowGroupOrderKey> keys);
+
+  uint32_t Size() const noexcept { return _size; }
+  ScanUnit operator[](uint32_t i) const noexcept {
+    const auto& run = _runs[RunOf(i)];
+    return Unit(run, i - run.first);
+  }
+  uint32_t RunEnd(uint32_t i) const noexcept {
+    const auto& run = _runs[RunOf(i)];
+    return run.first + run.count;
+  }
+  uint32_t Claimed() const noexcept {
+    return _slices[std::min<size_t>(_next.load(std::memory_order_relaxed),
+                                    _slices.size() - 1)];
+  }
+  Range SliceOf(uint32_t slice) const noexcept {
+    return slice + 1 < _slices.size()
+             ? Range{.next = _slices[slice], .end = _slices[slice + 1]}
+             : Range{};
+  }
+  Slot* SlotOf(uint32_t worker) const noexcept {
+    return _slots && worker < _workers ? &_slots[worker].range : nullptr;
+  }
+
+  bool Claim(Slot& own, Range& range, uint32_t& finished) noexcept;
+  bool ClaimOne(Range& range) noexcept {
+    const auto next = _next.fetch_add(1, std::memory_order_relaxed);
+    if (next >= Size()) {
+      return false;
+    }
+    range = {next, next + 1};
+    return true;
+  }
+  template<typename KeysOf, typename Unknown, typename Pruned>
+  bool ClaimOrdered(Range& range, KeysOf&& keys_of, Unknown&& unknown,
+                    Pruned&& pruned) {
+    _order_mutex.Lock();
+    for (;;) {
+      if (!_heap.empty() && !unknown(_heap.front().key) &&
+          pruned(_heap.front().key)) {
+        std::erase_if(
+          _heap, [&](const OrderEntry& entry) { return !unknown(entry.key); });
+        absl::c_make_heap(_heap, std::greater{});
+      }
+      if (_heap.empty()) {
+        _order_mutex.Unlock();
+        return false;
+      }
+      absl::c_pop_heap(_heap, std::greater{});
+      const auto run = _heap.back().run;
+      _heap.pop_back();
+      const auto& span = _runs[run];
+      auto& order = _orders[run];
+      auto& next = _run_next[run];
+      if (next == kUnsorted) {
+        _order_mutex.Unlock();
+        std::vector<ScanUnit> units(span.count);
+        for (uint32_t i = 0; i != span.count; ++i) {
+          units[i] = Unit(span, i);
+        }
+        order.keys.resize(span.count);
+        keys_of(_run_keys[run], std::span<const ScanUnit>{units},
+                std::span<duckdb::RowGroupOrderKey>{order.keys});
+        SortRun(units, order);
+        _order_mutex.Lock();
+        next = 0;
+        Push(run, order.keys.front());
+        continue;
+      }
+      const auto morsel = span.first + order.offsets[next];
+      range = {morsel, morsel + 1};
+      if (++next < span.count) {
+        Push(run, order.keys[next]);
+      }
+      _order_mutex.Unlock();
+      return true;
+    }
+  }
+  bool Finish(const ScanUnit& unit) noexcept {
+    return unit.whole ||
+           _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
+  }
+  void Finished(uint32_t count) noexcept {
+    if (count != 0) {
+      _done.fetch_add(count, std::memory_order_acq_rel);
+    }
+  }
+  bool Done() const noexcept {
+    return _done.load(std::memory_order_acquire) == Size();
+  }
+  double Progress() const noexcept;
+
+ private:
+  struct ABSL_CACHELINE_ALIGNED SlotCell {
+    Slot range{0};
+  };
+  struct Run {
+    uint32_t seg = 0;
+    uint32_t first = 0;
+    uint32_t count = 0;
+    bool whole = false;
+    const uint32_t* live = nullptr;
+    const SegmentRowGroups* groups = nullptr;
+  };
+  struct RunOrder {
+    std::vector<uint32_t> offsets;
+    std::vector<duckdb::RowGroupOrderKey> keys;
+  };
+  struct OrderEntry {
+    duckdb::RowGroupOrderKey key;
+    uint32_t run = 0;
+
+    auto operator<=>(const OrderEntry&) const = default;
+  };
+  static constexpr uint32_t kUnsorted = std::numeric_limits<uint32_t>::max();
+
+  static ScanUnit Unit(const Run& run, uint32_t offset) noexcept {
+    if (run.whole) {
+      const auto count = run.groups->Count();
+      return {.seg = run.seg,
+              .rg_begin = 0,
+              .rg_end = count,
+              .live = count,
+              .whole = true};
+    }
+    const auto rg = run.live ? run.live[offset] : offset;
+    return {.seg = run.seg,
+            .rg_begin = rg,
+            .rg_end = rg + 1,
+            .live = 1,
+            .whole = false};
+  }
+  uint32_t RunOf(uint32_t i) const noexcept {
+    return static_cast<uint32_t>(
+      std::upper_bound(
+        _runs.begin(), _runs.end(), i,
+        [](uint32_t at, const Run& run) { return at < run.first; }) -
+      _runs.begin() - 1);
+  }
+  bool Steal(Slot& own) noexcept;
+  static void SortRun(std::span<const ScanUnit> units, RunOrder& order);
+  void Push(uint32_t run, const duckdb::RowGroupOrderKey& key)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_order_mutex) {
+    _heap.push_back({key, run});
+    absl::c_push_heap(_heap, std::greater{});
+  }
+
+  std::vector<Run> _runs;
+  std::vector<uint32_t> _live;
+  uint32_t _size = 0;
+  std::vector<uint32_t> _slices;
+  std::unique_ptr<SlotCell[]> _slots;
+  std::vector<duckdb::RowGroupOrderKey> _run_keys;
+  std::unique_ptr<RunOrder[]> _orders;
+  std::unique_ptr<std::atomic_uint32_t[]> _left;
+  absl::Mutex _order_mutex;
+  std::vector<OrderEntry> _heap ABSL_GUARDED_BY(_order_mutex);
+  std::vector<uint32_t> _run_next ABSL_GUARDED_BY(_order_mutex);
+  uint32_t _workers = 1;
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
 struct ScanOrderBound {
@@ -151,38 +323,11 @@ enum class FetchedCopy : uint8_t {
   Copy,
 };
 
-struct ABSL_CACHELINE_ALIGNED SegmentWork {
-  static constexpr uint8_t kUnclaimed = 0;
-  static constexpr uint8_t kWhole = 1;
-  static constexpr uint8_t kSplit = 2;
-
+struct ScanSegment {
   SegmentRowGroups groups;
-  uint32_t rg_count = 0;
-  uint32_t run_end = 0;
-  uint32_t base = 0;
-  uint32_t first_start = 0;
-  uint32_t start_count = 0;
-  std::atomic_uint8_t claim{kUnclaimed};
   irs::BlockingOnce prepare;
-  bool dead = false;
   bool skips = false;
-  std::unique_ptr<OrderedUnits> ordered;
-  std::span<const uint32_t> live_rgs;
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t next_start{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t done_rgs{0};
-
-  uint32_t LiveCount() const noexcept {
-    if (dead) {
-      return 0;
-    }
-    return skips ? static_cast<uint32_t>(live_rgs.size()) : rg_count;
-  }
-
-  uint32_t Units() const noexcept { return LiveCount(); }
-
-  uint32_t UnitRowGroup(uint32_t unit) const noexcept {
-    return skips ? live_rgs[unit] : unit;
-  }
+  bool split = false;
 };
 
 class ScanBarrier {
@@ -319,7 +464,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
-  std::atomic_uint32_t prepare_next{0};
+  ScanMorsels prepare;
   ScanBarrier stats_barrier;
 
   ScanShape shape = ScanShape::Stream;
@@ -332,33 +477,16 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
-  uint32_t ahead_worker_rgs = 0;
-  std::vector<uint64_t> ahead_before;
   std::atomic_uint32_t worker_count{0};
 
   std::vector<uint32_t> segment_order;
-  std::unique_ptr<SegmentWork[]> segments;
-  std::vector<uint32_t> live_row_groups;
-  struct ABSL_CACHELINE_ALIGNED RangeSlot {
-    std::atomic_uint64_t range{0};
-  };
-  std::unique_ptr<RangeSlot[]> ranges;
-  std::vector<uint32_t> split_bases;
-  std::vector<uint32_t> split_segments;
-  std::vector<uint64_t> starts;
-  uint32_t live_segments = 0;
+  std::unique_ptr<ScanSegment[]> segments;
+  ScanMorsels morsels;
   bool ordered = false;
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t arrivals{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t next_segment{0};
-  std::atomic_uint32_t ahead_segment{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t done_segments{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_morsel{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
-  ABSL_CACHELINE_ALIGNED absl::Mutex ordered_mutex;
-  ABSL_CACHELINE_ALIGNED std::atomic_bool ordered_exhausted{false};
   duckdb::LogicalType order_type;
   bool order_strict = false;
-  ScanOrderBound order_bound;
-  std::vector<ScanOrderKey> ordered_heap;
 
   bool Ordered() const noexcept { return ordered; }
 
@@ -430,7 +558,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
   }
-  SegmentWork& Segment(uint32_t seg) noexcept { return segments[seg]; }
   UnitRows RowsOf(const ScanUnit& unit) const noexcept;
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::doc_id_t UnitSpan(const ScanUnit& unit) const noexcept;
@@ -465,17 +592,14 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::ColFilterClassification column_form_cls;
   uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
-  uint32_t current_seg = std::numeric_limits<uint32_t>::max();
-  uint32_t owned_seg = std::numeric_limits<uint32_t>::max();
-  uint32_t claimed_end = 0;
-  std::atomic_uint64_t private_range{0};
-  uint32_t batch_next = 0;
-  uint32_t batch_end = 0;
-  uint32_t finished_segments = 0;
+  ScanMorsels::Range claimed;
+  ScanMorsels::Slot* slot = nullptr;
+  ScanMorsels::Slot private_slot{0};
+  uint32_t finished = 0;
+  ScanOrderBound order_bound;
   bool has_unit = false;
   ScanUnit unit;
   bool units_exhausted = false;
-  bool starts_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
   duckdb::RandomEngine sample_random{-1};
@@ -489,7 +613,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t ahead_produced = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
-  uint32_t ahead_batch = 0;
   irs::ColFilterClassification ahead_cls;
   RowGroupChecks ahead_checks;
   RowGroupChecks declare_checks;
@@ -616,7 +739,6 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
-uint32_t OwnedEnd(ScanGlobalState& g, ScanLocalState& l) noexcept;
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

@@ -42,18 +42,6 @@
 namespace irs::format_utils {
 namespace {
 
-class EmptyMapping final : public duckdb::MemoryMappedFile {
- public:
-  explicit EmptyMapping(std::string path)
-    : duckdb::MemoryMappedFile{
-        std::move(path), duckdb::FileFlags::FILE_FLAGS_READ, nullptr, 0} {}
-
-  void Sync() final {}
-  bool Trim(duckdb::idx_t, duckdb::idx_t) final { return false; }
-  bool OnDiskFile() const final { return false; }
-  void Close() final {}
-};
-
 constexpr duckdb::field_id_t kFieldDataCrc32c = 0;
 constexpr duckdb::field_id_t kFieldMeta = 1;
 
@@ -200,16 +188,6 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, FooterReader read) {
   return ReadFooterImpl(file, name, sizes, &read);
-}
-
-duckdb::shared_ptr<duckdb::InputFile> EmptyInput(
-  duckdb::DatabaseInstance& db, std::string path,
-  const duckdb::InputFile* sibling) {
-  if (sibling && !sibling->IsMapped()) {
-    return duckdb::ExternalFileCache::Get(db).CreateUnbackedFile(path);
-  }
-  return duckdb::make_shared_ptr<duckdb::InputFile>(
-    duckdb::make_uniq<EmptyMapping>(std::move(path)));
 }
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,

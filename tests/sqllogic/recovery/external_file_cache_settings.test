@@ -27,7 +27,7 @@ CREATE INDEX spilled_body ON spilled USING inverted(body spill_words);
 
 
 statement ok
-SET GLOBAL memory_limit = '16MiB';
+SET GLOBAL memory_limit = '8MiB';
 
 
 query

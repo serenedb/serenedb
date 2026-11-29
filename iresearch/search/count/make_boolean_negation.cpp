@@ -50,18 +50,16 @@ Root::ptr MakeLiveTerm(const detail::PostingClause& term,
                        const SegmentView& segment) {
   const auto& field = *term.state.reader;
   const auto* doc = detail::DocOf(field);
-  if (doc == nullptr) {
-    return {};
-  }
   const auto& meta = detail::CookieOf(term);
   const bool many = meta.docs_count != 1;
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Root::ptr {
-      return Resolve(*doc, [&]<typename Input> -> Root::ptr {
-        return memory::make_managed<LiveTermCount<Mask, Input>>(
-          std::move(docs_mask), meta, *doc, detail::LayoutOf(field),
-          many && detail::BoundsOf(field), many && detail::FreqOf(field));
-      });
+      return Resolve<InputAxis>(
+        detail::DocOf(field), [&]<typename Input> -> Root::ptr {
+          return memory::make_managed<LiveTermCount<Mask, Input>>(
+            std::move(docs_mask), meta, doc, detail::LayoutOf(field),
+            many && detail::BoundsOf(field), many && detail::FreqOf(field));
+        });
     });
 }
 

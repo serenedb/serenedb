@@ -54,8 +54,8 @@
 #include "search/hot_keys.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
+#include "search/store_commit.h"
 #include "search/store_version.h"
-#include "search/table.h"
 #include "search/table_keys.h"
 
 namespace sdb::search {
@@ -94,7 +94,7 @@ struct StoreWrites {
   };
   std::vector<ChangedRows> changed;
   LoggedRows rows;
-  TableCommit commit;
+  StoreCommit commit;
   bool prepared = false;
   bool dropping = false;
   // The keys the table enforces, and what this transaction's rows were
@@ -106,7 +106,7 @@ struct StoreWrites {
   duckdb::idx_t keyed_rows = 0;
   uint64_t keyed_generation = 0;
   size_t checked_segments = 0;
-  std::optional<LiveUnits> checked;
+  std::optional<LiveSegments> checked;
   bool merge_inserted = false;
   struct VerifiedKey {
     KeySpec spec;
@@ -235,7 +235,7 @@ class ConflictArbiter {
 
 struct LogSection {
   const duckdb::CatalogEntry* owner = nullptr;
-  TableDelta delta;
+  StoreDelta delta;
 };
 
 class Writes {
@@ -284,7 +284,7 @@ class Writes {
                   irs::DocRemovalBuilder&& positions);
 
   void AddPatches(const std::shared_ptr<Store>& store,
-                  std::vector<UnitPatch>&& patches);
+                  std::vector<SegmentPatch>&& patches);
   void CheckConflicts(const Store& store);
 
   void AddSearchTruncate(duckdb::ClientContext& context,
@@ -304,7 +304,7 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
-  TableRead LatestView(duckdb::ClientContext& context, Store& store);
+  StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
   bool Empty() const noexcept { return _writes.empty(); }
 

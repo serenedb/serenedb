@@ -237,8 +237,8 @@ irs::Filter::ptr GappedPhraseOf(std::string_view first,
 class PrunedTopTest : public tests::IndexTestBase {
  protected:
   void Build(std::string (*text)(doc_id_t) = TermsText) {
-    irs::IndexWriterOptions options;
-    options.reader_options.scorer = &_scorer;
+    tests::IndexOptions options;
+    options.scorer = &_scorer;
     auto writer = open_writer(tests::kOmCreate, std::move(options));
     auto body = std::make_shared<tests::TextField<std::string>>(
       "body", false, irs::IndexFeatures::Norm);
@@ -247,10 +247,10 @@ class PrunedTopTest : public tests::IndexTestBase {
     doc.insert(body, true, false);
     for (doc_id_t i = 0; i != kDocs; ++i) {
       body->value(text(i));
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
-    _reader = writer->GetSnapshot();
+    dir().Commit(writer);
+    _reader = dir().Read();
     ASSERT_EQ(1, _reader.size());
   }
 
@@ -443,7 +443,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
   irs::StatsArena _stats{duckdb::Allocator::DefaultAllocator()};
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
   irs::QueryProfile* _profile = nullptr;
 };
 
@@ -554,7 +554,7 @@ TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
     std::span{&clause, 1}, {},
     kCandidates,           kLeadDocs,
     kSegmentDocs,          irs::detail::ExcludeUse::PerBlock};
-  EXPECT_EQ(costs.Probed(true), irs::detail::ExcludeForm::Probes);
+  EXPECT_EQ(costs.Probed(), irs::detail::ExcludeForm::Probes);
 }
 
 TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {

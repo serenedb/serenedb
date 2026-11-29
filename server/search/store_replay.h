@@ -34,11 +34,13 @@
 #include <vector>
 
 #include "connector/column_id.h"
-#include "search/table.h"
+#include "search/store_commit.h"
 
 namespace sdb::search {
 
-class TableReplay {
+class Store;
+
+class StoreReplay {
  public:
   struct Segment {
     LoggedSegment logged;
@@ -86,7 +88,7 @@ class TableReplay {
   std::span<Chunk> Chunks(const Piece& piece) noexcept {
     return std::span{_chunks}.subspan(piece.begin, piece.end - piece.begin);
   }
-  std::vector<std::shared_ptr<StoreEntry>> Units(const Table& table) &&;
+  std::vector<std::shared_ptr<StoreEntry>> Entries(const Store& store) &&;
 
  private:
   Segment& Find(uint64_t id);

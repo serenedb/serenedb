@@ -31,13 +31,13 @@
 #include <duckdb/common/page_residency.hpp>
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
-#include <iresearch/index/index_meta.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
@@ -204,9 +204,8 @@ struct Data {
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  irs::SegmentMeta meta;
-  std::unique_ptr<irs::IdxReader> idx;
-  std::unique_ptr<irs::term_dict::FieldReader> fields;
+  irs::SegmentFileSizes files{};
+  std::unique_ptr<irs::SegmentIndex> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
 };
 
@@ -235,27 +234,17 @@ void Write(Data& data) {
     irs::NumericLayout::kNumbers,
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
-  idx.Commit(nullptr);
-  data.meta.name = "segment";
-  data.meta.kinds = tracker.Kinds();
-  data.meta.files = tracker.Files();
+  idx.Commit({}, {});
+  data.files = tracker.Files();
 }
 
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.idx = std::make_unique<irs::IdxReader>(
-    fs, data.root, "segment", irs::SizesOf(data.meta, irs::kIdxFile), nullptr);
-  data.fields = std::make_unique<irs::term_dict::FieldReader>();
-  data.fields->prepare(irs::ReaderState{
-    .db = db,
-    .fs = fs,
-    .root = data.root,
-    .meta = data.meta,
-    .idx = data.idx.get(),
-  });
+  data.fields = std::make_unique<irs::SegmentIndex>(
+    db, fs, data.root, "segment", data.files, nullptr);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
-    *data.fields->fields(1).front());
+    *data.fields->Fields(1).front());
 }
 
 void SingleDocs(Data& data, std::mt19937_64& rng) {

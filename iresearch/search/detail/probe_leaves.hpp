@@ -83,7 +83,7 @@ bool ConcreteClauses(std::span<const Term> terms,
     }
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,
@@ -98,14 +98,14 @@ Result BuildProbeLeaves(std::span<const Term> terms,
   SDB_ASSERT(!terms.empty() || !filters.empty());
   const duckdb::InputFile* doc = nullptr;
   if (ConcreteClauses(terms, filters, field, scoring, doc)) {
-    return Resolve<P>(*doc, [&]<typename Input> -> Result {
+    return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result {
       if constexpr (kScored) {
         using Leaf = PostingProbeScored<Input>;
         return make.template operator()<Leaf>(
           terms.size(), [&](Leaf& leaf, size_t i) {
             const auto posting =
               ClauseOf(terms[i], field, scoring.scorer, scoring.boost);
-            leaf.Prepare(posting.state.cookie, *doc, segment,
+            leaf.Prepare(posting.state.cookie, doc, segment,
                          *posting.state.reader,
                          scoring.recipe.Args(posting.stats, posting.boost));
           });
@@ -114,7 +114,7 @@ Result BuildProbeLeaves(std::span<const Term> terms,
         return make.template operator()<Leaf>(
           terms.size(), [&](Leaf& leaf, size_t i) {
             const auto& own = FieldOf(terms[i], field);
-            leaf.Prepare(CookieOf(terms[i]), *DocOf(own), LayoutOf(own),
+            leaf.Prepare(CookieOf(terms[i]), DocOf(own), LayoutOf(own),
                          BoundsOf(own));
           });
       }

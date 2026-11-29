@@ -62,11 +62,11 @@ class TermRange : public detail::PostingBatch<InputType, false> {
   using Base::SkipFreqs;
 
  public:
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds, bool freq) {
     _docs_count = meta.docs_count;
     this->SetFreqLen(freq);
-    this->OpenInput(meta, doc_in, bounds, true);
+    this->OpenInput(meta, *doc_in, bounds, true);
     this->ArmWalk(meta, layout, bounds);
   }
 
@@ -176,13 +176,14 @@ class TermCount : public Root {
   RankSource& Source() {
     if (!_ranks) {
       const auto& own = *_posting.state.reader;
-      const auto& doc = *detail::DocOf(own);
-      _ranks = Resolve(doc, [&]<typename Input> -> std::unique_ptr<RankSource> {
-        auto out = std::make_unique<RankSourceOf<Input>>();
-        out->impl.Prepare(_posting.state.cookie, doc, detail::LayoutOf(own),
-                          detail::BoundsOf(own), detail::FreqOf(own));
-        return out;
-      });
+      const auto* const doc = detail::DocOf(own);
+      _ranks = Resolve<InputAxis>(
+        detail::DocOf(own), [&]<typename Input> -> std::unique_ptr<RankSource> {
+          auto out = std::make_unique<RankSourceOf<Input>>();
+          out->impl.Prepare(_posting.state.cookie, doc, detail::LayoutOf(own),
+                            detail::BoundsOf(own), detail::FreqOf(own));
+          return out;
+        });
     }
     return *_ranks;
   }

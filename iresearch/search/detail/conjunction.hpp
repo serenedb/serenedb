@@ -65,13 +65,13 @@ Result BuildConjunction(std::span<const Term> terms,
     const auto& own = FieldOf(term, field);
     if constexpr (kScored) {
       const auto posting = clause(term);
-      return std::tuple<const PostingMeta&, const duckdb::InputFile&,
+      return std::tuple<const PostingMeta&, const duckdb::InputFile*,
                         const SegmentView&, const TermReader&, ScoreArgs>{
-        CookieOf(term), *DocOf(own), segment, own,
+        CookieOf(term), DocOf(own), segment, own,
         scoring.recipe.Args(posting.stats, posting.boost)};
     } else {
-      return std::tuple<const PostingMeta&, const duckdb::InputFile&,
-                        IndexFeatures, bool>{CookieOf(term), *DocOf(own),
+      return std::tuple<const PostingMeta&, const duckdb::InputFile*,
+                        IndexFeatures, bool>{CookieOf(term), DocOf(own),
                                              LayoutOf(own), BoundsOf(own)};
     }
   };
@@ -196,8 +196,8 @@ Result BuildConjunction(std::span<const Term> terms,
       return build_opaque.template operator()<lead::Erased>(
         std::forward_as_tuple(std::move(node)));
     }
-    return Resolve<P>(
-      *DocOf(FieldOf(rest.front(), field)), [&]<typename Input> -> Result {
+    return Resolve<InputAxis, P>(
+      DocOf(FieldOf(rest.front(), field)), [&]<typename Input> -> Result {
         return build_concrete.template operator()<Input, lead::Erased>(
           std::forward_as_tuple(std::move(node)));
       });
@@ -213,16 +213,16 @@ Result BuildConjunction(std::span<const Term> terms,
       return build_erased_lead(
         lead::MakePostingScored(posting, segment, scoring.recipe));
     }
-    return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result {
+    return Resolve<InputAxis, P>(DocOf(own), [&]<typename Input> -> Result {
       return build.template operator()<Input, PostingLeadScored<Input>>(
         std::forward_as_tuple(
-          CookieOf(terms.front()), *DocOf(own), segment, own,
+          CookieOf(terms.front()), DocOf(own), segment, own,
           scoring.recipe.Args(posting.stats, posting.boost)));
     });
   } else {
-    return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result {
+    return Resolve<InputAxis, P>(DocOf(own), [&]<typename Input> -> Result {
       return build.template operator()<Input, PostingLead<Input>>(
-        std::forward_as_tuple(CookieOf(terms.front()), *DocOf(own),
+        std::forward_as_tuple(CookieOf(terms.front()), DocOf(own),
                               LayoutOf(own), BoundsOf(own)));
     });
   }

@@ -38,6 +38,8 @@ target_sources(
         column/merge.cpp
         column/norm_column_reader.cpp
         column/norm_writer.cpp
+        column/norms_writer.cpp
+        column/segment_norms.cpp
         column/read_context.cpp
         column/variant_column_reader.cpp
         format_utils.cpp

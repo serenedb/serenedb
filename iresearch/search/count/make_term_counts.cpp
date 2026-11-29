@@ -31,16 +31,16 @@ namespace irs::count {
 
 TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
                                size_t terms) {
-  SDB_ASSERT(detail::DocOf(field) != nullptr);
   if (terms < 2) {
     return {};
   }
-  return Resolve(*detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
-    using Shape = TermCountsOf<Input>;
-    return memory::make_managed<TermCounts, Shape>(set, *detail::DocOf(field),
-                                                   detail::LayoutOf(field),
-                                                   detail::BoundsOf(field));
-  });
+  return Resolve<InputAxis>(
+    detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
+      using Shape = TermCountsOf<Input>;
+      return memory::make_managed<TermCounts, Shape>(set, detail::DocOf(field),
+                                                     detail::LayoutOf(field),
+                                                     detail::BoundsOf(field));
+    });
 }
 
 }  // namespace irs::count

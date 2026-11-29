@@ -594,14 +594,7 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
 double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
-  const auto& g = gstate_p->Cast<ScanGlobalState>();
-  if (g.live_segments == 0) {
-    return -1;
-  }
-  const auto done = std::min<uint64_t>(
-    g.done_segments.load(std::memory_order_relaxed), g.live_segments);
-  return 100.0 * static_cast<double>(done) /
-         static_cast<double>(g.live_segments);
+  return gstate_p->Cast<ScanGlobalState>().morsels.Progress();
 }
 
 void IResearchSetScanOrder(

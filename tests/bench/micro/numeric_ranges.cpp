@@ -34,11 +34,11 @@
 #include <duckdb/common/radix.hpp>
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/formats/index/idx_writer.hpp>
-#include <iresearch/index/index_meta.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
@@ -270,8 +270,8 @@ class TermsReader final : public irs::BasicTermReader {
   bool _ranges;
 };
 
-irs::SegmentMeta Write(std::string_view root, const Terms& terms, Ladder ladder,
-                       bool ranges, uint64_t rows) {
+irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
+                            Ladder ladder, bool ranges, uint64_t rows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, "segment"};
@@ -286,12 +286,8 @@ irs::SegmentMeta Write(std::string_view root, const Terms& terms, Ladder ladder,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit(nullptr);
-  irs::SegmentMeta meta;
-  meta.name = "segment";
-  meta.kinds = tracker.Kinds();
-  meta.files = tracker.Files();
-  return meta;
+  idx.Commit({}, {});
+  return tracker.Files();
 }
 
 std::string MemoryRoot() {
@@ -413,9 +409,8 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::SegmentMeta meta;
-  std::unique_ptr<irs::IdxReader> idx;
-  std::unique_ptr<irs::term_dict::FieldReader> fields;
+  irs::SegmentFileSizes files{};
+  std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
   std::string error;
@@ -522,20 +517,12 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  data.meta = Write(data.root, data.terms, data.ladder, true, data.rows);
+  data.files = Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.idx = std::make_unique<irs::IdxReader>(
-    fs, data.root, "segment", irs::SizesOf(data.meta, irs::kIdxFile), nullptr);
-  data.fields = std::make_unique<irs::term_dict::FieldReader>();
-  data.fields->prepare(irs::ReaderState{
-    .db = db,
-    .fs = fs,
-    .root = data.root,
-    .meta = data.meta,
-    .idx = data.idx.get(),
-  });
-  data.field = data.fields->fields(1).front();
+  data.fields = std::make_unique<irs::SegmentIndex>(
+    db, fs, data.root, "segment", data.files, nullptr);
+  data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }
 
@@ -571,7 +558,7 @@ uint64_t WideRows() {
 irs::detail::BitsetStorage Fold(
   const Data& data, std::span<const irs::MultiTermState::Entry> terms) {
   auto buckets = irs::detail::DisjunctionBuckets(terms, data.field);
-  return irs::detail::BuildBitset(buckets, *data.field->Handles().doc,
+  return irs::detail::BuildBitset(buckets, data.field->Handles().doc,
                                   static_cast<irs::doc_id_t>(data.rows));
 }
 

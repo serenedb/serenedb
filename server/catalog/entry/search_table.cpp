@@ -589,7 +589,7 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
   if (state.position++ != 0) {
     return false;
   }
-  const auto latest = _storage->GetTable().State();
+  const auto latest = _storage->State();
   result =
     ColumnSegmentRows(context, *latest, *this, duckdb::COLUMN_IDENTIFIER_ROW_ID,
                       state.options.include_segment_info);
@@ -1749,7 +1749,7 @@ void SearchTableEntry::Backfill(
     context, BackfillTarget(context, field, std::move(value)), nullptr);
 }
 
-search::TableRead SearchTableEntry::RowsWithOwn(
+search::StoreRead SearchTableEntry::RowsWithOwn(
   duckdb::ClientContext& context) const {
   return SessionOf(context, catalog).SearchTxn().LatestView(context, *_storage);
 }

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/table_replay.h"
+#include "search/store_replay.h"
 
 #include <absl/algorithm/container.h>
 
@@ -27,6 +27,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
+#include "search/store.h"
+
 namespace sdb::search {
 namespace {
 
@@ -34,13 +36,13 @@ constexpr uint64_t kPieceRowsMin = uint64_t{kPieceFanIn} * STANDARD_VECTOR_SIZE;
 
 }  // namespace
 
-TableReplay::Segment& TableReplay::Find(uint64_t id) {
+StoreReplay::Segment& StoreReplay::Find(uint64_t id) {
   const auto it = _segments.find(id);
   SDB_ENSURE(it != _segments.end(), "the log changes a missing segment ", id);
   return it->second;
 }
 
-void TableReplay::Drop(std::span<const uint64_t> segments,
+void StoreReplay::Drop(std::span<const uint64_t> segments,
                        uint64_t memory_below) {
   _replayed = true;
   for (const auto id : segments) {
@@ -57,13 +59,14 @@ void TableReplay::Drop(std::span<const uint64_t> segments,
              ", inside the chunk of rows from ", _chunks.front().first);
 }
 
-void TableReplay::Add(const LoggedSegment& segment) {
+void StoreReplay::Add(const LoggedSegment& segment) {
   _replayed = true;
-  _top = std::max(_top, segment.id);
-  _segments[segment.id].logged = segment;
+  const auto id = segment.Id();
+  _top = std::max(_top, id);
+  _segments[id].logged = segment;
 }
 
-void TableReplay::Append(
+void StoreReplay::Append(
   duckdb::Catalog& catalog, uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
   duckdb::unique_ptr<duckdb::DataChunk> rows) {
@@ -79,12 +82,12 @@ void TableReplay::Append(
     {.first = first, .rows = std::move(rows), .columns = std::move(columns)});
 }
 
-void TableReplay::Delete(uint64_t segment, const irs::DocumentMask& docs) {
+void StoreReplay::Delete(uint64_t segment, const irs::DocumentMask& docs) {
   _replayed = true;
   Find(segment).deleted.Merge(docs);
 }
 
-void TableReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
+void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
   _replayed = true;
   irs::DocumentMask::Cursor cursor{docs};
   std::array<irs::MaskRun, 64> runs;
@@ -112,18 +115,18 @@ void TableReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
   }
 }
 
-void TableReplay::Update(uint64_t segment,
+void StoreReplay::Update(uint64_t segment,
                          std::span<const irs::FieldPatch> patches) {
   _replayed = true;
-  MergePatches(Find(segment).patches, patches, 0);
+  MergePatches(Find(segment).patches, patches);
 }
 
-void TableReplay::UpdateMemory(std::span<const irs::FieldPatch> patches) {
+void StoreReplay::UpdateMemory(std::span<const irs::FieldPatch> patches) {
   _replayed = true;
-  MergePatches(_memory_patches, patches, 0);
+  MergePatches(_memory_patches, patches);
 }
 
-std::vector<TableReplay::Piece>& TableReplay::Cut() {
+std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
   _pieces.clear();
   const auto live = [](const Chunk& chunk) {
     return chunk.deleted.Count() < chunk.rows->size();
@@ -158,8 +161,8 @@ std::vector<TableReplay::Piece>& TableReplay::Cut() {
   return _pieces;
 }
 
-std::vector<std::shared_ptr<StoreEntry>> TableReplay::Units(
-  const Table& table) && {
+std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
+  const Store& store) && {
   std::vector<std::shared_ptr<StoreEntry>> units;
   units.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> unit,
@@ -184,7 +187,7 @@ std::vector<std::shared_ptr<StoreEntry>> TableReplay::Units(
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the log was never opened");
-    auto unit = table.SegmentUnit(std::move(segment.opened));
+    auto unit = store.SegmentEntry(std::move(segment.opened));
     SDB_ENSURE(unit->Id() == id && unit->Docs() == segment.logged.rows,
                "the log gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", unit->Id(), " ", unit->Docs());
@@ -192,7 +195,7 @@ std::vector<std::shared_ptr<StoreEntry>> TableReplay::Units(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto unit = PieceUnit(std::move(piece.written), chunks.front().first);
+    auto unit = PieceEntry(std::move(piece.written), chunks.front().first);
     irs::DocumentMaskBuilder deleted;
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {

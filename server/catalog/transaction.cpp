@@ -893,7 +893,7 @@ std::shared_ptr<const InvertedIndexConfig> SessionTransaction::ScanConfig(
   if (absl::c_any_of(
         _layout_claims,
         [&](const auto& claimed) { return claimed.get() == &store; }) &&
-      view.state->tick >= store.GetTable().LastRewrite()) {
+      view.state->tick >= store.LastRewrite()) {
     if (auto own = store.OwnScanConfig(_id)) {
       return own;
     }

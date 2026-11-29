@@ -371,6 +371,7 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             std::span<const ColumnId> column_ids,
                             duckdb::idx_t table_id,
                             duckdb::ClientContext& context,
-                            std::span<const ColumnId> copied = {});
+                            std::span<const ColumnId> copied = {},
+                            bool index = true);
 
 }  // namespace sdb::connector

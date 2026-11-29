@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <duckdb/common/vector/flat_vector.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <latch>
 #include <random>
 #include <span>
@@ -32,55 +32,22 @@
 
 #include "connector/row_position.h"
 #include "connector/row_position_deduplicator.h"
+#include "index_dir.hpp"
 
 namespace sdb::connector {
 namespace {
 
-class Segment final : public irs::SubReader {
- public:
-  explicit Segment(irs::doc_id_t docs) { _meta.docs_count = docs; }
-
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-
-  irs::lead::Node::ptr docs_iterator() const final { return nullptr; }
-
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-
- private:
-  irs::SegmentInfo _meta;
-};
-
-class View final : public irs::IndexReader {
+class View final : public ::tests::Reader {
  public:
   explicit View(std::span<const irs::doc_id_t> docs) {
-    _segments.reserve(docs.size());
+    std::vector<irs::WrittenSegment> segments;
+    segments.reserve(docs.size());
     for (const auto count : docs) {
-      _segments.emplace_back(count);
-      _docs += count;
+      segments.push_back(
+        ::tests::MakeSegment(segments.size() + 1, count, count, 0));
     }
+    Add(segments);
   }
-
-  uint64_t live_docs_count() const final { return _docs; }
-
-  uint64_t docs_count() const final { return _docs; }
-
-  const irs::SubReader& operator[](size_t i) const final {
-    return _segments[i];
-  }
-
-  size_t size() const final { return _segments.size(); }
-
- private:
-  std::vector<Segment> _segments;
-  uint64_t _docs = 0;
 };
 
 std::vector<int64_t> Kept(RowPositionDeduplicator& seen,

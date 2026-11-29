@@ -279,7 +279,8 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
 template<typename Input>
 class PostingReader {
  public:
-  explicit PostingReader(const duckdb::InputFile& doc) noexcept : _in{doc} {}
+  explicit PostingReader(const duckdb::InputFile* doc) noexcept
+    : _in{doc ? Input{*doc} : Input{}} {}
 
   const duckdb::InputFile& File() const noexcept { return *_in.File().get(); }
 
@@ -386,11 +387,11 @@ struct BitsetBuckets {
   }
 };
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile& doc,
+void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, BitsetStorage& bits);
 
 template<typename P = NoPins>
-BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile& doc,
+BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                           doc_id_t docs_count) {
   SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
   SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);

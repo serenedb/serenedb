@@ -43,18 +43,18 @@ Result Build(NGramKind<M>, const NGramSimilarityQuery& query, uint64_t, F&& f) {
   const auto& h = state.handles;
   const std::span metas{state.metas.data(), state.metas.size()};
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
-    return Resolve(*h.doc, [&]<typename Input> {
+    return Resolve<InputAxis>(h.doc, [&]<typename Input> {
       using Leaf = PostingPos<Input, Bounds>;
       return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(
         metas.size(), [&]<size_t N> {
           if constexpr (M == NGramMatch::All) {
             return f.template operator()<NGramAllSlots<Leaf, N, Scored>>(
-              metas, *h.doc, h.Layout(), *h.pos, h.pay, query.TotalTerms());
+              metas, h.doc, h.Layout(), *h.pos, h.pay, query.TotalTerms());
           } else {
             return f.template operator()<NGramSlots<Leaf, Scored, false, N>>(
               metas.size(),
               [&](Leaf& leaf, size_t i) {
-                leaf.Prepare(metas[i], *h.doc, h.Layout(), *h.pos, h.pay);
+                leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
               },
               static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
           }

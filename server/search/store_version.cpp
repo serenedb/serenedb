@@ -179,10 +179,6 @@ void OpenParts(std::span<const irs::SegmentView> views,
                    views.size(), [&](size_t i) { (views[i].Base().*open)(); });
 }
 
-uint64_t PatchTick(const StoreEntry& entry) noexcept {
-  return entry.patches ? entry.patches->Tick() : 0;
-}
-
 }  // namespace
 
 PatchedRows::PatchedRows(Tick tick_p,
@@ -277,7 +273,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
     if (it == before.end()) {
       added.push_back(_views[i]);
     } else {
-      if (PatchTick(*prev.entries[it->second]) != PatchTick(*entries[i])) {
+      if (prev.entries[it->second]->patches != entries[i]->patches) {
         patched.emplace_back(prev._views[it->second], _views[i]);
       }
       before.erase(it);
@@ -325,18 +321,28 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       for (const auto& segment : added) {
         AddColumns(_columns, segment);
       }
+      std::vector<ReplacedColumn> replaced;
       for (const auto& [old_view, new_view] : patched) {
         RemoveColumns(_columns, old_view);
         AddColumns(_columns, new_view);
+        if (const auto* patches = new_view.Patches()) {
+          for (const auto& [field, patch] : patches->Fields()) {
+            const auto* before = old_view.Column(field);
+            if (before && patch->Count() == new_view.Docs()) {
+              replaced.push_back({before, new_view.Column(field)});
+            }
+          }
+        }
       }
-      RecomputeLost(added, removed);
+      RecomputeLost(added, removed, replaced);
       PublishColumns(_columns);
     });
   }
 }
 
 void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
-                                 std::span<const irs::SegmentView> removed) {
+                                 std::span<const irs::SegmentView> removed,
+                                 std::span<const ReplacedColumn> replaced) {
   struct Lost {
     irs::field_id field;
     ColumnStatsEntry* stats;
@@ -347,37 +353,50 @@ void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
   };
   std::vector<Lost> lost;
   irs::containers::FlatHashMap<irs::field_id, size_t> lost_at;
+  const auto lose = [&](const irs::ColumnReader& column,
+                        ColumnStatsEntry& stats,
+                        const irs::ColumnReader* after) {
+    const auto field = column.Id();
+    auto held = HeldBy(column, *stats.merged, stats.distinct.get());
+    if (after) {
+      Release(held, after->MergedStatistics(), after->Distinct(), *stats.merged,
+              stats.distinct.get());
+    }
+    for (const auto& kept : added) {
+      if (const auto* same = kept.Column(field)) {
+        Release(held, same->MergedStatistics(), same->Distinct(), *stats.merged,
+                stats.distinct.get());
+      }
+    }
+    if (!Any(held)) {
+      return;
+    }
+    const auto [at, fresh] = lost_at.try_emplace(field, lost.size());
+    if (fresh) {
+      lost.push_back({.field = field, .stats = &stats, .held = held});
+      return;
+    }
+    auto& entry = lost[at->second].held;
+    entry.min = entry.min || held.min;
+    entry.max = entry.max || held.max;
+    entry.registers |= held.registers;
+  };
   for (const auto& segment : removed) {
     for (const auto* column : segment.Columns()) {
-      const auto field = column->Id();
-      const auto it = _columns.find(field);
+      const auto it = _columns.find(column->Id());
       if (it == _columns.end()) {
         continue;
       }
-      auto& stats = it->second;
-      if (stats.docs == 0) {
+      if (it->second.docs == 0) {
         _columns.erase(it);
         continue;
       }
-      auto held = HeldBy(*column, *stats.merged, stats.distinct.get());
-      for (const auto& kept : added) {
-        if (const auto* same = kept.Column(field)) {
-          Release(held, same->MergedStatistics(), same->Distinct(),
-                  *stats.merged, stats.distinct.get());
-        }
-      }
-      if (!Any(held)) {
-        continue;
-      }
-      const auto [at, fresh] = lost_at.try_emplace(field, lost.size());
-      if (fresh) {
-        lost.push_back({.field = field, .stats = &stats, .held = held});
-        continue;
-      }
-      auto& entry = lost[at->second].held;
-      entry.min = entry.min || held.min;
-      entry.max = entry.max || held.max;
-      entry.registers |= held.registers;
+      lose(*column, it->second, nullptr);
+    }
+  }
+  for (const auto& [before, after] : replaced) {
+    if (const auto it = _columns.find(before->Id()); it != _columns.end()) {
+      lose(*before, it->second, after);
     }
   }
   auto pending = lost.size();

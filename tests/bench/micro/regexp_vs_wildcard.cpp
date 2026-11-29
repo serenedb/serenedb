@@ -35,9 +35,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
@@ -49,7 +49,7 @@
 #include <utility>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
@@ -310,7 +310,7 @@ constexpr int kRepetitions = 5;
 
 struct Corpus {
   std::filesystem::path dir_path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 [[noreturn]] void Die(const char* msg) {
@@ -346,19 +346,15 @@ Corpus BuildIndex() {
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions options;
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  tests::IndexOptions options;
+  auto writer = dir.Session(std::move(options));
 
   bench_regexp::EuroparlBodyTemplate tpl;
   bench_regexp::EuroparlReader reader{data_path, tpl};
 
   size_t inserted = 0;
   while (auto* doc = reader.Next()) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     {
       auto inserter = trx.Insert();
       if (!tests::InsertFields(inserter, doc->indexed.begin(),
@@ -366,10 +362,9 @@ Corpus BuildIndex() {
         Die("Insert returned false");
       }
     }
-    trx.Commit();
     ++inserted;
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   if (inserted == 0) {
     Die("inserted 0 documents - dataset file empty?");
@@ -379,7 +374,7 @@ Corpus BuildIndex() {
                "regexp_vs_wildcard bench: indexed %zu documents from %s\n",
                inserted, data_path.string().c_str());
 
-  auto rdr = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  auto rdr = dir.Read();
   return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
@@ -435,7 +430,7 @@ irs::ByRegexp MakeRegexp(std::string_view pattern) {
 // gNoop
 
 template<typename MakeFn>
-void BenchPrepare(benchmark::State& state, const irs::CompositeReader& rdr,
+void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
                   MakeFn make) {
   // Sanity check before entering the timed loop. A null prepared
   // filter means an invalid pattern slipped through. The timed loop
@@ -464,7 +459,7 @@ void BenchPrepare(benchmark::State& state, const irs::CompositeReader& rdr,
 }
 
 template<typename MakeFn>
-void BenchExecuteOnly(benchmark::State& state, const irs::CompositeReader& rdr,
+void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
                       MakeFn make) {
   auto q = make();
   std::vector<irs::QueryBuilder::ptr> prepared;

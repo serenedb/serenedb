@@ -1074,7 +1074,7 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             std::span<const ColumnId> column_ids,
                             duckdb::idx_t table_id,
                             duckdb::ClientContext& context,
-                            std::span<const ColumnId> copied) {
+                            std::span<const ColumnId> copied, bool index) {
   const auto num_rows = chunk.size();
   sink.InitImpl(num_rows);
   for (size_t col = 0; col < column_ids.size(); ++col) {
@@ -1083,9 +1083,16 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
     if (!absl::c_linear_search(copied, column_ids[col])) {
       sink.AppendToColumn(column_ids[col], type, vec, num_rows);
     }
+    if (!index) {
+      continue;
+    }
     for (const auto term_field : sink.TermFieldsForColumn(column_ids[col])) {
       sink.SwitchFieldImpl(term_field, type, vec, num_rows);
     }
+  }
+  if (!index) {
+    sink.FinishImpl();
+    return;
   }
   for (const auto& indexed_expr : sink.IndexedExpressions()) {
     EvaluatedExpression evaluated{*indexed_expr.normalized_expr, chunk,

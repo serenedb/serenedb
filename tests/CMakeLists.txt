@@ -2,7 +2,7 @@ add_library(
     iresearch-test-writer
     OBJECT
     EXCLUDE_FROM_ALL
-    iresearch/index/test_index_writer.cpp
+    iresearch/hook_file_system.cpp
     iresearch/index_dir.cpp
 )
 target_include_directories(

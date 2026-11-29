@@ -26,6 +26,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
@@ -64,17 +65,10 @@ class SegmentDirectory {
   bool _pack;
 };
 
-struct SegmentFiles {
-  bool operator==(const SegmentFiles&) const = default;
-
-  uint8_t kinds = 0;
-  SegmentFileSizes sizes;
-};
-
 class SegmentFileHold {
  public:
   SegmentFileHold(std::shared_ptr<const SegmentDirectory> directory,
-                  uint64_t id, uint8_t kinds);
+                  uint64_t number, uint8_t kinds);
   SegmentFileHold(const SegmentFileHold&) = delete;
   SegmentFileHold& operator=(const SegmentFileHold&) = delete;
   ~SegmentFileHold();
@@ -85,18 +79,56 @@ class SegmentFileHold {
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
-  uint64_t _id;
+  uint64_t _number;
   uint8_t _kinds;
+};
+
+template<typename Reader>
+class LazyPart {
+ public:
+  explicit LazyPart(std::shared_ptr<const SegmentFileHold> hold) noexcept
+    : _hold{std::move(hold)} {}
+  LazyPart(std::shared_ptr<const SegmentFileHold> hold,
+           std::unique_ptr<const Reader> reader)
+    : _hold{std::move(hold)}, _reader{std::move(reader)} {
+    _once.Call([] {});
+  }
+  LazyPart(const LazyPart&) = delete;
+  LazyPart& operator=(const LazyPart&) = delete;
+
+  const std::shared_ptr<const SegmentFileHold>& Hold() const noexcept {
+    return _hold;
+  }
+  bool Opened() const noexcept { return _once.Done(); }
+
+  template<typename Open>
+  const Reader& Get(Open&& open) const {
+    _once.Call([&] { _reader = std::forward<Open>(open)(); });
+    return *_reader;
+  }
+
+ private:
+  std::shared_ptr<const SegmentFileHold> _hold;
+  mutable BlockingOnce _once;
+  mutable std::unique_ptr<const Reader> _reader;
+};
+
+enum class SegmentPart : uint8_t {
+  Columns,
+  Index,
+};
+
+class Segment;
+
+struct KeptPart {
+  const Segment* from = nullptr;
+  SegmentPart part = SegmentPart::Columns;
 };
 
 class Segment {
  public:
-  Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-          doc_id_t docs, SegmentFiles files);
-  Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-          doc_id_t docs, SegmentFiles files,
-          std::unique_ptr<const SegmentColumns> columns,
-          std::unique_ptr<const SegmentIndex> index);
+  Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
+          SegmentFiles files);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::unique_ptr<const SegmentColumns> columns,
           std::unique_ptr<const SegmentIndex> index);
@@ -106,19 +138,19 @@ class Segment {
 
   std::shared_ptr<const Segment> Reopened() const;
 
-  uint64_t Id() const noexcept { return _id; }
+  uint64_t Id() const noexcept { return _files.Id(); }
   doc_id_t Docs() const noexcept { return _docs; }
   const SegmentFiles& Files() const noexcept { return _files; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return _hold == nullptr; }
+  bool InMemory() const noexcept { return _columns->Hold() == nullptr; }
   const SegmentDirectory& Directory() const noexcept {
-    return *_hold->Directory();
+    return *_columns->Hold()->Directory();
   }
 
   const SegmentColumns& Columns() const;
   const SegmentIndex& Index() const;
-  bool ColumnsOpened() const noexcept { return _columns_once.Done(); }
-  bool IndexOpened() const noexcept { return _index_once.Done(); }
+  bool ColumnsOpened() const noexcept { return _columns->Opened(); }
+  bool IndexOpened() const noexcept { return _index->Opened(); }
 
   const ColumnReader* Column(field_id field) const {
     return Columns().Column(field);
@@ -131,23 +163,28 @@ class Segment {
   const AnnIndex* Ann(field_id field) const { return Index().Ann(field); }
 
  private:
-  Segment(std::shared_ptr<const SegmentFileHold> hold, uint64_t id,
-          doc_id_t docs, SegmentFiles files);
+  using ColumnsPart = LazyPart<SegmentColumns>;
+  using IndexPart = LazyPart<SegmentIndex>;
 
-  std::shared_ptr<const SegmentFileHold> _hold;
-  uint64_t _id;
-  uint64_t _bytes;
+  friend std::shared_ptr<const Segment> OpenWritten(
+    std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
+    uint64_t id, doc_id_t docs, std::unique_ptr<const SegmentColumns> columns,
+    IndexInputs index, KeptPart kept);
+
+  Segment(std::shared_ptr<const ColumnsPart> columns,
+          std::shared_ptr<const IndexPart> index, doc_id_t docs,
+          SegmentFiles files, uint64_t bytes);
+
+  std::shared_ptr<const ColumnsPart> _columns;
+  std::shared_ptr<const IndexPart> _index;
   SegmentFiles _files;
+  uint64_t _bytes;
   doc_id_t _docs;
-  mutable BlockingOnce _columns_once;
-  mutable BlockingOnce _index_once;
-  mutable std::unique_ptr<const SegmentColumns> _columns;
-  mutable std::unique_ptr<const SegmentIndex> _index;
 };
 
 std::shared_ptr<const Segment> OpenWritten(
   std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
   uint64_t id, doc_id_t docs, std::unique_ptr<const SegmentColumns> columns,
-  IndexInputs index);
+  IndexInputs index, KeptPart kept);
 
 }  // namespace irs

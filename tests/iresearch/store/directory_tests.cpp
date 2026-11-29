@@ -35,7 +35,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/idx_writer.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -68,10 +68,10 @@ std::vector<std::string> SortedFiles(const ::tests::IndexDir& dir) {
 }
 
 std::vector<std::string> SegmentFilesOf(
-  std::span<const irs::SegmentMeta> segments) {
+  std::span<const irs::SegmentView> segments) {
   std::vector<std::string> files;
-  for (const auto& meta : segments) {
-    absl::c_move(irs::SegmentFiles(meta.name, meta.kinds),
+  for (const auto& segment : segments) {
+    absl::c_move(irs::SegmentFileNames(segment.Base().Files()),
                  std::back_inserter(files));
   }
   absl::c_sort(files);
@@ -4631,7 +4631,7 @@ TEST_P(DirectoryTestCase, remove_released) {
   const auto first = irs::FileName(1);
   const auto second = irs::FileName(2);
   for (const auto& segment : {first, second}) {
-    for (const auto& name : irs::SegmentFiles(segment, kKinds)) {
+    for (const auto& name : irs::SegmentFileNames(segment, kKinds)) {
       create(name);
     }
   }
@@ -4658,10 +4658,10 @@ TEST_P(DirectoryTestCase, remove_released) {
   EXPECT_FALSE(released->Empty());
   EXPECT_EQ(2, dir.RemoveReleased());
   EXPECT_TRUE(released->Empty());
-  for (const auto& name : irs::SegmentFiles(second, kKinds)) {
+  for (const auto& name : irs::SegmentFileNames(second, kKinds)) {
     EXPECT_FALSE(dir.Has(name)) << name;
   }
-  for (const auto& name : irs::SegmentFiles(first, kKinds)) {
+  for (const auto& name : irs::SegmentFileNames(first, kKinds)) {
     EXPECT_TRUE(dir.Has(name)) << name;
   }
 
@@ -4676,23 +4676,22 @@ TEST_P(DirectoryTestCase, remove_released_keeps_open_segments) {
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
   {
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = dir.Session();
     for (size_t i = 0; i != 2; ++i) {
       const ::tests::Document* doc = gen.next();
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-      writer->RefreshCommit();
+      ASSERT_TRUE(
+        ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      dir.Commit(writer);
     }
-    const auto sources = SegmentFilesOf(dir.Committed());
+    const auto sources = SegmentFilesOf(dir.Read());
     ASSERT_EQ(sources, SortedFiles(dir));
-    auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     ASSERT_EQ(2, reader.size());
 
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    writer->RefreshCommit();
-    ASSERT_EQ(1, dir.Committed().size());
-    const auto merged = SegmentFilesOf(dir.Committed());
+    ASSERT_EQ(2, dir.Merge(irs::index_utils::MakePolicy(
+                   irs::index_utils::CompactionCount())));
+    ASSERT_EQ(1, dir.Read().size());
+    const auto merged = SegmentFilesOf(dir.Read());
 
     EXPECT_EQ(0, dir.RemoveReleased());
     for (const auto& file : sources) {
@@ -4704,7 +4703,7 @@ TEST_P(DirectoryTestCase, remove_released_keeps_open_segments) {
     EXPECT_EQ(merged, SortedFiles(dir));
   }
 
-  dir.Publish({});
+  dir.Clear();
   dir.RemoveReleased();
   EXPECT_TRUE(dir.Files().empty());
 }
@@ -4715,7 +4714,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
   {
     irs::FileTracker tracker{dir.Fs(), dir.Root(), "empty"};
     irs::IdxWriter idx{tracker};
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
     ASSERT_EQ(0, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
     ASSERT_TRUE(dir.Files().empty());
@@ -4727,9 +4726,9 @@ TEST_P(DirectoryTestCase, file_tracker) {
     idx.BlocksOut().Write<irs::byte_type>(42);
     ASSERT_EQ(irs::kIdxFile, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
   }
-  const auto files = irs::SegmentFiles("seg", tracker.Kinds());
+  const auto files = irs::SegmentFileNames("seg", tracker.Kinds());
   ASSERT_EQ(std::vector<std::string>{irs::FileName("seg", irs::kIdxFormatExt)},
             files);
   ASSERT_EQ(dir.Files(), files);
@@ -4755,15 +4754,13 @@ TEST(DirectoryTest, memory_reader_reads_removed_files) {
                                 &::tests::GenericJsonFieldFactory);
   const ::tests::Document* doc = gen.next();
   {
-    auto writer = ::tests::IndexWriter::Make(
-      files, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-    ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-    writer->RefreshCommit();
+    auto writer = files.Session();
+    ASSERT_TRUE(
+      ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+    files.Commit(writer);
   }
-  const auto reader =
-    ::tests::OpenReader(files, irs::tests::DefaultReaderOptions());
-  reader.LoadStats();
+  const auto reader = files.Read();
+  reader.Open();
 
   files.Fs().RemoveDirectory(files.Root());
   ASSERT_TRUE(files.Files().empty());
@@ -4818,7 +4815,7 @@ TEST(DirectoryTest, compacted_memory_files_map_in_place) {
 
 size_t MemoryFilesInBlocks(const ::tests::IndexDir& files) {
   size_t count = 0;
-  for (const auto& file : SegmentFilesOf(files.Committed())) {
+  for (const auto& file : SegmentFilesOf(files.Read())) {
     count +=
       files.Fs().OpenBlockFile(files.Fs().JoinPath(files.Root(), file)) ? 1 : 0;
   }
@@ -4830,22 +4827,20 @@ TEST(DirectoryTest, memory_segments_are_compacted_when_written) {
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
-  auto writer = ::tests::IndexWriter::Make(files, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = files.Session();
   for (size_t i = 0; i != 2; ++i) {
     const ::tests::Document* doc = gen.next();
-    ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-    writer->RefreshCommit();
+    ASSERT_TRUE(
+      ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+    files.Commit(writer);
   }
-  ASSERT_EQ(2, files.Committed().size());
+  ASSERT_EQ(2, files.Read().size());
   EXPECT_EQ(0, MemoryFilesInBlocks(files));
 
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  ASSERT_EQ(1, files.Committed().size());
-  EXPECT_EQ(2, writer->GetSnapshot().live_docs_count());
+  ASSERT_EQ(2, files.Merge(irs::index_utils::MakePolicy(
+                 irs::index_utils::CompactionCount())));
+  ASSERT_EQ(1, files.Read().size());
+  EXPECT_EQ(2, files.Read().LiveDocs());
   EXPECT_EQ(0, MemoryFilesInBlocks(files));
 }
 
@@ -4858,18 +4853,17 @@ TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};
   ::tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                                 &::tests::GenericJsonFieldFactory);
-  auto writer = ::tests::IndexWriter::Make(files, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = files.Session();
   const ::tests::Document* doc = gen.next();
-  ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-  writer->RefreshCommit();
-  ASSERT_EQ(1, files.Committed().size());
-  EXPECT_EQ(1, writer->GetSnapshot().live_docs_count());
+  ASSERT_TRUE(
+    ::tests::Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+  files.Commit(writer);
+  ASSERT_EQ(1, files.Read().size());
+  EXPECT_EQ(1, files.Read().LiveDocs());
   EXPECT_LT(0, MemoryFilesInBlocks(files));
 
   TestEnv::ClearFaultPoints();
-  for (const auto& file : SegmentFilesOf(files.Committed())) {
+  for (const auto& file : SegmentFilesOf(files.Read())) {
     files.Compact(file);
   }
   EXPECT_EQ(0, MemoryFilesInBlocks(files));
@@ -5051,7 +5045,7 @@ TEST_F(DirectoryHookTest, remove_failures) {
   } fs{::tests::DatabaseFileSystem()};
 
   const auto file_of = [](uint64_t id) {
-    return irs::SegmentFiles(irs::FileName(id), irs::kColFile).front();
+    return irs::SegmentFileNames(irs::FileName(id), irs::kColFile).front();
   };
   fs.failing = file_of(1);
 
@@ -5128,7 +5122,7 @@ TEST_F(DirectoryHookTest, failed_object_removal_is_retried) {
   auto store = ::tests::ObjectStoreDirectory(this);
   ASSERT_NE(nullptr, store);
   const auto segment = irs::FileName(1);
-  const auto file = irs::SegmentFiles(segment, irs::kColFile).front();
+  const auto file = irs::SegmentFileNames(segment, irs::kColFile).front();
   store->Create(file)->Close();
   {
     const irs::FileTracker hold{store->Fs(), store->Root(), segment,

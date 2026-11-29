@@ -50,12 +50,12 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
-  return Resolve(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve<InputAxis>(doc, [&]<typename Input> -> Root::ptr {
     auto root =
       memory::make_managed<Posting<Input, utils::Empty, utils::Empty>>(
         std::piecewise_construct, std::forward_as_tuple(),
         std::forward_as_tuple());
-    root->Prepare(meta, *doc, segment, own, args, irs::detail::LayoutOf(own),
+    root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));
     return root;
   });

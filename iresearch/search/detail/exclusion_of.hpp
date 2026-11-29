@@ -51,7 +51,7 @@ bool ExcludeTerms(std::span<const Term> terms,
     return false;
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
 enum class ExcludeForm {
@@ -86,37 +86,34 @@ class ExcludeCosts {
     Finish(reach, totals);
   }
 
-  double Best(bool bitsets) const noexcept {
-    const auto lazy = std::min(_probes, _window);
-    return bitsets ? std::min(lazy, _bitset) : lazy;
+  double Best() const noexcept { return std::min({_probes, _window, _bitset}); }
+
+  double Sparse(double sparse_lead) const noexcept {
+    return Best() + sparse_lead * _candidates;
   }
 
-  double Sparse(double sparse_lead, bool bitsets) const noexcept {
-    return Best(bitsets) + sparse_lead * _candidates;
-  }
-
-  double WindowLead(double lead_docs, bool drains, bool refills,
-                    bool bitsets) const noexcept {
+  double WindowLead(double lead_docs, bool drains,
+                    bool refills) const noexcept {
     const double fill =
       std::min(kWindowLeadFillCost * lead_docs, kDenseBuildWordCost * _words);
     const double per_window = refills ? kWindowLeadCost : kWindowChildLeadCost;
     const double drain = drains ? DocsEmitCost(lead_docs, _words) : 0.0;
-    return fill + _windows * per_window + drain + WindowedCost(bitsets);
+    return fill + _windows * per_window + drain + WindowedCost();
   }
 
-  ExcludeForm Probed(bool bitsets) const noexcept {
-    return Form(bitsets, _probed_window, _bitset, _probed_probes);
+  ExcludeForm Probed() const noexcept {
+    return Form(_probed_window, _bitset, _probed_probes);
   }
 
-  ExcludeForm Windowed(bool bitsets) const noexcept {
-    return Form(bitsets, _filled, _bitset_lead, _probes + ProbedLead());
+  ExcludeForm Windowed() const noexcept {
+    return Form(_filled, _bitset_lead, _probes + ProbedLead());
   }
 
-  bool TakesWindowLead(bool bitsets, bool window_drains, double sparse_lead,
+  bool TakesWindowLead(bool window_drains, double sparse_lead,
                        bool window_refills,
                        uint64_t candidates) const noexcept {
     return WindowLead(static_cast<double>(candidates), window_drains,
-                      window_refills, bitsets) < Sparse(sparse_lead, bitsets);
+                      window_refills) < Sparse(sparse_lead);
   }
 
  private:
@@ -263,18 +260,15 @@ class ExcludeCosts {
 
   double ProbedLead() const noexcept { return _candidates * kProbedLeadCost; }
 
-  double WindowedCost(bool bitsets) const noexcept {
-    const auto lazy = std::min(_probes + ProbedLead(), _filled);
-    return bitsets ? std::min(lazy, _bitset_lead) : lazy;
+  double WindowedCost() const noexcept {
+    return std::min({_probes + ProbedLead(), _filled, _bitset_lead});
   }
 
-  ExcludeForm Form(bool bitsets, double window, double bitset,
-                   double probes) const noexcept {
-    const auto other = bitsets ? std::min(window, bitset) : window;
-    if (probes <= other) {
+  ExcludeForm Form(double window, double bitset, double probes) const noexcept {
+    if (probes <= std::min(window, bitset)) {
       return ExcludeForm::Probes;
     }
-    if (bitsets && bitset < window) {
+    if (bitset < window) {
       return ExcludeForm::Bitset;
     }
     return ExcludeForm::Window;
@@ -306,19 +300,18 @@ Result BuildExcludeProbes(std::span<const Term> metas,
         using Probe = PostingProbe<In>;
         if (metas.size() == 1) {
           const auto& own = FieldOf(metas.front(), field);
-          return make.template operator()<Probe>(
-            std::forward_as_tuple(CookieOf(metas.front()), *DocOf(own),
-                                  LayoutOf(own), BoundsOf(own)));
+          return make.template operator()<Probe>(std::forward_as_tuple(
+            CookieOf(metas.front()), DocOf(own), LayoutOf(own), BoundsOf(own)));
         }
         return make.template operator()<probe::OrLeaves<Probe>>(
           std::forward_as_tuple(metas.size(), [&](Probe& probe, size_t i) {
             const auto& own = FieldOf(metas[i], field);
-            probe.Prepare(CookieOf(metas[i]), *DocOf(own), LayoutOf(own),
+            probe.Prepare(CookieOf(metas[i]), DocOf(own), LayoutOf(own),
                           BoundsOf(own));
           }));
       };
       if constexpr (std::is_void_v<Input>) {
-        return Resolve<P>(*doc, concrete);
+        return Resolve<InputAxis, P>(doc, concrete);
       } else {
         return concrete.template operator()<Input>();
       }
@@ -383,13 +376,13 @@ Result BuildRestExcludes(ExcludeUse use, std::span<const Term> metas,
   const auto* const doc = SegmentDoc(segment);
   const ExcludeCosts<Term> costs{metas, costed,     candidates,
                                  span,  docs_count, use};
-  switch (costs.Probed(doc != nullptr)) {
+  switch (costs.Probed()) {
     case ExcludeForm::Probes:
       return BuildExcludeProbes<Result, Input, kConcrete, P>(
         metas, filters, field, segment, candidates, make);
     case ExcludeForm::Bitset:
       return BuildExcludeBitset<Result, P>(
-        metas, filters, field, segment, *doc, [&](auto&& set) -> Result {
+        metas, filters, field, segment, doc, [&](auto&& set) -> Result {
           fold(set);
           return make.template operator()<probe::BitsetDocs>(
             std::forward_as_tuple(std::forward<decltype(set)>(set)));
@@ -523,7 +516,7 @@ template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildExcludeBitset(std::span<const Term> metas,
                           std::span<const QueryBuilder::ptr> filters,
                           const TermReader* field, const SegmentView& segment,
-                          const duckdb::InputFile& doc, Make&& make) {
+                          const duckdb::InputFile* doc, Make&& make) {
   BitsetBuckets buckets;
   auto& clause = buckets.must.emplace_back();
   clause.reserve(metas.size());
@@ -563,13 +556,13 @@ Result BuildRestWindowExcludes(std::span<const Term> metas,
       std::forward_as_tuple(std::piecewise_construct,
                             std::forward<decltype(probe)>(probe)));
   };
-  switch (costs.Windowed(doc != nullptr)) {
+  switch (costs.Windowed()) {
     case ExcludeForm::Probes:
       return BuildExcludeProbes<Result, void, kConcrete, P>(
         metas, filters, field, segment, candidates, probed);
     case ExcludeForm::Bitset:
       return BuildExcludeBitset<Result, P>(
-        metas, filters, field, segment, *doc, [&](auto&& set) -> Result {
+        metas, filters, field, segment, doc, [&](auto&& set) -> Result {
           fold(set);
           return probed.template operator()<probe::BitsetDocs>(
             std::forward_as_tuple(std::forward<decltype(set)>(set)));

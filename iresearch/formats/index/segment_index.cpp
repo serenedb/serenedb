@@ -64,7 +64,8 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 #endif
 
 IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
-                        std::string_view filename, FileSizes sizes) {
+                        std::string_view filename, FileSizes sizes,
+                        uint64_t norms_size) {
   IdxFooter footer;
   format_utils::ReadFooter(
     file, filename, sizes,
@@ -123,6 +124,13 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
         kIdxFieldTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
           footer.terms = term_dict::ReadTerms(terms, data_size);
         });
+      in.ReadOptionalList(
+        kIdxFieldNorms, "norms",
+        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+            footer.norms.push_back(DeserializeNormColumn(obj, norms_size));
+          });
+        });
     });
   return footer;
 }
@@ -148,27 +156,27 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
       },
   };
   if (inputs.file) {
-    inputs.footer =
-      ReadIdxFooter(*inputs.file, FileName(segment, kIdxFormatExt),
-                    sizes[KindIndex(kIdxFile)]);
+    inputs.footer = ReadIdxFooter(
+      *inputs.file, FileName(segment, kIdxFormatExt),
+      sizes[KindIndex(kIdxFile)], sizes[KindIndex(kNrmFile)].file);
+    inputs.norms = SegmentNorms{open(kNormExt, kNrmFile), inputs.footer.norms};
   }
-  Adopt(db, root, segment, std::move(inputs), hnsw);
+  Adopt(db, std::move(inputs), hnsw);
 }
 
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, std::string_view root,
-                           std::string_view segment, IndexInputs inputs,
+SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                            HnswBases* hnsw) {
-  Adopt(db, root, segment, std::move(inputs), hnsw);
+  Adopt(db, std::move(inputs), hnsw);
 }
 
 SegmentIndex::SegmentIndex() = default;
 
 SegmentIndex::~SegmentIndex() = default;
 
-void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, std::string_view root,
-                         std::string_view segment, IndexInputs inputs,
+void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
                          HnswBases* hnsw) {
   _file = std::move(inputs.file);
+  OpenNorms(std::move(inputs.norms));
   auto& footer = inputs.footer;
 #ifndef IRESEARCH_NO_VECTOR
   for (const auto& [id, meta] : footer.ivf) {
@@ -201,7 +209,7 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, std::string_view root,
     term_dict::ReadArray(in, _separators.arena);
     _store.Account(term_dict::SeparatorBytes(_separators));
   }
-  OpenPostings(db, root, segment, std::move(inputs.postings));
+  OpenPostings(std::move(inputs.postings));
   _by_id.reserve(heads.size());
   _dicts.reserve(heads.size());
   size_t keyed = 0;
@@ -233,17 +241,6 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, std::string_view root,
             _keyed.emplace_back(*this, head, prefix, _separators, in, levels));
   }
   _store.Finish();
-}
-
-void SegmentIndex::OpenPostings(duckdb::DatabaseInstance& db,
-                                std::string_view root, std::string_view segment,
-                                PostingsInputs postings) {
-  if (!postings.doc) {
-    postings.doc = format_utils::EmptyInput(
-      db, absl::StrCat(root, "/", FileName(segment, PostingsWriter::kDocExt)),
-      postings.pos ? postings.pos.get() : postings.pay.get());
-  }
-  _postings.Open(std::move(postings));
 }
 
 void SegmentIndex::AddDict(field_id field, const TermReader& dict) {

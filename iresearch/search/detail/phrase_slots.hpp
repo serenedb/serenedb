@@ -79,7 +79,7 @@ class PhraseSlots {
  public:
   template<typename... Args>
   PhraseSlots(const PhraseTerms& terms, std::span<const TermInterval> intervals,
-              const duckdb::InputFile& doc_in, IndexFeatures layout,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _matcher{terms.metas.size(), std::forward<Args>(args)...},
@@ -119,7 +119,7 @@ class PhraseSlots {
               std::span<const uint32_t> offsets,
               std::span<const score_t> boosts,
               std::span<const TermInterval> intervals,
-              const duckdb::InputFile& doc_in, IndexFeatures layout,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,

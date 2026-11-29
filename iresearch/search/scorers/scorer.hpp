@@ -50,7 +50,7 @@ namespace irs {
 
 class SegmentView;
 struct ScorerOptions;
-class SegmentColumns;
+class SegmentNorms;
 struct TermReader;
 class ColumnArgsFetcher;
 
@@ -100,8 +100,8 @@ struct ScoreBoundWriter {
 
   virtual ~ScoreBoundWriter() = default;
 
-  virtual bool Prepare(const SegmentColumns& norms,
-                       const FieldProperties& field, bool has_freq) = 0;
+  virtual bool Prepare(const SegmentNorms& norms, const FieldProperties& field,
+                       bool has_freq) = 0;
 
   virtual void Reset() = 0;
 

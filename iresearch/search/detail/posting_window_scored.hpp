@@ -52,13 +52,13 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
  public:
   PostingWindowScored() = default;
 
-  PostingWindowScored(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingWindowScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                       bool has_score_bounds, const SegmentView& segment,
                       const TermReader& field, const ScoreArgs& args) {
     Prepare(meta, doc_in, has_score_bounds, segment, field, args);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     this->MakeScore(segment, field, args);

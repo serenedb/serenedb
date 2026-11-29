@@ -157,7 +157,7 @@ bool WindowTerms(std::span<const Term> terms,
     return false;
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
 }  // namespace irs::detail

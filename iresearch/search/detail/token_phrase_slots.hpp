@@ -54,7 +54,7 @@ class AnchorFreqsOf final : public AnchorFreqs {
  public:
   AnchorFreqsOf(const PostingMeta& meta, const SegmentView& segment,
                 const TermReader& field)
-    : _posting{meta, *DocOf(field), segment, field, ScoreArgs{}} {}
+    : _posting{meta, DocOf(field), segment, field, ScoreArgs{}} {}
 
   uint32_t At(doc_id_t doc) final {
     return _posting.Probe(doc) == doc ? _posting.Freq() : 0;
@@ -71,11 +71,11 @@ inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
     return nullptr;
   }
   const auto& field = query.Reader();
-  return Resolve(*DocOf(field),
-                 [&]<typename Input> -> std::unique_ptr<AnchorFreqs> {
-                   return std::make_unique<AnchorFreqsOf<Input>>(
-                     *meta, query.Segment(), field);
-                 });
+  return Resolve<InputAxis>(
+    DocOf(field), [&]<typename Input> -> std::unique_ptr<AnchorFreqs> {
+      return std::make_unique<AnchorFreqsOf<Input>>(*meta, query.Segment(),
+                                                    field);
+    });
 }
 
 class PhraseRows {

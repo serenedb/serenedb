@@ -54,12 +54,12 @@
 #include <duckdb/transaction/duck_transaction.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
@@ -301,7 +301,7 @@ bool Stale() { return std::getenv("SDB_BENCH_STALE") != nullptr; }
 struct ColSeg {
   std::filesystem::path path;
   irs::FileSizes sizes;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t bytes = 0;
   uint64_t ours = 0;
@@ -327,7 +327,7 @@ void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
 }
 
 void OpenReader(ColSeg& seg) {
-  seg.reader = std::make_unique<irs::ColReader>(
+  seg.reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), duckdb::FileSystem::GetFileSystem(CsDb()), seg.path.string(), kSeg,
     seg.sizes, duckdb::MappedFileAccess::RANDOM);
   seg.col = seg.reader->Column(kField);
@@ -437,8 +437,8 @@ irs::FileSizes ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
 Built Measure(duckdb::FileSystem& fs, std::string_view root,
               irs::FileSizes sizes, const ColArm& arm) {
   const auto& data = Data();
-  irs::ColReader reader{CsDb(), fs,    root,
-                        kSeg,   sizes, duckdb::MappedFileAccess::SEQUENTIAL};
+  irs::SegmentColumns reader{
+    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = reader.Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");

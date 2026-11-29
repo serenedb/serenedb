@@ -51,8 +51,8 @@
 #include "connector/search_table_backfill.h"
 #include "query/config_variable_names.h"
 #include "search/key_spec.h"
+#include "search/store_commit.h"
 #include "search/store_version.h"
-#include "search/table.h"
 
 namespace duckdb {
 
@@ -200,7 +200,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
   const std::vector<search::KeySpec>& KeySpecs() const noexcept {
     return _keys;
   }
-  search::TableRead RowsWithOwn(duckdb::ClientContext& context) const;
+  search::StoreRead RowsWithOwn(duckdb::ClientContext& context) const;
   void AdoptAsWritten(duckdb::ClientContext& context) const;
   bool PatchesColumns(std::span<const duckdb::PhysicalIndex> columns) const;
 

@@ -32,12 +32,12 @@
 #include <duckdb/common/types/vector_cache.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/text/fsst.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
@@ -158,7 +158,7 @@ std::string MakeSegDirectory(Corpus corpus, size_t arm) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
   uint64_t bytes = 0;
@@ -200,7 +200,7 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
-    slot->reader = std::make_unique<irs::ColReader>(
+    slot->reader = std::make_unique<irs::SegmentColumns>(
       CsDb(), fs, root, kSeg, tracker.Files()[irs::KindIndex(irs::kColFile)],
       duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);

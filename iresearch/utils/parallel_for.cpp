@@ -20,29 +20,10 @@
 
 #include "iresearch/utils/parallel_for.hpp"
 
-#include <algorithm>
-#include <atomic>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
-#include <duckdb/parallel/task_executor.hpp>
 
 namespace irs {
-namespace {
-
-class DrainTask final : public duckdb::BaseExecutorTask {
- public:
-  DrainTask(duckdb::TaskExecutor& executor, absl::FunctionRef<void()> drain)
-    : BaseExecutorTask{executor}, _drain{drain} {}
-
-  void ExecuteTask() final { _drain(); }
-
-  std::string TaskType() const final { return "ParallelFor"; }
-
- private:
-  absl::FunctionRef<void()> _drain;
-};
-
-}  // namespace
 
 Workers QueryWorkers(duckdb::ClientContext& context) {
   return {
@@ -66,35 +47,6 @@ Workers IoWorkers(duckdb::DatabaseInstance& db) {
     .queue = duckdb::TaskSchedulerType::ASYNC,
     .width = async,
   };
-}
-
-void ParallelFor(const Workers& workers, size_t count,
-                 absl::FunctionRef<void(size_t)> body) {
-  const auto tasks = std::min(count, workers.width);
-  if (tasks < 2) {
-    for (size_t i = 0; i != count; ++i) {
-      body(i);
-    }
-    return;
-  }
-  std::atomic<size_t> next = 0;
-  const auto drain = [&] {
-    for (auto i = next.fetch_add(1, std::memory_order_relaxed); i < count;
-         i = next.fetch_add(1, std::memory_order_relaxed)) {
-      try {
-        body(i);
-      } catch (...) {
-        next.store(count, std::memory_order_relaxed);
-        throw;
-      }
-    }
-  };
-  duckdb::TaskExecutor executor{workers.scheduler, workers.account,
-                                workers.queue};
-  for (size_t task = 0; task != tasks; ++task) {
-    executor.ScheduleTask(duckdb::make_uniq<DrainTask>(executor, drain));
-  }
-  executor.WorkOnTasks();
 }
 
 }  // namespace irs

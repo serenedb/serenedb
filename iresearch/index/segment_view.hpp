@@ -43,7 +43,6 @@ class SegmentPatches {
   ~SegmentPatches();
 
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
-  uint64_t Tick() const noexcept { return _tick; }
   doc_id_t Docs() const noexcept { return _docs; }
 
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
@@ -61,7 +60,6 @@ class SegmentPatches {
   const Overlay& Get(const Segment& segment) const;
 
   std::vector<FieldPatch> _fields;
-  uint64_t _tick = 0;
   doc_id_t _docs = 0;
   mutable BlockingOnce _built;
   mutable std::optional<Overlay> _overlay;
@@ -95,7 +93,7 @@ class SegmentView {
                     : _segment->Column(field);
   }
   NormReader::ptr Norms(field_id field) const {
-    return _segment->Columns().Norms(field);
+    return _segment->Index().Norms().Reader(field);
   }
   std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {

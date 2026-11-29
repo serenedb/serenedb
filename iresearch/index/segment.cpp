@@ -97,26 +97,63 @@ SegmentDirectory::SegmentDirectory(duckdb::DatabaseInstance& db,
 std::shared_ptr<const Segment> OpenWritten(
   std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
   uint64_t id, doc_id_t docs, std::unique_ptr<const SegmentColumns> columns,
-  IndexInputs index) {
-  const SegmentFiles files{.kinds = tracker.Kinds(), .sizes = tracker.Files()};
-  if (!directory->Pack()) {
-    auto parts = std::make_unique<const SegmentIndex>(
-      directory->Db(), directory->Root(), tracker.Name(), std::move(index),
-      &directory->Hnsw());
-    auto segment =
-      std::make_shared<const Segment>(std::move(directory), id, docs, files,
-                                      std::move(columns), std::move(parts));
-    tracker.Disown();
-    return segment;
+  IndexInputs index, KeptPart kept) {
+  const auto written = tracker.Kinds();
+  SegmentFiles files{
+    .columns = id, .index = id, .kinds = written, .sizes = tracker.Files()};
+  std::shared_ptr<const Segment::ColumnsPart> columns_part;
+  std::shared_ptr<const Segment::IndexPart> index_part;
+  if (kept.from) {
+    const auto& base = kept.from->Files();
+    const bool keep_columns = kept.part == SegmentPart::Columns;
+    const auto mask = keep_columns ? kColumnFiles : kIndexFiles;
+    SDB_ASSERT((written & mask) == 0);
+    if (keep_columns) {
+      files.columns = base.columns;
+      columns_part = kept.from->_columns;
+    } else {
+      files.index = base.index;
+      index_part = kept.from->_index;
+    }
+    files.kinds |= base.kinds & mask;
+    for (size_t kind = 0; kind != kFileKinds; ++kind) {
+      if ((mask & (1U << kind)) != 0) {
+        files.sizes[kind] = base.sizes[kind];
+      }
+    }
   }
-  columns.reset();
-  index = {};
-  CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), files.kinds);
-  auto segment =
-    std::make_shared<const Segment>(std::move(directory), id, docs, files);
+  const auto hold = [&](uint8_t kinds) {
+    return std::make_shared<const SegmentFileHold>(directory, id,
+                                                   written & kinds);
+  };
+  const bool pack = directory->Pack();
+  if (pack) {
+    columns.reset();
+    index = {};
+    CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
+  }
+  if (!columns_part) {
+    columns_part =
+      pack ? std::make_shared<const Segment::ColumnsPart>(hold(kColumnFiles))
+           : std::make_shared<const Segment::ColumnsPart>(hold(kColumnFiles),
+                                                          std::move(columns));
+  }
+  if (!index_part) {
+    index_part =
+      pack ? std::make_shared<const Segment::IndexPart>(hold(kIndexFiles))
+           : std::make_shared<const Segment::IndexPart>(
+               hold(kIndexFiles),
+               std::make_unique<const SegmentIndex>(
+                 directory->Db(), std::move(index), &directory->Hnsw()));
+  }
+  std::shared_ptr<const Segment> segment{
+    new Segment{std::move(columns_part), std::move(index_part), docs, files,
+                SegmentBytes(files.sizes)}};
   tracker.Disown();
-  segment->Columns();
-  segment->Index();
+  if (pack) {
+    segment->Columns();
+    segment->Index();
+  }
   return segment;
 }
 
@@ -127,8 +164,7 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
   for (const auto& [segment, deleted] : segments) {
-    for (const auto& name :
-         SegmentFileNames(FileName(segment->Id()), segment->Files().kinds)) {
+    for (const auto& name : SegmentFileNames(segment->Files())) {
       files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
     }
   }
@@ -137,8 +173,9 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
 }
 
 SegmentFileHold::SegmentFileHold(
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t id, uint8_t kinds)
-  : _directory{std::move(directory)}, _id{id}, _kinds{kinds} {
+  std::shared_ptr<const SegmentDirectory> directory, uint64_t number,
+  uint8_t kinds)
+  : _directory{std::move(directory)}, _number{number}, _kinds{kinds} {
   if (const auto& released = _directory->Released()) {
     released->Acquire();
   }
@@ -146,72 +183,62 @@ SegmentFileHold::SegmentFileHold(
 
 SegmentFileHold::~SegmentFileHold() {
   if (const auto& released = _directory->Released()) {
-    released->Release(FileName(_id), _kinds);
+    released->Release(FileName(_number), _kinds);
   }
 }
 
-Segment::Segment(std::shared_ptr<const SegmentFileHold> hold, uint64_t id,
-                 doc_id_t docs, SegmentFiles files)
-  : _hold{std::move(hold)},
-    _id{id},
-    _bytes{SegmentBytes(files.sizes)},
+Segment::Segment(std::shared_ptr<const ColumnsPart> columns,
+                 std::shared_ptr<const IndexPart> index, doc_id_t docs,
+                 SegmentFiles files, uint64_t bytes)
+  : _columns{std::move(columns)},
+    _index{std::move(index)},
     _files{files},
+    _bytes{bytes},
     _docs{docs} {}
 
-Segment::Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+Segment::Segment(std::shared_ptr<const SegmentDirectory> directory,
                  doc_id_t docs, SegmentFiles files)
-  : Segment{std::make_shared<const SegmentFileHold>(std::move(directory), id,
-                                                    files.kinds),
-            id, docs, files} {}
-
-Segment::Segment(std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-                 doc_id_t docs, SegmentFiles files,
-                 std::unique_ptr<const SegmentColumns> columns,
-                 std::unique_ptr<const SegmentIndex> index)
-  : Segment{std::move(directory), id, docs, files} {
-  _columns = std::move(columns);
-  _columns_once.Call([] {});
-  _index = std::move(index);
-  _index_once.Call([] {});
-}
+  : Segment{
+      std::make_shared<const ColumnsPart>(
+        std::make_shared<const SegmentFileHold>(directory, files.columns,
+                                                files.kinds & kColumnFiles)),
+      std::make_shared<const IndexPart>(std::make_shared<const SegmentFileHold>(
+        std::move(directory), files.index, files.kinds & kIndexFiles)),
+      docs, files, SegmentBytes(files.sizes)} {}
 
 Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
                  std::unique_ptr<const SegmentColumns> columns,
                  std::unique_ptr<const SegmentIndex> index)
-  : _id{id},
-    _bytes{bytes},
-    _docs{docs},
-    _columns{std::move(columns)},
-    _index{std::move(index)} {
-  _columns_once.Call([] {});
-  _index_once.Call([] {});
-}
+  : Segment{std::make_shared<const ColumnsPart>(nullptr, std::move(columns)),
+            std::make_shared<const IndexPart>(nullptr, std::move(index)), docs,
+            SegmentFiles{.columns = id, .index = id}, bytes} {}
 
 Segment::~Segment() = default;
 
 std::shared_ptr<const Segment> Segment::Reopened() const {
-  SDB_ASSERT(_hold);
-  return std::shared_ptr<const Segment>{new Segment{_hold, _id, _docs, _files}};
+  SDB_ASSERT(!InMemory());
+  return std::shared_ptr<const Segment>{new Segment{
+    std::make_shared<const ColumnsPart>(_columns->Hold()),
+    std::make_shared<const IndexPart>(_index->Hold()), _docs, _files, _bytes}};
 }
 
 const SegmentColumns& Segment::Columns() const {
-  _columns_once.Call([&] {
+  return _columns->Get([&] {
     const auto& directory = Directory();
-    _columns = std::make_unique<const SegmentColumns>(
-      directory.Db(), directory.Fs(), directory.Root(), FileName(_id),
-      _files.sizes[KindIndex(kColFile)], duckdb::MappedFileAccess::RANDOM);
+    return std::make_unique<const SegmentColumns>(
+      directory.Db(), directory.Fs(), directory.Root(),
+      FileName(_files.columns), _files.sizes[KindIndex(kColFile)],
+      duckdb::MappedFileAccess::RANDOM);
   });
-  return *_columns;
 }
 
 const SegmentIndex& Segment::Index() const {
-  _index_once.Call([&] {
+  return _index->Get([&] {
     const auto& directory = Directory();
-    _index = std::make_unique<const SegmentIndex>(
-      directory.Db(), directory.Fs(), directory.Root(), FileName(_id),
+    return std::make_unique<const SegmentIndex>(
+      directory.Db(), directory.Fs(), directory.Root(), FileName(_files.index),
       _files.sizes, &directory.Hnsw());
   });
-  return *_index;
 }
 
 const TermReader* Segment::Field(field_id field, DictRef dict) const {

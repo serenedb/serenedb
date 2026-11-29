@@ -88,7 +88,7 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
   template<typename Input, typename Exclude, typename ExcludeArgs>
   static Result MakeExcludedPosting(const Context& ctx, ExcludeArgs&& negated,
                                     const irs::detail::PostingClause& posting,
-                                    const duckdb::InputFile& doc,
+                                    const duckdb::InputFile* doc,
                                     const SegmentView& segment,
                                     const TermReader& own,
                                     const irs::detail::ScoreRecipe& recipe) {

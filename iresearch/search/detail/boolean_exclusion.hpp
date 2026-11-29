@@ -64,29 +64,31 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
         ScoresPerDocTerm(must.front())) {
       const auto& posting = must.front();
       const auto& own = *posting.state.reader;
-      const auto& doc = *DocOf(own);
+      const auto* const doc = DocOf(own);
       const auto recipe = RecipeOf<Family>(segment, ctx);
-      return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
-        return BuildExcludesOf<Result<Family>, Input, P>(
-          Family::kRoot ? ExcludeUse::PerBlock : ExcludeUse::PerDoc, excludes,
-          exclude_filters, nullptr, segment, candidates, candidates,
-          [&]<typename Exclude>(auto&& negated) -> Result<Family> {
-            if constexpr (Family::kRoot) {
-              return Family::template MakeExcludedPosting<Input, Exclude>(
-                ctx, std::forward<decltype(negated)>(negated), posting, doc,
-                segment, own, recipe);
-            } else {
-              return Family::template MakeSparse<
-                PostingLeadScored<Input>, utils::Empty, utils::Empty, Exclude>(
-                ctx, merge, Inherited{},
-                std::forward_as_tuple(
-                  posting.state.cookie, doc, segment, own,
-                  recipe.Args(posting.stats, posting.boost)),
-                std::forward_as_tuple(), std::forward_as_tuple(),
-                std::forward<decltype(negated)>(negated));
-            }
-          });
-      });
+      return Resolve<InputAxis, P>(
+        DocOf(own), [&]<typename Input> -> Result<Family> {
+          return BuildExcludesOf<Result<Family>, Input, P>(
+            Family::kRoot ? ExcludeUse::PerBlock : ExcludeUse::PerDoc, excludes,
+            exclude_filters, nullptr, segment, candidates, candidates,
+            [&]<typename Exclude>(auto&& negated) -> Result<Family> {
+              if constexpr (Family::kRoot) {
+                return Family::template MakeExcludedPosting<Input, Exclude>(
+                  ctx, std::forward<decltype(negated)>(negated), posting, doc,
+                  segment, own, recipe);
+              } else {
+                return Family::template MakeSparse<PostingLeadScored<Input>,
+                                                   utils::Empty, utils::Empty,
+                                                   Exclude>(
+                  ctx, merge, Inherited{},
+                  std::forward_as_tuple(
+                    posting.state.cookie, doc, segment, own,
+                    recipe.Args(posting.stats, posting.boost)),
+                  std::forward_as_tuple(), std::forward_as_tuple(),
+                  std::forward<decltype(negated)>(negated));
+              }
+            });
+        });
     }
     auto include =
       RequiredMaker<lead::Family, ScoredCtx, Restrict<P, InputAxis>>::Make(

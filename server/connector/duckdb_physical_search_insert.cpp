@@ -91,7 +91,7 @@ struct SearchUpsertLocalState final : SearchInsertLocalState {
   irs::DocRemovalBuilder replaced;
   search::UnitRows unit_rows;
   search::ConflictArbiter::Scratch conflict;
-  std::optional<search::UnitPatchBuilder> patches;
+  std::optional<search::SegmentPatchBuilder> patches;
 };
 
 void ReportProgress(duckdb::ExecutionContext& context,
@@ -376,7 +376,7 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   if (!_patched.empty()) {
     absl::c_sort(order);
     if (!lstate.patches) {
-      std::vector<search::UnitPatchBuilder::Column> columns;
+      std::vector<search::SegmentPatchBuilder::Column> columns;
       columns.reserve(_patched.size());
       for (const auto& column : _patched) {
         columns.push_back({.field = column.field, .type = column.type});

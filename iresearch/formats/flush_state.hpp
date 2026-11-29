@@ -30,14 +30,11 @@
 
 namespace irs {
 
-class SegmentColumns;
+class SegmentNorms;
 
 struct FlushState {
   FileTracker& tracker;
-  // In-flight norm reader source (SegmentWriter during initial flush,
-  // null during merge). Posting writers consult it to read per-doc norms
-  // for score bounds while the segment is still being written.
-  const SegmentColumns* norms{};
+  const SegmentNorms* norms{};
   ScorerPtr scorer = nullptr;
   const size_t doc_count;
   IndexFeatures index_features{IndexFeatures::None};

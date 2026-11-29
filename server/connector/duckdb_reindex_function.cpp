@@ -886,7 +886,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
                           const ReindexTarget& target,
                           const std::shared_ptr<search::Store>& storage) {
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
-  const auto state = storage->GetTable().State();
+  const auto state = storage->State();
   const auto& manifest = state->manifest;
   std::optional<Source> src;
   if (manifest) {

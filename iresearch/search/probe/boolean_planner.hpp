@@ -66,13 +66,15 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
       if constexpr (detail::kScores<Scoring>) {
         if (detail::ScoresPerDocTerm(posting)) {
           const auto& own = *posting.state.reader;
-          const auto& doc = *detail::DocOf(own);
-          return Resolve<P>(doc, [&]<typename Input> -> Node::ptr {
-            return make.template operator()<detail::PostingProbeScored<Input>>(
-              std::forward_as_tuple(
-                posting.state.cookie, doc, segment, own,
-                scoring.recipe.Args(posting.stats, posting.boost)));
-          });
+          const auto* const doc = detail::DocOf(own);
+          return Resolve<InputAxis, P>(
+            detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+              return make
+                .template operator()<detail::PostingProbeScored<Input>>(
+                  std::forward_as_tuple(
+                    posting.state.cookie, doc, segment, own,
+                    scoring.recipe.Args(posting.stats, posting.boost)));
+            });
         }
       } else {
         return ResolvePostingDocs<Node::ptr, P>(

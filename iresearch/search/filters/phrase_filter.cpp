@@ -505,8 +505,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   state.reader = reader;
   const ColumnReader* column = nullptr;
   if (!detail::ResolvePhrase(reader, state.handles)) {
-    if (!field_limits::valid(options.text()) || !reader ||
-        !detail::DocOf(*reader)) {
+    if (!field_limits::valid(options.text()) || !reader) {
       return QueryBuilder::Empty();
     }
     column = segment.Column(options.text());

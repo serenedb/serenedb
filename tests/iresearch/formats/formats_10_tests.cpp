@@ -26,14 +26,13 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/formats/reader_state.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -97,14 +96,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
     // read postings
     {
-      const auto meta = dir->Meta("segment_name");
-
-      const irs::ReaderState state{
-        .db = dir->Db(),
-        .fs = dir->Fs(),
-        .root = dir->Root(),
-        .meta = meta,
-      };
+      const auto postings = tests::OpenPostings(*dir, "segment_name");
 
       const auto in_file =
         dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -114,7 +106,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
       // prepare reader
       irs::PostingsReader reader;
-      reader.prepare(state);
+      reader.Open(postings);
 
       auto records = tests::ReadRecords(in);
       const auto* begin = records.data.get();
@@ -321,14 +313,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // read postings
   {
-    const auto meta = dir().Meta("segment_name");
-
-    const irs::ReaderState state{
-      .db = dir().Db(),
-      .fs = dir().Fs(),
-      .root = dir().Root(),
-      .meta = meta,
-    };
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
     const auto in_file =
       dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -337,7 +322,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state);
+    reader.Open(postings);
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -452,14 +437,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
   // read postings
   {
-    const auto meta = dir().Meta("segment_name");
-
-    const irs::ReaderState state{
-      .db = dir().Db(),
-      .fs = dir().Fs(),
-      .root = dir().Root(),
-      .meta = meta,
-    };
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
     const auto in_file =
       dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -468,7 +446,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state);
+    reader.Open(postings);
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -750,22 +728,13 @@ TEST_P(Format10TestCase, ires336) {
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
   }
 
-  const auto meta = dir->Meta(segment_name);
+  const auto index = dir->OpenIndex(segment_name);
 
-  irs::IdxReader idx_reader{dir->Fs(), dir->Root(), segment_name,
-                            irs::SizesOf(meta, irs::kIdxFile), nullptr};
-  irs::term_dict::FieldReader fr_obj;
-  auto* fr = &fr_obj;
-  fr->prepare(irs::ReaderState{.db = dir->Db(),
-                               .fs = dir->Fs(),
-                               .root = dir->Root(),
-                               .meta = meta,
-                               .idx = &idx_reader});
+  const auto fields = index->Fields(field_meta.id);
 
-  const auto fields = fr->fields(field_meta.id);
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
@@ -959,14 +928,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
 
       // read postings and test reset
       {
-        const auto meta = dir->Meta("segment_name");
-
-        const irs::ReaderState state{
-          .db = dir->Db(),
-          .fs = dir->Fs(),
-          .root = dir->Root(),
-          .meta = meta,
-        };
+        const auto postings = tests::OpenPostings(*dir, "segment_name");
 
         const auto in_file =
           dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -975,7 +937,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
         const auto tmp = irs::ReadString<std::string>(in);
 
         irs::PostingsReader reader;
-        reader.prepare(state);
+        reader.Open(postings);
 
         auto records = tests::ReadRecords(in);
         const auto* begin = records.data.get();

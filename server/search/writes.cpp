@@ -460,8 +460,8 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
     rank += docs;
     w.own_segments.push_back(segment);
   }
-  CarryUnitPatches(changes.patches, rows_id,
-                   std::span{w.own_maps}.subspan(first_map));
+  CarrySegmentPatches(changes.patches, rows_id,
+                      std::span{w.own_maps}.subspan(first_map));
   w.transactions.push_back(std::move(trx));
   changes.ClearBufferedRows();
   ++w.rows_generation;
@@ -476,7 +476,7 @@ bool OwnUnit(const StoreWrites& w, uint64_t unit) {
 }
 
 bool ReadsPatchedColumn(const catalog::InvertedIndexConfig& config,
-                        const UnitPatch& patch) {
+                        const SegmentPatch& patch) {
   return absl::c_any_of(patch.fields, [&](const irs::FieldPatch& field) {
     return config.ReadsColumn(field.field);
   });
@@ -504,9 +504,8 @@ StoreWrites& Writes::EnsureStoreWrites(const std::shared_ptr<Store>& store) {
   auto& w = _writes[store->GetId()];
   if (!w.store) {
     w.store = store;
-    if (store->HasTable()) {
-      const auto* state =
-        store->GetTable().VersionAt(Snapshot(), _walks).state.get();
+    if (store->HasVersions()) {
+      const auto* state = store->VersionAt(Snapshot(), _walks).state.get();
       w.pin.emplace(
         StoreWrites::Pin{.state = state, .manifest = state->manifest.get()});
       w.pinned.store(&*w.pin, std::memory_order_relaxed);
@@ -647,8 +646,8 @@ void Writes::RewriteOwn(
       w.changes.removals,
       [&](uint64_t segment) { return absl::c_linear_search(own, segment); },
       [](const irs::DocumentMask&) {});
-    std::erase_if(w.changes.patches, [&](const UnitPatch& patch) {
-      return absl::c_linear_search(own, patch.unit);
+    std::erase_if(w.changes.patches, [&](const SegmentPatch& patch) {
+      return absl::c_linear_search(own, patch.segment);
     });
     w.changes.ClearBufferedRows();
     w.changes.column_ids.clear();
@@ -672,13 +671,14 @@ void Writes::TakeIndexedPatches(
     return;
   }
   const auto& pin = EnsurePin(context, *w);
-  std::vector<UnitPatch> taken;
+  std::vector<SegmentPatch> taken;
   {
     absl::MutexLock lock{&w->mutex};
     auto& patches = w->changes.patches;
     const auto kept =
-      absl::c_stable_partition(patches, [&](const UnitPatch& patch) {
-        return OwnUnit(*w, patch.unit) || !ReadsPatchedColumn(*config, patch);
+      absl::c_stable_partition(patches, [&](const SegmentPatch& patch) {
+        return OwnUnit(*w, patch.segment) ||
+               !ReadsPatchedColumn(*config, patch);
       });
     taken.assign(std::make_move_iterator(kept),
                  std::make_move_iterator(patches.end()));
@@ -688,7 +688,7 @@ void Writes::TakeIndexedPatches(
   const auto unit = [&](size_t index) { return segments[index].Id(); };
   for (const auto& patch : ResolvePatches(*pin.state, std::move(taken))) {
     size_t index = 0;
-    for (; unit(index) != patch.unit; ++index) {
+    for (; unit(index) != patch.segment; ++index) {
       SDB_ASSERT(index + 1 < segments.size());
     }
     feed(pin.Version(), index, PatchedDocs(patch));
@@ -728,7 +728,7 @@ const StoreWrites::Pin& Writes::EnsurePin(duckdb::ClientContext& context,
   if (w.rebuilt_newer) {
     ThrowConcurrentUpdate();
   }
-  const auto& table = w.store->GetTable();
+  const auto& table = *w.store;
   const auto snapshot = Snapshot();
   const StoreVersion* state = nullptr;
   if (w.rebuilt && w.rebuilt->tick > snapshot) {
@@ -752,7 +752,7 @@ const StoreWrites::Pin& Writes::EnsurePin(duckdb::ClientContext& context,
 }
 
 ReadView Writes::Read(duckdb::ClientContext& context, Store& store) {
-  const auto& table = store.GetTable();
+  const auto& table = store;
   if (auto* w = FindStoreWrites(store.GetId())) {
     const auto& pin = EnsurePin(context, *w);
     return {
@@ -774,7 +774,7 @@ bool Writes::HasOwnWrites(const Store& store) {
 }
 
 Tick Writes::PlanVersion(const Store& store) {
-  const auto last = store.GetTable().LastWrite();
+  const auto last = store.LastWrite();
   return HasOwnWrites(store) || last > Snapshot()
            ? catalog::Transactions::Get().NextId()
            : last;
@@ -783,7 +783,7 @@ Tick Writes::PlanVersion(const Store& store) {
 Tick Writes::LayoutVersion(const Store& store) {
   return HasOwnWrites(store)
            ? catalog::Transactions::Get().NextId()
-           : store.GetTable().VersionAt(Snapshot(), _walks).state->layout;
+           : store.VersionAt(Snapshot(), _walks).state->layout;
 }
 
 const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
@@ -896,7 +896,7 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
 }
 
 void Writes::AddPatches(const std::shared_ptr<Store>& store,
-                        std::vector<UnitPatch>&& patches) {
+                        std::vector<SegmentPatch>&& patches) {
   auto& w = EnsureStoreWrites(store);
   std::vector<irs::DocumentMask> patched;
   patched.reserve(patches.size());
@@ -910,9 +910,9 @@ void Writes::AddPatches(const std::shared_ptr<Store>& store,
   changed->groups.reserve(patches.size());
   for (size_t p = 0; p != patches.size(); ++p) {
     auto& patch = patches[p];
-    if (patch.unit < rows_id) {
+    if (patch.segment < rows_id) {
       auto& group = changed->groups.emplace_back(irs::DocRemoval::Group{
-        .segment = patch.unit,
+        .segment = patch.segment,
         .docs = std::move(patched[p]),
       });
       if (patch.same_rows) {
@@ -920,12 +920,12 @@ void Writes::AddPatches(const std::shared_ptr<Store>& store,
           std::shared_ptr<const irs::DocumentMask>{changed, &group.docs}};
       }
     }
-    std::vector<UnitPatch> added;
+    std::vector<SegmentPatch> added;
     added.push_back(std::move(patch));
-    if (added.front().unit > rows_id) {
-      CarryUnitPatches(added, added.front().unit, w.own_maps);
+    if (added.front().segment > rows_id) {
+      CarrySegmentPatches(added, added.front().segment, w.own_maps);
     }
-    MergeUnitPatches(w.changes.patches, std::move(added));
+    MergeSegmentPatches(w.changes.patches, std::move(added));
   }
   if (!changed->groups.empty()) {
     AddChanged(w, Snapshot(), std::move(changed));
@@ -936,7 +936,7 @@ void Writes::CheckChanged(const StoreWrites& w,
                           std::span<const StoreWrites::ChangedRows> changed) {
   for (const auto& [snapshot, rows] : changed) {
     for (const auto& removal : rows) {
-      if (const auto tick = w.store->GetTable().Conflict(*removal, snapshot)) {
+      if (const auto tick = w.store->Conflict(*removal, snapshot)) {
         _conflict = std::max(_conflict, tick);
         ThrowConcurrentUpdate();
       }
@@ -949,9 +949,9 @@ void Writes::ThrowDuplicateOrConflict(duckdb::ClientContext& context,
                                       std::string_view key, bool upsert) {
   CheckChanged(w, w.changed);
   if (upsert) {
-    const auto& table = w.store->GetTable();
+    const auto& table = *w.store;
     const auto committed = [&](std::shared_ptr<const StoreVersion> state) {
-      const LiveUnits live{std::move(state), w.changes.removals};
+      const LiveSegments live{std::move(state), w.changes.removals};
       KeyProbe probe{spec.key.field};
       probe.AddLive(live);
       return probe.Exists(key);
@@ -1031,14 +1031,15 @@ void Writes::SetManifest(const std::shared_ptr<Store>& store,
 namespace {
 
 KeyProbe::Segment OwnSegmentSource(const irs::WrittenSegment& segment,
-                                   const LiveUnits& live) {
+                                   const LiveSegments& live) {
   const auto id = segment.segment->Id();
   return {.unit = id, .sub = segment.View(), .removed = live.Removed(id)};
 }
 
 // The rows of `w` that are not committed yet: its own segments, and the rows
 // it buffers or, once its commit is prepared, sealed into its piece.
-void AddOwnRows(KeyProbe& probe, const StoreWrites& w, const LiveUnits& live) {
+void AddOwnRows(KeyProbe& probe, const StoreWrites& w,
+                const LiveSegments& live) {
   for (const auto& segment : w.own_segments) {
     probe.Add(OwnSegmentSource(segment, live));
   }
@@ -1108,13 +1109,13 @@ class TableRows {
   TableRows(const Store& store, const StoreWrites* own)
     : _own{own},
       _live{
-        store.GetTable().State(),
+        store.State(),
         own
           ? std::span<const std::shared_ptr<const irs::DocRemoval>>{own->changes
                                                                       .removals}
           : std::span<const std::shared_ptr<const irs::DocRemoval>>{}} {}
 
-  const LiveUnits& Live() const noexcept { return _live; }
+  const LiveSegments& Live() const noexcept { return _live; }
 
   KeyProbe Probe(irs::field_id field) const {
     KeyProbe probe{field};
@@ -1127,12 +1128,12 @@ class TableRows {
 
  private:
   const StoreWrites* _own;
-  LiveUnits _live;
+  LiveSegments _live;
 };
 
 // The keys of the rows of `w` under `field` that are not committed yet.
 std::vector<duckdb::string_t> OwnKeys(const StoreWrites& w, irs::field_id field,
-                                      const LiveUnits& live,
+                                      const LiveSegments& live,
                                       duckdb::StringHeap& heap) {
   std::vector<duckdb::string_t> keys;
   std::vector<KeyProbe::Segment> segments;
@@ -1155,15 +1156,15 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
   if (w.verified_keys.empty()) {
     return;
   }
-  const LiveUnits now{w.store->GetTable().State(), w.changes.removals};
+  const LiveSegments now{w.store->State(), w.changes.removals};
   for (const auto& verified : w.verified_keys) {
     if (verified.state == now.State() || !enforced(verified.spec)) {
       continue;
     }
-    const LiveUnits seen{verified.state, {}};
+    const LiveSegments seen{verified.state, {}};
     const auto added = [&](uint64_t unit) { return !seen.Find(unit); };
     std::vector<KeyProbe::Segment> segments;
-    for (const auto& unit : now.Units()) {
+    for (const auto& unit : now.Segments()) {
       if (added(unit.segment->Id())) {
         segments.push_back({.unit = unit.segment->Id(),
                             .sub = *unit.segment,
@@ -1229,8 +1230,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
       const auto& store = *child.table->Storage();
       const auto changed = [&] {
         const auto it = w.related_checked.find(store.GetId());
-        return it == w.related_checked.end() ||
-               it->second != store.GetTable().State();
+        return it == w.related_checked.end() || it->second != store.State();
       };
       const size_t begin = commit && changed() ? 0 : removed.checked;
       if (begin == removed.keys.size()) {
@@ -1327,7 +1327,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       }
     }
   }
-  LiveUnits live{store.GetTable().State(), w.changes.removals};
+  LiveSegments live{store.State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
   std::vector<KeyProbe::Segment> segments;
   for (size_t i = w.checked_segments; i < w.own_segments.size(); ++i) {
@@ -1818,10 +1818,10 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   if (w.keys.empty() && !w.removed_rows && !w.changes.truncate) {
     return;
   }
-  std::optional<LiveUnits> live;
-  const auto now = [&]() -> const LiveUnits& {
+  std::optional<LiveSegments> live;
+  const auto now = [&]() -> const LiveSegments& {
     if (!live) {
-      live.emplace(w.store->GetTable().State(), w.changes.removals);
+      live.emplace(w.store->State(), w.changes.removals);
     }
     return *live;
   };
@@ -1863,8 +1863,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
     if (parent) {
       const auto& store = *parent->Storage();
       const auto it = w.related_checked.find(store.GetId());
-      if (it != w.related_checked.end() &&
-          it->second == store.GetTable().State()) {
+      if (it != w.related_checked.end() && it->second == store.State()) {
         continue;
       }
     }
@@ -1930,7 +1929,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
                         });
         }
       };
-      for (const auto& unit : now().Units()) {
+      for (const auto& unit : now().Segments()) {
         collect(*unit.segment, unit.removed);
       }
       for (const auto& segment : w.own_segments) {
@@ -1947,8 +1946,8 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   }
 }
 
-TableRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
-  const auto& table = store.GetTable();
+StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
+  const auto& table = store;
   auto* w = FindStoreWrites(store.GetId());
   if (!w) {
     return table.Read({});
@@ -2026,7 +2025,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
                     .target = piece.id,
                     .mask = std::move(removed),
                     .rank_end = docs}};
-      CarryUnitPatches(changes.patches, rows_id, sealed);
+      CarrySegmentPatches(changes.patches, rows_id, sealed);
       changes.ClearBufferedRows();
     }
     parallel(changes.patches.size(),
@@ -2070,13 +2069,13 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     }
     if (const auto config = w.store->Config();
         config &&
-        absl::c_any_of(w.changes.patches, [&](const UnitPatch& patch) {
+        absl::c_any_of(w.changes.patches, [&](const SegmentPatch& patch) {
           return ReadsPatchedColumn(*config, patch);
         })) {
       ThrowConcurrentUpdate();
     }
     SDB_PARK_ONCE_ON_FAILURE("search_commit_validated");
-    auto& table = w.store->GetTable();
+    auto& table = *w.store;
     CheckChanged(w, w.changed);
     for (auto& removal : w.changes.removals) {
       removal = table.Resolve(removal);
@@ -2100,7 +2099,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   const auto latest = [&](const ReferenceCheck& check) {
     const auto* parent =
       ReferencedTable(*check.table, check.spec, Latest(*check.table));
-    return parent ? parent->Storage()->GetTable().State() : nullptr;
+    return parent ? parent->Storage()->State() : nullptr;
   };
   for (const auto& check : _reference_checks) {
     if (latest(check) != check.referenced) {
@@ -2112,15 +2111,15 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     if (!w.prepared) {
       continue;
     }
-    w.commit = TableCommit{.piece = std::move(w.piece),
+    w.commit = StoreCommit{.piece = std::move(w.piece),
                            .segments = std::move(w.own_segments),
                            .removals = std::move(w.changes.removals),
                            .patches = std::move(w.changes.patches),
                            .manifest = std::move(w.manifest)};
     if (Logged(w)) {
-      sections.push_back({.owner = w.owner,
-                          .delta = w.store->GetTable().CommitDelta(
-                            w.commit, std::move(w.rows))});
+      sections.push_back(
+        {.owner = w.owner,
+         .delta = w.store->CommitDelta(w.commit, std::move(w.rows))});
     }
   }
   return sections;
@@ -2146,12 +2145,12 @@ std::vector<absl::Mutex*> Writes::CommitMutexes(
   std::vector<absl::Mutex*> mutexes;
   for (const auto& [store_id, w] : _writes) {
     if (w.prepared || !w.verified_keys.empty()) {
-      mutexes.push_back(&w.store->GetTable().CommitMutex());
+      mutexes.push_back(&w.store->CommitMutex());
     }
   }
   for (const auto& store : layouts) {
-    if (store->HasTable()) {
-      mutexes.push_back(&store->GetTable().CommitMutex());
+    if (store->HasVersions()) {
+      mutexes.push_back(&store->CommitMutex());
     }
   }
   absl::c_sort(mutexes);
@@ -2170,7 +2169,7 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
     }
     if (w.prepared) {
       try {
-        auto& table = w.store->GetTable();
+        auto& table = *w.store;
         if (!w.commit.segments.empty()) {
           w.store->NudgeCompaction();
         }

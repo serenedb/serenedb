@@ -304,13 +304,13 @@ class PostingLeaf {
     }
   }
 
-  bool OpenList(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  bool OpenList(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 IndexFeatures layout, bool bounds, bool scans = false) {
     SDB_ASSERT(meta.docs_count != 0);
     if (meta.docs_count == 1) {
       return false;
     }
-    OpenInput(meta, doc_in, bounds, scans);
+    OpenInput(meta, *doc_in, bounds, scans);
     ArmWalk(meta, layout, bounds);
     return true;
   }

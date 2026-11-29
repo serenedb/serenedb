@@ -42,7 +42,7 @@ Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
   }
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   auto disjunction = detail::builder::MakeDisjunctionOfTerms<Family>(
-    terms, nullptr, *doc, docs_count, ctx);
+    terms, nullptr, doc, docs_count, ctx);
   if (!disjunction) {
     return {};
   }

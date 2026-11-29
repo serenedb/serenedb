@@ -64,8 +64,8 @@ uint32_t Claim(std::atomic_uint32_t& mark, uint32_t end) noexcept {
   return std::min(declared, end);
 }
 
-UnitRows RowGroupRows(const SegmentWork& work, uint32_t rg) {
-  return {.begin = work.groups.Begin(rg), .end = work.groups.End(rg)};
+UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
+  return {.begin = groups.Begin(rg), .end = groups.End(rg)};
 }
 
 uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
@@ -91,96 +91,111 @@ bool Cached(const irs::SegmentColumns& col_reader,
   });
 }
 
-void DeclareRowGroups(ScanGlobalState& g, const AheadScratch& scratch,
-                      uint32_t seg, uint32_t from, uint32_t to) {
-  const auto& sub = g.reader[seg];
-  SDB_ASSERT(sub.Docs() != 0);
-  const auto& work = g.Segment(seg);
-  if (from >= to || work.dead) {
-    return;
-  }
-  const auto& columns = sub.Base().Columns();
-  bool classified = g.col_filters.empty() && !g.pushed_filters;
-  scratch.checks.Clear();
+void DeclareMorsels(ScanGlobalState& g, const AheadScratch& scratch,
+                    uint32_t begin, uint32_t end, uint64_t budget) {
   auto& extents = scratch.extents;
-  extents.clear();
-  for (auto rg = from; rg != to; ++rg) {
-    const auto kept = extents.size();
-    const auto group = RowGroupRows(work, rg);
-    CollectRowGroup(columns, g.ahead_fields, group, extents);
-    if (Cached(columns, std::span{extents}.subspan(kept))) {
-      extents.resize(kept);
-      continue;
-    }
-    if (!classified) {
-      ClassifySegmentColFilters(sub, g, g.col_filters, scratch.states,
-                                scratch.cls, false);
-      if (scratch.cls.segment_dead) {
-        return;
+  for (auto i = begin; i < end && budget != 0;) {
+    const auto run_end = std::min(end, g.morsels.RunEnd(i));
+    const auto seg = g.morsels[i].seg;
+    const auto& sub = g.reader[seg];
+    SDB_ASSERT(sub.Docs() != 0);
+    const auto& columns = sub.Base().Columns();
+    const auto& groups = g.segments[seg].groups;
+    bool classified = g.col_filters.empty() && !g.pushed_filters;
+    bool dead = false;
+    scratch.checks.Clear();
+    extents.clear();
+    for (; i < run_end && budget != 0 && !dead; ++i) {
+      const auto morsel = g.morsels[i];
+      for (auto rg = morsel.rg_begin; rg != morsel.rg_end && budget != 0;
+           ++rg) {
+        --budget;
+        const auto kept = extents.size();
+        const auto group = RowGroupRows(groups, rg);
+        CollectRowGroup(columns, g.ahead_fields, group, extents);
+        if (Cached(columns, std::span{extents}.subspan(kept))) {
+          extents.resize(kept);
+          continue;
+        }
+        if (!classified) {
+          ClassifySegmentColFilters(sub, g, g.col_filters, scratch.states,
+                                    scratch.cls, false);
+          if (scratch.cls.segment_dead) {
+            dead = true;
+            break;
+          }
+          BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
+                              scratch.states, scratch.checks);
+          classified = true;
+        }
+        if (!RowGroupLive(scratch.context, scratch.checks, group.begin,
+                          group.end)) {
+          extents.resize(kept);
+        }
       }
-      BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
-                          scratch.states, scratch.checks);
-      classified = true;
     }
-    if (!RowGroupLive(scratch.context, scratch.checks, group.begin,
-                      group.end)) {
-      extents.resize(kept);
+    i = run_end;
+    if (!dead && !extents.empty()) {
+      columns.File()->Prefetch(extents);
     }
-  }
-  if (!extents.empty()) {
-    columns.File()->Prefetch(extents);
   }
 }
 
-void DeclareNextSegments(ScanGlobalState& g, const AheadScratch& scratch) {
-  const auto claimed =
-    std::min(g.next_segment.load(std::memory_order_relaxed), g.live_segments);
-  auto end = claimed;
-  while (end != g.live_segments &&
-         g.ahead_before[end] - g.ahead_before[claimed] < g.ahead_rgs) {
-    ++end;
+uint64_t RowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end) {
+  uint64_t rgs = 0;
+  for (auto i = from; i < end; ++i) {
+    const auto morsel = g.morsels[i];
+    rgs += morsel.rg_end - morsel.rg_begin;
   }
-  for (auto i = std::max(Claim(g.ahead_segment, end), claimed); i < end; ++i) {
-    const auto seg = g.segment_order[i];
-    const auto& work = g.Segment(seg);
-    if (!g.starts.empty() &&
-        work.claim.load(std::memory_order_relaxed) == SegmentWork::kSplit) {
-      continue;
-    }
-    const auto count = static_cast<uint32_t>(std::min<uint64_t>(
-      work.rg_count,
-      g.ahead_rgs - (g.ahead_before[i] - g.ahead_before[claimed])));
-    DeclareRowGroups(g, scratch, seg, 0, count);
+  return rgs;
+}
+
+uint32_t AheadMorsels(const ScanGlobalState& g, uint32_t from, uint32_t end,
+                      uint64_t budget) {
+  uint64_t rgs = 0;
+  auto i = from;
+  for (; i < end && rgs < budget; ++i) {
+    const auto morsel = g.morsels[i];
+    rgs += morsel.rg_end - morsel.rg_begin;
+  }
+  return i;
+}
+
+void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {
+  const auto claimed = g.morsels.Claimed();
+  const auto end = AheadMorsels(g, claimed, g.morsels.Size(), g.ahead_rgs);
+  const auto from = std::max(Claim(g.ahead_morsel, end), claimed);
+  if (from < end) {
+    DeclareMorsels(g, scratch, from, end,
+                   g.ahead_rgs - RowGroups(g, claimed, from));
   }
 }
 
 void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
-  if (g.starts.empty()) {
+  if (g.Ordered()) {
+    const auto end = AheadMorsels(g, 0, g.morsels.Size(), g.ahead_rgs);
+    DeclareMorsels(g, scratch, 0, end, g.ahead_rgs);
     return;
   }
-  const auto rgs = std::max<uint64_t>(1, g.ahead_rgs / g.starts.size());
-  for (const auto seg : g.split_segments) {
-    const auto& work = g.Segment(seg);
-    for (uint32_t j = 0; j != work.start_count; ++j) {
-      const auto range = g.starts[work.first_start + j];
-      const auto begin = RangeNext(range) - work.base;
-      const auto end = RangeEnd(range) - work.base;
-      DeclareRowGroups(
-        g, scratch, seg, begin,
-        static_cast<uint32_t>(std::min<uint64_t>(end, begin + rgs)));
-    }
+  const auto rgs = std::max<uint64_t>(1, g.ahead_rgs / g.workers);
+  for (uint32_t w = 0; w != g.workers; ++w) {
+    const auto slice = g.morsels.SliceOf(w);
+    DeclareMorsels(g, scratch, slice.next, slice.end, rgs);
   }
 }
 
-uint32_t AheadEnd(ScanGlobalState& g, ScanLocalState& l) {
+uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
   const auto& unit = l.unit;
   if (unit.whole) {
-    return g.Segment(unit.seg).rg_count;
+    return g.segments[unit.seg].groups.Count();
   }
-  if (!g.Ordered() && l.owned_seg == unit.seg) {
-    return std::max(unit.rg_end, OwnedEnd(g, l));
+  if (g.Ordered()) {
+    return unit.rg_end;
   }
-  return unit.rg_end;
+  const auto own = ScanMorsels::Unpack(l.slot->load(std::memory_order_relaxed));
+  return own.end > own.next
+           ? std::max(unit.rg_end, g.morsels[own.end - 1].rg_end)
+           : unit.rg_end;
 }
 
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
@@ -188,9 +203,9 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
   if (row < l.projected_until) {
     return;
   }
-  const auto& work = g.segments[l.unit.seg];
-  const auto rg = work.groups.Of(row);
-  auto group = RowGroupRows(work, rg);
+  const auto& groups = g.segments[l.unit.seg].groups;
+  const auto rg = groups.Of(row);
+  auto group = RowGroupRows(groups, rg);
   const bool whole = group.begin == row;
   group.begin = row;
   const auto bytes =
@@ -205,35 +220,17 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
 void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
                            const irs::SegmentColumns& col_reader, uint32_t rg,
                            uint32_t end) {
-  const auto& work = g.segments[l.unit.seg];
+  const auto& groups = g.segments[l.unit.seg].groups;
   const auto stop = static_cast<uint32_t>(
     std::min<uint64_t>(end, rg + 1 + std::max<uint64_t>(l.projected_rgs, 1)));
   for (auto next = std::max(l.projected_rg, rg + 1); next < stop; ++next) {
-    const auto group = RowGroupRows(work, next);
+    const auto group = RowGroupRows(groups, next);
     if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                      group.end)) {
       CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
     }
   }
   l.projected_rg = std::max(l.projected_rg, stop);
-}
-
-void DeclareBatch(ScanGlobalState& g, ScanLocalState& l,
-                  const AheadScratch& scratch) {
-  const auto begin = std::max(
-    {l.ahead_batch, l.batch_next,
-     std::min(g.ahead_segment.load(std::memory_order_relaxed), l.batch_end)});
-  auto end = begin;
-  while (end < l.batch_end &&
-         g.ahead_before[end] - g.ahead_before[l.batch_next] <
-           g.ahead_worker_rgs) {
-    ++end;
-  }
-  for (auto i = begin; i < end; ++i) {
-    const auto seg = g.segment_order[i];
-    DeclareRowGroups(g, scratch, seg, 0, g.Segment(seg).rg_count);
-  }
-  l.ahead_batch = std::max(l.ahead_batch, end);
 }
 
 }  // namespace
@@ -261,38 +258,30 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     });
   g.ahead_bytes =
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
-  g.ahead_before.assign(g.live_segments + 1, 0);
-  for (uint32_t i = 0; i != g.live_segments; ++i) {
-    g.ahead_before[i + 1] =
-      g.ahead_before[i] + g.Segment(g.segment_order[i]).rg_count;
-  }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   RowGroupChecks checks;
   std::vector<duckdb::FileRange> extents;
   uint64_t rg_bytes = 0;
-  for (uint32_t i = 0; i != g.live_segments && rg_bytes == 0; ++i) {
-    const auto seg = g.segment_order[i];
-    const auto& work = g.Segment(seg);
-    const auto& columns = g.reader[seg].Base().Columns();
+  for (auto i = g.segment_order.begin();
+       i != g.segment_order.end() && rg_bytes == 0; ++i) {
+    const auto& groups = g.segments[*i].groups;
+    const auto& columns = g.reader[*i].Base().Columns();
     const auto rgs = static_cast<uint32_t>(
-      std::min<uint64_t>(work.rg_count, kSampleRowGroups));
+      std::min<uint64_t>(groups.Count(), kSampleRowGroups));
     extents.clear();
     uint64_t bytes = 0;
     for (uint32_t rg = 0; rg != rgs; ++rg) {
-      bytes += CollectRowGroup(columns, g.ahead_fields, RowGroupRows(work, rg),
-                               extents);
+      bytes += CollectRowGroup(columns, g.ahead_fields,
+                               RowGroupRows(groups, rg), extents);
     }
     rg_bytes = bytes / rgs;
   }
   rg_bytes = std::max<uint64_t>(rg_bytes, 1);
   g.ahead_rgs = static_cast<uint32_t>(
     std::clamp<uint64_t>(kScanStart / rg_bytes, 1, kMaxAheadRowGroups));
-  g.ahead_worker_rgs = static_cast<uint32_t>(
-    std::clamp<uint64_t>(g.ahead_bytes / rg_bytes, 1, kMaxAheadRowGroups));
   const AheadScratch scratch{states, cls, checks, context, extents};
   DeclareStarts(g, scratch);
-  DeclareNextSegments(g, scratch);
 }
 
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
@@ -300,7 +289,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
   l.projected_until = std::numeric_limits<uint64_t>::max();
   const auto seg = l.unit.seg;
   if (const auto rows = g.RowsOf(l.unit); rows.begin != rows.end) {
-    const auto rg = g.Segment(seg).groups.Of(rows.begin);
+    const auto rg = g.segments[seg].groups.Of(rows.begin);
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;
       l.ahead_checks.Clear();
@@ -322,16 +311,13 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
   }
   const AheadScratch scratch{l.filter_states, l.ahead_cls, l.declare_checks,
                              *g.client_context, l.ahead_extents};
-  if (l.unit.whole) {
-    DeclareBatch(g, l, scratch);
-  }
-  DeclareNextSegments(g, scratch);
+  DeclareNext(g, scratch);
 }
 
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto& columns = g.reader[l.unit.seg].Base().Columns();
-  const auto& work = g.Segment(l.unit.seg);
-  const auto rg = work.groups.Of(row);
+  const auto& groups = g.segments[l.unit.seg].groups;
+  const auto rg = groups.Of(row);
   const auto end = AheadEnd(g, l);
   l.ahead_from = rg;
   l.ahead_live.erase(l.ahead_live.begin(),
@@ -341,7 +327,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   while (l.ahead_rg < end &&
          (l.ahead_rgs == 0 || l.ahead_live.size() < l.ahead_rgs)) {
     const auto next = l.ahead_rg++;
-    const auto group = RowGroupRows(work, next);
+    const auto group = RowGroupRows(groups, next);
     const auto kept = l.ahead_extents.size();
     const auto bytes =
       CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
@@ -373,7 +359,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   }
   l.ahead_check = l.ahead_rg >= end && g.ahead_projections.empty()
                     ? std::numeric_limits<uint64_t>::max()
-                    : work.groups.End(rg);
+                    : groups.End(rg);
 }
 
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,

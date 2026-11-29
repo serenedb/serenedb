@@ -33,6 +33,7 @@
 
 #include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/document_mask.hpp"
@@ -72,7 +73,7 @@ void SyncSegments(std::span<const WrittenSegment> segments);
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::vector<std::unique_ptr<ColumnReader>> columns,
-                         std::vector<NormColumnSpec> norms,
+                         SegmentNorms norms,
                          std::unique_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted);
@@ -122,6 +123,7 @@ class SegmentWriter {
   ~SegmentWriter();
 
   void Start(uint64_t id);
+  void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return _tracker.has_value(); }
   uint64_t Id() const noexcept { return _id; }
   doc_id_t Docs() const noexcept { return _docs; }
@@ -170,7 +172,9 @@ class SegmentWriter {
   bool Valid() const noexcept { return _valid; }
   std::string_view Error() const noexcept { return _error; }
   duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
-  ColWriter* Columns() noexcept { return _col_writer.get(); }
+  ColWriter* Columns() noexcept {
+    return KeepsColumns() ? nullptr : _col_writer.get();
+  }
   size_t MemoryActive() const noexcept;
   size_t MemoryReserved() const noexcept;
   size_t StagedColumnBytes() const noexcept {
@@ -226,6 +230,9 @@ class SegmentWriter {
   void Finish() noexcept;
   void Rollback() noexcept;
   doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
+  bool KeepsColumns() const noexcept {
+    return _kept.from && _kept.part == SegmentPart::Columns;
+  }
 
   FieldInverter* Field(field_id id, DictRef dict,
                        IndexFeatures index_features) {
@@ -285,12 +292,14 @@ class SegmentWriter {
   std::shared_ptr<const IndexFieldOptions> _field_options;
   std::optional<FileTracker> _tracker;
   std::unique_ptr<ColWriter> _col_writer;
+  std::optional<SegmentNormsWriter> _norms_writer;
   std::unique_ptr<term_dict::FieldWriter> _field_writer;
   std::unique_ptr<TokenSink> _token_sink;
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
   std::vector<CopiedRows> _copied_rows;
+  KeptPart _kept;
   std::string _error;
   uint64_t _id = 0;
   doc_id_t _docs = 0;

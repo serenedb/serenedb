@@ -103,7 +103,7 @@ void WriteStaged(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
 }
 
 void WritePatches(duckdb::BinarySerializer& unit, catalog::RecordBuffer& out,
-                  const UnitDelta& changed) {
+                  const SegmentDelta& changed) {
   const auto& patches = changed.patches;
   const auto* patched = changed.patched.get();
   std::vector<std::vector<size_t>> groups;
@@ -159,13 +159,13 @@ void WritePatches(duckdb::BinarySerializer& unit, catalog::RecordBuffer& out,
 
 void WriteUnits(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
                 duckdb::field_id_t field, const char* tag,
-                std::span<const UnitDelta> units) {
+                std::span<const SegmentDelta> units) {
   object.WriteOptionalList(
     field, tag, units.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       const auto& changed = units[i];
       list.WriteObject([&](duckdb::BinarySerializer& unit) {
-        unit.WriteProperty<uint64_t>(100, "unit", changed.unit);
+        unit.WriteProperty<uint64_t>(100, "unit", changed.segment);
         if (changed.deleted) {
           WriteMask(unit, out, 101, "deleted", *changed.deleted);
         }
@@ -278,7 +278,7 @@ duckdb::unique_ptr<duckdb::DataChunk> ReadChunk(
 
 class RowsReader {
  public:
-  RowsReader(duckdb::ClientContext& context, TableReplay* replay,
+  RowsReader(duckdb::ClientContext& context, StoreReplay* replay,
              duckdb::Catalog* catalog, duckdb::MemoryStream& stream)
     : _context{context},
       _replay{replay},
@@ -363,7 +363,7 @@ class RowsReader {
   }
 
   duckdb::ClientContext& _context;
-  TableReplay* _replay;
+  StoreReplay* _replay;
   duckdb::Catalog* _catalog;
   duckdb::MemoryStream& _stream;
   size_t _window;
@@ -443,7 +443,7 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
 template<typename Apply>
 void ReadUnits(duckdb::BinaryDeserializer& object, duckdb::MemoryStream& stream,
                duckdb::field_id_t field, const char* tag, bool piece,
-               const TableReplay* replay, irs::Parallel parallel,
+               const StoreReplay* replay, irs::Parallel parallel,
                const Apply& apply) {
   object.ReadOptionalList(
     field, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -491,7 +491,7 @@ void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel) {
   PackBlobs(runs, {}, frame_bytes, parallel);
 }
 
-void PackPatches(std::span<UnitPatch> patches, uint32_t frame_bytes,
+void PackPatches(std::span<SegmentPatch> patches, uint32_t frame_bytes,
                  irs::Parallel parallel) {
   std::vector<PackJob> jobs;
   for (auto& patch : patches) {
@@ -500,7 +500,7 @@ void PackPatches(std::span<UnitPatch> patches, uint32_t frame_bytes,
   PackBlobs({}, jobs, frame_bytes, parallel);
 }
 
-void PackDelta(TableDelta& delta, uint32_t frame_bytes,
+void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
                irs::Parallel parallel) {
   std::vector<LoggedRows*> runs;
   runs.reserve(delta.rows.size());
@@ -514,8 +514,8 @@ void PackDelta(TableDelta& delta, uint32_t frame_bytes,
   PackBlobs(runs, jobs, frame_bytes, parallel);
 }
 
-void WriteTableDelta(duckdb::BinarySerializer& object,
-                     catalog::RecordBuffer& out, const TableDelta& delta) {
+void WriteStoreDelta(duckdb::BinarySerializer& object,
+                     catalog::RecordBuffer& out, const StoreDelta& delta) {
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -528,18 +528,20 @@ void WriteTableDelta(duckdb::BinarySerializer& object,
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       const auto& added = delta.add[i];
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
-        segment.WriteProperty<uint64_t>(100, "segment", added.id);
-        segment.WriteProperty<uint8_t>(101, "kinds", added.kinds);
-        segment.WriteProperty<uint32_t>(102, "rows", added.rows);
+        const auto& files = added.files;
+        segment.WriteProperty<uint64_t>(100, "columns", files.columns);
+        segment.WriteProperty<uint64_t>(101, "index", files.index);
+        segment.WriteProperty<uint8_t>(102, "kinds", files.kinds);
+        segment.WriteProperty<uint32_t>(103, "rows", added.rows);
         size_t kind = 0;
         segment.WriteList(
-          103, "files", static_cast<duckdb::idx_t>(std::popcount(added.kinds)),
-          [&](duckdb::BinarySerializer::List& files, duckdb::idx_t) {
-            while ((added.kinds & (1U << kind)) == 0) {
+          104, "files", static_cast<duckdb::idx_t>(std::popcount(files.kinds)),
+          [&](duckdb::BinarySerializer::List& sized, duckdb::idx_t) {
+            while ((files.kinds & (1U << kind)) == 0) {
               ++kind;
             }
-            const auto& sizes = added.files[kind++];
-            files.WriteObject([&](duckdb::BinarySerializer& file) {
+            const auto& sizes = files.sizes[kind++];
+            sized.WriteObject([&](duckdb::BinarySerializer& file) {
               file.WriteProperty<uint64_t>(100, "size", sizes.file);
               file.WriteProperty<uint32_t>(101, "footer", sizes.footer);
             });
@@ -562,7 +564,7 @@ void WriteTableDelta(duckdb::BinarySerializer& object,
   }
 }
 
-void ReplayTableDelta(duckdb::ClientContext& context, TableReplay* replay,
+void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream) {
@@ -580,27 +582,29 @@ void ReplayTableDelta(duckdb::ClientContext& context, TableReplay* replay,
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
         LoggedSegment added;
-        added.id = segment.ReadProperty<uint64_t>(100, "segment");
-        added.kinds = segment.ReadProperty<uint8_t>(101, "kinds");
-        added.rows = segment.ReadProperty<uint32_t>(102, "rows");
+        auto& files = added.files;
+        files.columns = segment.ReadProperty<uint64_t>(100, "columns");
+        files.index = segment.ReadProperty<uint64_t>(101, "index");
+        files.kinds = segment.ReadProperty<uint8_t>(102, "kinds");
+        added.rows = segment.ReadProperty<uint32_t>(103, "rows");
         size_t kind = 0;
         segment.ReadList(
-          103, "files",
-          [&](duckdb::BinaryDeserializer::List& files, duckdb::idx_t) {
+          104, "files",
+          [&](duckdb::BinaryDeserializer::List& sized, duckdb::idx_t) {
             while (kind != irs::kFileKinds &&
-                   (added.kinds & (1U << kind)) == 0) {
+                   (files.kinds & (1U << kind)) == 0) {
               ++kind;
             }
             if (kind == irs::kFileKinds) {
               Corrupted("more files than the kinds of a segment");
             }
-            auto& sizes = added.files[kind++];
-            files.ReadObject([&](duckdb::BinaryDeserializer& file) {
+            auto& sizes = files.sizes[kind++];
+            sized.ReadObject([&](duckdb::BinaryDeserializer& file) {
               sizes.file = file.ReadProperty<uint64_t>(100, "size");
               sizes.footer = file.ReadProperty<uint32_t>(101, "footer");
             });
           });
-        if (added.kinds >= (1U << kind)) {
+        if (files.kinds >= (1U << kind)) {
           Corrupted("fewer files than the kinds of a segment");
         }
         if (replay) {

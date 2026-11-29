@@ -38,8 +38,8 @@
 
 #include "connector/column_id.h"
 #include "connector/row_position.h"
+#include "search/store_commit.h"
 #include "search/store_version.h"
-#include "search/table.h"
 
 namespace duckdb {
 
@@ -117,7 +117,7 @@ struct LocalTableChangesEntry {
   duckdb::Catalog* catalog = nullptr;
 
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<UnitPatch> patches;
+  std::vector<SegmentPatch> patches;
   bool truncate = false;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,

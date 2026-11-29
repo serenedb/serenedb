@@ -30,7 +30,7 @@
 
 #include "catalog/transaction.h"
 #include "search/store.h"
-#include "search/table.h"
+#include "search/store_commit.h"
 
 namespace sdb::search {
 

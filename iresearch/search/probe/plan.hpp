@@ -49,10 +49,11 @@ Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
     return make.template operator()<SinglePostingDocs>(meta);
   }
   const auto& own = *posting.state.reader;
-  return Resolve<P>(*detail::DocOf(own), [&]<typename Input> -> Result {
-    return make.template operator()<detail::PostingProbe<Input>>(
-      meta, *detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
-  });
+  return Resolve<InputAxis, P>(
+    detail::DocOf(own), [&]<typename Input> -> Result {
+      return make.template operator()<detail::PostingProbe<Input>>(
+        meta, detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
+    });
 }
 
 template<typename Scoring>
@@ -142,12 +143,9 @@ bool TakeTermSetsWindow(std::span<const Term> terms,
     leaves += child->Leaves();
     docs += child->Postings();
   }
-  if (!doc) {
-    return false;
-  }
   return detail::TakeFold(
     detail::FoldProbeIsFaster(interrogations, leaves, docs, docs_count), leaves,
-    *doc, docs_count);
+    doc, docs_count);
 }
 
 template<typename Term, typename Scoring>
@@ -172,8 +170,7 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
     const auto* const doc =
       detail::DocOf(detail::FieldOf(terms.front(), field));
     const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-    if (doc != nullptr &&
-        detail::TakeProbeBitset(terms, *doc, docs_count, interrogations)) {
+    if (detail::TakeProbeBitset(terms, doc, docs_count, interrogations)) {
       if constexpr (detail::kScores<Scoring>) {
         if (auto windowed = MakeWindowDisjunction(terms, filters, field,
                                                   scoring, ctx, absorbed)) {
@@ -181,7 +178,7 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
         }
       } else {
         return detail::MakeBitsetNode<Node::ptr>(
-          detail::DisjunctionBuckets(terms, field), *doc, docs_count, nullptr);
+          detail::DisjunctionBuckets(terms, field), doc, docs_count, nullptr);
       }
     }
   }

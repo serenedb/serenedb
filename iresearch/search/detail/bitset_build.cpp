@@ -22,11 +22,11 @@
 
 namespace irs::detail {
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile& doc,
+void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, BitsetStorage& bits) {
   auto* const words = bits.Words();
   const auto seed = buckets.Seed(docs_count);
-  Resolve(doc, [&]<typename Input> {
+  Resolve<InputAxis>(doc, [&]<typename Input> {
     PostingReader<Input> reader{doc};
     if (!buckets.must.empty()) {
       OrBits or_seed{words};

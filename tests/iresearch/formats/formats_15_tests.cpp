@@ -22,13 +22,12 @@
 
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/formats/flush_state.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/score_bound_writer.hpp>
 #include <iresearch/formats/posting/writer.hpp>
-#include <iresearch/formats/reader_state.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/index/index_reader_options.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/top/make.hpp>
@@ -339,7 +338,7 @@ class Format15TestCase : public tests::FormatTestCase {
       .stats = {.stats = kStats, .scorer = &scorer}};
     const irs::top::Context ctx{.scorer = scorer, .fetcher = fetcher, .k = k};
 
-    return irs::top::MakePrunedPosting(posting, irs::SubReader::empty(), ctx);
+    return irs::top::MakePrunedPosting(posting, irs::SegmentView::Empty(), ctx);
   }
 
   static bool HasScoreBounds(irs::IndexFeatures field_features) noexcept {
@@ -357,7 +356,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   {
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
-      .norms = &irs::SubReader::empty(),
+      .norms = &irs::SegmentView::Empty().Base().Index().Norms(),
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,
@@ -382,10 +381,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
     out->Close();
   }
 
-  const auto meta = dir.Meta("segment_name");
-
-  const irs::ReaderState state{
-    .db = dir.Db(), .fs = dir.Fs(), .root = dir.Root(), .meta = meta};
+  const auto postings = tests::OpenPostings(dir, "segment_name");
 
   const auto in_file = dir.Open("attributes", duckdb::MappedFileAccess::NORMAL);
   duckdb::InputFileReader in{*in_file};
@@ -393,7 +389,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   [[maybe_unused]] const auto tmp = irs::ReadString<std::string>(in);
 
   auto reader = std::make_unique<irs::PostingsReader>();
-  reader->prepare(state);
+  reader->Open(postings);
 
   auto records = tests::ReadRecords(in);
   const auto* begin = records.data.get();

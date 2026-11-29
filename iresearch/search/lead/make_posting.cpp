@@ -74,11 +74,12 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
           segment, own, args, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
-  const auto& doc = *detail::DocOf(own);
-  return Resolve(doc, [&]<typename Input> -> Node::ptr {
-    using Leaf = detail::PostingLeadScored<Input>;
-    return memory::make_managed<Impl<Leaf>>(meta, doc, segment, own, args);
-  });
+  const auto* const doc = detail::DocOf(own);
+  return Resolve<InputAxis>(
+    detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+      using Leaf = detail::PostingLeadScored<Input>;
+      return memory::make_managed<Impl<Leaf>>(meta, doc, segment, own, args);
+    });
 }
 
 }  // namespace irs::lead

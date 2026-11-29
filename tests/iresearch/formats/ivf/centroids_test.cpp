@@ -26,10 +26,10 @@
 #include <duckdb.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
@@ -465,12 +465,12 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
-  ColReader r{dir.Db(),
-              dir.Fs(),
-              dir.Root(),
-              "seg",
-              dir.Sizes("seg", kColFile),
-              duckdb::MappedFileAccess::SEQUENTIAL};
+  SegmentColumns r{dir.Db(),
+                   dir.Fs(),
+                   dir.Root(),
+                   "seg",
+                   dir.Sizes("seg", kColFile),
+                   duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
@@ -492,12 +492,12 @@ TEST(centroids_builder_test,
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
-  ColReader r{dir.Db(),
-              dir.Fs(),
-              dir.Root(),
-              "seg",
-              dir.Sizes("seg", kColFile),
-              duckdb::MappedFileAccess::SEQUENTIAL};
+  SegmentColumns r{dir.Db(),
+                   dir.Fs(),
+                   dir.Root(),
+                   "seg",
+                   dir.Sizes("seg", kColFile),
+                   duckdb::MappedFileAccess::SEQUENTIAL};
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 

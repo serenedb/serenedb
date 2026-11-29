@@ -34,9 +34,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/norm_column_reader.hpp"
-#include "iresearch/formats/column/norm_reader.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -48,7 +45,6 @@ namespace irs {
 inline constexpr std::string_view kFormatExt = "col";
 
 inline constexpr duckdb::field_id_t kColFieldColumns = 0;
-inline constexpr duckdb::field_id_t kColFieldNormColumns = 1;
 inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
 
 inline std::string FileName(std::string_view segment_name) {
@@ -57,7 +53,6 @@ inline std::string FileName(std::string_view segment_name) {
 
 struct ColFooter {
   std::vector<ColumnMeta> columns;
-  std::vector<NormColumnSpec> norms;
   std::vector<uint64_t> row_group_starts;
 };
 
@@ -70,10 +65,6 @@ class SegmentColumns final {
                  duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  std::vector<std::unique_ptr<ColumnReader>> columns);
-  SegmentColumns(duckdb::DatabaseInstance& db,
-                 std::vector<std::unique_ptr<ColumnReader>> columns,
-                 duckdb::shared_ptr<duckdb::InputFile> norms_file,
-                 std::vector<NormColumnSpec> norms);
   ~SegmentColumns();
 
   SegmentColumns(const SegmentColumns&) = delete;
@@ -85,8 +76,6 @@ class SegmentColumns final {
     return _columns;
   }
 
-  const NormColumnReader* NormColumn(field_id id) const noexcept;
-  NormReader::ptr Norms(field_id id) const;
   ReadContext& Ctx() noexcept { return _ctx; }
 
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
@@ -105,8 +94,6 @@ class SegmentColumns final {
   std::vector<std::unique_ptr<ColumnReader>> _owned;
   std::vector<const ColumnReader*> _columns;
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
-  std::vector<std::unique_ptr<NormColumnReader>> _norm_columns;
-  irs::containers::FlatHashMap<field_id, const NormColumnReader*> _norm_by_id;
   std::vector<uint64_t> _row_group_starts;
 };
 

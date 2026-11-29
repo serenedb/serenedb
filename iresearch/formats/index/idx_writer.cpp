@@ -85,9 +85,9 @@ bool IdxWriter::Empty() const noexcept {
          _footer.terms.fields.empty();
 }
 
-IndexInputs IdxWriter::Commit(PostingsInputs postings) {
-  if (Empty() && !_out) {
-    return {.postings = std::move(postings)};
+IndexInputs IdxWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
+  if (Empty() && !_out && norms.specs.empty()) {
+    return {.postings = std::move(postings), .norms = std::move(norms.norms)};
   }
 
   EnsureOut();
@@ -138,6 +138,13 @@ IndexInputs IdxWriter::Commit(PostingsInputs postings) {
                                  [&](duckdb::BinarySerializer& terms) {
                                    term_dict::WriteTerms(terms, written.terms);
                                  });
+      footer.WriteOptionalList(
+        kIdxFieldNorms, "norms", norms.specs.size(),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+          list.WriteObject([&](duckdb::BinarySerializer& obj) {
+            SerializeNormColumn(obj, norms.specs[i]);
+          });
+        });
     });
   auto file = format_utils::CloseOutput(*_out, _tracker, kIdxFile, footer_len);
   _out.reset();
@@ -145,6 +152,7 @@ IndexInputs IdxWriter::Commit(PostingsInputs postings) {
     .file = std::move(file),
     .footer = std::move(_footer),
     .postings = std::move(postings),
+    .norms = std::move(norms.norms),
   };
 }
 

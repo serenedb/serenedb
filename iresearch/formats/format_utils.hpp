@@ -57,10 +57,6 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, FooterReader read);
 
-duckdb::shared_ptr<duckdb::InputFile> EmptyInput(
-  duckdb::DatabaseInstance& db, std::string path,
-  const duckdb::InputFile* sibling);
-
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
                                                        std::string_view name);

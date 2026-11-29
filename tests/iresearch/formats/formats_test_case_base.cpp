@@ -34,21 +34,22 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/formats/index/idx_writer.hpp>
-#include <iresearch/formats/reader_state.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_meta.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <roaring/roaring.hh>
 #include <unordered_map>
@@ -104,7 +105,7 @@ TEST_P(FormatTestCase, fields_seek_ge) {
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  auto field = segment.field(kFieldId, irs::NumericLayout::kNumbers);
+  auto field = segment.Field(kFieldId, irs::NumericLayout::kNumbers);
   ASSERT_NE(nullptr, field);
 
   std::vector<irs::bstring> all_terms;
@@ -367,28 +368,19 @@ TEST_P(FormatTestCase, fields_read_write) {
     writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
   }
 
   // read field
   {
-    const auto meta = dir().Meta("segment_name");
-
-    irs::IdxReader idx{dir().Fs(), dir().Root(), "segment_name",
-                       irs::SizesOf(meta, irs::kIdxFile), nullptr};
-    irs::term_dict::FieldReader reader_obj;
-    auto* reader = &reader_obj;
-    reader->prepare(irs::ReaderState{.db = dir().Db(),
-                                     .fs = dir().Fs(),
-                                     .root = dir().Root(),
-                                     .meta = meta,
-                                     .idx = &idx});
-    ASSERT_EQ(1, reader->size());
+    const auto index = dir().OpenIndex("segment_name");
+    ASSERT_EQ(1, index->FieldIds().size());
 
     // check terms
-    ASSERT_TRUE(reader->fields(999).empty());
-    ASSERT_EQ(1, reader->fields(field.id).size());
-    auto term_reader = reader->fields(field.id).front();
+    ASSERT_TRUE(index->Fields(999).empty());
+    ASSERT_EQ(1, index->Fields(field.id).size());
+    auto term_reader = index->Fields(field.id).front();
+
     ASSERT_EQ(irs::StringLayout::kStrings, term_reader->meta().dict);
     ASSERT_EQ(field.id, term_reader->meta().id);
     ASSERT_EQ(field.index_features, term_reader->meta().index_features);
@@ -589,6 +581,42 @@ TEST_P(FormatTestCase, format_utils_footer) {
 
   read("file", kData, write("file", kData));
   read("no_data", {}, write("no_data", {}));
+}
+
+TEST_P(FormatTestCase, format_utils_footer_rejects_an_unknown_field) {
+  const auto read = [&](std::string_view name, bool unknown) {
+    irs::FileSizes sizes;
+    {
+      auto stream = dir().Create(name);
+      EXPECT_NE(nullptr, stream);
+      sizes.footer = irs::format_utils::WriteFooter(
+        *stream, [&](duckdb::BinarySerializer& meta) {
+          meta.WriteProperty<uint32_t>(0, "value", 42);
+          if (unknown) {
+            meta.WriteProperty<uint32_t>(1, "layout", 1);
+          }
+        });
+      sizes.file = stream->Position();
+      stream->Close();
+    }
+    const auto file = dir().Open(name, duckdb::MappedFileAccess::NORMAL);
+    std::string message;
+    try {
+      irs::format_utils::ReadFooter(
+        *file, name, sizes, [](duckdb::BinaryDeserializer& meta, uint64_t) {
+          EXPECT_EQ(42, meta.ReadProperty<uint32_t>(0, "value"));
+        });
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+      message = e.what();
+    }
+    return message;
+  };
+
+  EXPECT_EQ("", read("known", false));
+  const auto message = read("unknown", true);
+  EXPECT_NE(std::string::npos, message.find("written by a newer release"))
+    << message;
 }
 
 TEST_P(FormatTestCase, format_utils_footer_packs_its_meta) {
@@ -834,7 +862,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
     populate(w);
     w.Commit(row_count);
   }
-  irs::ColReader r = irs::tests::OpenColReader(dir, segment_name);
+  irs::SegmentColumns r = irs::tests::OpenColReader(dir, segment_name);
   verify(r);
 }
 
@@ -849,7 +877,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
   RoundTrip(
     "columns_rw_empty_no_cols", /*row_count=*/0,
     [](irs::ColWriter&) { /* no columns */ },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       EXPECT_TRUE(r.Columns().empty());
       EXPECT_FALSE(r.HasColumn(0));
       EXPECT_FALSE(r.HasColumn(1));
@@ -870,7 +898,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
       irs::tests::OpenBlobColumn(w, /*id=*/0);
       irs::tests::OpenBlobColumn(w, /*id=*/1);
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_EQ(r.Columns().size(), 2u);
       ASSERT_TRUE(r.HasColumn(0));
       ASSERT_TRUE(r.HasColumn(1));
@@ -917,7 +945,7 @@ TEST_P(FormatTestCase, columns_rw_empty) {
       }
       irs::tests::OpenBlobColumn(w, /*id=*/2);  // never written
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_EQ(r.Columns().size(), 3u);
       ASSERT_TRUE(r.HasColumn(0));
       ASSERT_TRUE(r.HasColumn(1));
@@ -1043,7 +1071,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _1 ------------------------------------------------------
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_1");
     ASSERT_EQ(r.Columns().size(), 6u);
     // Try to get an invalid column id (`field_limits::invalid()`).
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1208,7 +1236,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _2 ------------------------------------------------------
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "_2");
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_2");
     ASSERT_EQ(r.Columns().size(), 3u);
 
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1255,7 +1283,7 @@ TEST_P(FormatTestCase, columns_rw) {
   // Segment _1 -- new sub-scenarios (multi-column independence,
   // random-order point access, boundary docs, wrong-column-id sweep).
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "_1");
     const auto* col_f0 = r.Column(kF0);
     const auto* col_f2 = r.Column(kF2);
     ASSERT_NE(col_f0, nullptr);
@@ -1363,7 +1391,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     w.Commit(kRowCount);
   }
 
-  irs::ColReader r = irs::tests::OpenColReader(dir, "columns_rw_typed");
+  irs::SegmentColumns r = irs::tests::OpenColReader(dir, "columns_rw_typed");
   ASSERT_TRUE(r.HasColumn(kIntId));
   ASSERT_TRUE(r.HasColumn(kStrId));
   EXPECT_FALSE(r.HasColumn(0));  // wrong column id
@@ -1550,7 +1578,8 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     w.Commit(kRgRowCount);
   }
   {
-    irs::ColReader rr = irs::tests::OpenColReader(dir, "columns_rw_typed_rg");
+    irs::SegmentColumns rr =
+      irs::tests::OpenColReader(dir, "columns_rw_typed_rg");
     const auto* col_int = rr.Column(kRgIntId);
     const auto* col_str = rr.Column(kRgStrId);
     ASSERT_NE(col_int, nullptr);
@@ -1616,7 +1645,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
         }
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(3));
       const auto* col = r.Column(3);
       ASSERT_NE(col, nullptr);
@@ -1747,7 +1776,8 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "columns_rw_bit_mask_rg");
+    irs::SegmentColumns r =
+      irs::tests::OpenColReader(dir, "columns_rw_bit_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
@@ -1819,7 +1849,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
           irs::bytes_view{});
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(4));
       const auto* col = r.Column(4);
       ASSERT_NE(col, nullptr);
@@ -1913,7 +1943,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r =
+    irs::SegmentColumns r =
       irs::tests::OpenColReader(dir, "columns_rw_dense_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -1979,7 +2009,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
             payload.size()});
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(5));
       const auto* col = r.Column(5);
       ASSERT_NE(col, nullptr);
@@ -2112,7 +2142,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r =
+    irs::SegmentColumns r =
       irs::tests::OpenColReader(dir, "columns_rw_big_document_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
@@ -2201,7 +2231,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   for (size_t s = 0; s < segs.size(); ++s) {
     const auto& seg = segs[s];
     const uint64_t prefix = s == 0 ? 0 : s == 1 ? 1000 : 2000;
-    irs::ColReader r = irs::tests::OpenColReader(dir, seg.name);
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, seg.name);
     ASSERT_TRUE(r.HasColumn(kIdCol)) << "seg=" << seg.name;
     ASSERT_TRUE(r.HasColumn(kNameCol)) << "seg=" << seg.name;
     // Wrong-column-id negative lookups (sweep).
@@ -2300,7 +2330,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, kBigSeg);
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kBigSeg);
     const auto* id_col = r.Column(kIdCol);
     const auto* name_col = r.Column(kNameCol);
     ASSERT_NE(id_col, nullptr);
@@ -2370,7 +2400,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
         irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(kIdCol));
       ASSERT_TRUE(r.HasColumn(kNameCol));
       EXPECT_EQ(r.Columns().size(), 2u);
@@ -2494,7 +2524,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r =
+    irs::SegmentColumns r =
       irs::tests::OpenColReader(dir, "same_col_empty_repeat_rg");
     const auto* id_col = r.Column(kBigIdCol);
     const auto* name_col = r.Column(kBigNameCol);
@@ -2553,7 +2583,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
         }
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(13));
       const auto* col = r.Column(13);
       ASSERT_NE(col, nullptr);
@@ -2677,7 +2707,8 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "sparse_dense_block_rg");
+    irs::SegmentColumns r =
+      irs::tests::OpenColReader(dir, "sparse_dense_block_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
@@ -2742,7 +2773,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
       irs::tests::AppendNullBlob(sparse, irs::doc_limits::min() + 2);
       irs::tests::AppendBlob(sparse, irs::doc_limits::min() + 3, keys_ref);
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_TRUE(r.HasColumn(kDenseId));
       ASSERT_TRUE(r.HasColumn(kSparseId));
 
@@ -2924,7 +2955,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "border_case_rg");
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "border_case_rg");
     const auto* dense_col = r.Column(kBigDenseId);
     const auto* sparse_col = r.Column(kBigSparseId);
     ASSERT_NE(dense_col, nullptr);
@@ -2980,7 +3011,7 @@ TEST_P(FormatTestCase, columns_issue700) {
             payload.size()});
       }
     },
-    [&](const irs::ColReader& r) {
+    [&](const irs::SegmentColumns& r) {
       ASSERT_EQ(r.Columns().size(), 1u);
       ASSERT_TRUE(r.HasColumn(kColId));
       const auto* col = r.Column(kColId);
@@ -3110,7 +3141,7 @@ TEST_P(FormatTestCase, columns_issue700) {
     w.Commit(kBigRows);
   }
   {
-    irs::ColReader r = irs::tests::OpenColReader(dir, "issue700_rg");
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, "issue700_rg");
     const auto* col = r.Column(kBigColId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);

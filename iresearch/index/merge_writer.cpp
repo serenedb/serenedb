@@ -42,6 +42,7 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
@@ -642,7 +643,7 @@ void MergeNormPiece(const NormPiece& piece, NormColumnWriter& writer,
   }
 }
 
-field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
+field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
                                     DictRef dict,
                                     std::span<const MergeSource> sources,
                                     const IndexFieldOptions* field_options) {
@@ -650,11 +651,10 @@ field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
   bool any_source_has_norm = false;
   for (const auto& src : sources) {
     const NormColumnReader* reader = nullptr;
-    if (src.col_reader) {
-      if (const auto* source_terms = src.reader->Field(id, dict);
-          source_terms && field_limits::valid(source_terms->meta().norm)) {
-        reader = src.col_reader->NormColumn(source_terms->meta().norm);
-      }
+    if (const auto* source_terms = src.reader->Field(id, dict);
+        source_terms && field_limits::valid(source_terms->meta().norm)) {
+      reader =
+        src.reader->Base().Index().Norms().Column(source_terms->meta().norm);
     }
     if (!reader) {
       if (src.alive_count != 0) {
@@ -677,7 +677,7 @@ field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
              "MergeNormColumnFromSources: GetNormColumnId did not "
              "mint a valid id for field ",
              id);
-  auto& writer = col_writer.StreamNormColumn(out_id);
+  auto& writer = norms.Stream(out_id);
   std::vector<uint32_t> values;
   for (size_t i = 0; i != pieces.size();) {
     auto planned = pieces[i].planned;
@@ -702,7 +702,7 @@ field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
 
 using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
 
-MergedNormIdMap MergeNorms(ColWriter& col_writer,
+MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
                            std::span<const MergeSource> sources,
                            const FieldMetaMapT& field_meta_map,
                            const IndexFieldOptions* field_options) {
@@ -716,7 +716,7 @@ MergedNormIdMap MergeNorms(ColWriter& col_writer,
     }
     const DictRef dict{.layout = *field.layout, .member = DictMember::Strings};
     const auto new_norm_id =
-      MergeNormColumnFromSources(col_writer, id, dict, sources, field_options);
+      MergeNormColumnFromSources(norms, id, dict, sources, field_options);
     if (field_limits::valid(new_norm_id)) {
       out.emplace(id, new_norm_id);
     }
@@ -892,8 +892,9 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   std::unique_ptr<ColWriter> col_writer;
   OpenColWriter(_directory->Db(), tracker, _readers, sources, col_writer,
                 _field_options, &_directory->Hnsw());
+  SegmentNormsWriter norms_writer{tracker};
   const auto merged_norm_ids =
-    MergeNorms(*col_writer, sources, field_meta_map, _field_options);
+    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
   if (!progress_callback() ||
       (!sources.empty() &&
        !MergeInto(sources, *col_writer, _field_options, progress_callback)) ||
@@ -909,6 +910,7 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   }
   auto ann_writers = col_writer->TakeAnnWriters();
   std::unique_ptr<const SegmentColumns> columns = col_writer->TakeReader();
+  auto norms = norms_writer.Commit(docs);
   std::optional<ReadContext> ivf_ctx;
   const auto cluster_readers =
     PrepareIvfClusterReaders(ann_writers, columns.get(), ivf_ctx);
@@ -923,7 +925,7 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   if (docs != 0) {
     const FlushState state{
       .tracker = tracker,
-      .norms = columns.get(),
+      .norms = &norms.norms,
       .scorer = _scorer,
       .doc_count = docs,
       .index_features = index_features,
@@ -942,13 +944,13 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       writer->Flush();
     }
   }
-  auto inputs = idx.Commit(std::move(postings));
+  auto inputs = idx.Commit(std::move(postings), std::move(norms));
   if (!progress_callback() || docs == 0) {
     co_return {};
   }
   WrittenSegment written{
     .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
-                           std::move(inputs)),
+                           std::move(inputs), {}),
   };
   result = true;
   co_return written;
@@ -973,9 +975,10 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   std::unique_ptr<ColWriter> col_writer;
   OpenColWriter(_directory->Db(), tracker, _readers, sources, col_writer,
                 _field_options, &_directory->Hnsw());
+  SegmentNormsWriter norms_writer{tracker};
   const auto merged_norm_ids =
-    MergeNorms(*col_writer, sources, field_meta_map, _field_options);
-  auto norms = col_writer->SealNorms(docs);
+    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
+  auto norms = norms_writer.Commit(docs);
   auto columns = ConcatInMemory(_directory->Db(), sources, _field_options);
   auto index = std::make_unique<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/true};
@@ -990,7 +993,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   }
   col_writer.reset();
   return MakePiece(*_directory, tracker, id, docs, std::move(columns),
-                   std::move(norms), std::move(index),
+                   std::move(norms.norms), std::move(index),
                    field_writer.TakePostings(), nullptr);
 }
 

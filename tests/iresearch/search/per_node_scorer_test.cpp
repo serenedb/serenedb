@@ -115,12 +115,11 @@ void PerNodeScorerTest::BuildFixture() {
   tests::Document doc3;
   doc3.insert(make_body("fox cat"), true, false);
 
-  auto writer = open_writer(tests::kOmCreate, irs::IndexWriterOptions{});
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  writer->RefreshCommit();
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  dir().Commit(writer);
 }
 
 std::map<irs::doc_id_t, irs::score_t> PerNodeScorerTest::Score(

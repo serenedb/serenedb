@@ -28,6 +28,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -78,6 +79,7 @@ inline constexpr std::string_view kIdxFormatExt = "idx";
 inline constexpr duckdb::field_id_t kIdxFieldIvf = 1;
 inline constexpr duckdb::field_id_t kIdxFieldHnsw = 2;
 inline constexpr duckdb::field_id_t kIdxFieldTerms = 3;
+inline constexpr duckdb::field_id_t kIdxFieldNorms = 4;
 
 inline constexpr duckdb::field_id_t kHnswMetaGraphCompression = 10;
 inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
@@ -98,6 +100,7 @@ struct IdxFooter {
   std::vector<IvfCentroidEntry> ivf;
   std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
+  std::vector<NormColumnSpec> norms;
 };
 
 struct PostingsInputs {
@@ -110,6 +113,7 @@ struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
   IdxFooter footer;
   PostingsInputs postings;
+  SegmentNorms norms;
 };
 
 }  // namespace irs

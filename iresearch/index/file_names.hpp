@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -38,7 +39,12 @@ inline constexpr uint8_t kIdxFile = 1 << 1;
 inline constexpr uint8_t kDocFile = 1 << 2;
 inline constexpr uint8_t kPosFile = 1 << 3;
 inline constexpr uint8_t kPayFile = 1 << 4;
-inline constexpr size_t kFileKinds = 5;
+inline constexpr uint8_t kNrmFile = 1 << 5;
+inline constexpr size_t kFileKinds = 6;
+
+inline constexpr uint8_t kColumnFiles = kColFile;
+inline constexpr uint8_t kIndexFiles =
+  kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
 
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
@@ -53,10 +59,23 @@ struct FileSizes {
 
 using SegmentFileSizes = std::array<FileSizes, kFileKinds>;
 
+struct SegmentFiles {
+  bool operator==(const SegmentFiles&) const = default;
+
+  uint64_t Id() const noexcept { return std::max(columns, index); }
+
+  uint64_t columns = 0;
+  uint64_t index = 0;
+  uint8_t kinds = 0;
+  SegmentFileSizes sizes;
+};
+
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
 
 std::vector<std::string> SegmentFileNames(std::string_view segment,
                                           uint8_t kinds);
+
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
 
 std::string FileName(uint64_t id);
 

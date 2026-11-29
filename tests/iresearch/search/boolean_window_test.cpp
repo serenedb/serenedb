@@ -226,9 +226,9 @@ class BooleanWindowTest : public tests::IndexTestBase {
         absl::StrAppend(&text, " tag", i % 7);
       }
       body->value(text);
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   void Check(const Shape& shape) {
@@ -541,7 +541,7 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
   Build();
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
-  const auto* field = reader[0].field(kBodyId);
+  const auto* field = reader[0].Field(kBodyId);
   ASSERT_NE(nullptr, field);
   const auto* doc = irs::detail::DocOf(*field);
   ASSERT_NE(nullptr, doc);
@@ -575,7 +575,8 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
         return std::make_unique<irs::lead::DisjointDisjunction<Leaf>>(
           metas.size(), [&](Leaf& leaf, size_t i) {
             leaf.Prepare(
-              metas[i], *doc, irs::detail::LayoutOf(*field),
+              metas[i], doc, irs::detail::LayoutOf(*field),
+
               metas[i].docs_count != 1 && irs::detail::BoundsOf(*field));
           });
       };

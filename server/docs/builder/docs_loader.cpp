@@ -428,14 +428,12 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
                          context, fs, fs.JoinPath(root, file))});
     };
     std::string segments;
-    for (const auto& entry : store.GetTable().State()->entries) {
+    for (const auto& entry : store.State()->entries) {
       SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
                  "the documentation table ", table_name,
                  " keeps rows in memory or deletes after settling");
       const auto& segment = *entry->segment;
-      absl::c_for_each(irs::SegmentFileNames(irs::FileName(segment.Id()),
-                                             segment.Files().kinds),
-                       add);
+      absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
       irs::AppendSegmentList(segments, segment);
     }
     image.push_back(

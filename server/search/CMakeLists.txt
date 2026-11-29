@@ -10,9 +10,10 @@ target_sources(
         store_version.cpp
         search_analyzer_impl.cpp
         scorer_options.cpp
-        table.cpp
+        store_commit.cpp
+        store_layout.cpp
         table_keys.cpp
-        table_replay.cpp
+        store_replay.cpp
         task.cpp
         wal_recovery.cpp
         writes.cpp

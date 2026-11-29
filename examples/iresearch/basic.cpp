@@ -27,13 +27,13 @@
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -50,7 +50,7 @@
 #include "segments.h"
 
 // This example demonstrates the core iresearch workflow:
-//   1. Create an index writer over a memory:// root
+//   1. Create a segment session over a memory:// root
 //   2. Define fields and index documents (inverted index + cs stored values)
 //   3. Parse Lucene-syntax queries and execute them (count + top-K with BM25)
 
@@ -88,7 +88,7 @@ struct TextField {
   std::string_view Value() const noexcept { return text; }
 };
 
-bool InsertTokens(const irs::IndexWriter::Document& doc, const auto& field) {
+bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
   const duckdb::string_t value{field.Value().data(),
                                static_cast<uint32_t>(field.Value().size())};
   const irs::doc_id_t doc_id = doc.DocId();
@@ -115,7 +115,7 @@ void AppendStoredText(irs::ColumnWriter& cw, irs::doc_id_t doc,
 // Helper: index a single document with two text fields. Stored text bytes
 // flow into per-segment cs BLOB columns at `kTitleColumnId` / `kBodyColumnId`
 // (replaces the legacy Action::STORE pathway).
-void IndexDocument(irs::IndexWriter::Transaction& ctx, TextField& title_field,
+void IndexDocument(irs::SegmentSession& ctx, TextField& title_field,
                    TextField& body_field, std::string_view title,
                    std::string_view body, irs::ColumnWriter*& title_cw,
                    irs::ColumnWriter*& body_cw) {
@@ -126,7 +126,7 @@ void IndexDocument(irs::IndexWriter::Transaction& ctx, TextField& title_field,
   InsertTokens(doc, title_field);
   InsertTokens(doc, body_field);
 
-  auto* cs = doc.GetColWriter();
+  auto* cs = doc.Columns();
   if (cs == nullptr) {
     return;
   }
@@ -165,7 +165,7 @@ irs::Filter::ptr ParseQuery(std::string_view query_str,
 }
 
 // Helper: count documents matching a filter across all segments.
-size_t CountMatches(const irs::CompositeReader& reader,
+size_t CountMatches(std::span<const irs::SegmentView> reader,
                     const irs::Filter& filter) {
   // Counting does not score, so there is no collector and no statistics.
   std::vector<irs::QueryBuilder::ptr> queries;
@@ -190,7 +190,7 @@ size_t CountMatches(const irs::CompositeReader& reader,
 
 // Helper: the documents matching a filter, as a removal of their positions.
 std::shared_ptr<const irs::DocRemoval> MatchingDocs(
-  const irs::CompositeReader& reader, const irs::Filter& filter) {
+  std::span<const irs::SegmentView> reader, const irs::Filter& filter) {
   irs::DocRemovalBuilder removal;
   for (uint32_t index = 0; index != reader.size(); ++index) {
     auto query = filter.PrepareSegment(reader[index], {});
@@ -210,12 +210,12 @@ std::shared_ptr<const irs::DocRemoval> MatchingDocs(
 }
 
 // Index five sample documents about information retrieval topics.
-void BuildIndex(irs::IndexWriter& writer, examples::Segments& segments) {
+void BuildIndex(examples::Segments& segments) {
   TextField title_field{.id = kTitleColumnId};
   TextField body_field{.id = kBodyColumnId};
 
   {
-    auto ctx = writer.GetBatch();
+    auto ctx = segments.Session();
     irs::ColumnWriter* title_cw = nullptr;
     irs::ColumnWriter* body_cw = nullptr;
 
@@ -251,22 +251,22 @@ void BuildIndex(irs::IndexWriter& writer, examples::Segments& segments) {
                   "from banking to social media.",
                   title_cw, body_cw);
 
-    segments.Add(ctx.FlushSegments(true));
+    segments.Add(ctx.Flush(true));
   }
 
   std::cout << "Indexed 5 documents.\n\n";
 }
 
 // Print basic index statistics.
-void PrintIndexStats(const irs::CompositeReader& reader) {
+void PrintIndexStats(const examples::Segments& reader) {
   std::cout << "=== Index Stats ===\n";
-  std::cout << "Total documents: " << reader.docs_count() << "\n";
-  std::cout << "Live documents:  " << reader.live_docs_count() << "\n";
+  std::cout << "Total documents: " << reader.Docs() << "\n";
+  std::cout << "Live documents:  " << reader.LiveDocs() << "\n";
   std::cout << "Segments:        " << reader.size() << "\n\n";
 }
 
 // Search for a single term using Lucene syntax.
-void QuerySingleTerm(const irs::CompositeReader& reader,
+void QuerySingleTerm(std::span<const irs::SegmentView> reader,
                      irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Single Term Query ===\n";
   auto filter = ParseQuery("search", kBodyColumnId, tokenizer);
@@ -276,8 +276,8 @@ void QuerySingleTerm(const irs::CompositeReader& reader,
 }
 
 // Retrieve top-K results ranked by BM25 score.
-void QueryTopK(const irs::CompositeReader& reader, const irs::Scorer& scorer,
-               irs::analysis::Tokenizer& tokenizer) {
+void QueryTopK(std::span<const irs::SegmentView> reader,
+               const irs::Scorer& scorer, irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Top-K with BM25 Scoring ===\n";
   auto filter = ParseQuery("search", kBodyColumnId, tokenizer, /*scored=*/true);
 
@@ -297,7 +297,7 @@ void QueryTopK(const irs::CompositeReader& reader, const irs::Scorer& scorer,
 }
 
 // Search with boolean AND: both terms must be present.
-void QueryBooleanAnd(const irs::CompositeReader& reader,
+void QueryBooleanAnd(std::span<const irs::SegmentView> reader,
                      irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Boolean AND Query ===\n";
   auto filter = ParseQuery("+index +search", kBodyColumnId, tokenizer);
@@ -306,7 +306,7 @@ void QueryBooleanAnd(const irs::CompositeReader& reader,
 }
 
 // Search with boolean OR: either term may match.
-void QueryBooleanOr(const irs::CompositeReader& reader,
+void QueryBooleanOr(std::span<const irs::SegmentView> reader,
                     irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Boolean OR Query ===\n";
   auto filter = ParseQuery("database retrieval", kBodyColumnId, tokenizer);
@@ -315,7 +315,7 @@ void QueryBooleanOr(const irs::CompositeReader& reader,
 }
 
 // Search for an exact phrase.
-void QueryPhrase(const irs::CompositeReader& reader,
+void QueryPhrase(std::span<const irs::SegmentView> reader,
                  irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Phrase Query ===\n";
   auto filter = ParseQuery(R"("search engine")", kBodyColumnId, tokenizer);
@@ -324,7 +324,7 @@ void QueryPhrase(const irs::CompositeReader& reader,
 }
 
 // Search using a prefix wildcard.
-void QueryPrefix(const irs::CompositeReader& reader,
+void QueryPrefix(std::span<const irs::SegmentView> reader,
                  irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Prefix Query ===\n";
   auto filter = ParseQuery("rank*", kBodyColumnId, tokenizer);
@@ -333,7 +333,7 @@ void QueryPrefix(const irs::CompositeReader& reader,
 }
 
 // Search with exclusion: require one term, exclude another.
-void QueryExclusion(const irs::CompositeReader& reader,
+void QueryExclusion(std::span<const irs::SegmentView> reader,
                     irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Exclusion Query ===\n";
   auto filter = ParseQuery("+documents -database", kBodyColumnId, tokenizer);
@@ -344,23 +344,20 @@ void QueryExclusion(const irs::CompositeReader& reader,
 // Read back stored field values from the per-segment .col writer. Title
 // and body live as BLOB columns at `kTitleColumnId` / `kBodyColumnId`;
 // each doc-id maps to row `doc_id - doc_limits::min()` in the column.
-void ReadStoredFields(const irs::CompositeReader& reader) {
+void ReadStoredFields(std::span<const irs::SegmentView> reader) {
   std::cout << "=== Stored Fields ===\n";
   for (size_t seg_idx = 0; seg_idx < reader.size(); ++seg_idx) {
     auto& segment = reader[seg_idx];
 
-    const auto* col_reader = segment.GetColReader();
-    if (!col_reader) {
-      continue;
-    }
-    const auto* title_col = col_reader->Column(kTitleColumnId);
-    const auto* body_col = col_reader->Column(kBodyColumnId);
+    const auto& col_reader = segment.Base().Columns();
+    const auto* title_col = col_reader.Column(kTitleColumnId);
+    const auto* body_col = col_reader.Column(kBodyColumnId);
     if (!title_col || !body_col) {
       continue;
     }
 
-    irs::ColumnReader::PointReader title_cursor{*col_reader, *title_col};
-    irs::ColumnReader::PointReader body_cursor{*col_reader, *body_col};
+    irs::ColumnReader::PointReader title_cursor{col_reader, *title_col};
+    irs::ColumnReader::PointReader body_cursor{col_reader, *body_col};
     duckdb::Vector title_vec{duckdb::LogicalType::BLOB, 1};
     duckdb::Vector body_vec{duckdb::LogicalType::BLOB, 1};
 
@@ -390,36 +387,29 @@ void RemoveDocuments(examples::Segments& segments,
                      irs::analysis::Tokenizer& tokenizer) {
   std::cout << "=== Remove Documents ===\n";
   auto filter = ParseQuery("databases", kTitleColumnId, tokenizer);
-  segments.Remove(*MatchingDocs(segments.Reader(), *filter));
+  segments.Remove(*MatchingDocs(segments, *filter));
 
-  auto updated_reader = segments.Reader();
   std::cout << "After removal:\n";
-  std::cout << "  Total documents: " << updated_reader.docs_count() << "\n";
-  std::cout << "  Live documents:  " << updated_reader.live_docs_count()
-            << "\n\n";
+  std::cout << "  Total documents: " << segments.Docs() << "\n";
+  std::cout << "  Live documents:  " << segments.LiveDocs() << "\n\n";
 }
 
 // Compact segments after removal to reclaim space and merge segments.
 // Deleted documents are only physically removed during compaction.
-void CompactIndex(irs::IndexWriter& writer, examples::Segments& segments) {
+void CompactIndex(examples::Segments& segments) {
   std::cout << "=== Compact Index ===\n";
 
-  auto before = segments.Reader();
-  std::cout << "Before compaction: " << before.size() << " segment(s)\n";
+  std::cout << "Before compaction: " << segments.size() << " segment(s)\n";
 
   // Tier-based compaction merges segments of similar size.
   irs::index_utils::CompactionTier tier_opts;
   tier_opts.min_segments = 1;
   tier_opts.max_segments = 10;
-  auto policy = irs::index_utils::MakePolicy(tier_opts);
+  segments.Merge(irs::index_utils::MakePolicy(tier_opts));
 
-  segments.Replace(irs::GetBlocking(
-    writer.MergeAsync(policy, segments.Reader(), nullptr, {}, nullptr)));
-
-  auto after = segments.Reader();
-  std::cout << "After compaction:  " << after.size() << " segment(s)\n";
-  std::cout << "  Total documents: " << after.docs_count() << "\n";
-  std::cout << "  Live documents:  " << after.live_docs_count() << "\n";
+  std::cout << "After compaction:  " << segments.size() << " segment(s)\n";
+  std::cout << "  Total documents: " << segments.Docs() << "\n";
+  std::cout << "  Live documents:  " << segments.LiveDocs() << "\n";
 }
 
 int BasicMain() {
@@ -435,33 +425,21 @@ int BasicMain() {
     auto tokenizer = irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{});
 
-    auto& fs = duckdb::FileSystem::GetFileSystem(Db());
-    constexpr std::string_view kRoot = "memory://basic";
-    irs::IndexWriterOptions options;
-    options.released = std::make_shared<irs::ReleasedSegments>();
-    options.norm_column_id =
-      [next = std::make_shared<std::atomic<irs::field_id>>(0)](
-        irs::field_id) -> irs::field_id {
-      return next->fetch_add(1, std::memory_order_relaxed);
-    };
-    examples::Segments segments{fs, kRoot, options.released};
-    auto writer = irs::IndexWriter::Make(Db(), fs, kRoot, std::move(options));
+    examples::Segments segments{Db(), "memory://basic"};
 
-    BuildIndex(*writer, segments);
+    BuildIndex(segments);
 
-    auto reader = segments.Reader();
-
-    PrintIndexStats(reader);
-    QuerySingleTerm(reader, *tokenizer);
-    QueryTopK(reader, *scorer, *tokenizer);
-    QueryBooleanAnd(reader, *tokenizer);
-    QueryBooleanOr(reader, *tokenizer);
-    QueryPhrase(reader, *tokenizer);
-    QueryPrefix(reader, *tokenizer);
-    QueryExclusion(reader, *tokenizer);
-    ReadStoredFields(reader);
+    PrintIndexStats(segments);
+    QuerySingleTerm(segments, *tokenizer);
+    QueryTopK(segments, *scorer, *tokenizer);
+    QueryBooleanAnd(segments, *tokenizer);
+    QueryBooleanOr(segments, *tokenizer);
+    QueryPhrase(segments, *tokenizer);
+    QueryPrefix(segments, *tokenizer);
+    QueryExclusion(segments, *tokenizer);
+    ReadStoredFields(segments);
     RemoveDocuments(segments, *tokenizer);
-    CompactIndex(*writer, segments);
+    CompactIndex(segments);
   }
 
   engine.Shutdown();

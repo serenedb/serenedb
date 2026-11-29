@@ -40,13 +40,12 @@
 #include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
 #include <fstream>
 #include <functional>
+#include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <map>
 #include <string>
 #include <thread>
 #include <vector>
-
-#include "search/parallel.h"
 
 namespace {
 
@@ -159,7 +158,7 @@ TEST(DuckDBThreads, SearchParallelForKeepsToTheSessionValue) {
   const auto peak = [&con] {
     std::atomic<size_t> running{0};
     std::atomic<size_t> peak{0};
-    sdb::search::ParallelFor(*con.context, 64, [&](size_t) {
+    irs::ParallelFor(irs::QueryWorkers(*con.context), 64, [&](size_t) {
       const auto now = ++running;
       for (auto seen = peak.load();
            now > seen && !peak.compare_exchange_weak(seen, now);) {

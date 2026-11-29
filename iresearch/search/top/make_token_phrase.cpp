@@ -53,7 +53,7 @@ class PrunedTokenPhrase : public Root {
       _fetcher{*args.fetcher},
       _admit{table} {
     const auto& field = query.Reader();
-    _anchor.Prepare(*query.Anchor(), *irs::detail::DocOf(field),
+    _anchor.Prepare(*query.Anchor(), irs::detail::DocOf(field),
                     irs::detail::LayoutOf(field), query.Segment(), field, args);
     _score =
       irs::detail::PrepareScore(args, query.Segment(), field.meta(), _provider);
@@ -175,10 +175,11 @@ Root::ptr MakeTokenPhrasePruned(const TokenPhraseQuery& query,
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return Resolve(*irs::detail::DocOf(field), [&]<typename Input> -> Root::ptr {
-    return MakeShape<PrunedTokenPhrase, Input>(ctx, query, std::move(approx),
-                                               args);
-  });
+  return Resolve<InputAxis>(irs::detail::DocOf(field),
+                            [&]<typename Input> -> Root::ptr {
+                              return MakeShape<PrunedTokenPhrase, Input>(
+                                ctx, query, std::move(approx), args);
+                            });
 }
 
 }  // namespace irs::top

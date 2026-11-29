@@ -345,14 +345,14 @@ void KeyProbe::Add(const Segment& segment) {
   }
 }
 
-void KeyProbe::AddLive(const LiveUnits& live, const LiveUnits* since) {
+void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
   AddLive(live, [&](uint64_t unit) { return since && since->Find(unit); });
 }
 
-void KeyProbe::AddLive(const LiveUnits& live,
+void KeyProbe::AddLive(const LiveSegments& live,
                        absl::FunctionRef<bool(uint64_t unit)> skip) {
   live.State()->OpenIndex();
-  for (const auto& unit : live.Units()) {
+  for (const auto& unit : live.Segments()) {
     if (skip(unit.segment->Id())) {
       continue;
     }

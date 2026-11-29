@@ -84,10 +84,10 @@ Result<Family> MakeBitset(const BooleanGroups& groups,
 template<typename Family, typename Excludes, typename P = NoPins,
          typename ExcludesArgs, typename Ctx>
 Result<Family> MakeWindowOfTerms(std::span<const PostingClause> terms,
-                                 const duckdb::InputFile& doc, bool batches,
+                                 const duckdb::InputFile* doc, bool batches,
                                  ExcludesArgs&& excludes, const Ctx& ctx) {
   SDB_ASSERT(terms.size() >= 2);
-  return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
+  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result<Family> {
     using Leaf = PostingFill<Input>;
     using Others = fill::AndLeaves<Leaf>;
     const auto& own = FieldOf(terms.front(), nullptr);
@@ -113,10 +113,10 @@ Result<Family> MakeWindowOfTerms(std::span<const PostingClause> terms,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
                                             const TermReader* field,
-                                            const duckdb::InputFile& doc,
+                                            const duckdb::InputFile* doc,
                                             const Ctx& ctx) {
   SDB_ASSERT(terms.size() > 1);
-  return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
+  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result<Family> {
     using Leaf = PostingFill<Input>;
     using Optional = OrGroup<fill::SetLeaves<Leaf>>;
     return Family::template MakeWindow<utils::Empty, utils::Empty, Optional,
@@ -147,13 +147,13 @@ inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
                                               const TermReader* field,
-                                              const duckdb::InputFile& doc,
+                                              const duckdb::InputFile* doc,
                                               doc_id_t docs_count,
                                               const Ctx& ctx) {
   if (!DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count)) {
     return {};
   }
-  return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
+  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result<Family> {
     using Leaf = PostingLead<Input>;
     return Family::template Docs<lead::DisjointDisjunction<Leaf>>(
       ctx, terms.size(), [&](Leaf& leaf, size_t i) {
@@ -169,7 +169,7 @@ Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
                                       const TermReader* field,
-                                      const duckdb::InputFile& doc,
+                                      const duckdb::InputFile* doc,
                                       doc_id_t docs_count, const Ctx& ctx) {
   SDB_ASSERT(terms.size() > 1);
   if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
@@ -301,7 +301,7 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
   if (scanned >= probed) {
     return {};
   }
-  return Resolve<P>(*doc, [&]<typename Input> -> Result<Family> {
+  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result<Family> {
     const auto make = [&]<ScoreMergeType M> -> Result<Family> {
       using Leaf = PostingFillScored<Input, M>;
       const auto clause =
@@ -311,12 +311,12 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
         Leaf, utils::Empty, OrGroup<fill::SetLeaves<Leaf>>, utils::Empty>(
         ctx, scoring.merge, ScoreOf(scoring, absorbed),
         std::forward_as_tuple(
-          clause.state.cookie, *doc, BoundsOf(*clause.state.reader),
+          clause.state.cookie, doc, BoundsOf(*clause.state.reader),
           *scoring.recipe.segment, *clause.state.reader, args),
         std::forward_as_tuple(),
         std::forward_as_tuple(should.size(),
                               [&](Leaf& leaf, size_t i) {
-                                PrepareScored(leaf, should[i], nullptr, *doc,
+                                PrepareScored(leaf, should[i], nullptr, doc,
                                               scoring);
                               }),
         std::forward_as_tuple());
@@ -353,7 +353,7 @@ Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
     return {};
   }
   return MakeWindowOfTerms<Family, utils::Empty, P>(
-    terms, *doc, !DenseConjunction(terms, docs_count), std::forward_as_tuple(),
+    terms, doc, !DenseConjunction(terms, docs_count), std::forward_as_tuple(),
     ctx);
 }
 
@@ -424,25 +424,22 @@ Result<Family> MakeWindowExclusion(
       const ExcludeCosts<PostingClause> costs{
         exclude_terms, exclude_filters, candidates,
         candidates,    docs_count,      ExcludeUse::PerDoc};
-      if (!costs.TakesWindowLead(
-            SegmentDoc(segment) != nullptr, Family::kWindowLeadDrains,
-            Family::kSparseLeadCost, Family::kWindowLeadRefills, candidates)) {
+      if (!costs.TakesWindowLead(Family::kWindowLeadDrains,
+                                 Family::kSparseLeadCost,
+                                 Family::kWindowLeadRefills, candidates)) {
         return {};
       }
       const auto& own = FieldOf(terms.front(), nullptr);
       const auto* const doc = DocOf(own);
-      if (doc == nullptr) {
-        return {};
-      }
       const auto& front = CookieOf(terms.front());
-      return Resolve<P>(*doc, [&]<typename Input> -> Result<Family> {
+      return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result<Family> {
         return BuildWindowExcludes<Result<Family>, P>(
           exclude_terms, exclude_filters, nullptr, segment, candidates,
           [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
             return Family::template MakeWindow<PostingFill<Input>, utils::Empty,
                                                utils::Empty, Excludes>(
               ctx, ScoreMergeType::Noop, utils::Empty{},
-              std::forward_as_tuple(front, *doc, LayoutOf(own),
+              std::forward_as_tuple(front, doc, LayoutOf(own),
                                     front.docs_count != 1 && BoundsOf(own),
                                     front.docs_count != 1 && FreqOf(own)),
               std::forward_as_tuple(), std::forward_as_tuple(),
@@ -476,7 +473,7 @@ Result<Family> MakeWindowExclusion(
     exclude_terms, exclude_filters, nullptr, segment, candidates,
     [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
       return MakeWindowOfTerms<Family, Excludes, P>(
-        terms, *doc, !DenseConjunction(terms, docs_count),
+        terms, doc, !DenseConjunction(terms, docs_count),
         std::forward<decltype(excludes)>(excludes), ctx);
     });
 }
@@ -513,7 +510,7 @@ Result<Family> MakeWindowThreshold(std::span<const PostingClause> terms,
   if (min_match > kBitplaneMaxMatch && rest.empty() &&
       scoring.uniformity != Terms::Mixed) {
     auto counted = ResolveCountLeaves<Result<Family>, P>(
-      *doc, scoring, [&]<typename Leaf, typename Plain> -> Result<Family> {
+      doc, scoring, [&]<typename Leaf, typename Plain> -> Result<Family> {
         return BuildWindowTerms<Result<Family>, Leaf, Plain>(
           terms, nullptr, doc, scoring,
           [&]<typename Set>(auto&&... args) -> Result<Family> {
@@ -669,20 +666,21 @@ Result<Family> MakeSparseExclusion(
   }
   const auto& own = *terms.front().state.reader;
   const auto& meta = terms.front().state.cookie;
-  return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result<Family> {
-    using Include = PostingLead<Input>;
-    return BuildExcludeSideOf<Result<Family>, Input, P>(
-      exclude_terms, exclude_filters, nullptr, segment, candidates,
-      [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
-        return Family::template MakeSparse<Include, utils::Empty, utils::Empty,
-                                           Exclude>(
-          ctx, ScoreMergeType::Noop, utils::Empty{},
-          std::forward_as_tuple(meta, *DocOf(own), LayoutOf(own),
-                                BoundsOf(own)),
-          std::forward_as_tuple(), std::forward_as_tuple(),
-          std::forward<decltype(exclude)>(exclude));
-      });
-  });
+  return Resolve<InputAxis, P>(
+    DocOf(own), [&]<typename Input> -> Result<Family> {
+      using Include = PostingLead<Input>;
+      return BuildExcludeSideOf<Result<Family>, Input, P>(
+        exclude_terms, exclude_filters, nullptr, segment, candidates,
+        [&]<typename Exclude>(auto&& exclude) -> Result<Family> {
+          return Family::template MakeSparse<Include, utils::Empty,
+                                             utils::Empty, Exclude>(
+            ctx, ScoreMergeType::Noop, utils::Empty{},
+            std::forward_as_tuple(meta, DocOf(own), LayoutOf(own),
+                                  BoundsOf(own)),
+            std::forward_as_tuple(), std::forward_as_tuple(),
+            std::forward<decltype(exclude)>(exclude));
+        });
+    });
 }
 
 template<typename Family, typename P = NoPins, typename Term, typename Scoring,
@@ -705,7 +703,7 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
   if constexpr (!kScores<Scoring>) {
     if (filters.empty()) {
       if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
-            terms, field, *doc, static_cast<doc_id_t>(segment.Docs()), ctx)) {
+            terms, field, doc, static_cast<doc_id_t>(segment.Docs()), ctx)) {
         return merged;
       }
     }

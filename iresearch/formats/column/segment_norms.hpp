@@ -1,0 +1,60 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "iresearch/formats/column/norm_column_reader.hpp"
+#include "iresearch/formats/column/norm_reader.hpp"
+#include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+namespace irs {
+
+inline constexpr std::string_view kNormExt = "nrm";
+
+NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
+                                     uint64_t file_size);
+
+class SegmentNorms final {
+ public:
+  SegmentNorms() = default;
+  SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+               std::span<const NormColumnSpec> specs);
+  SegmentNorms(SegmentNorms&&) noexcept = default;
+  SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
+  ~SegmentNorms();
+
+  const duckdb::InputFile* File() const noexcept { return _file.get(); }
+  const NormColumnReader* Column(field_id id) const noexcept;
+  NormReader::ptr Reader(field_id id) const;
+
+ private:
+  duckdb::shared_ptr<duckdb::InputFile> _file;
+  std::vector<std::unique_ptr<NormColumnReader>> _columns;
+  containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
+};
+
+}  // namespace irs

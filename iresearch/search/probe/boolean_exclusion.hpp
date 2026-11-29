@@ -64,21 +64,22 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
         detail::ScoresPerDocTerm(must.front())) {
       const auto& posting = must.front();
       const auto& own = *posting.state.reader;
-      const auto& doc = *detail::DocOf(own);
-      return Resolve<P>(doc, [&]<typename Input> -> Node::ptr {
-        return detail::BuildExcludeSideOf<Node::ptr, Input, P>(
-          excludes, exclude_filters, nullptr, segment, reach, lead,
-          [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
-            return MakeSparse<detail::PostingProbeScored<Input>, utils::Empty,
-                              Exclude>(
-              detail::Inherited{},
-              std::forward_as_tuple(
-                posting.state.cookie, doc, segment, own,
-                scoring.recipe.Args(posting.stats, posting.boost)),
-              std::forward_as_tuple(),
-              std::forward<decltype(excluded)>(excluded));
-          });
-      });
+      const auto* const doc = detail::DocOf(own);
+      return Resolve<InputAxis, P>(
+        detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+          return detail::BuildExcludeSideOf<Node::ptr, Input, P>(
+            excludes, exclude_filters, nullptr, segment, reach, lead,
+            [&]<typename Exclude>(auto&& excluded) -> Node::ptr {
+              return MakeSparse<detail::PostingProbeScored<Input>, utils::Empty,
+                                Exclude>(
+                detail::Inherited{},
+                std::forward_as_tuple(
+                  posting.state.cookie, doc, segment, own,
+                  scoring.recipe.Args(posting.stats, posting.boost)),
+                std::forward_as_tuple(),
+                std::forward<decltype(excluded)>(excluded));
+            });
+        });
     }
     auto include =
       MakeIncluded<P>(query, interrogations, scoring, ctx, absorbed);

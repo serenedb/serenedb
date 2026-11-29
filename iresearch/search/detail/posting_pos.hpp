@@ -59,13 +59,13 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
   PostingPos() = default;
 
-  explicit PostingPos(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  explicit PostingPos(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                       IndexFeatures layout, const duckdb::InputFile& pos_in,
                       const duckdb::InputFile* pay_in) {
     Prepare(meta, doc_in, layout, pos_in, pay_in);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const duckdb::InputFile& pos_in,
                const duckdb::InputFile* pay_in) {
     SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));

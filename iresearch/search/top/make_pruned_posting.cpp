@@ -57,23 +57,24 @@ Root::ptr MakePrunedPosting(
   SDB_IF_FAILURE("irs::PruningIterator") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto& doc = *irs::detail::DocOf(own);
+  const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(&ctx.fetcher);
-  return Resolve(doc, [&]<typename Input> -> Root::ptr {
-    if (excludes.empty() && exclude_filters.empty()) {
-      return MakeShape<PrunedPosting, Input, utils::Empty>(
-        ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
-        segment, own, args);
-    }
-    return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
-      excludes, exclude_filters, nullptr, segment,
-      PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
-      [&]<typename Exclude>(auto&& negated) -> Root::ptr {
-        return MakeShape<PrunedPosting, Input, Exclude>(
-          ctx, std::forward<decltype(negated)>(negated), meta, doc,
-          irs::detail::LayoutOf(own), segment, own, args);
-      });
-  });
+  return Resolve<InputAxis>(
+    irs::detail::DocOf(own), [&]<typename Input> -> Root::ptr {
+      if (excludes.empty() && exclude_filters.empty()) {
+        return MakeShape<PrunedPosting, Input, utils::Empty>(
+          ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
+          segment, own, args);
+      }
+      return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
+        excludes, exclude_filters, nullptr, segment,
+        PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
+        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+          return MakeShape<PrunedPosting, Input, Exclude>(
+            ctx, std::forward<decltype(negated)>(negated), meta, doc,
+            irs::detail::LayoutOf(own), segment, own, args);
+        });
+    });
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,

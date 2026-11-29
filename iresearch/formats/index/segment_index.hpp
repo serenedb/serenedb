@@ -50,8 +50,8 @@ class SegmentIndex final {
   SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                std::string_view root, std::string_view segment,
                const SegmentFileSizes& sizes, HnswBases* hnsw);
-  SegmentIndex(duckdb::DatabaseInstance& db, std::string_view root,
-               std::string_view segment, IndexInputs inputs, HnswBases* hnsw);
+  SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
+               HnswBases* hnsw);
   SegmentIndex(const SegmentIndex&) = delete;
   SegmentIndex& operator=(const SegmentIndex&) = delete;
   ~SegmentIndex();
@@ -60,6 +60,7 @@ class SegmentIndex final {
   std::span<const TermReader* const> Fields(field_id field) const;
   const AnnIndex* Ann(field_id field) const noexcept;
   const PostingsReader& Postings() const noexcept { return _postings; }
+  const SegmentNorms& Norms() const noexcept { return _norms; }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
@@ -69,8 +70,10 @@ class SegmentIndex final {
   PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
   size_t PieceBytes() const noexcept;
-  void OpenPostings(duckdb::DatabaseInstance& db, std::string_view root,
-                    std::string_view segment, PostingsInputs postings);
+  void OpenPostings(PostingsInputs postings) {
+    _postings.Open(std::move(postings));
+  }
+  void OpenNorms(SegmentNorms norms) noexcept { _norms = std::move(norms); }
 
  private:
   struct FieldDicts {
@@ -78,14 +81,14 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
-  void Adopt(duckdb::DatabaseInstance& db, std::string_view root,
-             std::string_view segment, IndexInputs inputs, HnswBases* hnsw);
+  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases* hnsw);
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
   term_dict::BlockStore _store;
   term_dict::Separators _separators;
   PostingsReader _postings;
+  SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
   std::deque<term_dict::SingleTermReader> _singles;
   std::deque<PieceTermReader> _pieces;

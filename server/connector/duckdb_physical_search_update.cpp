@@ -81,7 +81,7 @@ struct SearchUpdateLocalState final : duckdb::LocalSinkState {
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
   search::UnitRows unit_rows;
-  std::optional<search::UnitPatchBuilder> patches;
+  std::optional<search::SegmentPatchBuilder> patches;
   duckdb::idx_t update_count = 0;
   std::optional<duckdb::ColumnDataCollection> returned;
   duckdb::DataChunk combined;
@@ -268,7 +268,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     }
     absl::c_sort(order);
     if (!lstate.patches) {
-      std::vector<search::UnitPatchBuilder::Column> columns;
+      std::vector<search::SegmentPatchBuilder::Column> columns;
       columns.reserve(gstate.patched.size());
       for (const auto& column : gstate.patched) {
         columns.push_back({.field = column.field, .type = column.type});

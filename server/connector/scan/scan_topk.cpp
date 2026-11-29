@@ -472,9 +472,8 @@ void RunAnswerStages(duckdb::ClientContext& ctx, ScanGlobalState& g,
   auto& t = g.topk;
   if (!l.emitter) {
     const bool collected =
-      g.done_segments.load(std::memory_order_acquire) == g.live_segments &&
-      t.published.load(std::memory_order_acquire) ==
-        t.claimers.load(std::memory_order_acquire);
+      g.morsels.Done() && t.published.load(std::memory_order_acquire) ==
+                            t.claimers.load(std::memory_order_acquire);
     if (!collected || t.merge_taken.exchange(true, std::memory_order_acq_rel)) {
       output.SetChildCardinality(0);
       return;

@@ -58,7 +58,7 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
     _writer = std::make_unique<SegmentWriter>(_directory, _options);
   }
   if (_writer->Started()) {
-    if (_hot) {
+    if (_hot || _kept) {
       return SegmentWriter::Batch{*_writer, batch};
     }
     if (CompatibleFieldOptions(_writer->ActiveFieldOptions(),
@@ -75,6 +75,19 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   return SegmentWriter::Batch{*_writer, batch};
 }
 
+void SegmentSession::Keep(const Segment& base, SegmentPart part) {
+  SDB_ASSERT(Valid() && !_hot);
+  FlushWriter();
+  if (!_writer) {
+    _writer = std::make_unique<SegmentWriter>(_directory, _options);
+  }
+  _writer->SetFieldOptions(_field_options);
+  _writer->SetDeferredColumns(false);
+  _writer->Start(NextSegmentId(*_ids));
+  _writer->Keep(base, part);
+  _kept = true;
+}
+
 void SegmentSession::CopyRows(const SegmentView& source,
                               std::span<const field_id> columns, uint64_t first,
                               uint64_t count) {
@@ -86,6 +99,7 @@ void SegmentSession::FlushWriter() {
   if (!_writer || !_writer->Started()) {
     return;
   }
+  _kept = false;
   absl::Cleanup clear = [&]() noexcept { _writer->Clear(); };
   if (_writer->Docs() == 0) {
     return;
@@ -115,6 +129,7 @@ WrittenSegment SegmentSession::Seal() {
 
 void SegmentSession::Abort() noexcept {
   _flushed.clear();
+  _kept = false;
   if (_writer) {
     _writer->Clear();
   }

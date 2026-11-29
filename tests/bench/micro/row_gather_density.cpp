@@ -30,10 +30,10 @@
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -138,7 +138,7 @@ std::string Key(uint64_t i) {
 
 struct Column {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   const irs::ColumnReader* col = nullptr;
   uint64_t windows = 0;
@@ -185,8 +185,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   con.Query("SET force_compression = 'auto'");
   c->reader =
-    std::make_unique<irs::ColReader>(CsDb(), c->fs, kRoot, kSegName, sizes,
-                                     duckdb::MappedFileAccess::SEQUENTIAL);
+    std::make_unique<irs::SegmentColumns>(CsDb(), c->fs, kRoot, kSegName, sizes,
+                                          duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);

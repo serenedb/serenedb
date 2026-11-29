@@ -41,13 +41,13 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
  public:
   PostingLeadScored() = default;
 
-  PostingLeadScored(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingLeadScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                     const SegmentView& segment, const TermReader& field,
                     const ScoreArgs& args) {
     Prepare(meta, doc_in, segment, field, args);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                const SegmentView& segment, const TermReader& field,
                const ScoreArgs& args) {
     SDB_ASSERT(FeaturesHaveFreq(field.meta().index_features));

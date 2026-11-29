@@ -772,9 +772,6 @@ absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
       {group.node, irs::Occur::MustNot}, ctx,
       *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
   }
-  if (IsGeoDistanceRange(expr)) {
-    return FromNotFalse(group, ctx, expr);
-  }
   std::vector<NullMarker> markers;
   if (!IsNullTest(expr)) {
     CollectNullableMarkers(ctx, expr, markers);

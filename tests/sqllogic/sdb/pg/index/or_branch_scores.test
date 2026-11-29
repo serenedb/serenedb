@@ -99,6 +99,18 @@ id	score
 
 
 query
+WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM ids WHERE n < 3)
+SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx JOIN ids ON obs_idx.id = ids.n
+WHERE body @@ 'zzz'::tsquery::score('constant(1)') OR true
+ORDER BY id;
+----
+id	score
+1	1
+2	1
+3	0
+
+
+query
 SELECT id FROM obs_idx
 WHERE body @@ 'zzz' OR true
 ORDER BY id;

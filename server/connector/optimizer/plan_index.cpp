@@ -229,9 +229,7 @@ ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding) {
     }
     const auto bindings = definition->second->GetColumnBindings();
     const auto column = resolved.column_index.GetIndex();
-    if (column >= bindings.size()) {
-      return {nullptr, resolved};
-    }
+    SDB_ASSERT(column < bindings.size());
     binding = bindings[column];
   }
 }

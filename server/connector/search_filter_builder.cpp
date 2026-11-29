@@ -823,11 +823,10 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
       }));
-    true_or_unknown =
-      !whole && is_and &&
-      absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-        return CanBuildTrueOrUnknown(*child);
-      });
+    true_or_unknown = !whole && is_and &&
+                      absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+                        return CanBuildTrueOrUnknown(*child);
+                      });
     if (whole || true_or_unknown) {
       group = open(Negate(parent), group_is_union);
       sub_ctx.negated = false;

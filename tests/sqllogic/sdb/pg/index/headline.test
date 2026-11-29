@@ -234,6 +234,15 @@ SELECT ts_highlight('the quick brown fox',
 db error: ERROR: ts_highlight: offset start (100) past document size (19)
 
 
+query
+SELECT ts_highlight('a b c', ARRAY[5::INTEGER, 5::INTEGER]) AS end_hit,
+       ts_highlight('', ARRAY[0::INTEGER, 0::INTEGER]) AS empty_doc,
+       ts_highlight('a b c', ARRAY[0::INTEGER, 1::INTEGER, 5::INTEGER, 5::INTEGER]) AS with_end_hit
+----
+end_hit	empty_doc	with_end_hit
+a b c	(empty)	<b>a</b> b c
+
+
 # Out-of-order: must be sorted ascending by start. The diagnostic
 # reports both the offending start and its predecessor so callers can
 # pinpoint the bad pair.

@@ -218,12 +218,8 @@ SELECT split_text(v, case := c) FROM (VALUES ('A', 'lower')) AS t(v, c);
 statement error
 SELECT split_text('a', locale := 'en');
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text(STRING_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
-
-Did you mean "case"?
+db error: ERROR: split_text(): unknown option "locale"
+HINT: known names: case, break
 
 
 statement error invalid value in "case" parameter
@@ -525,10 +521,7 @@ t
 statement error
 SELECT remove_stopwords(['a'], stopwords := 42);
 ----
-db error: ERROR: No function matches the given name and argument types 'remove_stopwords(VARCHAR[], "stopwords" := INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	remove_stopwords("value" ANY, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> VARCHAR[]
-	remove_stopwords(*, stopwords UNION(str VARCHAR, list VARCHAR[]) := [], stopwords_path VARCHAR := , hex BOOLEAN := false) -> tokenizer
+db error: ERROR: remove_stopwords(): option "stopwords" takes VARCHAR or VARCHAR[], not INTEGER
 
 
 # --- A fixed-size ARRAY is a list, as the value and as a list option ---

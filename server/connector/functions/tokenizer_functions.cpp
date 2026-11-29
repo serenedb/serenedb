@@ -25,7 +25,9 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -34,13 +36,13 @@
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/cast/cast_function_set.hpp>
+#include <duckdb/function/cast_rules.hpp>
 #include <duckdb/function/combine_types_rule.hpp>
 #include <duckdb/function/function_binder.hpp>
 #include <duckdb/function/function_set.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
-#include <duckdb/main/settings.hpp>
 #include <duckdb/parser/expression/cast_expression.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/expression/constant_expression.hpp>
@@ -833,12 +835,6 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
     expr = TokenizerPlaceholder();
     return value;
   }
-  if (IsLambdaSourceType(expr->GetReturnType())) {
-    const auto lambda = ParseLambda(duckdb::StringValue::Get(
-      expr->Cast<duckdb::BoundConstantExpression>().GetValue()));
-    expr = TokenizerPlaceholder();
-    return LambdaStage(context, lambda->Cast<duckdb::LambdaExpression>());
-  }
   if (auto* list = TokenizerListValue(*expr)) {
     std::vector<TokenizerValue> branches;
     for (auto& branch : list->GetChildrenMutable()) {
@@ -852,7 +848,8 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must be a constant"));
   }
-  SDB_ASSERT(IsTokenizerType(expr->GetReturnType()));
+  SDB_ASSERT(expr->GetReturnType().InternalType() ==
+             duckdb::PhysicalType::VARCHAR);
   const auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, *expr);
   if (value.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -1182,6 +1179,104 @@ duckdb::ScalarFunction MakeLambdaFunction() {
   return fn;
 }
 
+std::string SuggestionHint(std::span<const std::string_view> known,
+                           std::string_view name) {
+  const auto closest = pg::FindClosestName(known, name);
+  if (!closest.empty()) {
+    return absl::StrCat("did you mean \"", closest, "\"?");
+  }
+  return absl::StrCat("known names: ", absl::StrJoin(known, ", "));
+}
+
+[[noreturn]] void ThrowNeedsAnalyzer(std::string_view name) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG(name, "() requires a nested analyzer as its first argument"),
+    ERR_HINT(name, "(split_text(...), ...)"));
+}
+
+void ThrowUnmatchedCall(
+  const duckdb::FunctionSet<duckdb::ScalarFunction>& set,
+  const duckdb::vector<duckdb::LogicalType>& arguments,
+  const duckdb::vector<std::pair<duckdb::Identifier, duckdb::LogicalType>>&
+    named_arguments) {
+  const auto& group = FindConstructorGroup(set.name.GetIdentifierName());
+  const auto name = ConstructorName(group);
+  const auto flat = group.FlatOptions();
+  const auto find = [&](std::string_view option) {
+    return absl::c_find_if(
+      flat, [&](const pg::OptionInfo& info) { return info.name == option; });
+  };
+  for (const auto& [argument, type] : named_arguments) {
+    const auto option = absl::AsciiStrToLower(argument.GetIdentifierName());
+    const bool parameter =
+      find(option) != flat.end() ||
+      absl::c_any_of(set.functions, [&](const auto& function) {
+        return function->GetSignature()
+          .GetParameterIndexByName(argument)
+          .IsValid();
+      });
+    if (!parameter) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(name, "(): unknown option \"", option, "\""),
+                      ERR_HINT(SuggestionHint(group.FlatNames(), option)));
+    }
+  }
+  duckdb::idx_t most = 0;
+  for (const auto& function : set.functions) {
+    most =
+      std::max(most, function->GetSignature().GetPositionalParameterCount());
+  }
+  if (arguments.size() > most) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(name, "() takes at most ", most, " positional arguments"));
+  }
+  const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
+  if (wrapper && arguments.empty()) {
+    ThrowNeedsAnalyzer(name);
+  }
+  for (const auto& [argument, type] : named_arguments) {
+    const auto info = find(absl::AsciiStrToLower(argument.GetIdentifierName()));
+    if (info == flat.end()) {
+      continue;
+    }
+    if (info->type == pg::OptionInfo::Type::Lambda) {
+      if (!IsLambdaSourceType(type)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG(name, "(): option \"", info->name, "\" must be a lambda"),
+          ERR_HINT(name, "(lambda x: length(x) > 2)"));
+      }
+      continue;
+    }
+    const auto expected = ParameterType(*info);
+    if (duckdb::CastRules::ImplicitCast(type, expected) < 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG(name, "(): option \"", info->name, "\" takes ",
+                info->type == pg::OptionInfo::Type::StringList
+                  ? "VARCHAR or VARCHAR[]"
+                  : expected.ToString(),
+                ", not ", duckdb::LogicalType::NormalizeType(type).ToString()));
+    }
+  }
+  const auto options = ConstructorOptions(group);
+  const auto required = static_cast<size_t>(absl::c_count_if(
+    options, [](const pg::OptionInfo& info) { return info.IsRequired(); }));
+  const size_t positional = arguments.size() - (wrapper ? 1 : 0);
+  for (auto i = std::min(positional, required); i < required; ++i) {
+    if (absl::c_none_of(named_arguments, [&](const auto& argument) {
+          return absl::EqualsIgnoreCase(argument.first.GetIdentifierName(),
+                                        options[i].name);
+        })) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(name, "(): required option \"", options[i].name,
+                              "\" not given"));
+    }
+  }
+}
+
 bool IsSqlStage(const duckdb::ParsedExpression& expr) {
   const auto* fn = AsCall(expr);
   if (!fn) {
@@ -1330,37 +1425,85 @@ void PrepareStages(duckdb::FunctionExpression& function) {
   const auto base = absl::c_find_if(
     args, [](const duckdb::FunctionArgument& arg) { return !arg.HasName(); });
   if (base == args.end() || !IsStage(base->GetExpression())) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(ConstructorName(*group),
-              "() requires a nested analyzer as its first "
-              "argument"),
-      ERR_HINT(ConstructorName(*group), "(split_text(...), ...)"));
+    ThrowNeedsAnalyzer(ConstructorName(*group));
   }
   PrepareStage(base->GetExpressionMutable());
 }
 
-void NameOptionalOptions(duckdb::FunctionExpression& function) {
+std::string Spelled(const duckdb::ColumnRefExpression& ref) {
+  return absl::StrJoin(ref.ColumnNames(), ".",
+                       [](std::string* out, const duckdb::Identifier& id) {
+                         absl::StrAppend(out, id.GetIdentifierName());
+                       });
+}
+
+bool IsAnalyzer(const duckdb::ParsedExpression& expr) {
+  if (IsPipe(expr) || AsTemplateCall(expr) ||
+      expr.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
+    return true;
+  }
+  const auto* call = AsCall(expr);
+  if (!call || !IsPlainCall(*call) || LowerName(*call) != kListValue) {
+    return false;
+  }
+  const auto& args = call->GetArguments();
+  return !args.empty() &&
+         absl::c_all_of(args, [](const duckdb::FunctionArgument& arg) {
+           return IsStage(arg.GetExpression());
+         });
+}
+
+void CheckOptionValue(std::string_view name,
+                      const duckdb::ParsedExpression& value) {
+  if (value.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    const auto spelled = Spelled(value.Cast<duckdb::ColumnRefExpression>());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(name, "(): argument \"", spelled, "\" is not a constant"),
+      ERR_HINT("quote string values: '", spelled, "'"));
+  }
+  if (IsAnalyzer(value)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(name, "() does not take an analyzer argument"),
+                    ERR_HINT("chain analyzers with |: ... | ", name, "(...)"));
+  }
+}
+
+void PrepareTemplateCall(duckdb::FunctionExpression& function) {
   if (function.IsOperator() || !function.GetQualifiedName().Schema().empty()) {
     return;
   }
-  const auto name =
+  const auto lowered =
     absl::AsciiStrToLower(function.FunctionName().GetIdentifierName());
   const auto* group =
     absl::c_find_if(pg::tokenizer_options::kTokenizerSubgroups,
                     [&](const pg::OptionGroup& candidate) {
                       return (candidate.kind == pg::TemplateKind::Tokenizer ||
                               candidate.kind == pg::TemplateKind::Wrapper) &&
-                             ConstructorName(candidate) == name;
+                             ConstructorName(candidate) == lowered;
                     });
   if (group == std::end(pg::tokenizer_options::kTokenizerSubgroups)) {
     return;
   }
+  const auto name = ConstructorName(*group);
   const auto flat = group->FlatOptions();
   bool base = group->kind == pg::TemplateKind::Wrapper;
   size_t position = 0;
   for (auto& arg : function.GetArgumentsMutable()) {
+    const auto& value = arg.GetExpression();
+    const bool lambda =
+      value.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA;
     if (arg.HasName()) {
+      const auto option =
+        absl::AsciiStrToLower(arg.GetName().GetIdentifierName());
+      const auto info =
+        absl::c_find_if(flat, [&](const pg::OptionInfo& candidate) {
+          return candidate.name == option;
+        });
+      if (info != flat.end() &&
+          !(lambda && info->type == pg::OptionInfo::Type::Lambda)) {
+        CheckOptionValue(name, value);
+      }
       continue;
     }
     if (base) {
@@ -1370,14 +1513,16 @@ void NameOptionalOptions(duckdb::FunctionExpression& function) {
     if (position < flat.size() &&
         flat[position].type == pg::OptionInfo::Type::Lambda) {
       ++position;
-      if (arg.GetExpression().GetExpressionClass() ==
-          duckdb::ExpressionClass::LAMBDA) {
+      if (lambda) {
         continue;
       }
     }
     if (position == flat.size()) {
-      return;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(name, "() takes at most ", flat.size(),
+                              " positional arguments"));
     }
+    CheckOptionValue(name, value);
     if (!flat[position].IsRequired()) {
       arg = duckdb::FunctionArgument{duckdb::Identifier{flat[position].name},
                                      std::move(arg.GetExpressionMutable())};
@@ -1400,25 +1545,32 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
     if (expr->GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
       auto& function = expr->Cast<duckdb::FunctionExpression>();
       PrepareStages(function);
-      NameOptionalOptions(function);
+      PrepareTemplateCall(function);
     }
     if (expr->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
       return duckdb::ConstantBinder::BindExpression(expr, depth,
                                                     root_expression);
     }
-    const auto name = expr->ToString();
+    const auto& ref = expr->Cast<duckdb::ColumnRefExpression>();
+    const auto& names = ref.ColumnNames();
+    const auto spelled = Spelled(ref);
+    if (names.size() > 2) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("invalid text search dictionary reference \"", spelled, "\""));
+    }
     auto* dictionary =
       duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
         _context,
-        duckdb::QualifiedName::Parse(
-          name, duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(
-                  _context)),
+        duckdb::QualifiedName{
+          duckdb::Identifier{},
+          names.size() == 2 ? names[0] : duckdb::Identifier{}, names.back()},
         duckdb::OnEntryNotFound::RETURN_NULL)
         .get();
     if (!dictionary) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("text search dictionary \"", name, "\" does not exist"));
+        ERR_MSG("text search dictionary \"", spelled, "\" does not exist"));
     }
     return duckdb::BindResult{
       duckdb::make_uniq<duckdb::BoundConstantExpression>(
@@ -1536,6 +1688,7 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
     const auto& keyword = pg::tokenizer_options::kKeywordGroup;
     duckdb::ScalarFunctionSet set{duckdb::Identifier{keyword.name}};
     set.AddFunction(MakeConstructor(keyword));
+    set.no_match_error = ThrowUnmatchedCall;
     loader.RegisterFunction(std::move(set));
   }
   for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
@@ -1567,6 +1720,7 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
     if (TakesLambda(group)) {
       set.AddFunction(MakeFilterConstructor(group));
     }
+    set.no_match_error = ThrowUnmatchedCall;
     loader.RegisterFunction(std::move(set));
   }
 }

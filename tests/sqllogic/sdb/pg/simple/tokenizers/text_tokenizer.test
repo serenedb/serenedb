@@ -45,12 +45,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err5 AS
     generate_ngrams(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: No function matches the given name and argument types 'generate_ngrams("locale" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	generate_ngrams("value" ANY, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> VARCHAR[]
-	generate_ngrams(*, min_gram INTEGER := 2, max_gram INTEGER := 3, preserve_original BOOLEAN := false, input_type VARCHAR := utf8, start_marker VARCHAR := , end_marker VARCHAR := , "mode" VARCHAR := all) -> tokenizer
-
-Did you mean "mode"?
+db error: ERROR: generate_ngrams(): unknown option "locale"
+HINT: known names: min_gram, max_gram, preserve_original, input_type, start_marker, end_marker, mode
 
 
 
@@ -58,12 +54,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err6 AS
     stem_words(stopwords := ['a', 'the'])
 ----
-db error: ERROR: No function matches the given name and argument types 'stem_words("stopwords" := VARCHAR[])'. You might need to add explicit type casts.
-	Candidate functions:
-	stem_words("value" ANY, locale VARCHAR := ) -> VARCHAR[]
-	stem_words(*, locale VARCHAR := ) -> tokenizer
-
-Did you mean "locale"?
+db error: ERROR: stem_words(): unknown option "stopwords"
+HINT: known names: locale
 
 
 
@@ -71,12 +63,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err7 AS
     split_text(accent := true)
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text("accent" := BOOLEAN)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
-
-Did you mean "case"?
+db error: ERROR: split_text(): unknown option "accent"
+HINT: known names: case, break
 
 
 
@@ -84,12 +72,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err8 AS
     split_text(ngram_size := 5)
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text("ngram_size" := INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
-
-Did you mean "case"?
+db error: ERROR: split_text(): unknown option "ngram_size"
+HINT: known names: case, break
 
 
 
@@ -97,12 +81,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err9 AS
     normalize_tokens('en_US.UTF-8', delimiter := ',')
 ----
-db error: ERROR: No function matches the given name and argument types 'normalize_tokens("locale" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	normalize_tokens("value" ANY, locale VARCHAR := , "case" VARCHAR := none, accent BOOLEAN := true, form VARCHAR := nfc, keep_marks UNION(str VARCHAR, list VARCHAR[]) := []) -> VARCHAR[]
-	normalize_tokens(*, locale VARCHAR := , "case" VARCHAR := none, accent BOOLEAN := true, form VARCHAR := nfc, keep_marks UNION(str VARCHAR, list VARCHAR[]) := []) -> tokenizer
-
-Did you mean "keep_marks"?
+db error: ERROR: normalize_tokens(): unknown option "delimiter"
+HINT: known names: locale, case, accent, form, keep_marks
 
 
 
@@ -110,12 +90,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err10 AS
     collate_tokens('en_US.UTF-8', min_gram := 2)
 ----
-db error: ERROR: No function matches the given name and argument types 'collate_tokens("locale" := STRING_LITERAL, "min_gram" := INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	collate_tokens("value" ANY, locale VARCHAR := ) -> VARCHAR[]
-	collate_tokens(*, locale VARCHAR := ) -> tokenizer
-
-Did you mean "locale"?
+db error: ERROR: collate_tokens(): unknown option "min_gram"
+HINT: known names: locale
 
 
 
@@ -1633,12 +1609,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_option AS
     generate_wildcard_ngrams(split_text_csv(' '), 3, locale := 'en_US.UTF-8')
 ----
-db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, "ngram_size" := INTEGER_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
-	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
-
-Did you mean "ngram_size"?
+db error: ERROR: generate_wildcard_ngrams(): unknown option "locale"
+HINT: known names: ngram_size
 
 
 # --- Invalid: missing required tokenizer_template ---
@@ -1653,10 +1625,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_inner AS
     generate_wildcard_ngrams(split_text_csv(), 3)
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text_csv()'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("delimiter" VARCHAR) -> tokenizer
+db error: ERROR: split_text_csv(): required option "delimiter" not given
 
 
 query
@@ -1781,12 +1750,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err5 AS
     encode_geopoint('lat', 'lng', locale := 'en_US.UTF-8')
 ----
-db error: ERROR: No function matches the given name and argument types 'encode_geopoint("latitude" := STRING_LITERAL, "longitude" := STRING_LITERAL, "locale" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
-	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
-
-Did you mean "latitude"?
+db error: ERROR: encode_geopoint(): unknown option "locale"
+HINT: known names: latitude, longitude, max_cells, min_level, max_level, level_mod, optimize_for_space
 
 
 # --- Error: geo analyzers do not support index features ---
@@ -1884,12 +1849,8 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gj_err3 AS
     encode_geojson(locale := 'en_US.UTF-8')
 ----
-db error: ERROR: No function matches the given name and argument types 'encode_geojson("locale" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	encode_geojson("value" ANY, "type" VARCHAR := shape, coding VARCHAR := source, max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
-	encode_geojson(*, "type" VARCHAR := shape, coding VARCHAR := source, max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
-
-Did you mean "max_level"?
+db error: ERROR: encode_geojson(): unknown option "locale"
+HINT: known names: type, coding, max_cells, min_level, max_level, level_mod, optimize_for_space
 
 
 # --- Error: geo analyzers do not support index features ---

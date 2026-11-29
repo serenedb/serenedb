@@ -455,10 +455,8 @@ id
 
 # --- errors ---
 
-statement error
+statement error text search dictionary "input" does not exist
 CREATE TEXT SEARCH DICTIONARY err_bare_input AS input;
-----
-db error: ERROR: text search dictionary ""input"" does not exist
 
 
 statement error column "input" is not available in an SQL stage
@@ -495,10 +493,8 @@ statement error "\$name" is not available in an SQL stage
 CREATE TEXT SEARCH DICTIONARY err_named_param AS split_text_csv(',') | upper($name);
 
 
-statement error
+statement error is not a constant
 CREATE TEXT SEARCH DICTIONARY err_param_option AS split_text(case := some_column);
-----
-db error: ERROR: text search dictionary "some_column" does not exist
 
 
 statement error
@@ -514,10 +510,8 @@ CREATE TEXT SEARCH DICTIONARY err_lambda_template AS split_text_csv(',') | (lamb
 statement error cannot be nested inside an SQL expression
 CREATE TEXT SEARCH DICTIONARY err_sql_template AS (lambda x: lower(stem_words(x)));
 
-statement error
+statement error does not take an analyzer argument
 CREATE TEXT SEARCH DICTIONARY err_nested_call AS stem_words(split_text_csv(','), 'en_US.UTF-8');
-----
-db error: ERROR: Positional argument ''en_US.UTF-8'' cannot follow named arguments in function call.
 
 
 statement error requires a nested analyzer as its first argument

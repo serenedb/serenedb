@@ -210,14 +210,8 @@ db error: ERROR: Referenced column "nope" was not found because the FROM clause 
 statement error
 SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, bogus := 1), 'a');
 ----
-db error: ERROR: No function matches the given name and argument types 'filter_tokens(lambda, "bogus" := INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	filter_tokens("value" ANY[], predicate LAMBDA) -> ANY[]
-	filter_tokens("value" ANY, min_length INTEGER := 0, max_length INTEGER := 0) -> VARCHAR[]
-	filter_tokens(*, min_length INTEGER := 0, max_length INTEGER := 0) -> tokenizer
-	filter_tokens(predicate lambda, *, min_length INTEGER := 0, max_length INTEGER := 0) -> tokenizer
-
-Did you mean "max_length"?
+db error: ERROR: filter_tokens(): unknown option "bogus"
+HINT: known names: predicate, min_length, max_length
 
 
 # A call with a value is the function form, so a tokenizer in a query names
@@ -265,7 +259,46 @@ db error: ERROR: <slt:ignore>
 statement error
 SELECT split_text(cas := 'lower');
 ----
-db error: ERROR: <slt:ignore>
+db error: ERROR: split_text(): unknown option "cas"
+HINT: did you mean "case"?
+
+
+statement error
+SELECT split_text_csv();
+----
+db error: ERROR: split_text_csv(): required option "delimiter" not given
+
+
+statement error
+SELECT keyword(1);
+----
+db error: ERROR: keyword() takes at most 0 positional arguments
+
+
+statement error
+SELECT generate_shingles(min_gram := 2);
+----
+db error: ERROR: generate_shingles() requires a nested analyzer as its first argument
+HINT: generate_shingles(split_text(...), ...)
+
+
+statement error
+SELECT split_text(case := 1);
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
+
+
+statement error
+SELECT (lambda x: x) | 'x';
+----
+db error: ERROR: text search dictionary "x" does not exist
+
+
+query
+SELECT ts_lexize(split_text() | 'keyword()', 'a b') AS tokens;
+----
+tokens
+{a,b}
 
 
 # A string literal goes to the function form, never to the lambda form.

@@ -738,37 +738,21 @@ CREATE TEXT SEARCH DICTIONARY bad_twice AS split_text('lower', case := 'upper');
 db error: ERROR: Duplicate named argument "case" in function call to "split_text"
 
 
-statement error
+statement error takes at most 2 positional arguments
 CREATE TEXT SEARCH DICTIONARY bad_positional AS
     split_text('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j');
-----
-db error: ERROR: Positional argument ''c'' cannot follow named arguments in function call.
 
 
-statement error
+statement error is not a constant
 CREATE TEXT SEARCH DICTIONARY bad_identifier AS split_text(en_US);
-----
-db error: ERROR: text search dictionary "en_us" does not exist
 
 
-statement error
+statement error unknown option "cas"
 CREATE TEXT SEARCH DICTIONARY bad_option AS split_text(cas := 'lower');
-----
-db error: ERROR: No function matches the given name and argument types 'split_text("cas" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
-
-Did you mean "case"?
 
 
-statement error
+statement error required option "delimiter" not given
 CREATE TEXT SEARCH DICTIONARY bad_required AS split_text_csv();
-----
-db error: ERROR: No function matches the given name and argument types 'split_text_csv()'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("delimiter" VARCHAR) -> tokenizer
 
 
 statement error required parameter "delimiters" was not found
@@ -780,6 +764,12 @@ CREATE TEXT SEARCH DICTIONARY bad_shingle AS generate_shingles(2, 3);
 
 statement error text search dictionary "nosuchdict" does not exist
 CREATE TEXT SEARCH DICTIONARY bad_dict AS nosuchdict | stem_words('en_US.UTF-8');
+
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_reference AS a.b.c;
+----
+db error: ERROR: invalid text search dictionary reference "a.b.c"
+
 
 statement error option "template" is set by the expression
 CREATE TEXT SEARCH DICTIONARY bad_with_template AS
@@ -797,10 +787,7 @@ CREATE TEXT SEARCH DICTIONARY bad_reserved AS union(keyword(), generate_ngrams(2
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_option_value AS split_text(case := 'x'::INTEGER);
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text("case" := INTEGER)'. You might need to add explicit type casts.
-	Candidate functions:
-	split_text("value" ANY, "case" VARCHAR := none, break VARCHAR := alpha) -> VARCHAR[]
-	split_text(*, "case" VARCHAR := none, break VARCHAR := alpha) -> tokenizer
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
 
 
 statement ok

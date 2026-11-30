@@ -67,7 +67,7 @@ The expression is bound for the type of the value it reads. On a `BYTEA` column,
 
 - `sql: the expression depends on the session` — the result would follow from a setting rather than from the value alone, as `x::VARCHAR` on `BLOB` does through `bytea_output` and a cast to `TIMESTAMPTZ` does through `TimeZone`.
 
-An error raised while the expression runs — a failed cast, an invalid regular expression argument — is not caught by the template. It propagates out of the statement that was analyzing the value, whether that is `INSERT`, `CREATE INDEX` or `ts_lexize`.
+An error raised while the expression runs — a failed cast, an invalid regular expression argument — is not caught by the template. It propagates out of the statement that was analyzing the value, whether that is `INSERT`, `CREATE INDEX` or `ts_lexize`. `TRY` around `ts_lexize` returns `NULL` for the values the expression fails on.
 
 As a step of a [`pipeline`](./pipeline/index.md) the expression runs once per token the previous step produced: that token is what the stage receives, and the result replaces it. A scalar result rewrites the token one-to-one, a list result fans it out.
 

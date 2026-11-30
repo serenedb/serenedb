@@ -359,9 +359,7 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
   SDB_ASSERT(_config);
   const auto& fields = _config->Tokenizers();
   const auto it = fields.find(field_id);
-  if (it == fields.end()) {
-    return {};
-  }
+  SDB_ASSERT(it != fields.end());
   const auto& field = it->second;
   if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{

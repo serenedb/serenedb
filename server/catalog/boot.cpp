@@ -440,9 +440,9 @@ void InitCatalog(const CatalogStart& start) {
     };
     transactions.SetReplaying(true);
     const auto replayed = log->Replay(
-      [&](std::span<uint8_t> payload) {
+      [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
-          [&] { clean = ReplayRecord(context, target, payload); });
+          [&] { clean = ReplayRecord(context, target, payload, version); });
       },
       &CatalogPart);
     if (const auto oids = log->SnapshotOids(); oids != 0) {

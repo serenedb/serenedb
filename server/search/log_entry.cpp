@@ -21,6 +21,7 @@
 #include "search/log_entry.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <bit>
@@ -29,6 +30,7 @@
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -52,16 +54,6 @@ namespace {
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("search log: ", what));
-}
-
-void CheckVersion(std::string_view part, uint64_t id, uint64_t version) {
-  if (version != irs::kStorageVersion) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("the ", part, " files of segment ", irs::FileName(id),
-              " were written in storage version ", version,
-              ", and this build reads only version ", irs::kStorageVersion));
-  }
 }
 
 void WriteMask(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
@@ -527,6 +519,12 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta) {
+  const auto build = catalog::BuildVersions().written;
+  const auto written = duckdb::StorageVersionToDisk(build);
+  const auto part_version = [&](duckdb::StorageVersion version) {
+    return duckdb::StorageVersionToDisk(
+      version == duckdb::StorageVersion::INVALID ? build : version);
+  };
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -558,9 +556,9 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
             });
           });
         segment.WritePropertyWithDefault<uint64_t>(
-          105, "columns_version", files.columns_version, irs::kStorageVersion);
+          105, "columns_version", part_version(files.columns_version), written);
         segment.WritePropertyWithDefault<uint64_t>(
-          106, "index_version", files.index_version, irs::kStorageVersion);
+          106, "index_version", part_version(files.index_version), written);
       });
     });
   object.WriteOptionalList(
@@ -582,7 +580,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream) {
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version) {
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -622,17 +621,24 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         if (files.kinds >= (1U << kind)) {
           Corrupted("fewer files than the kinds of a segment");
         }
-        files.columns_version =
-          segment.ReadPropertyWithExplicitDefault<uint64_t>(
-            105, "columns_version", irs::kStorageVersion);
-        files.index_version = segment.ReadPropertyWithExplicitDefault<uint64_t>(
-          106, "index_version", irs::kStorageVersion);
+        files.columns_version = duckdb::StorageVersionFromDisk(
+          segment.ReadPropertyWithExplicitDefault(
+            105, "columns_version", duckdb::StorageVersionToDisk(version)));
+        files.index_version = duckdb::StorageVersionFromDisk(
+          segment.ReadPropertyWithExplicitDefault(
+            106, "index_version", duckdb::StorageVersionToDisk(version)));
         if (replay) {
           if ((files.kinds & irs::kColumnFiles) != 0) {
-            CheckVersion("column", files.columns, files.columns_version);
+            catalog::CheckStorageVersion(
+              absl::StrCat("the column part of segment ",
+                           irs::FileName(files.columns)),
+              files.columns_version);
           }
           if ((files.kinds & irs::kIndexFiles) != 0) {
-            CheckVersion("index", files.index, files.index_version);
+            catalog::CheckStorageVersion(
+              absl::StrCat("the index part of segment ",
+                           irs::FileName(files.index)),
+              files.index_version);
           }
           replay->Add(added);
         }

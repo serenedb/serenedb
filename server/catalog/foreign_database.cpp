@@ -136,9 +136,10 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
     .lock = std::move(*lock),
   };
   LoggedDatabases databases;
-  Log::Read(fs, foreign.dir, foreign.snapshot, [&](std::span<uint8_t> payload) {
-    ReadDatabases(context, CatalogPart(payload), databases);
-  });
+  Log::Read(fs, foreign.dir, foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+              ReadDatabases(context, CatalogPart(payload), databases);
+            });
   const auto it = absl::c_find_if(databases, [&](const auto& database) {
     return database.second.GetIdentifierName() == name;
   });
@@ -160,8 +161,9 @@ void ReplayForeignDatabase(duckdb::ClientContext& context,
     return id == foreign.database ? &catalog : nullptr;
   };
   Log::Read(duckdb::FileSystem::GetFileSystem(context), foreign.dir,
-            foreign.snapshot, [&](std::span<uint8_t> payload) {
-              ReplayRecord(context, target, payload);
+            foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              ReplayRecord(context, target, payload, version);
             });
   const auto transaction = catalog.GetCatalogTransaction(context);
   const auto recover = [&](search::Store& store,

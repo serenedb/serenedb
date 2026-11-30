@@ -99,7 +99,7 @@ class RestoreTest : public ::testing::Test {
     {
       const auto fs = duckdb::FileSystem::CreateLocal();
       catalog::Log log{*fs, _layout->WalDir(), _layout->SnapshotPath()};
-      log.Replay([](std::span<uint8_t>) {}, &Whole);
+      log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(Payload('A')));
       const auto b = log.Append(Bytes(Half('B')));
@@ -122,7 +122,7 @@ class RestoreTest : public ::testing::Test {
     std::vector<std::string> records;
     const auto fs = duckdb::FileSystem::CreateLocal();
     catalog::Log::Read(*fs, _layout->WalDir(), _layout->SnapshotPath(),
-                       [&](std::span<uint8_t> payload) {
+                       [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
                          records.emplace_back(payload.begin(), payload.end());
                        });
     return records;

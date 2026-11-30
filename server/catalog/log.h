@@ -32,11 +32,13 @@
 #include <cstring>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
+#include <duckdb_versions/storage_version.hpp>
 #include <iresearch/utils/group_commit.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "server/utils/message_buffer.h"
@@ -45,6 +47,19 @@
 namespace sdb::catalog {
 
 using Lsn = uint64_t;
+
+struct StorageVersions {
+  bool Reads(duckdb::StorageVersion version) const noexcept {
+    return oldest <= version && version <= newest;
+  }
+
+  duckdb::StorageVersion written = duckdb::StorageVersion::SDB_LATEST;
+  duckdb::StorageVersion oldest = duckdb::SDB_VERSION_LOWER;
+  duckdb::StorageVersion newest = duckdb::SDB_VERSION_UPPER;
+};
+
+StorageVersions& BuildVersions();
+void CheckStorageVersion(std::string_view what, duckdb::StorageVersion version);
 
 class RecordBuffer final : public duckdb::WriteStream {
  public:
@@ -130,7 +145,8 @@ class Log {
     std::shared_ptr<Chunk> chunk;
   };
 
-  using Apply = absl::FunctionRef<void(std::span<uint8_t>)>;
+  using Apply =
+    absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
   using CatalogPart = absl::FunctionRef<std::span<uint8_t>(std::span<uint8_t>)>;
   using Compact = absl::FunctionRef<std::vector<std::vector<uint8_t>>(
     std::span<const std::span<uint8_t>>)>;

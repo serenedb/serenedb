@@ -24,20 +24,23 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/local_file_system.hpp>
+#include <duckdb/storage/storage_info.hpp>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
+#include "../storage_versions.h"
 #include "catalog/log.h"
 
 namespace sdb::catalog {
@@ -103,24 +106,61 @@ class LogTest : public ::testing::Test {
     _root = std::filesystem::temp_directory_path() /
             absl::StrCat("log_test_", ::getpid());
     _dir = _root / "wal";
-    std::filesystem::remove_all(_root);
-    std::filesystem::create_directories(_root);
+    Reset();
   }
 
   void TearDown() final { std::filesystem::remove_all(_root); }
+
+  void Reset() const {
+    std::filesystem::remove_all(_root);
+    std::filesystem::create_directories(_root);
+  }
 
   std::filesystem::path SnapshotPath() const { return _root / "snapshot"; }
 
   std::unique_ptr<Log> Open() {
     _records.clear();
+    _versions.clear();
     auto log =
       std::make_unique<Log>(*_fs, _dir.string(), SnapshotPath().string());
     _replayed = log->Replay(
-      [&](std::span<uint8_t> payload) {
+      [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         _records.emplace_back(payload.begin(), payload.end());
+        _versions.push_back(version);
       },
       [](std::span<uint8_t> payload) { return payload; });
     return log;
+  }
+
+  duckdb::StorageVersion WalVersion(uint64_t number) const {
+    uint64_t version = 0;
+    const auto bytes = ReadBytes(number, 0, sizeof(version));
+    std::memcpy(&version, bytes.data(), sizeof(version));
+    return duckdb::StorageVersionFromDisk(version);
+  }
+
+  std::string Refusal() {
+    try {
+      Open();
+    } catch (const irs::SqlException& e) {
+      return e.what();
+    }
+    return {};
+  }
+
+  void ExpectRead(const test::VersionCase& c, std::string_view file,
+                  const std::vector<std::string>& records) {
+    if (!c.reads) {
+      const auto refusal = Refusal();
+      EXPECT_NE(refusal.find(absl::StrCat(file, " '")), std::string::npos)
+        << refusal;
+      EXPECT_NE(refusal.find("has storage version"), std::string::npos)
+        << refusal;
+      return;
+    }
+    Open();
+    EXPECT_EQ(_records, records);
+    EXPECT_EQ(_versions, std::vector(records.size(), test::SdbVersion(c.data)));
   }
 
   static void Snapshot(Log& log, Lsn covered, bool clean = false,
@@ -177,6 +217,7 @@ class LogTest : public ::testing::Test {
   std::filesystem::path _root;
   std::filesystem::path _dir;
   std::vector<std::string> _records;
+  std::vector<duckdb::StorageVersion> _versions;
   Log::Replayed _replayed;
 };
 
@@ -338,63 +379,90 @@ TEST_F(LogTest, ADamagedSnapshotIsRefused) {
   EXPECT_THROW(Open(), irs::SqlException);
 }
 
-TEST_F(LogTest, ASnapshotOfAnotherVersionIsRefused) {
-  struct Header {
-    uint64_t version;
-    Lsn covered;
-    uint64_t number;
-    Lsn begin;
-    uint64_t clean;
-    uint64_t oids;
-    std::array<uint8_t, UniqueId::kBytes> server_id;
-    std::array<uint8_t, 32> mock_nonce;
-  };
-  const Header header{.version = uint64_t{1} << 40};
-  const std::string payload{reinterpret_cast<const char*>(&header),
-                            sizeof(header)};
-  {
-    Open()->Append(Bytes(payload));
-  }
-  Damage(SnapshotPath(), ReadBytes(0, Log::kChunkHeaderBytes,
-                                   RecordBuffer::kFrameBytes + payload.size()));
-  try {
-    Open();
-    ADD_FAILURE() << "the snapshot was read";
-  } catch (const irs::SqlException& e) {
-    EXPECT_NE(std::string_view{e.what()}.find("storage version"),
-              std::string_view::npos)
-      << e.what();
+TEST_F(LogTest, ASnapshotIsReadAcrossBuilds) {
+  for (const auto& c : test::kVersionCases) {
+    SCOPED_TRACE(c.name);
+    Reset();
+    {
+      const test::FakeBuild writer{c.data, c.data, c.data};
+      auto log = Open();
+      Snapshot(*log, log->Append(Bytes(Payload('A'))), true);
+      log->Clear();
+    }
+    const test::FakeBuild reader{c.written, c.oldest, c.newest};
+    ExpectRead(c, "snapshot", {Payload('A')});
   }
 }
 
-TEST_F(LogTest, EveryWalFileStartsWithTheStorageVersion) {
+TEST_F(LogTest, AWalFileIsReadAcrossBuilds) {
+  for (const auto& c : test::kVersionCases) {
+    SCOPED_TRACE(c.name);
+    Reset();
+    {
+      const test::FakeBuild writer{c.data, c.data, c.data};
+      Open()->Append(Bytes(Payload('A')));
+    }
+    EXPECT_EQ(WalVersion(0), test::SdbVersion(c.data));
+    const test::FakeBuild reader{c.written, c.oldest, c.newest};
+    ExpectRead(c, "WAL file", {Payload('A')});
+  }
+}
+
+TEST_F(LogTest, EveryWalFileStartsWithTheVersionOfItsBuild) {
   {
     auto log = Open();
     log->Append(Bytes(Half('A')));
     log->Append(Bytes(Half('B')));
   }
-  const auto version = irs::kStorageVersion;
-  const std::string expected{reinterpret_cast<const char*>(&version),
-                             sizeof(version)};
-  EXPECT_EQ(ReadBytes(0, 0, Log::kChunkHeaderBytes), expected);
-  EXPECT_EQ(ReadBytes(1, 0, Log::kChunkHeaderBytes), expected);
+  EXPECT_EQ(WalVersion(0), duckdb::StorageVersion::SDB_LATEST);
+  EXPECT_EQ(WalVersion(1), duckdb::StorageVersion::SDB_LATEST);
 }
 
-TEST_F(LogTest, AWalFileOfAnotherVersionIsRefused) {
+TEST_F(LogTest, ABuildAppendsOnlyToAWalFileOfItsVersion) {
+  const auto v1 = test::SdbVersion(1);
+  const auto v2 = test::SdbVersion(2);
   {
-    Open()->Append(Bytes(Payload('A')));
+    const test::FakeBuild old{1, 1, 1};
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    log->Append(Bytes(Payload('B')));
   }
-  const auto other = irs::kStorageVersion + 1;
-  Overwrite(0, 0,
-            std::string{reinterpret_cast<const char*>(&other), sizeof(other)});
-  try {
+  {
+    const test::FakeBuild next{2, 1, 2};
+    Open()->Append(Bytes(Payload('C')));
+  }
+  EXPECT_EQ(WalVersion(0), v1);
+  EXPECT_EQ(WalVersion(1), v2);
+  {
+    const test::FakeBuild next{2, 1, 2};
     Open();
-    ADD_FAILURE() << "the WAL was replayed";
-  } catch (const irs::SqlException& e) {
-    EXPECT_NE(std::string_view{e.what()}.find(
-                absl::StrCat("was written in storage version ", other)),
-              std::string_view::npos)
-      << e.what();
+    EXPECT_EQ(_records,
+              (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+    EXPECT_EQ(_versions, (std::vector{v1, v1, v2}));
+  }
+  {
+    const test::FakeBuild old{1, 1, 1};
+    const auto refusal = Refusal();
+    EXPECT_NE(refusal.find(Chunk(1).string()), std::string::npos) << refusal;
+  }
+  {
+    const test::FakeBuild newer{2, 2, 2};
+    const auto refusal = Refusal();
+    EXPECT_NE(refusal.find("snapshot '"), std::string::npos) << refusal;
+  }
+  {
+    const test::FakeBuild next{2, 1, 2};
+    auto log = Open();
+    Snapshot(*log, log->End());
+    log->DropCovered();
+  }
+  EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
+  {
+    const test::FakeBuild newer{2, 2, 2};
+    Open();
+    EXPECT_EQ(_records,
+              (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+    EXPECT_EQ(_versions, (std::vector{v2, v2, v2}));
   }
 }
 

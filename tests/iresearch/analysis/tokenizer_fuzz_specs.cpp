@@ -1058,12 +1058,6 @@ void AddGeo(std::vector<Spec>& out) {
             .dict = GeoDict(),
             .native = GeoJsonValues(),
             .cost = 2});
-  Add(out, {.name = "geopoint[wkb]",
-            .config = [] { return Cfg{GeoPointTokenizer::Options{}}; },
-            .input = duckdb::LogicalTypeId::GEOMETRY,
-            .dict = GeoDict(),
-            .native = GeoWkbValues(),
-            .cost = 2});
 
   using Type = GeoJsonTokenizer::Type;
   using Coding = GeoJsonTokenizer::Coding;

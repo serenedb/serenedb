@@ -158,3 +158,4 @@ statement error
 SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
 ----
 db error: ERROR: sql: Type with name tn_absent_kind does not exist!
+Did you mean "name"?

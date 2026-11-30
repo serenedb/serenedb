@@ -43,8 +43,6 @@ using duckdb::string_t;
 
 constexpr double kEntriesFirstRatio = 0.5;
 constexpr double kMispredicted = 2.0;
-constexpr uint32_t kPackedCodeRunRows = 4;
-constexpr double kCodeRunPrice = 1.5;
 
 uint64_t PrefixKey(const string_t& value, size_t skip) noexcept {
   char buf[8] = {};
@@ -98,13 +96,13 @@ void SortByBytes(std::span<SortScratch::Key> order,
   }
 }
 
-}  // namespace
-
 uint64_t CodesBytes(uint64_t rows, uint64_t entries, double ratio) noexcept {
   return ratio != 0 ? static_cast<uint64_t>(
                         static_cast<double>(rows * sizeof(uint32_t)) * ratio)
                     : Packed(rows, entries);
 }
+
+}  // namespace
 
 void CompressCodes(
   std::span<uint32_t> codes, double& ratio,
@@ -125,14 +123,11 @@ void CompressCodes(
   };
   ColumnDataCheckpointData data{
     .type = chunk.data.GetType(),
-    .chunks = {&chunk, 1},
     .flush = flush,
     .tuning = column,
-    .disabled = ~kCodesGroup,
-    .min_packed_run = kPackedCodeRunRows,
-    .run_price = kCodeRunPrice,
+    .rows = {{&chunk, 1}, codes.size()},
   };
-  Compress(CodecType::Auto, data);
+  CompressAutoCodes(data);
   ratio = static_cast<double>(written) /
           static_cast<double>(codes.size() * sizeof(uint32_t));
 }

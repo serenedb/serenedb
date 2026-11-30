@@ -18,11 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/column/codecs/text/fsst_plus.hpp"
-
 #include <absl/strings/match.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <duckdb/common/bitpacking.hpp>
 #include <duckdb/common/types.hpp>
@@ -30,8 +29,10 @@
 #include <duckdb/common/vector/string_vector.hpp>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -42,13 +43,69 @@
 #include "iresearch/formats/column/codecs/text/dictionary_scan.tpp"
 #include "iresearch/formats/column/codecs/text/fsst.hpp"
 #include "iresearch/formats/column/codecs/text/plain_scan.tpp"
+#include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
+#include "iresearch/formats/column/codecs/text/string_tuning.hpp"
+#include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst_plus {
+namespace {
+
+template<typename Rows>
+class CompressionState final : public SortedCompressionState<Rows> {
+  using Base = SortedCompressionState<Rows>;
+
+ public:
+  static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
+
+  CompressionState(ColumnDataCheckpointData& data, DedupScratch& dedup)
+    : Base{kCodec, data.type, dedup, data.tuning.strings,
+           data.params.segment_target},
+      _codec{data.Get<fsst::SharedEncoder<fsst::Fsst8, kCodec>>().encoder} {}
+
+  void FinalizeCompress();
+
+ private:
+  using Base::_frames;
+  using Base::_out;
+  using Base::_rows;
+  using Base::_target;
+  using Base::Written;
+
+  struct Node {
+    uint32_t left;
+    uint32_t right;
+  };
+
+  struct Range {
+    uint32_t first;
+    uint32_t last;
+    uint32_t node;
+  };
+
+  void Cleave(uint32_t first_entry);
+
+  fsst::Encoder<fsst::Fsst8>& _codec;
+  std::string _encoded;
+  std::string _prefixes;
+  std::string _side;
+  std::vector<uint32_t> _encoded_lengths;
+  std::vector<std::string_view> _codes;
+  std::vector<uint32_t> _shared;
+  std::vector<uint32_t> _ids;
+  std::vector<uint32_t> _ends;
+  std::vector<uint32_t> _lcp;
+  std::vector<Node> _tree;
+  std::vector<uint32_t> _order;
+  std::vector<uint32_t> _size;
+  std::vector<uint64_t> _saved;
+  std::vector<uint8_t> _whole;
+  std::vector<Range> _ranges;
+};
 
 class Prefixes {
  public:
@@ -99,13 +156,13 @@ class Prefixes {
   uint32_t _count = 0;
 };
 
-inline std::string_view SymbolTable(const Header& h,
-                                    duckdb::const_data_ptr_t base) noexcept {
+std::string_view SymbolTable(const Header& h,
+                             duckdb::const_data_ptr_t base) noexcept {
   return {reinterpret_cast<const char*>(base + h.off_symtab), h.symtab_size};
 }
 
-inline uint64_t EntryOffset(ChainGroups& groups, PackedReader& lengths,
-                            const FrameMeta& m, uint32_t f, uint32_t e) {
+uint64_t EntryOffset(ChainGroups& groups, PackedReader& lengths,
+                     const FrameMeta& m, uint32_t f, uint32_t e) {
   const auto g = (e - m.first_entry) / kChainRestart;
   uint64_t offset = groups.Offset(lengths, m, f, g);
   for (auto k = m.first_entry + g * kChainRestart; k < e; ++k) {
@@ -228,7 +285,9 @@ struct Scan {
     if (dec > room) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    Trim(out, room - dec);
+    if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
+      out.ShrinkHead(room - dec);
+    }
     return {at, prefix.size() + dec};
   }
 
@@ -358,12 +417,8 @@ struct Fetch {
   uint64_t walked = 0;
 };
 
-namespace {
-
 constexpr uint32_t kNoNode = std::numeric_limits<uint32_t>::max();
 constexpr uint64_t kGroupCost = sizeof(uint32_t);
-constexpr uint64_t kEncodeExpansion = 2;
-constexpr uint64_t kEncodeSlack = 8;
 
 size_t SharedCodes(std::string_view a, std::string_view b) noexcept {
   auto n = absl::FindLongestCommonPrefix(a, b).size();
@@ -378,8 +433,6 @@ void AppendU32(std::string& out, uint32_t value) {
   duckdb::Store<uint32_t>(value, duckdb::data_ptr_cast(bytes));
   out.append(bytes, sizeof(bytes));
 }
-
-}  // namespace
 
 template<typename Rows>
 void CompressionState<Rows>::FinalizeCompress() {
@@ -397,7 +450,8 @@ void CompressionState<Rows>::FinalizeCompress() {
   }
   fsst::Encoded encoded;
   _encoded.resize_and_overwrite(
-    kEncodeExpansion * total + kEncodeSlack, [&](char* out, size_t capacity) {
+    fsst::kEncodeExpansion * total + fsst::kEncodeSlack,
+    [&](char* out, size_t capacity) {
       encoded =
         _codec.Encode(entries, _shared, out, capacity, _encoded_lengths);
       return encoded.bytes;
@@ -550,6 +604,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
   }
 }
 
+}  // namespace
 }  // namespace irs::codecs::text::fsst_plus
 namespace irs::codecs {
 

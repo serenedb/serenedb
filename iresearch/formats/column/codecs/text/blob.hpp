@@ -43,9 +43,9 @@
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
+#include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
-#include "iresearch/formats/column/codecs/text/frame_spans.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
@@ -59,7 +59,113 @@
 
 namespace irs::codecs::text::blob {
 
-inline constexpr size_t kProbeFrames = 1;
+struct FrameShape {
+  size_t frame;
+  size_t first;
+};
+
+template<typename Codec>
+constexpr FrameShape FrameShapeOf(FrameDictionary layout) noexcept {
+  if (layout == FrameDictionary::None) {
+    return {kFrameRawBytes, 0};
+  }
+  if constexpr (Codec::kCodec == ByteCodec::Zstd) {
+    return {kFrameDictionaryBytes, kFrameDictionaryBytes};
+  } else {
+    return {kFsstFrameRawBytes, kFrameDictionaryBytes};
+  }
+}
+
+class FrameSpans {
+ public:
+  struct Span {
+    uint64_t first = 0;
+    uint64_t end = 0;
+    uint64_t offset = 0;
+    uint64_t raw = 0;
+  };
+
+  void Reset(FrameShape shape) noexcept {
+    _shape = shape;
+    _spans.clear();
+    _open = {};
+  }
+
+  IRS_FORCE_INLINE bool Add(uint64_t entry, uint64_t size) {
+    const auto limit =
+      _spans.empty() && _shape.first != 0 ? _shape.first : _shape.frame;
+    const bool closed = _open.raw + size > limit && Cut();
+    if (_open.end == _open.first) {
+      _open.first = entry;
+    }
+    _open.end = entry + 1;
+    _open.raw += size;
+    return closed;
+  }
+
+  bool Cut() {
+    if (!Open()) {
+      return false;
+    }
+    _spans.push_back(_open);
+    _open = {.offset = _open.offset + _open.raw};
+    return true;
+  }
+
+  void Close() {
+    if (Open()) {
+      _spans.push_back(_open);
+    }
+    _open = {};
+  }
+
+  bool Open() const noexcept { return _open.end != _open.first; }
+
+  const Span& OpenSpan() const noexcept { return _open; }
+
+  FrameShape Shape() const noexcept { return _shape; }
+
+  size_t size() const noexcept { return _spans.size(); }
+
+  bool empty() const noexcept { return _spans.empty(); }
+
+  const Span& operator[](size_t i) const noexcept { return _spans[i]; }
+
+  void Sizes(std::vector<size_t>& sizes) const {
+    sizes.clear();
+    for (const auto& span : _spans) {
+      sizes.push_back(span.raw);
+    }
+  }
+
+  template<typename Offset, typename Visit>
+  void Sample(size_t count, Offset&& offset, Visit&& visit) const {
+    const size_t rest = _spans.size() - 1;
+    if (rest <= count) {
+      for (size_t i = 1; i < _spans.size(); ++i) {
+        visit(i);
+      }
+      return;
+    }
+    size_t last = 0;
+    for (size_t j = 0; j < count; ++j) {
+      const auto i =
+        1 + static_cast<size_t>((static_cast<double>(j) + offset(j)) *
+                                static_cast<double>(rest) /
+                                static_cast<double>(count));
+      if (i != last) {
+        last = i;
+        visit(i);
+      }
+    }
+  }
+
+ private:
+  FrameShape _shape{kFrameRawBytes, 0};
+  Span _open;
+  std::vector<Span> _spans;
+};
+
 inline constexpr size_t kLocalMinFrames = 8;
 inline constexpr uint64_t kLocalDictionaryPacking = 2;
 
@@ -342,7 +448,7 @@ class CompressionState {
     uint64_t sampled_trained = 0;
     uint64_t sampled_first = 0;
     _spans.Sample(
-      kProbeFrames, [](size_t) { return 0.5; },
+      1, [](size_t) { return 0.5; },
       [&](size_t i) {
         const auto raw = Slice(i);
         sampled_raw += raw.size();
@@ -506,7 +612,7 @@ class TrialSizes final : public State {
     if (const auto* trial = Find(state, config)) {
       return trial->Size();
     }
-    if (Codec::HighCompression(config.level)) {
+    if (HighCompression<Codec>(config.level)) {
       return Estimate(kShape, config);
     }
     SDB_ASSERT(config.shape == kShape);
@@ -670,8 +776,8 @@ class TrialSizes final : public State {
   }
 
   static const FrameSpans& Split(ShapeRows& rows, FrameShape frame) {
-    static_assert(kFrameRawBytes != kDictionaryFrameBytes &&
-                  kFrameRawBytes != kZstdDictionaryFrameBytes);
+    static_assert(kFrameRawBytes != kFsstFrameRawBytes &&
+                  kFrameRawBytes != kFrameDictionaryBytes);
     const auto it = absl::c_find_if(rows.spans, [&](const Spans& s) {
       SDB_ASSERT(s.frame.frame != frame.frame || s.frame.first == frame.first);
       return s.frame.frame == frame.frame;
@@ -749,7 +855,7 @@ double EstimateFrames(ColumnDataCheckpointData& data) {
     Trial(data.Get<CodecState<CompressionState<Codec, Rows>>>(), config, values,
           window, data.params.segment_target);
   }
-  return Score(values, window, kShape, data.price,
+  return Score(values, window, kShape,
                data.Get<TrialSizes<Codec>>().Estimate(kShape, config));
 }
 
@@ -768,7 +874,7 @@ double AnalyzeFrames(ColumnDataCheckpointData& data, double bound) {
     Trial(state, config, values, window, target);
   }
   const auto priced = [&](uint64_t bytes) {
-    return Score(values, window, kShape, data.price, bytes);
+    return Score(values, window, kShape, bytes);
   };
   if (!data.contested) {
     return priced(Trial(state, config, values, window, target).Size());
@@ -776,7 +882,7 @@ double AnalyzeFrames(ColumnDataCheckpointData& data, double bound) {
   auto bytes = data.Get<TrialSizes<Codec>>().Size(state, config);
   if (!Find(state, config)) {
     const auto estimate = priced(bytes);
-    if (Codec::HighCompression(config.level)
+    if (HighCompression<Codec>(config.level)
           ? estimate < bound
           : estimate <= bound * (1.0 + kEstimateSlack)) {
       bytes = Trial(state, config, values, window, target).Size();
@@ -788,13 +894,8 @@ double AnalyzeFrames(ColumnDataCheckpointData& data, double bound) {
 template<typename Codec, typename Rows>
 bool CompressFrames(const codecs::Codec& codec,
                     ColumnDataCheckpointData& data) {
-  using Compression = CompressionState<Codec, Rows>;
-  const auto config = FrameConfig<Codec, Rows>(data);
-  if (data.contested) {
-    return CompressContested<Compression>(config, codec, data);
-  }
-  CompressAs<Compression>(config, codec, data);
-  return true;
+  return CompressSegments<CompressionState<Codec, Rows>>(
+    FrameConfig<Codec, Rows>(data), codec, data);
 }
 
 template<typename Codec, typename Rows>
@@ -962,10 +1063,9 @@ struct Fetch {
 };
 
 inline constexpr uint64_t kInflateByteCost = 6;
-inline constexpr uint64_t kFrameCopyByteCost = 2;
+inline constexpr uint64_t kCopyByteCost = 2;
 inline constexpr uint64_t kFrameEntryCost = 72;
 inline constexpr uint64_t kPrefixEntryCost = 16;
-inline constexpr uint64_t kHitByteCost = 2;
 inline constexpr uint64_t kHitCost = 128;
 inline constexpr uint64_t kInlineHitCost = 32;
 
@@ -1101,7 +1201,7 @@ struct Scan {
         const uint64_t entry_bytes = s.frames[f].raw_len / rows;
         const uint64_t frame_byte_cost =
           kInflateByteCost +
-          (s.header.flags == FrameDictionary::None ? 0 : kFrameCopyByteCost);
+          (s.header.flags == FrameDictionary::None ? 0 : kCopyByteCost);
         const uint64_t inflated = Codec::kInflatesPrefix ? prefix : rows;
         const uint64_t hit_cost = entry_bytes <= duckdb::string_t::INLINE_LENGTH
                                     ? kInlineHitCost
@@ -1112,7 +1212,7 @@ struct Scan {
         if (done &&
             inflated * entry_bytes * kInflateByteCost +
                 prefix * kPrefixEntryCost +
-                hits * (entry_bytes * kHitByteCost + hit_cost) <=
+                hits * (entry_bytes * kCopyByteCost + hit_cost) <=
               rows * (entry_bytes * frame_byte_cost + kFrameEntryCost)) {
           EmitRows(s, f, i, j, entry_at, arena, writer);
           i = j;

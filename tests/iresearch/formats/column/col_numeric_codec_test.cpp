@@ -2961,6 +2961,44 @@ TEST_F(ColNumericCodecTest, FullWidthIntegersUnderBitpackingStoreOneRawFrame) {
   }
 }
 
+TEST_F(ColNumericCodecTest, ReadsAcrossTheEndOfARawFrameReadBothFrames) {
+  constexpr uint32_t kRowGroup = 40 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kRawRows = 65536;
+  constexpr uint64_t kStep = 700;
+  const Gen gen = [](uint64_t g) -> std::optional<int64_t> {
+    return g < kRawRows ? static_cast<int64_t>(Mix(g)) : int64_t{7};
+  };
+  const auto type = duckdb::LogicalType::TINYINT;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  Write(dir, type, {}, kRowGroup, kRowGroup, gen, irs::codecs::CodecType::Lz4);
+  for (const auto& frames : SegmentInfo(dir, "frames")) {
+    EXPECT_EQ(frames, "2");
+  }
+  irs::ColReader r = irs::tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(col, nullptr);
+  for (const auto& block : col->DataBlocks()) {
+    EXPECT_EQ(block.codec->type, irs::codecs::CodecType::Lz4);
+  }
+  for (const bool whole : {false, true}) {
+    SCOPED_TRACE(whole ? "scan" : "scan count");
+    auto state = col->InitScan(r.Ctx());
+    for (uint64_t pos = 0; pos < kRowGroup; pos += kStep) {
+      const auto take = std::min<uint64_t>(kRowGroup - pos, kStep);
+      duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+      if (whole) {
+        col->Scan(state, out, take);
+      } else {
+        col->ScanCount(state, out, take, 0);
+      }
+      for (uint64_t k = 0; k < take; ++k) {
+        ASSERT_EQ(out.GetValue(k), *At(gen, type, pos + k))
+          << "row " << pos + k;
+      }
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, ValidityIsRoaringOnlyBelowHalfTheBitmap) {
   constexpr uint32_t kRowGroup = 8192;
   constexpr uint64_t kRows = 4 * kRowGroup;
@@ -4277,7 +4315,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
      CodecType::Bitpacking, two_highs,
      [](duckdb::data_ptr_t block, uint64_t size) {
        auto header = duckdb::Load<irs::codecs::numeric::WideHeader>(block);
-       ASSERT_EQ(header.form, irs::codecs::numeric::kWideHalves);
+       ASSERT_EQ(header.form, irs::codecs::numeric::WideForm::Halves);
        header.low_size = size - 1;
        duckdb::Store(header, block);
      },
@@ -4561,6 +4599,74 @@ TEST(ColNumericKernelsTest, PrefixSumOfEveryWidthAndLength) {
   check.template operator()<uint32_t>();
 }
 
+TEST(ColNumericKernelsTest, RunEndsOfEveryWidthAndLength) {
+  using irs::codecs::numeric::PrefixRunEnds;
+  for (const uint8_t width : {1, 2, 4}) {
+    for (size_t n = 0; n <= 37; ++n) {
+      SCOPED_TRACE(testing::Message() << int{width} << " " << n);
+      std::vector<uint8_t> in(n * width);
+      std::vector<uint32_t> lengths(n);
+      for (size_t i = 0; i != n; ++i) {
+        lengths[i] = 1 + static_cast<uint32_t>(Mix(i + n * 131 + width) % 200);
+        std::memcpy(in.data() + i * width, &lengths[i], width);
+      }
+      std::vector<uint32_t> out(n + 1, 0x5a);
+      const auto ends = PrefixRunEnds(in.data(), n, width, out.data());
+      uint64_t total = 0;
+      uint32_t shortest = n == 0 ? 0 : std::numeric_limits<uint32_t>::max();
+      for (size_t i = 0; i != n; ++i) {
+        total += lengths[i];
+        shortest = std::min(shortest, lengths[i]);
+        ASSERT_EQ(out[i], total) << i;
+      }
+      EXPECT_EQ(ends.total, total);
+      EXPECT_EQ(ends.shortest, shortest);
+      EXPECT_EQ(out[n], 0x5a);
+      if (n != 0) {
+        in[(n / 2) * width] = 0;
+        if (width > 1) {
+          in[(n / 2) * width + 1] = 0;
+        }
+        EXPECT_EQ(PrefixRunEnds(in.data(), n, width, out.data()).shortest, 0);
+      }
+    }
+  }
+}
+
+TEST(ColNumericKernelsTest, RunEndsThatOverflowAreBroken) {
+  using irs::codecs::numeric::kBrokenRuns;
+  using irs::codecs::numeric::PrefixRunEnds;
+  for (const size_t n : {3, 9, 17}) {
+    SCOPED_TRACE(n);
+    std::vector<uint32_t> lengths(n, 1U << 30);
+    std::vector<uint32_t> out(n);
+    const auto ends =
+      PrefixRunEnds(reinterpret_cast<const uint8_t*>(lengths.data()), n,
+                    sizeof(uint32_t), out.data());
+    EXPECT_EQ(ends.total, n < 4 ? uint64_t{n} << 30 : kBrokenRuns);
+    EXPECT_EQ(ends.shortest, 1U << 30);
+  }
+  std::vector<uint32_t> in_place(9, 1U << 30);
+  const auto ends =
+    PrefixRunEnds(reinterpret_cast<const uint8_t*>(in_place.data()),
+                  in_place.size(), sizeof(uint32_t), in_place.data());
+  EXPECT_EQ(ends.total, kBrokenRuns);
+}
+
+TEST(ColNumericKernelsTest, RunEndsOfLongListsThatFitAreNotBroken) {
+  using irs::codecs::numeric::PrefixRunEnds;
+  constexpr size_t kRuns = std::numeric_limits<uint32_t>::max() / 255 + 2;
+  std::vector<uint8_t> in(kRuns, 1);
+  in.front() = 255;
+  in.back() = 255;
+  std::vector<uint32_t> out(kRuns);
+  const auto ends = PrefixRunEnds(in.data(), kRuns, 1, out.data());
+  EXPECT_EQ(ends.total, uint64_t{kRuns} - 2 + 2 * 255);
+  EXPECT_EQ(ends.shortest, 1);
+  EXPECT_EQ(out.front(), 255);
+  EXPECT_EQ(out.back(), ends.total);
+}
+
 TEST(ColNumericKernelsTest, ExpandsRunsOfEveryWidthAndLength) {
   const auto check = []<typename U, typename T>() {
     for (const uint64_t one_in : {0, 1, 2, 5, 23}) {
@@ -4597,7 +4703,7 @@ TEST(ColNumericKernelsTest, ExpandsRunsOfEveryWidthAndLength) {
 }
 
 TEST(ColNumericKernelsTest, ExpandsRunsFromAnyRowOverAnyCount) {
-  constexpr uint32_t kRows = 3 * irs::codecs::numeric::kExpandedRows + 77;
+  constexpr uint32_t kRows = 3 * STANDARD_VECTOR_SIZE + 77;
   const auto check = []<typename U>() {
     std::vector<uint32_t> ends;
     std::vector<U> values;
@@ -4822,11 +4928,10 @@ VariantSegment CompressVariant(duckdb::DatabaseInstance& db,
   irs::codecs::ColumnTuning tuning;
   irs::codecs::ColumnDataCheckpointData data{
     .type = type,
-    .chunks = chunks,
     .ctx = &ctx,
     .flush = flush,
     .tuning = tuning,
-    .rows = values.size(),
+    .rows = {chunks, values.size()},
   };
   const auto& codec = *irs::codecs::GetCodec(codec_type, type.InternalType());
   const auto& fn = codec.compression[variant];
@@ -4856,7 +4961,7 @@ TEST_F(ColNumericCodecTest, AFrameOpenedByItsStartIsInflatedWholeForAScan) {
   ASSERT_EQ(frames.flags & irs::codecs::kNumericShuffled, 0);
   irs::codecs::numeric::PlainReader<int64_t> reader{
     base, frames, irs::codecs::CodecType::Lz4};
-  EXPECT_EQ(reader.FetchApart(5, irs::codecs::numeric::kNoRow), values[5]);
+  EXPECT_EQ(reader.FetchApart(5, irs::codecs::kNoRow), values[5]);
   std::vector<int64_t> read(values.size());
   reader.Read(0, read.size(), read.data());
   EXPECT_EQ(read, values);
@@ -4904,7 +5009,7 @@ TEST_F(ColNumericCodecTest, ABitPackedRowFetchedApartIsUnpackedFromItsBlock) {
     base, frames, irs::codecs::CodecType::Bitpacking};
   for (const uint64_t row :
        {kBlock + 5, uint64_t{3}, 2 * kBlock + 100, 3 * kBlock - 1}) {
-    EXPECT_EQ(reader.FetchApart(row, irs::codecs::numeric::kNoRow), values[row])
+    EXPECT_EQ(reader.FetchApart(row, irs::codecs::kNoRow), values[row])
       << "row " << row;
   }
 }

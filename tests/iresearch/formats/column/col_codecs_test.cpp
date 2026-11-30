@@ -1215,6 +1215,13 @@ std::vector<irs::WriteChunk> WriteChunks(
   return out;
 }
 
+uint64_t RowsOf(std::span<const irs::WriteChunk> chunks) {
+  return absl::c_accumulate(chunks, uint64_t{0},
+                            [](uint64_t sum, const irs::WriteChunk& chunk) {
+                              return sum + chunk.data.size();
+                            });
+}
+
 std::vector<irs::codecs::CodecType> SealAuto(
   duckdb::DatabaseInstance& db, std::span<const irs::WriteChunk> chunks,
   const irs::ColCodecParams& params, irs::codecs::ColumnTuning& tuning,
@@ -1228,12 +1235,12 @@ std::vector<irs::codecs::CodecType> SealAuto(
                          std::string_view) { types.push_back(codec.type); };
   irs::codecs::ColumnDataCheckpointData checkpoint{
     .type = duckdb::LogicalType::VARCHAR,
-    .chunks = chunks,
     .ctx = &ctx,
     .flush = flush,
     .params = params,
     .tuning = tuning,
     .disabled = disabled,
+    .rows = {chunks, RowsOf(chunks)},
   };
   irs::codecs::Compress(irs::codecs::CodecType::Auto, checkpoint);
   return types;
@@ -1315,11 +1322,11 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
     };
     irs::codecs::ColumnDataCheckpointData checkpoint{
       .type = duckdb::LogicalType::VARCHAR,
-      .chunks = write_chunks,
       .ctx = &ctx,
       .flush = flush,
       .params = {.segment_target = 16 * 1024},
       .tuning = tuning,
+      .rows = {write_chunks, RowsOf(write_chunks)},
     };
     irs::codecs::Compress(irs::codecs::CodecOf(choice.shape, choice.leaf),
                           checkpoint);
@@ -5085,10 +5092,10 @@ TEST_F(ColCodecsTest, RoaringBooleanSegmentsCarryTheirOwnStats) {
     irs::codecs::ColumnTuning tuning;
     irs::codecs::ColumnDataCheckpointData checkpoint{
       .type = duckdb::LogicalType::BOOLEAN,
-      .chunks = rows,
       .ctx = &ctx,
       .flush = flush,
       .tuning = tuning,
+      .rows = {rows, RowsOf(rows)},
     };
     irs::codecs::Compress(fn.type, checkpoint);
     return flushed;
@@ -5321,11 +5328,11 @@ TEST_F(ColCodecsTest, FsstSegmentsFollowAChangeInCompressibility) {
                          std::string_view) { sizes.push_back(bytes.size()); };
   irs::codecs::ColumnDataCheckpointData checkpoint{
     .type = duckdb::LogicalType::VARCHAR,
-    .chunks = chunks,
     .ctx = &ctx,
     .flush = flush,
     .params = {.segment_target = kTarget},
     .tuning = tuning,
+    .rows = {chunks, kRows},
   };
   irs::codecs::Compress(irs::codecs::CodecType::Fsst, checkpoint);
   ASSERT_GT(sizes.size(), 8u);

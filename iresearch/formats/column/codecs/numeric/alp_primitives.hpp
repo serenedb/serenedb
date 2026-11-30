@@ -39,14 +39,14 @@ namespace irs::codecs {
 template<CodecType kCodec, auto kAnalyze, auto kCompress>
 struct Sampled {
   static double Analyze(ColumnDataCheckpointData& data, double) {
-    if (!HasRows(data.chunks)) {
+    if (data.rows.count == 0) {
       return kNoScore;
     }
     return ScoreOfBytes(kAnalyze(data), data);
   }
 
   static bool Compress(const Codec& codec, ColumnDataCheckpointData& data) {
-    if (!HasRows(data.chunks)) {
+    if (data.rows.count == 0) {
       return false;
     }
     data.tuning.hints[std::to_underlying(kCodec)].score =
@@ -66,6 +66,8 @@ namespace irs::codecs::alp {
 
 inline constexpr uint32_t kVectorSize = 1024;
 inline constexpr uint32_t kMetadataPointerSize = sizeof(uint32_t);
+inline constexpr uint32_t kExceptionsCountSize = sizeof(uint16_t);
+inline constexpr uint32_t kExceptionPositionSize = sizeof(uint16_t);
 inline constexpr uint8_t kMaxWordBitWidth = 57;
 inline constexpr uint32_t kWordReach = sizeof(uint64_t) - 1;
 inline constexpr uint32_t kRowGroupSamples = 8;

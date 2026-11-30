@@ -659,6 +659,75 @@ TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
   }
 }
 
+TEST_F(ColumnReaderTest, ForcedCodecTheTypeCannotUseKeepsBlocksCopyable) {
+  constexpr uint32_t kRgSize = 4096;
+  constexpr uint64_t kRows = 3 * kRgSize;
+  constexpr irs::field_id kId = 1;
+  const auto value_of = [](uint64_t g) {
+    return g % 5 == 0
+             ? duckdb::Value{duckdb::LogicalType::BIGINT}
+             : duckdb::Value::BIGINT(static_cast<int64_t>(g * 7919 % 1000));
+  };
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), dir.Tracker("src")};
+    auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT,
+                            {.row_group_size = kRgSize});
+    for (uint64_t pos = 0; pos < kRows;) {
+      const auto take =
+        std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+      duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      for (duckdb::idx_t k = 0; k < take; ++k) {
+        v.SetValue(k, value_of(pos + k));
+      }
+      duckdb::FlatVector::SetSize(v, take);
+      cw.Append(v, take);
+      pos += take;
+    }
+    w.Commit(0);
+  }
+  irs::ColReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& source = *src.Column(kId);
+  ASSERT_TRUE(absl::c_none_of(source.DataBlocks(), [](const auto& block) {
+    return block.codec->type == irs::codecs::CodecType::Constant;
+  }));
+
+  {
+    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    auto& cw = w.OpenColumn(
+      kId, duckdb::LogicalType::BIGINT,
+      {.row_group_size = kRgSize, .compression = irs::codecs::CodecType::Fsst});
+    EXPECT_TRUE(cw.CopyableFrom(source));
+    irs::ReadContext context{src};
+    cw.CopyRows(0, source, context, 0, kRows);
+    w.Commit(0);
+  }
+  irs::ColReader dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* column = dst.Column(kId);
+  ASSERT_NE(nullptr, column);
+  ASSERT_EQ(kRows, column->RowCount());
+  const auto blocks = source.DataBlocks();
+  const auto copied = column->DataBlocks();
+  ASSERT_EQ(blocks.size(), copied.size());
+  for (size_t b = 0; b != blocks.size(); ++b) {
+    EXPECT_EQ(blocks[b].byte_size, copied[b].byte_size) << "block " << b;
+    EXPECT_EQ(blocks[b].codec, copied[b].codec) << "block " << b;
+  }
+  auto state = column->InitScan(dst.Ctx());
+  for (uint64_t pos = 0; pos < kRows;) {
+    const auto take =
+      std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+    duckdb::Vector batch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+    column->Scan(state, batch, take);
+    for (duckdb::idx_t k = 0; k < take; ++k) {
+      EXPECT_TRUE(
+        duckdb::Value::NotDistinctFrom(value_of(pos + k), batch.GetValue(k)))
+        << "row " << pos + k;
+    }
+    pos += take;
+  }
+}
+
 TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kRows = 3 * kRgSize;
@@ -1542,7 +1611,6 @@ TEST_F(ColumnReaderTest, FrontCodedRowsGatherForEverySmallSelectionOfAGroup) {
 TEST_F(ColumnReaderTest, AppendingGathersStopAtTheLastStoredRow) {
   constexpr irs::field_id kId = 1;
   constexpr uint64_t kRows = 3 * STANDARD_VECTOR_SIZE;
-  constexpr duckdb::idx_t kStored = 100;
   const ValueOf value_of = [](uint64_t g) {
     return duckdb::Value::BIGINT(static_cast<int64_t>(g / 100));
   };
@@ -1557,23 +1625,26 @@ TEST_F(ColumnReaderTest, AppendingGathersStopAtTheLastStoredRow) {
     irs::ColReader r = irs::tests::OpenColReader(dir, "seg");
     const auto* col = r.Column(kId);
     ASSERT_NE(col, nullptr);
-    auto state = col->InitScan(r.Ctx());
-    duckdb::Vector out{col->Type(), STANDARD_VECTOR_SIZE};
-    duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-    duckdb::idx_t hits = 0;
-    for (; hits < kStored; ++hits) {
-      sel.set_index(hits, hits * 3);
-    }
-    for (duckdb::idx_t i = 0; i < 5; ++i) {
-      sel.set_index(hits++, 3 * STANDARD_VECTOR_SIZE + i);
-    }
-    const uint64_t anchor = kRows - 3 * kStored;
-    col->GatherScatter(state, anchor, sel, hits, out, 0);
-    for (duckdb::idx_t i = 0; i < kStored; ++i) {
-      const auto row = anchor + sel.get_index(i);
-      ASSERT_TRUE(
-        duckdb::Value::NotDistinctFrom(out.GetValue(i), value_of(row)))
-        << "row " << row << " got " << out.GetValue(i).ToString();
+    for (const duckdb::idx_t stored : {duckdb::idx_t{10}, duckdb::idx_t{100}}) {
+      SCOPED_TRACE(stored);
+      auto state = col->InitScan(r.Ctx());
+      duckdb::Vector out{col->Type(), STANDARD_VECTOR_SIZE};
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::idx_t hits = 0;
+      for (; hits < stored; ++hits) {
+        sel.set_index(hits, hits * 3);
+      }
+      for (duckdb::idx_t i = 0; i < 5; ++i) {
+        sel.set_index(hits++, 3 * STANDARD_VECTOR_SIZE + i);
+      }
+      const uint64_t anchor = kRows - 3 * stored;
+      col->GatherScatter(state, anchor, sel, hits, out, 0);
+      for (duckdb::idx_t i = 0; i < stored; ++i) {
+        const auto row = anchor + sel.get_index(i);
+        ASSERT_TRUE(
+          duckdb::Value::NotDistinctFrom(out.GetValue(i), value_of(row)))
+          << "row " << row << " got " << out.GetValue(i).ToString();
+      }
     }
   }
   con.Query("SET force_compression = 'auto'");

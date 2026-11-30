@@ -53,7 +53,7 @@ bool CompressChunks(const Codec& codec,
                     ColumnDataCheckpointData& checkpoint_data) {
   CompressedSegment segment{codec, checkpoint_data.type};
   Appender::Begin(segment);
-  for (const auto& chunk : checkpoint_data.chunks) {
+  for (const auto& chunk : checkpoint_data.rows.chunks) {
     duckdb::UnifiedVectorFormat data;
     chunk.data.ToUnifiedFormat(data);
     idx_t offset = 0;
@@ -79,7 +79,7 @@ double AnalyzeBytes([[maybe_unused]] ColumnDataCheckpointData& data, double) {
   if constexpr (kBytes == nullptr) {
     return kNoScore;
   } else {
-    return ScoreOfBytes(kBytes(data.chunks), data);
+    return ScoreOfBytes(kBytes(data.rows.count), data);
   }
 }
 
@@ -185,8 +185,8 @@ const T* FixedSizeRows(const ColumnSegment& segment, const_data_ptr_t base,
 }
 
 template<typename T>
-idx_t FixedSizeBytes(std::span<const WriteChunk> chunks) {
-  return sizeof(T) * CountRows(chunks);
+constexpr uint64_t FixedSizeBytes(uint64_t rows) noexcept {
+  return sizeof(T) * rows;
 }
 
 template<typename T>
@@ -234,8 +234,6 @@ constexpr Codec kFixedSize{
   .decompression = kFixedSizeDecompression<T>,
 };
 
-constexpr idx_t kBitsPerEntry = duckdb::ValidityMask::BITS_PER_VALUE;
-
 struct ValidityAppender {
   static void Begin(CompressedSegment& segment) {
     std::memset(segment.Data(), 0xFF, kBlockSize);
@@ -262,7 +260,8 @@ struct ValidityAppender {
         continue;
       }
       const auto row = segment.count + i;
-      entries[row / kBitsPerEntry] &= ~(validity_t{1} << (row % kBitsPerEntry));
+      entries[row / duckdb::ValidityMask::BITS_PER_VALUE] &=
+        ~(validity_t{1} << (row % duckdb::ValidityMask::BITS_PER_VALUE));
       stats.SetHasNullFast();
     }
     segment.count += append;
@@ -275,8 +274,8 @@ struct ValidityAppender {
   }
 };
 
-idx_t ValidityBytes(std::span<const WriteChunk> chunks) {
-  return (CountRows(chunks) + 7) / 8;
+constexpr uint64_t ValidityBytes(uint64_t rows) noexcept {
+  return (rows + 7) / 8;
 }
 
 const validity_t* ValidityEntries(const ColumnSegment& segment,
@@ -284,7 +283,8 @@ const validity_t* ValidityEntries(const ColumnSegment& segment,
                                   idx_t count) {
   SDB_ASSERT(count != 0);
   SDB_ASSERT(start <= segment.count && count <= segment.count - start);
-  const auto last_entry = (start + count - 1) / kBitsPerEntry;
+  const auto last_entry =
+    (start + count - 1) / duckdb::ValidityMask::BITS_PER_VALUE;
   if ((last_entry + 1) * sizeof(validity_t) > segment.size) [[unlikely]] {
     ThrowCorrupted("validity", "rows exceed the segment size");
   }
@@ -292,8 +292,9 @@ const validity_t* ValidityEntries(const ColumnSegment& segment,
 }
 
 bool RowValid(const validity_t* entries, idx_t row) noexcept {
-  return duckdb::ValidityMask::RowIsValid(entries[row / kBitsPerEntry],
-                                          row % kBitsPerEntry);
+  return duckdb::ValidityMask::RowIsValid(
+    entries[row / duckdb::ValidityMask::BITS_PER_VALUE],
+    row % duckdb::ValidityMask::BITS_PER_VALUE);
 }
 
 void ValidityScan(const ColumnSegment& segment, ColumnScanState& state,
@@ -308,7 +309,7 @@ void ValidityScan(const ColumnSegment& segment, ColumnScanState& state,
     ValidityEntries(segment, ScanBase(state), start, scan_count),
     segment.size / sizeof(validity_t)};
   auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
-  if (entire && start % kBitsPerEntry == 0) {
+  if (entire && start % duckdb::ValidityMask::BITS_PER_VALUE == 0) {
     duckdb::ValidityUncompressed::AlignedScan(input, start, result_mask,
                                               scan_count);
     return;

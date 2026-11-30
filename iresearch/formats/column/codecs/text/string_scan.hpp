@@ -50,12 +50,9 @@
 
 namespace irs::codecs::text {
 
-inline constexpr uint32_t kNoFrame = std::numeric_limits<uint32_t>::max();
-inline constexpr duckdb::idx_t kSparseEntries = 64;
 inline constexpr uint64_t kSingleRowCost = 100;
 inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
-inline constexpr uint64_t kNoRow = std::numeric_limits<uint64_t>::max();
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
 struct PackedReader {
@@ -224,12 +221,6 @@ inline char* Reserve(std::string& scratch, uint64_t bytes) {
 
 inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
-}
-
-inline void Trim(std::string&, uint64_t) noexcept {}
-
-inline void Trim(duckdb::ArenaAllocator& arena, uint64_t bytes) {
-  arena.ShrinkHead(bytes);
 }
 
 struct EntryAt {

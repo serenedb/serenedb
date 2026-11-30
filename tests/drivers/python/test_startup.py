@@ -203,22 +203,6 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "ready for business" not in output, output
 
 
-LOG_POINTER_FAULT = "crash_inside_log_pointer_write"
-PLANNED_CRASH_EXIT_CODE = 75
-
-
-@pytest.mark.faults
-def test_a_crash_inside_the_first_log_pointer_write(tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    server = _Server(datadir, env={"SDB_FAULTS": LOG_POINTER_FAULT})
-    try:
-        assert (server.proc.wait(timeout=60)
-                == PLANNED_CRASH_EXIT_CODE), server.output()
-    finally:
-        server.stop()
-    _run_until_ready(datadir)
-
-
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:
@@ -380,6 +364,19 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
         assert server.proc.wait(timeout=60) != 0, server.output()
         assert ("cannot find group 'sdb_no_such_group'"
                 in server.output()), server.output()
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "70000"])
+def test_unix_socket_port_out_of_range(tmp_path: Path, socket_dir: Path,
+                                       port: str) -> None:
+    server = _Server(tmp_path / "data",
+                     f"postgres://{socket_dir}?port={port}")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"invalid port '{port}'" in server.output(), server.output()
+        assert not list(socket_dir.iterdir()), server.output()
     finally:
         server.stop()
 

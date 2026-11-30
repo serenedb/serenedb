@@ -611,10 +611,10 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{Db(), dir.Tracker("src")};
-      auto& cw =
-        w.OpenColumn(kId, type,
-                     {.row_group_size = kRgSize,
-                      .compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED});
+      auto& cw = w.OpenColumn(
+        kId, type,
+        {.row_group_size = kRgSize,
+         .compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED});
       for (uint64_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
         duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
         auto* values = duckdb::FlatVector::GetDataMutable<T>(

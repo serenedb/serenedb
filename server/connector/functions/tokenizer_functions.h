@@ -25,6 +25,7 @@
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parsed_expression.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <string>
 #include <string_view>
 
@@ -39,6 +40,9 @@ duckdb::LogicalType TokenizerType();
 duckdb::Value DefaultValue(const pg::OptionInfo& info);
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
+
+duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool);
 
 struct CompiledTokenizer {
   irs::analysis::TokenizerOptions options;

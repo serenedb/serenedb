@@ -157,12 +157,12 @@ void Put(pg::Options& options, std::string_view key, duckdb::Value value) {
 
 struct TokenizerFunctionBindData final : public duckdb::FunctionData {
   irs::analysis::TokenizerPoolRef pool;
-  bool binds_sql = false;
+  bool needs_context = false;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto copy = duckdb::make_uniq<TokenizerFunctionBindData>();
     copy->pool = pool;
-    copy->binds_sql = binds_sql;
+    copy->needs_context = needs_context;
     return copy;
   }
 
@@ -184,7 +184,7 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
   local->wrapper = irs::analysis::TokenizerPool::Acquire(
     data.pool,
-    data.binds_sql || state.HasContext() ? &state.GetContext() : nullptr);
+    data.needs_context || state.HasContext() ? &state.GetContext() : nullptr);
   return local;
 }
 
@@ -415,15 +415,36 @@ irs::analysis::BoundTokenizerOptions BindOptions(
 }
 
 template<duckdb::idx_t ValueArg>
+duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
+  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool,
+  bool needs_context, bool token_lists) {
+  fn.SetReturnType(
+    duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));
+  if (fn.GetArguments()[ValueArg].id() != duckdb::LogicalTypeId::LIST) {
+    fn.SetFunctionCallback(TokenizeValues<ValueArg>);
+  } else if (token_lists) {
+    fn.SetFunctionCallback(TokenizeTokenLists<ValueArg>);
+  } else {
+    fn.SetFunctionCallback(TokenizeLists<ValueArg>);
+  }
+  fn.SetInitStateCallback(InitLocalState);
+
+  auto bind = duckdb::make_uniq<TokenizerFunctionBindData>();
+  bind->pool = std::move(pool);
+  bind->needs_context = needs_context;
+  return bind;
+}
+
+template<duckdb::idx_t ValueArg>
 duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   std::string_view definition, bool binds_sql,
   absl::FunctionRef<irs::analysis::TokenizerOptions()> options,
   bool token_lists) {
   const auto& value_type = fn.GetArguments()[ValueArg];
-  const bool list_input = value_type.id() == duckdb::LogicalTypeId::LIST;
-  const auto& input =
-    list_input ? duckdb::ListType::GetChildType(value_type) : value_type;
+  const auto& input = value_type.id() == duckdb::LogicalTypeId::LIST
+                        ? duckdb::ListType::GetChildType(value_type)
+                        : value_type;
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
 
   irs::analysis::TokenizerPoolRef pool;
@@ -445,21 +466,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   if (binds_sql) {
     fn.SetFallible();
   }
-
-  fn.SetReturnType(
-    duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));
-  if (!list_input) {
-    fn.SetFunctionCallback(TokenizeValues<ValueArg>);
-  } else if (token_lists) {
-    fn.SetFunctionCallback(TokenizeTokenLists<ValueArg>);
-  } else {
-    fn.SetFunctionCallback(TokenizeLists<ValueArg>);
-  }
-
-  auto bind = duckdb::make_uniq<TokenizerFunctionBindData>();
-  bind->pool = std::move(pool);
-  bind->binds_sql = binds_sql;
-  return bind;
+  return ApplyPool<ValueArg>(fn, std::move(pool), binds_sql, token_lists);
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> Bind(
@@ -1625,6 +1632,11 @@ CompiledTokenizer CompileTokenizerDefinition(
                              "CREATE TEXT SEARCH DICTIONARY");
   return {.options = std::move(value.options),
           .definition = std::move(value.full_definition)};
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool) {
+  return ApplyPool<1>(fn, std::move(pool), true, false);
 }
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {

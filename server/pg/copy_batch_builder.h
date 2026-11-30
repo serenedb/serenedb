@@ -32,15 +32,25 @@
 
 namespace sdb::pg {
 
-size_t BinaryRowEnd(std::string_view bytes, size_t pos,
-                    std::span<const int32_t> widths) noexcept;
+enum class BinaryStop : uint8_t {
+  Row,
+  More,
+  Trailer,
+  NegativeCount,
+  NegativeLength,
+  Width,
+};
 
-size_t WalkBinaryRows(std::string_view bytes, size_t pos,
-                      size_t limit) noexcept;
+BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos,
+                         std::span<const int32_t> widths) noexcept;
+
+BinaryStop WalkBinaryRows(std::string_view bytes, size_t& pos,
+                          size_t limit) noexcept;
 
 size_t BinaryCopyHeaderExtension(std::string_view header);
 
 [[noreturn]] void ThrowCopyFormat(std::string_view message);
+[[noreturn]] void ThrowBinaryFieldCount(int16_t fields, size_t expected);
 
 enum class CopyBatchFormat : uint8_t {
   Binary,
@@ -56,7 +66,7 @@ class CopyBatchBuilder {
   bool Feed(std::string_view bytes, bool stable);
   bool AddRows(std::string_view rows, bool stable);
   void Finish();
-  void SkipHeader() noexcept { _header_done = true; }
+  void ExpectFields(size_t fields) noexcept { _expected_fields = fields; }
   std::string_view Partial() const noexcept {
     return _open ? std::string_view{_partial} : std::string_view{};
   }
@@ -75,22 +85,20 @@ class CopyBatchBuilder {
   bool Full() const noexcept { return _batch && _batch->bytes >= _target; }
   CopyBatch& Current();
   bool FeedBinary(std::string_view bytes, bool stable);
-  size_t FeedHeader(std::string_view bytes);
   bool Gather(std::string_view bytes, size_t& pos, size_t need);
 
   const CopyBatchFormat _format;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
   std::string _partial;
-  std::string _header;
   std::array<char, 4> _scratch{};
   size_t _have = 0;
   size_t _skip = 0;
   size_t _field = 0;
   size_t _fields = 0;
+  size_t _expected_fields = 0;
   Field _state = Field::Count;
   bool _open = false;
-  bool _header_done = false;
   bool _ended = false;
 };
 

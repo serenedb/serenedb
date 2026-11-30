@@ -1538,7 +1538,7 @@ def test_bytea_copy_values_longer_than_a_batch(conn: psycopg.Connection,
             cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
 
 
-def _cut_inside_row(payload: bytes, at: int) -> bytes:
+def _row_at(payload: bytes, at: int) -> int:
     pos = 19
     while True:
         end = pos + 2
@@ -1546,27 +1546,56 @@ def _cut_inside_row(payload: bytes, at: int) -> bytes:
             length = struct.unpack_from("!i", payload, end)[0]
             end += 4 + max(length, 0)
         if end > at:
-            return payload[:pos + 1]
+            return pos
         pos = end
+
+
+def _damaged(payload: bytes, damage: str) -> bytes:
+    if damage == "after_trailer":
+        return payload + b"\x00\x01"
+    if damage == "truncated":
+        return payload[:_row_at(payload, len(payload) * 2 // 3) + 1]
+    row = _row_at(payload, len(payload) // 3)
+    return payload[:row] + struct.pack("!h", -2) + payload[row + 2:]
 
 
 @pytest.mark.parametrize("source", _SOURCES)
 @pytest.mark.parametrize("storage", _STORAGES, ids=["table"])
-@pytest.mark.parametrize("damage", ["after_trailer", "truncated"])
+@pytest.mark.parametrize("damage, message", [
+    ("after_trailer", "received copy data after EOF marker"),
+    ("truncated", "unexpected EOF in COPY data"),
+    ("negative_count", "row field count is -2, expected 2"),
+], ids=["after_trailer", "truncated", "negative_count"])
 def test_large_binary_copy_damaged_stream_inserts_nothing(
         conn: psycopg.Connection, table_name: str, storage: str,
-        damage: str, source: str, shared_path: Path) -> None:
+        damage: str, message: str, source: str, shared_path: Path) -> None:
     with conn.cursor() as cur:
-        payload = _binary_rows(cur, _ROWS)
-        payload = (payload + b"\x00\x01" if damage == "after_trailer"
-                   else _cut_inside_row(payload, len(payload) * 2 // 3))
+        payload = _damaged(_binary_rows(cur, _ROWS), damage)
         cur.execute(f'CREATE TABLE public."{table_name}"(x INT, label VARCHAR)'
                     f" {storage}")
         try:
-            with pytest.raises(psycopg.Error):
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match=f"^{message}"):
                 _copy_from(cur, table_name, payload, "FORMAT BINARY", source,
                            shared_path)
             assert _count(cur, table_name, storage) == 0
+        finally:
+            cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
+
+
+@pytest.mark.parametrize("source", _SOURCES)
+def test_large_binary_copy_without_a_trailer_keeps_every_row(
+        conn: psycopg.Connection, table_name: str, source: str,
+        shared_path: Path) -> None:
+    with conn.cursor() as cur:
+        payload = _binary_rows(cur, _ROWS)
+        assert payload.endswith(b"\xff\xff")
+        cur.execute(f'CREATE TABLE public."{table_name}"(x INT, label VARCHAR)')
+        try:
+            _copy_from(cur, table_name, payload[:-2], "FORMAT BINARY", source,
+                       shared_path)
+            cur.execute(f'SELECT count(*), sum(x) FROM public."{table_name}"')
+            assert cur.fetchone() == (_ROWS, _ROWS * (_ROWS - 1) // 2)
         finally:
             cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
 
@@ -1638,6 +1667,65 @@ def test_binary_copy_from_stdin_refuses_data_after_its_trailer(
                     cp.write(_PGCOPY_ROW)
             cur.execute(f'SELECT count(*) FROM public."{table_name}"')
             assert cur.fetchone()[0] == 0
+        finally:
+            cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
+
+
+_PGCOPY_SIGNATURE = b"PGCOPY\n\xff\r\n\x00"
+
+
+@pytest.mark.parametrize("source", _SOURCES)
+@pytest.mark.parametrize("payload, message", [
+    (b"PGCOPX\n\xff\r\n\x00" + struct.pack("!ii", 0, 0),
+     "COPY file signature not recognized"),
+    (_PGCOPY_SIGNATURE + b"\x00\x00", r"invalid COPY file header \(missing flags\)"),
+    (_PGCOPY_SIGNATURE + struct.pack("!ii", 1 << 16, 0) + b"\xff\xff",
+     r"invalid COPY file header \(WITH OIDS\)"),
+    (_PGCOPY_SIGNATURE + struct.pack("!ii", 1 << 17, 0) + b"\xff\xff",
+     "unrecognized critical flags in COPY file header"),
+    (_PGCOPY_SIGNATURE + struct.pack("!i", 0) + b"\x00",
+     r"invalid COPY file header \(missing length\)"),
+    (_PGCOPY_SIGNATURE + struct.pack("!ii", 0, 100) + b"abc",
+     r"invalid COPY file header \(wrong length\)"),
+    (_PGCOPY_HEADER + struct.pack("!h", -2), "row field count is -2, expected 2"),
+    (_PGCOPY_HEADER + struct.pack("!hi", 2, -2) + b"\xff\xff", "invalid field size"),
+    (_PGCOPY_HEADER + struct.pack("!hi", 2, 4) + b"\x00\x00",
+     "unexpected EOF in COPY data"),
+    (_PGCOPY_HEADER + struct.pack("!h", 2) + b"\x00\x00",
+     "unexpected EOF in COPY data"),
+    (_PGCOPY_HEADER + struct.pack("!hi", 2, -1) + b"\x00",
+     "unexpected EOF in COPY data"),
+    (_PGCOPY_HEADER + struct.pack("!hi", 3, -1),
+     "row field count is 3, expected 2"),
+], ids=["signature", "flags_cut", "with_oids", "critical_flag", "length_cut",
+        "extension_cut", "negative_count", "negative_size", "row_cut",
+        "field_length_cut", "cut_after_null", "cut_row_of_wrong_width"])
+def test_binary_copy_framing_errors_are_postgresqls(
+        conn: psycopg.Connection, table_name: str, payload: bytes, message: str,
+        source: str, shared_path: Path) -> None:
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}"(a INT, b INT)')
+        try:
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match=f"^{message}"):
+                _copy_from(cur, table_name, payload, "FORMAT BINARY", source,
+                           shared_path)
+        finally:
+            cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
+
+
+@pytest.mark.parametrize("source", _SOURCES)
+def test_binary_copy_refuses_a_byte_after_its_last_row(
+        conn: psycopg.Connection, table_name: str, source: str,
+        shared_path: Path) -> None:
+    payload = _PGCOPY_HEADER + struct.pack("!hiiii", 2, 4, 7, 4, 8) + b"\x00"
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}"(a INT, b INT)')
+        try:
+            with pytest.raises(psycopg.errors.BadCopyFileFormat,
+                               match="^unexpected EOF in COPY data"):
+                _copy_from(cur, table_name, payload, "FORMAT BINARY", source,
+                           shared_path)
         finally:
             cur.execute(f'DROP TABLE IF EXISTS public."{table_name}"')
 

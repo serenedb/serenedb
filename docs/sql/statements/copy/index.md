@@ -115,6 +115,8 @@ In the `text` format a row ends at a newline or at a carriage return followed by
 
 In the `text` format a line holding only `\.` ends the data. Over STDIN anything after it is ignored. In a file only empty lines may follow it, so the data files of a `pg_dump` directory or tar archive load as they are; any other line after it fails the `COPY` with `end-of-copy marker is followed by data`. A `\.` elsewhere in a line fails with `end-of-copy marker is not alone on its line`. In the `csv` format `\.` is data.
 
+In the `binary` format the data ends at the file trailer or, as in PostgreSQL, at the end of a row. Data after the trailer fails with `received copy data after EOF marker`, and a part of a row at the end fails with `unexpected EOF in COPY data`, even a single byte, which PostgreSQL ignores.
+
 ### Errors in the Data
 
 In the `text`, `csv` and `binary` formats, a value that does not convert to its column's type fails the `COPY` with the error of that type, and the context of the error names the table, the line, the column and the value. Lines are counted from the start of the data, the header line included, and in the `csv` format a line break inside a quoted value counts too. Given a file `readings.csv`:

@@ -81,9 +81,7 @@ void BinaryCopyDecoder::Start(const pg::CopyBatch& batch) {
 
 void BinaryCopyDecoder::FailRow(uint64_t record, std::exception_ptr error,
                                 size_t column) {
-  if (Failed()) {
-    return;
-  }
+  SDB_ASSERT(!Failed());
   _error =
     CopyRowError{.error = std::move(error), .record = record, .column = column};
 }

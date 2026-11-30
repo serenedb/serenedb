@@ -35,7 +35,7 @@ TO '${__TEST_DIR__}/cbp_junk.bin' (FORMAT blob);
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_junk.bin' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: received copy data after EOF marker
+db error: ERROR: received copy data after EOF marker
 
 
 statement count 1
@@ -46,7 +46,7 @@ TO '${__TEST_DIR__}/cbp_cut.bin' (FORMAT blob);
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: truncated row
+db error: ERROR: unexpected EOF in COPY data
 
 
 query
@@ -66,7 +66,7 @@ COPY (
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: negative field count
+db error: ERROR: row field count is -2, expected 2
 
 
 statement count 1
@@ -79,7 +79,7 @@ COPY (
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: negative field length
+db error: ERROR: invalid field size
 
 
 statement count 200000
@@ -110,7 +110,7 @@ COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_junk.bin')) TO '${__TES
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_junk.bin.gz' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: received copy data after EOF marker
+db error: ERROR: received copy data after EOF marker
 
 
 statement count 1
@@ -120,7 +120,7 @@ COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_cut.bin')) TO '${__TEST
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: truncated row
+db error: ERROR: unexpected EOF in COPY data
 
 
 statement count 1
@@ -130,7 +130,7 @@ COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_count.bin')) T
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin.gz' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: negative field count
+db error: ERROR: row field count is -2, expected 2
 
 
 statement count 1
@@ -140,7 +140,7 @@ COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_length.bin')) 
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin.gz' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: negative field length
+db error: ERROR: invalid field size
 
 
 query
@@ -205,7 +205,7 @@ COPY (
 statement error
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative.bin' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: invalid COPY file header (missing length)
+db error: ERROR: invalid COPY file header (missing length)
 
 
 statement ok
@@ -265,7 +265,7 @@ TO '${__TEST_DIR__}/cbp_mixed_junk.bin.zst' (FORMAT blob);
 statement error
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_junk.bin.zst' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: received copy data after EOF marker
+db error: ERROR: received copy data after EOF marker
 
 
 statement count 1
@@ -276,7 +276,7 @@ TO '${__TEST_DIR__}/cbp_mixed_cut.bin.zst' (FORMAT blob);
 statement error
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_cut.bin.zst' (FORMAT binary);
 ----
-db error: ERROR: COPY FROM: truncated row
+db error: ERROR: unexpected EOF in COPY data
 
 
 query
@@ -475,3 +475,39 @@ statement error
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT binary);
 ----
 db error: ERROR: Data corruption detected
+
+
+statement count 200000
+COPY (SELECT * FROM cbp_src ORDER BY id) TO '${__TEST_DIR__}/cbp_sorted.bin' (FORMAT binary);
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/cbp_ordered.duckdb' AS cbp_ordered_db;
+
+
+statement ok
+CREATE TABLE cbp_ordered_db.main.cbp_ordered (id INTEGER, payload BYTEA);
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement count 200000
+COPY cbp_ordered_db.main.cbp_ordered FROM '${__TEST_DIR__}/cbp_sorted.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE id <> position - 1) AS moved
+FROM (SELECT id, row_number() OVER () AS position FROM cbp_ordered_db.main.cbp_ordered);
+----
+n	moved
+200000	0
+
+
+statement ok
+RESET SESSION preserve_insertion_order;
+
+
+statement ok
+DETACH cbp_ordered_db;

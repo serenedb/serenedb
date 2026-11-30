@@ -187,6 +187,20 @@ def test_copy_from_stdin_binary_in_a_script_reads_process_stdin(shell, tmp_path)
     result.check_stdout("11")
 
 
+def test_copy_from_stdin_avro_reads_a_piped_stream(shell, tmp_path):
+    avro = tmp_path / "rows.avro"
+    created = ShellTest(shell).add_argument(
+        "-c", f"COPY (SELECT i FROM range(1, 100001) t(i)) TO '{avro.as_posix()}' (FORMAT avro, CODEC 'deflate');"
+    ).run_raw("")
+    assert created.status_code == 0, created.stderr
+    test = ShellTest(shell).add_argument(
+        "-csv", "-c", "CREATE TABLE t(i BIGINT); COPY t FROM STDIN (FORMAT avro); SELECT count(*), sum(i) FROM t;"
+    )
+    result = test.run_raw(avro.read_bytes())
+    assert result.status_code == 0, result.stderr
+    assert result.stdout.splitlines()[1:] == ["100000,5000050000"], result.stdout
+
+
 def test_read_csv_reads_a_piped_stdin(shell):
     query = "SELECT count(*) AS n, sum(a) AS total FROM read_csv('/dev/stdin', header = false, columns = {'a': 'INTEGER'})"
     result = ShellTest(shell).add_argument("-csv", "-c", query).run_raw("1\n2\n3\n")

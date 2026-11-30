@@ -93,13 +93,6 @@ void AppendInt32(std::string& out, int32_t value) {
   out.append(bytes, sizeof(bytes));
 }
 
-std::string BinaryHeader() {
-  std::string header{"PGCOPY\n\xFF\r\n\0", 11};
-  AppendInt32(header, 0);
-  AppendInt32(header, 0);
-  return header;
-}
-
 std::string BinaryRow(const std::vector<std::optional<std::string>>& fields) {
   std::string row;
   AppendInt16(row, static_cast<int16_t>(fields.size()));
@@ -153,9 +146,9 @@ TEST(PgCopyBatchBuilder, RawStableBytesAreBorrowed) {
   EXPECT_TRUE(batch->owned.empty());
 }
 
-TEST(PgCopyBatchBuilder, BinaryStripsHeaderAndTrailer) {
+TEST(PgCopyBatchBuilder, BinaryStripsTheTrailer) {
   const auto rows = BinaryRows();
-  const auto input = BinaryHeader() + rows + BinaryTrailer();
+  const auto input = rows + BinaryTrailer();
   for (const size_t piece : {1, 2, 3, 7, 64, 4096}) {
     for (const bool stable : {true, false}) {
       for (const size_t target : {1, 100, 1 << 20}) {
@@ -171,13 +164,13 @@ TEST(PgCopyBatchBuilder, BinaryStripsHeaderAndTrailer) {
 TEST(PgCopyBatchBuilder, BinaryWithoutTrailerEndsAtFinish) {
   const auto rows = BinaryRows();
   CopyBatchBuilder builder{CopyBatchFormat::Binary, 1 << 20};
-  EXPECT_EQ(Drain(builder, BinaryHeader() + rows, 5, true), rows);
+  EXPECT_EQ(Drain(builder, rows, 5, true), rows);
   EXPECT_FALSE(builder.Ended());
 }
 
 TEST(PgCopyBatchBuilder, BinaryBatchesHoldWholeRows) {
   const auto rows = BinaryRows();
-  const auto input = BinaryHeader() + rows + BinaryTrailer();
+  const auto input = rows + BinaryTrailer();
   CopyBatchBuilder builder{CopyBatchFormat::Binary, 1};
   size_t batches = 0;
   for (size_t pos = 0; pos < input.size(); pos += 3) {
@@ -206,12 +199,11 @@ TEST(PgCopyBatchBuilder, BinaryBatchesHoldWholeRows) {
 }
 
 TEST(PgCopyBatchBuilder, BinaryFeedSaysWhetherTheBatchViewsItsBytes) {
-  const auto header = BinaryHeader();
   const auto row = BinaryRow({std::string(100, 'x')});
-  const auto input = header + row + row + BinaryTrailer();
+  const auto input = row + row + BinaryTrailer();
   const std::string_view bytes{input};
-  const auto split = header.size() + 10;
-  const auto second = header.size() + row.size();
+  const size_t split = 10;
+  const auto second = row.size();
   CopyBatchBuilder builder{CopyBatchFormat::Binary};
   EXPECT_FALSE(builder.Feed(bytes.substr(0, split), true));
   EXPECT_FALSE(builder.Feed(bytes.substr(split, second - split), true));
@@ -235,27 +227,14 @@ TEST(PgCopyBatchBuilder, RawFeedSaysWhetherTheBatchViewsItsBytes) {
   EXPECT_FALSE(builder.Feed({}, true));
 }
 
-TEST(PgCopyBatchBuilder, BinaryRejectsBadSignature) {
-  auto header = BinaryHeader();
-  header[0] = 'X';
-  CopyBatchBuilder builder{CopyBatchFormat::Binary};
-  EXPECT_ANY_THROW(builder.Feed(header, true));
-}
-
-TEST(PgCopyBatchBuilder, BinaryRejectsShortHeaderAtFinish) {
-  CopyBatchBuilder builder{CopyBatchFormat::Binary};
-  builder.Feed("PGCOPY", true);
-  EXPECT_ANY_THROW(builder.Finish());
-}
-
 TEST(PgCopyBatchBuilder, BinaryRejectsDataAfterTrailer) {
   CopyBatchBuilder builder{CopyBatchFormat::Binary};
-  builder.Feed(BinaryHeader() + BinaryTrailer(), true);
+  builder.Feed(BinaryTrailer(), true);
   EXPECT_ANY_THROW(builder.Feed("x", true));
 }
 
 TEST(PgCopyBatchBuilder, BinaryRejectsNegativeFieldLength) {
-  auto input = BinaryHeader();
+  std::string input;
   AppendInt16(input, 1);
   AppendInt32(input, -5);
   CopyBatchBuilder builder{CopyBatchFormat::Binary};
@@ -263,14 +242,14 @@ TEST(PgCopyBatchBuilder, BinaryRejectsNegativeFieldLength) {
 }
 
 TEST(PgCopyBatchBuilder, BinaryRejectsNegativeFieldCount) {
-  auto input = BinaryHeader();
+  std::string input;
   AppendInt16(input, -2);
   CopyBatchBuilder builder{CopyBatchFormat::Binary};
   EXPECT_ANY_THROW(builder.Feed(input, true));
 }
 
 TEST(PgCopyBatchBuilder, BinaryRejectsTruncatedRow) {
-  auto input = BinaryHeader();
+  std::string input;
   AppendInt16(input, 1);
   AppendInt32(input, 4);
   input += "ab";

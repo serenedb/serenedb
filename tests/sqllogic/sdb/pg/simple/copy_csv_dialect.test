@@ -198,6 +198,28 @@ content
 six|seven/
 
 
+statement count 1
+COPY (SELECT NULL AS mr, 1 AS beast) TO '${__TEST_DIR__}/null_column.csv' (FORMAT csv, FORCE_QUOTE *);
+
+
+query
+SELECT replace(content, chr(10), '/') AS content FROM read_text('${__TEST_DIR__}/null_column.csv');
+----
+content
+,"1"/
+
+
+statement count 1
+COPY (SELECT NULL AS mr, 1 AS beast) TO '${__TEST_DIR__}/null_column.txt' (FORMAT text);
+
+
+query
+SELECT replace(replace(content, chr(10), '/'), chr(9), '|') AS content FROM read_text('${__TEST_DIR__}/null_column.txt');
+----
+content
+\\N|1/
+
+
 statement ok
 DELETE FROM beast_two;
 

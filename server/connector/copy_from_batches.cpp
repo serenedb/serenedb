@@ -39,6 +39,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -86,19 +87,11 @@ int32_t BinaryWidth(const duckdb::LogicalType& type) {
 bool PlausibleRows(std::string_view bytes, size_t pos,
                    std::span<const int32_t> widths) {
   for (size_t row = 0; row < kProbeRows; ++row) {
-    if (bytes.size() - pos < sizeof(int16_t)) {
-      return false;
+    const auto stop = pg::StepBinaryRow(bytes, pos, widths);
+    if (stop == pg::BinaryStop::Trailer) {
+      return row != 0 && bytes.size() - pos == sizeof(int16_t);
     }
-    const auto fields =
-      static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos));
-    if (fields == pg::kPgCopyTrailer && bytes.size() - pos == sizeof(int16_t)) {
-      return row != 0;
-    }
-    if (fields < 0 || static_cast<size_t>(fields) != widths.size()) {
-      return false;
-    }
-    pos = pg::BinaryRowEnd(bytes, pos, widths);
-    if (pos == std::string_view::npos) {
+    if (stop != pg::BinaryStop::Row) {
       return false;
     }
   }
@@ -122,55 +115,41 @@ constexpr duckdb::idx_t kWalkAheadBytesPerThread = duckdb::idx_t{1} << 22;
 constexpr size_t kProbeBytes = size_t{1} << 16;
 constexpr size_t kNoPos = std::string_view::npos;
 
-enum class BinaryStop : uint8_t {
-  More,
-  Trailer,
-  NegativeCount,
-  NegativeLength,
-};
-
-BinaryStop StopAt(std::string_view bytes, size_t pos) {
-  const char* const data = bytes.data();
-  const size_t size = bytes.size();
-  if (size - pos < sizeof(int16_t)) {
-    return BinaryStop::More;
-  }
-  const auto fields =
-    static_cast<int16_t>(absl::big_endian::Load16(data + pos));
-  if (fields == pg::kPgCopyTrailer) {
-    return BinaryStop::Trailer;
-  }
-  if (fields < 0) {
-    return BinaryStop::NegativeCount;
-  }
-  pos += sizeof(int16_t);
-  for (int16_t field = 0; field < fields; ++field) {
-    if (size - pos < sizeof(int32_t)) {
-      return BinaryStop::More;
-    }
-    const auto length =
-      static_cast<int32_t>(absl::big_endian::Load32(data + pos));
-    pos += sizeof(int32_t);
-    if (length == pg::kPgCopyNull) {
-      continue;
-    }
-    if (length < 0) {
-      return BinaryStop::NegativeLength;
-    }
-    if (size - pos < static_cast<size_t>(length)) {
-      return BinaryStop::More;
-    }
-    pos += static_cast<size_t>(length);
-  }
-  return BinaryStop::More;
-}
-
-std::exception_ptr CopyFormatError(std::string_view message) {
+std::exception_ptr StopError(pg::BinaryStop stop, std::string_view view,
+                             size_t pos, size_t rest, size_t columns) {
   try {
-    pg::ThrowCopyFormat(message);
+    switch (stop) {
+      case pg::BinaryStop::Trailer:
+        if (rest != sizeof(int16_t)) {
+          pg::ThrowCopyFormat("received copy data after EOF marker");
+        }
+        break;
+      case pg::BinaryStop::NegativeCount:
+        pg::ThrowBinaryFieldCount(
+          static_cast<int16_t>(absl::big_endian::Load16(view.data() + pos)),
+          columns);
+      case pg::BinaryStop::NegativeLength:
+        pg::ThrowCopyFormat("invalid field size");
+      case pg::BinaryStop::More:
+        if (rest == 0) {
+          break;
+        }
+        if (rest >= sizeof(int16_t)) {
+          const auto fields =
+            static_cast<int16_t>(absl::big_endian::Load16(view.data() + pos));
+          if (static_cast<size_t>(fields) != columns) {
+            pg::ThrowBinaryFieldCount(fields, columns);
+          }
+        }
+        pg::ThrowCopyFormat("unexpected EOF in COPY data");
+      case pg::BinaryStop::Row:
+      case pg::BinaryStop::Width:
+        SDB_UNREACHABLE();
+    }
   } catch (...) {
     return std::current_exception();
   }
+  return nullptr;
 }
 
 struct BinaryRangeScan {
@@ -260,7 +239,7 @@ class BinaryRanges {
     }
     pg::CopyBatchBuilder builder{pg::CopyBatchFormat::Binary,
                                  std::numeric_limits<size_t>::max()};
-    builder.SkipHeader();
+    builder.ExpectFields(_widths.size());
     try {
       if (_trailer.load(std::memory_order_relaxed) && intake.read_to > begin) {
         pg::ThrowCopyFormat("received copy data after EOF marker");
@@ -327,39 +306,23 @@ class BinaryRanges {
     const auto begin = intake.claim.begin;
     const auto& bytes = *window.bytes;
     const std::string_view view{bytes.data, window.read_to - bytes.offset};
-    const auto end = bytes.offset + pg::WalkBinaryRows(
-                                      view, begin - bytes.offset, view.size());
-    if (end > begin) {
+    auto at = begin - bytes.offset;
+    const auto stop = pg::WalkBinaryRows(view, at, view.size());
+    if (const auto end = bytes.offset + at; end > begin) {
       intake.Cut(end);
       scan.batch.AddView({bytes.data + (begin - bytes.offset), end - begin});
       return true;
     }
-    const auto stop = StopAt(view, begin - bytes.offset);
     const auto left = window.read_to - begin;
     if (window.read_to < _ranges->Size() &&
-        (stop == BinaryStop::More ||
-         (stop == BinaryStop::Trailer && left == sizeof(int16_t)))) {
+        (stop == pg::BinaryStop::More ||
+         (stop == pg::BinaryStop::Trailer && left == sizeof(int16_t)))) {
       intake.CarryOn(duckdb::RowSearch{});
       return true;
     }
     intake.Cut(window.read_to);
-    switch (stop) {
-      case BinaryStop::Trailer:
-        if (left != sizeof(int16_t)) {
-          scan.error = CopyFormatError("received copy data after EOF marker");
-        }
-        break;
-      case BinaryStop::NegativeCount:
-        scan.error = CopyFormatError("negative field count");
-        break;
-      case BinaryStop::NegativeLength:
-        scan.error = CopyFormatError("negative field length");
-        break;
-      case BinaryStop::More:
-        if (left != 0) {
-          scan.error = CopyFormatError("truncated row");
-        }
-        break;
+    if (auto error = StopError(stop, view, at, left, _widths.size())) {
+      scan.error = std::move(error);
     }
     return true;
   }
@@ -372,15 +335,25 @@ class BinaryRanges {
       _walker{context},
       _ahead_limit{duckdb::TaskScheduler::QueryThreads(context) *
                    kWalkAheadBytesPerThread} {
+    _widths.reserve(types.size());
+    for (const auto& type : types) {
+      _widths.push_back(BinaryWidth(type));
+    }
     std::string header(pg::kPgCopyHeader.size(), '\0');
     const auto size = _file->Size();
-    if (_file->Rows().ReadFully(header.data(), header.size(), 0) <
-        header.size()) {
-      pg::ThrowCopyFormat("invalid PGCOPY signature");
-    }
-    _start = header.size() + pg::BinaryCopyHeaderExtension(header);
-    if (_start > size) {
-      pg::ThrowCopyFormat("invalid PGCOPY signature");
+    const auto got = _file->Rows().ReadFully(header.data(), header.size(), 0);
+    _start =
+      header.size() + pg::BinaryCopyHeaderExtension({header.data(), got});
+    if (_file->Stream()) {
+      for (auto at = header.size(); at < _start;) {
+        const auto want = std::min(_start - at, header.size());
+        if (_file->Rows().ReadFully(header.data(), want, at) < want) {
+          pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
+        }
+        at += want;
+      }
+    } else if (_start > size) {
+      pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
     }
     if (_file->Stream()) {
       _file->ReadInOrder();
@@ -403,10 +376,6 @@ class BinaryRanges {
     _walked.assign(count, kNoPos);
     _exact.assign(count + 1, kNoPos);
     _exact[0] = _start;
-    _widths.reserve(types.size());
-    for (const auto& type : types) {
-      _widths.push_back(BinaryWidth(type));
-    }
   }
 
   void Ensure(duckdb::RowWindow& window, size_t keep, size_t to) {
@@ -528,13 +497,13 @@ class BinaryRanges {
     while (pos < limit) {
       const auto& bytes = *window.bytes;
       const std::string_view view{bytes.data, window.read_to - bytes.offset};
-      pos = bytes.offset +
-            pg::WalkBinaryRows(view, pos - bytes.offset, limit - bytes.offset);
+      auto at = pos - bytes.offset;
+      const auto stop = pg::WalkBinaryRows(view, at, limit - bytes.offset);
+      pos = bytes.offset + at;
       if (pos >= limit) {
         break;
       }
-      const auto stop = StopAt(view, pos - bytes.offset);
-      if (stop == BinaryStop::More && window.read_to < size) {
+      if (stop == pg::BinaryStop::More && window.read_to < size) {
         Ensure(window, keep, window.read_to + kProbeBytes);
         continue;
       }
@@ -542,23 +511,9 @@ class BinaryRanges {
         return kNoPos;
       }
       *stopped = true;
-      switch (stop) {
-        case BinaryStop::Trailer:
-          if (pos + sizeof(int16_t) != size) {
-            *error = CopyFormatError("received copy data after EOF marker");
-          }
-          break;
-        case BinaryStop::NegativeCount:
-          *error = CopyFormatError("negative field count");
-          break;
-        case BinaryStop::NegativeLength:
-          *error = CopyFormatError("negative field length");
-          break;
-        case BinaryStop::More:
-          if (pos != size) {
-            *error = CopyFormatError("truncated row");
-          }
-          break;
+      if (auto stop_error =
+            StopError(stop, view, at, size - pos, _widths.size())) {
+        *error = std::move(stop_error);
       }
       break;
     }

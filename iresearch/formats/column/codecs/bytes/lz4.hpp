@@ -55,6 +55,8 @@ struct Lz4 {
     explicit Compressor(uint8_t level);
 
     size_t Compress(const char* src, size_t size, char* dst, size_t capacity);
+    static size_t CompressOnce(const char* src, size_t size, char* dst,
+                               size_t capacity, uint8_t level) noexcept;
 
     void Attach();
     static size_t StoredBound(size_t size) noexcept { return Bound(size); }

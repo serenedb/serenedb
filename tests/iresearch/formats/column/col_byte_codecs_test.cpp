@@ -66,11 +66,41 @@ void ExpectNoDictionaryFromTooLittleData(uint8_t level = Codec::kDefaultLevel) {
   EXPECT_TRUE(compressor.Stored().empty());
 }
 
+template<typename Codec>
+void ExpectTrainedDictionaryLoadsFromItsStoredForm() {
+  std::string frames;
+  std::vector<size_t> sizes;
+  for (uint64_t seed = 0; seed != 400; ++seed) {
+    const auto frame = Text(300, seed);
+    frames += frame;
+    sizes.push_back(frame.size());
+  }
+  typename Codec::Compressor compressor{Codec::kDefaultLevel};
+  ASSERT_TRUE(compressor.Train(frames, sizes));
+  const auto dictionary = compressor.Dictionary();
+  ASSERT_FALSE(dictionary.empty());
+  ASSERT_LT(compressor.Stored().size(), dictionary.size());
+  typename Codec::Decompressor decompressor;
+  ASSERT_TRUE(decompressor.Load(compressor.Stored(), dictionary.size()));
+  EXPECT_EQ(decompressor.Dictionary(), dictionary);
+  const auto raw = Text(4000, 500);
+  const auto frame = Squeeze<Codec>(compressor, raw);
+  std::string out(raw.size(), '\0');
+  EXPECT_EQ(decompressor.Inflate(frame.data(), frame.size(), out.data(),
+                                 raw.size(), raw.size()),
+            raw);
+}
+
 TEST(ColByteCodecsTest, TooLittleDataTrainsNoDictionary) {
   ExpectNoDictionaryFromTooLittleData<Lz4>();
   ExpectNoDictionaryFromTooLittleData<Lz4>(LZ4HC_CLEVEL_DEFAULT);
   ExpectNoDictionaryFromTooLittleData<Zstd>();
   ExpectNoDictionaryFromTooLittleData<Zxc>();
+}
+
+TEST(ColByteCodecsTest, ATrainedDictionaryLoadsFromItsStoredForm) {
+  ExpectTrainedDictionaryLoadsFromItsStoredForm<Lz4>();
+  ExpectTrainedDictionaryLoadsFromItsStoredForm<Zstd>();
 }
 
 TEST(ColByteCodecsTest, Lz4RefusesSizesBeyondAnInt) {
@@ -183,6 +213,50 @@ TEST(ColByteCodecsTest, ZstdAttachesAShorterDictionaryAtTheSameAddress) {
   EXPECT_EQ(decompressor.Inflate(second.data(), second.size(), out.data(),
                                  raw.size(), raw.size()),
             raw);
+}
+
+TEST(ColByteCodecsTest, CompressOnceReturnsZeroWhenTheOutputDoesNotFit) {
+  const auto raw = Text(4000, 13);
+  std::string frame(raw.size(), '\0');
+  std::string out(raw.size(), '\0');
+  for (const uint8_t level : {uint8_t{0}, uint8_t{LZ4HC_CLEVEL_DEFAULT}}) {
+    const auto size = Lz4::Compressor::CompressOnce(
+      raw.data(), raw.size(), frame.data(), raw.size() - 1, level);
+    ASSERT_NE(size, 0U) << static_cast<int>(level);
+    out.assign(raw.size(), '\0');
+    ASSERT_TRUE(Lz4::Decompressor::Decompress(frame.data(), size, out.data(),
+                                              raw.size()));
+    EXPECT_EQ(out, raw);
+    EXPECT_EQ(Lz4::Compressor::CompressOnce(raw.data(), raw.size(),
+                                            frame.data(), size - 1, level),
+              0U)
+      << static_cast<int>(level);
+  }
+  const auto size = Zstd::Compressor::CompressOnce(
+    raw.data(), raw.size(), frame.data(), raw.size() - 1, 1);
+  ASSERT_NE(size, 0U);
+  out.assign(raw.size(), '\0');
+  ASSERT_TRUE(Zstd::Decompressor::DecompressOnce(frame.data(), size, out.data(),
+                                                 raw.size()));
+  EXPECT_EQ(out, raw);
+  EXPECT_EQ(Zstd::Compressor::CompressOnce(raw.data(), raw.size(), frame.data(),
+                                           size - 1, 1),
+            0U);
+}
+
+TEST(ColByteCodecsTest, ZstdDecompressOnceRefusesFramesOfAnotherSize) {
+  const auto raw = Text(4000, 14);
+  std::string frame(raw.size(), '\0');
+  const auto size = Zstd::Compressor::CompressOnce(
+    raw.data(), raw.size(), frame.data(), frame.size(), 1);
+  ASSERT_NE(size, 0U);
+  std::string out(raw.size() + 100, '\0');
+  EXPECT_FALSE(Zstd::Decompressor::DecompressOnce(frame.data(), size / 2,
+                                                  out.data(), raw.size()));
+  EXPECT_FALSE(Zstd::Decompressor::DecompressOnce(
+    frame.data(), size, out.data(), raw.size() + 100));
+  EXPECT_FALSE(Zstd::Decompressor::DecompressOnce(
+    frame.data(), size, out.data(), raw.size() - 100));
 }
 
 TEST(ColByteCodecsTest, ZxcRefusesCorruptedFrames) {

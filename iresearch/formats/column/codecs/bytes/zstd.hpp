@@ -57,6 +57,8 @@ struct Zstd {
     explicit Compressor(uint8_t level);
 
     size_t Compress(const char* src, size_t size, char* dst, size_t capacity);
+    static size_t CompressOnce(const char* src, size_t size, char* dst,
+                               size_t capacity, uint8_t level) noexcept;
 
     void Attach();
     static size_t StoredBound(size_t size) noexcept;
@@ -76,6 +78,8 @@ struct Zstd {
     Decompressor();
 
     bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
+    static bool DecompressOnce(const char* src, size_t size, char* dst,
+                               size_t raw_size) noexcept;
 
     static bool DecompressStored(const char* src, size_t size, char* dst,
                                  size_t raw_size) noexcept;

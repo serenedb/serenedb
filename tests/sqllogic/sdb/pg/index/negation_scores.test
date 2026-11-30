@@ -105,6 +105,46 @@ id	score
 3	1
 
 
+query
+SELECT id, BM25(ngs_idx.tableoid) AS score FROM ngs_idx
+WHERE NOT (body @@ 'dot' AND TRUE AND TRUE)
+ORDER BY id;
+----
+id	score
+2	0
+4	0
+
+
+query
+SELECT id, BM25(ngs_idx.tableoid) AS score FROM ngs_idx
+WHERE NOT (body @@ 'dot' OR FALSE OR FALSE)
+ORDER BY id;
+----
+id	score
+2	0
+4	0
+
+
+query
+SELECT id, round(BM25(ngs_idx.tableoid)::NUMERIC, 3) AS score FROM ngs_idx
+WHERE body @@ 'zzz' AND NOT (tag @@ 'dog' AND (NULL::INT IS NULL OR id = NULL::INT) AND (NULL::INT IS NULL OR id > NULL::INT))
+ORDER BY id;
+----
+id	score
+2	0.343
+
+
+query
+SELECT id, BM25(ngs_idx.tableoid) AS score FROM ngs_idx
+WHERE NOT (TRUE AND TRUE AND tag @@ 'dog' AND id = 3)
+ORDER BY id;
+----
+id	score
+1	0
+2	0
+4	0
+
+
 statement ok
 CREATE TABLE ngn (id INT PRIMARY KEY, body TEXT, tag TEXT, note TEXT);
 

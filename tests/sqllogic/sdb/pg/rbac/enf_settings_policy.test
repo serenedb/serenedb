@@ -491,4 +491,59 @@ xmloption
 
 
 statement ok
+ALTER ROLE esp_vedernikoff SET s3_secret_access_key = 'esp_role_secret';
+
+
+statement ok
+ALTER ROLE esp_vedernikoff SET application_name = 'esp_app';
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} SET s3_secret_access_key = 'esp_db_secret';
+
+
+query
+SELECT unnest(setconfig) AS setting FROM pg_db_role_setting WHERE setrole = 'esp_vedernikoff'::regrole ORDER BY setting;
+----
+setting
+application_name=esp_app
+s3_secret_access_key=esp_role_secret
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database());
+----
+n
+1
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+query
+SELECT unnest(setconfig) AS setting FROM pg_db_role_setting WHERE setrole = 'esp_vedernikoff'::regrole ORDER BY setting;
+----
+setting
+application_name=esp_app
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+query
+SELECT unnest(rolconfig) AS setting FROM pg_roles WHERE rolname = 'esp_vedernikoff' ORDER BY setting;
+----
+setting
+application_name=esp_app
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database());
+----
+n
+0
+
+
+statement ok
+ALTER DATABASE ${__DATABASE__} RESET s3_secret_access_key;
+
+
+statement ok
 DROP ROLE esp_vedernikoff;

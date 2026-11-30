@@ -206,10 +206,6 @@ class ChainGroups {
   ScratchVector<uint64_t> _offsets;
 };
 
-inline std::string_view View(const duckdb::string_t& s) noexcept {
-  return {s.GetData(), s.GetSize()};
-}
-
 struct EntryScan {
   template<typename Frames>
   explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
@@ -250,7 +246,7 @@ struct EntryScan {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
         if (s.decoded[f] || self.entry_decoded[e]) {
-          return before(View(s.values[e]));
+          return before(s.values[e].AsView());
         }
         return before(self.Decode(s, e, f, self.probe));
       }));

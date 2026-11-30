@@ -92,7 +92,7 @@ bytes_view ToBytesView(std::string_view s) {
 }
 
 bytes_view TermBytes(const ScatteredField& scattered, size_t rank) {
-  return AsBytesView(scattered.TermAt(rank));
+  return scattered.TermAt(rank).AsBytesView();
 }
 
 bool InvertKeyword(FieldInverter& field, doc_id_t doc, bytes_view value) {

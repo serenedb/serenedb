@@ -178,8 +178,7 @@ void DictionaryRows::Sort(SortScratch& scratch) {
   _entries.swap(scratch.sorted);
   SDB_ASSERT((absl::c_adjacent_find(
                 _entries, [](const string_t& left, const string_t& right) {
-                  return std::string_view{right.GetData(), right.GetSize()} <=
-                         std::string_view{left.GetData(), left.GetSize()};
+                  return right.AsView() <= left.AsView();
                 }) == _entries.end()));
   for (auto& code : _codes) {
     code = scratch.remap[code];

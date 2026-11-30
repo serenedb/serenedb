@@ -860,7 +860,7 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
     for (duckdb::idx_t row = 0; row < count; ++row) {
       const auto text = texts[row];
       if (text.IsValid()) {
-        auto error = ParseRange(connector::AsView(text.GetValue()), range);
+        auto error = ParseRange(text.GetValue().AsView(), range);
         if (!error) {
           flags[row] = range.flags;
           write(lowers, range, kRangeLowerInfinite, range.lower);

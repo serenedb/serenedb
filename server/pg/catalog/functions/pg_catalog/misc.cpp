@@ -100,7 +100,6 @@ extern "C" int pg_encoding_max_length(int encoding);
 namespace sdb::pg {
 namespace {
 
-using connector::AsView;
 using duckdb::CatalogType;
 using duckdb::Identifier;
 
@@ -155,7 +154,7 @@ void ObjDescription2Function(duckdb::DataChunk& args,
     [&](int64_t oid,
         duckdb::string_t catalog) -> duckdb::optional<duckdb::string_t> {
       const auto* table =
-        GetSystemTable(irs::StaticStrings::kPgCatalogSchema, AsView(catalog));
+        GetSystemTable(irs::StaticStrings::kPgCatalogSchema, catalog.AsView());
       auto entry = EntryByOid(session, oid);
       if (!table || !entry ||
           CatalogClassOid(entry->type) != table->Sql().oid) {
@@ -225,7 +224,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
     [&](duckdb::string_t table_name,
         duckdb::string_t column_name) -> duckdb::optional<duckdb::string_t> {
       const auto oid =
-        *RegIn(session, RegKind::Class, AsView(table_name), nullptr);
+        *RegIn(session, RegKind::Class, table_name.AsView(), nullptr);
       auto relation = EntryByOid(session, oid);
       if (!relation) {
         auto& temporary = duckdb::Catalog::GetCatalog(
@@ -239,13 +238,13 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
       if (!relation) {
         return duckdb::nullopt;
       }
-      const Identifier column_key{AsView(column_name)};
+      const Identifier column_key{column_name.AsView()};
       if (relation->type == duckdb::CatalogType::VIEW_ENTRY) {
         if (ViewAttnum(context, relation->Cast<duckdb::ViewCatalogEntry>(),
                        column_key) == 0) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-            ERR_MSG("column \"", AsView(column_name), "\" of relation \"",
+            ERR_MSG("column \"", column_name.AsView(), "\" of relation \"",
                     relation->name.GetIdentifierName(), "\" does not exist"));
         }
         return duckdb::nullopt;
@@ -258,7 +257,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
       if (!columns.ColumnExists(column_key)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-          ERR_MSG("column \"", AsView(column_name), "\" of relation \"",
+          ERR_MSG("column \"", column_name.AsView(), "\" of relation \"",
                   table.name.GetIdentifierName(), "\" does not exist"));
       }
       const auto& column = columns.GetColumn(column_key);
@@ -337,7 +336,7 @@ void PgCharToEncodingFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     args.data[0], result, args.size(), [](duckdb::string_t name) {
-      return pg_char_to_encoding(std::string{AsView(name)}.c_str());
+      return pg_char_to_encoding(std::string{name.AsView()}.c_str());
     });
 }
 
@@ -435,7 +434,7 @@ void CurrentSetting2Function(duckdb::DataChunk& args,
       write(last_value);
       continue;
     }
-    const auto key = AsView(name.GetValue());
+    const auto key = name.GetValue().AsView();
     duckdb::Value value;
     if (context.TryGetCurrentSetting(duckdb::Identifier{key}, value)) {
       value = duckdb::Settings::FormatDisplayValue(context, value);
@@ -569,7 +568,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("SET requires parameter name"));
     }
-    const duckdb::Identifier setting{AsView(name.GetValue())};
+    const duckdb::Identifier setting{name.GetValue().AsView()};
     const auto local = locals[row];
     const auto scope = local.IsValid() && local.GetValue()
                          ? duckdb::SetScope::LOCAL
@@ -881,7 +880,7 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
     const auto name = names[row];
     duckdb::Value value;
     if (!name.IsValid() || !context.TryGetCurrentSetting(
-                             Identifier{AsView(name.GetValue())}, value)) {
+                             Identifier{name.GetValue().AsView()}, value)) {
       writer.WriteNull();
       continue;
     }
@@ -989,7 +988,7 @@ void UnicodeAssignedFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                              duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(),
-    [](duckdb::string_t text) { return UnicodeAssigned(AsView(text)); });
+    [](duckdb::string_t text) { return UnicodeAssigned(text.AsView()); });
 }
 
 constexpr int64_t kVarHdrSz = 4;
@@ -1225,7 +1224,7 @@ class InputCheck final : public duckdb::FunctionLocalState {
   explicit InputCheck(duckdb::ClientContext& context) : _context{context} {}
 
   TextInput& Input(duckdb::string_t type) {
-    const auto name = AsView(type);
+    const auto name = type.AsView();
     if (!_input || name != _type) {
       _input.emplace(_context, InputType(_context, name));
       _type = name;
@@ -1312,10 +1311,10 @@ void CurrentLogfileFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
   if (args.ColumnCount() != 0) {
     for (const auto format : args.data[0].ValidValues<duckdb::string_t>()) {
-      if (!absl::c_linear_search(kLogFormats, AsView(format.GetValue()))) {
+      if (!absl::c_linear_search(kLogFormats, format.GetValue().AsView())) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("log format \"", AsView(format.GetValue()),
+          ERR_MSG("log format \"", format.GetValue().AsView(),
                   "\" is not supported"),
           ERR_HINT("The supported log formats are \"stderr\", \"csvlog\", "
                    "and \"jsonlog\"."));
@@ -1381,7 +1380,7 @@ duckdb::OperatorResultType ExtensionUpdatePathsInOut(
     if (!value.IsValid()) {
       continue;
     }
-    const auto name = AsView(value.GetValue());
+    const auto name = value.GetValue().AsView();
     if (name.empty()) {
       ThrowInvalidExtensionName(name, "Extension names must not be empty.");
     }

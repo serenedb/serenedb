@@ -106,12 +106,14 @@ uint64_t CodesBytes(uint64_t rows, uint64_t entries, double ratio) noexcept {
 
 void CompressCodes(
   std::span<uint32_t> codes, double& ratio,
-  absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write) {
+  absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
+    write) {
   uint64_t written = 0;
-  CompressAutoCodes(codes, [&](CodecType codec, std::string_view bytes) {
-    written += bytes.size();
-    write(codec, bytes);
-  });
+  CompressAutoCodes(codes,
+                    [&](duckdb::CompressionType codec, std::string_view bytes) {
+                      written += bytes.size();
+                      write(codec, bytes);
+                    });
   ratio = static_cast<double>(written) /
           static_cast<double>(codes.size() * sizeof(uint32_t));
 }
@@ -185,7 +187,8 @@ void DictionaryRows::Sort(SortScratch& scratch) {
   _sorted = true;
 }
 
-void SegmentRows::Assemble(const EncodedFrames& frames, CodecType codes_codec,
+void SegmentRows::Assemble(const EncodedFrames& frames,
+                           duckdb::CompressionType codes_codec,
                            std::string_view codes, bool sorted, Segment& out) {
   const auto entry_count = EntryCount();
   const auto data_size = out.bytes.Size();
@@ -268,13 +271,13 @@ void SegmentRows::Finish(const EncodedFrames& frames, Shape shape,
 }
 
 void PlainRows::Write(const EncodedFrames& frames, Segment& out) {
-  Assemble(frames, CodecType::Auto, {}, false, out);
+  Assemble(frames, duckdb::CompressionType::COMPRESSION_AUTO, {}, false, out);
   Finish(frames, kShape, out);
 }
 
 void DictionaryRows::Write(const EncodedFrames& frames, Segment& out) {
   CompressCodes(_codes, _codes_ratio,
-                [&](CodecType codec, std::string_view codes) {
+                [&](duckdb::CompressionType codec, std::string_view codes) {
                   Assemble(frames, codec, codes, _sorted, out);
                 });
   Finish(frames, kShape, out);

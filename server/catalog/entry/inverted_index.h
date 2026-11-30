@@ -158,8 +158,11 @@ void BindInvertedIndexOptions(
 InvertedIndexSettings ResolveSettings(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes);
+
 struct DeclaredCodec {
-  irs::codecs::CodecType type = irs::codecs::CodecType::Auto;
+  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t compression_level = 0;
 };
 

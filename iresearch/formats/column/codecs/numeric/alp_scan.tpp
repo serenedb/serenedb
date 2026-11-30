@@ -41,6 +41,13 @@
 namespace irs::codecs::alp {
 
 inline constexpr duckdb::idx_t kDecodeDistance = kVectorSize / 64;
+inline constexpr uint32_t kPackedAlignment = sizeof(uint32_t);
+
+constexpr duckdb::idx_t PackedPadding(duckdb::idx_t vector_start,
+                                      uint32_t header_size) noexcept {
+  return (kPackedAlignment - (vector_start + header_size) % kPackedAlignment) %
+         kPackedAlignment;
+}
 
 struct SegmentLayout {
   duckdb::const_data_ptr_t base = nullptr;
@@ -81,6 +88,11 @@ inline SegmentLayout ReadLayout(duckdb::const_data_ptr_t base,
   };
 }
 
+[[noreturn]] IRS_NO_INLINE inline void ThrowVectorOffsets(
+  std::string_view codec) {
+  ThrowCorrupted(codec, "vector offsets do not describe a data range");
+}
+
 IRS_FORCE_INLINE inline std::span<const uint8_t> VectorBytes(
   const SegmentLayout& layout, duckdb::idx_t vector_index, uint32_t min_size,
   std::string_view codec) {
@@ -94,9 +106,18 @@ IRS_FORCE_INLINE inline std::span<const uint8_t> VectorBytes(
                      : layout.data_end;
   if (!(layout.data_start <= start && start <= end && end <= layout.data_end &&
         min_size <= end - start)) [[unlikely]] {
-    ThrowCorrupted(codec, "vector offsets do not describe a data range");
+    ThrowVectorOffsets(codec);
   }
   return {layout.base + start, end - start};
+}
+
+IRS_FORCE_INLINE inline void CheckPackedAlignment(
+  const SegmentLayout& layout, duckdb::const_data_ptr_t packed,
+  std::string_view codec) {
+  if ((packed - layout.base) % kPackedAlignment != 0) [[unlikely]] {
+    ThrowVectorOffsets(codec);
+  }
+  SDB_ASSERT(reinterpret_cast<uintptr_t>(packed) % kPackedAlignment == 0);
 }
 
 template<typename State>

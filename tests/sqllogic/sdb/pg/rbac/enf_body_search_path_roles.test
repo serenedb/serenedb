@@ -188,6 +188,46 @@ id	note
 
 
 statement ok
+CREATE SCHEMA ebsr_app;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA ebsr_app TO ebsr_mal;
+
+
+statement ok
+CREATE TABLE ebsr_app.items (id INT, item TEXT);
+
+
+statement ok
+CREATE TRIGGER ebsr_items_audit AFTER INSERT ON ebsr_app.items FOR EACH ROW
+INSERT INTO ebsr_audit.log VALUES (NEW.id, upper(NEW.item));
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_app.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_writer
+statement ok
+SET search_path = pg_catalog, public;
+
+
+connection c_ebsr_writer
+statement ok
+INSERT INTO ebsr_app.items VALUES (3, 'cherry');
+
+
+query
+SELECT id, note FROM ebsr_audit.log ORDER BY id;
+----
+id	note
+2	BANANA
+3	CHERRY
+
+
+statement ok
 CREATE DATABASE ebsr_appdb;
 
 
@@ -266,6 +306,10 @@ DROP PROCEDURE public.ebsr_place_order;
 
 statement ok
 DROP TABLE public.ebsr_orders;
+
+
+statement ok
+DROP SCHEMA ebsr_app CASCADE;
 
 
 statement ok

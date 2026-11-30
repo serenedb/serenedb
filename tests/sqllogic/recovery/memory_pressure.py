@@ -150,6 +150,7 @@ def maintenance_steps(model):
         return [] if indexed == rows else [f"raw_idx holds {indexed} of {rows} rows"]
 
     def segments(cur):
+        cur.execute("VACUUM (COMPACT_TABLE) docs")
         for _ in range(3):
             cur.execute(f"INSERT INTO docs {doc_rows(model.ids(20), 20, 'seg')}")
             model.add(docs=20)

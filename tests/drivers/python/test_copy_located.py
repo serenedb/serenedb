@@ -145,6 +145,48 @@ def test_line_counts_newlines_inside_quotes(conn: psycopg.Connection,
     assert error.diag.context == f'COPY {table}, line 4: "2,"open\n"'
 
 
+def _quoted_breaks(count: int) -> tuple[bytes, int]:
+    out = []
+    breaks = 0
+    for i in range(count):
+        if i % 997 == 500:
+            out.append(b'%d,"split\nat %d"\n' % (i, i))
+            breaks += 1
+        elif i % 3 == 0:
+            out.append(b'%d,"q, ""%d"""\n' % (i, i))
+        else:
+            out.append(b'%d,"q, %d"\n' % (i, i))
+    return b"".join(out), breaks
+
+
+@pytest.mark.parametrize("source", ["stdin", "file"])
+def test_line_counts_quoted_breaks_among_quoted_rows(
+        conn: psycopg.Connection, table: str, shared_path: Path,
+        source: str) -> None:
+    _create(conn, table, "a INT, b TEXT")
+    rows = 400000
+    data, breaks = _quoted_breaks(rows)
+    data += b'bad,"x"\n'
+    expected = f'COPY {table}, line {rows + breaks + 1}, column a: "bad"'
+    if source == "stdin":
+        error = _copy_error(
+            conn, f'COPY public."{table}" FROM STDIN (FORMAT csv)', data)
+        assert error.diag.context == expected
+        return
+    path = shared_path / "quoted_breaks.csv"
+    path.write_bytes(data)
+    with pytest.raises(psycopg.Error) as info, conn.cursor() as cur:
+        cur.execute(f"COPY public.\"{table}\" FROM '{path}' (FORMAT csv)")
+    assert info.value.diag.context == expected
+    path.write_bytes(data[:-len(b'bad,"x"\n')])
+    with conn.cursor() as cur:
+        cur.execute(f"COPY public.\"{table}\" FROM '{path}' (FORMAT csv)")
+        cur.execute(f"SELECT count(*), count(*) FILTER (WHERE b LIKE 'split%'), "
+                    f"max(b) FILTER (WHERE a = 6), max(b) FILTER (WHERE a = 7) "
+                    f'FROM public."{table}"')
+        assert cur.fetchone() == (rows, breaks, 'q, "6"', "q, 7")
+
+
 def test_value_error_shows_at_most_100_bytes(conn: psycopg.Connection,
                                              table: str) -> None:
     _create(conn, table, "a INT, b TEXT")

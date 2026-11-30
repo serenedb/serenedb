@@ -204,11 +204,11 @@ For compatibility with PostgreSQL full-text search, SereneDB accepts the familia
 
 ## Convenience predicates
 
-Several wrapper functions read more naturally than `col @@ ts_*(...)` and expand to exactly that — [`phrase_matches`](../../functions/search/full-text.md#phrase_matches), [`has_all_tokens`](../../functions/search/full-text.md#has_all_tokens), [`has_any_tokens`](../../functions/search/full-text.md#has_any_tokens), [`ngram_matches`](../../functions/search/full-text.md#ngram_matches) and [`levenshtein_matches`](../../functions/search/full-text.md#levenshtein_matches). Plain SQL [`IS NULL` / `IS NOT NULL`](../../functions/search/full-text.md#is-null) on an indexed column is claimed by the index as well. See the [function reference](../../functions/search/full-text.md) for the full list.
+Several wrapper functions read more naturally than `col @@ ts_*(...)` and expand to exactly that — [`phrase_matches`](../../functions/search/full-text.md#phrase_matches), [`has_all_tokens`](../../functions/search/full-text.md#has_all_tokens), [`has_any_tokens`](../../functions/search/full-text.md#has_any_tokens), [`ngram_matches`](../../functions/search/full-text.md#ngram_matches) and [`levenshtein_matches`](../../functions/search/full-text.md#levenshtein_matches). Plain SQL [`IS NULL` / `IS NOT NULL`](../../functions/search/full-text.md#is-null) on an indexed column is answered by the index as well. See the [function reference](../../functions/search/full-text.md) for the full list.
 
 ## Inspecting the query plan
 
-A full-text search is a first-class part of the SQL query plan, not a black box bolted on the side. The `@@` predicate compiles to an **`IRESEARCH_SCAN`** over the inverted index, with the matched terms pushed into the scan as its `Index Filter`. `EXPLAIN` shows it:
+A full-text search is part of the SQL query plan: `@@` appears in it as an **`IRESEARCH_SCAN`** over the inverted index, with the search as the scan's `Index Filter`. `EXPLAIN` shows it:
 
 <SqlLogicTest id="sql/indexes/inverted/full-text-search/inspect_plan" />
 
@@ -218,9 +218,9 @@ When the query keeps only some of the matches — `ORDER BY … LIMIT k`, a plai
 
 Columns the index stores (`INCLUDE`d columns) are read from the index, by a `LOOKUP_JOIN` with an `IRESEARCH_SCAN` on its right. Other columns are read from the indexed table or view. When the query also returns stored columns, or its sort or filters already read a column the index does not store, those columns are read by a `LOOKUP_JOIN` with an `INDEX_SOURCE` on its right, keyed by the row's [identity in the source](./views.md#row-identity), which `Key` names as the source does (`Key: rowid` for a table); otherwise the `LOOKUP_JOIN` into the index reads them as well. A query can therefore show two `LOOKUP_JOIN`s, one above the other.
 
-A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a re-checked [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
+A predicate the index cannot serve shows up as a `Column Filter` instead, checked row by row after the scan. A condition the index can only narrow down — a [phrase without `position`](#phrases-without-positions), a [geo predicate](./geospatial-search.md#how-rows-are-checked) or a [`ts_like`](../../functions/search/tokenizers/generate_wildcard_ngrams.md) pattern the grams can't decide alone — keeps its lookup in the `Index Filter` and lists the exact check under `Table Filter`, where it runs with the query's other filters.
 
-Because the search executes inside the scan, it composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
+A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../../../cookbook/performance/profiling.md) for reading plans, and [Ranking](./ranking.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
 ## Relevance ranking {#relevance-ranking}
 

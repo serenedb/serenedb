@@ -57,7 +57,6 @@
 #include <duckdb/planner/expression_binder/constant_binder.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
@@ -157,7 +156,7 @@ void Put(pg::Options& options, std::string_view key, duckdb::Value value) {
 }
 
 struct TokenizerFunctionBindData final : public duckdb::FunctionData {
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool;
+  irs::analysis::TokenizerPoolRef pool;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto copy = duckdb::make_uniq<TokenizerFunctionBindData>();
@@ -170,19 +169,8 @@ struct TokenizerFunctionBindData final : public duckdb::FunctionData {
   }
 };
 
-struct PoolDeleter {
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool;
-
-  void operator()(irs::analysis::Tokenizer* analyzer) const {
-    irs::analysis::TokenizerPool::Release(
-      pool, irs::analysis::Tokenizer::ptr{analyzer});
-  }
-};
-
-using PooledTokenizer = std::unique_ptr<irs::analysis::Tokenizer, PoolDeleter>;
-
 struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
-  PooledTokenizer wrapper;
+  irs::analysis::TokenizerPool::Lease wrapper;
   irs::TokenSink writer;
   std::vector<duckdb::string_t> tokens;
 };
@@ -190,18 +178,10 @@ struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data) {
-  auto& data = bind_data->Cast<TokenizerFunctionBindData>();
-  auto analyzer = data.pool->Acquire();
-  if (!analyzer) {
-    analyzer = irs::analysis::CreateTokenizer(
-      data.pool->Config(),
-      irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
-  }
   auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
-  local->wrapper = PooledTokenizer{analyzer.release(), PoolDeleter{data.pool}};
-  if (state.HasContext()) {
-    local->wrapper->Bind(state.GetContext());
-  }
+  local->wrapper = irs::analysis::TokenizerPool::Acquire(
+    bind_data->Cast<TokenizerFunctionBindData>().pool,
+    state.HasContext() ? &state.GetContext() : nullptr);
   return local;
 }
 
@@ -453,15 +433,14 @@ std::string PoolKey(std::string_view definition,
                       input.IsJSONType() ? "j" : "");
 }
 
-std::shared_ptr<const irs::analysis::BoundTokenizerOptions> BindOptions(
+irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
   const duckdb::LogicalType& input) {
   irs::analysis::BindContext bind_ctx{
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
-  return std::make_shared<const irs::analysis::BoundTokenizerOptions>(
-    irs::analysis::BindConfig(std::move(options), input, bind_ctx));
+  return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
 }
 
 template<duckdb::idx_t ValueArg>
@@ -476,11 +455,11 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
     list_input ? duckdb::ListType::GetChildType(value_type) : value_type;
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
 
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool;
+  irs::analysis::TokenizerPoolRef pool;
   bool built = true;
   if (binds_sql) {
     pool = duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
-      db, std::string{}, BindOptions(context, options(), input));
+      db, BindOptions(context, options(), input));
   } else {
     built = false;
     pool =
@@ -490,11 +469,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
       });
   }
   if (built) {
-    auto probe =
-      irs::analysis::CreateTokenizer(pool->Config(), db.GetSharedObjectCache());
-    SDB_ASSERT(probe);
-    probe->Bind(context);
-    irs::analysis::TokenizerPool::Release(pool, std::move(probe));
+    const auto probe = irs::analysis::TokenizerPool::Acquire(pool, context);
   }
 
   fn.SetReturnType(

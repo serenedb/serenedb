@@ -204,9 +204,10 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     return HasExpressionKeys() || FindColumnInfo(column_id);
   }
 
-  using FieldBindings =
-    irs::containers::FlatHashMap<irs::field_id, TokenizerBindingRef>;
-  const FieldBindings& Bindings() const noexcept { return _bindings; }
+  using FieldTokenizers =
+    irs::containers::FlatHashMap<irs::field_id,
+                                 irs::analysis::TokenizerPoolRef>;
+  const FieldTokenizers& Tokenizers() const noexcept { return _tokenizers; }
 
   const std::vector<InvertedIndexKey> keys;
   const InvertedIndexFields fields;
@@ -235,7 +236,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   bool _stores_expressions = false;
-  FieldBindings _bindings;
+  FieldTokenizers _tokenizers;
 };
 
 inline const duckdb::Value* FindOption(
@@ -264,7 +265,7 @@ class IndexTokenizers {
 
  private:
   struct Field {
-    TokenizerBindingRef binding;
+    irs::analysis::TokenizerPoolRef tokenizer;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };

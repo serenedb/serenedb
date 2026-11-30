@@ -158,10 +158,10 @@ catalog::ColumnTokenizer IdentityAnalyzerProvider(uint64_t) {
   static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
     search::Features{}, irs::analysis::TokenizerOptions{
                           .config = irs::KeywordTokenizer::Options{}});
-  auto tokenizer =
-    gKeywordTokenizer
-      ->Bind(sdb::test::EngineContext(), duckdb::LogicalType::VARCHAR)
-      ->Acquire(sdb::test::EngineContext());
+  auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+    gKeywordTokenizer->Bind(sdb::test::EngineContext(),
+                            duckdb::LogicalType::VARCHAR),
+    sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer),
           .features = irs::IndexFeatures::None};
 }
@@ -171,10 +171,10 @@ catalog::ColumnTokenizer SegmentationAnalyzerProviderBase(uint64_t) {
   static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
     search::Features{}, irs::analysis::TokenizerOptions{
                           .config = irs::analysis::TextTokenizer::Options{}});
-  auto tokenizer =
-    gKeywordTokenizer
-      ->Bind(sdb::test::EngineContext(), duckdb::LogicalType::VARCHAR)
-      ->Acquire(sdb::test::EngineContext());
+  auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+    gKeywordTokenizer->Bind(sdb::test::EngineContext(),
+                            duckdb::LogicalType::VARCHAR),
+    sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer), .features = Features};
 }
 
@@ -193,10 +193,10 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
   static auto gNGramTokenizer = std::make_shared<catalog::Tokenizer>(
     search::Features{},
     irs::analysis::TokenizerOptions{.config = std::move(ngram_opts)});
-  auto tokenizer =
-    gNGramTokenizer
-      ->Bind(sdb::test::EngineContext(), duckdb::LogicalType::VARCHAR)
-      ->Acquire(sdb::test::EngineContext());
+  auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+    gNGramTokenizer->Bind(sdb::test::EngineContext(),
+                          duckdb::LogicalType::VARCHAR),
+    sdb::test::EngineContext());
   return {.analyzer = std::move(tokenizer),
           .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq};
 }
@@ -211,10 +211,10 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
   static auto gWildcardTokenizer = std::make_shared<catalog::Tokenizer>(
     search::Features{},
     irs::analysis::TokenizerOptions{.config = std::move(wildcard_opts)});
-  auto tokenizer =
-    gWildcardTokenizer
-      ->Bind(sdb::test::EngineContext(), duckdb::LogicalType::VARCHAR)
-      ->Acquire(sdb::test::EngineContext());
+  auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+    gWildcardTokenizer->Bind(sdb::test::EngineContext(),
+                             duckdb::LogicalType::VARCHAR),
+    sdb::test::EngineContext());
   return {
     .analyzer = std::move(tokenizer),
     .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq,
@@ -227,10 +227,10 @@ catalog::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
     search::Features{},
     irs::analysis::TokenizerOptions{
       .config = irs::analysis::GeoJsonTokenizer::Options{}});
-  auto tokenizer =
-    gGeoTokenizer
-      ->Bind(sdb::test::EngineContext(), duckdb::LogicalType::VARCHAR)
-      ->Acquire(sdb::test::EngineContext());
+  auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+    gGeoTokenizer->Bind(sdb::test::EngineContext(),
+                        duckdb::LogicalType::VARCHAR),
+    sdb::test::EngineContext());
   return {
     .analyzer = std::move(tokenizer),
     .features = irs::IndexFeatures::None,

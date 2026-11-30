@@ -71,16 +71,17 @@ catalog::TokenizerRef LookupTokenizerDict(duckdb::ClientContext& context,
 catalog::Tokenizer::TokenizerWrapper AcquireForRows(
   duckdb::ClientContext& ctx, const catalog::Tokenizer& dict,
   std::string_view dict_name, const duckdb::LogicalType& element) {
-  const auto binding = dict.Bind(ctx, element);
+  const auto pool = dict.Bind(ctx, element);
+  const auto term_type = pool->Config().term_type;
   if (element.id() == duckdb::LogicalTypeId::VARCHAR &&
-      binding->TermType() != duckdb::LogicalTypeId::VARCHAR) {
+      term_type != duckdb::LogicalTypeId::VARCHAR) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("text search dictionary \"", dict_name, "\" produces ",
-              duckdb::LogicalTypeIdToString(binding->TermType()),
+              duckdb::LogicalTypeIdToString(term_type),
               " tokens; pass the dictionary name as a constant"));
   }
-  return binding->Acquire(ctx);
+  return irs::analysis::TokenizerPool::Acquire(pool, ctx);
 }
 
 struct DynamicCtx {
@@ -90,7 +91,7 @@ struct DynamicCtx {
 };
 
 struct TsLexizeBindData final : public duckdb::FunctionData {
-  std::variant<DynamicCtx, catalog::TokenizerBindingRef> state;
+  std::variant<DynamicCtx, irs::analysis::TokenizerPoolRef> state;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     return duckdb::make_uniq<TsLexizeBindData>(*this);
@@ -108,10 +109,11 @@ struct TsLexizeLocalState final : public duckdb::FunctionLocalState {
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsLexizeLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data) {
-  const auto& binding = std::get<catalog::TokenizerBindingRef>(
+  const auto& pool = std::get<irs::analysis::TokenizerPoolRef>(
     bind_data->Cast<TsLexizeBindData>().state);
   auto local = duckdb::make_uniq<TsLexizeLocalState>();
-  local->wrapper = binding->Acquire(state.GetContext());
+  local->wrapper =
+    irs::analysis::TokenizerPool::Acquire(pool, state.GetContext());
   return local;
 }
 
@@ -284,13 +286,13 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
         ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
     }
     auto& fn = input.GetBoundFunction();
-    auto binding = entry->GetTokenizer()->Bind(
+    auto pool = entry->GetTokenizer()->Bind(
       context, value.id() == duckdb::LogicalTypeId::LIST
                  ? duckdb::ListType::GetChildType(value)
                  : value);
     fn.SetReturnType(
-      duckdb::LogicalType::LIST(duckdb::LogicalType{binding->TermType()}));
-    bind->state = std::move(binding);
+      duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));
+    bind->state = std::move(pool);
     fn.SetFunctionCallback(ConstantFn);
     fn.SetInitStateCallback(InitTsLexizeLocalState);
     return bind;

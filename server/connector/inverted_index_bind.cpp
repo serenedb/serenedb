@@ -756,13 +756,13 @@ void EnsureId(irs::field_id& id, FieldIdSource next_id) {
 }
 
 void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
-                            const catalog::TokenizerBinding& binding,
+                            const irs::analysis::BoundTokenizerOptions& bound,
                             FieldIdSource next_id,
                             catalog::InvertedIndexField& entry) {
-  const auto& bound = binding.Config();
+  const auto traits = irs::analysis::TraitsOf(bound);
   entry.features = dict.GetFeatures();
-  entry.is_keyword = binding.Traits().keyword;
-  const bool wants_store = binding.Traits().store;
+  entry.is_keyword = traits.keyword;
+  const bool wants_store = traits.store;
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");
@@ -917,10 +917,10 @@ duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
   }
 }
 
-catalog::TokenizerBindingRef BindColumn(duckdb::ClientContext& context,
-                                        std::string_view column_name,
-                                        const duckdb::LogicalType& type,
-                                        const TokenizerCatalogEntry& dict) {
+irs::analysis::TokenizerPoolRef BindColumn(duckdb::ClientContext& context,
+                                           std::string_view column_name,
+                                           const duckdb::LogicalType& type,
+                                           const TokenizerCatalogEntry& dict) {
   try {
     return dict.GetTokenizer()->Bind(context, ColumnInput(type));
   } catch (const std::exception& e) {
@@ -1074,10 +1074,10 @@ void ApplyOpclassToEntry(
     ThrowUnknownOpclassError(opclass.name, label, schema_name);
   }
   ValidateColumn(label, value_type, dict->Config());
-  const auto binding = BindColumn(context, label, value_type, *dict);
-  entry.tokenizer = catalog::PackTokenizerOptions(binding->Config());
-  FillEntryFromTokenizer(*dict, *binding, next_id, entry);
-  if (IsGeoSourceAnalyzer(binding->Config())) {
+  const auto tokenizer = BindColumn(context, label, value_type, *dict);
+  entry.tokenizer = catalog::PackTokenizerOptions(tokenizer->Config());
+  FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
+  if (IsGeoSourceAnalyzer(tokenizer->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query
     // re-parses the column -- which only works if it is in the columnstore.
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);

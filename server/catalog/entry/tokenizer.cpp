@@ -24,7 +24,6 @@
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <string_view>
 #include <utility>
 
@@ -71,34 +70,8 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
   permissions = info.permissions;
 }
 
-TokenizerBinding::TokenizerWrapper TokenizerBinding::Acquire(
-  duckdb::ClientContext& context) const {
-  irs::analysis::Tokenizer::ptr analyzer;
-  {
-    const absl::MutexLock lock{&_mutex};
-    if (!_pool.empty()) {
-      analyzer = std::move(_pool.back());
-      _pool.pop_back();
-    }
-  }
-  if (!analyzer) {
-    analyzer = irs::analysis::CreateTokenizer(
-      _config, irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
-  }
-  TokenizerWrapper wrapper{analyzer.release(), Deleter{shared_from_this()}};
-  wrapper->Bind(context);
-  return wrapper;
-}
-
-void TokenizerBinding::Release(
-  irs::analysis::Tokenizer::ptr analyzer) const noexcept {
-  analyzer->Unbind();
-  const absl::MutexLock lock{&_mutex};
-  _pool.emplace_back(std::move(analyzer));
-}
-
-TokenizerBindingRef Tokenizer::Bind(duckdb::ClientContext& context,
-                                    const duckdb::LogicalType& input) const {
+irs::analysis::TokenizerPoolRef Tokenizer::Bind(
+  duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
   {
     const absl::ReaderMutexLock lock{&_mutex};
     if (const auto it = _by_input.find(input.id()); it != _by_input.end()) {
@@ -109,10 +82,11 @@ TokenizerBindingRef Tokenizer::Bind(duckdb::ClientContext& context,
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
-  auto binding = std::make_shared<TokenizerBinding>(
+  auto pool = duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
+    duckdb::DatabaseInstance::GetDatabase(context),
     irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx));
   const absl::MutexLock lock{&_mutex};
-  return _by_input.try_emplace(input.id(), std::move(binding)).first->second;
+  return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }
 
 duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {

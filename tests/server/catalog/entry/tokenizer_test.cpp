@@ -152,8 +152,8 @@ TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
     irs::analysis::TokenizerOptions{.config = std::move(options)});
   auto& context = sdb::test::EngineContext();
   const auto binary_terms = [&](duckdb::LogicalTypeId input) {
-    const auto analyzer =
-      wildcard->Bind(context, duckdb::LogicalType{input})->Acquire(context);
+    const auto analyzer = irs::analysis::TokenizerPool::Acquire(
+      wildcard->Bind(context, duckdb::LogicalType{input}), context);
     return irs::utils::downCast<irs::analysis::WildcardTokenizer>(*analyzer)
       .BinaryTerms();
   };

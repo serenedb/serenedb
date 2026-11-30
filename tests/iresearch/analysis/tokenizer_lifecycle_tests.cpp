@@ -38,13 +38,11 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
-duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key,
-                                          const Spec& spec,
-                                          duckdb::ClientContext& ctx) {
+irs::analysis::TokenizerPoolRef GetPool(duckdb::DatabaseInstance& db,
+                                        std::string_view key, const Spec& spec,
+                                        duckdb::ClientContext& ctx) {
   return TokenizerPool::Get(db, key, [&] {
-    return std::make_shared<const irs::analysis::BoundTokenizerOptions>(
-      ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx));
+    return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });
 }
 
@@ -88,27 +86,24 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
     auto pool =
       GetPool(*db.instance, std::to_string(pool_id++), *spec, *conn.context);
     ASSERT_TRUE(pool);
-    ASSERT_EQ(nullptr, pool->Acquire());
+    ASSERT_EQ(0u, pool->IdleCount());
 
-    auto first = Make(*spec, *conn.context);
+    auto first = TokenizerPool::Acquire(pool, *conn.context);
     ASSERT_NE(nullptr, first);
     const auto layout = DeclaredLayouts(first->Traits()).back();
     const auto baseline = Drive(*first, values, layout);
 
     auto* raw = first.get();
-    TokenizerPool::Release(pool, std::move(first));
+    first.reset();
     ASSERT_EQ(1u, pool->IdleCount());
 
     for (size_t round = 0; round < 3; ++round) {
-      auto borrowed = pool->Acquire();
-      ASSERT_NE(nullptr, borrowed) << "round " << round;
+      const auto borrowed = TokenizerPool::Acquire(pool, *conn.context);
       ASSERT_EQ(raw, borrowed.get())
         << "the pool handed back a different instance";
-      borrowed->Bind(*conn.context);
       const auto after = Drive(*borrowed, values, layout);
       ASSERT_NO_FATAL_FAILURE(
         ExpectSame(baseline, after, "recycled through the pool"));
-      TokenizerPool::Release(pool, std::move(borrowed));
     }
     ASSERT_EQ(1u, pool->IdleCount());
   }
@@ -118,20 +113,17 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   duckdb::DuckDB db{nullptr};
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
-  auto pool = duckdb::make_shared_ptr<TokenizerPool>(
-    *db.instance, "cap",
-    std::make_shared<const irs::analysis::BoundTokenizerOptions>(::tests::Bound(
-      spec->config(), duckdb::LogicalType{spec->input}, *conn.context)),
-    2);
+  const auto pool = duckdb::make_shared_ptr<TokenizerPool>(
+    *db.instance,
+    ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
+                   *conn.context),
+    false, 2);
+  std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 5; ++i) {
-    auto tokenizer = Make(*spec, *conn.context);
-    ASSERT_NE(nullptr, tokenizer);
-    TokenizerPool::Release(pool, std::move(tokenizer));
+    leases.push_back(TokenizerPool::Acquire(pool, *conn.context));
   }
+  leases.clear();
   EXPECT_EQ(2u, pool->IdleCount());
-  EXPECT_NE(nullptr, pool->Acquire());
-  EXPECT_NE(nullptr, pool->Acquire());
-  EXPECT_EQ(nullptr, pool->Acquire());
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
@@ -158,16 +150,8 @@ TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
         return;
       }
       for (size_t round = 0; round < 8; ++round) {
-        auto borrowed = pool->Acquire();
-        if (!borrowed) {
-          borrowed = Make(*spec, *worker_conn.context);
-        } else {
-          borrowed->Bind(*worker_conn.context);
-        }
-        if (!borrowed) {
-          ++failures;
-          return;
-        }
+        const auto borrowed =
+          TokenizerPool::Acquire(pool, *worker_conn.context);
         const auto got = Drive(*borrowed, values, layout);
         if (got.size() != baseline.size()) {
           ++failures;
@@ -186,7 +170,6 @@ TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
             }
           }
         }
-        TokenizerPool::Release(pool, std::move(borrowed));
       }
     });
   }

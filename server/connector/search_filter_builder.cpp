@@ -387,9 +387,9 @@ NullMarker NullMarkerOf(const SearchColumnInfo& info) {
 }
 
 duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
-  const auto& binding = info.tokenizer.analyzer.get_deleter().binding;
-  return duckdb::LogicalType{
-    binding ? binding->Input() : term_dict::ElementKind(info.logical_type)};
+  const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
+  return duckdb::LogicalType{pool ? pool->Config().input
+                                  : term_dict::ElementKind(info.logical_type)};
 }
 
 void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {

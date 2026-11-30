@@ -185,9 +185,8 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
       search::Features{}, irs::analysis::TokenizerOptions{
                             .config = irs::KeywordTokenizer::Options{}});
     auto& context = sdb::test::EngineContext();
-    auto tokenizer =
-      gKeywordTokenizer->Bind(context, duckdb::LogicalType::VARCHAR)
-        ->Acquire(context);
+    auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+      gKeywordTokenizer->Bind(context, duckdb::LogicalType::VARCHAR), context);
     return {.analyzer = std::move(tokenizer),
             .features = irs::IndexFeatures::None};
   }
@@ -232,18 +231,18 @@ TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
 
   auto& context = sdb::test::EngineContext();
   const auto geometry = dict->Bind(context, duckdb::LogicalType::GEOMETRY());
-  auto wkb = geometry->Acquire(context);
+  auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
   auto* wkb_instance = wkb.get();
   ASSERT_FALSE(fill(*wkb));
   wkb.reset();
 
-  auto text =
-    dict->Bind(context, duckdb::LogicalType::VARCHAR)->Acquire(context);
+  auto text = irs::analysis::TokenizerPool::Acquire(
+    dict->Bind(context, duckdb::LogicalType::VARCHAR), context);
   ASSERT_NE(wkb_instance, text.get());
   ASSERT_TRUE(fill(*text));
   text.reset();
 
-  auto again = geometry->Acquire(context);
+  auto again = irs::analysis::TokenizerPool::Acquire(geometry, context);
   ASSERT_EQ(wkb_instance, again.get());
   ASSERT_FALSE(fill(*again));
 }

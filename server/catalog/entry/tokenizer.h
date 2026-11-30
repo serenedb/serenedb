@@ -26,11 +26,11 @@
 #include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "search/search_analyzer_impl.h"
 
@@ -47,57 +47,16 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 irs::analysis::BoundTokenizerOptions UnpackBoundOptions(std::string_view name,
                                                         std::string_view bytes);
 
-class TokenizerBinding final
-  : public std::enable_shared_from_this<TokenizerBinding> {
- public:
-  struct Deleter {
-    std::shared_ptr<const TokenizerBinding> binding;
-
-    void operator()(irs::analysis::Tokenizer* analyzer) const {
-      if (binding) {
-        binding->Release(irs::analysis::Tokenizer::ptr{analyzer});
-      } else {
-        delete analyzer;
-      }
-    }
-  };
-
-  using TokenizerWrapper = std::unique_ptr<irs::analysis::Tokenizer, Deleter>;
-
-  explicit TokenizerBinding(irs::analysis::BoundTokenizerOptions config)
-    : _config{std::move(config)}, _traits{irs::analysis::TraitsOf(_config)} {}
-
-  TokenizerWrapper Acquire(duckdb::ClientContext& context) const;
-
-  const irs::analysis::BoundTokenizerOptions& Config() const noexcept {
-    return _config;
-  }
-  irs::TokenTraits Traits() const noexcept { return _traits; }
-  duckdb::LogicalTypeId Input() const noexcept { return _config.input; }
-  duckdb::LogicalTypeId TermType() const noexcept { return _config.term_type; }
-
- private:
-  void Release(irs::analysis::Tokenizer::ptr analyzer) const noexcept;
-
-  irs::analysis::BoundTokenizerOptions _config;
-  irs::TokenTraits _traits;
-  mutable absl::Mutex _mutex;
-  mutable std::vector<irs::analysis::Tokenizer::ptr> _pool
-    ABSL_GUARDED_BY(_mutex);
-};
-
-using TokenizerBindingRef = std::shared_ptr<const TokenizerBinding>;
-
 class Tokenizer final {
  public:
-  using Deleter = TokenizerBinding::Deleter;
-  using TokenizerWrapper = TokenizerBinding::TokenizerWrapper;
+  using Deleter = irs::analysis::TokenizerPool::Deleter;
+  using TokenizerWrapper = irs::analysis::TokenizerPool::Lease;
 
   Tokenizer(search::Features features, irs::analysis::TokenizerOptions config)
     : _config{std::move(config)}, _features{features} {}
 
-  TokenizerBindingRef Bind(duckdb::ClientContext& context,
-                           const duckdb::LogicalType& input) const;
+  irs::analysis::TokenizerPoolRef Bind(duckdb::ClientContext& context,
+                                       const duckdb::LogicalType& input) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
@@ -110,7 +69,7 @@ class Tokenizer final {
   search::Features _features;
   mutable absl::Mutex _mutex;
   mutable irs::containers::FlatHashMap<duckdb::LogicalTypeId,
-                                       TokenizerBindingRef>
+                                       irs::analysis::TokenizerPoolRef>
     _by_input ABSL_GUARDED_BY(_mutex);
 };
 

@@ -39,6 +39,14 @@ namespace irs::analysis {
 
 class TokenizerPool final : public duckdb::ObjectCacheEntry {
  public:
+  struct Deleter {
+    duckdb::shared_ptr<const TokenizerPool> pool;
+
+    void operator()(Tokenizer* tokenizer) const noexcept;
+  };
+
+  using Lease = std::unique_ptr<Tokenizer, Deleter>;
+
   static constexpr std::string_view ObjectType() {
     return "sdb_tokenizer_pool";
   }
@@ -46,28 +54,25 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
   template<typename Bind>
-  static duckdb::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
-                                               std::string_view key,
-                                               Bind&& bind) {
+  static duckdb::shared_ptr<const TokenizerPool> Get(
+    duckdb::DatabaseInstance& db, std::string_view key, Bind&& bind) {
     return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return duckdb::make_uniq<TokenizerPool>(db, std::string{key},
-                                              std::forward<Bind>(bind)());
+      return duckdb::make_uniq<TokenizerPool>(db, std::forward<Bind>(bind)(),
+                                              true);
     });
   }
 
-  TokenizerPool(duckdb::DatabaseInstance& db, std::string key,
-                std::shared_ptr<const BoundTokenizerOptions> config,
-                size_t max_idle = MaxIdle());
+  TokenizerPool(duckdb::DatabaseInstance& db, BoundTokenizerOptions config,
+                bool cached = false, size_t max_idle = MaxIdle());
   ~TokenizerPool() noexcept final;
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
 
-  const BoundTokenizerOptions& Config() const noexcept { return *_config; }
+  const BoundTokenizerOptions& Config() const noexcept { return _config; }
 
-  Tokenizer::ptr Acquire();
-
-  static void Release(const duckdb::shared_ptr<TokenizerPool>& pool,
-                      Tokenizer::ptr tokenizer) noexcept;
+  [[nodiscard]] static Lease Acquire(
+    const duckdb::shared_ptr<const TokenizerPool>& pool,
+    duckdb::optional_ptr<duckdb::ClientContext> context);
 
   size_t IdleCount() const;
 
@@ -77,11 +82,16 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
   static size_t MaxIdle() noexcept;
 
+  static void Release(const duckdb::shared_ptr<const TokenizerPool>& pool,
+                      Tokenizer::ptr tokenizer) noexcept;
+
   duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
-  std::string _key;
+  BoundTokenizerOptions _config;
   std::string _handle_key;
-  std::shared_ptr<const BoundTokenizerOptions> _config;
   duckdb::shared_ptr<Core> _core;
+  bool _cached;
 };
+
+using TokenizerPoolRef = duckdb::shared_ptr<const TokenizerPool>;
 
 }  // namespace irs::analysis

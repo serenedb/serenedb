@@ -169,7 +169,7 @@ void CheckTokens(const SearchColumnInfo& column_info,
   if (HasPositions(column_info)) {
     return;
   }
-  if (!column_info.tokenizer.analyzer.get_deleter().binding) {
+  if (!column_info.tokenizer.analyzer.get_deleter().pool) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(label,
@@ -196,10 +196,10 @@ void CheckTokens(const SearchColumnInfo& column_info,
   }
   options.set_text(
     column_info.text,
-    [source = column_info.tokenizer.analyzer.get_deleter().binding,
+    [source = column_info.tokenizer.analyzer.get_deleter().pool,
      context = &context, words] -> std::shared_ptr<irs::analysis::Tokenizer> {
       std::shared_ptr<irs::analysis::Tokenizer> tokenizer =
-        source->Acquire(*context);
+        irs::analysis::TokenizerPool::Acquire(source, *context);
       if (!words) {
         return tokenizer;
       }
@@ -292,7 +292,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
 
 bool MatchesPhrases(const SearchColumnInfo& column_info) {
   return HasPositions(column_info) ||
-         (column_info.tokenizer.analyzer.get_deleter().binding &&
+         (column_info.tokenizer.analyzer.get_deleter().pool &&
           irs::field_limits::valid(column_info.text) &&
           column_info.layout != irs::DictLayout::JsonList);
 }

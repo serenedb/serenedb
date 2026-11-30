@@ -51,6 +51,7 @@
 #include <duckdb/storage/table/data_table_info.hpp>
 #include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -335,7 +336,7 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
   : _context{&context} {
   const bool temporary = catalog.GetAttached().IsTemporary();
   auto dictionaries = DictionaryCatalog(context, catalog);
-  const auto& bindings = config.Bindings();
+  const auto& tokenizers = config.Tokenizers();
   for (const auto& [field_id, field] : config.fields) {
     Field resolved;
     if (field.HasTextDictionary()) {
@@ -353,9 +354,9 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
       if (!dict) {
         continue;
       }
-      const auto it = bindings.find(field_id);
-      SDB_ASSERT(it != bindings.end());
-      resolved.binding = it->second;
+      const auto it = tokenizers.find(field_id);
+      SDB_ASSERT(it != tokenizers.end());
+      resolved.tokenizer = it->second;
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;
@@ -375,12 +376,13 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
     return {};
   }
   const auto& field = it->second;
-  if (!field.binding) {
+  if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{
               std::make_unique<irs::KeywordTokenizer>().release(),
               Tokenizer::Deleter{}}};
   }
-  return {.analyzer = field.binding->Acquire(*_context),
+  return {.analyzer =
+            irs::analysis::TokenizerPool::Acquire(field.tokenizer, *_context),
           .features = field.features,
           .tokenizer_column = field.tokenizer_column};
 }
@@ -388,8 +390,8 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
 duckdb::LogicalTypeId IndexTokenizers::TermType(
   irs::field_id field_id, duckdb::LogicalTypeId values) const {
   const auto it = _fields.find(field_id);
-  return it != _fields.end() && it->second.binding
-           ? it->second.binding->TermType()
+  return it != _fields.end() && it->second.tokenizer
+           ? it->second.tokenizer->Config().term_type
            : values;
 }
 
@@ -439,9 +441,11 @@ InvertedIndexConfig::InvertedIndexConfig(
     }
     if (field.HasTextDictionary()) {
       SDB_ASSERT(!field.tokenizer.empty());
-      _bindings.try_emplace(
-        owner, std::make_shared<const TokenizerBinding>(UnpackBoundOptions(
-                 absl::StrCat(field.text_dictionary), field.tokenizer)));
+      _tokenizers.try_emplace(
+        owner, duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
+                 irs::DuckDBEngine::Instance().instance(),
+                 UnpackBoundOptions(absl::StrCat(field.text_dictionary),
+                                    field.tokenizer)));
     }
   }
 }

@@ -29,12 +29,12 @@ COPY fruit TO '${__TEST_DIR__}/fruit.avro';
 # DOCS_TEST: example_002
 
 # DOCS_TEST_RAW
-#| COPY (SELECT * FROM fruit WHERE weight > 140) TO 'heavy.avro' (CODEC 'zstandard');
+#| COPY (SELECT * FROM fruit WHERE weight > 140) TO 'heavy.avro' (COMPRESSION 'zstandard');
 
 # DOCS_TEST_BODY
 
 statement ok
-COPY (SELECT * FROM fruit WHERE weight > 140) TO '${__TEST_DIR__}/heavy.avro' (CODEC 'zstandard');
+COPY (SELECT * FROM fruit WHERE weight > 140) TO '${__TEST_DIR__}/heavy.avro' (COMPRESSION 'zstandard');
 
 # DOCS_TEST: example_003
 
@@ -362,12 +362,12 @@ COPY (SELECT 'happy'::mood::TEXT AS feeling) TO '${__TEST_DIR__}/mood.avro';
 # DOCS_TEST: codec_error
 
 # DOCS_TEST_RAW
-#| COPY fruit TO 'fruit_bzip2.avro' (CODEC 'bzip2');
+#| COPY fruit TO 'fruit_bzip2.avro' (COMPRESSION 'bzip2');
 
 # DOCS_TEST_BODY
 
 statement error
-COPY fruit TO '${__TEST_DIR__}/fruit_bzip2.avro' (CODEC 'bzip2');
+COPY fruit TO '${__TEST_DIR__}/fruit_bzip2.avro' (COMPRESSION 'bzip2');
 ----
 db error: ERROR: Unknown codec bzip2, the supported codecs are null, deflate, snappy and zstandard
 

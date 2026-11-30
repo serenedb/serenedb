@@ -481,7 +481,7 @@ The `arrow` format writes an Arrow IPC file, which ends with a footer through wh
 
 ### Avro Options
 
-The `avro` format reads and writes Avro object container files. The options for writing them, such as `CODEC` and `FIELD_IDS`, are listed under [Writing Avro Files](../../../data_import_and_export/avro/overview.md#writing-avro-files).
+The `avro` format reads and writes Avro object container files. The options for writing them, such as `COMPRESSION` and `FIELD_IDS`, are listed under [Writing Avro Files](../../../data_import_and_export/avro/overview.md#writing-avro-files).
 
 ### BLOB Options
 

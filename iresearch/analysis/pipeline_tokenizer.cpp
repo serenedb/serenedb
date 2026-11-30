@@ -540,6 +540,14 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     sink.Rebind(*prev);
     _links.back()->SetThrough(nullptr);
   };
+  bool filled = false;
+  Finally discard = [&]() noexcept {
+    if (!filled) {
+      for (auto& link : _links) {
+        link->writer.Discard();
+      }
+    }
+  };
   if (_interpose) {
     sink.Finish();
     prev = sink.Rebind(*_links.back());
@@ -573,6 +581,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     });
   }
   drain();
+  filled = true;
 }
 
 bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
@@ -586,15 +595,21 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
     link->BindValue(value);
   }
   _head->SetAscii(ctx.traits.ascii);
-  if (!_front->Fill(value, doc_limits::min(), _head->writer, ctx)) {
-    for (auto& link : _links) {
-      link->writer.Discard();
+  bool filled = false;
+  Finally discard = [&]() noexcept {
+    if (!filled) {
+      for (auto& link : _links) {
+        link->writer.Discard();
+      }
     }
+  };
+  if (!_front->Fill(value, doc_limits::min(), _head->writer, ctx)) {
     return false;
   }
   for (auto& link : _links) {
     link->writer.Finish();
   }
+  filled = true;
   return true;
 }
 

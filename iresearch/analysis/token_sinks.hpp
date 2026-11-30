@@ -31,6 +31,7 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/misc.hpp"
 
 namespace irs {
 
@@ -209,6 +210,13 @@ class ValueAnalyzer {
     _writer.Bind(out, store);
     out.Prepare(value);
     const FillCtx ctx{Consumer::kLayout, traits};
+    bool finished = false;
+    Finally discard = [&]() noexcept {
+      if (!finished) {
+        _writer.Discard();
+        out.Discard();
+      }
+    };
     bool ok;
     if constexpr (Consumer::kLayout == TokenLayout::TermsPosOffs) {
       ok = tokenizer.Fill(value, doc_limits::min(), _writer, ctx);
@@ -216,11 +224,10 @@ class ValueAnalyzer {
       ok = tokenizer.Fill(value, _writer, ctx);
     }
     if (!ok) [[unlikely]] {
-      _writer.Discard();
-      out.Discard();
       return false;
     }
     _writer.Finish();
+    finished = true;
     return true;
   }
 

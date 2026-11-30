@@ -176,12 +176,11 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
 }
 
 irs::MemoryBudget& ConnectionContext::Memory() {
-  const auto limit = static_cast<uint64_t>(
-    GetSignedIntSetting(*this, kSessionMemoryLimitSetting));
-  if (limit == 0) {
+  const auto limit = duckdb::ClientConfig::GetConfig(*this).memory_limit;
+  if (!limit.IsValid()) {
     return irs::gRootBudget;
   }
-  _memory->SetLimit(limit);
+  _memory->SetLimit(limit.GetIndex());
   return *_memory;
 }
 

@@ -186,14 +186,14 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
-max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
+max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
 max_temp_directory_size	<slt:ignore>	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
 max_vacuum_tasks	100	The maximum number of vacuum tasks to schedule during a checkpoint.
 max_wal_size	1GB	Size of the write-ahead log written since the last log snapshot at which the server writes a new snapshot and removes the log files it covers, such as '1GB' or '64MB'. Bounds the log on disk and the part of it a restart replays. Default '1GB'. Server-global.
-memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
+memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
@@ -303,7 +303,6 @@ sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy pred
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
 sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
-sdb_session_memory_limit	0	Bytes the session's statements may hold at once, on top of memory_limit: search index queries and writes, joins, aggregations and sorts. A statement that needs more fails with an out-of-memory error; joins, aggregations and sorts write to the temporary directory first when one is set. 0 = only memory_limit applies. Default 0.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
 search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
 secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.
@@ -538,14 +537,14 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
-max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
+max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
 max_temp_directory_size	<slt:ignore>	The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).
 max_vacuum_tasks	100	The maximum number of vacuum tasks to schedule during a checkpoint.
 max_wal_size	1GB	Size of the write-ahead log written since the last log snapshot at which the server writes a new snapshot and removes the log files it covers, such as '1GB' or '64MB'. Bounds the log on disk and the part of it a restart replays. Default '1GB'. Server-global.
-memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
+memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its statements hold within it.
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
@@ -655,7 +654,6 @@ sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy pred
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
 sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
-sdb_session_memory_limit	0	Bytes the session's statements may hold at once, on top of memory_limit: search index queries and writes, joins, aggregations and sorts. A statement that needs more fails with an out-of-memory error; joins, aggregations and sorts write to the temporary directory first when one is set. 0 = only memory_limit applies. Default 0.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
 search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
 secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.

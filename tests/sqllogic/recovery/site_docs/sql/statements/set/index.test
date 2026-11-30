@@ -118,6 +118,25 @@ async_threads
 statement ok
 COMMIT;
 
+# DOCS_TEST: memory_limit
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+SET LOCAL memory_limit = '1GiB';
+
+query
+SELECT current_setting('memory_limit') AS memory_limit;
+----
+memory_limit
+1.0 GiB
+
+statement ok
+COMMIT;
+
 # DOCS_TEST: time_zone
 
 # DOCS_TEST_BODY

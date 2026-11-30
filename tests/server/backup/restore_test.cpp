@@ -44,6 +44,7 @@
 #include "backup/restore.h"
 #include "catalog/boot.h"
 #include "catalog/log.h"
+#include "catalog/pins.h"
 
 namespace sdb::backup {
 namespace {
@@ -95,10 +96,10 @@ class RestoreTest : public ::testing::Test {
     _layout = std::make_unique<catalog::ServerDirectory>(Layout(_root));
     WritePgControl(_root.string(), {.system_identifier = kServerId.High()});
     std::filesystem::create_directories(_layout->BackupsDir());
-    _cut.snapshot = absl::StrCat(kSessionPinPrefix, kStartLsn);
+    _cut.snapshot = absl::StrCat(catalog::kSessionPinPrefix, kStartLsn);
     {
       const auto fs = duckdb::FileSystem::CreateLocal();
-      catalog::Log log{*fs, _layout->WalDir(), _layout->SnapshotPath()};
+      catalog::Log log{*fs, _layout->wal, _layout->SnapshotPath()};
       log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) {}, &Whole);
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(Payload('A')));
@@ -121,7 +122,7 @@ class RestoreTest : public ::testing::Test {
   std::vector<std::string> Records() const {
     std::vector<std::string> records;
     const auto fs = duckdb::FileSystem::CreateLocal();
-    catalog::Log::Read(*fs, _layout->WalDir(), _layout->SnapshotPath(),
+    catalog::Log::Read(*fs, _layout->wal, _layout->SnapshotPath(),
                        [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
                          records.emplace_back(payload.begin(), payload.end());
                        });
@@ -139,7 +140,7 @@ class RestoreTest : public ::testing::Test {
   }
 
   std::filesystem::path Chunk(uint64_t number) const {
-    return std::filesystem::path{_layout->WalDir()} /
+    return std::filesystem::path{_layout->wal} /
            catalog::Log::ChunkName(number);
   }
 
@@ -151,7 +152,9 @@ class RestoreTest : public ::testing::Test {
   }
 
   static void Prepare(const catalog::ServerDirectory& layout) {
-    PrepareServerDirectory(layout, FindRestore(layout));
+    if (const auto copy = FindRestore(layout)) {
+      Restore(layout, *copy);
+    }
   }
 
   void Prepare() const { Prepare(*_layout); }
@@ -246,7 +249,7 @@ TEST_F(RestoreTest, TheRestoredNamedBackupIsConsumed) {
     const auto fs = duckdb::FileSystem::CreateLocal();
     catalog::Log::Copy(*fs,
                        (std::filesystem::path{_layout->BackupsDir()} /
-                        absl::StrCat(kSessionPinPrefix, kStartLsn))
+                        absl::StrCat(catalog::kSessionPinPrefix, kStartLsn))
                          .string(),
                        Pin().string());
   }
@@ -288,11 +291,11 @@ TEST_F(RestoreTest, ACrashBeforeTheLabelIsRetiredIsFinishedByTheNextBoot) {
     [] { return duckdb::FaultPoints::Arm("crash_in_restore_before_retire"); });
 }
 
-TEST_F(RestoreTest, WithoutALabelOnlyTheSessionPinsGo) {
+TEST_F(RestoreTest, WithoutALabelNothingChanges) {
   const auto named = std::filesystem::path{_layout->BackupsDir()} / "named";
   WriteFile(named, 4, 'N');
   Prepare();
-  EXPECT_FALSE(Exists(Pin()));
+  EXPECT_TRUE(Exists(Pin()));
   EXPECT_TRUE(Exists(named));
   EXPECT_TRUE(Exists(Chunk(1)));
   EXPECT_EQ(Records(), (std::vector{Payload('A'), Half('B'), Half('C'),

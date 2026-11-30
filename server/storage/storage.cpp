@@ -79,10 +79,6 @@ ABSL_FLAG(std::string, abandon_wal, "",
 namespace sdb {
 namespace {
 
-duckdb::FileSystem& DataFileSystem() {
-  return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
-}
-
 void RequireLocal(std::string_view flag, std::string_view value,
                   std::string_view directory) {
   if (value.empty()) {
@@ -98,31 +94,31 @@ void RequireLocal(std::string_view flag, std::string_view value,
 
 }  // namespace
 
-catalog::ServerDirectory ReadServerDirectory(std::string directory) {
+catalog::ServerDirectory ReadServerDirectory() {
+  auto directory =
+    lifecycle::ResolveServerDir(absl::GetFlag(FLAGS_server_directory));
+  auto temp = absl::GetFlag(FLAGS_temp_directory);
   if (directory.empty()) {
-    return {};
+    return {.temp = std::move(temp)};
   }
   auto wal = absl::GetFlag(FLAGS_wal_directory);
   if (wal.empty()) {
     wal = catalog::ServerDirectory::DefaultWal(directory);
   }
-  auto temp = ReadTempDirectory(directory);
-  return {std::move(directory), std::move(wal), std::move(temp)};
-}
-
-std::string ReadTempDirectory(const std::string& directory) {
-  auto temp = absl::GetFlag(FLAGS_temp_directory);
-  if (temp.empty() && !directory.empty()) {
+  if (temp.empty()) {
     temp = catalog::ServerDirectory::DefaultTemp(directory);
   }
-  return temp;
+  return {
+    .directory = std::move(directory),
+    .wal = std::move(wal),
+    .temp = std::move(temp),
+  };
 }
 
 StorageConfig ReadStorageConfig() {
-  auto& fs = DataFileSystem();
+  auto& fs = catalog::StorageFileSystem();
   StorageConfig config{
-    .layout = ReadServerDirectory(
-      lifecycle::ResolveDataDir(absl::GetFlag(FLAGS_server_directory))),
+    .layout = ReadServerDirectory(),
     .require_existing = absl::GetFlag(FLAGS_require_existing),
     .abandon_wal = absl::GetFlag(FLAGS_abandon_wal),
   };
@@ -132,8 +128,8 @@ StorageConfig ReadStorageConfig() {
                  directory);
     RequireLocal("temp_directory", absl::GetFlag(FLAGS_temp_directory),
                  directory);
-  } else if (duckdb::Path::IsRemote(config.layout.WalDir())) {
-    RequireLocal("wal_directory", config.layout.WalDir(), directory);
+  } else if (duckdb::Path::IsRemote(config.layout.wal)) {
+    RequireLocal("wal_directory", config.layout.wal, directory);
   }
   if (const std::string hba = absl::GetFlag(FLAGS_hba_config); hba.empty()) {
     config.hba_config = fs.JoinPath(directory, "pg_hba.conf");
@@ -146,7 +142,7 @@ StorageConfig ReadStorageConfig() {
 }
 
 Storage::Storage(Runtime& runtime, const StorageConfig& config)
-  : _runtime{runtime}, _search{runtime} {
+  : _runtime{runtime}, _search{runtime}, _layout{config.layout} {
   if (!config.layout.InMemory()) {
     Lock(config.layout);
     network::pg::hba::SetHbaConfig(config.hba_config);
@@ -162,15 +158,13 @@ Storage::Storage(Runtime& runtime, const StorageConfig& config)
     Close();
     throw;
   }
-  _remote = duckdb::Path::IsRemote(config.layout.directory);
-  _directory = config.layout.directory;
   _state = State::kRunning;
 }
 
 Storage::~Storage() { Close(); }
 
 void Storage::Lock(const catalog::ServerDirectory& layout) {
-  auto& fs = DataFileSystem();
+  auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
   const auto create = [&](const std::string& path) {
     try {
@@ -210,12 +204,12 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     }
   };
   if (layout.WalHasOwner()) {
-    _wal_owner = lock_owner(layout.WalDir());
+    _wal_owner = lock_owner(layout.wal);
   } else {
-    create(layout.WalDir());
+    create(layout.wal);
   }
   if (layout.TempHasOwner()) {
-    _temp_owner = lock_owner(layout.TempDir());
+    _temp_owner = lock_owner(layout.temp);
   }
 }
 
@@ -229,7 +223,7 @@ bool Storage::Close() noexcept {
   _runtime.Background().Drain();
   auto& transactions = catalog::Transactions::Get();
   bool closed = true;
-  std::optional<catalog::Transactions::FinalCheckpoint> final;
+  std::optional<catalog::Transactions::Checkpoint> final;
   if (state == State::kRunning && lifecycle::HandoverRequested()) {
     try {
       final = transactions.CaptureFinalCheckpoint();
@@ -245,9 +239,8 @@ bool Storage::Close() noexcept {
       const bool clean = transactions.WriteFinalCheckpoint(
         std::move(*final), catalog::StorageTidy());
       transactions.Close();
-      if (clean && _remote) {
-        auto& fs = DataFileSystem();
-        fs.TryRemoveFile(fs.JoinPath(_directory, catalog::kOwnerFile));
+      if (clean) {
+        catalog::ReleaseServerOwner(_layout);
       }
     } else {
       catalog::CloseLog();

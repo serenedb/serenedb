@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/common/file_system.hpp>
 #include <optional>
 #include <string>
 
@@ -29,17 +30,17 @@
 
 namespace sdb::backup {
 
-struct PendingRestore {
+struct BackupCopy {
   std::string label_path;
   BackupLabel label;
   std::string pin;
   catalog::Log::Identity identity;
 };
 
-std::optional<PendingRestore> FindRestore(
-  const catalog::ServerDirectory& layout);
-void PrepareServerDirectory(const catalog::ServerDirectory& layout,
-                            const std::optional<PendingRestore>& restore);
+std::optional<BackupCopy> FindBackupCopy(
+  duckdb::FileSystem& fs, const catalog::ServerDirectory& layout);
+std::optional<BackupCopy> FindRestore(const catalog::ServerDirectory& layout);
+void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy);
 
 bool SubscriptionsHeld();
 void ReleaseSubscriptionHold();

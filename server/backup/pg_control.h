@@ -48,26 +48,24 @@ struct ControlState {
   bool operator==(const ControlState&) const = default;
 };
 
-std::optional<ControlState> ReadPgControl(const std::string& data_dir);
-void WritePgControl(const std::string& data_dir, const ControlState& state);
-std::string OpenPgVersion(const std::string& data_dir);
+std::optional<ControlState> ReadPgControl(const std::string& directory);
+void WritePgControl(const std::string& directory, const ControlState& state);
+std::string OpenPgVersion(const std::string& directory);
 MockNonce NewMockNonce();
 
 class PositionSource final {
  public:
   static PositionSource& Instance();
 
-  void Adopt(const std::string& data_dir, const UniqueId& server_id,
+  void Adopt(const std::string& directory, const UniqueId& server_id,
              const MockNonce& mock_nonce, bool fresh);
-  ControlState State();
   UniqueId ServerId();
-  uint64_t SystemIdentifier();
   uint64_t Issue();
   MockNonce GetMockNonce();
 
  private:
   absl::Mutex _mutex;
-  std::string _data_dir ABSL_GUARDED_BY(_mutex);
+  std::string _directory ABSL_GUARDED_BY(_mutex);
   UniqueId _server_id ABSL_GUARDED_BY(_mutex);
   std::optional<ControlState> _state ABSL_GUARDED_BY(_mutex);
   std::optional<MockNonce> _volatile_nonce ABSL_GUARDED_BY(_mutex);

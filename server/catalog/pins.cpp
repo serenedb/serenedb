@@ -30,11 +30,6 @@
 #include "catalog/log.h"
 
 namespace sdb::catalog {
-namespace {
-
-constexpr std::string_view kReplacingSuffix = ".tmp";
-
-}  // namespace
 
 Pins& Pins::Get() {
   static Pins gPins;
@@ -54,13 +49,18 @@ void Pins::Load(duckdb::FileSystem& fs, const std::string& backups) {
                  }
                },
                nullptr, {.strict = true});
+  bool removed = false;
   for (auto& name : names) {
     const auto path = fs.JoinPath(backups, name);
-    if (absl::EndsWith(name, kReplacingSuffix)) {
-      fs.TryRemoveFile(path);
+    if (absl::EndsWith(name, irs::kReplacingSuffix) ||
+        name.starts_with(kSessionPinPrefix)) {
+      removed = fs.TryRemoveFile(path) || removed;
       continue;
     }
     Add(std::move(name), Log::ReadSegments(fs, path));
+  }
+  if (removed) {
+    fs.SyncDirectory(backups);
   }
 }
 

@@ -276,9 +276,10 @@ def test_a_pg_version_that_cannot_be_checked(tmp_path: Path) -> None:
     result = subprocess.run([SERENED_BIN, str(datadir)], capture_output=True,
                             text=True, timeout=60)
     assert result.returncode != 0, result
-    assert (f"cannot open '{datadir}/PG_VERSION': "
-            "Too many levels of symbolic links"
-            in result.stdout + result.stderr), result
+    output = result.stdout + result.stderr
+    assert (f"Unable to open '{datadir}/PG_VERSION': Cannot check whether"
+            in output), result
+    assert "exists: Too many levels of symbolic links" in output, result
     assert [path.name for path in datadir.iterdir()] == ["PG_VERSION"]
 
 

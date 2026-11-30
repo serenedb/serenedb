@@ -797,32 +797,21 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
       "debug_checkpoint_abort");
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
-  Lsn covered = 0;
   std::vector<search::TableSnapshot> tables;
-  {
-    const CommittedView view;
-    const auto end = CommitEnd(view.Snapshot());
-    if (!pinned && (!end || *end <= _log->Covered())) {
-      return absl::OkStatus();
-    }
-    covered = std::max(end.value_or(0), _log->Covered());
-    SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
-    tables = search::CaptureSnapshot(view);
+  const auto checkpoint = Capture(tables, !pinned, context);
+  if (!checkpoint) {
+    return absl::OkStatus();
   }
-  const auto oids = NextOid();
-  SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
-  const auto records = search::SnapshotRecords(tables, context);
-  const auto segments = search::SnapshotSegments(tables);
-  _log->Sync(covered);
   if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
       abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_WAL_FINISH) {
     return absl::AbortedError(
       "Checkpoint aborted before truncate because of debug_checkpoint_abort");
   }
-  _log->WriteSnapshot(covered, oids, segments, records, &CatalogPart,
+  _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
+                      checkpoint->segments, checkpoint->records, &CatalogPart,
                       &CompactHistory, false);
   if (pinned) {
-    (*pinned)(segments);
+    (*pinned)(checkpoint->segments);
   }
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
@@ -830,27 +819,38 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
   return absl::OkStatus();
 }
 
-std::optional<Transactions::FinalCheckpoint>
-Transactions::CaptureFinalCheckpoint() {
+std::optional<Transactions::Checkpoint> Transactions::Capture(
+  std::vector<search::TableSnapshot>& tables, bool changed_only,
+  duckdb::ClientContext* context) {
+  Checkpoint checkpoint;
+  {
+    const CommittedView view;
+    const auto end = CommitEnd(view.Snapshot());
+    if (changed_only && (!end || *end <= _log->Covered())) {
+      return std::nullopt;
+    }
+    checkpoint.covered = std::max(end.value_or(0), _log->Covered());
+    SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
+    tables = search::CaptureSnapshot(view);
+  }
+  checkpoint.oids = NextOid();
+  SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
+  checkpoint.records = search::SnapshotRecords(tables, context);
+  checkpoint.segments = search::SnapshotSegments(tables);
+  _log->Sync(checkpoint.covered);
+  return checkpoint;
+}
+
+std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
   if (!_log || _replaying) {
     return std::nullopt;
   }
   absl::MutexLock round{&_truncate_mutex};
-  FinalCheckpoint final;
   std::vector<search::TableSnapshot> tables;
-  {
-    const CommittedView view;
-    final.covered = CommitEnd(view.Snapshot()).value_or(_log->Covered());
-    tables = search::CaptureSnapshot(view);
-  }
-  final.oids = NextOid();
-  final.records = search::SnapshotRecords(tables, nullptr);
-  final.segments = search::SnapshotSegments(tables);
-  _log->Sync(final.covered);
-  return final;
+  return Capture(tables, false, nullptr);
 }
 
-bool Transactions::WriteFinalCheckpoint(FinalCheckpoint final, bool tidy) {
+bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
   absl::MutexLock round{&_truncate_mutex};
   const bool clean = tidy && _log->End() == final.covered;
   _log->WriteSnapshot(final.covered, final.oids, final.segments, final.records,

@@ -287,10 +287,6 @@ std::string NormalizeLocation(std::string_view location) {
   return result;
 }
 
-std::string TablespaceDirectory(std::string_view location) {
-  return std::string{location};
-}
-
 void CreateTablespaceDirectory(const std::string& location) {
   auto& fs = StorageFileSystem();
   const bool remote = duckdb::Path::FromString(location).IsRemote();
@@ -300,7 +296,7 @@ void CreateTablespaceDirectory(const std::string& location) {
                .sync = true});
   ClaimLocation(location);
   fs.CreateDirectoryExtended(
-    StoreDirOf(TablespaceDirectory(location)),
+    StoreDirOf(location),
     {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
 }
 
@@ -662,8 +658,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
                             "\" is already used by tablespace \"", user, "\""));
   }
   AssignObjectOid(*this, info);
-  auto entry = duckdb::make_uniq<TablespaceCatalogEntry>(
-    *this, info, TablespaceDirectory(info.location));
+  auto entry =
+    duckdb::make_uniq<TablespaceCatalogEntry>(*this, info, info.location);
   auto& tablespace = *entry;
   if (!_tablespaces.Create(transaction, std::move(entry))) {
     exists();
@@ -772,10 +768,9 @@ void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
     }
     case duckdb::CatalogType::TABLESPACE_ENTRY: {
       auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
-      _tablespaces.Create(
-        transaction,
-        duckdb::make_uniq<TablespaceCatalogEntry>(
-          *this, tablespace, TablespaceDirectory(tablespace.location)));
+      _tablespaces.Create(transaction,
+                          duckdb::make_uniq<TablespaceCatalogEntry>(
+                            *this, tablespace, tablespace.location));
       return;
     }
     case duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY:

@@ -27,7 +27,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 
+#include <duckdb/common/error_data.hpp>
 #include <duckdb/common/file_system.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -48,8 +50,6 @@
 namespace sdb::backup {
 namespace {
 
-constexpr std::string_view kReplacingSuffix = ".tmp";
-
 std::optional<duckdb::Identifier> UserTablespace() {
   std::optional<duckdb::Identifier> found;
   catalog::ClusterOf()
@@ -65,8 +65,9 @@ std::optional<duckdb::Identifier> UserTablespace() {
 void CheckName(std::string_view name) {
   const bool valid =
     !name.empty() && name.front() != '.' &&
-    !absl::EndsWith(name, kReplacingSuffix) &&
-    !name.starts_with(kSessionPinPrefix) && absl::c_all_of(name, [](char c) {
+    !absl::EndsWith(name, irs::kReplacingSuffix) &&
+    !name.starts_with(catalog::kSessionPinPrefix) &&
+    absl::c_all_of(name, [](char c) {
       return absl::ascii_isalnum(c) || c == '_' || c == '-' || c == '.';
     });
   if (!valid) {
@@ -75,8 +76,8 @@ void CheckName(std::string_view name) {
       ERR_MSG("invalid backup name \"", name, "\""),
       ERR_DETAIL("A backup name holds letters, digits, '_', '-' and '.', does "
                  "not start with '.', does not end with \"",
-                 kReplacingSuffix, "\" and does not start with \"",
-                 kSessionPinPrefix, "\"."));
+                 irs::kReplacingSuffix, "\" and does not start with \"",
+                 catalog::kSessionPinPrefix, "\"."));
   }
 }
 
@@ -155,7 +156,7 @@ CreatedBackup CreateBackup(duckdb::ClientContext& context,
 
 void DropBackup(std::string_view name) {
   if (!catalog::Pins::Get().Contains(name) ||
-      name.starts_with(kSessionPinPrefix)) {
+      name.starts_with(catalog::kSessionPinPrefix)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("backup \"", name, "\" does not exist"));
   }
@@ -187,7 +188,7 @@ uint64_t BackupSession::Begin(duckdb::ClientContext& context, BackupOwner owner,
       ERR_DETAIL("It is held by the session with PID ", holder, "."));
   }
   const auto start_lsn = PositionSource::Instance().Issue();
-  auto name = absl::StrCat(kSessionPinPrefix, start_lsn);
+  auto name = absl::StrCat(catalog::kSessionPinPrefix, start_lsn);
   auto created = Create(context, name, label, start_lsn, progress);
 
   // Noexcept committing of backup start
@@ -231,7 +232,8 @@ void BackupSession::Stop() noexcept {
   try {
     Drop(_name);
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "cannot remove the backup \"", _name, "\": ", e.what());
+    SDB_WARN(GENERAL, "cannot remove the backup \"", _name,
+             "\": ", duckdb::ErrorData{e}.RawMessage());
   }
   _name.clear();
   _owner = {};

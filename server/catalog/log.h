@@ -49,10 +49,6 @@ namespace sdb::catalog {
 using Lsn = uint64_t;
 
 struct StorageVersions {
-  bool Reads(duckdb::StorageVersion version) const noexcept {
-    return oldest <= version && version <= newest;
-  }
-
   duckdb::StorageVersion written = duckdb::StorageVersion::SDB_LATEST;
   duckdb::StorageVersion oldest = duckdb::SDB_VERSION_LOWER;
   duckdb::StorageVersion newest = duckdb::SDB_VERSION_UPPER;
@@ -171,7 +167,6 @@ class Log {
   static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
   static std::string ChunkName(uint64_t number);
-  static bool HasSnapshot(duckdb::FileSystem& fs, const std::string& snapshot);
   static std::optional<Identity> ReadIdentity(duckdb::FileSystem& fs,
                                               const std::string& snapshot);
   static std::vector<uint64_t> ReadSegments(duckdb::FileSystem& fs,
@@ -267,8 +262,7 @@ class Log {
   static constexpr uint64_t kWrittenRing = uint64_t{1} << 16;
 
   std::string ChunkPath(uint64_t number) const;
-  duckdb::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number,
-                                                   bool create) const;
+  duckdb::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
   void StartChunk() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool NotPreparing() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     return !_preparing;

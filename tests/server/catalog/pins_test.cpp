@@ -112,7 +112,7 @@ TEST(PinsTest, ParkedFilesAreFreedWithTheLastPinThatHoldsThem) {
   EXPECT_TRUE(pins.Remove("b").empty());
 }
 
-TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedOnes) {
+TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   const auto root = std::filesystem::temp_directory_path() /
                     absl::StrCat("pins_test_", ::getpid());
   std::filesystem::remove_all(root);
@@ -125,6 +125,7 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedOnes) {
     const Segments segments{5, 6};
     log.WriteSnapshot(0, 0, segments, {}, &Whole, &Keep, false);
     log.Pin((backups / "nightly").string());
+    log.Pin((backups / absl::StrCat(kSessionPinPrefix, 7)).string());
   }
   std::ofstream{backups / "weekly.tmp"} << "torn";
 
@@ -136,6 +137,8 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedOnes) {
   EXPECT_TRUE(pins.Holds(5));
   EXPECT_TRUE(pins.Holds(6));
   EXPECT_FALSE(std::filesystem::exists(backups / "weekly.tmp"));
+  EXPECT_FALSE(
+    std::filesystem::exists(backups / absl::StrCat(kSessionPinPrefix, 7)));
   std::filesystem::remove_all(root);
 }
 

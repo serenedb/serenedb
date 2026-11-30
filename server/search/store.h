@@ -438,4 +438,9 @@ class Store final : public std::enable_shared_from_this<Store>,
 #endif
 };
 
+struct TableSnapshot {
+  std::shared_ptr<Store> store;
+  std::shared_ptr<const StoreVersion> state;
+};
+
 }  // namespace sdb::search

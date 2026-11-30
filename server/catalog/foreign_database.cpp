@@ -23,11 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
-#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -37,8 +35,8 @@
 #include <system_error>
 #include <utility>
 
-#include "backup/backup_label.h"
 #include "backup/pg_control.h"
+#include "backup/restore.h"
 #include "catalog/boot.h"
 #include "catalog/database_directory.h"
 #include "catalog/log.h"
@@ -93,32 +91,17 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
                             "\": ", ec.message()));
   }
   auto& fs = duckdb::FileSystem::GetFileSystem(context);
-  const ServerDirectory layout{root, ServerDirectory::DefaultWal(root)};
+  const ServerDirectory layout{.directory = root,
+                               .wal = ServerDirectory::DefaultWal(root)};
   auto lock = FileLock::Take(fs.JoinPath(root, backup::kPgVersionFile),
                              FileLock::Mode::Shared);
   auto snapshot = layout.SnapshotPath();
-  auto wal = layout.WalDir();
-  if (const auto label_path = fs.JoinPath(root, backup::kBackupLabelFile);
-      fs.FileExists(label_path)) {
-    const auto label = backup::ParseBackupLabel(irs::ReadWhole<std::string>(
-      duckdb::QueryContext{context}, fs, label_path));
-    if (!label.ok()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("cannot use \"", label_path, "\": ", label.status().message()));
-    }
-    snapshot = fs.JoinPath(layout.BackupsDir(), label->cut.snapshot);
+  auto wal = layout.wal;
+  if (auto copy = backup::FindBackupCopy(fs, layout)) {
+    snapshot = std::move(copy->pin);
     wal.clear();
-    const auto identity = Log::ReadIdentity(fs, snapshot);
-    if (identity && identity->server_id != label->server_id) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("the backup belongs to another server: \"", label_path,
-                "\": it names the server ", label->server_id.Hex(),
-                ", its snapshot the server ", identity->server_id.Hex()));
-    }
   }
-  if (!Log::HasSnapshot(fs, snapshot) || absl::IsNotFound(lock.status())) {
+  if (!fs.FileExists(snapshot) || absl::IsNotFound(lock.status())) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FILE),
       ERR_MSG("\"", info.path, "\" is not a SereneDB server directory"));

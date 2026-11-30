@@ -42,8 +42,7 @@ struct StorageConfig {
   std::string abandon_wal;
 };
 
-catalog::ServerDirectory ReadServerDirectory(std::string directory);
-std::string ReadTempDirectory(const std::string& directory);
+catalog::ServerDirectory ReadServerDirectory();
 StorageConfig ReadStorageConfig();
 
 class Storage final {
@@ -67,8 +66,7 @@ class Storage final {
   std::optional<catalog::LockedOwner> _wal_owner;
   std::optional<catalog::LockedOwner> _temp_owner;
   search::SearchEngine _search;
-  std::string _directory;
-  bool _remote = false;
+  catalog::ServerDirectory _layout;
   State _state = State::kStarting;
 };
 

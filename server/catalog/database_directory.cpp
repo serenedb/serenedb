@@ -20,24 +20,16 @@
 
 #include "catalog/database_directory.h"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
-#include <array>
 #include <atomic>
-#include <cerrno>
-#include <cstring>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
+#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/store/storage.hpp>
@@ -92,54 +84,20 @@ std::string OwnerName(std::string_view content) {
   return id ? absl::StrCat("the server ", id->Hex()) : "an unreadable owner";
 }
 
-[[noreturn]] void ThrowFileError(int error, std::string_view what,
-                                 std::string_view path) {
-  THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-                  ERR_MSG("could not ", what, " file \"", path,
-                          "\": ", std::strerror(error)));
-}
-
-std::string ReadLocalFile(const std::string& path) {
-  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
-    ThrowFileError(errno, "open", path);
+FileLock TakeOwnerLock(const std::string& path, std::string_view what) {
+  auto locked = FileLock::Take(path, FileLock::Mode::Exclusive);
+  if (!locked.ok()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+                    ERR_MSG(what, " is in use by another running server"),
+                    ERR_DETAIL(locked.status().message()));
   }
-  absl::Cleanup close = [fd] { ::close(fd); };
-  std::string content;
-  std::array<char, 64> buffer;
-  while (true) {
-    const auto read = ::read(fd, buffer.data(), buffer.size());
-    if (read < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      ThrowFileError(errno, "read", path);
-    }
-    if (read == 0) {
-      return content;
-    }
-    content.append(buffer.data(), static_cast<size_t>(read));
-  }
+  return std::move(*locked);
 }
 
 std::string_view LocationOf(std::string_view store) {
   absl::ConsumeSuffix(&store, kStoreDir);
   absl::ConsumeSuffix(&store, "/");
   return store;
-}
-
-bool HoldsSegments(duckdb::FileSystem& fs, const std::string& store) {
-  bool held = false;
-  if (fs.DirectoryExists(store)) {
-    fs.ListFiles(store,
-                 [&](duckdb::OpenFileInfo& info) {
-                   held =
-                     held || (!duckdb::FileSystem::IsDirectory(info) &&
-                              !info.path.empty() && !info.path.ends_with('/'));
-                 },
-                 nullptr, {.strict = true});
-  }
-  return held;
 }
 
 void ReleaseIfEmpty(std::string_view location) noexcept {
@@ -151,7 +109,7 @@ void ReleaseIfEmpty(std::string_view location) noexcept {
   }
   try {
     auto& fs = StorageFileSystem();
-    if (HoldsSegments(fs, StoreDirOf(location))) {
+    if (HoldsFiles(fs, StoreDirOf(location))) {
       return;
     }
     const auto owner = fs.JoinPath(*it, kOwnerFile);
@@ -262,6 +220,20 @@ const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
   return gIds;
 }
 
+bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
+  bool held = false;
+  if (fs.DirectoryExists(directory)) {
+    fs.ListFiles(directory,
+                 [&](duckdb::OpenFileInfo& info) {
+                   held =
+                     held || (!duckdb::FileSystem::IsDirectory(info) &&
+                              !info.path.empty() && !info.path.ends_with('/'));
+                 },
+                 nullptr, {.strict = true});
+  }
+  return held;
+}
+
 void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files) {
   RunRemoval([store = std::move(store),
               remove_files = std::move(remove_files)]() mutable {
@@ -296,57 +268,34 @@ void ClaimLocation(const std::string& location) {
   if (duckdb::Path::IsRemote(location) || owners.locked.contains(location)) {
     return;
   }
-  auto locked = FileLock::Take(owner, FileLock::Mode::Exclusive);
-  if (!locked.ok()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                    ERR_MSG("tablespace location \"", location,
-                            "\" is in use by another running server"),
-                    ERR_DETAIL(locked.status().message()));
-  }
-  owners.locked.emplace(location, std::move(*locked));
+  owners.locked.emplace(
+    location, TakeOwnerLock(
+                owner, absl::StrCat("tablespace location \"", location, "\"")));
 }
 
 LockedOwner LockOwner(const std::string& directory) {
-  auto path = duckdb::FileSystem::JoinPath(directory, kOwnerFile);
-  const int fd =
-    ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR);
-  if (fd < 0) {
-    ThrowFileError(errno, "create", path);
-  }
-  ::close(fd);
-  StorageFileSystem().SyncDirectory(directory);
-  auto locked = FileLock::Take(path, FileLock::Mode::Exclusive);
-  if (!locked.ok()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                    ERR_MSG("directory \"", directory,
-                            "\" is in use by another running server"),
-                    ERR_DETAIL(locked.status().message()));
-  }
-  LockedOwner owner{.path = std::move(path), .lock = std::move(*locked)};
-  owner.content = ReadLocalFile(owner.path);
-  return owner;
+  auto& fs = StorageFileSystem();
+  auto path = fs.JoinPath(directory, kOwnerFile);
+  fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                      duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
+    ->Close();
+  fs.SyncDirectory(directory);
+  auto lock =
+    TakeOwnerLock(path, absl::StrCat("directory \"", directory, "\""));
+  auto content = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  return {
+    .path = std::move(path),
+    .lock = std::move(lock),
+    .content = std::move(content),
+  };
 }
 
 void WriteOwner(LockedOwner& owner, std::string content) {
-  const int fd = ::open(owner.path.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC);
-  if (fd < 0) {
-    ThrowFileError(errno, "open", owner.path);
-  }
-  absl::Cleanup close = [fd] { ::close(fd); };
-  for (size_t written = 0; written < content.size();) {
-    const auto n =
-      ::write(fd, content.data() + written, content.size() - written);
-    if (n < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      ThrowFileError(errno, "write", owner.path);
-    }
-    written += static_cast<size_t>(n);
-  }
-  if (::fsync(fd) != 0) {
-    ThrowFileError(errno, "sync", owner.path);
-  }
+  const auto file = StorageFileSystem().OpenFile(
+    owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+  file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
+  file->Sync();
   owner.content = std::move(content);
 }
 

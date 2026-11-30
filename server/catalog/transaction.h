@@ -231,15 +231,15 @@ class Transactions final {
                            Pinned pinned);
   void SettleLog();
 
-  struct FinalCheckpoint {
+  struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
     std::vector<uint64_t> segments;
     std::vector<RecordBuffer> records;
   };
 
-  std::optional<FinalCheckpoint> CaptureFinalCheckpoint();
-  bool WriteFinalCheckpoint(FinalCheckpoint final, bool tidy);
+  std::optional<Checkpoint> CaptureFinalCheckpoint();
+  bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
     duckdb::ClientContext& context) {
     return _checkpoints.Close(context);
@@ -299,6 +299,10 @@ class Transactions final {
   static constexpr uint64_t kPublishRing = uint64_t{1} << 16;
 
   Lsn ReservedEnd() const;
+  std::optional<Checkpoint> Capture(std::vector<search::TableSnapshot>& tables,
+                                    bool changed_only,
+                                    duckdb::ClientContext* context)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
   absl::Status Truncate(duckdb::CheckpointAbort abort,
                         duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);

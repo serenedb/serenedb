@@ -46,7 +46,7 @@ enum class Stop : uint8_t {
 };
 
 std::atomic<Stop> gStop = Stop::kRunning;
-std::string gDataDirArg;
+std::string gServerDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
 // even a signal handler that fires before WaitForShutdown() can write
@@ -142,14 +142,12 @@ void WaitForShutdown() noexcept {
   }
 }
 
-void SetDataDirArg(std::string_view arg) { gDataDirArg = arg; }
+void SetServerDirArg(std::string_view arg) { gServerDirArg = arg; }
 
-std::string_view DataDirArg() noexcept { return gDataDirArg; }
-
-std::string ResolveDataDir(std::string flag_value) {
+std::string ResolveServerDir(std::string flag_value) {
   std::string dir = std::move(flag_value);
-  if (auto p = DataDirArg(); !p.empty()) {
-    dir.assign(p);
+  if (!gServerDirArg.empty()) {
+    dir = gServerDirArg;
   }
   dir.erase(dir.find_last_not_of(std::filesystem::path::preferred_separator) +
             1);

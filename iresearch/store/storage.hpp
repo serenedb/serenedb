@@ -124,6 +124,8 @@ Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,
   return bytes;
 }
 
+inline constexpr std::string_view kReplacingSuffix = ".tmp";
+
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable);
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,

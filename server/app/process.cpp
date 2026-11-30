@@ -105,7 +105,7 @@ void ParseOptions(int argc, char* argv[]) {
 
   auto positionals = absl::ParseCommandLine(argc, argv);
   if (positionals.size() == 2) {
-    lifecycle::SetDataDirArg(positionals[1]);
+    lifecycle::SetServerDirArg(positionals[1]);
   } else if (positionals.size() > 2) {
     // Runs before the DuckDB-backed log is up (SDB_* would crash), so report
     // this CLI usage error straight to stderr, like absl's own flag errors.

@@ -103,13 +103,12 @@ TEST_F(PgControlTest, ANewServerWritesTheTopOfItsIdAsTheSystemIdentifier) {
   const auto nonce = NewMockNonce();
   positions.Adopt(_root, id, nonce, true);
   EXPECT_EQ(positions.ServerId(), id);
-  EXPECT_EQ(positions.SystemIdentifier(), id.High());
   const auto stored = ReadPgControl(_root);
   ASSERT_TRUE(stored);
   EXPECT_EQ(stored->system_identifier, id.High());
   EXPECT_EQ(stored->mock_nonce, nonce);
   positions.Adopt(_root, id, nonce, false);
-  EXPECT_EQ(positions.SystemIdentifier(), id.High());
+  EXPECT_EQ(ReadPgControl(_root), stored);
 }
 
 TEST_F(PgControlTest, AnExistingServerWithoutAControlFileGetsOneBack) {

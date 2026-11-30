@@ -127,7 +127,7 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
     SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
   }
   if (*server != server_id) {
-    SDB_FATAL(STARTUP, "the WAL directory '", layout.WalDir(),
+    SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
               "' belongs to the server ", server->Hex(), ", and '",
               layout.directory, "' holds the server ", server_id.Hex());
   }
@@ -142,10 +142,10 @@ void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
     SDB_INFO(STARTUP,
              "removing what another server left in the temporary "
              "directory '",
-             layout.TempDir(), "'");
+             layout.temp, "'");
   }
   duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
-    irs::DuckDBEngine::Instance().instance(), layout.TempDir(), own);
+    irs::DuckDBEngine::Instance().instance(), layout.temp, own);
   if (!own) {
     WriteOwner(owner, self);
   }
@@ -236,15 +236,101 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   return removed;
 }
 
-bool HoldsFiles(const std::string& directory) {
-  auto& fs = StorageFileSystem();
-  if (!fs.DirectoryExists(directory)) {
-    return false;
+enum class WalStart : uint8_t {
+  kContinue,
+  kEmpty,
+  kAtSnapshot,
+};
+
+enum class OwnerStart : uint8_t {
+  kKept,
+  kTaken,
+  kReplaced,
+};
+
+struct ServerStart {
+  Log::Identity identity;
+  UniqueId wal_id;
+  bool created = false;
+  WalStart wal = WalStart::kContinue;
+  OwnerStart owner = OwnerStart::kKept;
+};
+
+ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
+                       const CatalogStart& start) {
+  ServerStart opened;
+  const bool remote = layout.Remote();
+  auto restore = backup::FindRestore(layout);
+  if (restore && !remote) {
+    backup::Restore(layout, *restore);
+    restore.reset();
   }
-  bool found = false;
-  fs.ListFiles(directory, [&](duckdb::OpenFileInfo&) { found = true; }, nullptr,
-               {.strict = true});
-  return found;
+  std::optional<Log::Identity> stored;
+  try {
+    stored = restore ? restore->identity
+                     : Log::ReadIdentity(fs, layout.SnapshotPath());
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+  opened.created = !stored;
+  if (opened.created) {
+    if (start.require_existing) {
+      SDB_FATAL(STARTUP, "'", layout.directory,
+                "' holds no server, and --require_existing refuses to "
+                "create one");
+    }
+    if (HoldsFiles(fs, layout.StoreDir())) {
+      SDB_FATAL(STARTUP, "'", layout.directory,
+                "' holds segments but no snapshot: refusing to start an "
+                "empty server over them");
+    }
+    opened.wal = WalStart::kEmpty;
+  }
+  opened.identity = opened.created ? NewIdentity() : *stored;
+  try {
+    if (start.wal_owner) {
+      opened.wal_id =
+        ClaimWal(*start.wal_owner, layout, opened.identity.server_id);
+    }
+    if (start.temp_owner) {
+      ClaimTemp(*start.temp_owner, layout, opened.identity.server_id);
+    } else if (!layout.temp.empty()) {
+      duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
+        irs::DuckDBEngine::Instance().instance(), layout.temp, true);
+    }
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+  if (!remote) {
+    return opened;
+  }
+  const auto owner = ReadServerOwner(fs, layout);
+  if (!owner) {
+    opened.owner = OwnerStart::kTaken;
+    opened.wal = WalStart::kEmpty;
+  } else if (*owner != opened.wal_id) {
+    if (!restore && owner->Hex() != start.abandon_wal) {
+      SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                "' belongs to the WAL directory ", owner->Hex(),
+                ", which may hold commits its snapshot does not have: "
+                "start the server with that WAL directory, or, when it is "
+                "lost, start with --abandon_wal=",
+                owner->Hex(), " and lose those commits");
+    }
+    if (!restore) {
+      SDB_WARN(STARTUP, "starting '", layout.directory,
+               "' from its snapshot without the WAL directory ", owner->Hex(),
+               ": the commits only that WAL holds are lost");
+    }
+    opened.owner = OwnerStart::kReplaced;
+    if (!opened.created) {
+      opened.wal = WalStart::kAtSnapshot;
+    }
+  }
+  if (restore) {
+    backup::Restore(layout, *restore);
+  }
+  return opened;
 }
 
 void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
@@ -282,12 +368,6 @@ void RequirePresent(std::span<const LiveStorage> live) {
 }
 
 }  // namespace
-
-ServerDirectory::ServerDirectory(std::string directory_p, std::string wal_p,
-                                 std::string temp_p)
-  : directory{std::move(directory_p)},
-    wal{std::move(wal_p)},
-    temp{std::move(temp_p)} {}
 
 std::string ServerDirectory::DefaultWal(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(std::string{directory}, kWalDir);
@@ -353,73 +433,10 @@ void InitCatalog(const CatalogStart& start) {
   auto& cluster = ClusterOf(instance);
   const auto& layout = cluster.Layout();
   auto& fs = StorageFileSystem();
-  bool created = false;
-  const bool remote = layout.Remote();
-  Log::Identity identity;
-  UniqueId wal_id;
-  std::optional<UniqueId> owner;
-  bool abandoned = false;
+  ServerStart opened;
   if (!layout.InMemory()) {
     BeginStorageWork();
-    auto restore = backup::FindRestore(layout);
-    if (!remote) {
-      backup::PrepareServerDirectory(layout, restore);
-      restore.reset();
-    }
-    std::optional<Log::Identity> stored;
-    try {
-      stored = restore ? restore->identity
-                       : Log::ReadIdentity(fs, layout.SnapshotPath());
-    } catch (const std::exception& e) {
-      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
-    }
-    created = !stored;
-    if (created) {
-      if (start.require_existing) {
-        SDB_FATAL(STARTUP, "'", layout.directory,
-                  "' holds no server, and --require_existing refuses to "
-                  "create one");
-      }
-      if (HoldsFiles(layout.StoreDir())) {
-        SDB_FATAL(STARTUP, "'", layout.directory,
-                  "' holds segments but no snapshot: refusing to start an "
-                  "empty server over them");
-      }
-    }
-    identity = created ? NewIdentity() : *stored;
-    try {
-      if (start.wal_owner) {
-        wal_id = ClaimWal(*start.wal_owner, layout, identity.server_id);
-      }
-      if (start.temp_owner) {
-        ClaimTemp(*start.temp_owner, layout, identity.server_id);
-      } else if (!layout.TempDir().empty()) {
-        // inside the server directory, whose lock keeps every other server out
-        duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
-          irs::DuckDBEngine::Instance().instance(), layout.TempDir(), true);
-      }
-    } catch (const std::exception& e) {
-      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
-    }
-    if (remote) {
-      owner = ReadServerOwner(fs, layout);
-      const bool foreign = owner && *owner != wal_id;
-      abandoned = foreign && (restore || owner->Hex() == start.abandon_wal);
-      if (foreign && !abandoned) {
-        SDB_FATAL(STARTUP, "the server directory '", layout.directory,
-                  "' belongs to the WAL directory ", owner->Hex(),
-                  ", which may hold commits its snapshot does not have: "
-                  "start the server with that WAL directory, or, when it is "
-                  "lost, start with --abandon_wal=",
-                  owner->Hex(), " and lose those commits");
-      }
-      if (abandoned && !restore) {
-        SDB_WARN(STARTUP, "starting '", layout.directory,
-                 "' from its snapshot without the WAL directory ", owner->Hex(),
-                 ": the commits only that WAL holds are lost");
-      }
-      backup::PrepareServerDirectory(layout, restore);
-    }
+    opened = OpenServer(fs, layout, start);
   }
   auto conn = irs::DuckDBEngine::Instance().CreateConnection();
   auto& context = *conn->context;
@@ -427,12 +444,10 @@ void InitCatalog(const CatalogStart& start) {
   bool clean = false;
   bool initialized = true;
   if (!layout.InMemory()) {
-    auto log =
-      std::make_unique<Log>(fs, layout.WalDir(), layout.SnapshotPath());
-    const bool takeover = remote && (!owner || abandoned);
-    if (abandoned && !created) {
-      Log::Discard(fs, layout.WalDir(), layout.SnapshotPath());
-    } else if (created || takeover) {
+    auto log = std::make_unique<Log>(fs, layout.wal, layout.SnapshotPath());
+    if (opened.wal == WalStart::kAtSnapshot) {
+      Log::Discard(fs, layout.wal, layout.SnapshotPath());
+    } else if (opened.wal == WalStart::kEmpty) {
       log->Clear();
     }
     const auto target = [&](duckdb::idx_t id) {
@@ -450,17 +465,18 @@ void InitCatalog(const CatalogStart& start) {
     }
     transactions.SetReplaying(false);
     initialized = replayed.snapshot;
-    clean = !abandoned && (clean || replayed.clean);
-    AdoptIdentity(identity, layout, created);
+    clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
+    AdoptIdentity(opened.identity, layout, opened.created);
     try {
       Pins::Get().Load(fs, layout.BackupsDir());
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, "cannot read the backups of '", layout.directory,
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
-    log->SetIdentity(identity);
-    if (takeover) {
-      TakeServerOwner(fs, layout, wal_id, abandoned);
+    log->SetIdentity(opened.identity);
+    if (opened.owner != OwnerStart::kKept) {
+      TakeServerOwner(fs, layout, opened.wal_id,
+                      opened.owner == OwnerStart::kReplaced);
     }
     fs.CreateDirectoryExtended(
       layout.StoreDir(),
@@ -540,6 +556,13 @@ void CloseLog() {
     log->Append(ShutdownRecord());
   }
   transactions.Close();
+}
+
+void ReleaseServerOwner(const ServerDirectory& layout) {
+  if (layout.Remote()) {
+    auto& fs = StorageFileSystem();
+    fs.TryRemoveFile(fs.JoinPath(layout.directory, kOwnerFile));
+  }
 }
 
 }  // namespace sdb::catalog

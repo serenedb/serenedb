@@ -30,6 +30,8 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/database_directory.h"
+
 namespace duckdb {
 
 class AttachedDatabase;
@@ -41,20 +43,12 @@ struct DBConfig;
 }  // namespace duckdb
 namespace sdb::catalog {
 
-struct LockedOwner;
-
 struct ServerDirectory {
-  ServerDirectory() = default;
-  ServerDirectory(std::string directory, std::string wal,
-                  std::string temp = {});
-
   static std::string DefaultWal(std::string_view directory);
   static std::string DefaultTemp(std::string_view directory);
 
   bool InMemory() const noexcept { return directory.empty(); }
   bool Remote() const;
-  const std::string& WalDir() const noexcept { return wal; }
-  const std::string& TempDir() const noexcept { return temp; }
   bool WalHasOwner() const;
   bool TempHasOwner() const;
   std::string SnapshotPath() const;
@@ -88,5 +82,7 @@ duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
 void InitCatalog(const CatalogStart& start);
 
 void CloseLog();
+
+void ReleaseServerOwner(const ServerDirectory& layout);
 
 }  // namespace sdb::catalog

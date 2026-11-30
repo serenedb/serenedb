@@ -20,20 +20,13 @@
 
 #include "backup/pg_control.h"
 
-#include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
-#include <absl/random/random.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
-#include <fcntl.h>
 #include <openssl/rand.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstring>
 #include <duckdb/common/file_system.hpp>
@@ -115,9 +108,9 @@ MockNonce NewMockNonce() {
   return nonce;
 }
 
-std::optional<ControlState> ReadPgControl(const std::string& data_dir) {
+std::optional<ControlState> ReadPgControl(const std::string& directory) {
   auto& fs = catalog::StorageFileSystem();
-  const auto path = fs.JoinPath(data_dir, kPgControlFile);
+  const auto path = fs.JoinPath(directory, kPgControlFile);
   const auto handle =
     fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
                         duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
@@ -140,9 +133,9 @@ std::optional<ControlState> ReadPgControl(const std::string& data_dir) {
   return state;
 }
 
-void WritePgControl(const std::string& data_dir, const ControlState& state) {
+void WritePgControl(const std::string& directory, const ControlState& state) {
   auto& fs = catalog::StorageFileSystem();
-  const auto path = fs.JoinPath(data_dir, kPgControlFile);
+  const auto path = fs.JoinPath(directory, kPgControlFile);
   fs.CreateDirectoryExtended(
     fs.JoinPath(path, ".."),
     {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
@@ -152,30 +145,12 @@ void WritePgControl(const std::string& data_dir, const ControlState& state) {
   irs::WriteWhole(fs, path, buffer, true);
 }
 
-std::string OpenPgVersion(const std::string& data_dir) {
-  auto path = duckdb::FileSystem::JoinPath(data_dir, kPgVersionFile);
-  const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-                        S_IRUSR | S_IWUSR);
-  if (fd < 0) {
-    const int error = errno;
-    if (error == EEXIST) {
-      return path;
-    }
-    THROW_SQL_ERROR(
-      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-      ERR_MSG("could not create file \"", path, "\": ", std::strerror(error)));
+std::string OpenPgVersion(const std::string& directory) {
+  auto& fs = catalog::StorageFileSystem();
+  auto path = fs.JoinPath(directory, kPgVersionFile);
+  if (!fs.FileExists(path)) {
+    irs::WriteWhole(fs, path, absl::StrCat(pg::kPgMajorVersion, "\n"), true);
   }
-  absl::Cleanup close = [fd] { ::close(fd); };
-  const auto version = absl::StrCat(pg::kPgMajorVersion, "\n");
-  if (::write(fd, version.data(), version.size()) !=
-        static_cast<ssize_t>(version.size()) ||
-      ::fsync(fd) != 0) {
-    const int error = errno;
-    THROW_SQL_ERROR(
-      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-      ERR_MSG("could not write file \"", path, "\": ", std::strerror(error)));
-  }
-  catalog::StorageFileSystem().SyncDirectory(data_dir);
   return path;
 }
 
@@ -184,13 +159,13 @@ PositionSource& PositionSource::Instance() {
   return gSource;
 }
 
-void PositionSource::Adopt(const std::string& data_dir,
+void PositionSource::Adopt(const std::string& directory,
                            const UniqueId& server_id,
                            const MockNonce& mock_nonce, bool fresh) {
   ControlState state{.system_identifier = server_id.High(),
                      .mock_nonce = mock_nonce};
-  if (!data_dir.empty()) {
-    const auto control = fresh ? std::nullopt : ReadPgControl(data_dir);
+  if (!directory.empty()) {
+    const auto control = fresh ? std::nullopt : ReadPgControl(directory);
     if (control && control->system_identifier != state.system_identifier) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -203,19 +178,13 @@ void PositionSource::Adopt(const std::string& data_dir,
       state.checkpoint = control->checkpoint;
     }
     if (control != state) {
-      WritePgControl(data_dir, state);
+      WritePgControl(directory, state);
     }
   }
   absl::MutexLock lock{&_mutex};
-  _data_dir = data_dir;
+  _directory = directory;
   _server_id = server_id;
   _state = state;
-}
-
-ControlState PositionSource::State() {
-  absl::MutexLock lock{&_mutex};
-  SDB_ASSERT(_state);
-  return *_state;
 }
 
 MockNonce PositionSource::GetMockNonce() {
@@ -235,19 +204,13 @@ UniqueId PositionSource::ServerId() {
   return _server_id;
 }
 
-uint64_t PositionSource::SystemIdentifier() {
-  absl::MutexLock lock{&_mutex};
-  SDB_ASSERT(_state);
-  return _state->system_identifier;
-}
-
 uint64_t PositionSource::Issue() {
   absl::MutexLock lock{&_mutex};
   SDB_ASSERT(_state);
   auto next = *_state;
   next.checkpoint = std::max(ClockPosition(), _state->checkpoint + 1);
-  if (!_data_dir.empty()) {
-    WritePgControl(_data_dir, next);
+  if (!_directory.empty()) {
+    WritePgControl(_directory, next);
   }
   _state = next;
   return next.checkpoint;

@@ -34,11 +34,6 @@
 
 namespace sdb::search {
 
-struct TableSnapshot {
-  std::shared_ptr<Store> store;
-  std::shared_ptr<const StoreVersion> state;
-};
-
 bool RecoverSearchStorages(
   duckdb::ClientContext& context,
   std::span<const duckdb::shared_ptr<duckdb::AttachedDatabase>> attached);

@@ -33,6 +33,8 @@
 
 namespace sdb::catalog {
 
+inline constexpr std::string_view kSessionPinPrefix = "pg_backup-";
+
 struct ParkedFiles {
   std::string root;
   std::vector<std::string> files;

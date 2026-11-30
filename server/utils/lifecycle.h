@@ -33,9 +33,8 @@ bool HandoverRequested() noexcept;
 
 void WaitForShutdown() noexcept;
 
-void SetDataDirArg(std::string_view arg);
-std::string_view DataDirArg() noexcept;
+void SetServerDirArg(std::string_view arg);
 
-std::string ResolveDataDir(std::string flag_value);
+std::string ResolveServerDir(std::string flag_value);
 
 }  // namespace sdb::lifecycle

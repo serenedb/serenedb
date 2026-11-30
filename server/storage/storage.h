@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -50,9 +51,16 @@ class Storage final {
   Storage(Runtime& runtime, const StorageConfig& config);
   ~Storage();
 
+  bool Close() noexcept;
+
  private:
+  enum class State : uint8_t {
+    kStarting,
+    kRunning,
+    kClosed,
+  };
+
   void Lock(const catalog::ServerDirectory& layout);
-  void Close() noexcept;
 
   Runtime& _runtime;
   FileLock _lock;
@@ -61,7 +69,7 @@ class Storage final {
   search::SearchEngine _search;
   std::string _directory;
   bool _remote = false;
-  bool _started = false;
+  State _state = State::kStarting;
 };
 
 }  // namespace sdb

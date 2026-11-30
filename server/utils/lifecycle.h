@@ -30,8 +30,6 @@ bool IsStopping() noexcept;
 void BeginShutdown() noexcept;
 void BeginHandover() noexcept;
 bool HandoverRequested() noexcept;
-void FailShutdown() noexcept;
-bool ShutdownFailed() noexcept;
 
 void WaitForShutdown() noexcept;
 

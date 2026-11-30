@@ -29,6 +29,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cstdint>
 #include <duckdb/common/path.hpp>
 #include <filesystem>
 #include <iresearch/utils/log.hpp>
@@ -38,9 +39,13 @@
 namespace sdb::lifecycle {
 namespace {
 
-std::atomic_bool gIsStopping = false;
-std::atomic_bool gHandover = false;
-std::atomic_bool gShutdownFailed = false;
+enum class Stop : uint8_t {
+  kRunning,
+  kShutdown,
+  kHandover,
+};
+
+std::atomic<Stop> gStop = Stop::kRunning;
 std::string gDataDirArg;
 
 // eventfd-backed wakeup channel. Created at static-init time so that
@@ -85,16 +90,7 @@ int OpenShutdownFd() noexcept {
 // against a valid fd.
 const int gShutdownFd = OpenShutdownFd();
 
-}  // namespace
-
-bool IsStopping() noexcept {
-  return gIsStopping.load(std::memory_order_acquire);
-}
-
-void BeginShutdown() noexcept {
-  // Set the flag first so a parallel IsStopping() observer sees the
-  // shutdown bit regardless of which side of the read/write loses.
-  gIsStopping.store(true, std::memory_order_release);
+void WakeShutdown() noexcept {
   // Wake any thread blocked in WaitForShutdown. write(2) on an
   // eventfd is async-signal-safe and the 8-byte payload is atomic
   // (the kernel rejects any other length); EINTR is impossible in
@@ -105,21 +101,28 @@ void BeginShutdown() noexcept {
   }
 }
 
+}  // namespace
+
+bool IsStopping() noexcept {
+  return gStop.load(std::memory_order_acquire) != Stop::kRunning;
+}
+
+void BeginShutdown() noexcept {
+  // Set the flag first so a parallel IsStopping() observer sees the
+  // shutdown bit regardless of which side of the read/write loses.
+  auto running = Stop::kRunning;
+  gStop.compare_exchange_strong(running, Stop::kShutdown,
+                                std::memory_order_acq_rel);
+  WakeShutdown();
+}
+
 void BeginHandover() noexcept {
-  gHandover.store(true, std::memory_order_release);
-  BeginShutdown();
+  gStop.store(Stop::kHandover, std::memory_order_release);
+  WakeShutdown();
 }
 
 bool HandoverRequested() noexcept {
-  return gHandover.load(std::memory_order_acquire);
-}
-
-void FailShutdown() noexcept {
-  gShutdownFailed.store(true, std::memory_order_release);
-}
-
-bool ShutdownFailed() noexcept {
-  return gShutdownFailed.load(std::memory_order_acquire);
+  return gStop.load(std::memory_order_acquire) == Stop::kHandover;
 }
 
 void WaitForShutdown() noexcept {

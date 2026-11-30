@@ -44,7 +44,6 @@
 #include "runtime/runtime.h"
 #include "server/utils/build.h"
 #include "server/utils/init.h"
-#include "server/utils/lifecycle.h"
 #include "server/utils/number_of_cores.h"
 #include "server/utils/signals.h"
 #include "storage/storage.h"
@@ -73,14 +72,16 @@ int Serve() {
   auto server_config = ReadServerConfig();
   Runtime runtime{ReadIoThreads()};
   Storage storage{runtime, ReadStorageConfig()};
-  replication::SubscriptionEngine subscriptions{runtime.IoPool()};
-  JobScheduler jobs{runtime};
-  Server network{runtime.IoPool(), std::move(server_config)};
-  SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
-  irs::CrashHandler::SetState("running");
-  WaitForShutdown();
-  irs::CrashHandler::SetState("stopping");
-  return EXIT_SUCCESS;
+  {
+    replication::SubscriptionEngine subscriptions{runtime.IoPool()};
+    JobScheduler jobs{runtime};
+    Server network{runtime.IoPool(), std::move(server_config)};
+    SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
+    irs::CrashHandler::SetState("running");
+    WaitForShutdown();
+    irs::CrashHandler::SetState("stopping");
+  }
+  return storage.Close() ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
@@ -116,7 +117,7 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   }
   SDB_INFO(GENERAL, "SereneDB is shut down");
   engine.Shutdown();
-  return lifecycle::ShutdownFailed() ? EXIT_FAILURE : rc;
+  return rc;
 }
 
 }  // namespace sdb::app

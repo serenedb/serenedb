@@ -164,7 +164,7 @@ Storage::Storage(Runtime& runtime, const StorageConfig& config)
   }
   _remote = duckdb::Path::IsRemote(config.layout.directory);
   _directory = config.layout.directory;
-  _started = true;
+  _state = State::kRunning;
 }
 
 Storage::~Storage() { Close(); }
@@ -219,19 +219,24 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   }
 }
 
-void Storage::Close() noexcept {
+bool Storage::Close() noexcept {
+  const auto state = std::exchange(_state, State::kClosed);
+  if (state == State::kClosed) {
+    return true;
+  }
   _runtime.RequestStop();
   _search.Stop();
   _runtime.Background().Drain();
   auto& transactions = catalog::Transactions::Get();
+  bool closed = true;
   std::optional<catalog::Transactions::FinalCheckpoint> final;
-  if (_started && lifecycle::HandoverRequested()) {
+  if (state == State::kRunning && lifecycle::HandoverRequested()) {
     try {
       final = transactions.CaptureFinalCheckpoint();
     } catch (const std::exception& ex) {
       SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",
                 duckdb::ErrorData{ex}.RawMessage());
-      lifecycle::FailShutdown();
+      closed = false;
     }
   }
   try {
@@ -250,9 +255,10 @@ void Storage::Close() noexcept {
   } catch (const std::exception& ex) {
     SDB_ERROR(GENERAL, "closing the databases failed: ",
               duckdb::ErrorData{ex}.RawMessage());
-    lifecycle::FailShutdown();
     transactions.Close();
+    closed = false;
   }
+  return closed;
 }
 
 }  // namespace sdb

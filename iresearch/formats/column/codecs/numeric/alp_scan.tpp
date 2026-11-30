@@ -358,7 +358,8 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                duckdb::idx_t result_offset) {
   SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
   auto& fetch_state = state.GetOrCreateSegmentState<FetchState<State>>([&] {
-    return std::make_unique<FetchState<State>>(segment.Pin(), segment);
+    return MakeScanState<FetchState<State>>(segment.ctx.Allocator(),
+                                            segment.Pin(), segment);
   });
   auto* result_data =
     duckdb::FlatVector::GetDataMutableUnsafe<typename State::Value>(result) +

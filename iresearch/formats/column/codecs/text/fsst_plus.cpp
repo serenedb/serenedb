@@ -181,18 +181,11 @@ struct Scan : EntryScan {
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>
-<<<<<<< HEAD
   Scan(const ColumnSegment& segment, const Frames& s)
-    : ids{s.base + s.header.off_lcps, s.header.lcp_width},
-      groups{segment.ctx.Allocator()},
+    : EntryScan{s, segment.ctx.Allocator()},
+      ids{s.base + s.header.off_lcps, s.header.lcp_width},
       heap{segment.ctx.Allocator()},
-      prefix_ends{segment.ctx.Allocator()},
-      entry_decoded{segment.ctx.Allocator()},
-      probe{segment.ctx.Allocator()} {
-=======
-  Scan(const ColumnSegment&, const Frames& s)
-    : EntryScan{s}, ids{s.base + s.header.off_lcps, s.header.lcp_width} {
->>>>>>> origin/main
+      prefix_ends{segment.ctx.Allocator()} {
     if (!prefixes.Open(SymbolTable(s.header, s.base), s.header.dictionary_size,
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
@@ -276,17 +269,8 @@ struct Scan : EntryScan {
   fsst::Decoder<fsst::Fsst8> decoder;
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
-<<<<<<< HEAD
-  ChainGroups groups;
   TrackedString heap;
   TrackedVector<uint64_t> prefix_ends;
-  TrackedVector<uint8_t> entry_decoded;
-  uint64_t entry_heap_bytes = 0;
-  TrackedString probe;
-=======
-  std::string heap;
-  std::vector<uint64_t> prefix_ends;
->>>>>>> origin/main
 };
 
 struct Fetch {

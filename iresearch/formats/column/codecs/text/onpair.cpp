@@ -128,18 +128,9 @@ struct Scan : EntryScan {
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
-<<<<<<< HEAD
   Scan(const ColumnSegment& segment, const Frames& s)
-    : table{OpenSymbolTable<Table>(segment.cache_slot.cache,
-                                   SymbolTable(s.header, s.base))},
-      groups{segment.ctx.Allocator()},
-      entry_decoded{segment.ctx.Allocator()},
-      probe{segment.ctx.Allocator()} {
-    if (!table) [[unlikely]] {
-=======
-  Scan(const ColumnSegment&, const Frames& s) : EntryScan{s} {
+    : EntryScan{s, segment.ctx.Allocator()}, table{segment.ctx.Allocator()} {
     if (!table.Open(SymbolTable(s.header, s.base))) [[unlikely]] {
->>>>>>> origin/main
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
   }
@@ -180,19 +171,12 @@ struct Scan : EntryScan {
     return entry_heap_bytes + table.Bytes();
   }
 
-<<<<<<< HEAD
-  duckdb::shared_ptr<CachedSymbolTable<Table>> table;
-  ChainGroups groups;
-  TrackedVector<uint8_t> entry_decoded;
-  uint64_t entry_heap_bytes = 0;
-  TrackedString probe;
-=======
   Table table;
->>>>>>> origin/main
 };
 
 struct Fetch {
-  explicit Fetch(TrackedAllocator<> alloc) : groups{alloc}, buf{alloc} {}
+  explicit Fetch(TrackedAllocator<> alloc)
+    : table{alloc}, groups{alloc}, buf{alloc} {}
 
   void Reset(const Header&, duckdb::data_ptr_t) {
     groups.Clear();

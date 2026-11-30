@@ -53,25 +53,7 @@ class Raw {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-<<<<<<< HEAD
-                                 TrackedScratchVector<uint8_t>&) {
-    return {reinterpret_cast<const uint8_t*>(_values.Get().data()) +
-              size_t{begin} * sizeof(T),
-            size_t{count} * sizeof(T)};
-  }
-
-  void Append(uint32_t begin, uint32_t count, TrackedString& out) {
-    const auto rows = _values.Rows();
-    for (size_t row = begin, end = size_t{begin} + count; row < end;) {
-      const size_t block = row / kBlockValues;
-      const size_t at = row % kBlockValues;
-      const size_t take = std::min(end - row, rows.BlockSize(block) - at);
-      out.append(reinterpret_cast<const char*>(rows.Block(block) + at),
-                 take * sizeof(T));
-      row += take;
-    }
-=======
-                                 ScratchVector<uint8_t>& scratch) {
+                                 TrackedScratchVector<uint8_t>& scratch) {
     const auto rows = _values.Rows();
     const auto* base = rows.Data();
     if constexpr (std::is_integral_v<T>) {
@@ -91,12 +73,11 @@ class Raw {
             size_t{count} * sizeof(T)};
   }
 
-  void Append(uint32_t begin, uint32_t count, std::string& out) {
+  void Append(uint32_t begin, uint32_t count, TrackedString& out) {
     _values.Rows().ForEachPart(
       begin, size_t{begin} + count, [&](const auto* part, size_t take) {
         out.append(reinterpret_cast<const char*>(part), take * sizeof(T));
       });
->>>>>>> origin/main
   }
 
   PlainHeader Header(const Geometry&) const noexcept { return {}; }

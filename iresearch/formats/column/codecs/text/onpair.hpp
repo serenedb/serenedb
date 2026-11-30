@@ -31,12 +31,8 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-<<<<<<< HEAD
 #include "iresearch/utils/containers/tracked_hash.hpp"
-=======
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
->>>>>>> origin/main
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -50,6 +46,8 @@ inline constexpr uint8_t kDictionaryBits = 12;
 
 class Table {
  public:
+  explicit Table(TrackedAllocator<> alloc) : _bytes{alloc}, _tokens{alloc} {}
+
   bool Open(std::string_view table);
 
   uint8_t Bits() const noexcept { return _bits; }
@@ -125,8 +123,8 @@ class Table {
 
   [[noreturn]] static void Corrupted();
 
-  std::string _bytes;
-  ScratchVector<uint32_t> _tokens;
+  TrackedString _bytes;
+  TrackedScratchVector<uint32_t> _tokens;
   uint32_t _count = 0;
   uint32_t _mask = 0;
   uint8_t _bits = 0;

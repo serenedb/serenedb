@@ -52,12 +52,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-<<<<<<< HEAD
 #include "iresearch/utils/containers/tracked_hash.hpp"
-=======
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
->>>>>>> origin/main
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -216,9 +211,9 @@ struct WideValues final : State {
 
   bool FewInSample(double cap, const ColumnDataCheckpointData& data) {
     if (sample_distinct == 0) {
-      sample_distinct =
-        containers::FlatHashSet<absl::uint128>(sample.begin(), sample.end())
-          .size();
+      containers::TrackedFlatHashSet<absl::uint128> distinct{data.Allocator()};
+      distinct.insert(sample.begin(), sample.end());
+      sample_distinct = distinct.size();
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
@@ -285,30 +280,10 @@ struct WideValues final : State {
       case Shape::Runs:
         return sample_repeats * 2 >= sample_pairs;
       case Shape::Dictionary:
-<<<<<<< HEAD
-        if (!counted) {
-          containers::TrackedFlatHashSet<absl::uint128> distinct{data.alloc};
-          distinct.reserve(sample.size());
-          for (const auto key : sample) {
-            distinct.insert(key);
-          }
-          const auto most = std::min(
-            static_cast<double>(data.rows.count) / 2,
-            static_cast<double>(data.contested
-                                  ? kMostWideDictionaryEntries
-                                  : std::numeric_limits<uint32_t>::max()));
-          sample_few =
-            static_cast<double>(distinct.size()) <=
-            most * -std::expm1(-static_cast<double>(sample.size()) / most);
-          counted = true;
-        }
-        return sample_few;
-=======
         return FewInSample(data.contested
                              ? kMostWideDictionaryEntries
                              : std::numeric_limits<uint32_t>::max(),
                            data);
->>>>>>> origin/main
     }
     SDB_UNREACHABLE();
   }
@@ -615,9 +590,10 @@ template<typename W>
 struct WideEntries final : State {
   static constexpr StateId kId = StateId::WideEntries;
 
-  explicit WideEntries(ColumnDataCheckpointData& data) {
+  explicit WideEntries(ColumnDataCheckpointData& data)
+    : values{data.Allocator()}, out{data.Allocator()} {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
-    ScratchVector<uint32_t> codes;
+    TrackedScratchVector<uint32_t> codes{data.Allocator()};
     if (Few(data) && Collect(data, codes)) {
       Pack(codes);
     }
@@ -628,8 +604,8 @@ struct WideEntries final : State {
   }
 
   bool has_null = false;
-  std::vector<W> values;
-  std::string out;
+  TrackedVector<W> values;
+  TrackedString out;
 
  private:
   static uint32_t Cap(const ColumnDataCheckpointData& data) noexcept {
@@ -645,10 +621,11 @@ struct WideEntries final : State {
   }
 
   bool Collect(const ColumnDataCheckpointData& data,
-               ScratchVector<uint32_t>& codes) {
+               TrackedScratchVector<uint32_t>& codes) {
     const auto cap = Cap(data);
-    containers::FlatHashMap<absl::uint128, uint32_t> index;
-    std::vector<absl::uint128> keys;
+    containers::TrackedFlatHashMap<absl::uint128, uint32_t> index{
+      data.Allocator()};
+    TrackedVector<absl::uint128> keys{data.Allocator()};
     codes.resize(data.rows.count);
     uint64_t at = 0;
     absl::uint128 last = 0;
@@ -686,13 +663,13 @@ struct WideEntries final : State {
     return true;
   }
 
-  void Pack(ScratchVector<uint32_t>& codes) {
+  void Pack(TrackedScratchVector<uint32_t>& codes) {
     WideHeader header{
       .form = WideForm::Entries,
       .entries = static_cast<uint32_t>(values.size()),
     };
     out.resize(sizeof(WideHeader) + values.size() * sizeof(W));
-    CompressAutoCodes({codes.data(), codes.size()},
+    CompressAutoCodes(codes.get_allocator(), {codes.data(), codes.size()},
                       [&](CodecType codec, std::string_view bytes) {
                         header.codes = codec;
                         out.append(bytes);

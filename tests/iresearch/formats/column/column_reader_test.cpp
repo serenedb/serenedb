@@ -615,7 +615,7 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
     const auto type = duckdb::LogicalType::ARRAY(element, kWidth);
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker("src")};
+      irs::ColWriter w{Db(), dir.Tracker("src"), TestAlloc()};
       auto& cw =
         w.OpenColumn(kId, type,
                      {.row_group_size = kRgSize,
@@ -637,9 +637,9 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
     ASSERT_NE(source, nullptr);
     ASSERT_NE(source->Child(), nullptr);
     {
-      irs::ColWriter w{Db(), dir.Tracker("dst")};
+      irs::ColWriter w{Db(), dir.Tracker("dst"), TestAlloc()};
       auto& cw = w.OpenColumn(kId, type, {.row_group_size = kRgSize});
-      irs::ReadContext context{src};
+      irs::ReadContext context{src, TestAlloc()};
       cw.CopyRows(1, *source, context, 1, kRows - 2);
       w.Commit(0);
     }
@@ -6107,7 +6107,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& nw = w.OpenNormColumn(kN, kRgSize);
     for (uint64_t d = 0; d < kDocs; ++d) {
       nw.Append(d, norm_val(d));
@@ -6153,7 +6153,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& nw = w.OpenNormColumn(kN, kRgSize);
     for (uint64_t d = 0; d < kDocs; ++d) {
       nw.Append(d, norm_val(d));
@@ -6201,7 +6201,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
   for (const uint32_t row_group_size : {65536U, 16384U}) {
     tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), mem.Tracker("seg")};
+      irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
       auto& nw = w.OpenNormColumn(kN, row_group_size);
       for (uint64_t d = 0; d < kDocs; ++d) {
         nw.Append(d, norm_val(d));
@@ -6232,7 +6232,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& nw = w.OpenNormColumn(kN, kRgSize);
     for (uint64_t d = 0; d < kDocs; ++d) {
       nw.Append(d, kNorm);
@@ -6274,7 +6274,7 @@ TEST_F(ColumnReaderTest,
 
   tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    irs::ColWriter w{Db(), mem.Tracker("seg"), TestAlloc()};
     auto& nw = w.OpenNormColumn(kN, kRgSize);
     for (uint64_t d = 0; d < kDocs; ++d) {
       nw.Append(d, norm_val(d));

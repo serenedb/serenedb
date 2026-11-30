@@ -528,8 +528,8 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   const auto* second_col = second.Column(kField);
   ASSERT_NE(first_col, nullptr);
   ASSERT_NE(second_col, nullptr);
-  irs::ReadContext first_ctx{first};
-  irs::ReadContext second_ctx{second};
+  irs::ReadContext first_ctx{first, TestAlloc()};
+  irs::ReadContext second_ctx{second, TestAlloc()};
   const auto first_segment = first_col->OpenSegment(0, first_ctx);
   const auto second_segment = second_col->OpenSegment(0, second_ctx);
   ASSERT_NE(first_segment->shared_size, 0);
@@ -786,7 +786,7 @@ TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
             for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
               rows.set_index(i, i < count ? rows_in[i] : kUntouched);
             }
-            FilterVerdicts verdicts;
+            FilterVerdicts verdicts{TestAlloc()};
             switch (kind) {
               case Kind::Ranges:
                 verdicts.Accept(ranges, entries);
@@ -4623,7 +4623,7 @@ TEST_F(ColCodecsTest, OnPairCodesPastTheTokenTableAreRejected) {
     3, duckdb::data_ptr_cast(table.data() + sizeof(uint32_t)));
   table.append(2, '\0');
   table.append("abc");
-  onpair::Table tokens;
+  onpair::Table tokens{TestAlloc()};
   ASSERT_TRUE(tokens.Open(table));
   constexpr uint64_t kCodes = 64;
   std::vector<uint8_t> stream(
@@ -4667,7 +4667,7 @@ TEST_F(ColCodecsTest, OnPairTrainingStopsOnceItsTokenTableIsFull) {
   EXPECT_EQ(duckdb::Load<uint32_t>(
               duckdb::const_data_ptr_cast(exported.data() + sizeof(uint32_t))),
             uint32_t{1} << onpair::kDictionaryBits);
-  onpair::Table table;
+  onpair::Table table{TestAlloc()};
   ASSERT_TRUE(table.Open(exported));
   ASSERT_EQ(table.Bits(), codec.Bits());
   const std::span<const duckdb::string_t> probe{entries.data(), kMotifs};

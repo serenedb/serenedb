@@ -872,40 +872,6 @@ IRS_FORCE_INLINE alp::ExactType<T> ValueAt(const AlpRdScanState<T>& state,
 }
 
 template<typename T>
-<<<<<<< HEAD
-void AlpRdFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
-                    const idx_t* rows, idx_t count, duckdb::Vector& result,
-                    const duckdb::SelectionVector& result_sel,
-                    idx_t result_offset) {
-  SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  auto& fetch_state =
-    state.GetOrCreateSegmentState<alp::FetchState<AlpRdScanState<T>>>([&] {
-      return MakeScanState<alp::FetchState<AlpRdScanState<T>>>(
-        segment.ctx.Allocator(), segment.Pin(), segment);
-    });
-  auto* result_data =
-    duckdb::FlatVector::GetDataMutableUnsafe<alp::ExactType<T>>(result) +
-    result_offset;
-  if (alp::CopyOneDecoded(fetch_state, rows, count, result_data, result_sel)) {
-    return;
-  }
-  const idx_t last_vector = rows[count - 1] / kVectorSize;
-  for (idx_t i = 0; i < count;) {
-    if (rows[i] / kVectorSize == fetch_state.decoded_vector ||
-        alp::Dense(fetch_state, rows, i, count, last_vector)) {
-      i =
-        alp::CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
-      continue;
-    }
-    result_data[result_sel.get_index(i)] =
-      alp::FetchValue(fetch_state, rows[i]);
-    ++i;
-  }
-}
-
-template<typename T>
-=======
->>>>>>> origin/main
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpRdScanState<T>>,
   .scan = alp::Scan<AlpRdScanState<T>>,

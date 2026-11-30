@@ -955,7 +955,8 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   MockPostingsField field{field_meta, scripted.Handles(), true, docs.size()};
   const auto k = static_cast<uint32_t>(docs.size() + 1);
   irs::ColumnArgsFetcher fetcher;
-  auto root = MakePruned(field, meta, scorer, fetcher, k);
+  irs::PlanMemory memory;
+  auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
   std::atomic<irs::score_t> score_threshold{
     static_cast<irs::score_t>(kThreshold)};

@@ -729,7 +729,7 @@ TEST_F(ColNumericCodecTest,
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       ASSERT_EQ(col->DataBlocks().front().codec->type, codec);
-      irs::ReadContext ctx{r};
+      irs::ReadContext ctx{r, TestAlloc()};
       const auto segment = col->OpenSegment(0, ctx);
       ASSERT_EQ(segment->count, kRows);
       irs::codecs::ColumnFetchState state;
@@ -4735,7 +4735,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
       irs::ColReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       if (c.fetched) {
-        irs::ColumnReader::PointReader cursor{r, *col};
+        irs::ColumnReader::PointReader cursor{r, *col, TestAlloc()};
         duckdb::Vector out{c.type, 1};
         cursor.FetchRow(*c.fetched, out, 0);
         return;
@@ -6361,7 +6361,7 @@ TEST_F(ColNumericCodecTest,
           << "row " << picked[k];
       }
     }
-    irs::ColumnReader::PointReader cursor{r, *col};
+    irs::ColumnReader::PointReader cursor{r, *col, TestAlloc()};
     duckdb::Vector out{type, 1};
     for (uint64_t g = 5; g < kRows; g += 997) {
       duckdb::FlatVector::ValidityMutable(out).Reset();

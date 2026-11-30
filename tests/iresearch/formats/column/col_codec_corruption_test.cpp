@@ -1091,7 +1091,7 @@ TEST_F(ColCodecCorruptionTest,
             "Corrupted text segment: frame is inconsistent");
   std::set<std::string> fetched;
   Guarded(fetched, [&] {
-    irs::ColumnReader::PointReader reader{r, *col};
+    irs::ColumnReader::PointReader reader{r, *col, TestAlloc()};
     duckdb::Vector out{c.type, 1};
     for (uint64_t g = 0; g < c.rows; ++g) {
       duckdb::FlatVector::ValidityMutable(out).Reset();

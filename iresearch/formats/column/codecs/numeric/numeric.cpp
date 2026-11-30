@@ -408,7 +408,8 @@ bool CollectEntries(BlockRows<Bits<sizeof(T)>> rows, uint32_t cap,
 template<typename T>
 bool CollectRunEntries(const Runs<T>& runs, uint32_t cap, Entries<T>& entries) {
   const auto count = runs.values.size();
-  ScratchVector<uint32_t> run_codes(count);
+  TrackedScratchVector<uint32_t> run_codes(count,
+                                           entries.codes.get_allocator());
   const bool prefetches =
     IndexBytes(entries.index) >= kLeastPrefetchedIndexBytes;
   for (size_t r = 0; r < count; ++r) {
@@ -420,21 +421,11 @@ bool CollectRunEntries(const Runs<T>& runs, uint32_t cap, Entries<T>& entries) {
       return false;
     }
   }
-<<<<<<< HEAD
-  absl::c_sort(keys);
-  TrackedScratchVector<uint32_t> ranks(values.size(), codes.get_allocator());
-  for (uint32_t k = 0; k < values.size(); ++k) {
-    ranks[entries.index.find(values[k])->second] = k;
-  }
-  for (uint32_t i = 0; i < n; ++i) {
-    codes[i] = ranks[codes[i]];
-=======
   SortEntries<Values<T>::kSigned>(entries.index, entries.values, run_codes);
   auto& codes = entries.codes;
   codes.resize(size_t{runs.rows[count - 1]} + runs.lengths[count - 1]);
   for (size_t r = 0; r < count; ++r) {
     std::fill_n(codes.data() + runs.rows[r], runs.lengths[r], run_codes[r]);
->>>>>>> origin/main
   }
   return true;
 }
@@ -1228,10 +1219,10 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_NO_INLINE std::unique_ptr<FetchCache<R>> NewFetchCache(
-  const ColumnSegment& segment, ColumnFetchState& state) {
-  return std::make_unique<FetchCache<R>>(state.GetOrInsertHandle(segment).Ptr(),
-                                         segment);
+IRS_NO_INLINE SegmentScanStatePtr NewFetchCache(const ColumnSegment& segment,
+                                                ColumnFetchState& state) {
+  return MakeScanState<FetchCache<R>>(
+    segment.ctx.Allocator(), state.GetOrInsertHandle(segment).Ptr(), segment);
 }
 
 template<typename R>
@@ -1252,32 +1243,9 @@ template<typename R>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
-<<<<<<< HEAD
-  auto& frames = state
-                   .GetOrCreateSegmentState<FetchCache<R>>([&] {
-                     return MakeScanState<FetchCache<R>>(
-                       segment.ctx.Allocator(),
-                       state.GetOrInsertHandle(segment).Ptr(), segment);
-                   })
-                   .frames;
-  auto* data = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
-  if constexpr (requires {
-                  frames.FetchRows(rows, count, data, result_sel,
-                                   result_offset);
-                }) {
-    frames.FetchRows(rows, count, data, result_sel, result_offset);
-  } else {
-    for (idx_t i = 0; i < count; ++i) {
-      const auto row = static_cast<uint64_t>(rows[i]);
-      SDB_ASSERT(row < segment.count);
-      const uint64_t next = i + 1 < count ? rows[i + 1] : kNoRow;
-      data[result_offset + result_sel.get_index(i)] = frames.Fetch(row, next);
-    }
-=======
   if (count != 1) {
     return FetchRowList<R>(segment, state, rows, count, result, result_sel,
                            result_offset);
->>>>>>> origin/main
   }
   const auto row = static_cast<uint64_t>(rows[0]);
   const auto at = result_offset + result_sel.get_index(0);
@@ -1657,7 +1625,8 @@ class WideDictionaryReader {
   static constexpr bool kFiltersEntries = false;
 
   WideDictionaryReader(duckdb::const_data_ptr_t base,
-                       const ColumnSegment& segment) {
+                       const ColumnSegment& segment)
+    : _verdicts{segment.ctx.Allocator()} {
     if (segment.size < sizeof(WideHeader)) [[unlikely]] {
       ThrowCorrupted("numeric", "segment is smaller than its header");
     }
@@ -1679,9 +1648,11 @@ class WideDictionaryReader {
     auto slot = segment.cache_slot;
     slot.file_offset += at;
     if (ShapeOf(header.codes) == Shape::Plain) {
-      _plain.emplace(base + at, _frames, header.codes, slot);
+      _plain.emplace(base + at, _frames, header.codes, segment.ctx.Allocator(),
+                     slot);
     } else {
-      _runs.emplace(base + at, _frames, header.codes, slot);
+      _runs.emplace(base + at, _frames, header.codes, segment.ctx.Allocator(),
+                    slot);
     }
   }
 
@@ -1830,7 +1801,7 @@ class WideDictionaryReader {
   FrameHeader _frames;
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
-  std::vector<uint8_t> _verdicts;
+  TrackedVector<uint8_t> _verdicts;
   duckdb::buffer_ptr<duckdb::SelectionVector> _sel;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;
 };

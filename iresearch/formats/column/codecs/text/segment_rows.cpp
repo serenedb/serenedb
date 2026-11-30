@@ -108,23 +108,11 @@ void CompressCodes(
   TrackedAllocator<> alloc, std::span<uint32_t> codes, double& ratio,
   absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write) {
   uint64_t written = 0;
-  CompressAutoCodes(codes, [&](CodecType codec, std::string_view bytes) {
-    written += bytes.size();
-<<<<<<< HEAD
-    write(codec.type, bytes);
-  };
-  ColumnDataCheckpointData data{
-    .type = chunk.data.GetType(),
-    .alloc = alloc,
-    .flush = flush,
-    .tuning = column,
-    .rows = {{&chunk, 1}, codes.size()},
-  };
-  CompressAutoCodes(data);
-=======
-    write(codec, bytes);
-  });
->>>>>>> origin/main
+  CompressAutoCodes(alloc, codes,
+                    [&](CodecType codec, std::string_view bytes) {
+                      written += bytes.size();
+                      write(codec, bytes);
+                    });
   ratio = static_cast<double>(written) /
           static_cast<double>(codes.size() * sizeof(uint32_t));
 }

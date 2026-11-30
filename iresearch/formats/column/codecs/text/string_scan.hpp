@@ -50,11 +50,8 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
-<<<<<<< HEAD
-#include "iresearch/utils/tracked.hpp"
-=======
 #include "iresearch/utils/lower_bound.hpp"
->>>>>>> origin/main
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -219,7 +216,10 @@ inline std::string_view View(const duckdb::string_t& s) noexcept {
 
 struct EntryScan {
   template<typename Frames>
-  explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
+  EntryScan(const Frames& s, TrackedAllocator<> alloc)
+    : groups{alloc},
+      entry_decoded(s.header.entry_count, 0, alloc),
+      probe{alloc} {
     groups.Reset(s);
   }
 
@@ -264,9 +264,9 @@ struct EntryScan {
   }
 
   ChainGroups groups;
-  std::vector<uint8_t> entry_decoded;
+  TrackedVector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
-  std::string probe;
+  TrackedString probe;
 };
 
 duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
@@ -302,15 +302,7 @@ inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);
 }
 
-<<<<<<< HEAD
-inline std::string_view View(const duckdb::string_t& s) noexcept {
-  return {s.GetData(), s.GetSize()};
-}
-
 inline char* Reserve(TrackedString& scratch, uint64_t bytes) {
-=======
-inline char* Reserve(std::string& scratch, uint64_t bytes) {
->>>>>>> origin/main
   if (scratch.size() < bytes) {
     scratch.resize(std::max<uint64_t>(bytes, scratch.size() * 2));
   }

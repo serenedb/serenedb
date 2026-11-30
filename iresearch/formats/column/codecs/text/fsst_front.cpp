@@ -116,7 +116,8 @@ struct Fsst12 {
       imported = Imported{slot->decoded, &held.decoder};
       return true;
     }
-    auto fresh = std::make_shared<ImportedTable>();
+    auto fresh = std::allocate_shared<ImportedTable>(
+      TrackedAllocator<ImportedTable>{segment.ctx.Allocator()});
     if (duckdb_fsst12_import(
           &fresh->decoder, reinterpret_cast<const unsigned char*>(table.data()),
           table.size()) != table.size()) {
@@ -292,19 +293,11 @@ struct ChainTail {
 };
 
 template<typename Impl>
-<<<<<<< HEAD
-std::string_view DecodeChained(const fsst::Decoder<Impl>& fsst, const char* in,
-                               PackedReader& lengths, PackedReader& lcps,
-                               uint32_t restart, uint32_t entry,
-                               uint64_t enc_off, uint64_t enc_end,
-                               TrackedString& buf, uint64_t& walked) {
-=======
 ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
                            PackedReader& lengths, PackedReader& lcps,
                            uint32_t restart, uint32_t entry, uint64_t enc_off,
-                           uint64_t enc_end, std::string& buf,
+                           uint64_t enc_end, TrackedString& buf,
                            uint64_t& walked) {
->>>>>>> origin/main
   const uint32_t n = entry - restart + 1;
   SDB_ASSERT(n <= kChainRestart);
   std::array<uint64_t, kChainRestart + 1> off;
@@ -351,7 +344,7 @@ ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
 template<typename Impl>
 void ImportSymbols(fsst::Decoder<Impl>& decoder, const ColumnSegment& segment,
                    const Header& h, duckdb::const_data_ptr_t base,
-                   std::string& copy) {
+                   TrackedString& copy) {
   const auto table = SymbolTable(segment, h, base, copy);
   if (table.empty()) {
     return;
@@ -372,26 +365,15 @@ struct Scan {
 
   template<typename Frames>
   Scan(const ColumnSegment& segment, const Frames& s)
-<<<<<<< HEAD
     : lcps{s.base + s.header.off_lcps, s.header.lcp_width},
       groups{segment.ctx.Allocator()},
       group_decoded{segment.ctx.Allocator()},
       group_rows{segment.ctx.Allocator()},
+      prefixes{segment.ctx.Allocator()},
       probe{segment.ctx.Allocator()},
       chain{segment.ctx.Allocator()} {
-    const auto table = SymbolTable(segment, s.header, s.base, probe);
-    if (!table.empty() && !decoder.Import(segment.cache_slot.cache, table))
-      [[unlikely]] {
-      ThrowCorrupted("text", "symbol table is inconsistent");
-    }
-    groups.Reset(static_cast<uint32_t>(s.frames.size()), [&](uint32_t f) {
-      return std::pair{s.frames[f].first_entry, s.FrameEnd(f)};
-    });
-=======
-    : lcps{s.base + s.header.off_lcps, s.header.lcp_width} {
     ImportSymbols(decoder, segment, s.header, s.base, probe);
     groups.Reset(s);
->>>>>>> origin/main
     group_decoded.assign(groups.Count(), 0);
   }
 
@@ -805,14 +787,9 @@ struct Scan {
   fsst::Decoder<Impl> decoder;
   PackedReader lcps{nullptr, 0};
   ChainGroups groups;
-<<<<<<< HEAD
   TrackedVector<uint8_t> group_decoded;
   TrackedVector<uint16_t> group_rows;
-=======
-  std::vector<uint8_t> group_decoded;
-  std::vector<uint16_t> group_rows;
-  std::vector<ChainEnd> prefixes;
->>>>>>> origin/main
+  TrackedVector<ChainEnd> prefixes;
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   uint64_t group_heap_bytes = 0;
   uint32_t group_frame = kNoFrame;

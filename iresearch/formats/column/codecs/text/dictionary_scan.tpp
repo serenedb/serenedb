@@ -209,14 +209,10 @@ struct DictionaryFetch final : SegmentScanState {
 
 class FilterVerdicts {
  public:
-<<<<<<< HEAD
   explicit FilterVerdicts(TrackedAllocator<> alloc)
     : _verdicts{alloc}, _pending{alloc} {}
 
-  bool Empty() const noexcept { return _verdicts.empty(); }
-=======
   bool Empty() const noexcept { return _verdicts.empty() && !_ranged; }
->>>>>>> origin/main
   bool Lazy() const noexcept { return _lazy; }
   idx_t Matches() const noexcept { return _matches; }
 
@@ -414,14 +410,9 @@ class FilterVerdicts {
   static constexpr uint8_t kAccepted = 2;
   static constexpr uint8_t kPending = 3;
 
-<<<<<<< HEAD
   TrackedVector<uint8_t> _verdicts;
   TrackedVector<uint32_t> _pending;
-=======
-  std::vector<uint8_t> _verdicts;
-  std::vector<uint32_t> _pending;
   EntryRange _range{};
->>>>>>> origin/main
   idx_t _matches = 0;
   uint64_t _filtered = 0;
   uint64_t _accepted_bits = 0;

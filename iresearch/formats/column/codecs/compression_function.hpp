@@ -330,7 +330,7 @@ constexpr bool CodesCodec(CodecType type) noexcept {
 }
 
 void CompressAutoCodes(
-  std::span<uint32_t> codes,
+  TrackedAllocator<> alloc, std::span<uint32_t> codes,
   absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write);
 
 bool CompressAs(const Codec& codec, ColumnDataCheckpointData& data);

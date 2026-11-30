@@ -42,14 +42,11 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_values.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-<<<<<<< HEAD
-#include "iresearch/utils/tracked.hpp"
-=======
 #include "iresearch/utils/shared.hpp"
->>>>>>> origin/main
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -58,8 +55,8 @@ inline constexpr size_t kLeastPrefetchedIndexBytes = size_t{1} << 20;
 
 template<typename K>
 IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
-                               containers::FlatHashMap<K, uint32_t>& index,
-                               std::vector<K>& keys, uint32_t& entry) {
+                               containers::TrackedFlatHashMap<K, uint32_t>& index,
+                               TrackedVector<K>& keys, uint32_t& entry) {
   const auto [it, added] =
     index.try_emplace(key, static_cast<uint32_t>(keys.size()));
   if (added) {
@@ -74,14 +71,15 @@ IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
 
 template<typename K>
 IRS_FORCE_INLINE size_t
-IndexBytes(const containers::FlatHashMap<K, uint32_t>& index) noexcept {
+IndexBytes(const containers::TrackedFlatHashMap<K, uint32_t>& index) noexcept {
   return index.capacity() *
-         sizeof(typename containers::FlatHashMap<K, uint32_t>::value_type);
+         sizeof(
+           typename containers::TrackedFlatHashMap<K, uint32_t>::value_type);
 }
 
 template<bool kSigned, typename K>
-void SortEntries(const containers::FlatHashMap<K, uint32_t>& index,
-                 std::vector<K>& keys, std::span<uint32_t> codes) {
+void SortEntries(const containers::TrackedFlatHashMap<K, uint32_t>& index,
+                 TrackedVector<K>& keys, std::span<uint32_t> codes) {
   using Ordered = typename std::conditional_t<kSigned, std::make_signed<K>,
                                               std::type_identity<K>>::type;
   std::span sorted{reinterpret_cast<Ordered*>(keys.data()), keys.size()};
@@ -90,7 +88,7 @@ void SortEntries(const containers::FlatHashMap<K, uint32_t>& index,
   }
   absl::c_sort(sorted);
   const bool prefetches = IndexBytes(index) >= kLeastPrefetchedIndexBytes;
-  ScratchVector<uint32_t> ranks(keys.size());
+  TrackedScratchVector<uint32_t> ranks(keys.size(), keys.get_allocator());
   for (uint32_t k = 0; k < keys.size(); ++k) {
     if (prefetches && k + kProbeAhead < keys.size()) {
       index.prefetch(keys[k + kProbeAhead]);

@@ -450,8 +450,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   irs::analysis::TokenizerPoolRef pool;
   bool built = true;
   if (binds_sql) {
-    pool = duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
-      db, BindOptions(context, options(), input));
+    pool = catalog::PoolOf(db, BindOptions(context, options(), input));
   } else {
     built = false;
     pool =

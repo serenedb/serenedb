@@ -47,6 +47,13 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 irs::analysis::BoundTokenizerOptions UnpackBoundOptions(std::string_view name,
                                                         std::string_view bytes);
 
+irs::analysis::TokenizerPoolRef PoolOf(
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions bound);
+
+irs::analysis::TokenizerPoolRef PoolOf(duckdb::DatabaseInstance& db,
+                                       std::string_view name,
+                                       std::string_view packed);
+
 class Tokenizer final {
  public:
   using Deleter = irs::analysis::TokenizerPool::Deleter;

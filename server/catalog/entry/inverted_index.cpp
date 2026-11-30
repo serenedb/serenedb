@@ -430,10 +430,8 @@ InvertedIndexConfig::InvertedIndexConfig(
     if (field.HasTextDictionary()) {
       SDB_ASSERT(!field.tokenizer.empty());
       resolved.tokenizer =
-        duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
-          irs::DuckDBEngine::Instance().instance(),
-          UnpackBoundOptions(absl::StrCat(field.text_dictionary),
-                             field.tokenizer));
+        PoolOf(irs::DuckDBEngine::Instance().instance(),
+               absl::StrCat(field.text_dictionary), field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;

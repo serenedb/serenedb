@@ -166,6 +166,22 @@ TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
             wildcard->Bind(context, duckdb::LogicalType::VARCHAR));
 }
 
+TEST(TokenizerEntry, DictionariesAndIndexFieldsWithOneBindingShareAPool) {
+  const auto make = [] {
+    return std::make_shared<Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerOptions{
+        NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
+  };
+  auto& context = sdb::test::EngineContext();
+  auto& db = duckdb::DatabaseInstance::GetDatabase(context);
+  const auto first = make()->Bind(context, duckdb::LogicalType::VARCHAR);
+  const auto second = make()->Bind(context, duckdb::LogicalType::VARCHAR);
+  EXPECT_EQ(first, second);
+  EXPECT_EQ(first, PoolOf(db, "dict", PackTokenizerOptions(first->Config())));
+  EXPECT_NE(first, make()->Bind(context, duckdb::LogicalType::BLOB));
+}
+
 TEST(TokenizerEntry, AnInfoThatWasNeverParsedCopies) {
   duckdb::CreateTokenizerInfo info;
   info.definition = "keyword()";

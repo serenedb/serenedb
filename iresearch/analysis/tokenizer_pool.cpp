@@ -28,57 +28,23 @@
 
 namespace irs::analysis {
 
-struct TokenizerPool::Core {
-  Core(duckdb::BufferPool& buffer_pool, size_t max_idle)
-    : max_idle{max_idle},
-      reservation{duckdb::MemoryTag::OBJECT_CACHE, buffer_pool} {}
-
-  std::vector<std::pair<Tokenizer::ptr, size_t>> Drain(
-    bool buffer_pool_alive) noexcept {
-    std::vector<std::pair<Tokenizer::ptr, size_t>> victims;
-    absl::MutexLock lock{&m};
-    std::swap(victims, idle);
-    bytes = 0;
-    if (buffer_pool_alive) [[likely]] {
-      reservation.Resize(0);
-    }
-    handle_registered = false;
-    return victims;
-  }
-
-  const size_t max_idle;
-  absl::Mutex m;
-  std::vector<std::pair<Tokenizer::ptr, size_t>> idle ABSL_GUARDED_BY(m);
-  duckdb::BufferPoolReservation reservation ABSL_GUARDED_BY(m);
-  size_t bytes ABSL_GUARDED_BY(m) = 0;
-  bool handle_registered ABSL_GUARDED_BY(m) = false;
-};
-
 class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
  public:
   static constexpr std::string_view ObjectType() {
     return "sdb_tokenizer_pool_shrink";
   }
 
-  ShrinkHandle(duckdb::weak_ptr<Core> core,
-               duckdb::shared_ptr<const TokenizerPool> cached, size_t bytes)
-    : _core{std::move(core)},
-      _cached{std::move(cached)},
-      _bytes{std::max<size_t>(bytes, 4096)} {}
+  ShrinkHandle(duckdb::shared_ptr<TokenizerPool> pool, size_t bytes)
+    : _pool{std::move(pool)}, _bytes{std::max<size_t>(bytes, 4096)} {}
 
-  ~ShrinkHandle() final {
-    if (auto core = _core.lock()) {
-      core->Drain(true);
-    }
-  }
+  ~ShrinkHandle() final { _pool->Drain(true); }
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
 
  private:
-  duckdb::weak_ptr<Core> _core;
-  duckdb::shared_ptr<const TokenizerPool> _cached;
+  duckdb::shared_ptr<TokenizerPool> _pool;
   size_t _bytes;
 };
 
@@ -97,36 +63,43 @@ size_t TokenizerPool::MaxIdle() noexcept {
 }
 
 TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
-                             BoundTokenizerOptions config, bool cached,
-                             size_t max_idle)
+                             BoundTokenizerOptions config, size_t max_idle)
   : _db{db.shared_from_this()},
     _config{std::move(config)},
     _handle_key{absl::StrCat(ShrinkHandle::ObjectType(), "-", absl::Hex{this})},
-    _core{duckdb::make_shared_ptr<Core>(
-      duckdb::BufferManager::GetBufferManager(db).GetBufferPool(), max_idle)},
-    _cached{cached} {}
+    _max_idle{max_idle},
+    _reservation{duckdb::MemoryTag::OBJECT_CACHE,
+                 duckdb::BufferManager::GetBufferManager(db).GetBufferPool()} {}
 
 TokenizerPool::~TokenizerPool() noexcept {
-  auto db = _db.lock();
-  auto victims = _core->Drain(db != nullptr);
-  if (db && !_cached) {
-    db->GetObjectCache().Delete(_handle_key);
+  const auto db = _db.lock();
+  Drain(db != nullptr);
+}
+
+TokenizerPool::Idle TokenizerPool::Drain(bool buffer_pool_alive) noexcept {
+  Idle victims;
+  absl::MutexLock lock{&_mutex};
+  std::swap(victims, _idle);
+  _bytes = 0;
+  if (buffer_pool_alive) [[likely]] {
+    _reservation.Resize(0);
   }
+  _handle_registered = false;
+  return victims;
 }
 
 TokenizerPool::Lease TokenizerPool::Acquire(
-  const duckdb::shared_ptr<const TokenizerPool>& pool,
+  const duckdb::shared_ptr<TokenizerPool>& pool,
   duckdb::optional_ptr<duckdb::ClientContext> context) {
   SDB_ASSERT(pool);
-  auto& core = *pool->_core;
   Tokenizer::ptr tokenizer;
   {
-    absl::MutexLock lock{&core.m};
-    if (!core.idle.empty()) {
-      tokenizer = std::move(core.idle.back().first);
-      core.bytes -= core.idle.back().second;
-      core.idle.pop_back();
-      core.reservation.Resize(core.bytes);
+    absl::MutexLock lock{&pool->_mutex};
+    if (!pool->_idle.empty()) {
+      tokenizer = std::move(pool->_idle.back().first);
+      pool->_bytes -= pool->_idle.back().second;
+      pool->_idle.pop_back();
+      pool->_reservation.Resize(pool->_bytes);
     }
   }
   if (!tokenizer) {
@@ -141,7 +114,7 @@ TokenizerPool::Lease TokenizerPool::Acquire(
   return lease;
 }
 
-void TokenizerPool::Release(const duckdb::shared_ptr<const TokenizerPool>& pool,
+void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
                             Tokenizer::ptr tokenizer) noexcept {
   SDB_ASSERT(tokenizer);
   tokenizer->Unbind();
@@ -149,33 +122,31 @@ void TokenizerPool::Release(const duckdb::shared_ptr<const TokenizerPool>& pool,
   if (!db) {
     return;
   }
-  auto& core = *pool->_core;
   size_t handle_bytes = 0;
   {
-    absl::MutexLock lock{&core.m};
-    if (core.idle.size() >= core.max_idle) {
+    absl::MutexLock lock{&pool->_mutex};
+    if (pool->_idle.size() >= pool->_max_idle) {
       return;
     }
     const size_t bytes = tokenizer->MemoryUsage();
-    core.bytes += bytes;
-    core.reservation.Resize(core.bytes);
-    core.idle.emplace_back(std::move(tokenizer), bytes);
-    if (!core.handle_registered) {
-      core.handle_registered = true;
-      handle_bytes = std::max<size_t>(core.bytes, 1);
+    pool->_bytes += bytes;
+    pool->_reservation.Resize(pool->_bytes);
+    pool->_idle.emplace_back(std::move(tokenizer), bytes);
+    if (!pool->_handle_registered) {
+      pool->_handle_registered = true;
+      handle_bytes = std::max<size_t>(pool->_bytes, 1);
     }
   }
   if (handle_bytes != 0) {
     db->GetObjectCache().Put(
       pool->_handle_key,
-      duckdb::make_shared_ptr<ShrinkHandle>(
-        pool->_core, pool->_cached ? pool : nullptr, handle_bytes));
+      duckdb::make_shared_ptr<ShrinkHandle>(pool, handle_bytes));
   }
 }
 
-size_t TokenizerPool::IdleCount() const {
-  absl::MutexLock lock{&_core->m};
-  return _core->idle.size();
+size_t TokenizerPool::IdleCount() {
+  absl::MutexLock lock{&_mutex};
+  return _idle.size();
 }
 
 }  // namespace irs::analysis

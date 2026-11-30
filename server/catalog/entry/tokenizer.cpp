@@ -20,6 +20,8 @@
 
 #include "catalog/entry/tokenizer.h"
 
+#include <absl/strings/str_cat.h>
+
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -54,6 +56,28 @@ irs::analysis::BoundTokenizerOptions UnpackBoundOptions(
     "text search dictionary", name, bytes);
 }
 
+namespace {
+
+std::string BoundKey(std::string_view packed) {
+  return absl::StrCat(std::string_view{"\0", 1}, packed);
+}
+
+}  // namespace
+
+irs::analysis::TokenizerPoolRef PoolOf(
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions bound) {
+  return irs::analysis::TokenizerPool::Get(
+    db, BoundKey(PackTokenizerOptions(bound)),
+    [&] { return std::move(bound); });
+}
+
+irs::analysis::TokenizerPoolRef PoolOf(duckdb::DatabaseInstance& db,
+                                       std::string_view name,
+                                       std::string_view packed) {
+  return irs::analysis::TokenizerPool::Get(
+    db, BoundKey(packed), [&] { return UnpackBoundOptions(name, packed); });
+}
+
 TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
                                              duckdb::SchemaCatalogEntry& schema,
                                              duckdb::CreateTokenizerInfo& info)
@@ -82,7 +106,7 @@ irs::analysis::TokenizerPoolRef Tokenizer::Bind(
     .client = context,
     .row_alone = connector::ComputedFromRowAlone,
   };
-  auto pool = duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
+  auto pool = PoolOf(
     duckdb::DatabaseInstance::GetDatabase(context),
     irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx));
   const absl::MutexLock lock{&_mutex};

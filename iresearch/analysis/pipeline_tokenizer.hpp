@@ -87,9 +87,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       sub->Unbind();
     }
     for (auto& link : _links) {
-      if (!link->writer.Empty()) [[unlikely]] {
-        link->writer.Discard();
-      }
+      link->writer.Discard();
     }
   }
 

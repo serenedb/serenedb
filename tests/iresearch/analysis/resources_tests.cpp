@@ -139,8 +139,8 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
 }
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
-  const auto small = duckdb::make_shared_ptr<TokenizerPool>(
-    *db.instance, KeywordConfig(), false, 2);
+  const auto small =
+    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig(), 2);
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 3; ++i) {
     leases.push_back(TokenizerPool::Acquire(small, nullptr));
@@ -173,38 +173,6 @@ TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_EQ(0u, object_cache.GetEntryCount());
   EXPECT_EQ(before, pool.GetUsedMemory());
-}
-
-TEST_F(SharedResourcesTest, owned_pool_dies_with_its_holder) {
-  const auto before = pool.GetUsedMemory();
-  auto own =
-    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig());
-  auto other =
-    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig());
-  Recycle(own);
-  Recycle(other);
-  EXPECT_EQ(2u, object_cache.GetEntryCount());
-  EXPECT_EQ(0u, cache.GetEntryCount());
-  own.reset();
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
-  EXPECT_EQ(1u, other->IdleCount());
-  other.reset();
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
-  EXPECT_EQ(before, pool.GetUsedMemory());
-}
-
-TEST_F(SharedResourcesTest,
-       owned_pool_idle_instances_yield_to_memory_pressure) {
-  const auto own =
-    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig());
-  Recycle(own);
-  EXPECT_EQ(1u, own->IdleCount());
-  object_cache.EvictToReduceMemory(size_t{1} << 40);
-  EXPECT_EQ(0u, own->IdleCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
-  Recycle(own);
-  EXPECT_EQ(1u, own->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
 }
 
 TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {

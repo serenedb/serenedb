@@ -875,23 +875,13 @@ void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
 void ValidateColumn(std::string_view column_name,
                     const duckdb::LogicalType& col_type,
                     const irs::analysis::TokenizerOptions& definition) {
-  const bool geopoint =
-    std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
-      definition.config);
-  if (geopoint ||
+  if (std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+        definition.config) ||
       std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
         definition.config)) {
     if (col_type.id() == duckdb::LogicalTypeId::GEOMETRY) {
       ValidateGeometryCRS84(col_type,
                             absl::StrCat("Column '", column_name, "'"));
-      if (geopoint) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the analyzer is geopoint; geopoint's "
-                  "latitude/longitude paths are JSON-only -- use a geojson "
-                  "analyzer for GEOMETRY columns"));
-      }
     } else if (!col_type.IsJSONType()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

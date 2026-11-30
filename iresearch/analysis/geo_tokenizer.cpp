@@ -184,11 +184,13 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
 
 duckdb::LogicalTypeId GeoPointTokenizer::TermType(
   const Options& /*options*/, const duckdb::LogicalType& input) {
-  if (input.id() != duckdb::LogicalTypeId::VARCHAR &&
-      input.id() != duckdb::LogicalTypeId::GEOMETRY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG(type_name(), ": takes JSON text or GEOMETRY, ",
-                            "not ", input.ToString()));
+  if (input.id() != duckdb::LogicalTypeId::VARCHAR) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(type_name(), ": takes JSON text, not ", input.ToString()),
+      ERR_HINT(input.id() == duckdb::LogicalTypeId::GEOMETRY
+                 ? "Use encode_geojson for GEOMETRY values."
+                 : ""));
   }
   return duckdb::LogicalTypeId::BLOB;
 }

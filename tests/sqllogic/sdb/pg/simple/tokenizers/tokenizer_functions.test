@@ -375,6 +375,13 @@ HINT: Use the S2Point or the source coding.
 
 
 statement error
+SELECT ts_lexize(encode_geopoint(), 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
+----
+db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
+
+
+statement error
 SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.

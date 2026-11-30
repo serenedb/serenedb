@@ -68,7 +68,8 @@ CREATE TABLE g4_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 statement error
 CREATE INDEX g4_reject_geo_g ON g4_g USING inverted(pk, g geopoint_dict);
 ----
-db error: ERROR: Column 'g' is GEOMETRY but the analyzer is geopoint; geopoint's latitude/longitude paths are JSON-only -- use a geojson analyzer for GEOMETRY columns
+db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # Non-JSON / non-GEOMETRY scalars: generic geo-analyzer column-type rejection.
@@ -211,14 +212,15 @@ db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOME
 statement error
 CREATE INDEX g12_reject_geo_g ON g12_reject USING inverted(pk, g geopoint_dict);
 ----
-db error: ERROR: Column 'g' is GEOMETRY but the analyzer is geopoint; geopoint's latitude/longitude paths are JSON-only -- use a geojson analyzer for GEOMETRY columns
+db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # ============================================================================
 # g18 -- Geo non-CRS84 rejection for geo_src_dict and geopoint_dict
 #
 # ValidateColumn (server/connector/inverted_index_bind.cpp) runs ValidateGeometryCRS84
-# *first* inside the GEOMETRY branch, before the geopoint-on-GEOMETRY check.
+# *first*, before the geopoint tokenizer refuses GEOMETRY.
 # So for geopoint_dict on a GEOMETRY column the JSON-only error is only
 # reachable when the CRS already passes CRS84 validation -- g4 already pins
 # that case on a valid GEOMETRY('OGC:CRS84') column. Here we pin the two CRS84

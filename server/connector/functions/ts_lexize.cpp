@@ -295,6 +295,9 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
     bind->state = std::move(pool);
     fn.SetFunctionCallback(ConstantFn);
     fn.SetInitStateCallback(InitTsLexizeLocalState);
+    if (irs::analysis::RunsSql(entry->Config())) {
+      fn.SetFallible();
+    }
     return bind;
   }
   if (!input.TryGetConstant(0)) {

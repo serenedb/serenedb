@@ -442,6 +442,9 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   if (built) {
     const auto probe = irs::analysis::TokenizerPool::Acquire(pool, context);
   }
+  if (binds_sql) {
+    fn.SetFallible();
+  }
 
   fn.SetReturnType(
     duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));

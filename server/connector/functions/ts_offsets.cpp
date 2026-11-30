@@ -379,6 +379,9 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
       ERR_MSG("ts_offsets(): text search dictionary not found: ", dict_name));
   }
 
+  if (irs::analysis::RunsSql(dict->Config())) {
+    input.GetBoundFunction().SetFallible();
+  }
   auto bind = duckdb::make_uniq<OffsetsBindData>();
   bind->dict_tokenizer =
     dict->GetTokenizer()->Bind(context, duckdb::LogicalType::VARCHAR);

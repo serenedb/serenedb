@@ -152,6 +152,7 @@ class Log {
   };
 
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
+  static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
   static std::string ChunkName(uint64_t number);
   static bool HasSnapshot(duckdb::FileSystem& fs, const std::string& snapshot);

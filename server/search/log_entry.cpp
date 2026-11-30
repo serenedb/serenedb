@@ -31,6 +31,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -51,6 +52,16 @@ namespace {
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("search log: ", what));
+}
+
+void CheckVersion(std::string_view part, uint64_t id, uint64_t version) {
+  if (version != irs::kStorageVersion) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("the ", part, " files of segment ", irs::FileName(id),
+              " were written in storage version ", version,
+              ", and this build reads only version ", irs::kStorageVersion));
+  }
 }
 
 void WriteMask(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
@@ -546,6 +557,10 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
               file.WriteProperty<uint32_t>(101, "footer", sizes.footer);
             });
           });
+        segment.WritePropertyWithDefault<uint64_t>(
+          105, "columns_version", files.columns_version, irs::kStorageVersion);
+        segment.WritePropertyWithDefault<uint64_t>(
+          106, "index_version", files.index_version, irs::kStorageVersion);
       });
     });
   object.WriteOptionalList(
@@ -607,7 +622,18 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         if (files.kinds >= (1U << kind)) {
           Corrupted("fewer files than the kinds of a segment");
         }
+        files.columns_version =
+          segment.ReadPropertyWithExplicitDefault<uint64_t>(
+            105, "columns_version", irs::kStorageVersion);
+        files.index_version = segment.ReadPropertyWithExplicitDefault<uint64_t>(
+          106, "index_version", irs::kStorageVersion);
         if (replay) {
+          if ((files.kinds & irs::kColumnFiles) != 0) {
+            CheckVersion("column", files.columns, files.columns_version);
+          }
+          if ((files.kinds & irs::kIndexFiles) != 0) {
+            CheckVersion("index", files.index, files.index_version);
+          }
           replay->Add(added);
         }
       });

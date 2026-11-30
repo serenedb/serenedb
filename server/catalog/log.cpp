@@ -33,8 +33,8 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/common/query_context.hpp>
-#include <duckdb_versions/storage_version.hpp>
 #include <filesystem>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
@@ -78,8 +78,8 @@ constexpr size_t kRecordMaxGrowth = size_t{64} << 20;
 constexpr size_t kChunkNameBytes = 16;
 constexpr std::string_view kReplacingSuffix = ".tmp";
 constexpr size_t kIoBytes = size_t{1} << 20;
-constexpr auto kSnapshotVersion =
-  static_cast<uint64_t>(duckdb::StorageVersion::SDB_LATEST);
+constexpr uint64_t kChunkRecordBytes =
+  Log::kChunkBytes - Log::kChunkHeaderBytes;
 constexpr uint64_t kMaxRecordBytes = std::numeric_limits<uint32_t>::max();
 
 std::string_view View(const void* data, size_t size) {
@@ -160,17 +160,37 @@ Log::Identity IdentityOf(const SnapshotHeader& header) {
           .mock_nonce = header.mock_nonce};
 }
 
+void CheckVersion(std::string_view file, const std::string& path,
+                  uint64_t version) {
+  if (version != irs::kStorageVersion) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(file, " '", path, "' was written in storage version ", version,
+              ", and this build reads only version ", irs::kStorageVersion));
+  }
+}
+
+bool HasWalHeader(const std::string& path, std::span<const uint8_t> bytes) {
+  if (bytes.size() < Log::kChunkHeaderBytes) {
+    return false;
+  }
+  const auto version = Load<uint64_t>(bytes, 0);
+  if (version == 0) {
+    return false;
+  }
+  CheckVersion("WAL file", path, version);
+  return true;
+}
+
+void WriteWalHeader(duckdb::FileHandle& file) {
+  auto version = irs::kStorageVersion;
+  file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
+}
+
 SnapshotHeader CheckHeader(const std::string& path,
                            std::span<const uint8_t> record) {
   if (record.size() >= sizeof(uint64_t)) {
-    const auto version = Load<uint64_t>(record, 0);
-    if (version != kSnapshotVersion) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("snapshot '", path, "' was written in storage version ",
-                version, ", and this build reads only version ",
-                kSnapshotVersion));
-    }
+    CheckVersion("snapshot", path, Load<uint64_t>(record, 0));
   }
   if (record.size() != sizeof(SnapshotHeader)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -412,7 +432,11 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
     const bool first = scanned.chain.empty();
     const auto begin = first ? snapshot.begin : scanned.end;
     const auto from = static_cast<size_t>(scanned.end - begin);
-    auto bytes = ReadFile(fs, fs.JoinPath(dir, Log::ChunkName(number)));
+    const auto path = fs.JoinPath(dir, Log::ChunkName(number));
+    auto bytes = ReadFile(fs, path);
+    if (bytes && !HasWalHeader(path, *bytes)) {
+      bytes.reset();
+    }
     if (first && !bytes && past.exists && snapshot.clean == 0) {
       ThrowDamaged(dir,
                    absl::StrCat("the snapshot continues in WAL file ", number,
@@ -420,18 +444,19 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
                                 "LSN ",
                                 snapshot.covered, " are not here"));
     }
-    if (first && bytes && bytes->size() < from) {
-      ThrowDamaged(
-        dir, absl::StrCat("WAL file ", number, " ends before LSN ",
-                          snapshot.covered, ", which the snapshot covers"));
-    }
     if (!bytes) {
       scanned.next = number;
       break;
     }
+    const auto records = std::span{*bytes}.subspan(Log::kChunkHeaderBytes);
+    if (first && records.size() < from) {
+      ThrowDamaged(
+        dir, absl::StrCat("WAL file ", number, " ends before LSN ",
+                          snapshot.covered, ", which the snapshot covers"));
+    }
     const auto base = begin + from;
     const auto parsed =
-      from + ParseRecords(std::span{*bytes}.subspan(from), base,
+      from + ParseRecords(records.subspan(from), base,
                           [&](size_t record_begin, size_t record_end,
                               std::span<uint8_t> payload) {
                             log_record(base + record_begin, base + record_end,
@@ -444,7 +469,7 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
     scanned.end = begin + parsed;
     scanned.chain.push_back({.number = number, .begin = begin});
     last = std::move(*bytes);
-    last_parsed = parsed;
+    last_parsed = Log::kChunkHeaderBytes + parsed;
   }
   auto dirty = last.size();
   while (dirty > last_parsed && last[dirty - 1] == 0) {
@@ -541,7 +566,8 @@ void Log::Discard(duckdb::FileSystem& fs, const std::string& dir,
       fs.OpenFile(fs.JoinPath(dir, ChunkName(past.header.number)),
                   duckdb::FileFlags::FILE_FLAGS_WRITE |
                     duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
-    ZeroFill(*file, 0, kChunkBytes);
+    WriteWalHeader(*file);
+    ZeroFill(*file, kChunkHeaderBytes, kChunkBytes);
     file->Sync();
   }
   fs.SyncDirectory(dir);
@@ -563,7 +589,11 @@ duckdb::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number,
                      duckdb::FileFlags::FILE_FLAGS_WRITE |
                      (create ? duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW
                              : duckdb::FileOpenFlags{});
-  return _fs.OpenFile(ChunkPath(number), flags);
+  auto file = _fs.OpenFile(ChunkPath(number), flags);
+  if (create) {
+    WriteWalHeader(*file);
+  }
+  return file;
 }
 
 void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
@@ -662,7 +692,8 @@ Log::Range Log::Reserve(size_t payload_size) {
   SDB_ASSERT(!_chunks.empty());
   for (;;) {
     const auto current = _chunks.rbegin()->first;
-    if (_reserved == current || _reserved - current + bytes <= kChunkBytes) {
+    if (_reserved == current ||
+        _reserved - current + bytes <= kChunkRecordBytes) {
       break;
     }
     if (_preparing) {
@@ -732,7 +763,7 @@ void Log::PrepareNext() {
     }
   };
   file = OpenChunk(number, true);
-  ZeroFill(*file, 0, kChunkBytes);
+  ZeroFill(*file, kChunkHeaderBytes, kChunkBytes);
   file->Sync();
   SyncDirectory();
   ready = true;
@@ -762,7 +793,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
   record.SetFrame(std::span<const uint8_t, sizeof(Header)>{
     reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
   try {
-    auto offset = range.begin - range.chunk->begin;
+    auto offset = kChunkHeaderBytes + (range.begin - range.chunk->begin);
     for (const auto part : record.Framed()) {
       range.chunk->file->Write(duckdb::QueryContext{},
                                const_cast<void*>(part.data()), part.size(),
@@ -921,7 +952,7 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
                         std::span<const RecordBuffer> records, CatalogPart part,
                         Compact compact, bool clean) {
   absl::MutexLock files{&_files_mutex};
-  SnapshotHeader header{.version = kSnapshotVersion,
+  SnapshotHeader header{.version = irs::kStorageVersion,
                         .covered = covered,
                         .clean = clean ? uint64_t{1} : uint64_t{0},
                         .oids = oids,

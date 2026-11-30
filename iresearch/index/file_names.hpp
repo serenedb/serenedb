@@ -27,12 +27,16 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <duckdb_versions/storage_version.hpp>
 #include <string>
 #include <vector>
 
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
+
+inline constexpr uint64_t kStorageVersion =
+  static_cast<uint64_t>(duckdb::StorageVersion::SDB_LATEST);
 
 inline constexpr uint8_t kColFile = 1 << 0;
 inline constexpr uint8_t kIdxFile = 1 << 1;
@@ -66,6 +70,8 @@ struct SegmentFiles {
 
   uint64_t columns = 0;
   uint64_t index = 0;
+  uint64_t columns_version = kStorageVersion;
+  uint64_t index_version = kStorageVersion;
   uint8_t kinds = 0;
   SegmentFileSizes sizes;
 };

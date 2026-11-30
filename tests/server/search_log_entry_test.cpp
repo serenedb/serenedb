@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -33,6 +34,7 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -266,6 +268,64 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
                                 stream);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
+}
+
+StoreDelta Added(uint64_t columns_version) {
+  StoreDelta delta;
+  auto& added = delta.add.emplace_back();
+  added.files = {.columns = 1,
+                 .index = 2,
+                 .columns_version = columns_version,
+                 .kinds = irs::kColFile | irs::kIdxFile};
+  added.files.sizes[irs::KindIndex(irs::kColFile)] = {.file = 100,
+                                                      .footer = 10};
+  added.files.sizes[irs::KindIndex(irs::kIdxFile)] = {.file = 200,
+                                                      .footer = 20};
+  added.rows = 5;
+  return delta;
+}
+
+void Replay(std::string record, sdb::search::StoreReplay* replay) {
+  duckdb::DuckDB db{nullptr};
+  duckdb::Connection connection{db};
+  auto& context = *connection.context;
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+  duckdb::BinaryDeserializer object{stream};
+  object.Begin();
+  sdb::search::ReplayStoreDelta(
+    context, replay,
+    replay ? &duckdb::Catalog::GetSystemCatalog(context) : nullptr, object,
+    stream);
+  object.End();
+}
+
+TEST(SearchLogEntry, ASegmentOfTheStorageVersionRecordsNoVersion) {
+  const auto current = Record(Added(irs::kStorageVersion));
+  EXPECT_LT(current.size(), Record(Added(irs::kStorageVersion - 1)).size());
+  sdb::search::StoreReplay replay;
+  Replay(current, &replay);
+  ASSERT_EQ(replay.Segments().size(), 1u);
+  const auto& files = replay.Segments().begin()->second.logged.files;
+  EXPECT_EQ(files, Added(irs::kStorageVersion).add.front().files);
+}
+
+TEST(SearchLogEntry, ASegmentOfAnotherVersionIsRefused) {
+  const auto other = Record(Added(irs::kStorageVersion - 1));
+  Replay(other, nullptr);
+  sdb::search::StoreReplay replay;
+  try {
+    Replay(other, &replay);
+    ADD_FAILURE() << "replayed a segment of another storage version";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(std::string_view{e.what()},
+              absl::StrCat("the column files of segment 0000000000000001 were "
+                           "written in storage version ",
+                           irs::kStorageVersion - 1,
+                           ", and this build reads only version ",
+                           irs::kStorageVersion));
+  }
+  EXPECT_TRUE(replay.Segments().empty());
 }
 
 TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {

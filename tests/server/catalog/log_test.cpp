@@ -29,6 +29,7 @@
 #include <duckdb/common/local_file_system.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
@@ -208,7 +209,8 @@ TEST_F(LogTest, ChunksAfterALostTailAreRemoved) {
     WriteUnsynced(*log, Half('E'));
   }
   EXPECT_TRUE(std::filesystem::exists(Chunk(2)));
-  Overwrite(0, lost.begin, std::string(lost.end - lost.begin, '\0'));
+  Overwrite(0, Log::kChunkHeaderBytes + lost.begin,
+            std::string(lost.end - lost.begin, '\0'));
   {
     auto log = Open();
     EXPECT_EQ(_records, std::vector{Payload('A')});
@@ -343,6 +345,7 @@ TEST_F(LogTest, ASnapshotOfAnotherVersionIsRefused) {
     uint64_t number;
     Lsn begin;
     uint64_t clean;
+    uint64_t oids;
     std::array<uint8_t, UniqueId::kBytes> server_id;
     std::array<uint8_t, 32> mock_nonce;
   };
@@ -352,8 +355,8 @@ TEST_F(LogTest, ASnapshotOfAnotherVersionIsRefused) {
   {
     Open()->Append(Bytes(payload));
   }
-  Damage(SnapshotPath(),
-         ReadBytes(0, 0, RecordBuffer::kFrameBytes + payload.size()));
+  Damage(SnapshotPath(), ReadBytes(0, Log::kChunkHeaderBytes,
+                                   RecordBuffer::kFrameBytes + payload.size()));
   try {
     Open();
     ADD_FAILURE() << "the snapshot was read";
@@ -362,6 +365,52 @@ TEST_F(LogTest, ASnapshotOfAnotherVersionIsRefused) {
               std::string_view::npos)
       << e.what();
   }
+}
+
+TEST_F(LogTest, EveryWalFileStartsWithTheStorageVersion) {
+  {
+    auto log = Open();
+    log->Append(Bytes(Half('A')));
+    log->Append(Bytes(Half('B')));
+  }
+  const auto version = irs::kStorageVersion;
+  const std::string expected{reinterpret_cast<const char*>(&version),
+                             sizeof(version)};
+  EXPECT_EQ(ReadBytes(0, 0, Log::kChunkHeaderBytes), expected);
+  EXPECT_EQ(ReadBytes(1, 0, Log::kChunkHeaderBytes), expected);
+}
+
+TEST_F(LogTest, AWalFileOfAnotherVersionIsRefused) {
+  {
+    Open()->Append(Bytes(Payload('A')));
+  }
+  const auto other = irs::kStorageVersion + 1;
+  Overwrite(0, 0,
+            std::string{reinterpret_cast<const char*>(&other), sizeof(other)});
+  try {
+    Open();
+    ADD_FAILURE() << "the WAL was replayed";
+  } catch (const irs::SqlException& e) {
+    EXPECT_NE(std::string_view{e.what()}.find(
+                absl::StrCat("was written in storage version ", other)),
+              std::string_view::npos)
+      << e.what();
+  }
+}
+
+TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
+  {
+    Open()->Append(Bytes(Payload('A')));
+  }
+  Damage(Chunk(1), std::string(2 * Log::kChunkHeaderBytes, '\0'));
+  {
+    auto log = Open();
+    EXPECT_EQ(_records, std::vector{Payload('A')});
+    EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
+    log->Append(Bytes(Payload('B')));
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
 }
 
 TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
@@ -498,7 +547,8 @@ TEST_F(LogTest, ARecordCopiedToAnotherLsnIsNotReplayed) {
     a = log->Append(Bytes(Payload('A')));
     b = log->Append(Bytes(Payload('B')));
   }
-  Overwrite(0, b, ReadBytes(0, a, b - a));
+  Overwrite(0, Log::kChunkHeaderBytes + b,
+            ReadBytes(0, Log::kChunkHeaderBytes + a, b - a));
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
 }

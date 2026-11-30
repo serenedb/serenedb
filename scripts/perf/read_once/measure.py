@@ -23,6 +23,7 @@ import psycopg
 HEADER = struct.Struct("<II")
 U32 = struct.Struct("<I")
 SNAPSHOT_HEADER = struct.Struct("<6Q16s32s")
+WAL_HEADER = struct.Struct("<Q")
 SEGMENT_SUFFIXES = (".col", ".idx", ".doc", ".pos", ".pay", ".nrm")
 FOOTER_SUFFIXES = (".col", ".idx")
 SIZE_BUCKETS = [
@@ -388,7 +389,8 @@ def parse_wal(datadir, blobs, tag):
         if not path.exists():
             break
         buf = path.read_bytes()
-        payloads, end = parse_records(buf, covered - begin if chunks == 0 else 0)
+        payloads, end = parse_records(
+            buf, WAL_HEADER.size + (covered - begin if chunks == 0 else 0))
         if chunks and not payloads:
             break
         chunks += 1

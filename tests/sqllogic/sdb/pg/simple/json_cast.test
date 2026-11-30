@@ -56,3 +56,16 @@ SELECT json FROM read_json_objects('${__TEST_DIR__}/json_types.json') ORDER BY j
 json
 {"id":1,"x":null,"m":null,"p":null,"r":null}
 {"id":2,"x":"<a/>","m":1.50,"p":{"x":1.0,"y":2.0},"r":{"nonempty":true,"lower_finite":true,"lower":1,"lower_exclusive":false,"upper_infinite":false,"upper":3,"upper_inclusive":false}}
+
+
+query
+SELECT jsonin('{"a": [1, 2.5, "x", true, null]}') AS j;
+----
+j
+{"a": [1, 2.5, "x", true, null]}
+
+
+statement error
+SELECT jsonin('{"a": }');
+----
+db error: ERROR: Invalid input syntax for type json: {"a": }

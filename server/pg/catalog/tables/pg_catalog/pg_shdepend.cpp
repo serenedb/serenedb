@@ -64,9 +64,9 @@ class PgShdepend final : public SystemTableScan<kPgShdependSql> {
       return;
     }
     VisitRoleReferences(
-      Context(), role.oid, &Role(),
+      Context(), role.oid, Role(),
       [&](const RoleReference& reference, absl::FunctionRef<std::string()>) {
-        if (reference.classid != kInvalidOid) {
+        if (reference.shown && reference.classid != kInvalidOid) {
           Emit<kDependency>({reference.dbid, reference.classid, reference.objid,
                              reference.objsubid, role.oid, reference.deptype});
         }

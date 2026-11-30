@@ -515,10 +515,9 @@ std::optional<ObjectTarget> FunctionTarget(
     found = {.entry = &macro, .macro = macro.FindOverload(oid).get()};
   }
   if (found.macro) {
-    return ObjectTarget{
-      .entry = found.entry,
-      .permissions = &duckdb::PermissionsOf(
-        {*found.entry, found.entry->OverloadPermissions(*found.macro)})};
+    return ObjectTarget{.entry = found.entry,
+                        .permissions = &duckdb::PermissionsOf(
+                          found.entry->OverloadTarget(*found.macro))};
   }
   if (found.entry) {
     return std::nullopt;

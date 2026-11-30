@@ -80,6 +80,9 @@ struct InfoColumn {
       if (array) {
         entry = scan.FindById(TypeElementOid(described.oid));
       }
+      if (entry && !scan.Shows(*entry)) {
+        entry = nullptr;
+      }
       return info.emplace(
         ColumnTypeInfo{.described = described, .entry = entry, .array = array});
     }

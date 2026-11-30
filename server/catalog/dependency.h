@@ -99,6 +99,8 @@ void CollectNamingDependents(duckdb::CatalogTransaction transaction,
 void RefuseDependents(const duckdb::CatalogEntry& subject,
                       const NamingDependents& dependents);
 
+std::string OtherObjects(size_t count);
+
 void SetDefaults(duckdb::CatalogTransaction transaction,
                  duckdb::Catalog& catalog,
                  std::vector<PendingDefault>& defaults);

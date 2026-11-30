@@ -608,12 +608,16 @@ class SystemScan {
   duckdb::ClientContext& Context() const noexcept { return _context; }
   const duckdb::RoleAccess& Role() const noexcept { return _role; }
   uint64_t Viewer() const noexcept { return _viewer; }
-  bool Shows(duckdb::CatalogEntry& entry) const {
+  bool Shows(const duckdb::CatalogEntry& entry) const {
     return _retriever.Shows(entry);
   }
-  bool Shows(duckdb::CatalogEntry& entry,
+  bool Shows(const duckdb::CatalogEntry& entry,
              const duckdb::SchemaView& schema) const {
     return _retriever.Shows(entry, schema);
+  }
+  bool ShowsOverload(const duckdb::MacroCatalogEntry& macro,
+                     const duckdb::MacroFunction& overload) const {
+    return _retriever.ShowsOverload(macro, overload);
   }
   duckdb::SchemaView View(const duckdb::SchemaCatalogEntry& schema) const {
     return _retriever.View(schema);

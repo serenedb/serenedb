@@ -54,7 +54,7 @@ SELECT (SELECT count(*) FROM pg_proc WHERE proname = 'lvrt_f') AS functions,
        (SELECT count(*) FROM pg_type WHERE typname = 'lvrt_ty') AS types;
 ----
 functions	types
-2	1
+1	1
 
 
 statement ok

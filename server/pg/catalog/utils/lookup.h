@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
@@ -82,6 +83,8 @@ inline ObjectName NameOf(duckdb::CatalogTransaction transaction,
 }
 
 bool Shown(const Session& session, duckdb::CatalogEntry& entry);
+bool Shown(const Session& session, const duckdb::MacroCatalogEntry& macro,
+           const duckdb::MacroFunction& overload);
 duckdb::optional_ptr<duckdb::CatalogEntry> InternalEntryByOid(
   const Session& session, uint64_t oid);
 duckdb::optional_ptr<duckdb::CatalogEntry> EntryByOid(const Session& session,

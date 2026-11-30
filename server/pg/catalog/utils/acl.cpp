@@ -28,6 +28,7 @@
 
 #include <array>
 #include <duckdb/catalog/catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
@@ -36,6 +37,7 @@
 #include <duckdb/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <tuple>
@@ -266,15 +268,12 @@ std::string DescribeDefaultAcl(duckdb::ClientContext& context,
 
 void VisitRoleReferences(
   duckdb::ClientContext& context, duckdb::idx_t role,
-  const duckdb::RoleAccess* viewer,
+  const duckdb::RoleAccess& viewer,
   absl::FunctionRef<void(const RoleReference& reference,
                          absl::FunctionRef<std::string()> describe)>
     visitor) {
   using enum duckdb::CatalogType;
-  const auto shown = [&](duckdb::CatalogEntry& object) {
-    return !viewer ||
-           duckdb::CatalogEntryRetriever(context, *viewer).Shows(object);
-  };
+  const duckdb::CatalogEntryRetriever retriever{context, viewer};
   const auto names = [&](std::span<const duckdb::AclItem> acl) {
     return absl::c_any_of(acl, [&](const duckdb::AclItem& item) {
       return item.grantee == role || item.grantor == role;
@@ -290,15 +289,20 @@ void VisitRoleReferences(
   const auto cluster_transaction = cluster.GetCatalogTransaction(context);
   for (const auto& db :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
-    if (viewer && !duckdb::CatalogEntryRetriever(context, *viewer).Shows(*db)) {
-      continue;
-    }
+    const bool database_shown = retriever.Shows(*db);
     auto& database = db->GetCatalog().Cast<catalog::SereneDBCatalog>();
     const auto transaction = database.GetCatalogTransaction(context);
     const auto entry = [&](duckdb::CatalogEntry& object) {
-      if (object.type == INDEX_ENTRY || !shown(object)) {
+      if (object.type == INDEX_ENTRY) {
         return;
       }
+      std::optional<bool> object_shown;
+      const auto shown = [&] {
+        if (!object_shown) {
+          object_shown = database_shown && retriever.Shows(object);
+        }
+        return *object_shown;
+      };
       const auto classid = duckdb::ObjectKindOf(object.type).pg_class;
       duckdb::idx_t overload = 0;
       const duckdb::Identifier* column = nullptr;
@@ -314,15 +318,20 @@ void VisitRoleReferences(
           if (reference.overload_oid) {
             if (reference.overload_oid != overload) {
               overload = reference.overload_oid;
-              visitor({db->oid, kPgProcTable, overload, 0, deptype}, [&] {
-                return DescribeObject(context, kPgProcTable, overload, 0);
-              });
+              const auto& macro = object.Cast<duckdb::MacroCatalogEntry>();
+              visitor({db->oid, kPgProcTable, overload, 0, deptype,
+                       shown() && retriever.ShowsOverload(
+                                    macro, *macro.FindOverload(overload))},
+                      [&] {
+                        return DescribeObject(context, kPgProcTable, overload,
+                                              0);
+                      });
             }
           } else if (!reference.column) {
             if (!named) {
               named = true;
               owned = deptype == 'o';
-              visitor({db->oid, classid, object.oid, 0, deptype},
+              visitor({db->oid, classid, object.oid, 0, deptype, shown()},
                       [&] { return DescribeObject(context, object); });
             }
           } else if (!owned && reference.column.get() != column) {
@@ -335,9 +344,10 @@ void VisitRoleReferences(
                            .GetColumns()
                            .GetColumn(*column));
             if (attnum) {
-              visitor({db->oid, classid, object.oid, attnum, 'a'}, [&] {
-                return DescribeObject(context, classid, object.oid, attnum);
-              });
+              visitor(
+                {db->oid, classid, object.oid, attnum, 'a', shown()}, [&] {
+                  return DescribeObject(context, classid, object.oid, attnum);
+                });
             }
           }
           return false;
@@ -354,34 +364,39 @@ void VisitRoleReferences(
       [&](const duckdb::DefaultAcl& row,
           duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
         const char deptype = row.role == role ? 'o' : names(row.acl) ? 'a' : 0;
-        if (!deptype || (schema && !shown(*schema))) {
+        if (!deptype) {
           return;
         }
-        visitor({record->oid, kPgDefaultAclTable, row.oid, 0, deptype}, [&] {
-          return DescribeDefaultAcl(
-            context, row,
-            schema ? std::string_view{schema->name.GetIdentifierName()}
-                   : std::string_view{});
-        });
+        visitor({record->oid, kPgDefaultAclTable, row.oid, 0, deptype,
+                 database_shown && (!schema || retriever.Shows(*schema))},
+                [&] {
+                  return DescribeDefaultAcl(
+                    context, row,
+                    schema ? std::string_view{schema->name.GetIdentifierName()}
+                           : std::string_view{});
+                });
       });
   }
   cluster.Set(DATABASE_ENTRY)
     .Scan(cluster_transaction, [&](duckdb::CatalogEntry& database) {
-      if (const auto deptype = use(database.permissions);
-          deptype && shown(database)) {
-        visitor({kInvalidOid, kPgDatabaseTable, database.oid, 0, deptype}, [&] {
-          return absl::StrCat("database ", database.name.GetIdentifierName());
-        });
+      if (const auto deptype = use(database.permissions)) {
+        visitor({kInvalidOid, kPgDatabaseTable, database.oid, 0, deptype,
+                 retriever.Shows(database)},
+                [&] {
+                  return absl::StrCat("database ",
+                                      database.name.GetIdentifierName());
+                });
       }
     });
   cluster.Set(TABLESPACE_ENTRY)
     .Scan(cluster_transaction, [&](duckdb::CatalogEntry& tablespace) {
       if (const auto deptype = use(tablespace.permissions)) {
-        visitor({kInvalidOid, kPgTablespaceTable, tablespace.oid, 0, deptype},
-                [&] {
-                  return absl::StrCat("tablespace ",
-                                      tablespace.name.GetIdentifierName());
-                });
+        visitor(
+          {kInvalidOid, kPgTablespaceTable, tablespace.oid, 0, deptype, true},
+          [&] {
+            return absl::StrCat("tablespace ",
+                                tablespace.name.GetIdentifierName());
+          });
       }
     });
 }

@@ -245,7 +245,7 @@ MacroOverload FindMacro(const Session& session, uint64_t oid) {
   }
   const auto& macro = entry->Cast<duckdb::MacroCatalogEntry>();
   const auto overload = macro.FindOverload(oid);
-  if (!overload) {
+  if (!overload || !Shown(session, macro, *overload)) {
     return {};
   }
   return {.entry = &macro, .macro = overload.get()};
@@ -1235,8 +1235,10 @@ void CollectProcs(const Session& session, const BuiltinFunctions& builtins,
     if (auto entry = FindInSchema(session, schema, type, name)) {
       const auto& macro_entry = entry->Cast<duckdb::MacroCatalogEntry>();
       for (const auto& macro : macro_entry.macros) {
-        add(macro_entry.OverloadOid(*macro), entry->ParentSchemaOid(),
-            ProcArgs{.macro = MacroArgs(*macro)});
+        if (Shown(session, macro_entry, *macro)) {
+          add(macro_entry.OverloadOid(*macro), entry->ParentSchemaOid(),
+              ProcArgs{.macro = MacroArgs(*macro)});
+        }
       }
     }
   }

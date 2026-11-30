@@ -259,7 +259,9 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
 
   void Row(const duckdb::MacroCatalogEntry& entry) {
     for (const auto& macro : entry.macros) {
-      Emit<kMacro>({entry, *macro}, Visible(entry.OverloadOid(*macro)));
+      if (ShowsOverload(entry, *macro)) {
+        Emit<kMacro>({entry, *macro}, Visible(entry.OverloadOid(*macro)));
+      }
     }
   }
 };

@@ -93,12 +93,17 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
                       const duckdb::CatalogEntry& role) {
   std::vector<std::string> lines;
   std::vector<std::pair<duckdb::idx_t, size_t>> remote;
+  size_t hidden = 0;
   const auto current = DefaultSereneDBCatalog(context);
   const auto local = current ? current->GetAttached().oid : pg::kInvalidOid;
   pg::VisitRoleReferences(
-    context, role.oid, nullptr,
+    context, role.oid, duckdb::Role(context),
     [&](const pg::RoleReference& reference,
         absl::FunctionRef<std::string()> describe) {
+      if (!reference.shown) {
+        ++hidden;
+        return;
+      }
       if (reference.dbid != pg::kInvalidOid && reference.dbid != local) {
         if (remote.empty() || remote.back().first != reference.dbid) {
           remote.emplace_back(reference.dbid, 0);
@@ -131,6 +136,9 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
     lines.push_back(absl::StrCat(count, count == 1 ? " object" : " objects",
                                  " in database ",
                                  (*database)->GetName().GetIdentifierName()));
+  }
+  if (hidden) {
+    lines.push_back(OtherObjects(hidden));
   }
   if (lines.empty()) {
     return;

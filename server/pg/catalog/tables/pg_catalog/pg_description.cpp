@@ -88,8 +88,10 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
 
   void Row(const duckdb::MacroCatalogEntry& macro) {
     for (const auto& overload : macro.macros) {
-      Comment(kPgProcTable, macro.OverloadOid(*overload), 0,
-              macro.OverloadComment(*overload));
+      if (ShowsOverload(macro, *overload)) {
+        Comment(kPgProcTable, macro.OverloadOid(*overload), 0,
+                macro.OverloadComment(*overload));
+      }
     }
   }
 

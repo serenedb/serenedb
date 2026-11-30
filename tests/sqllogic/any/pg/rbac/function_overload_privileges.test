@@ -152,10 +152,20 @@ statement ok
 SET ROLE fop_c;
 
 
+onlyif postgres
 statement error
 SELECT fop_f(1);
 ----
 db error: ERROR: permission denied for function fop_f
+
+
+skipif postgres
+statement error
+SELECT fop_f(1);
+----
+db error: ERROR: Macro fop_f() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	fop_f(x VARCHAR)
 
 
 query
@@ -231,22 +241,46 @@ statement ok
 SET ROLE fop_b;
 
 
+onlyif postgres
 statement error
 DROP FUNCTION fop_f(INT);
 ----
 db error: ERROR: must be owner of function fop_f
 
 
+skipif postgres
+statement error
+DROP FUNCTION fop_f(INT);
+----
+db error: ERROR: function fop_f(INTEGER) does not exist
+
+
+onlyif postgres
 statement error
 ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
 ----
 db error: ERROR: must be owner of function fop_f
 
 
+skipif postgres
+statement error
+ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
+----
+db error: ERROR: function fop_f(INTEGER) does not exist
+
+
+onlyif postgres
 statement error
 ALTER FUNCTION fop_f(INT) STABLE;
 ----
 db error: ERROR: must be owner of function fop_f
+
+
+skipif postgres
+statement error
+ALTER FUNCTION fop_f(INT) STABLE;
+----
+db error: ERROR: function fop_f(INTEGER) does not exist
 
 
 statement ok

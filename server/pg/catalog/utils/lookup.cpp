@@ -63,6 +63,13 @@ bool Shown(const Session& session, duckdb::CatalogEntry& entry) {
   return retriever.Shows(entry, view->second);
 }
 
+bool Shown(const Session& session, const duckdb::MacroCatalogEntry& macro,
+           const duckdb::MacroFunction& overload) {
+  return !session.context ||
+         duckdb::CatalogEntryRetriever{*session.context, session.role}
+           .ShowsOverload(macro, overload);
+}
+
 duckdb::optional_ptr<duckdb::CatalogEntry> InternalEntryByOid(
   const Session& session, uint64_t oid) {
   if (!session.database || oid == kInvalidOid) {

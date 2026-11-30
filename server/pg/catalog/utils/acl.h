@@ -57,11 +57,12 @@ struct RoleReference {
   duckdb::idx_t objid;
   int32_t objsubid;
   char deptype;
+  bool shown;
 };
 
 void VisitRoleReferences(
   duckdb::ClientContext& context, duckdb::idx_t role,
-  const duckdb::RoleAccess* viewer,
+  const duckdb::RoleAccess& viewer,
   absl::FunctionRef<void(const RoleReference& reference,
                          absl::FunctionRef<std::string()> describe)>
     visitor);

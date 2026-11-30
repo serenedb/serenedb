@@ -141,6 +141,28 @@ db error: ERROR: no such index [eue_docs]
 
 connection c_click user=eue_clickclack password=eue_pw
 statement ok
+GRANT SELECT ON es.eue_docs TO eue_vedernikoff;
+
+
+connection c_ved user=eue_vedernikoff password=eue_pw
+statement error
+CALL es_refresh('eue_docs');
+----
+db error: ERROR: permission denied for table eue_docs
+
+
+connection c_click user=eue_clickclack password=eue_pw
+statement ok
+GRANT MAINTAIN ON es.eue_docs TO eue_vedernikoff;
+
+
+connection c_ved user=eue_vedernikoff password=eue_pw
+statement ok
+CALL es_refresh('eue_docs');
+
+
+connection c_click user=eue_clickclack password=eue_pw
+statement ok
 CALL es_refresh('eue_docs');
 
 

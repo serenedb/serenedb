@@ -520,6 +520,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   std::vector<duckdb::RowGroupOrderKey> keys;
+  if (ordered) {
+    keys.reserve(g.segment_order.size());
+  }
+  g.units.Reserve(g.segment_order.size());
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;

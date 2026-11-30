@@ -166,19 +166,6 @@ void MergeColumn(const irs::ColumnReader& column,
   }
 }
 
-template<typename Part>
-void OpenParts(std::span<const irs::SegmentView> views,
-               bool (irs::Segment::*opened)() const noexcept,
-               const Part& (irs::Segment::*open)() const) {
-  if (absl::c_all_of(views, [&](const irs::SegmentView& view) {
-        return (view.Base().*opened)();
-      })) {
-    return;
-  }
-  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                   views.size(), [&](size_t i) { (views[i].Base().*open)(); });
-}
-
 }  // namespace
 
 PatchedRows::PatchedRows(Tick tick_p,
@@ -416,12 +403,24 @@ void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
   }
 }
 
-void StoreVersion::OpenColumns() const {
-  OpenParts(_views, &irs::Segment::ColumnsOpened, &irs::Segment::Columns);
-}
-
-void StoreVersion::OpenIndex() const {
-  OpenParts(_views, &irs::Segment::IndexOpened, &irs::Segment::Index);
+void StoreVersion::Open(bool columns, bool index) const {
+  const auto closed = [&](const irs::SegmentView& view) {
+    return (columns && !view.Base().ColumnsOpened()) ||
+           (index && !view.Base().IndexOpened());
+  };
+  if (absl::c_none_of(_views, closed)) {
+    return;
+  }
+  const size_t parts = size_t{columns} + size_t{index};
+  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+                   parts * _views.size(), [&](size_t i) {
+                     const auto& segment = _views[i / parts].Base();
+                     if (columns && (parts == 1 || i % 2 == 0)) {
+                       segment.Columns();
+                     } else {
+                       segment.Index();
+                     }
+                   });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {

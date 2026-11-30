@@ -94,6 +94,7 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
   if (!version || version->Segments().data() != g.reader.data()) {
     return;
   }
+  version->Open(true, terms);
   if (!g.col_filters.empty()) {
     version->LoadColumnStats();
   }

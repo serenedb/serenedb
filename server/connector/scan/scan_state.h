@@ -116,6 +116,7 @@ class ScanUnits {
     };
   }
 
+  void Reserve(size_t segments) { _runs.reserve(segments); }
   void AddSegment(uint32_t seg, const SegmentRowGroups& groups,
                   std::span<const uint32_t> live, bool whole) {
     const auto count = whole          ? 1U

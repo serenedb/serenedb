@@ -294,10 +294,10 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   const tests::IndexDir dir{Db(), Root()};
   {
     irs::ColWriter writer{Db(), dir.Tracker("seg")};
-    auto& plain =
-      writer.OpenColumn(kPlain, duckdb::LogicalType::BIGINT,
-                        {.row_group_size = kRgSize,
-                         .compression = irs::codecs::CodecType::Uncompressed});
+    auto& plain = writer.OpenColumn(
+      kPlain, duckdb::LogicalType::BIGINT,
+      {.row_group_size = kRgSize,
+       .compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED});
     auto& structs =
       writer.OpenColumn(kStruct, stype, {.row_group_size = kRgSize});
     auto& arrays =

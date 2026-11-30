@@ -20,10 +20,7 @@
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 
-#include <absl/strings/match.h>
-
 #include <iterator>
-#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/bytes/lz4.hpp"
 #include "iresearch/formats/column/codecs/bytes/zstd.hpp"
@@ -36,8 +33,9 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::PhysicalType;
+using enum duckdb::CompressionType;
 
-const Codec* TextCodecOf(CodecType type) {
+const Codec* TextCodecOf(duckdb::CompressionType type) {
   static constexpr const Codec* kText[] = {
     nullptr,           &kLz4Codec,
     &kZstdCodec,       &kFsstFrontCodec,
@@ -59,26 +57,28 @@ const Codec* TextCodecOf(CodecType type) {
 
 }  // namespace
 
-const Codec* GetCodec(CodecType type, PhysicalType physical) {
+const Codec* GetCodec(duckdb::CompressionType type, PhysicalType physical) {
   switch (type) {
-    case CodecType::Auto:
+    case COMPRESSION_AUTO:
       return nullptr;
-    case CodecType::Uncompressed:
+    case COMPRESSION_UNCOMPRESSED:
       return UncompressedCodec(physical);
-    case CodecType::Alp:
+    case COMPRESSION_ALP:
       return AlpCodec(physical);
-    case CodecType::Alprd:
+    case COMPRESSION_ALPRD:
       return AlpRdCodec(physical);
-    case CodecType::Roaring:
+    case COMPRESSION_ROARING:
       return RoaringCodec(physical);
-    case CodecType::Constant:
+    case COMPRESSION_CONSTANT:
       return ConstantCodec(physical);
-    case CodecType::Empty:
+    case COMPRESSION_EMPTY:
       return EmptyCodec(physical);
     default:
       break;
   }
-  SDB_ASSERT(IsForm(type));
+  if (!IsForm(type)) {
+    return nullptr;
+  }
   if (physical == PhysicalType::VARCHAR) {
     return TextCodecOf(type);
   }
@@ -86,29 +86,12 @@ const Codec* GetCodec(CodecType type, PhysicalType physical) {
                          : nullptr;
 }
 
-bool Writes(CodecType type, PhysicalType physical) noexcept {
-  return type != CodecType::Constant && type != CodecType::Empty &&
+bool Writes(duckdb::CompressionType type, PhysicalType physical) noexcept {
+  return type != COMPRESSION_CONSTANT && type != COMPRESSION_EMPTY &&
          GetCodec(type, physical);
 }
 
-CodecType FindCodec(std::string_view name) {
-  for (const auto type : magic_enum::enum_values<CodecType>()) {
-    if (absl::EqualsIgnoreCase(magic_enum::enum_name(type), name)) {
-      return type;
-    }
-  }
-  return kNoCodec;
-}
-
-CodecType FindCodec(duckdb::CompressionType type) {
-  if (type >= duckdb::CompressionType::ENUM_SIZE &&
-      !duckdb::IsSereneDBCompressionType(type)) {
-    return kNoCodec;
-  }
-  return FindCodec(duckdb::CompressionTypeToString(type));
-}
-
-uint8_t MaxLevel(CodecType type) noexcept {
+uint8_t MaxLevel(duckdb::CompressionType type) noexcept {
   if (!IsForm(type)) {
     return 0;
   }

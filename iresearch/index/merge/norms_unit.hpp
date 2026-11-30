@@ -46,8 +46,9 @@ struct LiveNormStats {
   uint64_t non_zero = 0;
 };
 
-LiveNormStats ComputeLiveNormStats(field_id id,
-                                   std::span<const MergeSource> sources);
+std::unique_ptr<MergeItem> CountLiveNorms(field_id id,
+                                          std::span<const MergeSource> sources,
+                                          LiveNormStats& stats);
 
 std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
                                            field_id id,

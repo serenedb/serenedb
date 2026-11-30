@@ -305,10 +305,13 @@ TEST_F(MergeExecutorTest, AnAbortedPlanRunsNoUnit) {
 }
 
 TEST_F(MergeExecutorTest, StoppedMergeFails) {
+  std::atomic_bool executing{false};
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
-  const auto plan =
-    MakePlan(out, _plain, MergePool(1), [&] { return calls.fetch_add(1) < 3; });
+  const auto plan = MakePlan(out, _plain, MergePool(1), [&] {
+    return !executing.load() || calls.fetch_add(1) < 3;
+  });
+  executing = true;
   EXPECT_FALSE(irs::ExecuteMerge(*plan));
 }
 

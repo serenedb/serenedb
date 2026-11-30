@@ -628,7 +628,10 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
   absl::c_sort(norm_fields);
   std::vector<field_id> merged_norms;
   for (const auto id : norm_fields) {
-    const auto stats = ComputeLiveNormStats(id, _sources);
+    LiveNormStats stats;
+    if (!RunSteps(*CountLiveNorms(id, _sources, stats), _progress)) {
+      return false;
+    }
     if (!stats.present) {
       continue;
     }

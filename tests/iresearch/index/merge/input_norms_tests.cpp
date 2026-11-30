@@ -398,11 +398,47 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
 }
 
 TEST_P(InputNormsTest, LiveStatsMatchTheMergedColumn) {
-  const auto stats = irs::ComputeLiveNormStats(kNormField, _sources);
+  const auto run = [] { return true; };
+  irs::LiveNormStats stats;
+  ASSERT_TRUE(
+    irs::RunSteps(*irs::CountLiveNorms(kNormField, _sources, stats), run));
   EXPECT_TRUE(stats.present);
   EXPECT_EQ(MergedColumn().Sum(), stats.sum);
   EXPECT_EQ(MergedColumn().NonZeroCount(), stats.non_zero);
-  EXPECT_FALSE(irs::ComputeLiveNormStats(kIdField, _sources).present);
+  irs::LiveNormStats absent;
+  ASSERT_TRUE(
+    irs::RunSteps(*irs::CountLiveNorms(kIdField, _sources, absent), run));
+  EXPECT_FALSE(absent.present);
+}
+
+TEST(NormItemsTest, LiveStatsDecodeAtMostAStepOfDeletedDocsAtATime) {
+  constexpr size_t kDocs = 2 * irs::kMergeStepRows + 1000;
+  auto dir = MemoryDir();
+  auto options = irs::tests::DefaultWriterOptions();
+  options.column_options = PlainColumns;
+  auto writer =
+    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
+  WriteNormedDocs(*writer,
+                  std::vector<std::string>(kDocs, "alpha beta gamma"));
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_EQ(1, inputs.size());
+  const auto deleted = AllDeleted(*inputs.front());
+  const std::vector<irs::MergeSource> sources{
+    {.reader = deleted.get(), .col_reader = deleted->GetColReader()}};
+  irs::LiveNormStats stats;
+  const auto item = irs::CountLiveNorms(kNormField, sources, stats);
+  size_t steps = 0;
+  uint64_t before = kDocs;
+  for (bool more = true; more; before = stats.non_zero) {
+    more = item->Step();
+    ++steps;
+    ASSERT_TRUE(stats.present);
+    ASSERT_LE(before - stats.non_zero, irs::kMergeStepRows);
+  }
+  EXPECT_EQ(0, stats.sum);
+  EXPECT_EQ(0, stats.non_zero);
+  EXPECT_EQ((kDocs + irs::kMergeStepRows - 1) / irs::kMergeStepRows, steps);
 }
 
 TEST_P(InputNormsTest, EveryDocReadsTheMergedValue) {

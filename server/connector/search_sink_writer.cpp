@@ -1040,7 +1040,7 @@ SearchTableInsertSink MakeSearchTableInsertSink(
     constraint_keys.emplace_back(context, shard.GetId(), key);
   }
   auto tokenizers = [dicts =
-                       catalog::IndexTokenizers{context, catalog, *config}](
+                       catalog::IndexTokenizers{context, catalog, config}](
                       irs::field_id id) { return dicts.Acquire(id); };
   auto entry_of = [config](irs::field_id field_id) {
     const auto* entry = config->FindEntry(field_id);

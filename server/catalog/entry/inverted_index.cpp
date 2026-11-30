@@ -330,46 +330,36 @@ duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   return catalog;
 }
 
-IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
-                                 duckdb::Catalog& catalog,
-                                 const InvertedIndexConfig& config)
-  : _context{&context} {
-  const bool temporary = catalog.GetAttached().IsTemporary();
+IndexTokenizers::IndexTokenizers(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog,
+  std::shared_ptr<const InvertedIndexConfig> config)
+  : _config{std::move(config)}, _context{&context} {
+  if (!catalog.GetAttached().IsTemporary()) {
+    return;
+  }
   auto dictionaries = DictionaryCatalog(context, catalog);
-  const auto& tokenizers = config.Tokenizers();
-  for (const auto& [field_id, field] : config.fields) {
-    Field resolved;
-    if (field.HasTextDictionary()) {
-      const auto dict =
-        dictionaries
-          ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-              dictionaries->GetCatalogTransaction(context),
-              field.text_dictionary)
-          : nullptr;
-      if (!dict && temporary) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                        ERR_MSG("text search dictionary with OID ",
-                                field.text_dictionary, " does not exist"));
-      }
-      const auto it = tokenizers.find(field_id);
-      SDB_ASSERT(it != tokenizers.end());
-      resolved.tokenizer = it->second;
-      resolved.features = field.features.GetIndexFeatures();
-      if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
-        resolved.tokenizer_column = field.synthetic_column;
-      }
+  for (const auto& [_, field] : _config->fields) {
+    if (!field.HasTextDictionary()) {
+      continue;
     }
-    for (const auto id : {field_id, field.synthetic_column}) {
-      if (irs::field_limits::valid(id)) {
-        _fields.try_emplace(id, resolved);
-      }
+    const auto dict =
+      dictionaries
+        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
+        : nullptr;
+    if (!dict) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("text search dictionary with OID ",
+                              field.text_dictionary, " does not exist"));
     }
   }
 }
 
 ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
-  const auto it = _fields.find(field_id);
-  if (it == _fields.end()) {
+  SDB_ASSERT(_config);
+  const auto& fields = _config->Tokenizers();
+  const auto it = fields.find(field_id);
+  if (it == fields.end()) {
     return {};
   }
   const auto& field = it->second;
@@ -386,8 +376,10 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
 
 duckdb::LogicalTypeId IndexTokenizers::TermType(
   irs::field_id field_id, duckdb::LogicalTypeId values) const {
-  const auto it = _fields.find(field_id);
-  SDB_ASSERT(it != _fields.end());
+  SDB_ASSERT(_config);
+  const auto& fields = _config->Tokenizers();
+  const auto it = fields.find(field_id);
+  SDB_ASSERT(it != fields.end());
   return it->second.tokenizer ? it->second.tokenizer->Config().term_type
                               : values;
 }
@@ -436,13 +428,23 @@ InvertedIndexConfig::InvertedIndexConfig(
     if (irs::field_limits::valid(field.synthetic_column)) {
       _owners.try_emplace(field.synthetic_column, owner);
     }
+    FieldTokenizer resolved;
     if (field.HasTextDictionary()) {
       SDB_ASSERT(!field.tokenizer.empty());
-      _tokenizers.try_emplace(
-        owner, duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
-                 irs::DuckDBEngine::Instance().instance(),
-                 UnpackBoundOptions(absl::StrCat(field.text_dictionary),
-                                    field.tokenizer)));
+      resolved.tokenizer =
+        duckdb::make_shared_ptr<irs::analysis::TokenizerPool>(
+          irs::DuckDBEngine::Instance().instance(),
+          UnpackBoundOptions(absl::StrCat(field.text_dictionary),
+                             field.tokenizer));
+      resolved.features = field.features.GetIndexFeatures();
+      if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
+        resolved.tokenizer_column = field.synthetic_column;
+      }
+    }
+    for (const auto id : {owner, field.synthetic_column}) {
+      if (irs::field_limits::valid(id)) {
+        _tokenizers.try_emplace(id, resolved);
+      }
     }
   }
 }

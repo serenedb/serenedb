@@ -204,9 +204,13 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     return HasExpressionKeys() || FindColumnInfo(column_id);
   }
 
+  struct FieldTokenizer {
+    irs::analysis::TokenizerPoolRef tokenizer;
+    irs::IndexFeatures features = irs::IndexFeatures::None;
+    irs::field_id tokenizer_column = irs::field_limits::invalid();
+  };
   using FieldTokenizers =
-    irs::containers::FlatHashMap<irs::field_id,
-                                 irs::analysis::TokenizerPoolRef>;
+    irs::containers::FlatHashMap<irs::field_id, FieldTokenizer>;
   const FieldTokenizers& Tokenizers() const noexcept { return _tokenizers; }
 
   const std::vector<InvertedIndexKey> keys;
@@ -257,20 +261,14 @@ class IndexTokenizers {
  public:
   IndexTokenizers() = default;
   IndexTokenizers(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                  const InvertedIndexConfig& config);
+                  std::shared_ptr<const InvertedIndexConfig> config);
 
   ColumnTokenizer Acquire(irs::field_id field_id) const;
   duckdb::LogicalTypeId TermType(irs::field_id field_id,
                                  duckdb::LogicalTypeId values) const;
 
  private:
-  struct Field {
-    irs::analysis::TokenizerPoolRef tokenizer;
-    irs::IndexFeatures features = irs::IndexFeatures::None;
-    irs::field_id tokenizer_column = irs::field_limits::invalid();
-  };
-
-  irs::containers::FlatHashMap<irs::field_id, Field> _fields;
+  std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::ClientContext* _context = nullptr;
 };
 
@@ -337,7 +335,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   const auto& Config() const noexcept { return _config; }
   duckdb::idx_t Tablespace() const noexcept { return _tablespace; }
   IndexTokenizers ResolveTokenizers(duckdb::ClientContext& context) const {
-    return {context, catalog, *_config};
+    return {context, catalog, _config};
   }
   std::string ExpressionText(irs::field_id field_id) const {
     return _config->ExpressionText(field_id);

@@ -256,7 +256,7 @@ struct RelationSpec {
     duckdb::ClientContext& context) const {
     return {context,
             inverted_index ? inverted_index->catalog : table_entry->catalog,
-            *inverted_config};
+            inverted_config};
   }
 };
 

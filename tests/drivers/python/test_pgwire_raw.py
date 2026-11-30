@@ -4261,7 +4261,7 @@ def test_invalid_regular_expression(conn, query, message):
         ("split_text_csv(',') | (lambda x: x || (SELECT 'a'))", "0A000"),
         ("split_text_csv(',') | (lambda x: no_such_fn(x))", "42P17"),
         ("split_text_csv(',') | (lambda x: upper(x) || y)", "42703"),
-        ("split_text_csv(',') | (lambda x: x::int)", "42804"),
+        ("split_text_csv(',') | filter_tokens(lambda x: length(x))", "42804"),
     ],
 )
 def test_text_search_dictionary_errors(conn, definition, sqlstate):

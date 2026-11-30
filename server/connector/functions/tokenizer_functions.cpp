@@ -157,10 +157,12 @@ void Put(pg::Options& options, std::string_view key, duckdb::Value value) {
 
 struct TokenizerFunctionBindData final : public duckdb::FunctionData {
   irs::analysis::TokenizerPoolRef pool;
+  bool binds_sql = false;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
     auto copy = duckdb::make_uniq<TokenizerFunctionBindData>();
     copy->pool = pool;
+    copy->binds_sql = binds_sql;
     return copy;
   }
 
@@ -178,10 +180,11 @@ struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data) {
+  const auto& data = bind_data->Cast<TokenizerFunctionBindData>();
   auto local = duckdb::make_uniq<TokenizerFunctionLocalState>();
   local->wrapper = irs::analysis::TokenizerPool::Acquire(
-    bind_data->Cast<TokenizerFunctionBindData>().pool,
-    state.HasContext() ? &state.GetContext() : nullptr);
+    data.pool,
+    data.binds_sql || state.HasContext() ? &state.GetContext() : nullptr);
   return local;
 }
 
@@ -484,6 +487,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
 
   auto bind = duckdb::make_uniq<TokenizerFunctionBindData>();
   bind->pool = std::move(pool);
+  bind->binds_sql = binds_sql;
   return bind;
 }
 

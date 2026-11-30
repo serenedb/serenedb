@@ -23,17 +23,26 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
+#include <atomic>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/formats/flush_state.hpp>
-#include <iresearch/index/index_meta.hpp>
+#include <iresearch/index/column_info.hpp>
+#include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/segment_writer.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,9 +56,70 @@ enum class StorageKind : uint8_t {
   Remote,
 };
 
-struct CommittedSegment {
-  irs::SegmentMeta meta;
-  std::shared_ptr<const irs::FileTracker> files;
+std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
+  irs::ColumnOptionsProvider columns = {},
+  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
+  irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
+
+struct IndexOptions {
+  irs::SegmentWriterOptions Writer() const noexcept {
+    return {
+      .scorer = scorer,
+      .field_options = fields.get(),
+      .workers = workers,
+    };
+  }
+
+  irs::ScorerPtr scorer = nullptr;
+  const irs::Workers* workers = nullptr;
+  std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
+  irs::SegmentLimits limits;
+};
+
+irs::WrittenSegment MakeSegment(
+  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  std::unique_ptr<const irs::SegmentColumns> columns = nullptr);
+
+class EmptySegment final : private irs::WrittenSegment,
+                           public irs::SegmentView {
+ public:
+  explicit EmptySegment(irs::doc_id_t docs);
+};
+
+std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);
+
+class Reader {
+ public:
+  operator std::span<const irs::SegmentView>() const noexcept { return _views; }
+  std::span<const irs::SegmentView> Segments() const noexcept { return _views; }
+  std::span<const irs::WrittenSegment> Written() const noexcept {
+    return _segments;
+  }
+  size_t size() const noexcept { return _views.size(); }
+  bool empty() const noexcept { return _views.empty(); }
+  const irs::SegmentView& operator[](size_t i) const noexcept {
+    return _views[i];
+  }
+  auto begin() const noexcept { return _views.begin(); }
+  auto end() const noexcept { return _views.end(); }
+  uint64_t Docs() const noexcept;
+  uint64_t LiveDocs() const noexcept;
+  void Open() const;
+
+  void Add(std::span<const irs::WrittenSegment> segments);
+  void Remove(const irs::DocRemoval& removal);
+  size_t Merge(const std::shared_ptr<const irs::SegmentDirectory>& directory,
+               const irs::SegmentWriterOptions& options, uint64_t id,
+               std::span<const irs::SegmentView* const> candidates,
+               const irs::MergeWriter::FlushProgress& progress);
+  Reader Reopen(
+    const std::shared_ptr<const irs::SegmentDirectory>& directory) const;
+
+ private:
+  void Rebuild();
+
+  std::vector<irs::WrittenSegment> _segments;
+  std::vector<irs::SegmentView> _views;
 };
 
 class IndexDir {
@@ -78,51 +148,60 @@ class IndexDir {
     return _state->segments->released;
   }
   irs::FileTracker& Tracker(std::string_view segment) const;
-  std::shared_ptr<const irs::FileTracker> Files(
-    const irs::SegmentMeta& meta) const;
-
-  std::vector<irs::SegmentMeta> Committed() const;
-  std::vector<CommittedSegment> CommittedSegments() const;
-  void Publish(std::vector<CommittedSegment> segments) const;
-  std::vector<std::string> HeldFiles() const;
+  irs::FileSizes Sizes(std::string_view segment, uint8_t kind) const;
+  void Adopt(std::string_view segment, uint8_t kind,
+             irs::FileSizes sizes) const;
+  std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
+                                                 irs::WrittenNorms norms) const;
   size_t RemoveReleased() const;
-  uint64_t TopSegmentId() const;
-  void RaiseTopSegmentId(uint64_t id) const;
+
+  const std::shared_ptr<const irs::SegmentDirectory>& Directory()
+    const noexcept {
+    return _state->directory;
+  }
+  std::atomic_uint64_t& SegmentIds() const noexcept {
+    return _state->segments->ids;
+  }
+  irs::SegmentSession Session(const IndexOptions& options = {}) const;
+  void Commit(irs::SegmentSession& session) const;
+  void Add(std::span<const irs::WrittenSegment> segments) const;
+  void Remove(const irs::DocRemoval& removal) const;
+  size_t Merge(const irs::CompactionPolicy& policy,
+               const IndexOptions& options = {},
+               const irs::MergeWriter::FlushProgress& progress = {}) const;
+  size_t Merge(std::span<const irs::SegmentView* const> candidates,
+               const IndexOptions& options = {},
+               const irs::MergeWriter::FlushProgress& progress = {}) const;
+  void Clear() const;
+  Reader Read() const;
 
   IndexDir Over(duckdb::FileSystem& fs) const;
-  IndexDir Reopened() const;
+  IndexDir Reopen() const;
 
  private:
-  struct Published {
-    irs::ReleasedSegment segment;
-    std::weak_ptr<const irs::FileTracker> files;
-  };
-
   struct Segments {
     std::shared_ptr<irs::ReleasedSegments> released =
       std::make_shared<irs::ReleasedSegments>();
+    std::atomic_uint64_t ids{0};
     absl::Mutex mutex;
-    std::vector<CommittedSegment> committed ABSL_GUARDED_BY(mutex);
-    std::vector<Published> published ABSL_GUARDED_BY(mutex);
-    uint64_t top_segment_id ABSL_GUARDED_BY(mutex) = 0;
+    Reader committed ABSL_GUARDED_BY(mutex);
   };
 
   struct State {
     State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
           std::string root, StorageKind kind,
-          std::shared_ptr<Segments> segments)
-      : db{db},
-        fs{fs},
-        root{std::move(root)},
-        kind{kind},
-        segments{std::move(segments)} {}
+          std::shared_ptr<Segments> segments, bool owner);
     ~State();
 
     duckdb::DatabaseInstance& db;
     duckdb::FileSystem& fs;
     std::string root;
     StorageKind kind;
+    bool owner;
     std::shared_ptr<Segments> segments;
+
+    std::shared_ptr<const irs::SegmentDirectory> directory;
     absl::Mutex trackers_mutex;
     irs::containers::FlatHashMap<std::string, std::unique_ptr<irs::FileTracker>>
       trackers ABSL_GUARDED_BY(trackers_mutex);

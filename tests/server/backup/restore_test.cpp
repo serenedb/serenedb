@@ -62,6 +62,7 @@ catalog::RecordBuffer Bytes(const std::string& payload) {
   catalog::RecordBuffer record;
   record.WriteData(reinterpret_cast<const uint8_t*>(payload.data()),
                    payload.size());
+  record.MarkCatalog(0, payload.size());
   return record;
 }
 
@@ -110,7 +111,7 @@ class RestoreTest : public ::testing::Test {
       _ends.push_back(log.Append(Bytes(Half('C'))));
       if (snapshot) {
         log.WriteSnapshot(
-          _ends[1], {}, [](std::span<uint8_t> payload) { return payload; },
+          _ends[1], 0, {}, [](std::span<uint8_t> payload) { return payload; },
           &Keep);
         log.DropCovered();
       }

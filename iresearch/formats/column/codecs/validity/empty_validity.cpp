@@ -66,7 +66,7 @@ bool Compress(const Codec& codec, ColumnDataCheckpointData& data) {
 constexpr CompressionFunction kFunction{.compress = Compress};
 
 constexpr Codec kCodec{
-  .type = CodecType::Empty,
+  .type = duckdb::CompressionType::COMPRESSION_EMPTY,
   .compression = {&kFunction, 1},
   .decompression = kDecompression,
 };

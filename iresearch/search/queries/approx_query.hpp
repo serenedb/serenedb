@@ -28,7 +28,7 @@ namespace irs {
 
 class ApproxQuery : public QueryBuilderImpl<ApproxQuery> {
  public:
-  ApproxQuery(const SubReader& segment, QueryBuilder::ptr&& approx,
+  ApproxQuery(const SegmentView& segment, QueryBuilder::ptr&& approx,
               score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
       _approx{std::move(approx)},

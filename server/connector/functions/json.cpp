@@ -297,7 +297,7 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
-      std::string_view sv{input.GetData(), input.GetSize()};
+      auto sv = input.AsView();
       simdjson::ondemand::document doc;
       auto ec = parser.iterate(PadJson(sv, buffer)).get(doc);
       if (ec != simdjson::SUCCESS || !ValidateJson(doc)) {
@@ -320,7 +320,7 @@ void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
-      parser.PrepareJson({json.GetData(), json.GetSize()});
+      parser.PrepareJson(json.AsView());
       auto str = parser.ExtractByIndex<JsonOutputType::JSON>(index);
       if (str.empty() && !str.data()) {
         return duckdb::nullopt;
@@ -338,9 +338,8 @@ void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      parser.PrepareJson({json.GetData(), json.GetSize()});
-      auto str = parser.ExtractByField<JsonOutputType::JSON>(
-        {field.GetData(), field.GetSize()});
+      parser.PrepareJson(json.AsView());
+      auto str = parser.ExtractByField<JsonOutputType::JSON>(field.AsView());
       if (str.empty() && !str.data()) {
         return duckdb::nullopt;
       }
@@ -361,7 +360,7 @@ void JsonExtractIndexTextFunction(duckdb::DataChunk& args,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
-      parser.PrepareJson({json.GetData(), json.GetSize()});
+      parser.PrepareJson(json.AsView());
       auto str = parser.ExtractByIndex<JsonOutputType::TEXT>(index);
       if (str.empty() && !str.data()) {
         return duckdb::nullopt;
@@ -380,9 +379,8 @@ void JsonExtractFieldTextFunction(duckdb::DataChunk& args,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      parser.PrepareJson({json.GetData(), json.GetSize()});
-      auto str = parser.ExtractByField<JsonOutputType::TEXT>(
-        {field.GetData(), field.GetSize()});
+      parser.PrepareJson(json.AsView());
+      auto str = parser.ExtractByField<JsonOutputType::TEXT>(field.AsView());
       if (str.empty() && !str.data()) {
         return duckdb::nullopt;
       }
@@ -465,7 +463,7 @@ void JsonExtractPathImpl(duckdb::DataChunk& args, duckdb::ExpressionState&,
     }
 
     {
-      parser.PrepareJson({json.GetData(), json.GetSize()});
+      parser.PrepareJson(json.AsView());
       auto str = parser.ExtractByPath<Output>(path);
       if (str.empty() && !str.data()) {
         result_validity.SetInvalid(row);
@@ -501,7 +499,7 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
-      std::string_view sv(input.GetData(), input.GetSize());
+      auto sv = input.AsView();
       auto doc = parser.iterate(PadJson(sv, buffer));
       auto tp = doc.type();
       const char* name = "null";
@@ -591,7 +589,7 @@ void JsonStripNullsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t input) -> duckdb::string_t {
-      std::string_view sv(input.GetData(), input.GetSize());
+      auto sv = input.AsView();
       simdjson::ondemand::document doc;
       if (parser.iterate(PadJson(sv, buffer)).get(doc) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -821,7 +819,7 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
     if (!json.validity.RowIsValid(row)) {
       continue;
     }
-    state.parser.PrepareJson(AsView(jsons[row]));
+    state.parser.PrepareJson(jsons[row].AsView());
     auto doc = state.parser.GetJsonDocument();
     ExtractItems<Function>(doc, state.items);
   }
@@ -1201,7 +1199,7 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
     if (!json.validity.RowIsValid(index)) {
       continue;
     }
-    state.parser.PrepareJson(AsView(jsons[index]));
+    state.parser.PrepareJson(jsons[index].AsView());
     auto doc = state.parser.GetJsonDocument();
     ParseRecords(doc, layout, state);
   }
@@ -1305,7 +1303,7 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
     const auto index = json.sel->get_index(row);
     const bool has_json = json.validity.RowIsValid(index);
     if (has_json) {
-      local.parser.PrepareJson(AsView(jsons[index]));
+      local.parser.PrepareJson(jsons[index].AsView());
       auto doc = local.parser.GetJsonDocument();
       const auto kind = KindOf(Unwrap(doc.type()));
       if (kind != JsonKind::Object) {
@@ -1335,10 +1333,10 @@ std::string_view WriteJsonObject(simdjson::builder::string_builder& out,
     if (i != 0) {
       out.append_raw(", ");
     }
-    out.escape_and_append_with_quotes(AsView(key.GetValue()));
+    out.escape_and_append_with_quotes(key.GetValue().AsView());
     out.append_raw(" : ");
     if (value.IsValid()) {
-      out.escape_and_append_with_quotes(AsView(value.GetValue()));
+      out.escape_and_append_with_quotes(value.GetValue().AsView());
     } else {
       out.append_null();
     }

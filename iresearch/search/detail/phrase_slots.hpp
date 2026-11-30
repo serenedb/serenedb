@@ -31,6 +31,7 @@
 #include "iresearch/search/detail/conjunction_leaves.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
 #include "iresearch/search/detail/phrase_variadic_pos.hpp"
+#include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -79,7 +80,7 @@ class PhraseSlots {
  public:
   template<typename... Args>
   PhraseSlots(const PhraseTerms& terms, std::span<const TermInterval> intervals,
-              const duckdb::InputFile& doc_in, IndexFeatures layout,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _matcher{terms.metas.size(), std::forward<Args>(args)...},
@@ -119,7 +120,7 @@ class PhraseSlots {
               std::span<const uint32_t> offsets,
               std::span<const score_t> boosts,
               std::span<const TermInterval> intervals,
-              const duckdb::InputFile& doc_in, IndexFeatures layout,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
               const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,
@@ -169,6 +170,19 @@ class PhraseSlots {
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) {
     return _leaves.Probe(target);
+  }
+
+  bool HintSpans(std::span<const DocSpan> spans) {
+    static_assert(kBounds);
+    const auto* const bound = BoundLeaf();
+    bool hinted = false;
+    for (auto& slot : _leaves) {
+      for (auto& leaf : LeavesOf(slot)) {
+        const bool hints = leaf.HintSpans(spans);
+        hinted = hinted || (&leaf == bound && hints);
+      }
+    }
+    return hinted;
   }
 
   bool Match(doc_id_t) { return Collect() && _matcher.Match(); }
@@ -266,6 +280,7 @@ class PhraseSlots {
 
   static constexpr bool kOffsets = Leaf::kOffsets;
   static_assert(kOffsets == Matcher::kOffsets);
+  static constexpr bool kBounds = Leaf::kBounds;
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
     requires(kOffsets)

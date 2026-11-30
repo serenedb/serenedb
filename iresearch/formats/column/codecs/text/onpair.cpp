@@ -51,7 +51,6 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -97,22 +96,12 @@ FrameMeta TokenFrame(const FrameMeta& m, uint8_t bits) noexcept {
           static_cast<uint32_t>(uint64_t{stream} * 8 / bits)};
 }
 
-uint64_t FirstToken(ChainGroups& groups, PackedReader& counts,
-                    const FrameMeta& tokens, uint32_t f, uint32_t e) {
-  const auto g = (e - tokens.first_entry) / kChainRestart;
-  uint64_t first = groups.Offset(counts, tokens, f, g);
-  for (auto k = tokens.first_entry + g * kChainRestart; k < e; ++k) {
-    first += counts.At(k);
-  }
-  return first;
-}
-
 template<typename Out>
 IRS_FORCE_INLINE std::string_view DecodeEntry(
   const Table& table, ChainGroups& groups, PackedReader& counts,
   const FrameMeta& m, uint32_t f, uint32_t e, const char* data, Out& out) {
   const auto tokens = TokenFrame(m, table.Bits());
-  const auto first = FirstToken(groups, counts, tokens, f, e);
+  const auto first = groups.EntryOffset(counts, tokens, f, e);
   const uint64_t count = counts.At(e);
   if (first + count > tokens.comp_len) [[unlikely]] {
     ThrowCorrupted("text", "entry is inconsistent");
@@ -130,27 +119,21 @@ IRS_FORCE_INLINE std::string_view DecodeEntry(
 
 struct Fetch;
 
-struct Scan {
+struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::OnPair;
   using Fetch = onpair::Fetch;
 
   template<typename Frames>
-  Scan(const ColumnSegment& segment, const Frames& s)
-    : table{OpenSymbolTable<Table>(segment.cache_slot.cache,
-                                   SymbolTable(s.header, s.base))} {
-    if (!table) [[unlikely]] {
+  Scan(const ColumnSegment&, const Frames& s) : EntryScan{s} {
+    if (!table.Open(SymbolTable(s.header, s.base))) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    groups.Reset(static_cast<uint32_t>(s.frames.size()), [&](uint32_t f) {
-      return std::pair{s.frames[f].first_entry, s.FrameEnd(f)};
-    });
-    entry_decoded.assign(s.header.entry_count, 0);
   }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
-    const auto tokens = TokenFrame(m, table->Table().Bits());
+    const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
       reinterpret_cast<const uint8_t*>(s.Data()) + m.comp_off;
     const auto end = s.FrameEnd(f);
@@ -162,7 +145,7 @@ struct Scan {
         ThrowCorrupted("text", "entry is inconsistent");
       }
       const auto n =
-        table->Table().Decode(stream, token, count, out + off, m.raw_len - off);
+        table.Decode(stream, token, count, out + off, m.raw_len - off);
       const std::string_view v{out + off, n};
       s.Keep(e, v);
       off += n;
@@ -175,63 +158,19 @@ struct Scan {
 
   template<typename Frames, typename Out>
   std::string_view Decode(Frames& s, uint32_t e, uint32_t f, Out& out) {
-    return DecodeEntry(table->Table(), groups, s.length_reader, s.frames[f], f,
-                       e, s.Data(), out);
-  }
-
-  template<typename Frames>
-  void EnsureEntry(Frames& s, uint32_t e, uint32_t f) {
-    if (entry_decoded[e]) {
-      return;
-    }
-    const auto v = Decode(
-      s, e, f, duckdb::StringVector::GetStringAllocator(s.dictionary->data));
-    s.Keep(e, v);
-    entry_heap_bytes += v.size();
-    entry_decoded[e] = 1;
-  }
-
-  template<typename Frames, typename Entry>
-  void Ensure(Frames& s, duckdb::idx_t, Entry, uint32_t first, uint32_t end) {
-    s.EnsureRange(first, end);
-  }
-
-  template<typename Frames, typename Entry>
-  void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
-    s.EnsureSparse(count, entry_at, window_first, window_end);
-    s.WriteRefs(result, result_offset, count, entry_at);
-  }
-
-  template<typename Frames, typename Before>
-  uint32_t Bound(Frames& s, Before before) {
-    SDB_ASSERT(!s.frames.empty());
-    return static_cast<uint32_t>(PartitionIndex(
-      s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
-        const auto e = static_cast<uint32_t>(i);
-        const auto f = s.FrameOf(e);
-        if (s.decoded[f] || entry_decoded[e]) {
-          return before(View(s.values[e]));
-        }
-        return before(Decode(s, e, f, probe));
-      }));
+    return DecodeEntry(table, groups, s.length_reader, s.frames[f], f, e,
+                       s.Data(), out);
   }
 
   uint64_t HeapBytes() const noexcept {
-    return entry_heap_bytes + table->Table().Bytes();
+    return entry_heap_bytes + table.Bytes();
   }
 
-  duckdb::shared_ptr<CachedSymbolTable<Table>> table;
-  ChainGroups groups;
-  std::vector<uint8_t> entry_decoded;
-  uint64_t entry_heap_bytes = 0;
-  std::string probe;
+  Table table;
 };
 
 struct Fetch {
   void Reset(const Header&, duckdb::data_ptr_t) {
-    table.reset();
     groups.Clear();
     walked = 0;
   }
@@ -240,15 +179,15 @@ struct Fetch {
 
   uint64_t DecodedBytes() const noexcept { return 0; }
 
-  void Emit(const ColumnSegment& segment, const Header& h,
-            duckdb::data_ptr_t base, PackedReader& counts, uint32_t lo,
-            const FrameMeta& f, uint32_t entry, duckdb::Vector& result,
-            duckdb::idx_t result_idx, bool) {
-    if (!table) {
-      Open(segment.cache_slot.cache, h, base);
+  void Emit(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
+            PackedReader& counts, uint32_t lo, const FrameMeta& f,
+            uint32_t entry, duckdb::Vector& result, duckdb::idx_t result_idx,
+            bool) {
+    if (groups.Empty()) {
+      Open(h, base);
     }
     const auto value =
-      DecodeEntry(table->Table(), groups, counts, f, lo, entry,
+      DecodeEntry(table, groups, counts, f, lo, entry,
                   reinterpret_cast<const char*>(base + h.off_data), buf);
     ++walked;
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
@@ -256,22 +195,14 @@ struct Fetch {
       duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
   }
 
-  void Open(duckdb::ObjectCache* cache, const Header& h,
-            duckdb::const_data_ptr_t base) {
-    table = OpenSymbolTable<Table>(cache, SymbolTable(h, base));
-    if (!table) [[unlikely]] {
+  void Open(const Header& h, duckdb::const_data_ptr_t base) {
+    if (!table.Open(SymbolTable(h, base))) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    const auto* frames = base + h.off_frames;
-    groups.Reset(h.frame_count, [&](uint32_t i) {
-      return std::pair{FrameAt(frames, i).first_entry,
-                       i + 1 < h.frame_count
-                         ? FrameAt(frames, i + 1).first_entry
-                         : h.entry_count};
-    });
+    groups.Reset(h, base);
   }
 
-  duckdb::shared_ptr<CachedSymbolTable<Table>> table;
+  Table table;
   ChainGroups groups;
   std::string buf;
   uint64_t walked = 0;
@@ -359,18 +290,32 @@ bool Table::Open(std::string_view table) {
   }
   const auto bytes = rest.substr(nibbles);
   _tokens.resize(count);
+  auto* tokens = _tokens.data();
+  const auto* lengths = reinterpret_cast<const uint8_t*>(rest.data());
   uint32_t at = 0;
-  for (uint32_t t = 0; t < count; ++t) {
-    const auto packed = static_cast<uint8_t>(rest[t / 2]) >> (4 * (t % 2));
-    const uint32_t len = (packed & 0xF) + 1;
-    _tokens[t] = at | (len << 24);
+  uint32_t t = 0;
+  for (; t + 1 < count; t += 2) {
+    const uint32_t packed = lengths[t / 2];
+    const uint32_t lo = (packed & 0xF) + 1;
+    const uint32_t hi = (packed >> 4) + 1;
+    tokens[t] = at | (lo << 24);
+    tokens[t + 1] = (at + lo) | (hi << 24);
+    at += lo + hi;
+  }
+  if (t < count) {
+    const uint32_t len = (lengths[t / 2] & 0xF) + 1;
+    tokens[t] = at | (len << 24);
     at += len;
   }
   if (at != bytes.size()) {
     return false;
   }
-  _bytes.assign(bytes);
-  _bytes.append(kMaxToken, '\0');
+  _bytes.resize_and_overwrite(bytes.size() + kMaxToken,
+                              [&](char* out, size_t size) {
+                                std::memcpy(out, bytes.data(), bytes.size());
+                                std::memset(out + bytes.size(), 0, kMaxToken);
+                                return size;
+                              });
   _count = count;
   _mask = static_cast<uint32_t>((uint64_t{1} << _bits) - 1);
   return true;

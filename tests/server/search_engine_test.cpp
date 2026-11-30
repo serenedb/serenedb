@@ -20,7 +20,6 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/formats/ann_build_env.hpp>
 #include <thread>
 
 #include "runtime/runtime.h"
@@ -39,7 +38,7 @@ TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
   ASSERT_EQ(held, SearchEngine::MaxConcurrentCompactions());
   {
     const ManualCompactionSlot slot;
-    EXPECT_TRUE(slot.AnnEnv());
+    EXPECT_EQ(slot.BuildWorkers().width, SearchEngine::MaxAnnBuildWorkers());
   }
   for (; held != 0; --held) {
     engine.ReleaseCompaction();
@@ -49,21 +48,20 @@ TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
 TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
   Runtime runtime{1};
   SearchEngine engine{runtime};
-  const auto& env = engine.SnapshotEnv();
   const auto slots =
     static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions());
   ASSERT_TRUE(engine.TryAcquireCompaction());
 
-  const auto held = env.acquire(slots + 8, 0);
+  const auto held = engine.AcquireCompactionWorkers(slots + 8, 0);
   EXPECT_EQ(held, slots);
   EXPECT_EQ(engine.FreeCompactionSlots(), 0);
-  EXPECT_EQ(env.acquire(4, held), 0U);
+  EXPECT_EQ(engine.AcquireCompactionWorkers(4, held), 0U);
 
   engine.ReleaseCompaction();
-  EXPECT_EQ(env.acquire(4, held), 1U);
+  EXPECT_EQ(engine.AcquireCompactionWorkers(4, held), 1U);
   EXPECT_EQ(engine.FreeCompactionSlots(), 0);
 
-  env.release(held + 1);
+  engine.ReleaseCompactionWorkers(held + 1);
   EXPECT_EQ(engine.FreeCompactionSlots(), static_cast<int>(slots));
 }
 
@@ -76,7 +74,7 @@ TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
   }
   const auto caller = std::this_thread::get_id();
   size_t tasks = 0;
-  irs::FanOut(&engine.SnapshotEnv(), 16, [&](size_t) {
+  engine.ParallelSnapshot(16, [&](size_t) {
     EXPECT_EQ(std::this_thread::get_id(), caller);
     ++tasks;
   });

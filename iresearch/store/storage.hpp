@@ -37,6 +37,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 
 namespace irs {
@@ -83,16 +84,22 @@ class FileTracker : private util::Noncopyable {
   std::string_view Name() const noexcept { return _name; }
   uint8_t Kinds() const noexcept { return _kinds; }
   uint64_t Bytes() const noexcept { return _bytes; }
+  const SegmentFileSizes& Files() const noexcept { return _files; }
 
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
-  void Written(uint64_t bytes) noexcept { _bytes += bytes; }
+  void Closed(uint8_t kind, FileSizes sizes) noexcept {
+    _files[KindIndex(kind)] = sizes;
+    _bytes += sizes.file;
+  }
   void Remove() noexcept;
+  void Disown() noexcept { _kinds = 0; }
 
  private:
   duckdb::FileSystem& _fs;
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
+  SegmentFileSizes _files;
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
 };
@@ -119,9 +126,6 @@ Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable);
-
-void ForEach(duckdb::DatabaseInstance& db, bool remote, size_t count,
-             absl::FunctionRef<void(size_t)> visit);
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names);

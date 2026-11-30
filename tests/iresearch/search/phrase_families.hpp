@@ -25,8 +25,8 @@
 #include <atomic>
 #include <bit>
 #include <functional>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -121,7 +121,7 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
 
 class FamilyIndex {
  public:
-  const irs::CompositeReader& Reader() const noexcept { return _reader; }
+  const tests::Reader& Reader() const noexcept { return _reader; }
 
   std::vector<irs::doc_id_t> Docs(const irs::Filter& filter) const {
     PreparedFilter prepared{filter, _reader};
@@ -277,9 +277,7 @@ class FamilyIndex {
   }
 
  protected:
-  void Open() {
-    _reader = OpenReader(_dir, irs::tests::DefaultReaderOptions());
-  }
+  void Open() { _reader = _dir.Read(); }
 
   IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
                 TestEnv::MemoryRoot()};
@@ -287,13 +285,13 @@ class FamilyIndex {
  private:
   irs::doc_id_t End(size_t segment) const {
     return static_cast<irs::doc_id_t>(irs::doc_limits::min() +
-                                      (_reader)[segment].docs_count());
+                                      (_reader)[segment].Docs());
   }
 
   irs::doc_id_t Global(size_t segment, irs::doc_id_t doc) const {
     irs::doc_id_t base = 0;
     for (size_t i = 0; i != segment; ++i) {
-      base += static_cast<irs::doc_id_t>((_reader)[i].docs_count());
+      base += static_cast<irs::doc_id_t>((_reader)[i].Docs());
     }
     return base + doc - irs::doc_limits::min();
   }
@@ -309,7 +307,7 @@ class FamilyIndex {
     }
   }
 
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
 };
 
 }  // namespace tests

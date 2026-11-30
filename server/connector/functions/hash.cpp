@@ -84,7 +84,7 @@ std::string_view ValueBytes(duckdb::PhysicalType type,
                             const duckdb::data_t* data, duckdb::idx_t idx) {
   if (type == duckdb::PhysicalType::VARCHAR) {
     const auto& value = reinterpret_cast<const duckdb::string_t*>(data)[idx];
-    return {value.GetData(), value.GetSize()};
+    return value.AsView();
   }
   const auto width = duckdb::GetTypeIdSize(type);
   return {reinterpret_cast<const char*>(data + idx * width), width};

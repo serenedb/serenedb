@@ -1,6 +1,6 @@
 # A CREATE OR REPLACE INDEX or ALTER TABLE cut short by a crash or by a failed
 # commit leaves the table and its indexes as they were. After the restart no
-# file of the unfinished change is left on disk: no segment that no table or
+# file of the unfinished change is left on disk: no file that no table or
 # index uses.
 
 control substitution on
@@ -10,10 +10,10 @@ RESET sdb_faults;
 
 statement ok
 CREATE MACRO lx_stale() AS (
-  (SELECT count(DISTINCT regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1))
+  (SELECT count(*)
    FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/store/*')
    WHERE regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1) <> '')
-  - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_segments'));
+  - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_files'));
 
 statement ok
 CREATE TABLE lxs (id INT PRIMARY KEY, body TEXT)

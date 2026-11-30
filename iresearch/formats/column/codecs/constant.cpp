@@ -254,7 +254,7 @@ bool CompressValidity(const Codec& codec, ColumnDataCheckpointData& data) {
 constexpr CompressionFunction kValidityFunction{.compress = CompressValidity};
 
 constexpr Codec kValidity{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kValidityFunction, 1},
   .decompression = kValidityDecompression,
 };
@@ -287,7 +287,7 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     }
     SDB_ASSERT(first);
     writer.Merge(stats);
-    bytes = {first->GetData(), first->GetSize()};
+    bytes = first->AsView();
     return true;
   } else {
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
@@ -334,7 +334,7 @@ constexpr CompressionFunction kFunction{.compress = CompressRows};
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
 };

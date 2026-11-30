@@ -23,7 +23,7 @@
 #include <ranges>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/index/term_dict_index_walk.hpp"

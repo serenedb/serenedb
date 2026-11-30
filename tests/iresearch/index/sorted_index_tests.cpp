@@ -26,7 +26,7 @@
 // catalog so the suite names and instantiations are preserved; each
 // body short-circuits at runtime via GTEST_SKIP. When sorted-index
 // support lands, drop the GTEST_SKIP lines and refill the bodies
-// against the typed columnstore + IndexWriter sort options.
+// against the typed columnstore + SegmentSession sort options.
 
 #include "index_tests.hpp"
 #include "tests_shared.hpp"

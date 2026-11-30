@@ -56,10 +56,6 @@ using duckdb::idx_t;
 
 constexpr size_t kMaxOriginName = 512;
 
-std::string_view View(const duckdb::string_t& text) {
-  return {text.GetData(), text.GetSize()};
-}
-
 void ReturnVoid(duckdb::Vector& result) {
   result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
   duckdb::ConstantVector::SetNull(result, true);
@@ -241,7 +237,7 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    const auto name = View(value.GetValue());
+    const auto name = value.GetValue().AsView();
     ValidateNewName(name);
     if (FindOrigin(context, name)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
@@ -267,7 +263,7 @@ void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!value.IsValid()) {
       continue;
     }
-    const auto name = View(value.GetValue());
+    const auto name = value.GetValue().AsView();
     const auto origin = RequireOrigin(context, name);
     if (origin.subscription) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -301,7 +297,7 @@ void OriginOid(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
   for (auto value : names) {
     const auto origin = value.IsValid()
-                          ? FindOrigin(context, View(value.GetValue()))
+                          ? FindOrigin(context, value.GetValue().AsView())
                           : std::nullopt;
     if (!origin) {
       writer.WriteNull();
@@ -332,8 +328,9 @@ void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    WriteLsn(writer,
-             RequireOrigin(context, View(value.GetValue())).entry.RemoteLsn());
+    WriteLsn(
+      writer,
+      RequireOrigin(context, value.GetValue().AsView()).entry.RemoteLsn());
   }
 }
 
@@ -347,8 +344,8 @@ void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!names[i].IsValid() || !lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(View(lsns[i].GetValue()));
-    const auto origin = RequireOrigin(context, View(names[i].GetValue()));
+    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
+    const auto origin = RequireOrigin(context, names[i].GetValue().AsView());
     RequireIdle(origin);
     Transaction(context, origin.catalog)
       .AssignReplicationLsn(origin.entry, lsn);
@@ -404,7 +401,7 @@ void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       acquired_by = pids[i].GetValue();
     }
-    SetupSession(context, View(names[i].GetValue()), acquired_by);
+    SetupSession(context, names[i].GetValue().AsView(), acquired_by);
   }
   ReturnVoid(result);
 }
@@ -463,7 +460,7 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(View(lsns[i].GetValue()));
+    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto origin = RequireOrigin(context, session.name);
     auto& transaction = Transaction(context, origin.catalog);
     transaction.ForgetReplicationLsn(origin.entry);

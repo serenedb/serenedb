@@ -157,9 +157,12 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
                 bool durable) {
-  durable = durable && !duckdb::Path::IsRemote(path);
+  const bool remote = duckdb::Path::IsRemote(path);
+  durable = durable && !remote;
   const auto target = durable ? absl::StrCat(path, ".tmp") : path;
-  fs.TryRemoveFile(target);
+  if (!remote) {
+    fs.TryRemoveFile(target);
+  }
   {
     const auto handle =
       fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |

@@ -165,6 +165,37 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
             assert again.stop() == 0, again.output()
 
 
+def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"failed-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+            fake.put_error = "AccessDenied"
+        finally:
+            code = first.stop()
+            fake.put_error = None
+        assert code != 0, first.output()
+        _, first_wal = _wal_owner(tmp_path / "a")
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+
+        again = _Server(url, tmp_path / "a", env, "--require_existing")
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == 1000
+        finally:
+            assert again.stop() == 0, again.output()
+
+
 def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:
     with FakeS3() as fake:
         url = f"s3://bucket/lost-{tmp_path.name}"

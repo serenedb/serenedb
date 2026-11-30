@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 
 #include <duckdb/storage/buffer_manager.hpp>
+#include <optional>
 #include <utility>
 
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -246,6 +247,8 @@ void SegmentWriter::CopyColumns() {
                                 }) == _docs);
   for (const auto id : _copied_columns) {
     ColumnWriter* writer = nullptr;
+    std::optional<ReadContext> context;
+    std::optional<ColumnSource> from;
     uint64_t row = 0;
     for (const auto& run : _copied_rows) {
       const auto* column = run.source.Column(id);
@@ -253,9 +256,18 @@ void SegmentWriter::CopyColumns() {
         if (!writer) {
           writer = &_col_writer->OpenColumn(id, column->Type());
         }
-        ReadContext context{run.source.Base().Columns()};
-        writer->CopyRows(row, *column, context, run.first,
-                         std::min(run.count, column->RowCount() - run.first));
+        if (!from) {
+          context.emplace(run.source.Base().Columns());
+          from.emplace(*column, *context);
+        } else if (&from->Column() != column) {
+          context.emplace(run.source.Base().Columns());
+          from->Reset(*column, *context);
+        }
+        [[maybe_unused]] const bool copied =
+          writer->CopyRows(row, *from, run.first,
+                           std::min(run.count, column->RowCount() - run.first),
+                           [] { return true; });
+        SDB_ASSERT(copied);
       }
       row += run.count;
     }

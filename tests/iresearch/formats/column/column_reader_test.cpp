@@ -106,6 +106,37 @@ class ColumnReaderTest : public ::testing::Test {
   duckdb::DuckDB _db;
 };
 
+std::vector<uint8_t> BlockBytes(irs::ReadContext& ctx,
+                                const irs::ColumnBlockMeta& block) {
+  std::vector<uint8_t> bytes(block.byte_size);
+  ctx.Read(block.file_offset, bytes.data(), bytes.size());
+  return bytes;
+}
+
+bool SameBlocks(std::span<const irs::ColumnBlockMeta> from,
+                irs::ReadContext& from_ctx,
+                std::span<const irs::ColumnBlockMeta> to,
+                irs::ReadContext& to_ctx) {
+  if (from.size() != to.size()) {
+    return false;
+  }
+  for (size_t i = 0; i != from.size(); ++i) {
+    if (from[i].codec != to[i].codec ||
+        BlockBytes(from_ctx, from[i]) != BlockBytes(to_ctx, to[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool CopiedVerbatim(const irs::SegmentColumns& source,
+                    const irs::SegmentColumns& target, irs::field_id id) {
+  irs::ReadContext from_ctx{source};
+  irs::ReadContext to_ctx{target};
+  return SameBlocks(source.Column(id)->DataBlocks(), from_ctx,
+                    target.Column(id)->DataBlocks(), to_ctx);
+}
+
 // Verify a BIGINT column read back through a ColumnReader matches `value_of`
 // (NULL where !is_valid), scanning in vector-sized batches with a reused state.
 void VerifyBigint(const irs::ColumnReader& col, irs::ReadContext& ctx,
@@ -322,11 +353,13 @@ TEST_F(ColumnReaderTest, CopiedBlocksReadBackBetweenAppendedRows) {
   ASSERT_NE(source, nullptr);
   {
     irs::ColWriter w{Db(), dir.Tracker("dst")};
+    w.SetRowGroupStarts(
+      {0, kBefore, kBefore + kRgSize, kBefore + 2 * kRgSize, kBefore + kRows});
     auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     append(cw, kBefore, always, before_value);
-    ASSERT_TRUE(cw.CopyableFrom(*source));
-    ASSERT_TRUE(cw.CopyBlocks(*source, src.Ctx(), [] { return true; }));
+    irs::ColumnSource from{*source, src.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(kBefore, from, 0, kRows, [] { return true; }));
     append(cw, kAfter, always, after_value);
     w.Commit(0);
   }
@@ -390,11 +423,6 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
     irs::MergeSource{
       .reader = &segment, .col_reader = &src, .alive_count = kRows},
   };
-  irs::ColWriter probe{Db(), dir.Tracker("probe")};
-  ASSERT_TRUE(probe
-                .OpenColumn(kA, duckdb::LogicalType::BIGINT,
-                            {.row_group_size = DEFAULT_ROW_GROUP_SIZE})
-                .CopyableFrom(*column));
   irs::ColWriter out{Db(), dir.Tracker("dst")};
   uint64_t checks = 0;
   EXPECT_FALSE(
@@ -402,7 +430,107 @@ TEST_F(ColumnReaderTest, MergeStopsCopyingBlocksOnceProgressFails) {
   EXPECT_EQ(checks, 2);
 }
 
-TEST_F(ColumnReaderTest, UncompressedOverflowStringsAreNotCopied) {
+TEST_F(ColumnReaderTest, MergeCopiesArrayColumnBlocks) {
+  constexpr uint64_t kRows = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kWidth = 8;
+  constexpr irs::field_id kId = 1;
+  const auto type =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kWidth);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), dir.Tracker("src")};
+    auto& cw =
+      w.OpenColumn(kId, type,
+                   {.row_group_size = DEFAULT_ROW_GROUP_SIZE,
+                    .compression = irs::codecs::CodecType::Uncompressed});
+    for (uint64_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
+      auto* values = duckdb::FlatVector::GetDataMutable<float>(
+        duckdb::ArrayVector::GetChildMutable(batch));
+      for (uint64_t i = 0; i < STANDARD_VECTOR_SIZE * kWidth; ++i) {
+        values[i] = static_cast<float>(first * kWidth + i) / 7;
+      }
+      duckdb::FlatVector::SetSize(batch, STANDARD_VECTOR_SIZE);
+      cw.Append(batch, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(kRows);
+  }
+  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
+                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto segment = written.View();
+  const auto& src = written.segment->Columns();
+  const std::array sources{irs::MergeSource{
+    .reader = &segment, .col_reader = &src, .alive_count = kRows}};
+  {
+    irs::ColWriter out{Db(), dir.Tracker("dst")};
+    ASSERT_TRUE(irs::MergeInto(sources, out, nullptr, [] { return true; }));
+    out.Commit(kRows);
+  }
+  irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* merged = dst.Column(kId);
+  ASSERT_NE(merged, nullptr);
+  ASSERT_EQ(merged->RowCount(), kRows);
+  irs::ReadContext from_ctx{src};
+  EXPECT_TRUE(SameBlocks(src.Column(kId)->Child()->DataBlocks(), from_ctx,
+                         merged->Child()->DataBlocks(), dst.Ctx()));
+}
+
+TEST_F(ColumnReaderTest, MergeCopiesFullyLiveRowGroupsOfSourcesWithDeletes) {
+  constexpr uint64_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = 2 * kGroup;
+  constexpr uint64_t kDeleted = 10;
+  constexpr irs::field_id kA = 1;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), dir.Tracker("src")};
+    auto& cw =
+      w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
+                   {.row_group_size = kGroup,
+                    .compression = irs::codecs::CodecType::Uncompressed});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
+      for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+        data[k] = static_cast<int64_t>(pos + k);
+      }
+      duckdb::FlatVector::SetSize(v, STANDARD_VECTOR_SIZE);
+      cw.Append(v, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(kRows);
+  }
+  const auto written = tests::MakeSegment(1, kRows, kRows - kDeleted, 0,
+                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto segment = written.View();
+  const auto& src = written.segment->Columns();
+  const std::array sources{irs::MergeSource{
+    .reader = &segment, .col_reader = &src, .alive_count = kRows - kDeleted}};
+  {
+    irs::ColWriter out{Db(), dir.Tracker("dst")};
+    ASSERT_TRUE(irs::MergeInto(sources, out, nullptr, [] { return true; }));
+    out.Commit(kRows - kDeleted);
+  }
+  irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* merged = dst.Column(kA);
+  ASSERT_NE(merged, nullptr);
+  VerifyBigint(
+    *merged, dst.Ctx(), kRows - kDeleted, [](uint64_t) { return true; },
+    [](uint64_t g) { return static_cast<int64_t>(g + kDeleted); });
+  const auto from = [](const irs::ColumnReader& column, uint64_t row) {
+    const auto blocks = column.DataBlocks();
+    size_t i = 0;
+    while (i != blocks.size() && column.DataBlockFirstRow(i) < row) {
+      ++i;
+    }
+    return blocks.subspan(i);
+  };
+  const auto copied = from(*merged, kGroup - kDeleted);
+  ASSERT_FALSE(copied.empty());
+  irs::ReadContext from_ctx{src};
+  EXPECT_TRUE(
+    SameBlocks(from(*src.Column(kA), kGroup), from_ctx, copied, dst.Ctx()));
+}
+
+TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
   constexpr uint64_t kRows = 5000;
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kS = 5;
@@ -431,13 +559,34 @@ TEST_F(ColumnReaderTest, UncompressedOverflowStringsAreNotCopied) {
   irs::SegmentColumns src = irs::tests::OpenColReader(dir, "src");
   const auto* source = src.Column(kS);
   ASSERT_NE(source, nullptr);
-  irs::ColWriter w{Db(), dir.Tracker("dst")};
-  EXPECT_FALSE(
-    w.OpenColumn(kS, duckdb::LogicalType::VARCHAR, {.row_group_size = kRgSize})
-      .CopyableFrom(*source));
+  {
+    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    auto& cw = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
+                            {.row_group_size = kRgSize});
+    irs::ColumnSource from{*source, src.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
+    w.Commit(0);
+  }
+  irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* copied = dst.Column(kS);
+  ASSERT_NE(copied, nullptr);
+  ASSERT_EQ(copied->RowCount(), kRows);
+  auto state = copied->InitScan(dst.Ctx());
+  for (uint64_t pos = 0; pos < kRows;) {
+    const auto take =
+      std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+    duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    copied->Scan(state, out, take);
+    for (duckdb::idx_t k = 0; k < take; ++k) {
+      EXPECT_EQ(
+        out.GetValue(k).GetValue<std::string>(),
+        "long_string_value_" + std::to_string(pos + k) + "_padding_zzz");
+    }
+    pos += take;
+  }
 }
 
-TEST_F(ColumnReaderTest, InMemoryColumnsAreNotCopied) {
+TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 6;
   irs::StagedColumn staged{.id = kA, .type = duckdb::LogicalType::BIGINT};
@@ -451,12 +600,25 @@ TEST_F(ColumnReaderTest, InMemoryColumnsAreNotCopied) {
       irs::WriteChunk{std::move(v), STANDARD_VECTOR_SIZE});
   }
   const auto hot = irs::HotColumnReader::Make(Db(), std::move(staged), nullptr);
-  ASSERT_GE(hot->RowCount(), kRgSize);
+  const auto rows = hot->RowCount();
+  ASSERT_GE(rows, kRgSize);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  irs::ColWriter w{Db(), dir.Tracker("dst")};
-  EXPECT_FALSE(
-    w.OpenColumn(kA, duckdb::LogicalType::BIGINT, {.row_group_size = kRgSize})
-      .CopyableFrom(*hot));
+  {
+    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    auto& cw = w.OpenColumn(kA, duckdb::LogicalType::BIGINT,
+                            {.row_group_size = kRgSize});
+    irs::ReadContext context{Db()};
+    irs::ColumnSource from{*hot, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, rows, [] { return true; }));
+    w.Commit(0);
+  }
+  irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* copied = dst.Column(kA);
+  ASSERT_NE(copied, nullptr);
+  ASSERT_EQ(copied->RowCount(), rows);
+  VerifyBigint(
+    *copied, dst.Ctx(), rows, [](uint64_t) { return true; },
+    [](uint64_t g) { return static_cast<int64_t>(g); });
 }
 
 TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
@@ -544,7 +706,9 @@ TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
       irs::ReadContext context{src};
       uint64_t row = 0;
       for (const auto& run : runs) {
-        cw.CopyRows(row, *src.Column(c.id), context, run.first, run.count);
+        irs::ColumnSource from{*src.Column(c.id), context};
+        ASSERT_TRUE(
+          cw.CopyRows(row, from, run.first, run.count, [] { return true; }));
         row += run.count;
       }
     }
@@ -621,7 +785,8 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
       irs::ColWriter w{Db(), dir.Tracker("dst")};
       auto& cw = w.OpenColumn(kId, type, {.row_group_size = kRgSize});
       irs::ReadContext context{src};
-      cw.CopyRows(1, *source, context, 1, kRows - 2);
+      irs::ColumnSource from{*source, context};
+      ASSERT_TRUE(cw.CopyRows(1, from, 1, kRows - 2, [] { return true; }));
       w.Commit(0);
     }
     irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
@@ -711,18 +876,22 @@ TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
 
   {
     irs::ColWriter w{Db(), dir.Tracker("probe")};
-    EXPECT_TRUE(w.OpenColumn(kId, duckdb::LogicalType::VARCHAR,
-                             {.row_group_size = kRgSize})
-                  .CopyableFrom(source));
+    auto& cw = w.OpenColumn(kId, duckdb::LogicalType::VARCHAR,
+                            {.row_group_size = kRgSize});
+    irs::ColumnSource from{source, src.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
+    w.Commit(0);
   }
+  EXPECT_TRUE(
+    CopiedVerbatim(src, irs::tests::OpenColReader(dir, "probe"), kId));
   {
     irs::ColWriter w{Db(), dir.Tracker("dst")};
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::VARCHAR,
       {.row_group_size = kRgSize, .compression = irs::codecs::CodecType::Zstd});
-    EXPECT_FALSE(cw.CopyableFrom(source));
     irs::ReadContext context{src};
-    cw.CopyRows(0, source, context, 0, kRows);
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
@@ -785,9 +954,9 @@ TEST_F(ColumnReaderTest, ForcedCodecTheTypeCannotUseKeepsBlocksCopyable) {
     auto& cw = w.OpenColumn(
       kId, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .compression = irs::codecs::CodecType::Fsst});
-    EXPECT_TRUE(cw.CopyableFrom(source));
     irs::ReadContext context{src};
-    cw.CopyRows(0, source, context, 0, kRows);
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
@@ -867,29 +1036,29 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
   EXPECT_EQ(0, merge.Column(kId)->CompressionLevel());
   EXPECT_EQ(3, merge_zstd.Column(kId)->CompressionLevel());
 
-  {
-    irs::ColWriter w{Db(), dir.Tracker("probe_merge"), irs::WriteTier::Merge};
-    auto& cw = w.OpenColumn(kId, type, plain);
-    EXPECT_TRUE(cw.CopyableFrom(*flush.Column(kId)));
-    EXPECT_TRUE(cw.CopyableFrom(*merge.Column(kId)));
-    EXPECT_FALSE(cw.CopyableFrom(*merge_zstd.Column(kId)));
-  }
-  {
-    irs::ColWriter w{Db(), dir.Tracker("probe_flush"), irs::WriteTier::Flush};
-    auto& cw = w.OpenColumn(kId, type, plain);
-    EXPECT_TRUE(cw.CopyableFrom(*flush.Column(kId)));
-    EXPECT_TRUE(cw.CopyableFrom(*merge.Column(kId)));
-  }
-  {
-    irs::ColWriter w{Db(), dir.Tracker("probe_level"), irs::WriteTier::Merge};
-    EXPECT_TRUE(
-      w.OpenColumn(kId, type, zstd).CopyableFrom(*merge_zstd.Column(kId)));
-  }
-  {
-    irs::ColWriter w{Db(), dir.Tracker("probe_level9"), irs::WriteTier::Merge};
-    EXPECT_FALSE(
-      w.OpenColumn(kId, type, zstd9).CopyableFrom(*merge_zstd.Column(kId)));
-  }
+  const auto copies = [&](std::string_view name, irs::WriteTier tier,
+                          const irs::ColumnWriterOptions& options,
+                          const irs::SegmentColumns& source) {
+    {
+      irs::ColWriter w{Db(), dir.Tracker(name), tier};
+      auto& cw = w.OpenColumn(kId, type, options);
+      irs::ReadContext context{source};
+      irs::ColumnSource from{*source.Column(kId), context};
+      EXPECT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
+      w.Commit(0);
+    }
+    return CopiedVerbatim(source, irs::tests::OpenColReader(dir, name), kId);
+  };
+  EXPECT_TRUE(copies("merge_from_flush", irs::WriteTier::Merge, plain, flush));
+  EXPECT_TRUE(copies("merge_from_merge", irs::WriteTier::Merge, plain, merge));
+  EXPECT_FALSE(
+    copies("merge_from_zstd", irs::WriteTier::Merge, plain, merge_zstd));
+  EXPECT_TRUE(copies("flush_from_flush", irs::WriteTier::Flush, plain, flush));
+  EXPECT_TRUE(copies("flush_from_merge", irs::WriteTier::Flush, plain, merge));
+  EXPECT_TRUE(
+    copies("zstd_from_zstd", irs::WriteTier::Merge, zstd, merge_zstd));
+  EXPECT_FALSE(
+    copies("zstd9_from_zstd", irs::WriteTier::Merge, zstd9, merge_zstd));
 
   const auto expect_rows = [&](const irs::SegmentColumns& reader, uint64_t rows,
                                const std::function<uint64_t(uint64_t)>& row) {
@@ -915,8 +1084,8 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
     irs::ColWriter w{Db(), dir.Tracker("copied"), irs::WriteTier::Flush};
     auto& cw = w.OpenColumn(kId, type, plain);
     irs::ReadContext context{merge};
-    ASSERT_TRUE(
-      cw.CopyBlocks(*merge.Column(kId), context, [] { return true; }));
+    irs::ColumnSource from{*merge.Column(kId), context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
@@ -924,22 +1093,24 @@ TEST_F(ColumnReaderTest, CopiesBlocksOfAnyTierAtItsLevel) {
     auto& cw = w.OpenColumn(kId, type, plain);
     append(cw, 0, 100);
     irs::ReadContext context{merge};
-    ASSERT_TRUE(
-      cw.CopyBlocks(*merge.Column(kId), context, [] { return true; }));
+    irs::ColumnSource from{*merge.Column(kId), context};
+    ASSERT_TRUE(cw.CopyRows(100, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
     irs::ColWriter w{Db(), dir.Tracker("merged"), irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, type, plain);
     irs::ReadContext context{flush};
-    cw.CopyRows(0, *flush.Column(kId), context, 0, kRows);
+    irs::ColumnSource from{*flush.Column(kId), context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   {
     irs::ColWriter w{Db(), dir.Tracker("reencoded"), irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kId, type, zstd9);
     irs::ReadContext context{merge_zstd};
-    cw.CopyRows(0, *merge_zstd.Column(kId), context, 0, kRows);
+    irs::ColumnSource from{*merge_zstd.Column(kId), context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     w.Commit(0);
   }
   irs::SegmentColumns copied = irs::tests::OpenColReader(dir, "copied");
@@ -8160,12 +8331,10 @@ TEST_F(ColumnReaderTest, SelectionsOfDictionaryBlocksIgnoreTheColumnValidity) {
   {
     irs::ColWriter w{Db(), dir.Tracker("dst")};
     auto& cw = w.OpenColumn(kS, type, {.row_group_size = kRgSize});
-    ASSERT_TRUE(cw.CopyableFrom(*dict.Column(kS)));
-    ASSERT_TRUE(
-      cw.CopyBlocks(*dict.Column(kS), dict.Ctx(), [] { return true; }));
-    ASSERT_TRUE(cw.CopyableFrom(*plain.Column(kS)));
-    ASSERT_TRUE(
-      cw.CopyBlocks(*plain.Column(kS), plain.Ctx(), [] { return true; }));
+    irs::ColumnSource from_dict{*dict.Column(kS), dict.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(0, from_dict, 0, kRows, [] { return true; }));
+    irs::ColumnSource from_plain{*plain.Column(kS), plain.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(kRows, from_plain, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "dst");
@@ -8275,7 +8444,8 @@ TEST_F(ColumnReaderTest, DeferredWritersCopyRowsByDecodingThem) {
     auto& cw = w.OpenColumn(kId, duckdb::LogicalType::BIGINT,
                             {.row_group_size = kRgSize});
     irs::ReadContext context{src};
-    cw.CopyRows(0, *source, context, 0, kRows);
+    irs::ColumnSource from{*source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "hot");
@@ -8306,34 +8476,24 @@ TEST_F(ColumnReaderTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
   ASSERT_NE(source, nullptr);
   ASSERT_FALSE(source->HasValidity());
   {
-    irs::ColWriter w{Db(), dir.Tracker("blocks")};
-    auto& cw = w.OpenColumn(kId, type,
-                            {.skip_validity = true, .row_group_size = kRgSize});
-    ASSERT_TRUE(cw.CopyableFrom(*source));
-    ASSERT_TRUE(cw.CopyBlocks(*source, src.Ctx(), [] { return true; }));
-    ASSERT_TRUE(w.Commit(0));
-  }
-  {
     irs::ColWriter w{Db(), dir.Tracker("rows")};
     auto& cw = w.OpenColumn(kId, type,
                             {.skip_validity = true, .row_group_size = kRgSize});
     irs::ReadContext context{src};
-    cw.CopyRows(0, *source, context, 0, kRows);
+    irs::ColumnSource from{*source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
-  for (const std::string_view segment : {"blocks", "rows"}) {
-    SCOPED_TRACE(segment);
-    irs::SegmentColumns r = irs::tests::OpenColReader(dir, segment);
-    const auto* col = r.Column(kId);
-    ASSERT_NE(col, nullptr);
-    EXPECT_FALSE(col->HasValidity());
-    ASSERT_EQ(col->DataBlocks().size(), source->DataBlocks().size());
-    for (size_t b = 0; b != source->DataBlocks().size(); ++b) {
-      EXPECT_EQ(col->DataBlocks()[b].byte_size,
-                source->DataBlocks()[b].byte_size);
-    }
-    ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
+  irs::SegmentColumns r = irs::tests::OpenColReader(dir, "rows");
+  const auto* col = r.Column(kId);
+  ASSERT_NE(col, nullptr);
+  EXPECT_FALSE(col->HasValidity());
+  ASSERT_EQ(col->DataBlocks().size(), source->DataBlocks().size());
+  for (size_t b = 0; b != source->DataBlocks().size(); ++b) {
+    EXPECT_EQ(col->DataBlocks()[b].byte_size,
+              source->DataBlocks()[b].byte_size);
   }
+  ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
 }
 
 TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
@@ -8419,9 +8579,9 @@ TEST_F(ColumnReaderTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
       w.OpenColumn(kId, type,
                    {.row_group_size = kRgSize,
                     .compression = irs::codecs::CodecType::Uncompressed});
-    EXPECT_FALSE(cw.CopyableFrom(source));
     irs::ReadContext context{src};
-    cw.CopyRows(0, source, context, 0, kRows);
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "dst");
@@ -8451,7 +8611,8 @@ TEST_F(ColumnReaderTest, CopiedRowsOfAColumnWithDistinctStatisticsAreCounted) {
       kId, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize, .distinct = irs::DistinctStats::Exact});
     irs::ReadContext context{src};
-    cw.CopyRows(0, source, context, 0, kRows);
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   {
@@ -9029,7 +9190,8 @@ TEST_F(ColumnReaderTest,
     irs::ColWriter w{Db(), dir.Tracker("dst"), irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kS, type, options);
     irs::ReadContext context{src};
-    cw.CopyRows(0, source, context, 0, kRows);
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "dst");
@@ -9433,9 +9595,9 @@ TEST_F(ColumnReaderTest, ColumnsWithoutValidityDecodeASourceThatHasIt) {
     irs::ColWriter w{Db(), dir.Tracker("rows")};
     auto& cw = w.OpenColumn(kId, type,
                             {.skip_validity = true, .row_group_size = kRgSize});
-    EXPECT_FALSE(cw.CopyableFrom(*source));
     irs::ReadContext context{src};
-    cw.CopyRows(0, *source, context, 0, kRows);
+    irs::ColumnSource from{*source, context};
+    ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
     ASSERT_TRUE(w.Commit(0));
   }
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "rows");

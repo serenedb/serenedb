@@ -799,18 +799,21 @@ codecs::CodecType ColumnWriter::ForcedCodec() const {
   return codecs::GetCodec(forced, physical) ? forced : codecs::CodecType::Auto;
 }
 
-bool ColumnWriter::CopyableFrom(const ColumnReader& column) const {
-  if (!LayoutMatches(column) || column.RowCount() < _options.row_group_size) {
-    return false;
+ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
+  if (!_scan || row < _column->GatherCursor(*_scan)) {
+    _scan.emplace(_column->InitScan(*_ctx));
   }
-  const auto forced = ForcedCodec();
-  if (!absl::c_all_of(column.DataBlocks(), [&](const ColumnBlockMeta& block) {
-        return SelfContained(block) && InCodec(forced, block);
-      })) {
-    return false;
+  if (const uint64_t cur = _column->GatherCursor(*_scan); row > cur) {
+    _column->Skip(*_scan, static_cast<duckdb::idx_t>(row - cur));
   }
-  const auto* validity = column.Validity();
-  return !validity || absl::c_all_of(validity->DataBlocks(), SelfContained);
+  return *_scan;
+}
+
+duckdb::Vector& ColumnSource::Batch() {
+  if (!_batch) {
+    _batch.emplace(_column->Type());
+  }
+  return _batch->Reset();
 }
 
 void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
@@ -837,26 +840,6 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     WriteBytes(source, block.file_offset, block.byte_size, out);
   }
   sink.push_back(std::move(m));
-}
-
-bool ColumnWriter::CopyBlocks(const ColumnReader& column, ReadContext& source,
-                              absl::FunctionRef<bool()> progress) {
-  SDB_ASSERT(CopyableFrom(column));
-  SealRowGroup();
-  _shared_source = nullptr;
-  const auto blocks = column.DataBlocks();
-  BlockReadAhead ahead{source, blocks};
-  for (size_t b = 0; b != blocks.size(); ++b) {
-    if (!progress()) {
-      return false;
-    }
-    ahead.At(b);
-    CopyBlock(blocks[b], source, _meta.data);
-  }
-  CopyValidity(column, source, 0, column.RowCount());
-  _row_start += column.RowCount();
-  OpenRowGroup();
-  return true;
 }
 
 bool ColumnWriter::ValidityCopyable(const ColumnReader& column, uint64_t first,
@@ -911,32 +894,36 @@ void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
   }
 }
 
-void ColumnWriter::DecodeRows(const ColumnReader& column, ReadContext& source,
-                              uint64_t first, uint64_t count) {
-  auto state = column.InitScan(source);
-  if (first != 0) {
-    column.Skip(state, first);
-  }
-  ColumnReader::VectorScratch scratch{column.Type()};
+bool ColumnWriter::DecodeRows(ColumnSource& from, uint64_t first,
+                              uint64_t count,
+                              absl::FunctionRef<bool()> progress) {
+  const auto& column = from.Column();
+  auto& state = from.ScanAt(first);
   for (uint64_t done = 0; done < count;) {
+    if (!progress()) {
+      return false;
+    }
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(count - done, STANDARD_VECTOR_SIZE));
-    auto& batch = scratch.Reset();
+    auto& batch = from.Batch();
     column.Scan(state, batch, take);
     Append(batch, take);
     done += take;
   }
+  return true;
 }
 
-void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
-                            ReadContext& source, uint64_t first,
-                            uint64_t count) {
+bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
+                            uint64_t first, uint64_t count,
+                            absl::FunctionRef<bool()> progress) {
+  const auto& column = from.Column();
+  auto& source = from.Context();
   SDB_ASSERT(_row_start + _staged_rows <= start_row);
   SDB_ASSERT(first + count <= column.RowCount());
   PadNullsTo(start_row);
   _shared_source = nullptr;
   if (count == 0) {
-    return;
+    return true;
   }
 
   const auto* elements =
@@ -952,14 +939,17 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
   const auto blocks = data.DataBlocks();
   if (!layout_matches || _options.distinct != DistinctStats::None ||
       blocks.empty()) {
-    DecodeRows(column, source, first, count);
-    return;
+    return DecodeRows(from, first, count, progress);
   }
 
   const uint64_t row_width = elements ? duckdb::ArrayType::GetSize(_type) : 1;
   const auto forced = ForcedCodec();
-  const auto compatible = [forced](const ColumnBlockMeta& block) {
-    return SelfContained(block) && InCodec(forced, block);
+  const auto copyable = [&](size_t block) {
+    const auto block_first = data.DataBlockFirstRow(block);
+    return SelfContained(blocks[block]) && InCodec(forced, blocks[block]) &&
+           (elements ||
+            ValidityCopyable(column, block_first,
+                             block_first + blocks[block].tuple_count));
   };
   const auto end = first + count;
   const auto first_value = first * row_width;
@@ -973,15 +963,15 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
       break;
     }
     if (block_first < first_value || block_end > end_value ||
-        !compatible(blocks[block]) ||
-        (elements ? block_first % row_width != 0
-                  : !ValidityCopyable(column, block_first, block_end))) {
+        block_first % row_width != 0 || !copyable(block)) {
       continue;
     }
 
-    const auto copy_first = elements ? block_first / row_width : block_first;
+    const auto copy_first = block_first / row_width;
     if (written < copy_first) {
-      DecodeRows(column, source, written, copy_first - written);
+      if (!DecodeRows(from, written, copy_first - written, progress)) {
+        return false;
+      }
       written = copy_first;
     }
     const auto limit =
@@ -990,48 +980,48 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
       continue;
     }
 
-    auto copy_end = block_end;
-    auto stop = next;
-    if (elements) {
-      if (copy_end % row_width != 0) {
-        copy_end = block_first;
+    auto copy_end = block_end % row_width == 0 ? block_end : block_first;
+    auto stop = copy_end == block_end ? next : block;
+    for (auto i = next; i < blocks.size(); ++i) {
+      const auto value_end = data.DataBlockFirstRow(i) + blocks[i].tuple_count;
+      if (value_end > limit || !copyable(i)) {
+        break;
       }
-      for (auto i = next; i < blocks.size(); ++i) {
-        const auto value_end =
-          data.DataBlockFirstRow(i) + blocks[i].tuple_count;
-        if (value_end > limit || !compatible(blocks[i])) {
-          break;
-        }
-        if (value_end % row_width == 0) {
-          copy_end = value_end;
-          stop = i + 1;
-        }
+      if (value_end % row_width == 0) {
+        copy_end = value_end;
+        stop = i + 1;
       }
-      if (copy_end == block_first) {
-        continue;
-      }
+    }
+    if (copy_end == block_first) {
+      continue;
     }
 
     SealRowGroup();
-    const auto copy_end_row = elements ? copy_end / row_width : copy_end;
+    const auto copy_end_row = copy_end / row_width;
     const auto rows = copy_end_row - copy_first;
+    auto* sink = &_meta.data;
     if (elements) {
       _meta.children.resize(1);
       auto& child = _meta.children.front();
       child.id = _id;
       child.type = elements->Type();
-      const auto copied = blocks.subspan(block, stop - block);
-      BlockReadAhead ahead{source, copied};
-      for (size_t i = 0; i < copied.size(); ++i) {
-        ahead.At(i);
-        CopyBlock(copied[i], source, child.data);
+      sink = &child.data;
+    }
+    const auto copied = blocks.subspan(block, stop - block);
+    BlockReadAhead ahead{source, copied};
+    for (size_t i = 0; i < copied.size(); ++i) {
+      if (!progress()) {
+        return false;
       }
+      ahead.At(i);
+      CopyBlock(copied[i], source, *sink);
+    }
+    if (elements) {
       if (!_options.skip_validity) {
         EmitEmptyValidity(rows, _meta.validity);
       }
-      EmitEmptyValidity(rows * row_width, child.validity);
+      EmitEmptyValidity(rows * row_width, _meta.children.front().validity);
     } else {
-      CopyBlock(blocks[block], source, _meta.data);
       CopyValidity(column, source, copy_first, copy_end_row);
     }
     _row_start += rows;
@@ -1039,9 +1029,7 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
     written = copy_end_row;
     next = stop;
   }
-  if (written < end) {
-    DecodeRows(column, source, written, end - written);
-  }
+  return written >= end || DecodeRows(from, written, end - written, progress);
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {

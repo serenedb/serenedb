@@ -1966,9 +1966,10 @@ TEST_F(ColCodecsTest, TwelveBitSymbolTablesAreStoredOncePerRowGroup) {
                               {.row_group_size = kRowGroup,
                                .compression = codec,
                                .codec_params = params});
-      ASSERT_TRUE(cw.CopyableFrom(*source));
-      ASSERT_TRUE(cw.CopyBlocks(*source, src.Ctx(), [] { return true; }));
-      cw.CopyRows(kRows, *source, src.Ctx(), kFirst, kCount);
+      irs::ColumnSource from{*source, src.Ctx()};
+      ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
+      ASSERT_TRUE(
+        cw.CopyRows(kRows, from, kFirst, kCount, [] { return true; }));
       ASSERT_TRUE(w.Commit(0));
     }
     irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "copy");
@@ -2828,8 +2829,8 @@ TEST_F(ColCodecsTest, ACompactionCopiesConstantRowGroupsUnderANamedCodec) {
       auto& cw =
         w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRowGroup, .compression = codec});
-      ASSERT_TRUE(cw.CopyableFrom(*source));
-      ASSERT_TRUE(cw.CopyBlocks(*source, src.Ctx(), [] { return true; }));
+      irs::ColumnSource from{*source, src.Ctx()};
+      ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
       ASSERT_TRUE(w.Commit(0));
     }
     irs::SegmentColumns dst = irs::tests::OpenColReader(dir, "copy");
@@ -6688,12 +6689,8 @@ TEST_F(ColCodecsTest, ACompactionUnderANumericCodecNameCopiesTheTextBlocks) {
       auto& cw =
         w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
                      {.row_group_size = kRowGroup, .compression = codec});
-      ASSERT_EQ(cw.CopyableFrom(*source), copies);
-      if (copies) {
-        ASSERT_TRUE(cw.CopyBlocks(*source, src.Ctx(), [] { return true; }));
-      } else {
-        AppendValues(cw, kRows, value);
-      }
+      irs::ColumnSource from{*source, src.Ctx()};
+      ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
       ASSERT_TRUE(w.Commit(0));
     }
     irs::SegmentColumns dst = irs::tests::OpenColReader(dir, name);

@@ -403,6 +403,62 @@ w
 as ebsr_eve
 
 
+statement ok
+CREATE SCHEMA ebsr_ledger;
+
+
+statement ok
+CREATE TABLE ebsr_ledger.entries (amount INT);
+
+
+statement ok
+INSERT INTO ebsr_ledger.entries VALUES (1);
+
+
+connection c_ebsr_migration
+statement ok
+BEGIN;
+
+
+connection c_ebsr_migration
+statement ok
+ALTER SCHEMA ebsr_ledger RENAME TO ebsr_ledger2;
+
+
+connection c_ebsr_migration
+statement ok
+SET search_path = ebsr_ledger2;
+
+
+connection c_ebsr_migration
+statement ok
+CREATE VIEW public.ebsr_totals AS SELECT amount FROM entries;
+
+
+connection c_ebsr_migration
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE SCHEMA ebsr_ledger;
+
+
+statement ok
+CREATE TABLE ebsr_ledger.entries (amount INT);
+
+
+statement ok
+INSERT INTO ebsr_ledger.entries VALUES (999);
+
+
+query
+SELECT amount FROM public.ebsr_totals;
+----
+amount
+1
+
+
 connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
 statement ok
 DROP TABLE allowed;
@@ -434,6 +490,18 @@ DROP PROCEDURE public.ebsr_place_order;
 
 statement ok
 DROP TABLE public.ebsr_orders;
+
+
+statement ok
+DROP VIEW public.ebsr_totals;
+
+
+statement ok
+DROP SCHEMA ebsr_ledger CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_ledger2 CASCADE;
 
 
 statement ok

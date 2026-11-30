@@ -399,7 +399,7 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   auto binder = duckdb::Binder::CreateBinder(context);
   binder->BindAsFunctionBody(state.role);
   if (!EsSchema(context)) {
-    duckdb::CatalogEntryRetriever{context, state.role}.GetEntry(
+    binder->EntryRetriever().GetEntry(
       duckdb::AclMode::Create,
       duckdb::EntryLookupInfo{duckdb::CatalogType::DATABASE_ENTRY,
                               duckdb::QualifiedName{db_catalog.GetName()}},

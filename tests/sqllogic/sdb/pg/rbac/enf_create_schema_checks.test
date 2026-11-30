@@ -200,6 +200,46 @@ public	pg_database_owner
 
 
 statement ok
+CREATE SCHEMA ecsc_moving;
+
+
+statement ok
+CREATE SCHEMA ecsc_moving.inbox;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER SCHEMA ecsc_moving RENAME TO ecsc_moved;
+
+
+statement ok
+ALTER SCHEMA ecsc_moved.inbox RENAME TO outbox;
+
+
+statement ok
+ALTER SCHEMA ecsc_moved.outbox OWNER TO ecsc_heir;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT nspname, pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname IN ('ecsc_moved', 'outbox') ORDER BY nspname;
+----
+nspname	owner
+ecsc_moved	postgres
+outbox	ecsc_heir
+
+
+statement ok
+DROP SCHEMA ecsc_moved CASCADE;
+
+
+statement ok
 DROP SCHEMA ecsc_reports CASCADE;
 
 

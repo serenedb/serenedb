@@ -1,0 +1,125 @@
+statement ok
+DROP ROLE IF EXISTS evcr_att;
+
+
+statement ok
+CREATE ROLE evcr_att LOGIN PASSWORD 'evcr_pw';
+
+
+statement ok
+CREATE SCHEMA evcr_common;
+
+
+statement ok
+CREATE TABLE evcr_common.ledger (day DATE, note TEXT);
+
+
+statement ok
+CREATE SCHEMA evcr_secret;
+
+
+statement ok
+CREATE TABLE evcr_secret.ledger (acct TEXT, balance NUMERIC, pin INT);
+
+
+statement ok
+CREATE SCHEMA evcr_app;
+
+
+statement ok
+GRANT USAGE ON SCHEMA evcr_app TO evcr_att;
+
+
+statement ok
+CREATE SCHEMA evcr_att AUTHORIZATION evcr_att;
+
+
+connection c_evcr_creator
+statement ok
+SET search_path = evcr_app, evcr_common, pg_catalog;
+
+
+connection c_evcr_creator
+statement ok
+CREATE VIEW evcr_app.ledger_v AS SELECT * FROM ledger;
+
+
+statement ok
+GRANT SELECT ON evcr_app.ledger_v TO evcr_att;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+SET search_path = evcr_secret;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+query
+SELECT name, type FROM pragma_table_info('evcr_app.ledger_v') ORDER BY cid;
+----
+name	type
+day	DATE
+note	VARCHAR
+
+
+query
+SELECT a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'evcr_app' AND c.relname = 'ledger_v' AND a.attnum > 0 ORDER BY a.attnum;
+----
+attname
+day
+note
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+CREATE TABLE evcr_att.ledger (mine INT);
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+SET search_path = evcr_att;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+CREATE TEMP VIEW evcr_tv AS SELECT * FROM ledger;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+SET search_path = evcr_secret;
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement error
+SELECT name FROM pragma_table_info('evcr_tv');
+----
+db error: ERROR: Table with name ledger does not exist!
+Did you mean "evcr_att.ledger"?
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
+statement ok
+DROP VIEW evcr_tv;
+
+
+statement ok
+DROP SCHEMA evcr_att CASCADE;
+
+
+statement ok
+DROP SCHEMA evcr_app CASCADE;
+
+
+statement ok
+DROP SCHEMA evcr_secret CASCADE;
+
+
+statement ok
+DROP SCHEMA evcr_common CASCADE;
+
+
+statement ok
+DROP ROLE evcr_att;

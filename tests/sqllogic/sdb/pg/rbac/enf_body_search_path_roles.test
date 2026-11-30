@@ -313,6 +313,96 @@ s
 HELLO
 
 
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_app.ebsr_render(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE TABLE ebsr_app.pg_tables (tablename TEXT);
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+INSERT INTO ebsr_app.pg_tables VALUES ('ebsr_marker');
+
+
+connection c_ebsr_writer
+statement ok
+CREATE VIEW ebsr_app.v_upper AS SELECT upper(item) AS u FROM (VALUES ('hello')) t(item);
+
+
+connection c_ebsr_writer
+statement ok
+CREATE VIEW ebsr_app.v_tables AS SELECT tablename FROM pg_tables WHERE tablename IN ('ebsr_orders', 'ebsr_marker');
+
+
+statement ok
+CREATE VIEW ebsr_app.v_render AS SELECT ebsr_render('carol note') AS r;
+
+
+statement ok
+CREATE FUNCTION ebsr_app.ebsr_whoami(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'as ' || current_user $$;
+
+
+statement ok
+CREATE VIEW ebsr_app.v_who AS SELECT ebsr_app.ebsr_whoami(item) AS w FROM (VALUES ('hello')) t(item);
+
+
+statement ok
+GRANT USAGE ON SCHEMA ebsr_app TO ebsr_eve;
+
+
+statement ok
+GRANT SELECT ON ebsr_app.v_upper, ebsr_app.v_render, ebsr_app.v_who TO ebsr_eve;
+
+
+query
+SELECT u FROM ebsr_app.v_upper;
+----
+u
+HELLO
+
+
+query
+SELECT tablename FROM ebsr_app.v_tables;
+----
+tablename
+ebsr_orders
+
+
+query
+SELECT r FROM ebsr_app.v_render;
+----
+r
+Carol Note
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT u FROM ebsr_app.v_upper;
+----
+u
+HELLO
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT r FROM ebsr_app.v_render;
+----
+r
+Carol Note
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT w FROM ebsr_app.v_who;
+----
+w
+as ebsr_eve
+
+
 connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
 statement ok
 DROP TABLE allowed;

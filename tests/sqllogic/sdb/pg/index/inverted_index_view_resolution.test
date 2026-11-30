@@ -30,16 +30,16 @@ query
 SELECT id, body FROM kek.pepe_idx WHERE body @@ 'pepe';
 ----
 id	body
-1	kek pepe body
+1	public pepe body
 
 statement ok
-SET search_path = public, kek;
+SET search_path = kek, public;
 
 query
 SELECT id, body FROM kek.pepe_idx WHERE body @@ 'doge';
 ----
 id	body
-2	kek doge body
+2	public doge body
 
 statement ok
 RESET search_path;

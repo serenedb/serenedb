@@ -31,10 +31,10 @@
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <span>
@@ -47,7 +47,8 @@
 #include "connector/column_id.h"
 #include "connector/search_sink_writer.hpp"
 #include "engine_context.h"
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
+#include "search/store_version.h"
 
 namespace sdb::test {
 
@@ -68,7 +69,7 @@ inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
 }
 
 inline void WriteValues(
-  irs::IndexWriter::Transaction& trx, std::span<const int64_t> values,
+  irs::SegmentSession& trx, std::span<const int64_t> values,
   const duckdb::Vector* pk = nullptr,
   catalog::PkColumnKind pk_kind = catalog::PkColumnKind::None) {
   connector::DuckDBSearchSinkInsertWriter sink{
@@ -84,15 +85,27 @@ inline void WriteValues(
   sink.Finish();
 }
 
-inline uint64_t IdOf(const irs::SubReader& segment) {
-  uint64_t id = 0;
-  EXPECT_TRUE(irs::ParseSegmentId(segment.Meta().name, id));
-  return id;
+inline std::shared_ptr<const search::StoreVersion> VersionOf(
+  std::span<const irs::WrittenSegment> segments,
+  const search::StoreVersion* prev = nullptr) {
+  auto version = std::make_shared<search::StoreVersion>();
+  for (const auto& [segment, deleted] : segments) {
+    version->entries.push_back(std::make_shared<const search::StoreEntry>(
+      search::StoreEntry{.segment = segment, .deleted = deleted}));
+  }
+  version->Seal(prev);
+  return version;
 }
 
-inline uint32_t IndexOf(const irs::CompositeReader& snapshot, uint64_t id) {
+inline std::shared_ptr<const search::StoreVersion> VersionOf(
+  const ::tests::Reader& reader) {
+  return VersionOf(reader.Written());
+}
+
+inline uint32_t IndexOf(std::span<const irs::SegmentView> snapshot,
+                        uint64_t id) {
   for (uint32_t index = 0; index != snapshot.size(); ++index) {
-    if (IdOf(snapshot[index]) == id) {
+    if (snapshot[index].Id() == id) {
       return index;
     }
   }
@@ -123,23 +136,19 @@ inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
 
 struct OneRowIndex {
   ::tests::IndexDir dir{EngineDb(), MemoryRoot("one_row_segments")};
-  irs::CompositeReader reader = [this] {
-    auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate, {});
+  ::tests::Reader reader = [this] {
     for (int64_t value = 0; value != 8; ++value) {
-      auto trx = writer->GetBatch();
-      WriteValues(trx.Native(), std::array{value});
-      EXPECT_TRUE(trx.Commit());
-      writer->RefreshCommit();
+      auto session = dir.Session();
+      WriteValues(session, std::array{value});
+      dir.Commit(session);
     }
-    return writer->GetSnapshot();
+    return dir.Read();
   }();
 };
 
 inline std::unique_ptr<OneRowIndex> gOneRowIndex;
 
-inline const irs::CompositeReader& OneRowSegments() {
-  return gOneRowIndex->reader;
-}
+inline const ::tests::Reader& OneRowSegments() { return gOneRowIndex->reader; }
 
 class OneRowSegmentsTest : public ::testing::Test {
  protected:

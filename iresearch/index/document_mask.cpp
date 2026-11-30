@@ -331,7 +331,7 @@ DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
 
 DocumentMask DocumentMask::Union(
   const std::shared_ptr<const DocumentMask>& base, const DocumentMask& added,
-  ParallelFor parallel) {
+  Parallel parallel) {
   SDB_ASSERT(base);
   static constexpr size_t kBlock = 16;
   const auto& from = base->_set.high_low_container;
@@ -609,7 +609,7 @@ void DocumentMaskBuilder::Merge(const DocumentMask& published) {
 }
 
 std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
-  std::span<std::vector<DocumentMaskBuilder>> groups, ParallelFor parallel) {
+  std::span<std::vector<DocumentMaskBuilder>> groups, Parallel parallel) {
   struct Entry {
     uint16_t key = 0;
     uint8_t type = 0;

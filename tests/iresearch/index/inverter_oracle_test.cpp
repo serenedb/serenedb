@@ -28,7 +28,7 @@
 #include <filesystem>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string>
 #include <vector>
@@ -37,8 +37,6 @@
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "mock_tokenizer.hpp"
-#include "test_index_writer.hpp"
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -120,10 +118,7 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
   std::filesystem::create_directories(out_dir);
 
   ::tests::IndexDir dir{DuckDBEngine::Instance().instance(), out_dir};
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = dir.Session();
   constexpr field_id kText = 1;
   constexpr field_id kKeyword = 2;
   constexpr field_id kFreqOnly = 3;
@@ -139,7 +134,7 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
   const char* docs_env = std::getenv("SDB_ORACLE_DOCS");
   const size_t kDocs = docs_env ? std::strtoul(docs_env, nullptr, 10) : 500;
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (uint32_t d = 0; d < kDocs; ++d) {
       auto doc = trx.Insert();
 
@@ -169,9 +164,8 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
       ASSERT_TRUE(::tests::InsertField(
         doc, OracleField{kFreqOnly, kFreqOnlyFeatures, &freq_stream}));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 }
 
 }  // namespace

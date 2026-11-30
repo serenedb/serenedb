@@ -87,7 +87,7 @@ template<>
 struct BitsetNode<docs::Root::ptr> {
   template<typename P>
   static docs::Root::ptr Make(BitsetBuckets&& buckets,
-                              const duckdb::InputFile& doc, doc_id_t docs_count,
+                              const duckdb::InputFile* doc, doc_id_t docs_count,
                               TableFilter*) {
     return memory::make_managed<docs::BooleanBitset>(
       BuildBitset<P>(buckets, doc, docs_count));

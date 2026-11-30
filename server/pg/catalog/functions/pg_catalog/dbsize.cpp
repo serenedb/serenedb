@@ -70,8 +70,7 @@ int64_t SearchTableBytes(const catalog::SearchTableEntry& table) {
   // Introspection must not open a store as a side effect: report only what
   // is already open.
   const auto& store = *table.Storage();
-  return store.HasTable() ? static_cast<int64_t>(store.GetTable().ByteSize())
-                          : 0;
+  return store.HasVersions() ? static_cast<int64_t>(store.ByteSize()) : 0;
 }
 
 void VisitEntries(duckdb::ClientContext& context, duckdb::Catalog& catalog,

@@ -27,8 +27,8 @@
 #include <functional>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -279,9 +279,7 @@ class Index : public tests::FamilyIndex {
   template<typename Words = WhitespaceTokenizer>
   Index(std::span<const std::string_view> docs, ShingleTokenizer& shingles,
         irs::IndexFeatures shingle_features, std::type_identity<Words> = {}) {
-    auto writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{});
     Words plain;
     Words positional;
     tests::AnalyzedField shingle_field{
@@ -291,7 +289,7 @@ class Index : public tests::FamilyIndex {
       .analyzer = &positional,
       .id = kPositionalId,
       .features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos};
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (const auto text : docs) {
       shingle_field.value = text;
       plain_field.value = text;
@@ -300,11 +298,10 @@ class Index : public tests::FamilyIndex {
       EXPECT_TRUE(tests::InsertField(doc, shingle_field));
       EXPECT_TRUE(tests::InsertField(doc, plain_field));
       EXPECT_TRUE(tests::InsertField(doc, positional_field));
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kStoreId, doc.DocId(),
+      irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
                                plain_field);
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
     EXPECT_EQ(1U, Reader().size());
   }

@@ -313,7 +313,7 @@ QueryProfile::QueryProfile(std::span<const Filter* const> filters, bool nested)
 }
 
 QueryBuilder::ptr QueryProfile::Prepare(const Filter& filter,
-                                        const SubReader& segment,
+                                        const SegmentView& segment,
                                         const PrepareContext& ctx) {
   const auto id = _ids.find(&filter);
   if (id == _ids.end()) {

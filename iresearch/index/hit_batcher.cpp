@@ -28,8 +28,8 @@
 #include <duckdb/storage/table/column_segment.hpp>
 #include <limits>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -58,8 +58,7 @@ HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
 
 HitBatcher::~HitBatcher() = default;
 
-void HitBatcher::BeginSegment(uint32_t seg_idx,
-                              const irs::ColReader* col_reader,
+void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
                               std::span<const ColFilterSpec> filters) {
@@ -81,15 +80,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
-  _col_reader = col_reader;
-  if (col_reader == nullptr) {
-    _ctx.reset();
-    return;
-  }
+  _col_reader = &segment.Base().Columns();
   if (_ctx) {
-    _ctx->Reset(*col_reader);
+    _ctx->Reset(*_col_reader);
   } else {
-    _ctx = std::make_unique<irs::ReadContext>(*col_reader);
+    _ctx = std::make_unique<irs::ReadContext>(*_col_reader);
   }
 
   // This segment's active pushed filters (applied in EmitFiltered). The score
@@ -101,7 +96,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
     }
   }
   if (!filters.empty()) {
-    _filters.Bind(*col_reader, *_ctx, filters, *context, *states);
+    _filters.Bind(segment, *_ctx, filters, *context, *states);
   }
   _rg_col = _filters.WindowColumn();
 
@@ -116,7 +111,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
   };
 
   if (_pk_field_id != irs::field_limits::invalid()) {
-    const auto* pk = col_reader->Column(_pk_field_id);
+    const auto* pk = segment.Column(_pk_field_id);
     SDB_ASSERT(pk != nullptr);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
@@ -126,7 +121,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
     }
   }
   for (const auto& p : _projections) {
-    const auto* r = col_reader->Column(static_cast<irs::field_id>(p.column_id));
+    const auto* r = segment.Column(static_cast<irs::field_id>(p.column_id));
     if (r == nullptr) {
       _absent.push_back(p.output_slot);
       continue;
@@ -163,11 +158,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::ColReader& col_reader, uint64_t first,
-                               uint64_t last,
+void HitBatcher::CollectBlocks(const irs::SegmentColumns& columns,
+                               uint64_t first, uint64_t last,
                                std::vector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
-    if (const auto* column = col_reader.Column(id)) {
+    if (const auto* column = columns.Column(id)) {
       column->CollectBlocks(first, last, out);
     }
   };

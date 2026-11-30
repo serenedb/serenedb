@@ -29,9 +29,9 @@
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -53,7 +53,7 @@
 #include <system_error>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
 
@@ -142,7 +142,7 @@ class FilterPrepareFixture : public benchmark::Fixture {
   }
 
   void TearDown(const ::benchmark::State&) override {
-    _reader = irs::CompositeReader{};
+    _reader = tests::Reader{};
     if (!_dir_path.empty()) {
       std::error_code ec;
       std::filesystem::remove_all(_dir_path, ec);
@@ -154,7 +154,7 @@ class FilterPrepareFixture : public benchmark::Fixture {
   void BuildIndex(size_t num_segments);
 
   std::filesystem::path _dir_path;
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
 
   irs::BM25 _bm25;
   irs::TFIDF _tfidf;
@@ -182,7 +182,7 @@ class FilterPrepareFixtureT : public FilterPrepareFixture {
 };
 
 void FilterPrepareFixture::BuildIndex(size_t num_segments) {
-  _reader = irs::CompositeReader{};
+  _reader = tests::Reader{};
 
   if (_dir_path.empty()) {
     _dir_path =
@@ -195,24 +195,17 @@ void FilterPrepareFixture::BuildIndex(size_t num_segments) {
   const auto root = _dir_path.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.column_options = [](irs::field_id) -> irs::ColumnOptions {
-    return {};
-  };
-  writer_opts.norm_column_id =
-    [next = std::make_shared<std::atomic<irs::field_id>>(0)](
-      irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
+  tests::IndexOptions writer_opts;
+  writer_opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
+  auto writer = dir.Session(std::move(writer_opts));
 
   KeywordField kw_field{.id = kKwFieldId};
   TextField body_field{.id = kBodyFieldId};
 
   for (size_t s = 0; s < num_segments; ++s) {
     {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       for (size_t d = 0; d < kDocsPerSegment; ++d) {
         const size_t i = s * kDocsPerSegment + d;
         kw_field.value = _term_pool[i % _term_pool.size()];
@@ -222,12 +215,11 @@ void FilterPrepareFixture::BuildIndex(size_t num_segments) {
         tests::InsertField(doc, kw_field);
         tests::InsertField(doc, body_field);
       }
-      trx.Commit();
     }
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
 
-  _reader = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  _reader = dir.Read();
 }
 
 void ApplyArgs(benchmark::internal::Benchmark* b) {
@@ -339,8 +331,8 @@ void SetUpNot(irs::BooleanFilter& n) {
         irs::Occur::MustNot);
 }
 
-void RunPrepare(const irs::Filter::ptr& filter,
-                const irs::CompositeReader& reader, const irs::Scorer* scorer) {
+void RunPrepare(const irs::Filter::ptr& filter, const tests::Reader& reader,
+                const irs::Scorer* scorer) {
   // No scorer means this variant does not score, so it builds no collector at
   // all -- which is what an unscored prepare now costs.
   auto& allocator = duckdb::Allocator::DefaultAllocator();

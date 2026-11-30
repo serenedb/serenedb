@@ -45,15 +45,15 @@
 
 #include "catalog/log.h"
 #include "search/log_entry.h"
-#include "search/table.h"
-#include "search/table_replay.h"
+#include "search/store_commit.h"
+#include "search/store_replay.h"
 #include "server/utils/frame_stream.h"
 
 namespace {
 
 using sdb::search::LoggedRows;
-using sdb::search::TableDelta;
-using sdb::search::UnitDelta;
+using sdb::search::SegmentDelta;
+using sdb::search::StoreDelta;
 
 constexpr uint32_t kFrame = 256;
 constexpr size_t kNoise = std::numeric_limits<size_t>::max();
@@ -107,7 +107,7 @@ LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
   return rows;
 }
 
-UnitDelta Patches(size_t run, size_t count, std::mt19937_64& random) {
+SegmentDelta Patches(size_t run, size_t count, std::mt19937_64& random) {
   std::vector<uint64_t> rows(count);
   for (size_t i = 0; i != count; ++i) {
     rows[i] = i * 2;
@@ -115,7 +115,7 @@ UnitDelta Patches(size_t run, size_t count, std::mt19937_64& random) {
   duckdb::Vector ids{duckdb::LogicalType::BIGINT, count};
   duckdb::Vector payloads{PayloadType(run), count};
   Fill(ids, payloads, run, count, random);
-  UnitDelta unit{.unit = 3};
+  SegmentDelta unit{.segment = 3};
   for (const auto* values : {&ids, &payloads}) {
     irs::ColumnPatch::Builder builder{values->GetType()};
     builder.Add(rows, *values);
@@ -132,9 +132,9 @@ enum class Blobs : uint8_t {
   All,
 };
 
-TableDelta Delta(size_t run, size_t rows, Blobs blobs = Blobs::All) {
+StoreDelta Delta(size_t run, size_t rows, Blobs blobs = Blobs::All) {
   std::mt19937_64 random{rows};
-  TableDelta delta;
+  StoreDelta delta;
   if (blobs != Blobs::Patches) {
     delta.rows.push_back(Rows(run, rows, random));
   }
@@ -144,11 +144,11 @@ TableDelta Delta(size_t run, size_t rows, Blobs blobs = Blobs::All) {
   return delta;
 }
 
-std::string Record(const TableDelta& delta) {
+std::string Record(const StoreDelta& delta) {
   sdb::catalog::RecordBuffer out;
   duckdb::BinarySerializer object{out};
   object.Begin();
-  sdb::search::WriteTableDelta(object, out, delta);
+  sdb::search::WriteStoreDelta(object, out, delta);
   object.End();
   std::string record;
   out.ForEachPayload([&](std::span<const uint8_t> part) {
@@ -157,8 +157,8 @@ std::string Record(const TableDelta& delta) {
   return record;
 }
 
-std::string PackedRecord(TableDelta& delta) {
-  sdb::search::PackDelta(delta, kFrame, irs::SerialFor);
+std::string PackedRecord(StoreDelta& delta) {
+  sdb::search::PackDelta(delta, kFrame, irs::Serial);
   return Record(delta);
 }
 
@@ -225,20 +225,20 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
                             .front());
   rows.scan = nullptr;
   ASSERT_FALSE(irs::compression::IsPlain(rows.staged));
-  TableDelta delta;
+  StoreDelta delta;
   delta.rows.push_back(std::move(rows));
   auto record = Record(delta);
 
   duckdb::DuckDB db{nullptr};
   duckdb::Connection connection{db};
   auto& context = *connection.context;
-  sdb::search::TableReplay replay;
+  sdb::search::StoreReplay replay;
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   try {
-    sdb::search::ReplayTableDelta(context, &replay,
+    sdb::search::ReplayStoreDelta(context, &replay,
                                   &duckdb::Catalog::GetSystemCatalog(context),
                                   object, stream);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
@@ -249,7 +249,7 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
 
 TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
   auto delta = Delta(60, 250);
-  sdb::search::PackDelta(delta, kFrame, irs::SerialFor);
+  sdb::search::PackDelta(delta, kFrame, irs::Serial);
   ASSERT_FALSE(irs::compression::IsPlain(delta.rows.front().staged));
   for (const auto& value : delta.segments.front().staged) {
     ASSERT_FALSE(irs::compression::IsPlain(*value));
@@ -262,7 +262,7 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
     reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
-  sdb::search::ReplayTableDelta(*connection.context, nullptr, nullptr, object,
+  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
                                 stream);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());

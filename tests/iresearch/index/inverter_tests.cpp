@@ -26,9 +26,9 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <string>
@@ -40,7 +40,6 @@
 #include "insert_field.hpp"
 #include "mock_tokenizer.hpp"
 #include "postings_cursor.hpp"
-#include "test_index_writer.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
@@ -1154,10 +1153,7 @@ namespace {
 TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kText = 2;
   constexpr auto kKeywordFeatures = IndexFeatures::Freq;
@@ -1172,7 +1168,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
   };
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& [keyword, text] : rows) {
       auto doc = trx.Insert();
       const auto d = doc.DocId();
@@ -1201,15 +1197,14 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
           return true;
         }));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(3, reader.docs_count());
+  auto reader = dir.Read();
+  ASSERT_EQ(3, reader.Docs());
   const auto& segment = (reader)[0];
 
-  const auto* keyword_reader = segment.field(kKeyword);
+  const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {
     auto terms = keyword_reader->iterator();
@@ -1224,7 +1219,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
     ASSERT_FALSE(terms->next());
   }
 
-  const auto* text_reader = segment.field(kText);
+  const auto* text_reader = segment.Field(kText);
   ASSERT_NE(nullptr, text_reader);
   ASSERT_EQ(kTextFeatures,
             text_reader->meta().index_features &
@@ -1260,10 +1255,7 @@ TEST(InverterEndToEndTest, InsertKeywordAndTokensThroughWriter) {
 TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = dir.Session();
   constexpr field_id kFreq3 = 1;
   constexpr field_id kFreq1 = 2;
   constexpr auto kFeatures =
@@ -1275,7 +1267,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   auto batch = std::make_unique<TokenBatch>();
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (doc_id_t i = 0; i < kFreq1Docs; ++i) {
       auto doc = trx.Insert();
       const auto d = doc.DocId();
@@ -1304,16 +1296,15 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
           return fld.InvertBlock(*batch, DocRuns{{&run, 1}, false});
         }));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(kFreq1Docs, reader.docs_count());
+  auto reader = dir.Read();
+  ASSERT_EQ(kFreq1Docs, reader.Docs());
   const auto& segment = (reader)[0];
 
   {
-    const auto* field = segment.field(kFreq3);
+    const auto* field = segment.Field(kFreq3);
     ASSERT_NE(nullptr, field);
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
@@ -1339,7 +1330,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
     ASSERT_FALSE(terms->next());
   }
   {
-    const auto* field = segment.field(kFreq1);
+    const auto* field = segment.Field(kFreq1);
     ASSERT_NE(nullptr, field);
     auto terms = field->iterator();
     ASSERT_TRUE(terms->next());
@@ -1354,7 +1345,7 @@ TEST(InverterEndToEndTest, TermCrossingScatterBlockBoundary) {
   }
 }
 
-bool InsertNullIfAny(const IndexWriter::Document& doc, field_id id,
+bool InsertNullIfAny(const SegmentWriter::Batch& doc, field_id id,
                      const duckdb::UnifiedVectorFormat& fmt, uint32_t n,
                      doc_id_t first_doc) {
   return !analysis::HasInvalidRows(fmt, n) ||
@@ -1366,16 +1357,13 @@ bool InsertNullIfAny(const IndexWriter::Document& doc, field_id id,
 TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
   ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
 
   {
-    auto trx = writer->GetBatch();
-    auto doc = trx.Insert(false, 3);
+    auto& trx = writer;
+    auto doc = trx.Insert(3);
     ASSERT_TRUE(doc);
     const auto d = doc.DocId();
 
@@ -1395,31 +1383,27 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
       kKeyword, StringLayout::kStrings, IndexFeatures::None,
       [&](FieldInverter& fld) { return fld.InvertKeywordBlock(fmt, 3, d); }));
     ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d));
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
   const auto& segment = (reader)[0];
-  ASSERT_NE(nullptr, segment.field(kKeyword));
-  ASSERT_EQ(nullptr, segment.field(kNull, StringLayout::kNulls));
+  ASSERT_NE(nullptr, segment.Field(kKeyword));
+  ASSERT_EQ(nullptr, segment.Field(kNull, StringLayout::kNulls));
 }
 
 TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
   ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-  auto writer = ::tests::IndexWriter::Make(dir, ::tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = dir.Session();
   constexpr field_id kKeyword = 1;
   constexpr field_id kNull = 2;
   irs::doc_id_t d = irs::doc_limits::invalid();
 
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     {
-      auto doc = trx.Insert(false, 3);
+      auto doc = trx.Insert(3);
       ASSERT_TRUE(doc);
       d = doc.DocId();
 
@@ -1437,7 +1421,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d));
     }
     {
-      auto doc = trx.Insert(false, 3);
+      auto doc = trx.Insert(3);
       ASSERT_TRUE(doc);
       const auto d2 = doc.DocId();
       ASSERT_EQ(d + 3, d2);
@@ -1462,14 +1446,13 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
                                 }));
       ASSERT_TRUE(InsertNullIfAny(doc, kNull, fmt, 3, d2));
     }
-    ASSERT_TRUE(trx.Commit());
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir.Commit(writer);
 
-  auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
   const auto& segment = (reader)[0];
 
-  const auto* keyword_reader = segment.field(kKeyword);
+  const auto* keyword_reader = segment.Field(kKeyword);
   ASSERT_NE(nullptr, keyword_reader);
   {
     auto terms = keyword_reader->iterator();
@@ -1488,7 +1471,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
     ASSERT_FALSE(terms->next());
   }
 
-  const auto* null_reader = segment.field(kNull, StringLayout::kNulls);
+  const auto* null_reader = segment.Field(kNull, StringLayout::kNulls);
   ASSERT_NE(nullptr, null_reader);
   {
     auto terms = null_reader->iterator();
@@ -2284,12 +2267,10 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
   const auto run_case = [&](bool text_tokens) {
     ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
                           TestEnv::MemoryRoot()};
-    auto writer = ::tests::IndexWriter::Make(
-      dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = dir.Session();
     auto batch = std::make_unique<TokenBatch>();
     {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       for (const std::string_view keyword : {"alpha", "beta"}) {
         auto doc = trx.Insert();
         const auto d = doc.DocId();
@@ -2313,14 +2294,13 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
                           return fld.InvertBlock(*batch, DocRuns{{&run, 1}});
                         }));
       }
-      ASSERT_TRUE(trx.Commit());
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    dir.Commit(writer);
 
-    auto reader = ::tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     const auto& segment = (reader)[0];
-    ASSERT_NE(nullptr, segment.field(kKeyword));
-    const auto* text = segment.field(kText);
+    ASSERT_NE(nullptr, segment.Field(kKeyword));
+    const auto* text = segment.Field(kText);
     EXPECT_EQ(text_tokens, text != nullptr);
     if (text) {
       EXPECT_EQ(kTextFeatures, text->meta().index_features & kTextFeatures);

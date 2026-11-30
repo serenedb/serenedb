@@ -401,11 +401,15 @@ void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-// ---------------------------------------------------------------------------
-// -> operator (index / field) -- ported from PgJsonExtractIndex/Field
-// ---------------------------------------------------------------------------
+duckdb::optional<duckdb::string_t> ExtractedJson(duckdb::Vector& result,
+                                                 std::string_view str) {
+  if (str.empty() && !str.data()) {
+    return duckdb::nullopt;
+  }
+  return duckdb::StringVector::AddString(result, str.data(), str.size());
+}
 
-// json -> int  (returns JSON)
+template<JsonOutputType Output>
 void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   JsonParser parser;
@@ -413,17 +417,13 @@ void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
-      auto str = ReadJson(parser, json.AsView(), [&] {
-        return parser.ExtractByIndex<JsonOutputType::JSON>(index);
-      });
-      if (str.empty() && !str.data()) {
-        return duckdb::nullopt;
-      }
-      return duckdb::StringVector::AddString(result, str.data(), str.size());
+      return ExtractedJson(
+        result, ReadJson(parser, json.AsView(),
+                         [&] { return parser.ExtractByIndex<Output>(index); }));
     });
 }
 
-// json -> text  (returns JSON)
+template<JsonOutputType Output>
 void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   JsonParser parser;
@@ -432,58 +432,11 @@ void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      auto str = ReadJson(parser, json.AsView(), [&] {
-        return parser.ExtractByField<JsonOutputType::JSON>(
-          field.AsView());
-      });
-      if (str.empty() && !str.data()) {
-        return duckdb::nullopt;
-      }
-      return duckdb::StringVector::AddString(result, str.data(), str.size());
-    });
-}
-
-// ---------------------------------------------------------------------------
-// ->> operator (index / field) -- ported from PgJsonExtractIndexText/FieldText
-// ---------------------------------------------------------------------------
-
-// json ->> int  (returns text)
-void JsonExtractIndexTextFunction(duckdb::DataChunk& args,
-                                  duckdb::ExpressionState&,
-                                  duckdb::Vector& result) {
-  JsonParser parser;
-  duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t json,
-        int64_t index) -> duckdb::optional<duckdb::string_t> {
-      auto str = ReadJson(parser, json.AsView(), [&] {
-        return parser.ExtractByIndex<JsonOutputType::TEXT>(index);
-      });
-      if (str.empty() && !str.data()) {
-        return duckdb::nullopt;
-      }
-      return duckdb::StringVector::AddString(result, str.data(), str.size());
-    });
-}
-
-// json ->> text  (returns text)
-void JsonExtractFieldTextFunction(duckdb::DataChunk& args,
-                                  duckdb::ExpressionState&,
-                                  duckdb::Vector& result) {
-  JsonParser parser;
-  duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
-                                  duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
-    [&](duckdb::string_t json,
-        duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
-      auto str = ReadJson(parser, json.AsView(), [&] {
-        return parser.ExtractByField<JsonOutputType::TEXT>(
-          field.AsView());
-      });
-      if (str.empty() && !str.data()) {
-        return duckdb::nullopt;
-      }
-      return duckdb::StringVector::AddString(result, str.data(), str.size());
+      return ExtractedJson(
+        result, ReadJson(parser, json.AsView(), [&] {
+          return parser.ExtractByField<Output>(
+            field.AsView());
+        }));
     });
 }
 
@@ -1592,24 +1545,32 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   auto BIGINT = duckdb::LogicalType::BIGINT;
 
   // json -> int  (json_extract_index)
-  loader.RegisterFunction(duckdb::ScalarFunction{
-    "json_extract_index", {JSON, BIGINT}, JSON, JsonExtractIndexFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"json_extract_index",
+                           {JSON, BIGINT},
+                           JSON,
+                           JsonExtractIndexFunction<JsonOutputType::JSON>});
 
   // json -> text  (json_extract_field)
-  loader.RegisterFunction(duckdb::ScalarFunction{
-    "json_extract_field", {JSON, VARCHAR}, JSON, JsonExtractFieldFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"json_extract_field",
+                           {JSON, VARCHAR},
+                           JSON,
+                           JsonExtractFieldFunction<JsonOutputType::JSON>});
 
   // json ->> int  (json_extract_index_text)
-  loader.RegisterFunction(duckdb::ScalarFunction{"json_extract_index_text",
-                                                 {JSON, BIGINT},
-                                                 VARCHAR,
-                                                 JsonExtractIndexTextFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"json_extract_index_text",
+                           {JSON, BIGINT},
+                           VARCHAR,
+                           JsonExtractIndexFunction<JsonOutputType::TEXT>});
 
   // json ->> text  (json_extract_field_text)
-  loader.RegisterFunction(duckdb::ScalarFunction{"json_extract_field_text",
-                                                 {JSON, VARCHAR},
-                                                 VARCHAR,
-                                                 JsonExtractFieldTextFunction});
+  loader.RegisterFunction(
+    duckdb::ScalarFunction{"json_extract_field_text",
+                           {JSON, VARCHAR},
+                           VARCHAR,
+                           JsonExtractFieldFunction<JsonOutputType::TEXT>});
 
   // json_extract_path(json, VARIADIC text) -> json
   {
@@ -1670,14 +1631,18 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   {
     duckdb::ScalarFunctionSet extract_set("json_extract");
     {
-      duckdb::ScalarFunction f{
-        "json_extract", {JSON, BIGINT}, JSON, JsonExtractIndexFunction};
+      duckdb::ScalarFunction f{"json_extract",
+                               {JSON, BIGINT},
+                               JSON,
+                               JsonExtractIndexFunction<JsonOutputType::JSON>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       extract_set.AddFunction(f);
     }
     {
-      duckdb::ScalarFunction f{
-        "json_extract", {JSON, VARCHAR}, JSON, JsonExtractFieldFunction};
+      duckdb::ScalarFunction f{"json_extract",
+                               {JSON, VARCHAR},
+                               JSON,
+                               JsonExtractFieldFunction<JsonOutputType::JSON>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       extract_set.AddFunction(f);
     }
@@ -1687,14 +1652,18 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   {
     duckdb::ScalarFunctionSet arrow_text_set("->>");
     {
-      duckdb::ScalarFunction f{
-        "->>", {JSON, BIGINT}, VARCHAR, JsonExtractIndexTextFunction};
+      duckdb::ScalarFunction f{"->>",
+                               {JSON, BIGINT},
+                               VARCHAR,
+                               JsonExtractIndexFunction<JsonOutputType::TEXT>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       arrow_text_set.AddFunction(f);
     }
     {
-      duckdb::ScalarFunction f{
-        "->>", {JSON, VARCHAR}, VARCHAR, JsonExtractFieldTextFunction};
+      duckdb::ScalarFunction f{"->>",
+                               {JSON, VARCHAR},
+                               VARCHAR,
+                               JsonExtractFieldFunction<JsonOutputType::TEXT>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       arrow_text_set.AddFunction(f);
     }
@@ -1706,7 +1675,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
       duckdb::ScalarFunction f{"json_extract_string",
                                {JSON, BIGINT},
                                VARCHAR,
-                               JsonExtractIndexTextFunction};
+                               JsonExtractIndexFunction<JsonOutputType::TEXT>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       extract_string_set.AddFunction(f);
     }
@@ -1714,7 +1683,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
       duckdb::ScalarFunction f{"json_extract_string",
                                {JSON, VARCHAR},
                                VARCHAR,
-                               JsonExtractFieldTextFunction};
+                               JsonExtractFieldFunction<JsonOutputType::TEXT>};
       f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       extract_string_set.AddFunction(f);
     }

@@ -225,6 +225,13 @@ def test_read_text_reads_a_piped_stdin(shell):
     assert result.stdout.splitlines()[1].startswith("/dev/stdin,piped text,"), result.stdout
 
 
+def test_read_blob_reads_a_piped_stdin_of_unknown_size(shell):
+    query = "SELECT size, octet_length(content) AS length FROM read_blob('/dev/stdin');"
+    result = ShellTest(shell).add_argument("-csv", "-c", query).run_raw(b"\x00piped\xff")
+    assert result.status_code == 0, result.stderr
+    assert result.stdout.splitlines()[1:] == ["0,7"], result.stdout
+
+
 def test_copy_to_stdout_compresses_what_it_writes(shell, tmp_path):
     target = tmp_path / "copy.csv.gz"
     result = run_script(

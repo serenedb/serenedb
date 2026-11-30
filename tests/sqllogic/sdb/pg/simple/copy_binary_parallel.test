@@ -114,6 +114,19 @@ db error: ERROR: received copy data after EOF marker
 
 
 statement count 1
+COPY (SELECT substr(content, 1, octet_length(content) - 2) FROM read_blob('${__TEST_DIR__}/cbp.bin'))
+TO '${__TEST_DIR__}/cbp_no_trailer.bin.gz' (FORMAT blob);
+
+
+statement ok
+TRUNCATE cbp_dst;
+
+
+statement count 200000
+COPY cbp_dst FROM '${__TEST_DIR__}/cbp_no_trailer.bin.gz' (FORMAT binary);
+
+
+statement count 1
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_cut.bin')) TO '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT blob);
 
 

@@ -27,7 +27,7 @@ fork introduces, on our version branch.
 
 # Layout
 
-59 submodules, all serenedb forks except `yaclib`.
+51 submodules, all serenedb forks except `yaclib`.
 
 7 wrappers: `aws-cmake`, `azure-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
 `liburing-cmake`, `libxml2-cmake`, `openssl-cmake`. Three of them carry

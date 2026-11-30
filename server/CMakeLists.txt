@@ -32,6 +32,7 @@ target_link_libraries(
         llhttp
         duckdb_static
         ZLIB::ZLIB
+        MINIZIP::minizip
         zstd::zstd
         lz4_static
         zxc::zxc_lib

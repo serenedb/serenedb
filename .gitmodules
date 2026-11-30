@@ -198,3 +198,7 @@
 	path = third_party/geographiclib-c
 	url = https://github.com/serenedb/geographiclib-c.git
 	shallow = true
+[submodule "third_party/minizip-ng"]
+	path = third_party/minizip-ng
+	url = https://github.com/serenedb/minizip-ng.git
+	shallow = true

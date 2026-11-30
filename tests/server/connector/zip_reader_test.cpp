@@ -125,23 +125,13 @@ TEST(ZipReader, EmptyAndMissingMembers) {
   EXPECT_THROW((MemberReader{source, "missing"}), irs::SqlException);
 }
 
-TEST(ZipReader, RejectsDangerousAndAmbiguousNames) {
+TEST(ZipReader, RejectsUnsafeNamesAndSpecialEntries) {
   for (auto name :
        {"../evil", "/absolute", "C:/file", "a/../../file", "a\\file"}) {
     zip_test::Archive archive{{{"good", "ok"}, {name, "bad"}}};
     Source source{archive.bytes};
 
     EXPECT_THROW((MemberReader{source, "good"}), irs::SqlException) << name;
-  }
-
-  for (auto names : {std::vector<std::string>{"a", "./a"},
-                     {"a", "a/b"},
-                     {"a/b", "a"},
-                     {"dir/", "dir/"}}) {
-    zip_test::Archive archive{{{names[0], ""}, {names[1], ""}}};
-    Source source{archive.bytes};
-
-    EXPECT_THROW((MemberReader{source, names[0]}), irs::SqlException);
   }
 
   zip_test::Archive archive{
@@ -197,6 +187,24 @@ TEST(ZipReader, CorruptionAndTerminalError) {
 
     MemberReader reader{source, "data"};
     EXPECT_THROW(ReadAll(reader), irs::SqlException);
+  }
+}
+
+TEST(ZipReader, DescriptorWithOptionalSignature) {
+  for (const bool signature : {false, true}) {
+    zip_test::Archive archive{{{"data", "hello"}}, false, true};
+    auto descriptor = archive.central.front() - 16;
+    if (!signature) {
+      archive.bytes.erase(descriptor, 4);
+      zip_test::Patch(archive.bytes, archive.bytes.size() - 6,
+                      archive.central.front() - 4, 4);
+    }
+    Source source{archive.bytes};
+    MemberReader reader{source, "data"};
+    EXPECT_EQ(ReadAll(reader), "hello");
+
+    archive.bytes[descriptor + (signature ? 4 : 0)] ^= 1;
+    EXPECT_THROW((MemberReader{source, "data"}), irs::SqlException);
   }
 }
 
@@ -289,56 +297,46 @@ TEST(ZipReader, RejectsTrailingCompressedBytesAndInvalidEmptyStream) {
   EXPECT_THROW(ReadAll(reader), irs::SqlException);
 }
 
-TEST(ZipReader, MetadataCacheThresholdAndDiskOffsets) {
-  using sdb::connector::zip::kMetadataCacheLimit;
-  for (const auto size : {kMetadataCacheLimit - 1, kMetadataCacheLimit,
-                          kMetadataCacheLimit + 1}) {
-    std::vector<zip_test::Entry> entries;
-    size_t base = 0;
-    for (size_t i = 0; i < 801; ++i) {
-      entries.push_back({"file-" + std::to_string(i), "ok", kStore});
-      base += 46 + entries.back().name.size();
-    }
+TEST(ZipReader, LargeCentralDirectoryIsReadInChunks) {
+  std::vector<zip_test::Entry> entries;
+  for (int i = 0; i < 801; ++i) {
+    entries.push_back({"file-" + std::to_string(i), "ok", kStore});
+    entries.back().comment.assign(UINT16_MAX, 'x');
+  }
+  zip_test::Archive archive{entries};
+  Source source{archive.bytes};
+  MemberReader reader{source, "file-800"};
+  EXPECT_EQ(ReadAll(reader), "ok");
+  EXPECT_LE(source.largest_read, 64 * 1024);
+}
 
-    size_t remaining = size - base;
-    for (auto& entry : entries) {
-      const auto count = std::min<size_t>(UINT16_MAX, remaining);
-      entry.comment.assign(count, 'x');
-      remaining -= count;
-    }
-    ASSERT_EQ(remaining, 0);
-
-    zip_test::Archive archive{entries};
-    ASSERT_EQ(archive.bytes.size() - 22 - archive.central.front(), size);
-
+TEST(ZipReader, OnlyMatchingNamesMustBeUnique) {
+  for (const auto second : {"dir/data.csv", "./dir//data.csv"}) {
+    zip_test::Archive archive{{{"dir/data.csv", "first"},
+                               {"good.csv", "ok"},
+                               {second, "second"},
+                               {"other/data.csv", "other"}}};
     Source source{archive.bytes};
-    {
-      MemberReader reader{source, "file-800"};
-      if (size <= kMetadataCacheLimit) {
-        EXPECT_GE(source.read, size);
-      } else {
-        EXPECT_LT(source.read, size / 2);
-      }
-      EXPECT_LE(source.largest_read, 65535 + 22);
-      EXPECT_EQ(ReadAll(reader), "ok");
+    MemberReader reader{source, "good.csv"};
+    EXPECT_EQ(ReadAll(reader), "ok");
+    MemberReader other{source, "other/data.csv"};
+    EXPECT_EQ(ReadAll(other), "other");
+    try {
+      MemberReader ambiguous{source, "./dir/data.csv"};
+      FAIL() << "Expected a duplicate member error";
+    } catch (const irs::SqlException& error) {
+      EXPECT_EQ(error.message(),
+                "Duplicate ZIP name or file/directory conflict");
     }
-
-    std::memcpy(archive.bytes.data() + archive.central[799] + 46, "file-800",
-                8);
-    EXPECT_THROW((MemberReader{source, "file-800"}), irs::SqlException);
   }
 }
 
-TEST(ZipReader, ComponentOrderingDetectsNonAdjacentFileConflicts) {
-  for (const auto& entries : {
-         std::vector<zip_test::Entry>{{"a", ""}, {"a!", ""}, {"a/b", ""}},
-         std::vector<zip_test::Entry>{{"a/b", ""}, {"a!", ""}, {"a", ""}},
-         std::vector<zip_test::Entry>{{"dir/x", ""}, {"./dir//x", ""}},
-       }) {
-    zip_test::Archive archive{entries};
-    Source source{archive.bytes};
-    EXPECT_THROW((MemberReader{source, "a!"}), irs::SqlException);
-  }
+TEST(ZipReader, FileAndDirectoryWithSameSelectedNameConflict) {
+  zip_test::Archive archive{{{"a/", ""}, {"a", "data"}, {"b", "ok"}}};
+  Source source{archive.bytes};
+  MemberReader reader{source, "b"};
+  EXPECT_EQ(ReadAll(reader), "ok");
+  EXPECT_THROW((MemberReader{source, "a"}), irs::SqlException);
 }
 
 }  // namespace

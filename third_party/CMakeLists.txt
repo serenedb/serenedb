@@ -158,6 +158,32 @@ set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/zlib-ng" CACHE PATH "" FORCE)
 set(ZLIB_LIBRARY zlib-ng CACHE STRING "" FORCE)
 
 ################################################################################
+## MINIZIP-NG
+################################################################################
+
+sdb_update_module(${GIT_EXECUTABLE} "minizip-ng" ${CMAKE_CURRENT_SOURCE_DIR} "mz_zip.h")
+set(MZ_ZLIB_FLAVOR "zlib" CACHE STRING "" FORCE)
+foreach(
+    option
+    COMPAT
+    BZIP2
+    LZMA
+    PPMD
+    ZSTD
+    LIBCOMP
+    FETCH_LIBS
+    PKCRYPT
+    WZAES
+    OPENSSL
+    LIBBSD
+    ICONV
+)
+    set(MZ_${option} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(MZ_DECOMPRESS_ONLY ON CACHE BOOL "" FORCE)
+add_subdirectory(minizip-ng)
+
+################################################################################
 ## BOOST
 ################################################################################
 

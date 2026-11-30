@@ -51,8 +51,6 @@ class Source {
   virtual void Check() = 0;
 };
 
-inline constexpr size_t kMetadataCacheLimit = 50 * 1024 * 1024;
-
 // Manages the reading of a single file in a ZIP archive
 class MemberReader {
  public:

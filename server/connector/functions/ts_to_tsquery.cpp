@@ -283,11 +283,12 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
   root.SetBoost(ctx.boost);
   irs::ParserContext parser_ctx{root, column_info.field_id, TextOf(column_info),
                                 PhraseAnalyzer(ctx, column_info)};
-  parser_ctx.default_bytes = TermsAreBytes(column_info);
   std::optional<IndexFields> provider;
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);
     parser_ctx.fields = &*provider;
+  } else {
+    parser_ctx.default_bytes = TermsAreBytes(column_info);
   }
   parser_ctx.fuzzy_max_terms =
     column_info.levenshtein_max_terms.value_or(ctx.levenshtein_max_terms);

@@ -64,6 +64,11 @@ void Pins::Load(duckdb::FileSystem& fs, const std::string& backups) {
   }
 }
 
+bool Pins::Reserve(std::string name) {
+  absl::MutexLock lock{&_mutex};
+  return _pins.try_emplace(std::move(name)).second;
+}
+
 void Pins::Add(std::string name, std::span<const uint64_t> segments) {
   absl::MutexLock lock{&_mutex};
   auto& pinned = _pins[std::move(name)];

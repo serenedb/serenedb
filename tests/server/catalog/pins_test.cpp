@@ -68,6 +68,21 @@ TEST(PinsTest, ASegmentIsHeldWhileAPinListsIt) {
   EXPECT_EQ(pins.Names(), (Files{"b"}));
 }
 
+TEST(PinsTest, ANameIsReservedOnce) {
+  Pins pins;
+  EXPECT_TRUE(pins.Reserve("a"));
+  EXPECT_FALSE(pins.Reserve("a"));
+  EXPECT_TRUE(pins.Contains("a"));
+  EXPECT_FALSE(pins.Holds(1));
+
+  pins.Add("a", Segments{1});
+  EXPECT_TRUE(pins.Holds(1));
+  EXPECT_FALSE(pins.Reserve("a"));
+
+  EXPECT_TRUE(pins.Remove("a").empty());
+  EXPECT_TRUE(pins.Reserve("a"));
+}
+
 TEST(PinsTest, AddingAPinAgainReplacesItsSegments) {
   Pins pins;
   pins.Add("a", Segments{1});

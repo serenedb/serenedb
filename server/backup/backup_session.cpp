@@ -99,20 +99,20 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
     layout.BackupsDir(),
     {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
 
-  progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCheckpoint);
-  const auto checkpoints = transactions.CloseCheckpoints(context);
   auto& pins = catalog::Pins::Get();
-  if (pins.Contains(name)) {
+  if (!pins.Reserve(std::string{name})) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                     ERR_MSG("backup \"", name, "\" already exists"));
   }
-  progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCommits);
-  const auto commits = CommitGate().Close(context);
   const auto pin = fs.JoinPath(layout.BackupsDir(), name);
   absl::Cleanup drop_pin = [&] {
     fs.TryRemoveFile(pin);
     catalog::RemoveParked(pins.Remove(name));
   };
+  progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCheckpoint);
+  const auto checkpoints = transactions.CloseCheckpoints(context);
+  progress.SetPhase(pg::progress_phase::BaseBackup::WaitingForCommits);
+  const auto commits = CommitGate().Close(context);
   const auto status = transactions.TruncateLog(
     checkpoints, [&](std::span<const uint64_t> segments) {
       log->Pin(pin);

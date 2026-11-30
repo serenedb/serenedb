@@ -43,6 +43,7 @@ class Pins final {
   static Pins& Get();
 
   void Load(duckdb::FileSystem& fs, const std::string& backups);
+  bool Reserve(std::string name);
   void Add(std::string name, std::span<const uint64_t> segments);
   std::vector<ParkedFiles> Remove(std::string_view name);
   bool ParkIfHeld(const std::string& root, uint64_t segment,

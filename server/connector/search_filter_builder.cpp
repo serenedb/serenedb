@@ -2533,21 +2533,15 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
       return FromFunctionExpression(
         filter, ctx, expr.Cast<duckdb::BoundFunctionExpression>());
     case duckdb::ExpressionClass::BOUND_CONSTANT: {
-      const auto& value =
-        expr.Cast<duckdb::BoundConstantExpression>().GetValue();
-      if (value.IsNull()) {
+      const auto value =
+        expr.Cast<duckdb::BoundConstantExpression>().GetValue().DefaultCastAs(
+          duckdb::LogicalType::BOOLEAN);
+      if (value.IsNull() || duckdb::BooleanValue::Get(value) == ctx.negated) {
         AddFilter<irs::Empty>(filter);
-        return absl::OkStatus();
+      } else {
+        AddFilter<irs::All>(filter);
       }
-      if (value.type().id() == duckdb::LogicalTypeId::BOOLEAN) {
-        if (duckdb::BooleanValue::Get(value) == ctx.negated) {
-          AddFilter<irs::Empty>(filter);
-        } else {
-          AddFilter<irs::All>(filter);
-        }
-        return absl::OkStatus();
-      }
-      [[fallthrough]];
+      return absl::OkStatus();
     }
     default:
       return absl::UnimplementedError(

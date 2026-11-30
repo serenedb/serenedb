@@ -228,6 +228,44 @@ id	note
 
 
 statement ok
+CREATE SCHEMA ebsr_vs;
+
+
+statement ok
+CREATE TABLE ebsr_vs.pg_tables (tablename TEXT);
+
+
+statement ok
+INSERT INTO ebsr_vs.pg_tables VALUES ('marker');
+
+
+connection c_ebsr_creator
+statement ok
+SET search_path = ebsr_vs, pg_catalog;
+
+
+connection c_ebsr_creator
+statement ok
+CREATE VIEW ebsr_vs.v AS SELECT tablename FROM pg_tables;
+
+
+statement ok
+GRANT USAGE ON SCHEMA ebsr_vs TO ebsr_eve;
+
+
+statement ok
+GRANT SELECT ON ebsr_vs.v TO ebsr_eve;
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT tablename FROM ebsr_vs.v;
+----
+tablename
+marker
+
+
+statement ok
 CREATE DATABASE ebsr_appdb;
 
 
@@ -306,6 +344,10 @@ DROP PROCEDURE public.ebsr_place_order;
 
 statement ok
 DROP TABLE public.ebsr_orders;
+
+
+statement ok
+DROP SCHEMA ebsr_vs CASCADE;
 
 
 statement ok

@@ -32,7 +32,7 @@ Wherever neither a secret nor the `s3_access_key_id` and `s3_secret_access_key` 
 
 Credentials that expire are fetched again five minutes before they do, so a server keeps working on them for as long as it runs, background work included. Setting `s3_access_key_id` or `s3_secret_access_key`, even to an empty string, or turning `enable_global_s3_configuration` off, stops the server from using them. The keys are not settings, so `current_setting('s3_access_key_id')` does not show them.
 
-The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`DUCKDB_S3_ENDPOINT`), of TLS (`DUCKDB_S3_USE_SSL`) and of the URL style (`DUCKDB_S3_URL_STYLE`). A [server directory on an object store](../releases/storage-compatibility.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
+The environment also gives the defaults of the region (`AWS_REGION` or `AWS_DEFAULT_REGION`) and, for S3-compatible stores, of the endpoint (`SDB_S3_ENDPOINT`), of TLS (`SDB_S3_USE_SSL`) and of the URL style (`SDB_S3_URL_STYLE`). A [server directory on an object store](../releases/storage-compatibility.md#server-directory) is read with these credentials, since the server needs them before it reads its secrets.
 
 ## Access keys
 

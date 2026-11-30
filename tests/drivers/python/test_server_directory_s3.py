@@ -41,13 +41,13 @@ pytestmark = pytest.mark.skipif(
 
 def _environment(fake: FakeS3, extra: dict[str, str]) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith("AWS_") and not key.startswith("DUCKDB_S3_")}
+           if not key.startswith("AWS_") and not key.startswith("SDB_S3_")}
     env.update({
         "AWS_REGION": "us-east-1",
         "AWS_EC2_METADATA_DISABLED": "true",
-        "DUCKDB_S3_ENDPOINT": fake.endpoint,
-        "DUCKDB_S3_USE_SSL": "false",
-        "DUCKDB_S3_URL_STYLE": "path",
+        "SDB_S3_ENDPOINT": fake.endpoint,
+        "SDB_S3_USE_SSL": "false",
+        "SDB_S3_URL_STYLE": "path",
     })
     env.update(extra)
     return env

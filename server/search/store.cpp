@@ -96,9 +96,9 @@ std::string MemoryRoot(duckdb::idx_t db_id, duckdb::idx_t id) {
 
 template<typename Visit>
 void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
-  for (const auto& unit : state.entries) {
-    if (!unit->piece) {
-      for (auto& file : irs::SegmentFileNames(unit->segment->Files())) {
+  for (const auto& entry : state.entries) {
+    if (!entry->piece) {
+      for (auto& file : irs::SegmentFileNames(entry->segment->Files())) {
         visit(std::move(file));
       }
     }
@@ -336,9 +336,9 @@ void Store::Pack() {
   auto& fs = catalog::StorageFileSystem();
   const auto state = State();
   std::vector<uint64_t> laid_out;
-  for (const auto& unit : state->entries) {
-    const auto& files = unit->segment->Files();
-    if (unit->Piece() || files.kinds == 0) {
+  for (const auto& entry : state->entries) {
+    const auto& files = entry->segment->Files();
+    if (entry->Piece() || files.kinds == 0) {
       continue;
     }
     duckdb::vector<std::string> paths;
@@ -347,7 +347,7 @@ void Store::Pack() {
     }
     if (fs.OpenBlockFile(paths.front())) {
       fs.Compact(paths);
-      laid_out.push_back(unit->Id());
+      laid_out.push_back(entry->Id());
     }
   }
   if (!laid_out.empty()) {
@@ -471,19 +471,19 @@ bool Store::RewriteDirtiest() {
   }
   uint64_t target = 0;
   uint64_t most = 0;
-  for (const auto& unit : State()->entries) {
-    if (unit->piece) {
+  for (const auto& entry : State()->entries) {
+    if (entry->piece) {
       continue;
     }
-    uint64_t bytes = unit->deleted_bytes;
-    if (unit->patches) {
-      for (const auto& patch : unit->patches->Fields()) {
+    uint64_t bytes = entry->deleted_bytes;
+    if (entry->patches) {
+      for (const auto& patch : entry->patches->Fields()) {
         bytes += patch.patch->Bytes();
       }
     }
     if (bytes > most) {
       most = bytes;
-      target = unit->Id();
+      target = entry->Id();
     }
   }
   const auto options = CompactionOptions();
@@ -645,40 +645,40 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
   StoreDelta delta;
-  for (const auto& unit : state.entries) {
+  for (const auto& entry : state.entries) {
     const auto deleted =
-      unit->deleted && !unit->deleted->Empty() ? unit->deleted : nullptr;
-    if (!unit->piece) {
+      entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
+    if (!entry->piece) {
       delta.add.push_back(
-        {.files = unit->segment->Files(), .rows = unit->Docs()});
-      if (deleted || unit->patches) {
+        {.files = entry->segment->Files(), .rows = entry->Docs()});
+      if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
-          SegmentDelta{.segment = unit->Id(), .deleted = deleted});
-        if (unit->patches) {
-          changes.patches.assign(unit->patches->Fields().begin(),
-                                 unit->patches->Fields().end());
+          SegmentDelta{.segment = entry->Id(), .deleted = deleted});
+        if (entry->patches) {
+          changes.patches.assign(entry->patches->Fields().begin(),
+                                 entry->patches->Fields().end());
         }
       }
       continue;
     }
     if (deleted) {
-      delta.pieces.push_back({.segment = unit->first, .deleted = deleted});
+      delta.pieces.push_back({.segment = entry->first, .deleted = deleted});
     }
-    auto& rows = delta.rows.emplace_back(LoggedRows{.first = unit->first});
+    auto& rows = delta.rows.emplace_back(LoggedRows{.first = entry->first});
     std::vector<const irs::ColumnReader*> readers;
     duckdb::vector<duckdb::LogicalType> types;
-    for (const auto* column : unit->View().Columns()) {
+    for (const auto* column : entry->View().Columns()) {
       if (stored.contains(column->Id())) {
         readers.push_back(column);
         rows.columns.push_back(column->Id());
         types.push_back(column->Type());
       }
     }
-    rows.chunks = (uint64_t{unit->Docs()} + STANDARD_VECTOR_SIZE - 1) /
+    rows.chunks = (uint64_t{entry->Docs()} + STANDARD_VECTOR_SIZE - 1) /
                   STANDARD_VECTOR_SIZE;
-    rows.scan = [unit, readers = std::move(readers),
+    rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{unit->segment->Columns()};
+      irs::ReadContext ctx{entry->segment->Columns()};
       std::vector<irs::ColumnReader::ScanState> scans;
       scans.reserve(readers.size());
       for (const auto* reader : readers) {
@@ -686,9 +686,9 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
       }
       duckdb::DataChunk chunk;
       chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-      for (irs::doc_id_t first = 0; first < unit->Docs();) {
+      for (irs::doc_id_t first = 0; first < entry->Docs();) {
         const auto count =
-          std::min<irs::doc_id_t>(unit->Docs() - first, STANDARD_VECTOR_SIZE);
+          std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
         chunk.Reset();
         for (size_t i = 0; i < readers.size(); ++i) {
           readers[i]->Scan(scans[i], chunk.data[i], count);

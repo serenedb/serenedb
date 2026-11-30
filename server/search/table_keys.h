@@ -98,22 +98,22 @@ struct RowMasks {
   }
 };
 
-// A row holding a key: its unit and its document there.
+// A row holding a key: its segment and its document there.
 struct KeyHolder {
-  uint64_t unit = 0;
+  uint64_t segment = 0;
   irs::doc_id_t doc = 0;
 };
 
 class KeyProbe {
  public:
   struct Segment {
-    uint64_t unit = 0;
+    uint64_t id = 0;
     irs::SegmentView sub;
     const irs::DocumentMask* removed = nullptr;
   };
 
   struct Hot {
-    uint64_t unit = 0;
+    uint64_t id = 0;
     const HotKeys* keys = nullptr;
     irs::doc_id_t docs = 0;
     const irs::DocumentMask* removed = nullptr;
@@ -125,7 +125,7 @@ class KeyProbe {
   void Add(const Hot& hot) { _hots.push_back(hot); }
   void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
   void AddLive(const LiveSegments& live,
-               absl::FunctionRef<bool(uint64_t unit)> skip);
+               absl::FunctionRef<bool(uint64_t id)> skip);
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
@@ -139,7 +139,7 @@ class KeyProbe {
 
  private:
   struct Source {
-    uint64_t unit = 0;
+    uint64_t id = 0;
     const irs::TermReader* field = nullptr;
     RowMasks masks;
   };

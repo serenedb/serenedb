@@ -163,39 +163,39 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
 
 std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   const Store& store) && {
-  std::vector<std::shared_ptr<StoreEntry>> units;
-  units.reserve(_segments.size() + _pieces.size());
-  const auto finish = [&](std::shared_ptr<StoreEntry> unit,
+  std::vector<std::shared_ptr<StoreEntry>> entries;
+  entries.reserve(_segments.size() + _pieces.size());
+  const auto finish = [&](std::shared_ptr<StoreEntry> entry,
                           irs::DocumentMaskBuilder& deleted,
                           std::vector<irs::FieldPatch>& patches) {
     if (!deleted.Empty()) {
-      if (unit->deleted) {
-        deleted.Merge(*unit->deleted);
+      if (entry->deleted) {
+        deleted.Merge(*entry->deleted);
       }
-      unit->deleted =
+      entry->deleted =
         std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
     }
-    if (unit->deleted && unit->deleted->Count() >= unit->Docs()) {
+    if (entry->deleted && entry->deleted->Count() >= entry->Docs()) {
       return;
     }
     if (!patches.empty()) {
-      unit->patches =
+      entry->patches =
         std::make_shared<const irs::SegmentPatches>(std::move(patches));
     }
-    units.push_back(std::move(unit));
+    entries.push_back(std::move(entry));
   };
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the log was never opened");
-    auto unit = store.SegmentEntry(std::move(segment.opened));
-    SDB_ENSURE(unit->Id() == id && unit->Docs() == segment.logged.rows,
+    auto entry = store.SegmentEntry(std::move(segment.opened));
+    SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the log gives segment ", id, " ", segment.logged.rows,
-               " rows, its files segment ", unit->Id(), " ", unit->Docs());
-    finish(std::move(unit), segment.deleted, segment.patches);
+               " rows, its files segment ", entry->Id(), " ", entry->Docs());
+    finish(std::move(entry), segment.deleted, segment.patches);
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto unit = PieceEntry(std::move(piece.written), chunks.front().first);
+    auto entry = PieceEntry(std::move(piece.written), chunks.front().first);
     irs::DocumentMaskBuilder deleted;
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {
@@ -203,11 +203,11 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
       offset += static_cast<irs::doc_id_t>(chunk.rows->size());
     }
     std::vector<irs::FieldPatch> patches;
-    SlicePatches(_memory_patches, unit->first, unit->first + unit->Docs(),
+    SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),
                  patches);
-    finish(std::move(unit), deleted, patches);
+    finish(std::move(entry), deleted, patches);
   }
-  return units;
+  return entries;
 }
 
 }  // namespace sdb::search

@@ -187,29 +187,29 @@ TEST(RowPositionDeduplicatorTest, ThreadsRaceToAllocateTheSamePages) {
 }
 
 TEST(RowPositionDeduplicatorTest, PositionsHoldEachKeptPositionOnce) {
-  const uint32_t units[] = {0, 1, 5, 9};
+  const uint32_t segments[] = {0, 1, 5, 9};
   const irs::doc_id_t docs[] = {1,     2,     63,    64,     65535,
                                 65536, 65537, 70000, 200000, 4000000};
   const View view{std::vector<irs::doc_id_t>(10, 4000000)};
   RowPositionDeduplicator seen{view};
   std::vector<uint64_t> positions;
-  for (const auto unit : units) {
+  for (const auto segment : segments) {
     for (const auto doc : docs) {
-      positions.push_back(MakeRowPosition(unit, doc));
+      positions.push_back(MakeRowPosition(segment, doc));
     }
   }
   EXPECT_EQ(Kept(seen, positions), Ints(positions));
   EXPECT_TRUE(Kept(seen, positions).empty());
   auto removal = std::move(seen).Positions();
   EXPECT_FALSE(removal.Empty());
-  for (const auto unit : units) {
-    const auto mask = std::move(removal.Group(unit)).Finish();
+  for (const auto segment : segments) {
+    const auto mask = std::move(removal.Group(segment)).Finish();
     std::vector<irs::doc_id_t> read(mask.Count());
     irs::DocumentMask::Cursor cursor{mask};
     ASSERT_EQ(read.size(), cursor.Read(read));
     EXPECT_EQ((std::vector<irs::doc_id_t>{std::begin(docs), std::end(docs)}),
               read)
-      << unit;
+      << segment;
   }
   EXPECT_TRUE(std::move(removal.Group(2)).Finish().Empty());
 }

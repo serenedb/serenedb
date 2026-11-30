@@ -469,11 +469,11 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   ++w.rows_generation;
 }
 
-bool OwnUnit(const StoreWrites& w, uint64_t unit) {
-  return unit >= OwnRowsId(w.rows_generation) ||
+bool Owned(const StoreWrites& w, uint64_t id) {
+  return id >= OwnRowsId(w.rows_generation) ||
          absl::c_any_of(w.own_segments,
                         [&](const irs::WrittenSegment& segment) {
-                          return segment.segment->Id() == unit;
+                          return segment.segment->Id() == id;
                         });
 }
 
@@ -679,18 +679,17 @@ void Writes::TakeIndexedPatches(
     auto& patches = w->changes.patches;
     const auto kept =
       absl::c_stable_partition(patches, [&](const SegmentPatch& patch) {
-        return OwnUnit(*w, patch.segment) ||
-               !ReadsPatchedColumn(*config, patch);
+        return Owned(*w, patch.segment) || !ReadsPatchedColumn(*config, patch);
       });
     taken.assign(std::make_move_iterator(kept),
                  std::make_move_iterator(patches.end()));
     patches.erase(kept, patches.end());
   }
   const auto segments = pin.Version().Segments();
-  const auto unit = [&](size_t index) { return segments[index].Id(); };
+  const auto id_at = [&](size_t index) { return segments[index].Id(); };
   for (const auto& patch : ResolvePatches(*pin.state, std::move(taken))) {
     size_t index = 0;
-    for (; unit(index) != patch.segment; ++index) {
+    for (; id_at(index) != patch.segment; ++index) {
       SDB_ASSERT(index + 1 < segments.size());
     }
     feed(pin.Version(), index, PatchedDocs(patch));
@@ -1040,7 +1039,7 @@ namespace {
 KeyProbe::Segment OwnSegmentSource(const irs::WrittenSegment& segment,
                                    const LiveSegments& live) {
   const auto id = segment.segment->Id();
-  return {.unit = id, .sub = segment.View(), .removed = live.Removed(id)};
+  return {.id = id, .sub = segment.View(), .removed = live.Removed(id)};
 }
 
 // The rows of `w` that are not committed yet: its own segments, and the rows
@@ -1058,7 +1057,7 @@ void AddOwnRows(KeyProbe& probe, const StoreWrites& w,
   }
   if (w.keyed_rows != 0 && w.keyed_generation == w.rows_generation) {
     const auto rows_id = OwnRowsId(w.rows_generation);
-    probe.Add(KeyProbe::Hot{.unit = rows_id,
+    probe.Add(KeyProbe::Hot{.id = rows_id,
                             .keys = &w.buffered_keys,
                             .docs = static_cast<irs::doc_id_t>(w.keyed_rows),
                             .removed = live.Removed(rows_id)});
@@ -1169,14 +1168,14 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
       continue;
     }
     const LiveSegments seen{verified.state, {}};
-    const auto added = [&](uint64_t unit) { return !seen.Find(unit); };
+    const auto added = [&](uint64_t id) { return !seen.Find(id); };
     std::vector<KeyProbe::Segment> segments;
-    for (const auto& unit : now.Segments()) {
-      if (added(unit.segment->Id())) {
+    for (const auto& live_segment : now.Segments()) {
+      if (added(live_segment.segment->Id())) {
         segments.push_back({
-          .unit = unit.segment->Id(),
-          .sub = *unit.segment,
-          .removed = unit.removed,
+          .id = live_segment.segment->Id(),
+          .sub = *live_segment.segment,
+          .removed = live_segment.removed,
         });
       }
     }
@@ -1357,7 +1356,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       }
       if (w.keyed_rows != 0) {
         probe.Add(KeyProbe::Hot{
-          .unit = rows_id,
+          .id = rows_id,
           .keys = &w.buffered_keys,
           .docs = static_cast<irs::doc_id_t>(w.keyed_rows),
           .removed = live.Removed(rows_id),
@@ -1372,8 +1371,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
       KeyProbe unseen{key_spec.key.field};
-      unseen.AddLive(live,
-                     [&](uint64_t unit) { return arbiter->Probed(unit); });
+      unseen.AddLive(live, [&](uint64_t id) { return arbiter->Probed(id); });
       add_own(unseen);
       duplicate = FindDuplicate(context, key_spec, segments, keys,
                                 ArbitratedProbe{
@@ -1483,7 +1481,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
     });
     reader.OpenIndex();
     for (uint32_t i = 0; i < reader.Segments().size(); ++i) {
-      arbiter.held.Add({.unit = i, .sub = reader.Segments()[i]});
+      arbiter.held.Add({.id = i, .sub = reader.Segments()[i]});
     }
   }
   for (const auto& segment : reader.Segments()) {
@@ -1587,7 +1585,7 @@ void ConflictArbiter::ForEachHolder(
           return true;
         }
         found.set(row);
-        visit(row, KeyHolder{.unit = _own->index, .doc = doc});
+        visit(row, KeyHolder{.segment = _own->index, .doc = doc});
         return false;
       });
     }
@@ -1938,8 +1936,8 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
                         });
         }
       };
-      for (const auto& unit : now().Segments()) {
-        collect(*unit.segment, unit.removed);
+      for (const auto& live_segment : now().Segments()) {
+        collect(*live_segment.segment, live_segment.removed);
       }
       for (const auto& segment : w.own_segments) {
         collect(segment.View(), now().Removed(segment.segment->Id()));

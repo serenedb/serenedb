@@ -47,9 +47,9 @@ class RowPositionDeduplicator {
  private:
   using Bitset = irs::DocumentMaskBuilder::Bitset;
 
-  uint64_t* WordsOf(uint32_t unit, irs::doc_id_t doc);
+  uint64_t* WordsOf(uint32_t segment, irs::doc_id_t doc);
 
-  uint32_t _units;
+  uint32_t _segments;
   std::unique_ptr<uint32_t[]> _first_page;
   std::unique_ptr<std::atomic<Bitset*>[]> _pages;
 };

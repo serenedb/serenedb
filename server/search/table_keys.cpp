@@ -339,7 +339,7 @@ std::vector<irs::field_id> ConflictArbiters(
 void KeyProbe::Add(const Segment& segment) {
   if (const auto* field = KeyField(segment.sub, _field)) {
     _segments.push_back({
-      .unit = segment.unit,
+      .id = segment.id,
       .field = field,
       .masks =
         {
@@ -351,20 +351,20 @@ void KeyProbe::Add(const Segment& segment) {
 }
 
 void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
-  AddLive(live, [&](uint64_t unit) { return since && since->Find(unit); });
+  AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }
 
 void KeyProbe::AddLive(const LiveSegments& live,
-                       absl::FunctionRef<bool(uint64_t unit)> skip) {
+                       absl::FunctionRef<bool(uint64_t id)> skip) {
   live.State()->OpenIndex();
-  for (const auto& unit : live.Segments()) {
-    if (skip(unit.segment->Id())) {
+  for (const auto& live_segment : live.Segments()) {
+    if (skip(live_segment.segment->Id())) {
       continue;
     }
     Add(Segment{
-      .unit = unit.segment->Id(),
-      .sub = *unit.segment,
-      .removed = unit.removed,
+      .id = live_segment.segment->Id(),
+      .sub = *live_segment.segment,
+      .removed = live_segment.removed,
     });
   }
 }
@@ -377,7 +377,7 @@ void KeyProbe::ForEach(std::string_view key,
       if (source.masks.Contains(doc)) {
         return true;
       }
-      more = visit({.unit = source.unit, .doc = doc});
+      more = visit({.segment = source.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -390,7 +390,7 @@ void KeyProbe::ForEach(std::string_view key,
       if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
-      more = visit({.unit = hot.unit, .doc = doc});
+      more = visit({.segment = hot.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -419,7 +419,7 @@ void KeyProbe::ForEachSorted(
             return true;
           }
           found[rest[i]] = true;
-          visit(rest[i], {.unit = source.unit, .doc = doc});
+          visit(rest[i], {.segment = source.id, .doc = doc});
           return false;
         });
       });

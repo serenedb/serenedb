@@ -64,15 +64,15 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
   }
 }
 
-struct UnitRows {
+struct SegmentRows {
   std::vector<std::pair<uint64_t, duckdb::sel_t>> order;
   std::vector<uint64_t> rows;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
 };
 
-inline void ForEachUnitRows(
-  std::span<const irs::SegmentView> reader, UnitRows& scratch,
-  absl::FunctionRef<void(uint64_t unit, std::span<const uint64_t> rows,
+inline void ForEachSegmentRows(
+  std::span<const irs::SegmentView> reader, SegmentRows& scratch,
+  absl::FunctionRef<void(uint64_t segment, std::span<const uint64_t> rows,
                          const duckdb::SelectionVector& sel)>
     visit) {
   const auto& order = scratch.order;

@@ -195,7 +195,7 @@ class ConflictArbiter {
     Scratch& scratch);
 
   const ProposedKeys* Proposed(irs::field_id field) const;
-  bool Probed(uint64_t unit) const { return _probed.contains(unit); }
+  bool Probed(uint64_t id) const { return _probed.contains(id); }
 
  private:
   struct Arbiter {

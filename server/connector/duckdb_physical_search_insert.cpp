@@ -89,7 +89,7 @@ struct SearchInsertLocalState : duckdb::LocalSinkState {
 struct SearchUpsertLocalState final : SearchInsertLocalState {
   duckdb::SelectionVector kept{STANDARD_VECTOR_SIZE};
   irs::DocRemovalBuilder replaced;
-  search::UnitRows unit_rows;
+  search::SegmentRows segment_rows;
   search::ConflictArbiter::Scratch conflict;
   std::optional<search::SegmentPatchBuilder> patches;
 };
@@ -345,19 +345,19 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     gstate.arbiter->Replace(
       chunk, column_ids,
       [&](duckdb::idx_t, const search::KeyHolder& holder) {
-        lstate.replaced.Add(static_cast<uint32_t>(holder.unit), holder.doc);
+        lstate.replaced.Add(static_cast<uint32_t>(holder.segment), holder.doc);
       },
       lstate.conflict);
     AppendRows(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  auto& order = lstate.unit_rows.order;
+  auto& order = lstate.segment_rows.order;
   order.clear();
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
       order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.unit), holder.doc),
+        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
         static_cast<duckdb::sel_t>(row));
     },
     lstate.conflict);
@@ -383,14 +383,14 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
       }
       lstate.patches.emplace(std::move(columns));
     }
-    search::ForEachUnitRows(
+    search::ForEachSegmentRows(
       gstate.sdb_txn->SearchTxn()
         .PinnedVersion(context.client, *gstate.table.store)
         .Segments(),
-      lstate.unit_rows,
-      [&](uint64_t unit, std::span<const uint64_t> rows,
+      lstate.segment_rows,
+      [&](uint64_t segment, std::span<const uint64_t> rows,
           const duckdb::SelectionVector& sel) {
-        lstate.patches->Add(unit, rows, [&](size_t c) {
+        lstate.patches->Add(segment, rows, [&](size_t c) {
           return duckdb::Vector{chunk.data[_patched[c].input], sel,
                                 rows.size()};
         });

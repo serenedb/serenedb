@@ -80,7 +80,7 @@ struct SearchUpdateGlobalState final : duckdb::GlobalSinkState {
 struct SearchUpdateLocalState final : duckdb::LocalSinkState {
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
-  search::UnitRows unit_rows;
+  search::SegmentRows segment_rows;
   std::optional<search::SegmentPatchBuilder> patches;
   duckdb::idx_t update_count = 0;
   std::optional<duckdb::ColumnDataCollection> returned;
@@ -260,7 +260,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
                           .Segments();
     const auto positions =
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
-    auto& order = lstate.unit_rows.order;
+    auto& order = lstate.segment_rows.order;
     order.clear();
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
       order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
@@ -275,15 +275,15 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       }
       lstate.patches.emplace(std::move(columns));
     }
-    search::ForEachUnitRows(reader, lstate.unit_rows,
-                            [&](uint64_t unit, std::span<const uint64_t> rows,
-                                const duckdb::SelectionVector& sel) {
-                              lstate.patches->Add(unit, rows, [&](size_t c) {
-                                return duckdb::Vector{
-                                  chunk.data[gstate.patched[c].input], sel,
-                                  rows.size()};
-                              });
-                            });
+    search::ForEachSegmentRows(
+      reader, lstate.segment_rows,
+      [&](uint64_t segment, std::span<const uint64_t> rows,
+          const duckdb::SelectionVector& sel) {
+        lstate.patches->Add(segment, rows, [&](size_t c) {
+          return duckdb::Vector{chunk.data[gstate.patched[c].input], sel,
+                                rows.size()};
+        });
+      });
     if (lstate.returned) {
       duckdb::DataChunk new_row;
       new_row.InitializeEmpty(gstate.table.types);

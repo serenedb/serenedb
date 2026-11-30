@@ -47,7 +47,7 @@
 namespace sdb::search {
 namespace {
 
-using Units = std::vector<std::shared_ptr<const StoreEntry>>;
+using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
 
 size_t PieceTier(irs::doc_id_t docs) noexcept {
   SDB_ASSERT(docs != 0);
@@ -85,16 +85,16 @@ class PieceRuns {
   uint32_t _same = 0;
 };
 
-size_t IndexOf(const Units& units, uint64_t id) noexcept {
-  for (size_t i = 0; i < units.size(); ++i) {
-    if (units[i]->Id() == id) {
+size_t IndexOf(const Entries& entries, uint64_t id) noexcept {
+  for (size_t i = 0; i < entries.size(); ++i) {
+    if (entries[i]->Id() == id) {
       return i;
     }
   }
-  return units.size();
+  return entries.size();
 }
 
-const StoreEntry* FindUnit(const StoreVersion& state, uint64_t id) noexcept {
+const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
   const auto i = IndexOf(state.entries, id);
   return i == state.entries.size() ? nullptr : state.entries[i].get();
 }
@@ -107,27 +107,27 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   return it == state.moved->end() ? nullptr : it->second.get();
 }
 
-void SetDeletes(StoreEntry& unit, irs::DocumentMask&& mask) {
-  unit.deleted = std::make_shared<const irs::DocumentMask>(std::move(mask));
-  unit.deleted_bytes = unit.deleted->ByteSize();
+void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {
+  entry.deleted = std::make_shared<const irs::DocumentMask>(std::move(mask));
+  entry.deleted_bytes = entry.deleted->ByteSize();
 }
 
-void AddDeletes(StoreEntry& unit, const irs::DocumentMask& docs,
+void AddDeletes(StoreEntry& entry, const irs::DocumentMask& docs,
                 irs::Parallel parallel) {
-  SetDeletes(unit, unit.deleted
-                     ? irs::DocumentMask::Union(unit.deleted, docs, parallel)
-                     : irs::DocumentMaskBuilder{docs}.Finish());
+  SetDeletes(entry, entry.deleted
+                      ? irs::DocumentMask::Union(entry.deleted, docs, parallel)
+                      : irs::DocumentMaskBuilder{docs}.Finish());
 }
 
-bool Dead(const StoreEntry& unit) noexcept {
-  return unit.deleted && unit.deleted->Count() >= unit.Docs();
+bool Dead(const StoreEntry& entry) noexcept {
+  return entry.deleted && entry.deleted->Count() >= entry.Docs();
 }
 
 bool LeaveDead(StoreVersion& state, Tick tick) {
   std::shared_ptr<MovedSegments> moved;
   std::shared_ptr<const MovedSegment> deleted;
-  std::erase_if(state.entries, [&](const auto& unit) {
-    if (!Dead(*unit)) {
+  std::erase_if(state.entries, [&](const auto& entry) {
+    if (!Dead(*entry)) {
       return false;
     }
     if (!moved) {
@@ -136,7 +136,7 @@ bool LeaveDead(StoreVersion& state, Tick tick) {
       deleted =
         std::make_shared<const MovedSegment>(MovedSegment{.tick = tick});
     }
-    moved->insert_or_assign(unit->Id(), deleted);
+    moved->insert_or_assign(entry->Id(), deleted);
     return true;
   });
   if (!moved) {
@@ -189,7 +189,7 @@ using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
 
 void Follow(const StoreVersion& state, uint64_t id,
             const irs::DocumentMask& docs, Mapped& out) {
-  const auto* moved = FindUnit(state, id) ? nullptr : FindMoved(state, id);
+  const auto* moved = FindEntry(state, id) ? nullptr : FindMoved(state, id);
   if (!moved) {
     out[id].Merge(docs);
     return;
@@ -201,31 +201,31 @@ void Follow(const StoreVersion& state, uint64_t id,
   }
 }
 
-bool PatchedAfter(const StoreEntry& unit, const irs::DocumentMask& docs,
+bool PatchedAfter(const StoreEntry& entry, const irs::DocumentMask& docs,
                   Tick snapshot) {
   const auto first = docs.Min();
   const auto last = docs.Max();
-  return absl::c_any_of(unit.patched, [&](const PatchedRows& entry) {
-    return entry.tick > snapshot && entry.Intersects(docs, first, last);
+  return absl::c_any_of(entry.patched, [&](const PatchedRows& rows) {
+    return rows.tick > snapshot && rows.Intersects(docs, first, last);
   });
 }
 
-bool Settled(const StoreEntry& unit, Tick oldest) noexcept {
-  return absl::c_any_of(unit.patched, [&](const PatchedRows& entry) {
-    return entry.tick <= oldest;
+bool Settled(const StoreEntry& entry, Tick oldest) noexcept {
+  return absl::c_any_of(entry.patched, [&](const PatchedRows& rows) {
+    return rows.tick <= oldest;
   });
 }
 
-void ForgetSettled(StoreEntry& unit, Tick oldest) {
-  std::erase_if(unit.patched,
-                [&](const PatchedRows& entry) { return entry.tick <= oldest; });
+void ForgetSettled(StoreEntry& entry, Tick oldest) {
+  std::erase_if(entry.patched,
+                [&](const PatchedRows& rows) { return rows.tick <= oldest; });
 }
 
 bool Conflicting(const StoreVersion& state, uint64_t id,
                  const irs::DocumentMask& docs, Tick snapshot) {
-  if (const auto* unit = FindUnit(state, id)) {
-    return (unit->deleted && docs.Intersects(*unit->deleted)) ||
-           PatchedAfter(*unit, docs, snapshot);
+  if (const auto* entry = FindEntry(state, id)) {
+    return (entry->deleted && docs.Intersects(*entry->deleted)) ||
+           PatchedAfter(*entry, docs, snapshot);
   }
   const auto* moved = FindMoved(state, id);
   if (!moved) {
@@ -266,7 +266,7 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
                  std::vector<SegmentPatch>& out) {
-  const auto* moved = FindUnit(state, id) ? nullptr : FindMoved(state, id);
+  const auto* moved = FindEntry(state, id) ? nullptr : FindMoved(state, id);
   if (!moved) {
     AddSegmentPatch(out, id, field, type, rows, values);
     return;
@@ -291,7 +291,7 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
 }
 
 bool Current(const StoreVersion& state, const SegmentPatch& patch) {
-  return FindUnit(state, patch.segment) || !FindMoved(state, patch.segment);
+  return FindEntry(state, patch.segment) || !FindMoved(state, patch.segment);
 }
 
 bool PatchesCurrent(const StoreVersion& state,
@@ -339,14 +339,16 @@ void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
              duckdb::Vector{entries.values, sel, mapped.size()});
 }
 
-void ApplyPatches(StoreEntry& unit, std::span<const irs::FieldPatch> added,
+void ApplyPatches(StoreEntry& entry, std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel) {
   std::vector<irs::FieldPatch> fields;
-  if (unit.patches) {
-    fields.assign(unit.patches->Fields().begin(), unit.patches->Fields().end());
+  if (entry.patches) {
+    fields.assign(entry.patches->Fields().begin(),
+                  entry.patches->Fields().end());
   }
   MergePatches(fields, added, parallel);
-  unit.patches = std::make_shared<const irs::SegmentPatches>(std::move(fields));
+  entry.patches =
+    std::make_shared<const irs::SegmentPatches>(std::move(fields));
 }
 
 std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
@@ -439,23 +441,24 @@ bool Empty(const StoreDelta& delta) noexcept {
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
                                        uint64_t first) {
-  auto unit = std::make_shared<StoreEntry>();
-  unit->segment = std::move(piece.segment);
-  unit->deleted = std::move(piece.deleted);
-  unit->deleted_bytes = unit->deleted ? unit->deleted->ByteSize() : 0;
-  unit->first = first;
-  unit->piece = true;
-  return unit;
+  auto entry = std::make_shared<StoreEntry>();
+  entry->segment = std::move(piece.segment);
+  entry->deleted = std::move(piece.deleted);
+  entry->deleted_bytes = entry->deleted ? entry->deleted->ByteSize() : 0;
+  entry->first = first;
+  entry->piece = true;
+  return entry;
 }
 
-void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t unit,
+void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t segment,
                      irs::field_id field, const duckdb::LogicalType& type,
                      std::span<const uint64_t> rows,
                      const duckdb::Vector& values) {
-  auto it = absl::c_find_if(
-    patches, [&](const SegmentPatch& entry) { return entry.segment == unit; });
+  auto it = absl::c_find_if(patches, [&](const SegmentPatch& patch) {
+    return patch.segment == segment;
+  });
   if (it == patches.end()) {
-    it = patches.insert(patches.end(), SegmentPatch{.segment = unit});
+    it = patches.insert(patches.end(), SegmentPatch{.segment = segment});
   }
   MergeField(it->fields, field, type, rows, values);
 }
@@ -664,16 +667,16 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t dirty = 0;
   PieceRuns runs;
   bool run = false;
-  for (const auto& unit : state.entries) {
-    uint64_t inline_bytes = unit->deleted_bytes;
-    if (unit->patches) {
-      for (const auto& patch : unit->patches->Fields()) {
+  for (const auto& entry : state.entries) {
+    uint64_t inline_bytes = entry->deleted_bytes;
+    if (entry->patches) {
+      for (const auto& patch : entry->patches->Fields()) {
         inline_bytes += patch.patch->Bytes();
       }
     }
-    if (unit->Piece()) {
-      bytes += unit->segment->Bytes() + inline_bytes;
-      run = runs.Next(*unit) || run;
+    if (entry->Piece()) {
+      bytes += entry->segment->Bytes() + inline_bytes;
+      run = runs.Next(*entry) || run;
     } else {
       dirty += inline_bytes;
     }
@@ -761,20 +764,20 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
   view->layout = state.layout;
   view->memory_end = state.memory_end;
   view->entries.reserve(state.entries.size() + own.segments.size() + 1);
-  for (const auto& unit : state.entries) {
-    if (scope == Scope::Cold && unit->Piece()) {
+  for (const auto& entry : state.entries) {
+    if (scope == Scope::Cold && entry->Piece()) {
       continue;
     }
-    auto deleted = with_own(unit->Id(), unit->deleted);
-    auto patches = with_patches(unit->Id(), unit->patches);
-    if (deleted == unit->deleted && patches == unit->patches) {
-      view->entries.push_back(unit);
+    auto deleted = with_own(entry->Id(), entry->deleted);
+    auto patches = with_patches(entry->Id(), entry->patches);
+    if (deleted == entry->deleted && patches == entry->patches) {
+      view->entries.push_back(entry);
       continue;
     }
-    auto entry = std::make_shared<StoreEntry>(*unit);
-    entry->deleted = std::move(deleted);
-    entry->patches = std::move(patches);
-    view->entries.push_back(std::move(entry));
+    auto changed = std::make_shared<StoreEntry>(*entry);
+    changed->deleted = std::move(deleted);
+    changed->patches = std::move(patches);
+    view->entries.push_back(std::move(changed));
   }
   const auto add_own =
     [&](std::shared_ptr<const irs::Segment> segment,
@@ -806,9 +809,9 @@ StoreStats Store::VersionStats() const {
   const auto cold = Build(*state, {}, Scope::Cold);
   auto stats = StoreStats::FromVersion(*cold);
   stats.numBufferedDocs = state->LiveDocs() - cold->LiveDocs();
-  for (const auto& unit : state->entries) {
-    if (!unit->Piece()) {
-      stats.numFiles += std::popcount(unit->segment->Files().kinds);
+  for (const auto& entry : state->entries) {
+    if (!entry->Piece()) {
+      stats.numFiles += std::popcount(entry->segment->Files().kinds);
     }
   }
   return stats;
@@ -816,16 +819,16 @@ StoreStats Store::VersionStats() const {
 
 uint64_t Store::LiveDocs() const {
   uint64_t live = 0;
-  for (const auto& unit : State()->entries) {
-    live += unit->Docs() - (unit->deleted ? unit->deleted->Count() : 0);
+  for (const auto& entry : State()->entries) {
+    live += entry->Docs() - (entry->deleted ? entry->deleted->Count() : 0);
   }
   return live;
 }
 
 uint64_t Store::ByteSize() const {
   uint64_t bytes = 0;
-  for (const auto& unit : State()->entries) {
-    bytes += unit->segment->Bytes();
+  for (const auto& entry : State()->entries) {
+    bytes += entry->segment->Bytes();
   }
   return bytes;
 }
@@ -846,9 +849,9 @@ std::vector<irs::SegmentView> Store::PieceView(
 Store::Memory Store::InMemory() const {
   const auto state = State();
   Memory memory{.end = state->memory_end};
-  for (const auto& unit : state->entries) {
-    if (unit->piece) {
-      memory.pieces.push_back(unit);
+  for (const auto& entry : state->entries) {
+    if (entry->piece) {
+      memory.pieces.push_back(entry);
     }
   }
   return memory;
@@ -900,7 +903,8 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   const std::shared_ptr<const irs::DocRemoval>& removal) const {
   const auto state = State();
   const bool current = absl::c_all_of(removal->groups, [&](const auto& group) {
-    return FindUnit(*state, group.segment) || !FindMoved(*state, group.segment);
+    return FindEntry(*state, group.segment) ||
+           !FindMoved(*state, group.segment);
   });
   if (current) {
     return removal;
@@ -994,13 +998,13 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   }
   irs::containers::FlatHashMap<uint64_t, size_t> segment_at;
   irs::containers::FlatHashMap<uint64_t, size_t> piece_at;
-  const auto changed = [](auto& at, std::vector<SegmentDelta>& units,
-                          uint64_t unit) -> SegmentDelta& {
-    const auto [it, added] = at.try_emplace(unit, units.size());
+  const auto changed = [](auto& at, std::vector<SegmentDelta>& deltas,
+                          uint64_t id) -> SegmentDelta& {
+    const auto [it, added] = at.try_emplace(id, deltas.size());
     if (added) {
-      units.push_back({.segment = unit});
+      deltas.push_back({.segment = id});
     }
-    return units[it->second];
+    return deltas[it->second];
   };
   const auto segment = [&](uint64_t id) -> SegmentDelta& {
     return changed(segment_at, delta.segments, id);
@@ -1015,13 +1019,13 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       }
       continue;
     }
-    const auto* unit = FindUnit(state, id);
-    if (!unit) {
+    const auto* entry = FindEntry(state, id);
+    if (!entry) {
       continue;
     }
-    if (unit->piece) {
-      piece(unit->first).deleted = std::move(docs);
-    } else if (DeletesAll(unit->deleted.get(), *docs, unit->Docs())) {
+    if (entry->piece) {
+      piece(entry->first).deleted = std::move(docs);
+    } else if (DeletesAll(entry->deleted.get(), *docs, entry->Docs())) {
       delta.drop.push_back(id);
       dead.insert(id);
     } else {
@@ -1037,8 +1041,8 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       target = &piece(state.memory_end);
     } else if (own.contains(patch.segment)) {
       target = &segment(patch.segment);
-    } else if (const auto* unit = FindUnit(state, patch.segment)) {
-      target = unit->piece ? &piece(unit->first) : &segment(patch.segment);
+    } else if (const auto* entry = FindEntry(state, patch.segment)) {
+      target = entry->piece ? &piece(entry->first) : &segment(patch.segment);
     } else {
       continue;
     }
@@ -1061,7 +1065,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
                   StoreCommit&& commit) {
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
-  auto& units = next->entries;
+  auto& entries = next->entries;
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);
   }
@@ -1069,24 +1073,24 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
       !commit.removals.empty() || !commit.patches.empty()) {
     _last_write.store(tick, std::memory_order_release);
   }
-  const auto committed = units.size();
+  const auto committed = entries.size();
   if (commit.piece.segment) {
-    auto unit = PieceEntry(std::move(commit.piece), next->memory_end);
-    next->memory_end += unit->Docs();
-    units.push_back(std::move(unit));
+    auto entry = PieceEntry(std::move(commit.piece), next->memory_end);
+    next->memory_end += entry->Docs();
+    entries.push_back(std::move(entry));
   }
   for (auto& segment : commit.segments) {
-    units.push_back(SegmentEntry(std::move(segment)));
+    entries.push_back(SegmentEntry(std::move(segment)));
   }
-  struct UnitChange {
+  struct EntryChange {
     size_t index = 0;
     std::vector<const irs::DocumentMask*> deletes;
     const SegmentPatch* patch = nullptr;
     std::shared_ptr<StoreEntry> rewritten;
   };
-  std::vector<UnitChange> changes;
-  std::vector<size_t> change_of(units.size(), changes.max_size());
-  const auto change = [&](size_t i) -> UnitChange& {
+  std::vector<EntryChange> changes;
+  std::vector<size_t> change_of(entries.size(), changes.max_size());
+  const auto change = [&](size_t i) -> EntryChange& {
     if (change_of[i] == changes.max_size()) {
       change_of[i] = changes.size();
       changes.push_back({.index = i});
@@ -1095,17 +1099,17 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   };
   for (const auto& removal : commit.removals) {
     for (const auto& group : removal->groups) {
-      if (const auto i = IndexOf(units, group.segment); i != units.size()) {
+      if (const auto i = IndexOf(entries, group.segment); i != entries.size()) {
         change(i).deletes.push_back(&group.docs);
       }
     }
   }
   bool tracked = false;
   for (const auto& patch : commit.patches) {
-    if (const auto i = IndexOf(units, patch.segment); i != units.size()) {
-      auto& unit = change(i);
-      SDB_ASSERT(!unit.patch);
-      unit.patch = &patch;
+    if (const auto i = IndexOf(entries, patch.segment); i != entries.size()) {
+      auto& entry = change(i);
+      SDB_ASSERT(!entry.patch);
+      entry.patch = &patch;
       tracked = tracked || i < committed;
     }
   }
@@ -1113,21 +1117,21 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   const auto parallel = irs::On(context);
   parallel(changes.size(), [&](size_t c) {
     auto& change = changes[c];
-    auto unit = std::make_shared<StoreEntry>(*units[change.index]);
+    auto entry = std::make_shared<StoreEntry>(*entries[change.index]);
     for (const auto* docs : change.deletes) {
-      AddDeletes(*unit, *docs, parallel);
+      AddDeletes(*entry, *docs, parallel);
     }
-    ForgetSettled(*unit, oldest);
+    ForgetSettled(*entry, oldest);
     if (change.patch) {
-      ApplyPatches(*unit, change.patch->fields, parallel);
+      ApplyPatches(*entry, change.patch->fields, parallel);
       if (change.index < committed) {
-        unit->patched.emplace_back(tick, RowsOf(*change.patch));
+        entry->patched.emplace_back(tick, RowsOf(*change.patch));
       }
     }
-    change.rewritten = std::move(unit);
+    change.rewritten = std::move(entry);
   });
   for (auto& change : changes) {
-    units[change.index] = std::move(change.rewritten);
+    entries[change.index] = std::move(change.rewritten);
   }
   const bool emptied = LeaveDead(*next, tick);
   Publish(std::move(next), tick, tick);
@@ -1136,11 +1140,11 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
 
 std::shared_ptr<StoreEntry> Store::SegmentEntry(
   irs::WrittenSegment&& segment) const {
-  auto unit = std::make_shared<StoreEntry>();
-  unit->segment = std::move(segment.segment);
-  unit->deleted = std::move(segment.deleted);
-  unit->deleted_bytes = unit->deleted ? unit->deleted->ByteSize() : 0;
-  return unit;
+  auto entry = std::make_shared<StoreEntry>();
+  entry->segment = std::move(segment.segment);
+  entry->deleted = std::move(segment.deleted);
+  entry->deleted_bytes = entry->deleted ? entry->deleted->ByteSize() : 0;
+  return entry;
 }
 
 Store::Replacement Store::PrepareReplace(
@@ -1156,7 +1160,7 @@ Store::Replacement Store::PrepareReplace(
   delta.drop_memory = memory_below;
   Mapped carried;
   for (const auto& map : replacement.maps) {
-    const auto* source = FindUnit(state, map.source);
+    const auto* source = FindEntry(state, map.source);
     if (!source) {
       carried[map.target].AddRange(
         map.base,
@@ -1172,7 +1176,7 @@ Store::Replacement Store::PrepareReplace(
     carried_rows;
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
-    const auto* source = FindUnit(state, replaced[r]);
+    const auto* source = FindEntry(state, replaced[r]);
     if (!source) {
       continue;
     }
@@ -1210,44 +1214,44 @@ Store::Replacement Store::PrepareReplace(
       }
     }
   }
-  for (auto& unit : replacement.added) {
-    if (const auto it = carried.find(unit->Id());
+  for (auto& entry : replacement.added) {
+    if (const auto it = carried.find(entry->Id());
         it != carried.end() && !it->second.Empty()) {
       irs::DocumentMaskBuilder mask;
-      if (unit->deleted) {
-        mask.Merge(*unit->deleted);
+      if (entry->deleted) {
+        mask.Merge(*entry->deleted);
       }
       mask.Merge(it->second);
-      SetDeletes(*unit, std::move(mask).Finish());
+      SetDeletes(*entry, std::move(mask).Finish());
     }
-    if (auto it = carried_patches.find(unit->Id());
+    if (auto it = carried_patches.find(entry->Id());
         it != carried_patches.end() && !it->second.empty()) {
-      SDB_ASSERT(!unit->patches);
-      unit->patches =
+      SDB_ASSERT(!entry->patches);
+      entry->patches =
         std::make_shared<const irs::SegmentPatches>(std::move(it->second));
     }
-    if (auto it = carried_rows.find(unit->Id()); it != carried_rows.end()) {
+    if (auto it = carried_rows.find(entry->Id()); it != carried_rows.end()) {
       for (auto& [tick, rows] : it->second) {
         if (!rows.Empty()) {
-          unit->patched.emplace_back(
+          entry->patched.emplace_back(
             tick,
             std::make_shared<const irs::DocumentMask>(
               std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical)));
         }
       }
     }
-    if (unit->piece || Dead(*unit)) {
+    if (entry->piece || Dead(*entry)) {
       continue;
     }
     delta.add.push_back(
-      {.files = unit->segment->Files(), .rows = unit->Docs()});
-    SegmentDelta changes{.segment = unit->Id()};
-    if (unit->deleted && !unit->deleted->Empty()) {
-      changes.deleted = unit->deleted;
+      {.files = entry->segment->Files(), .rows = entry->Docs()});
+    SegmentDelta changes{.segment = entry->Id()};
+    if (entry->deleted && !entry->deleted->Empty()) {
+      changes.deleted = entry->deleted;
     }
-    if (unit->patches) {
-      changes.patches.assign(unit->patches->Fields().begin(),
-                             unit->patches->Fields().end());
+    if (entry->patches) {
+      changes.patches.assign(entry->patches->Fields().begin(),
+                             entry->patches->Fields().end());
     }
     if (changes.deleted || !changes.patches.empty()) {
       delta.segments.push_back(std::move(changes));
@@ -1260,13 +1264,13 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
                                                    Replacement&& replacement) {
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
-  auto& units = next->entries;
+  auto& entries = next->entries;
   auto moved = next->moved ? std::make_shared<MovedSegments>(*next->moved)
                            : std::make_shared<MovedSegments>();
-  auto at = units.size();
+  auto at = entries.size();
   for (const auto id : replacement.replaced) {
-    const auto i = IndexOf(units, id);
-    if (i == units.size()) {
+    const auto i = IndexOf(entries, id);
+    if (i == entries.size()) {
       continue;
     }
     MovedSegment source{.tick = tick};
@@ -1277,15 +1281,15 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
     }
     moved->insert_or_assign(
       id, std::make_shared<const MovedSegment>(std::move(source)));
-    units.erase(units.begin() + i);
+    entries.erase(entries.begin() + i);
     at = std::min(at, i);
   }
   next->moved = std::move(moved);
-  for (auto& unit : replacement.added) {
-    if (unit->piece) {
-      units.insert(units.begin() + at++, std::move(unit));
+  for (auto& entry : replacement.added) {
+    if (entry->piece) {
+      entries.insert(entries.begin() + at++, std::move(entry));
     } else {
-      units.push_back(std::move(unit));
+      entries.push_back(std::move(entry));
     }
   }
   LeaveDead(*next, tick);
@@ -1293,18 +1297,18 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
   return next;
 }
 
-void Store::Reopen(Tick tick, std::span<const uint64_t> units) {
+void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
   absl::MutexLock lock{&_state_mutex};
   auto next = SameEntries();
   bool reopened = false;
-  for (const auto id : units) {
+  for (const auto id : entries) {
     const auto i = IndexOf(next->entries, id);
     if (i == next->entries.size()) {
       continue;
     }
-    auto unit = std::make_shared<StoreEntry>(*next->entries[i]);
-    unit->segment = unit->segment->Reopen();
-    next->entries[i] = std::move(unit);
+    auto entry = std::make_shared<StoreEntry>(*next->entries[i]);
+    entry->segment = entry->segment->Reopen();
+    next->entries[i] = std::move(entry);
     reopened = true;
   }
   if (!reopened) {
@@ -1323,8 +1327,8 @@ bool Store::Collectable(Tick oldest) const {
                                          [&](const auto& entry) {
                                            return entry.second->tick <= oldest;
                                          })) ||
-         absl::c_any_of(state->entries, [&](const auto& unit) {
-           return Settled(*unit, oldest);
+         absl::c_any_of(state->entries, [&](const auto& entry) {
+           return Settled(*entry, oldest);
          });
 }
 
@@ -1336,7 +1340,7 @@ void Store::Collect(Tick tick, Tick oldest) {
   };
   const bool moved = state.moved && absl::c_any_of(*state.moved, settled);
   const bool patched = absl::c_any_of(
-    state.entries, [&](const auto& unit) { return Settled(*unit, oldest); });
+    state.entries, [&](const auto& entry) { return Settled(*entry, oldest); });
   if (!moved && !patched) {
     return;
   }
@@ -1350,11 +1354,11 @@ void Store::Collect(Tick tick, Tick oldest) {
       next->moved = std::move(kept);
     }
   }
-  for (auto& unit : next->entries) {
-    if (Settled(*unit, oldest)) {
-      auto pruned = std::make_shared<StoreEntry>(*unit);
+  for (auto& entry : next->entries) {
+    if (Settled(*entry, oldest)) {
+      auto pruned = std::make_shared<StoreEntry>(*entry);
       ForgetSettled(*pruned, oldest);
-      unit = std::move(pruned);
+      entry = std::move(pruned);
     }
   }
   Publish(std::move(next), tick, state.layout);
@@ -1375,7 +1379,7 @@ void Store::PublishConfig(Tick tick) {
 
 bool Store::Unsettled() const {
   return absl::c_any_of(State()->entries,
-                        [](const auto& unit) { return unit->piece; });
+                        [](const auto& entry) { return entry->piece; });
 }
 
 std::shared_ptr<const StoreVersion> Store::HeadState() const {
@@ -1383,13 +1387,13 @@ std::shared_ptr<const StoreVersion> Store::HeadState() const {
   return Head().state;
 }
 
-void Store::Recover(std::vector<std::shared_ptr<StoreEntry>> units,
+void Store::Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
                     uint64_t memory_end,
                     std::shared_ptr<const FileManifest> manifest) {
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
-  next->entries.assign(std::make_move_iterator(units.begin()),
-                       std::make_move_iterator(units.end()));
+  next->entries.assign(std::make_move_iterator(entries.begin()),
+                       std::make_move_iterator(entries.end()));
   next->memory_end = memory_end;
   next->manifest = std::move(manifest);
   next->config = _config;

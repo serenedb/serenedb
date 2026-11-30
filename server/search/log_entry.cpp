@@ -102,7 +102,7 @@ void WriteStaged(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
                      });
 }
 
-void WritePatches(duckdb::BinarySerializer& unit, catalog::RecordBuffer& out,
+void WritePatches(duckdb::BinarySerializer& delta, catalog::RecordBuffer& out,
                   const SegmentDelta& changed) {
   const auto& patches = changed.patches;
   const auto* patched = changed.patched.get();
@@ -118,7 +118,7 @@ void WritePatches(duckdb::BinarySerializer& unit, catalog::RecordBuffer& out,
       it->push_back(f);
     }
   }
-  unit.WriteOptionalList(
+  delta.WriteOptionalList(
     102, "patches", groups.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t g) {
       const auto& group = groups[g];
@@ -157,19 +157,19 @@ void WritePatches(duckdb::BinarySerializer& unit, catalog::RecordBuffer& out,
     });
 }
 
-void WriteUnits(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
-                duckdb::field_id_t field, const char* tag,
-                std::span<const SegmentDelta> units) {
+void WriteDeltas(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
+                 duckdb::field_id_t field, const char* tag,
+                 std::span<const SegmentDelta> deltas) {
   object.WriteOptionalList(
-    field, tag, units.size(),
+    field, tag, deltas.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      const auto& changed = units[i];
-      list.WriteObject([&](duckdb::BinarySerializer& unit) {
-        unit.WriteProperty<uint64_t>(100, "unit", changed.segment);
+      const auto& changed = deltas[i];
+      list.WriteObject([&](duckdb::BinarySerializer& delta) {
+        delta.WriteProperty<uint64_t>(100, "segment", changed.segment);
         if (changed.deleted) {
-          WriteMask(unit, out, 101, "deleted", *changed.deleted);
+          WriteMask(delta, out, 101, "deleted", *changed.deleted);
         }
-        WritePatches(unit, out, changed);
+        WritePatches(delta, out, changed);
       });
     });
 }
@@ -441,23 +441,23 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
 }
 
 template<typename Apply>
-void ReadUnits(duckdb::BinaryDeserializer& object, duckdb::MemoryStream& stream,
-               duckdb::field_id_t field, const char* tag, bool piece,
-               const StoreReplay* replay, irs::Parallel parallel,
-               const Apply& apply) {
+void ReadDeltas(duckdb::BinaryDeserializer& object,
+                duckdb::MemoryStream& stream, duckdb::field_id_t field,
+                const char* tag, bool piece, const StoreReplay* replay,
+                irs::Parallel parallel, const Apply& apply) {
   object.ReadOptionalList(
     field, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& unit) {
-        const auto id = unit.ReadProperty<uint64_t>(100, "unit");
+      list.ReadObject([&](duckdb::BinaryDeserializer& delta) {
+        const auto id = delta.ReadProperty<uint64_t>(100, "segment");
         std::shared_ptr<const irs::DocumentMask> deleted;
-        const auto has_deleted = unit.OnOptionalPropertyBegin(101, "deleted");
+        const auto has_deleted = delta.OnOptionalPropertyBegin(101, "deleted");
         if (has_deleted) {
-          deleted = ReadMask(unit);
+          deleted = ReadMask(delta);
         }
-        unit.OnOptionalPropertyEnd(has_deleted);
+        delta.OnOptionalPropertyEnd(has_deleted);
         std::vector<irs::FieldPatch> patches;
         std::vector<PackedColumn> packed;
-        unit.ReadOptionalList(
+        delta.ReadOptionalList(
           102, "patches",
           [&](duckdb::BinaryDeserializer::List& groups, duckdb::idx_t) {
             groups.ReadObject([&](duckdb::BinaryDeserializer& group) {
@@ -508,8 +508,8 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
     runs.push_back(&rows);
   }
   std::vector<PackJob> jobs;
-  for (auto& unit : delta.segments) {
-    AddPackJobs(unit.patches, unit.staged, jobs);
+  for (auto& changed : delta.segments) {
+    AddPackJobs(changed.patches, changed.staged, jobs);
   }
   PackBlobs(runs, jobs, frame_bytes, parallel);
 }
@@ -555,8 +555,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
         WriteRows(run, out, delta.rows[i]);
       });
     });
-  WriteUnits(object, out, 104, "segments", delta.segments);
-  WriteUnits(object, out, 105, "pieces", delta.pieces);
+  WriteDeltas(object, out, 104, "segments", delta.segments);
+  WriteDeltas(object, out, 105, "pieces", delta.pieces);
   if (delta.manifest) {
     object.OnPropertyBegin(106, "manifest");
     delta.manifest->Write(object);
@@ -619,26 +619,26 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
     });
   rows.Flush();
   const auto parallel = irs::On(context);
-  ReadUnits(object, stream, 104, "segments", false, replay, parallel,
-            [&](uint64_t segment, const irs::DocumentMask* deleted,
-                std::span<const irs::FieldPatch> patches) {
-              if (deleted) {
-                replay->Delete(segment, *deleted);
-              }
-              if (!patches.empty()) {
-                replay->Update(segment, patches);
-              }
-            });
-  ReadUnits(object, stream, 105, "pieces", true, replay, parallel,
-            [&](uint64_t first, const irs::DocumentMask* deleted,
-                std::span<const irs::FieldPatch> patches) {
-              if (deleted) {
-                replay->DeleteMemory(first, *deleted);
-              }
-              if (!patches.empty()) {
-                replay->UpdateMemory(patches);
-              }
-            });
+  ReadDeltas(object, stream, 104, "segments", false, replay, parallel,
+             [&](uint64_t segment, const irs::DocumentMask* deleted,
+                 std::span<const irs::FieldPatch> patches) {
+               if (deleted) {
+                 replay->Delete(segment, *deleted);
+               }
+               if (!patches.empty()) {
+                 replay->Update(segment, patches);
+               }
+             });
+  ReadDeltas(object, stream, 105, "pieces", true, replay, parallel,
+             [&](uint64_t first, const irs::DocumentMask* deleted,
+                 std::span<const irs::FieldPatch> patches) {
+               if (deleted) {
+                 replay->DeleteMemory(first, *deleted);
+               }
+               if (!patches.empty()) {
+                 replay->UpdateMemory(patches);
+               }
+             });
   const auto has_manifest = object.OnOptionalPropertyBegin(106, "manifest");
   if (has_manifest) {
     auto manifest = FileManifest::Read(object);

@@ -541,6 +541,39 @@ TEST(TrackedTest, LentBytesLeaveTheBudgetForAnotherTag) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
+TEST(TrackedTest, BudgetGrowsItsReserveByWhatItHoldsUpToAStep) {
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget{irs::gRootBudget};
+    const irs::TrackedAllocator<> alloc{budget};
+    irs::MemoryCharge first{alloc, kMiB};
+    EXPECT_EQ(kMiB, budget.Held());
+    irs::MemoryCharge second{alloc, 1};
+    EXPECT_EQ(2 * kMiB, budget.Held());
+    irs::MemoryCharge third{alloc, 31 * kMiB};
+    EXPECT_EQ(32 * kMiB + 1, budget.Held());
+    irs::MemoryCharge fourth{alloc, 1};
+    EXPECT_EQ(40 * kMiB + 1, budget.Held());
+    EXPECT_EQ(base + 40 * kMiB + 1, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, BudgetTakesOnlyItsShortfallAtTheLimit) {
+  irs::MemoryBudget session{2 * kMiB};
+  {
+    irs::LocalBudget budget{session};
+    const irs::TrackedAllocator<> alloc{budget};
+    irs::MemoryCharge first{alloc, 3 * kMiB / 2};
+    irs::MemoryCharge second{alloc, kMiB / 2};
+    EXPECT_EQ(2 * kMiB, budget.Held());
+    EXPECT_EQ(2 * kMiB, session.Used());
+    EXPECT_THROW(irs::MemoryCharge(alloc, 1), duckdb::OutOfMemoryException);
+    EXPECT_EQ(2 * kMiB, budget.Held());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST(TrackedTest, ReserveCountsOnlyWhatIsAvailable) {
   irs::LocalBudget budget{irs::gRootBudget};
   budget.Reserve(2 * kMiB);

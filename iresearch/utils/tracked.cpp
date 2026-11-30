@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <malloc.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <duckdb/common/exception.hpp>
@@ -37,6 +38,8 @@
 
 namespace irs {
 namespace {
+
+constexpr size_t kMaxReserveStep = size_t{8} << 20;
 
 struct BudgetAllocatorData final : duckdb::PrivateAllocatorData {
   explicit BudgetAllocatorData(LocalBudget& budget) noexcept : budget{budget} {}
@@ -138,7 +141,16 @@ LocalBudget::~LocalBudget() {
 }
 
 void LocalBudget::Grow(size_t bytes) {
-  Take(bytes - Available());
+  const auto shortfall = bytes - Available();
+  if (const auto step = std::min(_held, kMaxReserveStep); step > shortfall) {
+    try {
+      Take(step);
+      _used += bytes;
+      return;
+    } catch (const duckdb::OutOfMemoryException&) {
+    }
+  }
+  Take(shortfall);
   _used += bytes;
 }
 

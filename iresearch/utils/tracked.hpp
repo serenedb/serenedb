@@ -77,7 +77,7 @@ class LocalBudget {
   LocalBudget& operator=(const LocalBudget&) = delete;
 
   void Charge(size_t bytes) {
-    if (bytes >= Available()) [[unlikely]] {
+    if (bytes > Available()) [[unlikely]] {
       Grow(bytes);
       return;
     }

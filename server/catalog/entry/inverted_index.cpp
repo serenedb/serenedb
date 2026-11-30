@@ -351,9 +351,6 @@ IndexTokenizers::IndexTokenizers(duckdb::ClientContext& context,
                         ERR_MSG("text search dictionary with OID ",
                                 field.text_dictionary, " does not exist"));
       }
-      if (!dict) {
-        continue;
-      }
       const auto it = tokenizers.find(field_id);
       SDB_ASSERT(it != tokenizers.end());
       resolved.tokenizer = it->second;

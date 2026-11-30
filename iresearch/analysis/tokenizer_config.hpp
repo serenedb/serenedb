@@ -118,53 +118,7 @@ inline TokenTraits TraitsOf(const BoundTokenizerOptions& bound) {
 
 TokenizerOptions Clone(const TokenizerOptions& cfg);
 
-namespace detail {
-
-inline std::unique_ptr<TokenizerOptions> CloneChild(
-  const std::unique_ptr<TokenizerOptions>& child) {
-  if (!child) {
-    return nullptr;
-  }
-  return std::make_unique<TokenizerOptions>(Clone(*child));
-}
-
-}  // namespace detail
-
-inline TokenizerOptions Clone(const TokenizerOptions& cfg) {
-  TokenizerOptions out;
-  std::visit(
-    [&]<typename Options>(const Options& opts) {
-      if constexpr (std::is_same_v<Options, PipelineTokenizer::Options> ||
-                    std::is_same_v<Options, UnionTokenizer::Options>) {
-        Options copy;
-        copy.children.reserve(opts.children.size());
-        for (const auto& child : opts.children) {
-          copy.children.push_back(detail::CloneChild(child));
-        }
-        out.config = std::move(copy);
-      } else if constexpr (std::is_same_v<Options,
-                                          WildcardTokenizer::Options>) {
-        Options copy;
-        copy.ngram_size = opts.ngram_size;
-        copy.base_analyzer = detail::CloneChild(opts.base_analyzer);
-        out.config = std::move(copy);
-      } else if constexpr (std::is_same_v<Options, ShingleTokenizer::Options>) {
-        Options copy;
-        copy.min_shingle_size = opts.min_shingle_size;
-        copy.max_shingle_size = opts.max_shingle_size;
-        copy.output_unigrams = opts.output_unigrams;
-        copy.fallback_unigrams = opts.fallback_unigrams;
-        copy.token_separator = opts.token_separator;
-        copy.frequent_words = opts.frequent_words;
-        copy.base_analyzer = detail::CloneChild(opts.base_analyzer);
-        out.config = std::move(copy);
-      } else {
-        out.config = opts;
-      }
-    },
-    cfg.config);
-  return out;
-}
+bool RunsSql(const TokenizerOptions& options);
 
 inline Tokenizer::ptr CreateTokenizer(const BoundTokenizerOptions& bound,
                                       duckdb::SharedObjectCache& cache) {

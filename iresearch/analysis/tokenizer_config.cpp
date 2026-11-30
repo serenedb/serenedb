@@ -20,6 +20,13 @@
 
 #include "iresearch/analysis/tokenizer_config.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <memory>
+#include <tuple>
+#include <utility>
+#include <vector>
+
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -69,7 +76,71 @@ BoundTokenizerOptions BindTemplate(Options options,
   return Options::Owner::Bind(std::move(options), input, ctx);
 }
 
+using Child = std::unique_ptr<TokenizerOptions>;
+using Children = std::vector<Child>;
+
+template<typename Field>
+Field CloneField(const Field& field) {
+  return field;
+}
+
+Child CloneField(const Child& child) {
+  return child ? std::make_unique<TokenizerOptions>(Clone(*child)) : nullptr;
+}
+
+Children CloneField(const Children& children) {
+  Children copy;
+  copy.reserve(children.size());
+  for (const auto& child : children) {
+    copy.push_back(CloneField(child));
+  }
+  return copy;
+}
+
+template<typename Field>
+bool AnyRunsSql(const Field& /*field*/) {
+  return false;
+}
+
+bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
+
+bool AnyRunsSql(const Children& children) {
+  return absl::c_any_of(children,
+                        [](const Child& child) { return AnyRunsSql(child); });
+}
+
 }  // namespace
+
+TokenizerOptions Clone(const TokenizerOptions& cfg) {
+  return std::visit(
+    []<typename Options>(const Options& options) -> TokenizerOptions {
+      Options copy;
+      const auto from = utils::FieldsOf(options);
+      const auto to = utils::FieldsOf(copy);
+      [&]<size_t... I>(std::index_sequence<I...>) {
+        ((std::get<I>(to) = CloneField(std::get<I>(from))), ...);
+      }(std::make_index_sequence<std::tuple_size_v<decltype(to)>>{});
+      return {.config = std::move(copy)};
+    },
+    cfg.config);
+}
+
+bool RunsSql(const TokenizerOptions& options) {
+  return std::visit(
+    []<typename Options>(const Options& stage) {
+      if constexpr (std::is_same_v<Options, SqlTokenizer::Options>) {
+        return true;
+      } else if constexpr (std::is_same_v<Options,
+                                          FilterTokensTokenizer::Options>) {
+        return !stage.predicate.empty();
+      } else {
+        return std::apply(
+          [](const auto&... field) { return (AnyRunsSql(field) || ...); },
+          utils::FieldsOf(stage));
+      }
+    },
+    options.config);
+}
 
 BoundTokenizerOptions BindConfig(TokenizerOptions definition,
                                  const duckdb::LogicalType& input,

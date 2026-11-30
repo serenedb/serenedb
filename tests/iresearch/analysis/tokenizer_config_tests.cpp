@@ -324,6 +324,88 @@ TEST(TokenizerOptions, EverySpecRoundTripsThroughTheBinaryFormat) {
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);
 }
 
+TEST(TokenizerOptions, ACloneOfEverySpecPacksToTheSameBytes) {
+  size_t cloned = 0;
+  for (const auto& spec : tests::fuzz::AllSpecs()) {
+    SCOPED_TRACE(spec.name);
+    const auto config = spec.config();
+    std::string bytes;
+    try {
+      bytes = Pack(config);
+    } catch (const std::exception&) {
+      continue;
+    }
+    EXPECT_EQ(Pack(Clone(config)), bytes);
+    ++cloned;
+  }
+  EXPECT_GT(cloned, tests::fuzz::AllSpecs().size() / 2);
+}
+
+TEST(TokenizerOptions, ACloneKeepsEveryOptionOfANestedTokenizer) {
+  ShingleTokenizer::Options shingle;
+  shingle.min_shingle_size = 3;
+  shingle.max_shingle_size = 4;
+  shingle.output_unigrams = false;
+  shingle.fallback_unigrams = true;
+  shingle.token_separator = Bytes("_");
+  shingle.frequent_words = {Bytes("the"), Bytes("of")};
+  shingle.base_analyzer = Child(Cfg{TextTokenizer::Options{}});
+  WildcardTokenizer::Options wildcard;
+  wildcard.ngram_size = 5;
+  wildcard.base_analyzer = Child(Cfg{std::move(shingle)});
+  UnionTokenizer::Options members;
+  members.children.push_back(Child(Cfg{std::move(wildcard)}));
+  members.children.push_back(Child(Cfg{ShingleTokenizer::Options{}}));
+  PipelineTokenizer::Options stages;
+  stages.children.push_back(Child(Cfg{std::move(members)}));
+  const Cfg config{std::move(stages)};
+  EXPECT_EQ(Pack(Clone(config)), Pack(config));
+}
+
+TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
+  const auto sql = [] {
+    return Cfg{SqlTokenizer::Options{.expression = "upper(input)"}};
+  };
+  const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
+  const auto stages = [](Cfg a, Cfg b) {
+    PipelineTokenizer::Options opts;
+    opts.children.push_back(Child(std::move(a)));
+    opts.children.push_back(Child(std::move(b)));
+    return Cfg{std::move(opts)};
+  };
+  const auto members = [](Cfg a, Cfg b) {
+    UnionTokenizer::Options opts;
+    opts.children.push_back(Child(std::move(a)));
+    opts.children.push_back(Child(std::move(b)));
+    return Cfg{std::move(opts)};
+  };
+  const auto shingles = [](std::unique_ptr<Cfg> base) {
+    ShingleTokenizer::Options opts;
+    opts.base_analyzer = std::move(base);
+    return Cfg{std::move(opts)};
+  };
+  const auto wildcard = [](Cfg base) {
+    WildcardTokenizer::Options opts;
+    opts.base_analyzer = Child(std::move(base));
+    return Cfg{std::move(opts)};
+  };
+
+  EXPECT_TRUE(RunsSql(sql()));
+  EXPECT_TRUE(RunsSql(
+    Cfg{FilterTokensTokenizer::Options{.predicate = "length(input) > 1"}}));
+  EXPECT_TRUE(RunsSql(stages(keyword(), sql())));
+  EXPECT_TRUE(RunsSql(members(sql(), keyword())));
+  EXPECT_TRUE(RunsSql(shingles(Child(sql()))));
+  EXPECT_TRUE(RunsSql(wildcard(stages(keyword(), sql()))));
+
+  EXPECT_FALSE(RunsSql(keyword()));
+  EXPECT_FALSE(RunsSql(Cfg{FilterTokensTokenizer::Options{.min_length = 2}}));
+  EXPECT_FALSE(RunsSql(stages(keyword(), keyword())));
+  EXPECT_FALSE(RunsSql(members(keyword(), keyword())));
+  EXPECT_FALSE(RunsSql(shingles(nullptr)));
+  EXPECT_FALSE(RunsSql(wildcard(keyword())));
+}
+
 TEST(TokenizerOptions, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {

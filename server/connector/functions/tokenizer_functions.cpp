@@ -397,38 +397,6 @@ pg::Options ToOptions(std::vector<GivenOption> given) {
   return options;
 }
 
-bool BindsSql(const irs::analysis::TokenizerOptions& config) {
-  const auto& options = config.config;
-  const auto any_child = [](const auto& children) {
-    return absl::c_any_of(children,
-                          [](const auto& child) { return BindsSql(*child); });
-  };
-  if (std::holds_alternative<irs::analysis::SqlTokenizer::Options>(options)) {
-    return true;
-  }
-  if (const auto* filter =
-        std::get_if<irs::analysis::FilterTokensTokenizer::Options>(&options)) {
-    return !filter->predicate.empty();
-  }
-  if (const auto* pipeline =
-        std::get_if<irs::analysis::PipelineTokenizer::Options>(&options)) {
-    return any_child(pipeline->children);
-  }
-  if (const auto* branches =
-        std::get_if<irs::analysis::UnionTokenizer::Options>(&options)) {
-    return any_child(branches->children);
-  }
-  if (const auto* shingle =
-        std::get_if<irs::analysis::ShingleTokenizer::Options>(&options)) {
-    return BindsSql(*shingle->base_analyzer);
-  }
-  if (const auto* wildcard =
-        std::get_if<irs::analysis::WildcardTokenizer::Options>(&options)) {
-    return BindsSql(*wildcard->base_analyzer);
-  }
-  return false;
-}
-
 std::string PoolKey(std::string_view definition,
                     const duckdb::LogicalType& input) {
   return absl::StrCat(definition, std::string_view{"\0", 1},
@@ -1023,7 +991,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   fn.GetArguments()[1] =
     ApplyValueType(context, input.GetArguments()[1]->GetReturnType());
   return BindApply<1>(
-    context, fn, value.definition, BindsSql(value.options),
+    context, fn, value.definition, irs::analysis::RunsSql(value.options),
     [&] { return std::move(value.options); }, false);
 }
 

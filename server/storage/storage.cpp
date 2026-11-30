@@ -233,15 +233,24 @@ bool Storage::Close() noexcept {
       closed = false;
     }
   }
-  try {
-    irs::DuckDBEngine::Instance().CloseDatabases();
-    if (final) {
-      const bool clean = transactions.WriteFinalCheckpoint(
-        std::move(*final), catalog::StorageTidy());
-      transactions.Close();
-      if (clean) {
+  auto& engine = irs::DuckDBEngine::Instance();
+  if (final) {
+    try {
+      engine.CloseUserDatabases();
+      if (transactions.WriteFinalCheckpoint(std::move(*final),
+                                            catalog::StorageTidy())) {
         catalog::ReleaseServerOwner(_layout);
       }
+    } catch (const std::exception& ex) {
+      SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",
+                duckdb::ErrorData{ex}.RawMessage());
+      closed = false;
+    }
+  }
+  try {
+    engine.CloseDatabases();
+    if (final) {
+      transactions.Close();
     } else {
       catalog::CloseLog();
     }

@@ -231,17 +231,23 @@ size_t SegmentCount(const std::string& path, std::span<const uint8_t> record) {
 std::vector<uint64_t> ParseSegments(const std::string& path,
                                     std::span<const uint8_t> record) {
   std::vector<uint64_t> segments(SegmentCount(path, record));
-  std::memcpy(segments.data(), record.data() + sizeof(uint64_t),
-              segments.size() * sizeof(uint64_t));
+  for (size_t i = 0; i != segments.size(); ++i) {
+    segments[i] = Load<uint64_t>(record, sizeof(uint64_t) * (1 + i));
+  }
   return segments;
 }
 
 std::vector<uint8_t> SegmentsRecord(std::span<const uint64_t> segments) {
-  std::vector<uint8_t> record(sizeof(uint64_t) * (1 + segments.size()));
-  const uint64_t count = segments.size();
-  std::memcpy(record.data(), &count, sizeof(count));
-  std::memcpy(record.data() + sizeof(count), segments.data(),
-              segments.size() * sizeof(uint64_t));
+  std::vector<uint8_t> record;
+  record.reserve(sizeof(uint64_t) * (1 + segments.size()));
+  const auto append = [&](uint64_t value) {
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+    record.insert(record.end(), bytes, bytes + sizeof(value));
+  };
+  append(segments.size());
+  for (const auto segment : segments) {
+    append(segment);
+  }
   return record;
 }
 

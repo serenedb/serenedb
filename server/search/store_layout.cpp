@@ -24,6 +24,7 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <duckdb/common/fault_points.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
@@ -38,9 +39,9 @@ catalog::CompressionByColumn DeclaredCompression(
   const duckdb::ColumnList& columns) {
   catalog::CompressionByColumn compression;
   for (const auto& column : columns.Logical()) {
-    const auto type = irs::codecs::FindCodec(column.CompressionType());
-    SDB_ASSERT(type != irs::codecs::kNoCodec);
-    if (type != irs::codecs::CodecType::Auto) {
+    const auto type = column.CompressionType();
+    SDB_ASSERT(irs::codecs::IsCodec(type));
+    if (type != duckdb::CompressionType::COMPRESSION_AUTO) {
       compression.emplace(connector::TableColumnId(column),
                           catalog::DeclaredCodec{
                             .type = type,

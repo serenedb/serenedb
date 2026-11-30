@@ -66,7 +66,8 @@ struct StagedColumn {
 struct ColumnWriterOptions {
   bool skip_validity = false;
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-  codecs::CodecType compression = codecs::CodecType::Auto;
+  duckdb::CompressionType compression =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   DistinctStats distinct = DistinctStats::None;
   ColCodecParams codec_params;
 
@@ -165,7 +166,7 @@ class ColumnWriter final {
   }
 
   bool LayoutMatches(const ColumnReader& column) const noexcept;
-  codecs::CodecType ForcedCodec() const;
+  duckdb::CompressionType ForcedCodec() const;
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
@@ -180,14 +181,15 @@ class ColumnWriter final {
   void OpenRowGroup() noexcept;
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
-                codecs::CodecType method, codecs::ColumnTuning& tuning,
+                duckdb::CompressionType method, codecs::ColumnTuning& tuning,
                 std::vector<ColumnBlockMeta>& sink);
 
-  bool Enabled(codecs::CodecType method,
+  bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;
 
-  void CompressPlain(const duckdb::LogicalType& type, codecs::CodecType codec,
-                     const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
+  void CompressPlain(const duckdb::LogicalType& type,
+                     duckdb::CompressionType codec, const WriteRows& rows,
+                     std::vector<ColumnBlockMeta>& sink);
 
   void SealValidity(const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
 
@@ -225,8 +227,9 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
-  codecs::CodecType _method = codecs::CodecType::Auto;
-  codecs::CodecType _global_method = codecs::CodecType::Auto;
+  duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
+  duckdb::CompressionType _global_method =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   codecs::CodecSet _disabled;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;

@@ -236,8 +236,8 @@ std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
 
 std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
                                         uint64_t rows) {
-  const auto* codec =
-    codecs::GetCodec(codecs::CodecType::Uncompressed, type.InternalType());
+  const auto* codec = codecs::GetCodec(
+    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED, type.InternalType());
   SDB_ASSERT(codec);
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
   stats.SetHasNull();

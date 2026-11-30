@@ -50,6 +50,8 @@
 namespace irs {
 namespace {
 
+using enum duckdb::CompressionType;
+
 uint64_t AlignedPosition(duckdb::WriteStream& out) {
   constexpr duckdb::data_t kZeros[8]{};
   if (const auto misalign = out.Position() % sizeof(kZeros); misalign != 0) {
@@ -142,10 +144,10 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-codecs::CodecType ForcedBySetting(const duckdb::DBConfig& config) {
-  const auto type = codecs::FindCodec(
-    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config));
-  return type == codecs::kNoCodec ? codecs::CodecType::Auto : type;
+duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+  const auto type =
+    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
+  return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
 }
 
 struct SharedBlock {
@@ -198,7 +200,8 @@ void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
   }
 }
 
-codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
+duckdb::CompressionType CodesCodec(const ListParts& parts,
+                                   uint64_t rows) noexcept {
   uint64_t runs = 0;
   uint64_t run = 0;
   uint64_t longest_run = 0;
@@ -228,7 +231,7 @@ codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
   const uint64_t bitpacked = rows * width;
   const uint64_t run_bits = runs * (width + run_width);
   if (run_bits < bitpacked) {
-    return codecs::CodecType::Rle;
+    return COMPRESSION_RLE;
   }
   const uint64_t step_width =
     parts.codes.size() < 2
@@ -236,12 +239,11 @@ codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
       : duckdb::BitpackingPrimitives::MinimumBitWidth<uint64_t>(
           static_cast<uint64_t>(largest_step) -
           static_cast<uint64_t>(least_step));
-  return step_width < width ? codecs::CodecType::Delta
-                            : codecs::CodecType::Bitpacking;
+  return step_width < width ? COMPRESSION_COL_DELTA : COMPRESSION_BITPACKING;
 }
 
 bool SelfContained(const ColumnBlockMeta& block) noexcept {
-  return block.codec->type != codecs::CodecType::Uncompressed ||
+  return block.codec->type != COMPRESSION_UNCOMPRESSED ||
          block.statistics.GetType().InternalType() !=
            duckdb::PhysicalType::VARCHAR;
 }
@@ -256,12 +258,13 @@ bool CopyableWithoutNulls(const ColumnReader& column) {
 }
 
 bool EmptyValidity(const ColumnBlockMeta& block) noexcept {
-  return block.byte_size == 0 && block.codec->type == codecs::CodecType::Empty;
+  return block.byte_size == 0 && block.codec->type == COMPRESSION_EMPTY;
 }
 
-bool InCodec(codecs::CodecType forced, const ColumnBlockMeta& block) noexcept {
-  return forced == codecs::CodecType::Auto || block.codec->type == forced ||
-         block.codec->type == codecs::CodecType::Constant;
+bool InCodec(duckdb::CompressionType forced,
+             const ColumnBlockMeta& block) noexcept {
+  return forced == COMPRESSION_AUTO || block.codec->type == forced ||
+         block.codec->type == COMPRESSION_CONSTANT;
 }
 
 void RestartLists(ColumnWriteState& state) noexcept {
@@ -276,7 +279,7 @@ void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
   m.tuple_count = rows;
-  m.codec = codecs::GetCodec(codecs::CodecType::Empty, type.InternalType());
+  m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));
 }
 
@@ -294,7 +297,8 @@ WriteContext& ColumnWriter::WriteCtx() const noexcept {
 }
 
 bool ColumnWriter::Compress(const duckdb::LogicalType& type,
-                            const WriteRows& rows, codecs::CodecType method,
+                            const WriteRows& rows,
+                            duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
                             std::vector<ColumnBlockMeta>& sink) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
@@ -331,12 +335,11 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .disabled = _disabled,
     .rows = rows,
   };
-  codecs::Compress(Enabled(method, type) ? method : codecs::CodecType::Auto,
-                   data);
+  codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
 }
 
-bool ColumnWriter::Enabled(codecs::CodecType method,
+bool ColumnWriter::Enabled(duckdb::CompressionType method,
                            const duckdb::LogicalType& type) const noexcept {
   return !_disabled.test(std::to_underlying(method)) &&
          codecs::Writes(method, type.InternalType());
@@ -445,13 +448,14 @@ void ColumnWriter::SealListParts(const duckdb::LogicalType& type,
                    reinterpret_cast<duckdb::data_ptr_t>(parts.ends.data()),
                    parts.ends.size()},
     parts.ends.size()};
-  CompressPlain(duckdb::LogicalType::UBIGINT, codecs::CodecType::Delta,
+  CompressPlain(duckdb::LogicalType::UBIGINT, COMPRESSION_COL_DELTA,
                 {{&end_chunk, parts.ends.empty() ? 0U : 1U}, parts.ends.size()},
                 ends.data);
 }
 
 void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
-                                 codecs::CodecType codec, const WriteRows& rows,
+                                 duckdb::CompressionType codec,
+                                 const WriteRows& rows,
                                  std::vector<ColumnBlockMeta>& sink) {
   codecs::ColumnTuning tuning;
   Compress(type, rows, Enabled(_global_method, type) ? _global_method : codec,
@@ -780,12 +784,12 @@ bool ColumnWriter::LayoutMatches(const ColumnReader& column) const noexcept {
          column.CompressionLevel() == _options.codec_params.compression_level;
 }
 
-codecs::CodecType ColumnWriter::ForcedCodec() const {
+duckdb::CompressionType ColumnWriter::ForcedCodec() const {
   auto forced = _options.compression;
-  if (forced == codecs::CodecType::Auto) {
+  if (forced == COMPRESSION_AUTO) {
     forced = ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()));
   }
-  if (forced == codecs::CodecType::Auto) {
+  if (forced == COMPRESSION_AUTO) {
     return forced;
   }
   const auto physical =
@@ -793,10 +797,10 @@ codecs::CodecType ColumnWriter::ForcedCodec() const {
       ? duckdb::ArrayType::GetChildType(_type).InternalType()
       : _type.InternalType();
   if (physical == duckdb::PhysicalType::VARCHAR &&
-      forced != codecs::CodecType::Uncompressed) {
-    return codecs::IsText(forced) ? forced : codecs::CodecType::Auto;
+      forced != COMPRESSION_UNCOMPRESSED) {
+    return codecs::IsText(forced) ? forced : COMPRESSION_AUTO;
   }
-  return codecs::GetCodec(forced, physical) ? forced : codecs::CodecType::Auto;
+  return codecs::GetCodec(forced, physical) ? forced : COMPRESSION_AUTO;
 }
 
 ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
@@ -1051,14 +1055,12 @@ void ColumnWriter::SealRowGroup() {
   }
   const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
   _global_method = ForcedBySetting(config);
-  _method = _options.compression == codecs::CodecType::Auto
-              ? _global_method
-              : _options.compression;
+  _method = _options.compression == COMPRESSION_AUTO ? _global_method
+                                                     : _options.compression;
   _disabled.reset();
   for (const auto disabled : config.GetDisabledCompressionMethods()) {
-    if (const auto type = codecs::FindCodec(disabled);
-        type != codecs::kNoCodec) {
-      _disabled.set(std::to_underlying(type));
+    if (codecs::IsCodec(disabled)) {
+      _disabled.set(std::to_underlying(disabled));
     }
   }
   if (!_deferred) {

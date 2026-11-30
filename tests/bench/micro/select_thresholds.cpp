@@ -55,7 +55,6 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -159,7 +158,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
                shape.name, static_cast<unsigned long long>(w),
                blk->type.ToString().c_str(), col->DataBlocks().size(),
                static_cast<unsigned long long>(blk->rows),
-               magic_enum::enum_name(blk->block->codec).data(),
+               duckdb::CompressionTypeToString(blk->block->codec).data(),
                fn.select != nullptr, fn.fetch_rows != nullptr);
   return blk;
 }

@@ -306,13 +306,13 @@ irs::containers::FlatHashSet<duckdb::PhysicalType> LeafPhysicalTypes(
 }
 
 void CheckCompressionLevel(std::string_view column_name,
-                           irs::codecs::CodecType codec, uint32_t level) {
+                           duckdb::CompressionType codec, uint32_t level) {
   if (level == 0) {
     return;
   }
   const uint32_t max_level = irs::codecs::MaxLevel(codec);
   const auto name =
-    duckdb::StringUtil::Lower(std::string{magic_enum::enum_name(codec)});
+    duckdb::StringUtil::Lower(duckdb::CompressionTypeToString(codec));
   if (max_level == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name, "\": compression '", name,
@@ -358,17 +358,17 @@ void RequireSearchTableIndexOption(std::string_view name) {
   }
 }
 
-irs::codecs::CodecType CheckColumnCodec(
-  std::string_view column_name, irs::codecs::CodecType codec,
+duckdb::CompressionType CheckColumnCodec(
+  std::string_view column_name, duckdb::CompressionType codec,
   std::string_view codec_name, uint32_t level,
   const duckdb::LogicalType& column_type) {
-  if (codec == irs::codecs::kNoCodec) {
+  if (!irs::codecs::IsCodec(codec)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name,
                             "\": unknown compression '", codec_name, "'"));
   }
   CheckCompressionLevel(column_name, codec, level);
-  if (codec == irs::codecs::CodecType::Auto) {
+  if (codec == duckdb::CompressionType::COMPRESSION_AUTO) {
     return codec;
   }
   const auto leaves = LeafPhysicalTypes(column_type);
@@ -376,8 +376,8 @@ irs::codecs::CodecType CheckColumnCodec(
       !absl::c_all_of(leaves, [&](duckdb::PhysicalType physical) {
         return irs::codecs::Writes(codec, physical);
       })) {
-    ThrowCodecMismatch(column_name, magic_enum::enum_name(codec), column_type,
-                       column_type.InternalType());
+    ThrowCodecMismatch(column_name, duckdb::CompressionTypeToString(codec),
+                       column_type, column_type.InternalType());
   }
   return codec;
 }
@@ -497,8 +497,7 @@ void AppendIResearchBlockRows(
     info.segment_start = row_base + node.DataBlockFirstRow(block);
     info.segment_count = meta.tuple_count;
     SDB_ASSERT(meta.codec);
-    info.compression_type =
-      std::string{magic_enum::enum_name(meta.codec->type)};
+    info.compression_type = duckdb::CompressionTypeToString(meta.codec->type);
     info.segment_stats = meta.statistics.ToStruct();
     info.has_updates = false;
     info.persistent = true;

@@ -90,7 +90,8 @@ struct ColumnSegment {
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;
-  CodecType codec = CodecType::Uncompressed;
+  duckdb::CompressionType codec =
+    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
   SharedScanState* shared_state = nullptr;
@@ -294,7 +295,8 @@ struct DecompressionFunction {
 };
 
 struct Codec {
-  CodecType type = CodecType::Uncompressed;
+  duckdb::CompressionType type =
+    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   CompressionFunctions compression;
   const DecompressionFunction& decompression;
 };
@@ -303,23 +305,24 @@ void CompressAuto(ColumnDataCheckpointData& data);
 
 inline constexpr CodecSet kCodesGroup =
   CodecSet{}
-    .set(std::to_underlying(CodecType::Bitpacking))
-    .set(std::to_underlying(CodecType::Rle));
+    .set(std::to_underlying(duckdb::CompressionType::COMPRESSION_BITPACKING))
+    .set(std::to_underlying(duckdb::CompressionType::COMPRESSION_RLE));
 
-constexpr bool CodesCodec(CodecType type) noexcept {
+constexpr bool CodesCodec(duckdb::CompressionType type) noexcept {
   const auto index = std::to_underlying(type);
   return index < kCodesGroup.size() && kCodesGroup.test(index);
 }
 
 void CompressAutoCodes(
   std::span<uint32_t> codes,
-  absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write);
+  absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
+    write);
 
 bool CompressAs(const Codec& codec, ColumnDataCheckpointData& data);
 
 void CompressUncompressed(ColumnDataCheckpointData& data);
 
-void Compress(CodecType method, ColumnDataCheckpointData& data);
+void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data);
 
 [[noreturn]] void ThrowCorrupted(std::string_view codec, std::string_view what);
 

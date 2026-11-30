@@ -338,7 +338,8 @@ class RunsReader final : public FrameReader<T> {
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-             CodecType codec, const ReadContext::CacheSlot& slot = {})
+             duckdb::CompressionType codec,
+             const ReadContext::CacheSlot& slot = {})
     : Base{base, frames, codec, slot},
       _own{this->Packed()
              ? RunsHeader{}

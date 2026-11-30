@@ -162,7 +162,7 @@ class FrameReader {
   };
 
   FrameReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              CodecType codec, const ReadContext::CacheSlot& slot)
+              duckdb::CompressionType codec, const ReadContext::CacheSlot& slot)
     : _base{base},
       _f{frames},
       _shape{ShapeOf(codec)},

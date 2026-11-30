@@ -49,6 +49,8 @@
 
 namespace {
 
+using enum duckdb::CompressionType;
+
 enum class Corpus {
   Dict,
   Text,
@@ -85,23 +87,23 @@ duckdb::DatabaseInstance& CsDb() {
 
 struct Arm {
   const char* name;
-  irs::codecs::CodecType codec;
+  duckdb::CompressionType codec;
   uint8_t level;
 };
 
 constexpr Arm kArms[] = {
-  {"dict_fsst", irs::codecs::CodecType::DictFsst, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_zstd1", irs::codecs::CodecType::DictZstd, 1},
-  {"dict_zstd3", irs::codecs::CodecType::DictZstd, 3},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"dict_zxc3", irs::codecs::CodecType::DictZxc, 3},
-  {"zxc3", irs::codecs::CodecType::Zxc, 3},
-  {"fsst", irs::codecs::CodecType::Fsst, 0},
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"zstd1", irs::codecs::CodecType::Zstd, 1},
-  {"zstd3", irs::codecs::CodecType::Zstd, 3},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
+  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"dict_zxc3", COMPRESSION_DICT_ZXC, 3},
+  {"zxc3", COMPRESSION_ZXC, 3},
+  {"fsst", COMPRESSION_FSST, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"zstd1", COMPRESSION_ZSTD, 1},
+  {"zstd3", COMPRESSION_ZSTD, 3},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 std::string Value(Corpus corpus, uint64_t g) {

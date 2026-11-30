@@ -276,7 +276,7 @@ constexpr std::string_view TransformName(Shape shape,
 }
 
 inline FrameHeader ParseFrames(duckdb::const_data_ptr_t p, uint64_t size,
-                               uint64_t rows, CodecType codec) {
+                               uint64_t rows, duckdb::CompressionType codec) {
   if (size < kNumericHeaderSize) [[unlikely]] {
     ThrowCorrupted("numeric", "segment is smaller than its header");
   }

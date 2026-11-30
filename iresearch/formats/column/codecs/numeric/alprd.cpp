@@ -857,10 +857,10 @@ constexpr DecompressionFunction kDecompression{
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Alprd,
-  .compression =
-    {&kSampled<CodecType::Alprd, AlpRdAnalyzeChunks<T>, AlpRdCompressChunks<T>>,
-     1},
+  .type = duckdb::CompressionType::COMPRESSION_ALPRD,
+  .compression = {&kSampled<duckdb::CompressionType::COMPRESSION_ALPRD,
+                            AlpRdAnalyzeChunks<T>, AlpRdCompressChunks<T>>,
+                  1},
   .decompression = kDecompression<T>,
 };
 

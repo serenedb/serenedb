@@ -41,7 +41,7 @@ class SegmentSession {
   SegmentSession(SegmentSession&&) noexcept = default;
   SegmentSession& operator=(SegmentSession&&) noexcept = default;
 
-  bool Valid() const noexcept { return _ids != nullptr; }
+  bool Valid() const noexcept { return static_cast<bool>(_ids); }
 
   SegmentWriter::Batch Insert(doc_id_t batch = 1);
   void Keep(const Segment& base, SegmentPart part);

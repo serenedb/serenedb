@@ -105,7 +105,7 @@ class Segment {
   doc_id_t Docs() const noexcept { return _docs; }
   const SegmentFiles& Files() const noexcept { return _files; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  bool InMemory() const noexcept { return _columns.Hold() == nullptr; }
+  bool InMemory() const noexcept { return !_columns.Hold(); }
   const SegmentDirectory& Directory() const noexcept {
     return *_columns.Hold()->Directory();
   }

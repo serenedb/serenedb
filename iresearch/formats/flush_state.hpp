@@ -25,15 +25,15 @@
 #include <cstddef>
 #include <span>
 
+#include "iresearch/formats/basic_term_reader.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 
 namespace irs {
 
-class SegmentNorms;
 class IndexWriter;
-struct BasicTermReader;
 
 struct FlushState {
   FileTracker& tracker;

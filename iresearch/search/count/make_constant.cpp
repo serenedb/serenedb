@@ -269,7 +269,7 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
 
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
-  if (ctx.table == nullptr && segment.LiveDocs() == segment.Docs()) {
+  if (!ctx.table && segment.LiveDocs() == segment.Docs()) {
     return memory::make_managed<AllCount>(
       static_cast<doc_id_t>(segment.Docs()));
   }

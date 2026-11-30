@@ -98,7 +98,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
 
   const auto* const field =
     kind == QueryKind::Term ? AsTerm(ngrams).reader : AsTerms(ngrams).Reader();
-  if (field == nullptr) {
+  if (!field) {
     return erased();
   }
   const auto* single =

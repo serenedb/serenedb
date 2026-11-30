@@ -168,8 +168,7 @@ struct OwnWrites {
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
   return !own.removals.empty() || !own.segments.empty() ||
-         !own.patches.empty() ||
-         (own.rows != nullptr && own.rows->Count() != 0);
+         !own.patches.empty() || (own.rows && own.rows->Count() != 0);
 }
 
 struct StoreCommit {

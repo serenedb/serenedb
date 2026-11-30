@@ -98,7 +98,6 @@ struct RowMasks {
   }
 };
 
-// A row holding a key: its segment and its document there.
 struct KeyHolder {
   uint64_t segment = 0;
   irs::doc_id_t doc = 0;

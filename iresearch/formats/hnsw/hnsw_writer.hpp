@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -38,7 +39,6 @@ namespace irs {
 class ColumnReader;
 class IndexWriter;
 class ReadContext;
-struct MergeSource;
 
 class HnswWriter final {
  public:

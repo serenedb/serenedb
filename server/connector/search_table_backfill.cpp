@@ -561,8 +561,6 @@ uint64_t BlockBoundaryNear(const irs::SegmentView& columns,
   }
 }
 
-// By cost, not by segment count: a group is only as fast as its heaviest
-// slice, and one big segment would otherwise leave every other thread idle.
 std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
                                   std::span<const irs::field_id> copied) {
   uint64_t total = 0;

@@ -473,7 +473,7 @@ inline void PostingsWriter::EndTerm(PostingMeta& meta) {
                  {
                    .pos = IsSubsetOf(IndexFeatures::Pos, _features),
                    .offs = IsSubsetOf(IndexFeatures::Offs, _features),
-                   .bounds = _valid_writer != nullptr,
+                   .bounds = static_cast<bool>(_valid_writer),
                  });
   }
 

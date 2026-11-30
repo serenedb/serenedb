@@ -116,8 +116,7 @@ inline bool ResolvePhrase(const TermReader* reader, PhraseHandles& out) {
   }
   const auto streams = reader->Handles();
   const auto features = reader->meta().index_features;
-  if (streams.pos == nullptr ||
-      IndexFeatures::None == (features & IndexFeatures::Pos)) {
+  if (!streams.pos || IndexFeatures::None == (features & IndexFeatures::Pos)) {
     return false;
   }
   out = {.doc = streams.doc,

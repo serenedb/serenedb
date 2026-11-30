@@ -75,7 +75,7 @@ class LazyOutput {
     _tracker = &tracker;
   }
 
-  bool Opened() const noexcept { return _out != nullptr; }
+  bool Opened() const noexcept { return static_cast<bool>(_out); }
   uint64_t Position() const noexcept { return _out ? _out->Position() : 0; }
 
   duckdb::BufferedFileWriter& Get() {

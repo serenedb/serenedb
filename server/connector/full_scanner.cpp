@@ -264,7 +264,7 @@ void ScanLiveRows(duckdb::ClientContext& context,
   SDB_ASSERT(begin <= end && end <= segment.Docs());
   FullScanner scanner{segment,  projections,   {},   {},
                       &context, filter_states, false};
-  const bool has_mask = segment.Deleted() != nullptr;
+  const bool has_mask = static_cast<bool>(segment.Deleted());
   auto mask = irs::MakeGenericDocsMask(segment.Deleted());
   for (uint64_t row = begin; row < end; row += STANDARD_VECTOR_SIZE) {
     const auto take = std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row);

@@ -152,7 +152,7 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     const auto rows = g.RowsOf(l.unit);
     l.doc_cursor = rows.begin;
     l.doc_end = rows.end;
-    l.has_mask = sub.Deleted() != nullptr;
+    l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
   }

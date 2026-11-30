@@ -186,7 +186,8 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
                                          0);
   SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
   out.WriteOptionalObject(
-    kDictIvf, "ivf", head.ivf.has_value(), [&](duckdb::BinarySerializer& ivf) {
+    kDictIvf, "ivf", static_cast<bool>(head.ivf),
+    [&](duckdb::BinarySerializer& ivf) {
       ivf.WriteProperty<uint64_t>(kIvfTree, "tree", head.ivf->tree);
       ivf.WriteProperty<uint64_t>(kIvfStats, "stats", head.ivf->stats);
       ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",

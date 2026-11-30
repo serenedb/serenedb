@@ -46,7 +46,7 @@ inline bool ClauseTerms(const QueryBuilder& child,
   const auto& state = irs::utils::downCast<MultiTermQuery>(child).State();
   SDB_ASSERT(!state.Empty());
   const auto* const field = state.Reader();
-  if (field == nullptr) {
+  if (!field) {
     return false;
   }
   terms.reserve(state.TermsSize());

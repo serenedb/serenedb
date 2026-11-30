@@ -134,7 +134,7 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
       continue;
     }
     const auto* hnsw = src.reader->Hnsw(column);
-    if (hnsw == nullptr) {
+    if (!hnsw) {
       continue;
     }
     const auto& header = hnsw->Header();

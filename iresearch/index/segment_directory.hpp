@@ -27,12 +27,11 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
-
-class HnswBases;
 
 class SegmentDirectory {
  public:

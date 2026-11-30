@@ -75,7 +75,7 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
     return true;
   }
   for (const auto* column : columns.Columns()) {
-    for (const auto ann : options->AnnFields(column->Id())) {
+    for ([[maybe_unused]] const auto ann : options->AnnFields(column->Id())) {
 #ifdef IRESEARCH_NO_VECTOR
       SDB_UNREACHABLE();
 #else

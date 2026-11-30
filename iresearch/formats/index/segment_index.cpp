@@ -28,11 +28,14 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
+#endif
 
 namespace irs {
 namespace {
@@ -247,14 +250,24 @@ std::span<const TermReader* const> SegmentIndex::Fields(field_id field) const {
   return std::span{_dicts}.subspan(it->second.first, it->second.count);
 }
 
-const HnswIndex* SegmentIndex::Hnsw(field_id field) const noexcept {
+const HnswIndex* SegmentIndex::Hnsw(
+  [[maybe_unused]] field_id field) const noexcept {
+#ifdef IRESEARCH_NO_VECTOR
+  return nullptr;
+#else
   const auto it = _hnsw.find(field);
   return it == _hnsw.end() ? nullptr : it->second.get();
+#endif
 }
 
-const CentroidsTree* SegmentIndex::Centroids(field_id field) const noexcept {
+const CentroidsTree* SegmentIndex::Centroids(
+  [[maybe_unused]] field_id field) const noexcept {
+#ifdef IRESEARCH_NO_VECTOR
+  return nullptr;
+#else
   const auto it = _centroids.find(field);
   return it == _centroids.end() ? nullptr : it->second.get();
+#endif
 }
 
 PieceTermReader& SegmentIndex::AddPiece(FieldMeta meta, uint32_t width) {

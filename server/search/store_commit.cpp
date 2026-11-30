@@ -294,6 +294,26 @@ void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
   }
 }
 
+template<typename Emit>
+void MapEntries(const irs::DocMap& map, std::span<const uint64_t> rows,
+                const duckdb::Vector& values,
+                std::vector<irs::MappedRow>& mapped, Emit&& emit) {
+  mapped.clear();
+  irs::MapRows(map, rows, mapped);
+  if (mapped.empty()) {
+    return;
+  }
+  std::vector<uint64_t> target_rows;
+  target_rows.reserve(mapped.size());
+  duckdb::SelectionVector sel{mapped.size()};
+  for (size_t k = 0; k < mapped.size(); ++k) {
+    target_rows.push_back(mapped[k].row);
+    sel.set_index(k, mapped[k].index);
+  }
+  emit(std::span<const uint64_t>{target_rows},
+       duckdb::Vector{values, sel, mapped.size()});
+}
+
 void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
@@ -306,20 +326,11 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
   }
   std::vector<irs::MappedRow> mapped;
   for (const auto& map : moved->maps) {
-    mapped.clear();
-    irs::MapRows(map, rows, mapped);
-    if (mapped.empty()) {
-      continue;
-    }
-    std::vector<uint64_t> target_rows;
-    target_rows.reserve(mapped.size());
-    duckdb::SelectionVector sel{mapped.size()};
-    for (size_t k = 0; k < mapped.size(); ++k) {
-      target_rows.push_back(mapped[k].row);
-      sel.set_index(k, mapped[k].index);
-    }
-    const duckdb::Vector picked{values, sel, mapped.size()};
-    FollowPatch(state, map.target, field, type, target_rows, picked, out);
+    MapEntries(
+      map, rows, values, mapped,
+      [&](std::span<const uint64_t> target_rows, const duckdb::Vector& picked) {
+        FollowPatch(state, map.target, field, type, target_rows, picked, out);
+      });
   }
 }
 
@@ -357,19 +368,11 @@ void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
                   const irs::ColumnPatch::Entries& entries,
                   const irs::DocMap& map, std::vector<irs::FieldPatch>& out) {
   std::vector<irs::MappedRow> mapped;
-  irs::MapRows(map, entries.rows, mapped);
-  if (mapped.empty()) {
-    return;
-  }
-  std::vector<uint64_t> target_rows;
-  target_rows.reserve(mapped.size());
-  duckdb::SelectionVector sel{mapped.size()};
-  for (size_t k = 0; k < mapped.size(); ++k) {
-    target_rows.push_back(mapped[k].row);
-    sel.set_index(k, mapped[k].index);
-  }
-  MergeField(out, field, type, target_rows,
-             duckdb::Vector{entries.values, sel, mapped.size()});
+  MapEntries(
+    map, entries.rows, entries.values, mapped,
+    [&](std::span<const uint64_t> target_rows, const duckdb::Vector& picked) {
+      MergeField(out, field, type, target_rows, picked);
+    });
 }
 
 void ApplyPatches(StoreEntry& entry, std::span<const irs::FieldPatch> added,
@@ -824,7 +827,7 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
   for (const auto& segment : own.segments) {
     add_own(segment.segment, segment.deleted);
   }
-  if (own.rows != nullptr && own.rows->Count() != 0) {
+  if (own.rows && own.rows->Count() != 0) {
     add_own(OwnRowsSegment(irs::DuckDBEngine::Instance().instance(),
                            own.rows_id, *own.rows, own.row_columns),
             nullptr);

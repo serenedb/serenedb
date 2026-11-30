@@ -155,7 +155,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();
 
-  bool HasVersions() const noexcept { return _versions.has_value(); }
+  bool HasVersions() const noexcept { return static_cast<bool>(_versions); }
 
   std::shared_ptr<const StoreVersion> State() const;
   const search::Version<StoreVersion>& VersionAt(

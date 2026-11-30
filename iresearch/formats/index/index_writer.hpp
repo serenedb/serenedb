@@ -33,9 +33,13 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/formats/basic_term_reader.hpp"
+#include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -44,12 +48,8 @@
 
 namespace irs {
 
-struct BasicTermReader;
-class HnswBases;
 class HnswWriter;
 class IvfWriter;
-struct MergeSource;
-class SegmentColumns;
 
 class IndexWriter final {
  public:

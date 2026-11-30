@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -46,7 +47,6 @@ class Vector;
 
 namespace irs {
 
-class SegmentColumns;
 class ColumnReader;
 class ReadContext;
 class IndexWriter;

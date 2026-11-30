@@ -35,6 +35,7 @@
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
 #include "iresearch/index/segment.hpp"
@@ -45,8 +46,6 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
-
-class IndexFieldOptions;
 
 struct SegmentWriterOptions {
   ScorerPtr scorer;
@@ -124,7 +123,7 @@ class SegmentWriter {
 
   void Start(uint64_t id);
   void Keep(const Segment& base, SegmentPart part);
-  bool Started() const noexcept { return _tracker.has_value(); }
+  bool Started() const noexcept { return static_cast<bool>(_tracker); }
   doc_id_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
     return limits.memory <= MemoryActive() || limits.docs < _docs + batch;

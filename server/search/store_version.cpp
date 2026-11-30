@@ -242,22 +242,27 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   for (size_t i = 0; i != prev.entries.size(); ++i) {
     before.emplace(prev.entries[i]->Id(), i);
   }
+  struct Patched {
+    irs::SegmentView old_view;
+    irs::SegmentView new_view;
+  };
   std::vector<irs::SegmentView> added;
-  std::vector<std::pair<irs::SegmentView, irs::SegmentView>> patched;
+  std::vector<Patched> patched;
   for (size_t i = 0; i != entries.size(); ++i) {
     const auto it = before.find(entries[i]->Id());
     if (it == before.end()) {
       added.push_back(_views[i]);
     } else {
       if (prev.entries[it->second]->patches != entries[i]->patches) {
-        patched.emplace_back(prev._views[it->second], _views[i]);
+        patched.push_back(
+          {.old_view = prev._views[it->second], .new_view = _views[i]});
       }
       before.erase(it);
     }
   }
   if (!absl::c_all_of(added, Opened) ||
-      !absl::c_all_of(patched,
-                      [](const auto& pair) { return Opened(pair.second); })) {
+      !absl::c_all_of(
+        patched, [](const Patched& view) { return Opened(view.new_view); })) {
     return;
   }
   std::vector<irs::SegmentView> removed;

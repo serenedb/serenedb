@@ -85,8 +85,7 @@ NormColumnWriter& SegmentNormsWriter::Open(field_id id,
 }
 
 NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
-  SDB_ASSERT(!_by_id.contains(id), "SegmentNormsWriter::Stream: norms of ", id,
-             " already open");
+  SDB_ASSERT(!_by_id.contains(id));
   return Add(id, 0);
 }
 
@@ -98,8 +97,7 @@ WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
       writer->PadTo(rows);
     }
     writer->Finalize();
-    SDB_ASSERT(writer->Meta().row_count == rows, "norms of ", writer->Id(),
-               " hold ", writer->Meta().row_count, " rows, segment ", rows);
+    SDB_ASSERT(writer->Meta().row_count == rows);
     if (!writer->Meta().regions.empty()) {
       written.specs.push_back({.id = writer->Id(), .meta = writer->TakeMeta()});
     }

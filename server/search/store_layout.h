@@ -160,7 +160,9 @@ class StoreLayout {
               uint32_t block_size);
   ~StoreLayout() = default;
 
-  bool IsSearchTable() const noexcept { return _table_columns.has_value(); }
+  bool IsSearchTable() const noexcept {
+    return static_cast<bool>(_table_columns);
+  }
   bool IsCurrentConfig(const irs::IndexFieldOptions* options) const;
   std::shared_ptr<const catalog::InvertedIndexConfig> CompactionConfig();
   void ResetConfig();

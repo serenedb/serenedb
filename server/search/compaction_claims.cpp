@@ -34,7 +34,7 @@ auto CompactionClaims::Claim::operator=(Claim&& other) noexcept -> Claim& {
 }
 
 void CompactionClaims::Claim::Release() noexcept {
-  if (_claims == nullptr) {
+  if (!_claims) {
     return;
   }
   absl::MutexLock lock{&_claims->_mutex};
@@ -56,7 +56,7 @@ auto CompactionClaims::FloorGuard::operator=(FloorGuard&& other) noexcept
 }
 
 void CompactionClaims::FloorGuard::Release() noexcept {
-  if (_claims == nullptr) {
+  if (!_claims) {
     return;
   }
   absl::MutexLock lock{&_claims->_mutex};

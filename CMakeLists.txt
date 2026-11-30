@@ -675,8 +675,11 @@ add_compile_options(
     -Wno-deprecated-copy-with-dtor
     -Wno-deprecated-declarations
     -Wno-missing-designated-field-initializers
+    -Wno-missing-field-initializers
     -Wno-unused-parameter
 )
+sdb_copy_by_hash(cmake/third_party_warnings.txt SDB_THIRD_PARTY_WARNINGS)
+add_compile_options(--warning-suppression-mappings=${SDB_THIRD_PARTY_WARNINGS})
 if(SDB_COVERAGE)
     add_compile_options(${SDB_COVERAGE_FLAGS})
     add_compile_definitions(SDB_COVERAGE)

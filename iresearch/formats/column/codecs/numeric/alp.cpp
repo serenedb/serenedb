@@ -978,7 +978,6 @@ IRS_FORCE_INLINE AlpVector OpenVector(const alp::SegmentLayout& layout,
     ThrowAlpVector<T>(vector.exponent, vector.factor, vector.exceptions_count,
                       vector.bit_width, vector_size);
   }
-  alp::CheckPackedAlignment(layout, bytes, kVectorHeaderSize, "ALP");
   vector.packed = at;
   vector.exceptions = at + packed_size;
   vector.positions = vector.exceptions + exceptions_size;
@@ -1038,8 +1037,7 @@ void LoadVector(AlpScanState<T>& state, T* value_buffer) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;
   }
-  SDB_ASSERT(
-    reinterpret_cast<uintptr_t>(vector.packed) % alp::kPackedAlignment == 0);
+  alp::CheckPackedAlignment(state.layout, vector.packed, "ALP");
   Decompress<T>(vector.packed, value_buffer, vector_size, vector.factor,
                 vector.exponent, vector.exceptions_count, vector.exceptions,
                 vector.positions, vector.frame_of_reference, vector.bit_width);

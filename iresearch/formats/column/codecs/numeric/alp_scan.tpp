@@ -112,12 +112,12 @@ IRS_FORCE_INLINE inline std::span<const uint8_t> VectorBytes(
 }
 
 IRS_FORCE_INLINE inline void CheckPackedAlignment(
-  const SegmentLayout& layout, std::span<const uint8_t> bytes,
-  uint32_t header_size, std::string_view codec) {
-  if (PackedPadding(bytes.data() - layout.base, header_size) != 0)
-    [[unlikely]] {
+  const SegmentLayout& layout, duckdb::const_data_ptr_t packed,
+  std::string_view codec) {
+  if ((packed - layout.base) % kPackedAlignment != 0) [[unlikely]] {
     ThrowVectorOffsets(codec);
   }
+  SDB_ASSERT(reinterpret_cast<uintptr_t>(packed) % kPackedAlignment == 0);
 }
 
 template<typename State>

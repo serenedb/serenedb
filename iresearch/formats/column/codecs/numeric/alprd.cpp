@@ -746,7 +746,6 @@ IRS_FORCE_INLINE AlpRdVector OpenVector(const alp::SegmentLayout& layout,
           bytes.size())) [[unlikely]] {
     ThrowAlpRdVector(vector.exceptions_count, vector_size);
   }
-  alp::CheckPackedAlignment(layout, bytes, kExceptionsCountSize, "ALPRD");
   vector.left = at;
   vector.right = at + left_size;
   vector.exceptions = vector.right + right_size;
@@ -806,8 +805,7 @@ void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
     return;
   }
 
-  SDB_ASSERT(reinterpret_cast<uintptr_t>(vector.left) % alp::kPackedAlignment ==
-             0);
+  alp::CheckPackedAlignment(state.layout, vector.left, "ALPRD");
   AlpRdDecompress<T>(vector.left, vector.right, header.left_parts_dict,
                      value_buffer, vector_size, vector.exceptions_count,
                      vector.exceptions, vector.positions, header.left_bit_width,

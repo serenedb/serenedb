@@ -1585,33 +1585,13 @@ bool TextNeedsQuotingIn(std::string_view text) {
   }
 }
 
-template<WrapContext InContainer>
-bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
-                    const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                    duckdb::idx_t row) {
-  static_assert(InContainer == WrapContext::Array ||
-                InContainer == WrapContext::Record);
-  const auto idx = vdata.unified.sel->get_index(row);
-  if (!vdata.unified.validity.RowIsValid(idx)) {
-    return false;
-  }
-  using enum duckdb::LogicalTypeId;
+bool NeverNeedsQuoting(const duckdb::LogicalType& type) {
   switch (type.id()) {
+    using enum duckdb::LogicalTypeId;
     case BIGINT:
-      if (const auto kind = RegKindOf(type)) {
-        const auto text =
-          RegOut(*ctx.caches->session, *kind,
-                 static_cast<uint64_t>(
-                   duckdb::UnifiedVectorFormat::GetDataUnsafe<int64_t>(
-                     vdata.unified)[idx]));
-        return TextNeedsQuotingIn<InContainer>(text);
-      }
-      return IsTid(type);
+      return !IsTid(type) && !RegKindOf(type);
     case DECIMAL:
-      return IsMoney(type) &&
-             MoneyTextCore::NeedsQuoting(
-               duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::hugeint_t>(
-                 vdata.unified)[idx]);
+      return !IsMoney(type);
     case DATE:
     case BOOLEAN:
     case TINYINT:
@@ -1630,7 +1610,38 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
     case TIME_TZ:
     case UUID:
     case GEOMETRY:
+      return true;
+    default:
       return false;
+  }
+}
+
+template<WrapContext InContainer>
+bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
+                    const duckdb::RecursiveUnifiedVectorFormat& vdata,
+                    duckdb::idx_t row) {
+  static_assert(InContainer == WrapContext::Array ||
+                InContainer == WrapContext::Record);
+  const auto idx = vdata.unified.sel->get_index(row);
+  if (!vdata.unified.validity.RowIsValid(idx) || NeverNeedsQuoting(type)) {
+    return false;
+  }
+  using enum duckdb::LogicalTypeId;
+  switch (type.id()) {
+    case BIGINT:
+      if (const auto kind = RegKindOf(type)) {
+        const auto text =
+          RegOut(*ctx.caches->session, *kind,
+                 static_cast<uint64_t>(
+                   duckdb::UnifiedVectorFormat::GetDataUnsafe<int64_t>(
+                     vdata.unified)[idx]));
+        return TextNeedsQuotingIn<InContainer>(text);
+      }
+      return true;
+    case DECIMAL:
+      return MoneyTextCore::NeedsQuoting(
+        duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::hugeint_t>(
+          vdata.unified)[idx]);
     case BIT:
       return duckdb::Bit::BitLength(
                duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
@@ -1726,36 +1737,8 @@ ArrayWrap ArrayWrapOf(
   if (children.size() != 1) {
     return children.empty() ? ArrayWrap::Never : ArrayWrap::Always;
   }
-  const auto& type = children[0].second;
-  switch (type.id()) {
-    using enum duckdb::LogicalTypeId;
-    case BIGINT:
-      return IsTid(type) || RegKindOf(type) ? ArrayWrap::ByValue
-                                            : ArrayWrap::Never;
-    case DECIMAL:
-      return IsMoney(type) ? ArrayWrap::ByValue : ArrayWrap::Never;
-    case DATE:
-    case BOOLEAN:
-    case TINYINT:
-    case SMALLINT:
-    case INTEGER:
-    case UTINYINT:
-    case USMALLINT:
-    case UINTEGER:
-    case UBIGINT:
-    case HUGEINT:
-    case UHUGEINT:
-    case FLOAT:
-    case DOUBLE:
-    case TIME:
-    case TIME_NS:
-    case TIME_TZ:
-    case UUID:
-    case GEOMETRY:
-      return ArrayWrap::Never;
-    default:
-      return ArrayWrap::ByValue;
-  }
+  return NeverNeedsQuoting(children[0].second) ? ArrayWrap::Never
+                                               : ArrayWrap::ByValue;
 }
 
 template<VarFormat Format>

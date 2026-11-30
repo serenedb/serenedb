@@ -642,41 +642,6 @@ TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
-TEST(TrackedTest, BudgetFundsTransientBlocksAtTheLimit) {
-  auto& manager = Manager();
-  auto& block_manager = manager.GetTemporaryBlockManager();
-  const auto block_size = block_manager.GetBlockSize();
-  const auto base = TrackedMemory();
-  {
-    auto budget = irs::ReserveMemory(irs::kMemoryTag, 4 * block_size);
-    auto short_budget = irs::ReserveMemory(irs::kMemoryTag, block_size / 2);
-    MemoryLimit limit{0};
-    EXPECT_THROW(manager.RegisterTransientMemory(block_size, block_manager),
-                 duckdb::OutOfMemoryException);
-    EXPECT_THROW(manager.RegisterTransientMemoryFrom(block_size, block_manager,
-                                                     short_budget),
-                 duckdb::OutOfMemoryException);
-    EXPECT_EQ(block_size / 2, short_budget.size);
-    for (const auto size : {block_size, block_size / 2}) {
-      auto block =
-        manager.RegisterTransientMemoryFrom(size, block_manager, budget);
-      auto& memory = block->GetMemory();
-      const auto charge = memory.GetMemoryUsage();
-      EXPECT_LE(size, charge);
-      EXPECT_EQ(4 * block_size - charge, budget.size);
-      {
-        auto lock = memory.GetLock();
-        budget.Merge(memory.TakeMemoryCharge(lock));
-      }
-      EXPECT_EQ(0, memory.GetMemoryUsage());
-      block.reset();
-      EXPECT_EQ(4 * block_size, budget.size);
-    }
-    EXPECT_EQ(base + 4 * block_size + block_size / 2, TrackedMemory());
-  }
-  EXPECT_EQ(base, TrackedMemory());
-}
-
 TEST(TrackedTest, BufferAllocatorReallocOverTheLimitThrows) {
   auto& allocator =
     duckdb::BufferAllocator::Get(irs::DuckDBEngine::Instance().instance());

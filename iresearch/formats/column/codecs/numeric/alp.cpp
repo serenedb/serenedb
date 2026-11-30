@@ -1018,7 +1018,8 @@ struct AlpScanState final : SegmentScanState {
 };
 
 template<typename T>
-AlpVector OpenVector(const AlpScanState<T>& state, idx_t vector_index) {
+IRS_FORCE_INLINE AlpVector OpenVector(const AlpScanState<T>& state,
+                                      idx_t vector_index) {
   return OpenVector<T>(
     state.layout, vector_index,
     std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize));
@@ -1163,8 +1164,7 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
   if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
     return;
   }
-  duckdb::ColumnSegment::FilterSelection(sel, result, filter_state,
-                                         vector_count, sel_count);
+  FilterRows(sel, result, filter_state, vector_count, sel_count);
 }
 
 template<typename T>
@@ -1194,6 +1194,7 @@ IRS_FORCE_INLINE T ValueAt(const AlpScanState<T>&, const AlpVector& vector,
 }
 
 template<typename T>
+<<<<<<< HEAD
 void AlpFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                   const idx_t* rows, idx_t count, duckdb::Vector& result,
                   const duckdb::SelectionVector& result_sel,
@@ -1224,11 +1225,14 @@ void AlpFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename T>
+=======
+>>>>>>> origin/main
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpScanState<T>>,
   .scan = alp::Scan<AlpScanState<T>>,
+  .select = alp::Select<AlpScanState<T>>,
   .filter = AlpFilter<T>,
-  .fetch_rows = AlpFetchRows<T>,
+  .fetch_rows = alp::FetchRows<AlpScanState<T>>,
   .skip = alp::Skip<AlpScanState<T>>,
 };
 

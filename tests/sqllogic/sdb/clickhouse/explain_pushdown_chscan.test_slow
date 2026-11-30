@@ -413,23 +413,18 @@ id
 1
 4
 
-# IN list: DuckDB keeps a FILTER for the disjunction and ALSO pushes an optional
-# Filters: (id IN (1, 3)) into the scan.
+# IN list: an exact filter of the scan, with no FILTER above it.
 query ?
 EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE id IN (1, 3);
 ----
 QUERY PLAN
-╭─ FILTER ────────────────────────────────╮
-│ Expression: (id = 1) OR (id = 3)        │
-│ ~1 row                                  │
-╰────────────────────┬────────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ──────────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN      │
-│ Table: chtest.widgets                   │
-│ Projections: id                         │
-│ Column Filter: optional: (id IN (1, 3)) │
-│ ~5 rows                                 │
-╰─────────────────────────────────────────╯
+╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
+│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
+│ Table: chtest.widgets              │
+│ Projections: id                    │
+│ Column Filter: id IN (1, 3)        │
+│ ~1 row                             │
+╰────────────────────────────────────╯
 
 # rows 1 and 3.
 query ?

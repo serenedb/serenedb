@@ -781,7 +781,8 @@ struct AlpRdScanState final : SegmentScanState {
 };
 
 template<typename T>
-AlpRdVector OpenVector(const AlpRdScanState<T>& state, idx_t vector_index) {
+IRS_FORCE_INLINE AlpRdVector OpenVector(const AlpRdScanState<T>& state,
+                                        idx_t vector_index) {
   return OpenVector<T>(
     state.layout, state.header.left_bit_width, state.header.right_bit_width,
     vector_index,
@@ -871,6 +872,7 @@ IRS_FORCE_INLINE alp::ExactType<T> ValueAt(const AlpRdScanState<T>& state,
 }
 
 template<typename T>
+<<<<<<< HEAD
 void AlpRdFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                     const idx_t* rows, idx_t count, duckdb::Vector& result,
                     const duckdb::SelectionVector& result_sel,
@@ -902,10 +904,13 @@ void AlpRdFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename T>
+=======
+>>>>>>> origin/main
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpRdScanState<T>>,
   .scan = alp::Scan<AlpRdScanState<T>>,
-  .fetch_rows = AlpRdFetchRows<T>,
+  .select = alp::Select<AlpRdScanState<T>>,
+  .fetch_rows = alp::FetchRows<AlpRdScanState<T>>,
   .skip = alp::Skip<AlpRdScanState<T>>,
 };
 

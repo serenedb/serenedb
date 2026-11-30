@@ -813,6 +813,136 @@ QUERY PLAN
 ╰────────────────────────────────────────╯
 
 
+statement ok
+CREATE TABLE picks (k TEXT);
+
+
+statement ok
+INSERT INTO picks VALUES ('a'), ('b');
+
+
+query
+SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN obs_f f ON d.id = f.f
+WHERE f.f < 4 AND d.id > 1
+ORDER BY d.id;
+----
+id	score
+2	1
+
+
+query
+EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN obs_f f ON d.id = f.f
+WHERE f.f < 4 AND d.id > 1;
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────╮
+│ Projections: id, score                         │
+│ ~0 rows                                        │
+╰────────────────────────┬───────────────────────╯
+╭─ HASH_JOIN ────────────┴───────────────────────╮
+│ Join Type: INNER                               │
+│ Conditions: id = f                             │
+│ ~0 rows                                        │
+╰────────────────────────┬───────────────────────╯
+                         ├──────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ───────┴───────────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
+│ Index: obs_idx                                 │  │ Table: obs_f         │
+│ Lookup: search                                 │  │ Projections: f       │
+│ Index Filter:                                  │  │ Column Filter: f > 1 │
+│ ╭─ And ──────────────╮                         │  │ ~1 row               │
+│ ╰──────────┬─────────╯                         │  ╰──────────────────────╯
+│            ├───────────────────────╮           │
+│ ╭─ Granular Range ───╮  ╭─ Granular Range ───╮ │
+│ │ Field: id(numeric) │  │ Field: id(numeric) │ │
+│ │ Range: >1          │  │ Range: <4          │ │
+│ ╰────────────────────╯  │ Score: unscored    │ │
+│                         ╰────────────────────╯ │
+│ Score: bm25(k1=1.2, b=0.75)                    │
+│ Projections: id, sdb_inverted_index_score      │
+│ ~1 row                                         │
+╰────────────────────────────────────────────────╯
+
+
+query
+SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+WHERE p.k = 'b' AND d.kind >= 'b'
+ORDER BY d.id;
+----
+id	score
+4	1
+
+
+query
+EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+WHERE p.k = 'b' AND d.kind >= 'b';
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────────╮
+│ Projections: id, score                              │
+│ ~0 rows                                             │
+╰──────────────────────────┬──────────────────────────╯
+╭─ HASH_JOIN ──────────────┴──────────────────────────╮
+│ Join Type: INNER                                    │
+│ Conditions: kind = k                                │
+│ ~0 rows                                             │
+╰──────────────────────────┬──────────────────────────╯
+                           ├──────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮  ╭─ IRESEARCH_SCAN ───────╮
+│ Index: obs_idx                                      │  │ Table: picks           │
+│ Lookup: search                                      │  │ Projections: k         │
+│ Index Filter:                                       │  │ Column Filter: k = 'b' │
+│ ╭─ And ──────────────────╮                          │  │ ~1 row                 │
+│ ╰────────────┬───────────╯                          │  ╰────────────────────────╯
+│              ├─────────────────────────╮            │
+│ ╭─ Terms ────┴───────────╮  ╭─ Range ──┴──────────╮ │
+│ │ Field: kind(string)    │  │ Field: kind(string) │ │
+│ │ Values: 'b' [unscored] │  │ Range: >=b          │ │
+│ ╰────────────────────────╯  ╰─────────────────────╯ │
+│ Score: bm25(k1=1.2, b=0.75)                         │
+│ Projections: kind, id, sdb_inverted_index_score     │
+│ ~1 row                                              │
+╰─────────────────────────────────────────────────────╯
+
+
+query
+SELECT d.id, BM25(d.tableoid) AS score FROM obs_f f JOIN obs_idx d ON f.f = d.id
+WHERE d.id > 1
+ORDER BY d.id;
+----
+id	score
+2	1
+
+
+query
+EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_f f JOIN obs_idx d ON f.f = d.id
+WHERE d.id > 1;
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────╮
+│ Projections: id, score                 │
+│ ~0 rows                                │
+╰────────────────────┬───────────────────╯
+╭─ HASH_JOIN ────────┴───────────────────╮
+│ Join Type: INNER                       │
+│ Conditions: id = f                     │
+│ ~0 rows                                │
+╰────────────────────┬───────────────────╯
+                     ├──────────────────────────────────╮
+╭─ IRESEARCH_SCAN ───┴───────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
+│ Index: obs_idx                         │  │ Table: obs_f         │
+│ Lookup: search                         │  │ Projections: f       │
+│ Index Filter:                          │  │ Column Filter: f > 1 │
+│ ╭─ Granular Range ───╮                 │  │ ~1 row               │
+│ │ Field: id(numeric) │                 │  ╰──────────────────────╯
+│ │ Range: >1          │                 │
+│ ╰────────────────────╯                 │
+│ Score: bm25(k1=1.2, b=0.75)            │
+│ Projections: id,                       │
+│              sdb_inverted_index_score  │
+│ ~1 row                                 │
+╰────────────────────────────────────────╯
+
+
 query
 SELECT a.id, BM25(a.tableoid) AS score FROM obs_idx a JOIN obs_idx b ON a.id = b.id
 WHERE (a.body @@ 'dot'::tsquery::score('constant(1)') AND (a.kind = 'a')::score('constant(1)') AND b.tag @@ 'dog')

@@ -613,7 +613,7 @@ TEST(PhrasePositionsTest, interval_phrase_scale_agrees_with_reference) {
 }
 
 TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
-  if (!TestEnv::ArmFaultPoint("IndexWriter::CompactOutOfMemory")) {
+  if (!TestEnv::ArmFaultPoint("Segment::CompactOutOfMemory")) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };

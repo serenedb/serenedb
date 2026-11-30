@@ -146,8 +146,6 @@ SegmentColumns::SegmentColumns(
   }
 }
 
-SegmentColumns::~SegmentColumns() = default;
-
 void SegmentColumns::Index(const ColumnReader& column) {
   const bool ok = _by_id.emplace(column.Id(), &column).second;
   SDB_ENSURE(ok, "columns: duplicate column field_id ", column.Id());

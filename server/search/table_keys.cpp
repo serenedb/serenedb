@@ -338,10 +338,15 @@ std::vector<irs::field_id> ConflictArbiters(
 
 void KeyProbe::Add(const Segment& segment) {
   if (const auto* field = KeyField(segment.sub, _field)) {
-    _segments.push_back({.unit = segment.unit,
-                         .field = field,
-                         .masks = {.deleted = segment.sub.Deleted(),
-                                   .removed = segment.removed}});
+    _segments.push_back({
+      .unit = segment.unit,
+      .field = field,
+      .masks =
+        {
+          .deleted = segment.sub.Deleted(),
+          .removed = segment.removed,
+        },
+    });
   }
 }
 
@@ -356,9 +361,11 @@ void KeyProbe::AddLive(const LiveSegments& live,
     if (skip(unit.segment->Id())) {
       continue;
     }
-    Add(Segment{.unit = unit.segment->Id(),
-                .sub = *unit.segment,
-                .removed = unit.removed});
+    Add(Segment{
+      .unit = unit.segment->Id(),
+      .sub = *unit.segment,
+      .removed = unit.removed,
+    });
   }
 }
 

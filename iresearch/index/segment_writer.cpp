@@ -44,7 +44,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::vector<std::unique_ptr<ColumnReader>> columns,
                          SegmentNorms norms,
-                         std::unique_ptr<SegmentIndex> index,
+                         std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
   uint64_t bytes = tracker.Bytes() + index->PieceBytes();
@@ -57,7 +57,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
   return {
     .segment =
       std::make_shared<const Segment>(id, docs, bytes,
-                                      std::make_unique<const SegmentColumns>(
+                                      std::make_shared<const SegmentColumns>(
                                         directory.Db(), std::move(columns)),
                                       std::move(index)),
     .deleted = std::move(deleted),
@@ -171,7 +171,7 @@ WrittenSegment SegmentWriter::Flush() {
     GetReady(_col_writer->ComputeAnn(/*env=*/nullptr).ToFuture());
   }
   auto ann_writers = _col_writer->TakeAnnWriters();
-  std::unique_ptr<const SegmentColumns> columns = _col_writer->TakeReader();
+  auto columns = _col_writer->TakeReader();
   _col_writer.reset();
 
   IndexInputs index;
@@ -225,7 +225,7 @@ WrittenSegment SegmentWriter::Seal() {
     columns.push_back(
       HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
   }
-  auto index = std::make_unique<SegmentIndex>();
+  auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = _docs};
   _fields.Flush(field_writer, state, {});

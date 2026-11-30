@@ -61,9 +61,11 @@ IndexBuilder::IndexBuilder(std::string_view path,
          MakeDirectory(duckdb::FileSystem::GetFileSystem(
                          ::irs::DuckDBEngine::Instance().instance()),
                        path)},
-    _options{.scorer = _scorer.get(),
-             .fields = tests::FieldOptions({}, opts.row_group_size),
-             .limits = {.memory = config.segment_mem_max}} {
+    _options{
+      .scorer = _scorer.get(),
+      .fields = tests::FieldOptions({}, opts.row_group_size),
+      .limits = {.memory = config.segment_mem_max},
+    } {
   if (opts.segment_docs_max != 0) {
     _options.limits.docs = opts.segment_docs_max;
   }

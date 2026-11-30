@@ -14,7 +14,9 @@ target_sources(
         merge_writer.cpp
         norm.cpp
         segment.cpp
+        segment_directory.cpp
         segment_list.cpp
+        segment_patches.cpp
         segment_session.cpp
         segment_view.cpp
         segment_writer.cpp

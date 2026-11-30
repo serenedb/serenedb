@@ -128,7 +128,7 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
   ASSERT_EQ(2, dir.Read().size());
 
   ::tests::OpenedFiles fs{dir.Fs()};
-  const auto reader = dir.Over(fs).Reopened().Read();
+  const auto reader = dir.Over(fs).Reopen().Read();
   std::set<std::string> columns;
   std::set<std::string> indexes;
   for (const auto& segment : reader) {
@@ -158,7 +158,7 @@ TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
   CommitNames(dir, {"A", "A"});
 
   ::tests::OpenedFiles fs{dir.Fs()};
-  const auto reader = dir.Over(fs).Reopened().Read();
+  const auto reader = dir.Over(fs).Reopen().Read();
   ASSERT_EQ(2, reader.size());
   const auto segments = reader.Written();
 

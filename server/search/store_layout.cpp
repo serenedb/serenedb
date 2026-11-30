@@ -41,10 +41,11 @@ catalog::CompressionByColumn DeclaredCompression(
     const auto type = irs::codecs::FindCodec(column.CompressionType());
     SDB_ASSERT(type != irs::codecs::kNoCodec);
     if (type != irs::codecs::CodecType::Auto) {
-      compression.emplace(
-        connector::TableColumnId(column),
-        catalog::DeclaredCodec{.type = type,
-                               .compression_level = column.CompressionLevel()});
+      compression.emplace(connector::TableColumnId(column),
+                          catalog::DeclaredCodec{
+                            .type = type,
+                            .compression_level = column.CompressionLevel(),
+                          });
     }
   }
   return compression;

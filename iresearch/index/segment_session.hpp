@@ -40,7 +40,6 @@ class SegmentSession {
                  SegmentLimits limits);
   SegmentSession(SegmentSession&&) noexcept = default;
   SegmentSession& operator=(SegmentSession&&) noexcept = default;
-  ~SegmentSession();
 
   bool Valid() const noexcept { return _ids != nullptr; }
 

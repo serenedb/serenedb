@@ -274,7 +274,6 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kPieceDocs = 100;
 
   ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
-
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -285,7 +284,6 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   ASSERT_EQ(1, flushed.size());
 
   ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-
                               TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
@@ -318,7 +316,6 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
   ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
-
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -329,7 +326,6 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   ASSERT_EQ(1, flushed.size());
 
   ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-
                               TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
@@ -363,7 +359,6 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
   ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
-
                                 TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
@@ -375,7 +370,6 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   const auto& expected = flushed[0];
 
   ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-
                               TestEnv::MemoryRoot()};
   WrittenSegment sealed;
   {
@@ -476,7 +470,6 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   ASSERT_EQ(1, flushed.size());
 
   ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
-
                               TestEnv::MemoryRoot()};
   auto trx = piece_dir.Session();
   trx.SetHot(9);

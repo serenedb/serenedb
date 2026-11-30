@@ -59,22 +59,21 @@ Root::ptr MakePrunedPosting(
   }
   const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(&ctx.fetcher);
-  return Resolve<InputAxis>(
-    irs::detail::DocOf(own), [&]<typename Input> -> Root::ptr {
-      if (excludes.empty() && exclude_filters.empty()) {
-        return MakeShape<PrunedPosting, Input, utils::Empty>(
-          ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
-          segment, own, args);
-      }
-      return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
-        excludes, exclude_filters, nullptr, segment,
-        PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
-          return MakeShape<PrunedPosting, Input, Exclude>(
-            ctx, std::forward<decltype(negated)>(negated), meta, doc,
-            irs::detail::LayoutOf(own), segment, own, args);
-        });
-    });
+  return Resolve(irs::detail::DocOf(own), [&]<typename Input> -> Root::ptr {
+    if (excludes.empty() && exclude_filters.empty()) {
+      return MakeShape<PrunedPosting, Input, utils::Empty>(
+        ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
+        segment, own, args);
+    }
+    return irs::detail::BuildBlockExcludesOf<Root::ptr, Input>(
+      excludes, exclude_filters, nullptr, segment,
+      PrunedCandidates(meta.docs_count, ctx), meta.docs_count,
+      [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+        return MakeShape<PrunedPosting, Input, Exclude>(
+          ctx, std::forward<decltype(negated)>(negated), meta, doc,
+          irs::detail::LayoutOf(own), segment, own, args);
+      });
+  });
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,

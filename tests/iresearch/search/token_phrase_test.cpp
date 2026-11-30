@@ -871,11 +871,12 @@ class Index : public tests::FamilyIndex {
   template<typename Words>
   Index(std::span<const std::string> docs, std::type_identity<Words>,
         Layout layout = {}) {
-    auto writer =
-      _dir.Session({.scorer = layout.bounds,
-                    .fields = tests::FieldOptions(
-                      {}, DEFAULT_ROW_GROUP_SIZE, {},
-                      [](irs::field_id id) { return id + kNormBase; })});
+    auto writer = _dir.Session({
+      .scorer = layout.bounds,
+      .fields =
+        tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+                            [](irs::field_id id) { return id + kNormBase; }),
+    });
 
     Words plain;
     Words positional;

@@ -4845,7 +4845,7 @@ TEST(DirectoryTest, memory_segments_are_compacted_when_written) {
 }
 
 TEST(DirectoryTest, memory_segments_without_memory_to_compact_stay_in_blocks) {
-  if (!TestEnv::ArmFaultPoint("IndexWriter::CompactOutOfMemory")) {
+  if (!TestEnv::ArmFaultPoint("Segment::CompactOutOfMemory")) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };

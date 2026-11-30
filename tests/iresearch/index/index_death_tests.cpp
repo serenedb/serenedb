@@ -177,11 +177,11 @@ void IndexDeathTest::OpenReader(
   failure_registerer(fs);
 
   while (!fs.NoFailures()) {
-    ASSERT_SQL_ERROR(dir.Reopened().Read().Open(), ERRCODE_IO_ERROR);
+    ASSERT_SQL_ERROR(dir.Reopen().Read().Open(), ERRCODE_IO_ERROR);
   }
 
   // check data
-  auto reader = dir.Reopened().Read();
+  auto reader = dir.Reopen().Read();
 
   ASSERT_EQ(1, reader.size());
   ASSERT_EQ(2, reader.Docs());

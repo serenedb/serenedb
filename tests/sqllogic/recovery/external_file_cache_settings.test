@@ -5,7 +5,7 @@ control substitution on
 # read back the same, and RESET restores the limit.
 
 statement ok
-SET sdb_faults = 'IndexWriter::CompactOutOfMemory';
+SET sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok

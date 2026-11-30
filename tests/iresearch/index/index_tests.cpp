@@ -1229,8 +1229,8 @@ TEST_P(IndexTestCase, segment_column_user_system) {
     irs::IsSubsetOf(irs::IndexFeatures::Norm, field->meta().index_features));
   ASSERT_TRUE(irs::field_limits::valid(field->meta().norm));
 
-  // Per-field norm column is exposed through the SubReader::norms()
-  // provider (point reads only -- no iterator). Make sure the segment
+  // Per-field norm column is exposed through SegmentView::Norms()
+  // (point reads only -- no iterator). Make sure the segment
   // actually surfaces it before we move on to the cs read-back path.
   ASSERT_NE(nullptr, segment.Norms(field->meta().norm));
 

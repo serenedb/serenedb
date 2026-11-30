@@ -74,7 +74,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::vector<std::unique_ptr<ColumnReader>> columns,
                          SegmentNorms norms,
-                         std::unique_ptr<SegmentIndex> index,
+                         std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted);
 

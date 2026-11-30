@@ -909,7 +909,7 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     co_return {};
   }
   auto ann_writers = col_writer->TakeAnnWriters();
-  std::unique_ptr<const SegmentColumns> columns = col_writer->TakeReader();
+  auto columns = col_writer->TakeReader();
   auto norms = norms_writer.Commit(docs);
   std::optional<ReadContext> ivf_ctx;
   const auto cluster_readers =
@@ -980,7 +980,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
     MergeNorms(norms_writer, sources, field_meta_map, _field_options);
   auto norms = norms_writer.Commit(docs);
   auto columns = ConcatInMemory(_directory->Db(), sources, _field_options);
-  auto index = std::make_unique<SegmentIndex>();
+  auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,

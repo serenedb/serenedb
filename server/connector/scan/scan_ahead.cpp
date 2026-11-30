@@ -91,12 +91,19 @@ bool Cached(const irs::SegmentColumns& col_reader,
   });
 }
 
-void DeclareMorsels(ScanGlobalState& g, const AheadScratch& scratch,
-                    uint32_t begin, uint32_t end, uint64_t budget) {
+void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
+                  uint32_t begin, uint32_t end, uint64_t budget) {
   auto& extents = scratch.extents;
-  for (auto i = begin; i < end && budget != 0;) {
-    const auto run_end = std::min(end, g.morsels.RunEnd(i));
-    const auto seg = g.morsels[i].seg;
+  if (begin >= end) {
+    return;
+  }
+  for (auto run = g.units.RunOf(begin), i = begin; i < end && budget != 0;
+       ++run) {
+    const auto run_end = std::min(end, g.units.RunEnd(run));
+    if (i >= run_end) {
+      continue;
+    }
+    const auto seg = g.units.At(run, i).seg;
     const auto& sub = g.reader[seg];
     SDB_ASSERT(sub.Docs() != 0);
     const auto& columns = sub.Base().Columns();
@@ -106,9 +113,8 @@ void DeclareMorsels(ScanGlobalState& g, const AheadScratch& scratch,
     scratch.checks.Clear();
     extents.clear();
     for (; i < run_end && budget != 0 && !dead; ++i) {
-      const auto morsel = g.morsels[i];
-      for (auto rg = morsel.rg_begin; rg != morsel.rg_end && budget != 0;
-           ++rg) {
+      const auto unit = g.units.At(run, i);
+      for (auto rg = unit.rg_begin; rg != unit.rg_end && budget != 0; ++rg) {
         --budget;
         const auto kept = extents.size();
         const auto group = RowGroupRows(groups, rg);
@@ -141,46 +147,54 @@ void DeclareMorsels(ScanGlobalState& g, const AheadScratch& scratch,
   }
 }
 
-uint64_t RowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end) {
-  uint64_t rgs = 0;
-  for (auto i = from; i < end; ++i) {
-    const auto morsel = g.morsels[i];
-    rgs += morsel.rg_end - morsel.rg_begin;
+uint32_t WalkRowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end,
+                       uint64_t budget, uint64_t& rgs) {
+  if (from >= end) {
+    return from;
   }
-  return rgs;
-}
-
-uint32_t AheadMorsels(const ScanGlobalState& g, uint32_t from, uint32_t end,
-                      uint64_t budget) {
-  uint64_t rgs = 0;
   auto i = from;
-  for (; i < end && rgs < budget; ++i) {
-    const auto morsel = g.morsels[i];
-    rgs += morsel.rg_end - morsel.rg_begin;
+  for (auto run = g.units.RunOf(from); i < end && rgs < budget; ++run) {
+    for (const auto run_end = std::min(end, g.units.RunEnd(run));
+         i < run_end && rgs < budget; ++i) {
+      const auto unit = g.units.At(run, i);
+      rgs += unit.rg_end - unit.rg_begin;
+    }
   }
   return i;
 }
 
+uint64_t RowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end) {
+  uint64_t rgs = 0;
+  WalkRowGroups(g, from, end, std::numeric_limits<uint64_t>::max(), rgs);
+  return rgs;
+}
+
+uint32_t AheadUnits(const ScanGlobalState& g, uint32_t from, uint32_t end,
+                    uint64_t budget) {
+  uint64_t rgs = 0;
+  return WalkRowGroups(g, from, end, budget, rgs);
+}
+
 void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {
-  const auto claimed = g.morsels.Claimed();
-  const auto end = AheadMorsels(g, claimed, g.morsels.Size(), g.ahead_rgs);
-  const auto from = std::max(Claim(g.ahead_morsel, end), claimed);
+  const auto claimed = g.units.Claimed();
+  const auto end = AheadUnits(g, claimed, g.units.Size(), g.ahead_rgs);
+  const auto from = std::max(Claim(g.ahead_unit, end), claimed);
   if (from < end) {
-    DeclareMorsels(g, scratch, from, end,
-                   g.ahead_rgs - RowGroups(g, claimed, from));
+    DeclareUnits(g, scratch, from, end,
+                 g.ahead_rgs - RowGroups(g, claimed, from));
   }
 }
 
 void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
   if (g.Ordered()) {
-    const auto end = AheadMorsels(g, 0, g.morsels.Size(), g.ahead_rgs);
-    DeclareMorsels(g, scratch, 0, end, g.ahead_rgs);
+    const auto end = AheadUnits(g, 0, g.units.Size(), g.ahead_rgs);
+    DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
     return;
   }
   const auto rgs = std::max<uint64_t>(1, g.ahead_rgs / g.workers);
   for (uint32_t w = 0; w != g.workers; ++w) {
-    const auto slice = g.morsels.SliceOf(w);
-    DeclareMorsels(g, scratch, slice.next, slice.end, rgs);
+    const auto slice = g.units.SliceOf(w);
+    DeclareUnits(g, scratch, slice.next, slice.end, rgs);
   }
 }
 
@@ -192,9 +206,10 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
   if (g.Ordered()) {
     return unit.rg_end;
   }
-  const auto own = ScanMorsels::Unpack(l.slot->load(std::memory_order_relaxed));
+  const auto own = ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
   return own.end > own.next
-           ? std::max(unit.rg_end, g.morsels[own.end - 1].rg_end)
+           ? std::max(unit.rg_end,
+                      g.units.At(l.claimed_run, own.end - 1).rg_end)
            : unit.rg_end;
 }
 

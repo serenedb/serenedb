@@ -66,7 +66,7 @@ inline constexpr irs::field_id kFieldId = 1;
 // body_anl field. Original supports many fields (title, date, id, body
 // in several variants, with payloads); the bench needs none of that.
 
-// Field interface, matches tests::Ifield contract that IndexWriter
+// Field interface, matches tests::Ifield contract that SegmentWriter
 // expects.
 struct IField {
   using ptr = std::shared_ptr<IField>;

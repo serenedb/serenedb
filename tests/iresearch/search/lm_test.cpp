@@ -214,9 +214,7 @@ namespace {
 
 // Helper: run a filter with the given scorer and return {doc_id -> score}.
 std::map<irs::doc_id_t, irs::score_t> RunQuery(
-  std::span<const irs::SegmentView> index,
-
-  irs::Scorer& scorer) {
+  std::span<const irs::SegmentView> index, irs::Scorer& scorer) {
   irs::ByTerm filter;
   *filter.mutable_field_id() = kBodyFieldId;
   filter.mutable_options()->term =

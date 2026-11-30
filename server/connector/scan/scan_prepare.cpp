@@ -76,7 +76,7 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
   }
   if (!g.stats_barrier.Released()) {
     absl::Cleanup abandon = [&g] { g.stats_barrier.Abandon(); };
-    for (ScanMorsels::Range range; g.prepare.ClaimOne(range);) {
+    for (ScanUnits::Range range; g.prepare.ClaimOne(range);) {
       for (; range.next != range.end; ++range.next) {
         const auto seg = g.prepare[range.next].seg;
         EnsureSegmentQuery(g, &l, seg);

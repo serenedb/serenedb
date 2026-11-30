@@ -56,16 +56,14 @@ class ParallelForTask final : public duckdb::BaseExecutorTask {
                   size_t count, Body& body)
     : BaseExecutorTask{executor}, _next{next}, _count{count}, _body{body} {}
 
-  void ExecuteTask() final {
-    for (auto i = _next.fetch_add(1, std::memory_order_relaxed); i < _count;
-         i = _next.fetch_add(1, std::memory_order_relaxed)) {
-      try {
-        _body(i);
-      } catch (...) {
-        _next.store(_count, std::memory_order_relaxed);
-        throw;
-      }
+  void ExecuteTask() final try {
+    for (size_t i;
+         (i = _next.fetch_add(1, std::memory_order_relaxed)) < _count;) {
+      _body(i);
     }
+  } catch (...) {
+    _next.store(_count, std::memory_order_relaxed);
+    throw;
   }
 
   std::string TaskType() const final { return "ParallelFor"; }

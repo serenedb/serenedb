@@ -40,24 +40,23 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
   const auto& lead = irs::detail::FieldOf(required, nullptr);
   const auto* const doc = irs::detail::DocOf(lead);
   const auto size = optional.size() + 1;
-  return Resolve<InputAxis>(
-    irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
-      using Lead = PostingPrunedLead<Input>;
-      using Clause = PostingPrunedClause<Input>;
-      const auto init = [&](auto& leaf, size_t i) {
-        const auto& posting = i == 0 ? required : optional[i - 1];
-        const auto& own = *posting.state.reader;
-        SDB_ASSERT(irs::detail::DocOf(own) == doc);
-        leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                     segment, own, posting.Args(&ctx.fetcher));
-      };
-      if (size == 2) {
-        return MakeShape<PrunedReqOpt, Lead, PrunedLeaves<Clause, 1>>(
-          ctx, ctx.fetcher, size, init);
-      }
-      return MakeShape<PrunedReqOpt, Lead, PrunedLeaves<Clause>>(
+  return Resolve(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
+    using Lead = PostingPrunedLead<Input>;
+    using Clause = PostingPrunedClause<Input>;
+    const auto init = [&](auto& leaf, size_t i) {
+      const auto& posting = i == 0 ? required : optional[i - 1];
+      const auto& own = *posting.state.reader;
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
+                   segment, own, posting.Args(&ctx.fetcher));
+    };
+    if (size == 2) {
+      return MakeShape<PrunedReqOpt, Lead, PrunedLeaves<Clause, 1>>(
         ctx, ctx.fetcher, size, init);
-    });
+    }
+    return MakeShape<PrunedReqOpt, Lead, PrunedLeaves<Clause>>(ctx, ctx.fetcher,
+                                                               size, init);
+  });
 }
 
 }  // namespace irs::top

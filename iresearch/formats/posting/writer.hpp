@@ -470,9 +470,11 @@ inline void PostingsWriter::EndTerm(PostingMeta& meta) {
     meta.doc_delta = static_cast<uint32_t>(index_start);
     ApplyToWriter([&](auto& writer) { writer.Take(2, _index.Root()); });
     _index.Write(_doc_out.Get(),
-                 {.pos = IsSubsetOf(IndexFeatures::Pos, _features),
-                  .offs = IsSubsetOf(IndexFeatures::Offs, _features),
-                  .bounds = _valid_writer != nullptr});
+                 {
+                   .pos = IsSubsetOf(IndexFeatures::Pos, _features),
+                   .offs = IsSubsetOf(IndexFeatures::Offs, _features),
+                   .bounds = _valid_writer != nullptr,
+                 });
   }
 
   if (IsSubsetOf(IndexFeatures::Pos, _features) &&

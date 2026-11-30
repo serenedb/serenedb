@@ -569,14 +569,13 @@ TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
         expected.push_back(irs::doc_limits::min() + i);
       }
     }
-    irs::Resolve(*doc, [&]<typename Input> {
+    irs::Resolve(doc, [&]<typename Input> {
       using Leaf = irs::detail::PostingLead<Input>;
       const auto make = [&] {
         return std::make_unique<irs::lead::DisjointDisjunction<Leaf>>(
           metas.size(), [&](Leaf& leaf, size_t i) {
             leaf.Prepare(
               metas[i], doc, irs::detail::LayoutOf(*field),
-
               metas[i].docs_count != 1 && irs::detail::BoundsOf(*field));
           });
       };

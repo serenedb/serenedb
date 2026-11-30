@@ -166,7 +166,6 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
 }
 
 void CollectField(const SegmentView& segment, const FieldPlan& field,
-
                   const std::map<doc_id_t, size_t>& rows,
                   PostingsDigest& digest, TermMap* exact) {
   const auto* mask = segment.Deleted();
@@ -304,10 +303,10 @@ class IndexUnderTest {
   ::tests::IndexDir _dir{DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
   ::tests::IndexOptions _options{
-    .fields = ::tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
-                                    [](field_id id) -> field_id {
-                                      return static_cast<field_id>(id + 1000);
-                                    })};
+    .fields = ::tests::FieldOptions(
+      {}, DEFAULT_ROW_GROUP_SIZE, {},
+      [](field_id id) -> field_id { return static_cast<field_id>(id + 1000); }),
+  };
 };
 
 void WriteBlock(::irs::SegmentSession& trx, irs::analysis::Tokenizer& tokenizer,

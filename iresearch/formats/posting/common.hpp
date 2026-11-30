@@ -34,6 +34,7 @@
 #include <duckdb/storage/external_file_cache/memory_reader.hpp>
 #include <functional>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -121,8 +122,9 @@ struct InputAxis : Axis<InputKey::Mapped, InputKey::Stream> {
   }
 };
 
-template<>
-struct AxisFor<duckdb::InputFile> {
+template<typename T>
+  requires std::is_same_v<std::remove_const_t<T>, duckdb::InputFile>
+struct AxisFor<T*> {
   using Type = InputAxis;
 };
 

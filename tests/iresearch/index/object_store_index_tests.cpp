@@ -95,7 +95,7 @@ TEST(ObjectStoreIndexTest, a_single_block_field_prefetches_nothing) {
       dir.Commit(writer);
     }
   }
-  const auto restarted = dir.Reopened();
+  const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
   reader.Open();
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
@@ -132,7 +132,7 @@ TEST(ObjectStoreIndexTest, prefetched_term_blocks_serve_the_lookups) {
       dir.Commit(writer);
     }
   }
-  const auto restarted = dir.Reopened();
+  const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
   reader.Open();
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
@@ -943,7 +943,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
       dir.Commit(writer);
     }
   }
-  const auto restarted = dir.Reopened();
+  const auto restarted = dir.Reopen();
   const auto reader = restarted.Read();
   ASSERT_EQ(kSegments, reader.size());
   uint64_t blocks = 0;

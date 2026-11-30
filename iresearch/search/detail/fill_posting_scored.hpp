@@ -32,7 +32,7 @@ namespace irs::detail {
 template<typename Result, typename P = NoPins, typename Make>
 Result ResolveFillScored(const duckdb::InputFile* doc, bool per_doc,
                          ScoreMergeType merge, Make&& make) {
-  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result {
+  return Resolve<P>(doc, [&]<typename Input> -> Result {
     using Plain = PlainFillScored<Input>;
     return Resolve<P>(merge, [&]<ScoreMergeType M> -> Result {
       return Resolve<PerDocAxis, P>(per_doc, [&]<bool PerDoc> -> Result {
@@ -47,7 +47,7 @@ Result ResolveFillScored(const duckdb::InputFile* doc, bool per_doc,
 template<typename Result, typename P = NoPins, typename Make>
 Result ResolveCountScored(const duckdb::InputFile* doc, bool per_doc,
                           ScoreMergeType merge, Make&& make) {
-  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Result {
+  return Resolve<P>(doc, [&]<typename Input> -> Result {
     using Plain = PlainCountScored<Input>;
     return Resolve<P>(merge, [&]<ScoreMergeType M> -> Result {
       return Resolve<PerDocAxis, P>(per_doc, [&]<bool PerDoc> -> Result {

@@ -20,11 +20,11 @@
 
 // Microbenchmark: the posting decode paths, one block encoding per shape.
 //
-// Built through `irs::IndexWriter` and driven through filters, so nothing here
-// touches the codec's internals -- but the corpus is chosen so that a given
-// term's blocks all take one encoding, and the index is committed exactly once
-// with no compaction, so a run measures one path and not a mixture. What each
-// shape gets out of `WriteTailDelta`, which picks the smallest encoding:
+// Built through `irs::SegmentSession` and driven through filters, so nothing
+// here touches the codec's internals -- but the corpus is chosen so that a
+// given term's blocks all take one encoding, and the index is committed exactly
+// once with no compaction, so a run measures one path and not a mixture. What
+// each shape gets out of `WriteTailDelta`, which picks the smallest encoding:
 //
 //   run    -- every document but one   -> deltas all 1, nothing on disk
 //                                         (`de_delta_all_equal_to_1`)

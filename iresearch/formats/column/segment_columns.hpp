@@ -65,7 +65,6 @@ class SegmentColumns final {
                  duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  std::vector<std::unique_ptr<ColumnReader>> columns);
-  ~SegmentColumns();
 
   SegmentColumns(const SegmentColumns&) = delete;
   SegmentColumns& operator=(const SegmentColumns&) = delete;

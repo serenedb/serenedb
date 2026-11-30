@@ -50,8 +50,6 @@ SegmentSession::SegmentSession(
     _ids{&ids},
     _limits{limits} {}
 
-SegmentSession::~SegmentSession() = default;
-
 SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   SDB_ASSERT(Valid());
   if (!_writer) {
@@ -104,7 +102,7 @@ void SegmentSession::FlushWriter() {
   if (_writer->Docs() == 0) {
     return;
   }
-  SDB_IF_FAILURE("IndexWriter::Flush") {
+  SDB_IF_FAILURE("SegmentSession::Flush") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   auto written = _writer->Flush();

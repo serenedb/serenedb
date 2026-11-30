@@ -452,11 +452,13 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   const auto first_map = w.own_maps.size();
   for (const auto& segment : trx->Flush(/*sync=*/true)) {
     const auto docs = segment.segment->Docs();
-    w.own_maps.push_back({.source = rows_id,
-                          .target = segment.segment->Id(),
-                          .mask = mask,
-                          .rank_begin = rank,
-                          .rank_end = static_cast<irs::doc_id_t>(rank + docs)});
+    w.own_maps.push_back({
+      .source = rows_id,
+      .target = segment.segment->Id(),
+      .mask = mask,
+      .rank_begin = rank,
+      .rank_end = static_cast<irs::doc_id_t>(rank + docs),
+    });
     rank += docs;
     w.own_segments.push_back(segment);
   }
@@ -756,12 +758,17 @@ ReadView Writes::Read(duckdb::ClientContext& context, Store& store) {
   if (auto* w = FindStoreWrites(store.GetId())) {
     const auto& pin = EnsurePin(context, *w);
     return {
-      .version = &pin.Version(), .state = pin.state, .manifest = pin.manifest};
+      .version = &pin.Version(),
+      .state = pin.state,
+      .manifest = pin.manifest,
+    };
   }
   const auto& version = table.VersionAt(Snapshot(), _walks);
-  return {.version = version.state.get(),
-          .state = version.state.get(),
-          .manifest = version.state->manifest.get()};
+  return {
+    .version = version.state.get(),
+    .state = version.state.get(),
+    .manifest = version.state->manifest.get(),
+  };
 }
 
 bool Writes::HasOwnWrites(const Store& store) {
@@ -1166,9 +1173,11 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
     std::vector<KeyProbe::Segment> segments;
     for (const auto& unit : now.Segments()) {
       if (added(unit.segment->Id())) {
-        segments.push_back({.unit = unit.segment->Id(),
-                            .sub = *unit.segment,
-                            .removed = unit.removed});
+        segments.push_back({
+          .unit = unit.segment->Id(),
+          .sub = *unit.segment,
+          .removed = unit.removed,
+        });
       }
     }
     if (segments.empty()) {
@@ -2111,15 +2120,18 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     if (!w.prepared) {
       continue;
     }
-    w.commit = StoreCommit{.piece = std::move(w.piece),
-                           .segments = std::move(w.own_segments),
-                           .removals = std::move(w.changes.removals),
-                           .patches = std::move(w.changes.patches),
-                           .manifest = std::move(w.manifest)};
+    w.commit = StoreCommit{
+      .piece = std::move(w.piece),
+      .segments = std::move(w.own_segments),
+      .removals = std::move(w.changes.removals),
+      .patches = std::move(w.changes.patches),
+      .manifest = std::move(w.manifest),
+    };
     if (Logged(w)) {
-      sections.push_back(
-        {.owner = w.owner,
-         .delta = w.store->CommitDelta(w.commit, std::move(w.rows))});
+      sections.push_back({
+        .owner = w.owner,
+        .delta = w.store->CommitDelta(w.commit, std::move(w.rows)),
+      });
     }
   }
   return sections;

@@ -136,7 +136,6 @@ inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
 }
 
 inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
-
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,

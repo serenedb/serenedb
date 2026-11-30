@@ -399,8 +399,10 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
       it->patch = irs::ColumnPatch::Merge(it->patch.get(), *patch, parallel);
     } else {
       patches.insert(
-        it, {.field = field,
-             .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel)});
+        it, {
+              .field = field,
+              .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel),
+            });
     }
   }
 }
@@ -911,9 +913,10 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   resolved->groups.reserve(mapped.size());
   for (auto& [id, docs] : mapped) {
     if (!docs.Empty()) {
-      resolved->groups.push_back(
-        {.segment = id,
-         .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical)});
+      resolved->groups.push_back({
+        .segment = id,
+        .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
+      });
     }
   }
   return resolved;
@@ -1300,7 +1303,7 @@ void Store::Reopen(Tick tick, std::span<const uint64_t> units) {
       continue;
     }
     auto unit = std::make_shared<StoreEntry>(*next->entries[i]);
-    unit->segment = unit->segment->Reopened();
+    unit->segment = unit->segment->Reopen();
     next->entries[i] = std::move(unit);
     reopened = true;
   }

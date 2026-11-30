@@ -43,7 +43,7 @@ Result Build(NGramKind<M>, const NGramSimilarityQuery& query, uint64_t, F&& f) {
   const auto& h = state.handles;
   const std::span metas{state.metas.data(), state.metas.size()};
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
-    return Resolve<InputAxis>(h.doc, [&]<typename Input> {
+    return Resolve(h.doc, [&]<typename Input> {
       using Leaf = PostingPos<Input, Bounds>;
       return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(
         metas.size(), [&]<size_t N> {

@@ -38,13 +38,12 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
   }
   const auto& own = *posting.state.reader;
   const auto* const in = detail::DocOf(own);
-  return Resolve<InputAxis>(
-    detail::DocOf(own), [&]<typename Input> -> Root::ptr {
-      auto root = memory::make_managed<Posting<Input>>();
-      root->Prepare(meta, in, detail::LayoutOf(own), detail::BoundsOf(own),
-                    detail::FreqOf(own));
-      return root;
-    });
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Root::ptr {
+    auto root = memory::make_managed<Posting<Input>>();
+    root->Prepare(meta, in, detail::LayoutOf(own), detail::BoundsOf(own),
+                  detail::FreqOf(own));
+    return root;
+  });
 }
 
 }  // namespace irs::docs

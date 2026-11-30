@@ -182,7 +182,8 @@ class ReindexRemovesTest : public ::testing::Test {
   ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
-      [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize)};
+      [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize),
+  };
 };
 
 TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {

@@ -90,7 +90,6 @@ class StoreVersion {
   StoreVersion() = default;
   StoreVersion(const StoreVersion& other);
   StoreVersion& operator=(const StoreVersion&) = delete;
-  ~StoreVersion();
 
   void Seal(const StoreVersion* prev);
   void SealView();

@@ -95,8 +95,10 @@ tests::IndexOptions MakeWriterOptions(
     }
     return col;
   };
-  return {.fields = tests::FieldOptions(std::move(columns), row_group_size,
-                                        std::move(anns))};
+  return {
+    .fields =
+      tests::FieldOptions(std::move(columns), row_group_size, std::move(anns)),
+  };
 }
 
 void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
@@ -164,7 +166,6 @@ void AssertQuantizedPath(const ::tests::IndexDir& dir,
   ASSERT_EQ(irs::AnnKind::Ivf, ann->Kind());
   const auto idx_file =
     dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt),
-
              duckdb::MappedFileAccess::RANDOM);
   ASSERT_TRUE(idx_file);
   duckdb::InputFileReader idx_in{*idx_file};

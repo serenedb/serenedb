@@ -20,55 +20,26 @@
 
 #pragma once
 
-#include <memory>
-#include <optional>
 #include <span>
-#include <vector>
 
-#include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment.hpp"
-#include "iresearch/utils/blocking_once.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/index/segment_patches.hpp"
 
 namespace irs {
-
-class SegmentPatches {
- public:
-  explicit SegmentPatches(std::vector<FieldPatch> fields);
-  SegmentPatches(const SegmentPatches&) = delete;
-  SegmentPatches& operator=(const SegmentPatches&) = delete;
-  ~SegmentPatches();
-
-  std::span<const FieldPatch> Fields() const noexcept { return _fields; }
-  doc_id_t Docs() const noexcept { return _docs; }
-
-  std::span<const ColumnReader* const> Columns(const Segment& segment) const {
-    return Get(segment).columns;
-  }
-  const ColumnReader* Column(const Segment& segment, field_id field) const;
-
- private:
-  struct Overlay {
-    std::vector<std::unique_ptr<const ColumnReader>> patched;
-    std::vector<const ColumnReader*> columns;
-    containers::FlatHashMap<field_id, const ColumnReader*> by_field;
-  };
-
-  const Overlay& Get(const Segment& segment) const;
-
-  std::vector<FieldPatch> _fields;
-  doc_id_t _docs = 0;
-  mutable BlockingOnce _built;
-  mutable std::optional<Overlay> _overlay;
-};
 
 class SegmentView {
  public:
   SegmentView(const Segment& segment, const DocumentMask* deleted,
-              const SegmentPatches* patches, uint64_t first) noexcept;
+              const SegmentPatches* patches, uint64_t first) noexcept
+    : _segment{&segment},
+      _deleted{deleted},
+      _patches{patches},
+      _first{first},
+      _live{static_cast<doc_id_t>(segment.Docs() -
+                                  (deleted ? deleted->Count() : 0))} {}
 
   static const SegmentView& Empty();
 

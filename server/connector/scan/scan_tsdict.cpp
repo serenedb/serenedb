@@ -413,8 +413,10 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
       const auto* nulls =
         known
           ? nullptr
-          : _seg->Field(_field->field_id, {.layout = _field->layout,
-                                           .member = irs::DictMember::Nulls});
+          : _seg->Field(_field->field_id, {
+                                            .layout = _field->layout,
+                                            .member = irs::DictMember::Nulls,
+                                          });
       if (nulls) {
         slot->Nulls().fetch_add(NullDocs(*nulls, count_all),
                                 std::memory_order_relaxed);

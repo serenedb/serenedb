@@ -90,7 +90,8 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
                                      uint64_t file_size) {
   NormColumnSpec spec{
-    .id = static_cast<field_id>(in.ReadProperty<uint64_t>(0, "id"))};
+    .id = static_cast<field_id>(in.ReadProperty<uint64_t>(0, "id")),
+  };
   auto& meta = spec.meta;
   in.ReadList(1, "regions",
               [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -123,8 +124,6 @@ SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
     _columns.push_back(std::move(column));
   }
 }
-
-SegmentNorms::~SegmentNorms() = default;
 
 const NormColumnReader* SegmentNorms::Column(field_id id) const noexcept {
   const auto it = _by_id.find(id);

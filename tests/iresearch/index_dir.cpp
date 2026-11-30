@@ -68,9 +68,11 @@ irs::WrittenSegment MakeSegment(
       irs::DuckDBEngine::Instance().instance(),
       std::vector<std::unique_ptr<irs::ColumnReader>>{});
   }
-  irs::WrittenSegment written{.segment = std::make_shared<const irs::Segment>(
-                                id, docs, bytes, std::move(columns),
-                                std::make_unique<const irs::SegmentIndex>())};
+  irs::WrittenSegment written{
+    .segment = std::make_shared<const irs::Segment>(
+      id, docs, bytes, std::move(columns),
+      std::make_unique<const irs::SegmentIndex>()),
+  };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
     deleted.AddRange(irs::doc_limits::min(),
@@ -185,16 +187,17 @@ size_t Reader::Merge(
   return candidates.size();
 }
 
-Reader Reader::Reopened(
+Reader Reader::Reopen(
   const std::shared_ptr<const irs::SegmentDirectory>& directory) const {
   Reader reopened;
   reopened._segments.reserve(_segments.size());
   for (const auto& [segment, deleted] : _segments) {
     SDB_ASSERT(!segment->InMemory());
-    reopened._segments.push_back(
-      {.segment = std::make_shared<const irs::Segment>(
-         directory, segment->Docs(), segment->Files()),
-       .deleted = deleted});
+    reopened._segments.push_back({
+      .segment = std::make_shared<const irs::Segment>(
+        directory, segment->Docs(), segment->Files()),
+      .deleted = deleted,
+    });
   }
   reopened.Rebuild();
   return reopened;
@@ -388,11 +391,11 @@ IndexDir IndexDir::Over(duckdb::FileSystem& fs) const {
   return result;
 }
 
-IndexDir IndexDir::Reopened() const {
+IndexDir IndexDir::Reopen() const {
   IndexDir reopened{Db(), Fs(), Root()};
   reopened._state->owner = false;
 
-  auto committed = Read().Reopened(reopened.Directory());
+  auto committed = Read().Reopen(reopened.Directory());
   for (const auto& segment : committed) {
     irs::ReserveSegmentId(reopened.SegmentIds(), segment.Id());
   }

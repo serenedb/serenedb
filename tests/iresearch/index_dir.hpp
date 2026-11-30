@@ -64,7 +64,10 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
 struct IndexOptions {
   irs::SegmentWriterOptions Writer() const noexcept {
     return {
-      .scorer = scorer, .field_options = fields.get(), .ann_env = ann_env};
+      .scorer = scorer,
+      .field_options = fields.get(),
+      .ann_env = ann_env,
+    };
   }
 
   irs::ScorerPtr scorer = nullptr;
@@ -109,7 +112,7 @@ class Reader {
                const irs::SegmentWriterOptions& options, uint64_t id,
                std::span<const irs::SegmentView* const> candidates,
                const irs::MergeWriter::FlushProgress& progress);
-  Reader Reopened(
+  Reader Reopen(
     const std::shared_ptr<const irs::SegmentDirectory>& directory) const;
 
  private:
@@ -174,7 +177,7 @@ class IndexDir {
   Reader Read() const;
 
   IndexDir Over(duckdb::FileSystem& fs) const;
-  IndexDir Reopened() const;
+  IndexDir Reopen() const;
 
  private:
   struct Segments {

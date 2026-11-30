@@ -221,8 +221,6 @@ StoreVersion::StoreVersion(const StoreVersion& other)
     layout{other.layout},
     memory_end{other.memory_end} {}
 
-StoreVersion::~StoreVersion() = default;
-
 size_t StoreVersion::Find(uint64_t id) const noexcept {
   for (size_t i = 0; i != entries.size(); ++i) {
     if (entries[i]->Id() == id) {
@@ -313,7 +311,8 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
           ColumnStatsEntry{
             .merged = column.merged->ToUnique(),
             .distinct = column.distinct ? column.distinct->Copy() : nullptr,
-            .docs = column.docs});
+            .docs = column.docs,
+          });
       }
       for (const auto& segment : removed) {
         RemoveColumns(_columns, segment);
@@ -480,11 +479,13 @@ void StoreVersion::AddTerms(Terms& terms, const irs::SegmentView& segment,
         continue;
       }
       auto& segments = terms[std::pair{id, field->meta().dict}].segments;
-      const SegmentTerms added{.field = field,
-                               .min = field->min(),
-                               .max = field->max(),
-                               .terms = field->size(),
-                               .docs = field->docs_count()};
+      const SegmentTerms added{
+        .field = field,
+        .min = field->min(),
+        .max = field->max(),
+        .terms = field->size(),
+        .docs = field->docs_count(),
+      };
       if (keep_sorted) {
         segments.insert(absl::c_upper_bound(segments, added, kByMin), added);
       } else {

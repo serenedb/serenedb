@@ -311,7 +311,7 @@ Result BuildExcludeProbes(std::span<const Term> metas,
           }));
       };
       if constexpr (std::is_void_v<Input>) {
-        return Resolve<InputAxis, P>(doc, concrete);
+        return Resolve<P>(doc, concrete);
       } else {
         return concrete.template operator()<Input>();
       }

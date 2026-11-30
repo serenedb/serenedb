@@ -28,6 +28,7 @@
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 
@@ -201,16 +202,15 @@ inline TermPostings::ptr PostingsReader::Postings(
   return IteratorImpl(
     field_features, required_features,
     [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return Resolve<InputAxis>(
+      return Resolve(
         _doc_file.get(), [&]<typename InputType> -> TermPostings::ptr {
           using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
           if (!reuse) {
             reuse = memory::make_managed<Stream>();
           }
-          SDB_ASSERT(dynamic_cast<Stream*>(reuse.get()) != nullptr);
-          static_cast<Stream&>(*reuse).Prepare(meta, _doc_file.get(),
-                                               _pos_file.get(), _pay_file.get(),
-                                               has_score_bounds);
+          utils::downCast<Stream>(*reuse).Prepare(
+            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+            has_score_bounds);
           return std::move(reuse);
         });
     });

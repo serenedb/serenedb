@@ -45,7 +45,6 @@ class SegmentNorms final {
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
-  ~SegmentNorms();
 
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
   const NormColumnReader* Column(field_id id) const noexcept;

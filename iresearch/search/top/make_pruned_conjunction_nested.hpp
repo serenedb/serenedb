@@ -227,7 +227,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     irs::detail::FieldOf(clauses.front().terms.front(), nullptr));
   const bool posting_lead = clauses.front().terms.size() == 1;
   const auto size = clauses.size();
-  return Resolve<InputAxis, P>(doc, [&]<typename Input> -> Root::ptr {
+  return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedClause<Input>;
     using Group = probe::OrLeaves<Leaf, 0, true>;
     using Window =

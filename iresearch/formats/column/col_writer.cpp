@@ -48,8 +48,6 @@
 
 namespace irs {
 
-namespace {}  // namespace
-
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
   : _tracker{tracker},
@@ -249,7 +247,8 @@ bool ColWriter::Commit(uint64_t target_row,
   }
   ColFooter footer;
   if (Empty() && !_out) {
-    _reader = std::make_unique<SegmentColumns>(*_db, nullptr, ColFooter{});
+    _reader =
+      std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
     _committed = true;
     return true;
   }
@@ -287,8 +286,8 @@ bool ColWriter::Commit(uint64_t target_row,
     });
   auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
   _out.reset();
-  _reader =
-    std::make_unique<SegmentColumns>(*_db, std::move(file), std::move(footer));
+  _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
+                                                   std::move(footer));
   _committed = true;
   return true;
 }

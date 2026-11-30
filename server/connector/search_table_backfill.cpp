@@ -615,10 +615,12 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
       if (member.keep && row == 0 && end == docs) {
         out[slice].kept.push_back(member);
       } else {
-        out[slice].pieces.push_back({.segment = member.segment,
-                                     .entry = member.entry,
-                                     .begin = row,
-                                     .end = end});
+        out[slice].pieces.push_back({
+          .segment = member.segment,
+          .entry = member.entry,
+          .begin = row,
+          .end = end,
+        });
       }
       row = end;
     }
@@ -905,8 +907,10 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
            shard.LastWrite() > transaction.Snapshot();
   };
   const bool adopt = !target.added.empty() || !newer();
-  KeepPlan keep{.part = target.added.empty() ? irs::SegmentPart::Columns
-                                             : irs::SegmentPart::Index};
+  KeepPlan keep{
+    .part = target.added.empty() ? irs::SegmentPart::Columns
+                                 : irs::SegmentPart::Index,
+  };
   if (keep.part == irs::SegmentPart::Columns) {
     const auto config = shard.Config();
     keep.stored = StoredColumns(*config);
@@ -934,9 +938,11 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       }
       live += sub.LiveDocs();
       if (unlimited || bytes < target.group_bytes) {
-        group.push_back({.segment = &sub,
-                         .entry = reader->entries[i].get(),
-                         .keep = Keeps(keep, sub)});
+        group.push_back({
+          .segment = &sub,
+          .entry = reader->entries[i].get(),
+          .keep = Keeps(keep, sub),
+        });
         bytes += sub.Base().Bytes();
       }
     }

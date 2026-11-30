@@ -594,7 +594,7 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
 double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::FunctionData*,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
-  return gstate_p->Cast<ScanGlobalState>().morsels.Progress();
+  return gstate_p->Cast<ScanGlobalState>().units.Progress();
 }
 
 void IResearchSetScanOrder(

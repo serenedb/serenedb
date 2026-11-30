@@ -67,7 +67,7 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
         if (detail::ScoresPerDocTerm(posting)) {
           const auto& own = *posting.state.reader;
           const auto* const doc = detail::DocOf(own);
-          return Resolve<InputAxis, P>(
+          return Resolve<P>(
             detail::DocOf(own), [&]<typename Input> -> Node::ptr {
               return make
                 .template operator()<detail::PostingProbeScored<Input>>(

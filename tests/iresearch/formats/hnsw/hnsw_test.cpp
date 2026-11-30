@@ -557,7 +557,7 @@ TEST_P(HnswIndexTest, SerializedGraphSurvivesReopen) {
   auto filter = MakeKnnFilter(vecs[0], metric, Quant(), 64);
   const auto first = RunKnn(reader, filter);
   ASSERT_FALSE(first.empty());
-  const auto reopened_dir = dir.Reopened();
+  const auto reopened_dir = dir.Reopen();
   auto reopened = reopened_dir.Read();
   auto filter2 = MakeKnnFilter(vecs[0], metric, Quant(), 64);
   const auto second = RunKnn(reopened, filter2);
@@ -1180,7 +1180,7 @@ TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {
       EXPECT_GE(static_cast<double>(hits) / static_cast<double>(total), 0.95)
         << "metric " << static_cast<int>(metric);
     }
-    const auto reopened = dir.Reopened();
+    const auto reopened = dir.Reopen();
     auto writer = reopened.Session(
       MakeWriterOptions(metric, irs::VectorQuantization::None, 0, kD));
     const auto loaded = SegmentBases(reopened.Read());

@@ -52,8 +52,7 @@ std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 
 // Convenience: construct a new-cs Reader. Returns nullptr if the `.col`
-// file does not exist (test still needs to react -- the production
-// SegmentReader does the same check via `Has*` on the result).
+// file does not exist.
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name);
 

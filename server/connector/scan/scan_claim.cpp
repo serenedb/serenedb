@@ -63,7 +63,8 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
     .begin = irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.begin),
     .end = rows.end == reader[unit.seg].Docs()
              ? irs::doc_limits::eof()
-             : irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.end)};
+             : irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.end),
+  };
 }
 
 irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
@@ -75,7 +76,7 @@ irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
   return static_cast<irs::doc_id_t>(rg_size);
 }
 
-void ScanMorsels::Seal(size_t segments, uint32_t workers) {
+void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _workers = std::max(workers, 1U);
   _left = std::make_unique<std::atomic_uint32_t[]>(segments);
   for (const auto& run : _runs) {
@@ -83,7 +84,7 @@ void ScanMorsels::Seal(size_t segments, uint32_t workers) {
   }
 }
 
-void ScanMorsels::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
+void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
   _run_keys = std::move(keys);
   _orders = std::make_unique<RunOrder[]>(_runs.size());
@@ -96,7 +97,7 @@ void ScanMorsels::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   absl::c_make_heap(_heap, std::greater{});
 }
 
-void ScanMorsels::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
+void ScanUnits::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
   order.offsets.resize(units.size());
   std::iota(order.offsets.begin(), order.offsets.end(), 0);
   absl::c_sort(order.offsets, [&](uint32_t l, uint32_t r) {
@@ -111,7 +112,7 @@ void ScanMorsels::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
   order.keys = std::move(keys);
 }
 
-void ScanMorsels::Slice() {
+void ScanUnits::Slice() {
   const auto weight = [](const Run& run) -> uint64_t {
     return run.whole ? run.groups->Count() : run.count;
   };
@@ -142,18 +143,21 @@ void ScanMorsels::Slice() {
     ++parts[best];
   }
   _slices.reserve(sum + 1);
+  _slice_runs.reserve(sum);
   for (size_t r = 0; r != _runs.size(); ++r) {
     const auto& run = _runs[r];
     for (uint64_t p = 0; p != parts[r]; ++p) {
       _slices.push_back(
         run.first + static_cast<uint32_t>(uint64_t{run.count} * p / parts[r]));
+      _slice_runs.push_back(static_cast<uint32_t>(r));
     }
   }
   _slices.push_back(_size);
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-bool ScanMorsels::Claim(Slot& own, Range& range, uint32_t& finished) noexcept {
+bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
+                      uint32_t& finished) noexcept {
   const auto slices = static_cast<uint32_t>(_slices.size() - 1);
   for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
@@ -169,18 +173,19 @@ bool ScanMorsels::Claim(Slot& own, Range& range, uint32_t& finished) noexcept {
     if (_next.load(std::memory_order_relaxed) < slices) {
       if (const auto s = _next.fetch_add(1, std::memory_order_relaxed);
           s < slices) {
+        run = _slice_runs[s];
         own.store(Pack({_slices[s], _slices[s + 1]}),
                   std::memory_order_relaxed);
         continue;
       }
     }
-    if (!Steal(own)) {
+    if (!Steal(own, run)) {
       return false;
     }
   }
 }
 
-bool ScanMorsels::Steal(Slot& own) noexcept {
+bool ScanUnits::Steal(Slot& own, uint32_t& run) noexcept {
   for (;;) {
     Slot* victim = nullptr;
     uint32_t most = 0;
@@ -201,6 +206,7 @@ bool ScanMorsels::Steal(Slot& own) noexcept {
       if (victim->compare_exchange_weak(packed, Pack({r.next, mid}),
                                         std::memory_order_relaxed,
                                         std::memory_order_relaxed)) {
+        run = RunOf(mid);
         own.store(Pack({mid, r.end}), std::memory_order_relaxed);
         return true;
       }
@@ -208,7 +214,7 @@ bool ScanMorsels::Steal(Slot& own) noexcept {
   }
 }
 
-double ScanMorsels::Progress() const noexcept {
+double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
@@ -327,8 +333,8 @@ bool OrderPruned(const ScanGlobalState& g,
   return order > 0 || (order == 0 && g.order_strict);
 }
 
-void OrderMorsels(ScanGlobalState& g,
-                  std::vector<duckdb::RowGroupOrderKey> keys) {
+void OrderUnits(ScanGlobalState& g,
+                std::vector<duckdb::RowGroupOrderKey> keys) {
   g.order_dynamic_filter = FindOrderDynamicFilter(g);
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
@@ -338,7 +344,7 @@ void OrderMorsels(ScanGlobalState& g,
        cmp == duckdb::ExpressionType::COMPARE_GREATERTHAN);
   }
   g.ordered = true;
-  g.morsels.Order(std::move(keys));
+  g.units.Order(std::move(keys));
 }
 
 void RunKeys(const ScanGlobalState& g,
@@ -536,16 +542,16 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
     if (split) {
       parallel += live_count(seg);
-      g.morsels.AddSegment(
+      g.units.AddSegment(
         seg, groups,
         segment.skips ? live_rgs[seg] : std::span<const uint32_t>{}, false);
     } else {
       ++whole;
       whole_docs += sub.Docs();
-      g.morsels.AddSegment(seg, groups, {}, true);
+      g.units.AddSegment(seg, groups, {}, true);
     }
   }
-  g.morsels.KeepLive(std::move(live));
+  g.units.KeepLive(std::move(live));
   parallel += std::min(whole, (whole_docs + g.rg_size - 1) / g.rg_size);
   if (g.stats_stage) {
     parallel = std::max<uint64_t>(parallel, g.total_segments);
@@ -559,11 +565,11 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       g.sample_seed.IsValid()) {
     g.workers = 1;
   }
-  g.morsels.Seal(g.total_segments, g.workers);
+  g.units.Seal(g.total_segments, g.workers);
   if (ordered) {
-    OrderMorsels(g, std::move(keys));
+    OrderUnits(g, std::move(keys));
   } else {
-    g.morsels.Slice();
+    g.units.Slice();
   }
   if (g.stats_stage) {
     for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
@@ -589,10 +595,10 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
-      g.morsels.Finished(std::exchange(l.finished, 0));
+      g.units.Finished(std::exchange(l.finished, 0));
       const auto* bound = OrderBound(g, l);
-      more = g.morsels.ClaimOrdered(
-        claimed,
+      more = g.units.ClaimOrdered(
+        claimed, l.claimed_run,
         [&](const duckdb::RowGroupOrderKey& segment_key,
             std::span<const ScanUnit> run,
             std::span<duckdb::RowGroupOrderKey> keys) {
@@ -604,19 +610,19 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
         });
     } else {
       if (!l.slot) {
-        l.slot = g.morsels.SlotOf(l.worker);
+        l.slot = g.units.SlotOf(l.worker);
         if (!l.slot) {
           l.slot = &l.private_slot;
         }
       }
-      more = g.morsels.Claim(*l.slot, claimed, l.finished);
+      more = g.units.Claim(*l.slot, claimed, l.claimed_run, l.finished);
     }
     if (!more) {
       l.units_exhausted = true;
       return false;
     }
   }
-  l.unit = g.morsels[claimed.next++];
+  l.unit = g.units.At(l.claimed_run, claimed.next++);
   l.has_unit = true;
   l.rg_units += l.unit.live;
   return true;
@@ -776,7 +782,7 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
   ++l.finished;
-  return g.morsels.Finish(l.unit);
+  return g.units.Finish(l.unit);
 }
 
 }  // namespace sdb::connector

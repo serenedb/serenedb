@@ -58,8 +58,7 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
   const auto* const doc = irs::detail::DocOf(lead);
   const auto size = terms.size();
-  return Resolve<InputAxis,
-                 P>(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
+  return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
     const auto init = [&](auto& leaf, size_t i) {

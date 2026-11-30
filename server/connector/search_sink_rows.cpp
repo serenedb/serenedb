@@ -31,7 +31,8 @@ namespace {
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
   SearchSinkWriter writer{
-    .trx = std::make_unique<irs::SegmentSession>(table.store->Session())};
+    .trx = std::make_unique<irs::SegmentSession>(table.store->Session()),
+  };
   auto made = MakeSearchTableInsertSink(*writer.trx, *table.store,
                                         *table.catalog, context);
   writer.sink = std::move(made.sink);

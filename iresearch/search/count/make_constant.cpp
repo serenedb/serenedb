@@ -177,7 +177,7 @@ class TermCount : public Root {
     if (!_ranks) {
       const auto& own = *_posting.state.reader;
       const auto* const doc = detail::DocOf(own);
-      _ranks = Resolve<InputAxis>(
+      _ranks = Resolve(
         detail::DocOf(own), [&]<typename Input> -> std::unique_ptr<RankSource> {
           auto out = std::make_unique<RankSourceOf<Input>>();
           out->impl.Prepare(_posting.state.cookie, doc, detail::LayoutOf(own),

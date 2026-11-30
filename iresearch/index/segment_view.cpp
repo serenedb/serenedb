@@ -20,9 +20,6 @@
 
 #include "iresearch/index/segment_view.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
 #include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
@@ -60,75 +57,12 @@ class SegmentAllDocs : public lead::Node {
 
 }  // namespace
 
-SegmentPatches::SegmentPatches(std::vector<FieldPatch> fields)
-  : _fields{std::move(fields)} {
-  for (const auto& [field, patch] : _fields) {
-    _docs = std::max(_docs, static_cast<doc_id_t>(patch->Count()));
-  }
-}
-
-SegmentPatches::~SegmentPatches() = default;
-
-const SegmentPatches::Overlay& SegmentPatches::Get(
-  const Segment& segment) const {
-  _built.Call([&] {
-    const auto& base = segment.Columns();
-    auto& overlay = _overlay.emplace();
-    overlay.patched.reserve(_fields.size());
-    for (const auto& [field, patch] : _fields) {
-      if (const auto* column = base.Column(field)) {
-        SDB_ASSERT(column->Type() == patch->Type());
-        overlay.patched.push_back(
-          std::make_unique<const PatchedColumnReader>(*column, patch));
-        continue;
-      }
-      overlay.patched.push_back(std::make_unique<const PatchedColumnReader>(
-        std::make_unique<const NullColumnReader>(base.Database(), field,
-                                                 patch->Type(), segment.Docs()),
-        patch));
-    }
-    const auto index = [&](const ColumnReader& column) {
-      overlay.by_field.emplace(column.Id(), &column);
-      overlay.columns.push_back(&column);
-    };
-    overlay.columns.reserve(base.Columns().size() + overlay.patched.size());
-    for (const auto* column : base.Columns()) {
-      const auto it = absl::c_find_if(
-        overlay.patched,
-        [&](const auto& patched) { return patched->Id() == column->Id(); });
-      index(it == overlay.patched.end() ? *column : **it);
-    }
-    for (const auto& column : overlay.patched) {
-      if (!base.HasColumn(column->Id())) {
-        index(*column);
-      }
-    }
-  });
-  return *_overlay;
-}
-
-const ColumnReader* SegmentPatches::Column(const Segment& segment,
-                                           field_id field) const {
-  const auto& by_field = Get(segment).by_field;
-  const auto it = by_field.find(field);
-  return it == by_field.end() ? nullptr : it->second;
-}
-
-SegmentView::SegmentView(const Segment& segment, const DocumentMask* deleted,
-                         const SegmentPatches* patches, uint64_t first) noexcept
-  : _segment{&segment},
-    _deleted{deleted},
-    _patches{patches},
-    _first{first},
-    _live{static_cast<doc_id_t>(segment.Docs() -
-                                (deleted ? deleted->Count() : 0))} {}
-
 const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{0, 0, 0,
-                                std::make_unique<const SegmentColumns>(
+                                std::make_shared<const SegmentColumns>(
                                   DuckDBEngine::Instance().instance(),
                                   std::vector<std::unique_ptr<ColumnReader>>{}),
-                                std::make_unique<const SegmentIndex>()};
+                                std::make_shared<const SegmentIndex>()};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

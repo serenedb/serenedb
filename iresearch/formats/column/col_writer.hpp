@@ -96,7 +96,7 @@ class ColWriter final {
 
   std::vector<std::unique_ptr<AnnWriter>> TakeAnnWriters() noexcept;
 
-  std::unique_ptr<SegmentColumns> TakeReader() noexcept {
+  std::shared_ptr<const SegmentColumns> TakeReader() noexcept {
     return std::move(_reader);
   }
 
@@ -137,7 +137,7 @@ class ColWriter final {
   const IndexFieldOptions* _field_options = nullptr;
   HnswBases* _hnsw_bases = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  std::unique_ptr<SegmentColumns> _reader;
+  std::shared_ptr<const SegmentColumns> _reader;
   const SegmentColumns* _kept = nullptr;
   std::unique_ptr<WriteContext> _write_ctx;
   std::vector<ColumnEntry> _columns;

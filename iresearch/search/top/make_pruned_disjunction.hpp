@@ -104,7 +104,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
       const auto* const doc = irs::detail::DocOf(own);
-      members.push_back(Resolve<InputAxis, P>(
+      members.push_back(Resolve<P>(
         irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
           return memory::make_managed<TermUnionMember<Input>>(
             posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
@@ -131,22 +131,21 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   }
   const auto& lead = irs::detail::FieldOf(terms.front(), field);
   const auto* const doc = irs::detail::DocOf(lead);
-  return Resolve<InputAxis, P>(
-    irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
-      using Leaf = PostingPrunedDisj<Input>;
-      const auto init = [&](Leaf& leaf, size_t i) {
-        const auto posting =
-          irs::detail::ClauseOf(terms[i], field, scorer, boost);
-        const auto& own = *posting.state.reader;
-        SDB_ASSERT(irs::detail::DocOf(own) == doc);
-        leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                     segment, own, posting.Args(&ctx.fetcher));
-        return posting.state.cookie.docs_count;
-      };
-      return MakeDisjunctionOf<kExcludes, Leaf, P>(
-        init, terms.size(), irs::detail::SumDocs(terms), excludes,
-        exclude_filters, segment, ctx);
-    });
+  return Resolve<P>(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
+    using Leaf = PostingPrunedDisj<Input>;
+    const auto init = [&](Leaf& leaf, size_t i) {
+      const auto posting =
+        irs::detail::ClauseOf(terms[i], field, scorer, boost);
+      const auto& own = *posting.state.reader;
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
+                   segment, own, posting.Args(&ctx.fetcher));
+      return posting.state.cookie.docs_count;
+    };
+    return MakeDisjunctionOf<kExcludes, Leaf, P>(
+      init, terms.size(), irs::detail::SumDocs(terms), excludes,
+      exclude_filters, segment, ctx);
+  });
 }
 
 }  // namespace irs::top

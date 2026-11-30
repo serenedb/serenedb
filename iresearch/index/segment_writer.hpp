@@ -33,6 +33,7 @@
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
 #include "iresearch/index/segment_reader_impl.hpp"
@@ -124,7 +125,8 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
     _valid = false;
   }
 
-  WrittenSegment flush(SegmentMeta& meta, DocumentMaskBuilder& docs_mask);
+  WrittenSegment flush(SegmentMeta& meta, DocumentMaskBuilder& docs_mask,
+                       std::vector<doc_id_t>& fed_docs);
 
   std::shared_ptr<const SegmentReaderImpl> SealPiece(uint64_t id);
 
@@ -171,7 +173,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   }
 
   size_t StagedColumnBytes() const noexcept {
-    return _col_writer ? _col_writer->StagedBytes() : 0;
+    return _col_writer ? _col_writer->Staged().total : 0;
   }
 
   // Owning per-op encoding config (the snapshot's InvertedIndex): flush encodes
@@ -273,7 +275,8 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   };
 
   void FlushFields(FlushState& state,
-                   std::span<const BasicTermReader* const> extra);
+                   std::span<const BasicTermReader* const> extra,
+                   const DocOrder& order);
   void CopyColumns();
 
   // Reset body that keeps _field_options; reset() drops them, reset(meta)
@@ -298,6 +301,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   // set.
   const IndexFieldOptions* _fallback_field_options = nullptr;
   const AnnBuildEnv* _ann_env = nullptr;
+  const std::vector<SortKey>* _sort = nullptr;
   HnswBases* _hnsw_bases = nullptr;
   // Owning per-op override; null falls back to _fallback_field_options.
   std::shared_ptr<const IndexFieldOptions> _field_options;
@@ -306,6 +310,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   std::vector<CopiedRows> _copied_rows;
   doc_id_t _batch_first_doc_id = doc_limits::eof();
   bool _initialized = false;
+  bool _sealed = false;
   bool _valid = true;
   bool _deferred_columns = false;
 };

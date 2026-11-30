@@ -450,16 +450,20 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
                                           store.GetId(), context);
       });
   }
-  auto segments = store.OpenFlushed(trx->FlushAndFsync());
+  const auto flushed = trx->FlushAndFsync();
+  auto segments = store.OpenFlushed(flushed);
   irs::doc_id_t rank = 0;
   const auto first_map = w.own_maps.size();
-  for (auto& segment : segments) {
+  for (size_t i = 0; i != segments.size(); ++i) {
+    auto& segment = segments[i];
     const auto docs = segment.reader->Meta().docs_count;
-    w.own_maps.push_back({.source = rows_id,
-                          .target = segment.reader->Id(),
-                          .mask = mask,
-                          .rank_begin = rank,
-                          .rank_end = static_cast<irs::doc_id_t>(rank + docs)});
+    irs::AppendDocMaps(
+      {.source = rows_id,
+       .target = segment.reader->Id(),
+       .mask = mask,
+       .rank_begin = rank,
+       .rank_end = static_cast<irs::doc_id_t>(rank + docs)},
+      flushed[i].fed_docs, w.own_maps);
     rank += docs;
     w.own_segments.push_back(std::move(segment));
   }
@@ -886,11 +890,10 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
         mapped[group.segment].Merge(group.docs);
         continue;
       }
-      for (const auto& map : w.own_maps) {
-        if (map.source == group.segment) {
-          irs::MapDocs(map, group.docs, mapped[map.target]);
-        }
-      }
+      irs::MapDocs(irs::MapsOf(w.own_maps, group.segment), group.docs,
+                   [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
+                     return mapped[map.target];
+                   });
     }
     auto translated = std::make_shared<irs::DocRemoval>();
     for (auto& [id, docs] : mapped) {

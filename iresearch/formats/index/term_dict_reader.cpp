@@ -24,7 +24,6 @@
 
 #include <array>
 #include <cstring>
-#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -146,14 +145,11 @@ TermReaderImpl::TermReaderImpl(FieldReader& owner, const FieldHead& head,
     _terms{head.term_count},
     _docs{head.doc_count},
     _index{head, prefix, BlocksOf(owner.Store(), head), separators, in},
+    _total_term_freq{head.text.total_freq},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
-  SDB_ENSURE(head.text.total_freq <= std::numeric_limits<uint32_t>::max(),
-             "term dictionary: total frequency ", head.text.total_freq,
-             " exceeds uint32_t::max");
-  _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
   auto& store = owner.Store();
   const auto corrupted = [&] { Corrupted("record", head.id); };
@@ -388,13 +384,6 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
 
 PostingsHandles TermReaderImpl::Handles() const noexcept {
   return _owner->Postings().Handles();
-}
-
-Attribute* TermReaderImpl::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
 }
 
 }  // namespace irs::term_dict

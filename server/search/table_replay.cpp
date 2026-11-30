@@ -195,7 +195,7 @@ std::vector<std::shared_ptr<TableUnit>> TableReplay::Units(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto unit = PieceUnit(std::move(piece.reader), chunks.front().first);
+    auto unit = table.PieceUnit(std::move(piece.reader), chunks.front().first);
     irs::DocumentMaskBuilder deleted;
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {

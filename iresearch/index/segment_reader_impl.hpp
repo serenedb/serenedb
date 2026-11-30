@@ -52,6 +52,7 @@ struct SegmentInputs {
 struct WrittenSegment {
   std::shared_ptr<const FileTracker> files;
   SegmentInputs inputs;
+  std::vector<ColumnBytes> decoded;
 };
 
 class SegmentReaderImpl final : public SubReader {
@@ -66,6 +67,12 @@ class SegmentReaderImpl final : public SubReader {
     SDB_ASSERT(RemovalCount(meta) <= meta.docs_count);
     _info.live_docs_count = meta.docs_count - RemovalCount(meta);
   }
+
+  static SegmentInputs OpenInputs(duckdb::DatabaseInstance& db,
+                                  duckdb::FileSystem& fs,
+                                  std::string_view root,
+                                  const SegmentMeta& meta,
+                                  const IndexReaderOptions& options);
 
   static std::shared_ptr<const SegmentReaderImpl> Open(
     duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,

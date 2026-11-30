@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <duckdb/common/fault_points.hpp>
 #include <span>
 
 #include "iresearch/utils/assert.hpp"
@@ -313,6 +314,9 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
   const bool text = _dict.member == DictMember::Strings;
   if (text) {
     head.text.total_freq = total_freq;
+    SDB_IF_FAILURE("irs::term_dict::TotalTermFreqPast32Bits") {
+      head.text.total_freq += uint64_t{1} << 32;
+    }
     head.text.norm = props.norm;
     head.text.has_score_bounds = stats.has_score_bounds;
   }

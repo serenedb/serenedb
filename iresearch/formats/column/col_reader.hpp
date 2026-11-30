@@ -37,6 +37,7 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reencode_cache.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -58,6 +59,13 @@ struct ColFooter {
   std::vector<NormColumnSpec> norms;
   std::vector<uint64_t> row_group_starts;
 };
+
+struct ColumnBytes {
+  field_id id = field_limits::invalid();
+  uint64_t bytes = 0;
+};
+
+uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
 class ColReader final {
  public:
@@ -92,9 +100,13 @@ class ColReader final {
     return _base ? _base->File() : _file.get();
   }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
+  ReencodeCache& Reencodes() const noexcept { return _reencodes; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
     return _base ? _base->RowGroupStarts() : _row_group_starts;
   }
+
+  void SetDecodedBytes(std::span<const ColumnBytes> columns);
+  uint64_t DecodedBytes(field_id id) const noexcept;
 
  private:
   void Index(const ColumnReader& column);
@@ -103,6 +115,7 @@ class ColReader final {
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
+  mutable ReencodeCache _reencodes;
   const ColReader* _base = nullptr;
   std::vector<std::unique_ptr<ColumnReader>> _owned;
   std::vector<std::shared_ptr<const ColumnReader>> _replaced;
@@ -111,6 +124,7 @@ class ColReader final {
   std::vector<std::unique_ptr<NormColumnReader>> _norm_columns;
   irs::containers::FlatHashMap<field_id, const NormColumnReader*> _norm_by_id;
   std::vector<uint64_t> _row_group_starts;
+  irs::containers::FlatHashMap<field_id, uint64_t> _decoded;
 };
 
 }  // namespace irs

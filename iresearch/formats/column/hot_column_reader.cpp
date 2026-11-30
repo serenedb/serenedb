@@ -27,6 +27,7 @@
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
+#include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/main/config.hpp>
@@ -38,6 +39,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -254,6 +256,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   const auto flush = [&] {
     if (pending) {
       duckdb::FlatVector::SetSize(pending->data, pending->count);
+      CertifyPayloads(pending->data);
       column.chunks.push_back(std::move(*pending));
       pending.reset();
     }
@@ -270,7 +273,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       const auto take = static_cast<duckdb::idx_t>(
         std::min<uint64_t>(rows, capacity - chunk.count));
       if (source) {
-        duckdb::ImmutableStrings::Copy(*source, chunk.data, from + take, from,
+        duckdb::VectorOperations::Copy(*source, chunk.data, from + take, from,
                                        chunk.count);
       } else {
         for (duckdb::idx_t i = 0; i < take; ++i) {
@@ -467,7 +470,10 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
           target.Set(out_offset + i, valid.RowIsValid(in_chunk + i));
         }
       }
-      out.AddHeapReference(source);
+      if (const auto& heap = source.GetBufferRef()->GetAuxiliaryData()) {
+        duckdb::StringVector::AddAuxiliaryData(
+          out, duckdb::ImmutableStrings::Reference(heap));
+      }
     } else {
       duckdb::VectorOperations::Copy(source, out, in_chunk + take, in_chunk,
                                      out_offset);

@@ -39,6 +39,7 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
@@ -121,7 +122,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   Store(std::shared_ptr<catalog::DatabaseDirectory> directory, std::string path,
         bool in_memory, bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
         const catalog::SearchTableOptions& options,
-        const duckdb::ColumnList& columns);
+        const duckdb::ColumnList& columns, std::vector<irs::SortKey> sort);
   ~Store();
 
   Store(const Store&) = delete;
@@ -448,6 +449,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   uint32_t _row_group_size = 0;
   uint32_t _block_size = 0;
   catalog::CompressionByColumn _compression;
+  std::vector<irs::SortKey> _sort;
   mutable absl::Mutex _layout_mutex;
   Layout _layout ABSL_GUARDED_BY(_layout_mutex);
   std::vector<catalog::ConstraintKey> _constraint_keys

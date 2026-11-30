@@ -39,6 +39,9 @@
 #include <yaclib/coro/future.hpp>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_executor.hpp"
+#include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge_writer.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_reader_impl.hpp"
@@ -67,6 +70,30 @@ std::vector<DocMap> MergeMaps(CompactionView candidates,
                     .mask = segment.SharedDocsMask(),
                     .rank_end = segment.Meta().live_docs_count,
                     .base = merger[i].remap.base_id});
+  }
+  return maps;
+}
+
+std::vector<DocMap> MergeMaps(CompactionView candidates,
+                              const MergeDocMap& doc_map,
+                              const SegmentReaderImpl& merged, bool sorted) {
+  std::vector<DocMap> maps;
+  maps.reserve(candidates.size());
+  for (size_t i = 0; i < candidates.size(); ++i) {
+    const auto& segment =
+      *utils::downCast<SegmentReader>(*candidates[i]).GetImpl();
+    const auto& remap = doc_map[i].remap;
+    const DocMap whole{.source = segment.Id(),
+                       .target = merged.Id(),
+                       .mask = segment.SharedDocsMask(),
+                       .rank_end = segment.Meta().live_docs_count,
+                       .base = remap.base_id};
+    if (sorted) {
+      SDB_ASSERT(!remap.id_map.empty());
+      AppendDocMaps(whole, remap.id_map, maps);
+    } else {
+      maps.push_back(whole);
+    }
   }
   return maps;
 }
@@ -247,10 +274,11 @@ void IndexWriter::SegmentContext::Flush() {
   Finally reset_writer = [&]() noexcept { writer->reset(); };
 
   DocumentMaskBuilder docs_mask;
+  std::vector<doc_id_t> fed_docs;
   SDB_IF_FAILURE("IndexWriter::Flush") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto written = writer->flush(writer_meta, docs_mask);
+  auto written = writer->flush(writer_meta, docs_mask, fed_docs);
   if (writer_meta.live_docs_count == 0) {
     writer_meta = {};
     return;
@@ -259,7 +287,7 @@ void IndexWriter::SegmentContext::Flush() {
   SDB_ASSERT(writer_meta.live_docs_count <= writer_meta.docs_count);
   auto reader = owner.OpenWritten(writer_meta, std::move(written));
   flushed.emplace_back(std::move(writer_meta), std::move(docs_mask),
-                       std::move(reader));
+                       std::move(reader), std::move(fed_docs));
 }
 
 void IndexWriter::SegmentContext::Prepare(uint64_t segment_id) {
@@ -303,8 +331,14 @@ IndexWriter::ptr IndexWriter::Make(duckdb::DatabaseInstance& db,
     SegmentOptions{options}, options.reader_options);
   writer->_ann_env = options.ann_env;
   writer->_hnsw_bases = std::move(hnsw_bases);
+  writer->_sort = std::move(options.sort);
+  writer->_merge_pool =
+    options.merge_pool
+      ? std::move(options.merge_pool)
+      : duckdb::TaskScheduler::GetScheduler(db).CreateDedicatedPool(1);
   writer->_released = std::move(options.released);
   writer->_pack = options.pack;
+  writer->_record_decoded_sizes = options.record_decoded_sizes;
   writer->_seg_counter = options.segment_ids
                            ? std::move(options.segment_ids)
                            : std::make_shared<std::atomic_uint64_t>(0);
@@ -383,6 +417,9 @@ auto IndexWriter::MergeAsync(const CompactionPolicy& policy,
                                        return docs > doc_limits::kMaxDocs;
                                      }),
                      candidates.end());
+    if (!_sort.empty() && candidates.size() > kSortedMergeInputsMax) {
+      candidates.resize(kSortedMergeInputsMax);
+    }
     if (candidates.empty() ||
         (candidates.size() == 1 && !HasRemovals(candidates.front()->Meta()) &&
          candidates.front()->PatchedDocs() == 0)) {
@@ -400,7 +437,7 @@ auto IndexWriter::MergeAsync(const CompactionPolicy& policy,
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
   co_return co_await FlushMerge(std::move(merged), NextSegmentId(),
-                                field_options, progress, env);
+                                field_options, progress, env, true);
 }
 
 auto IndexWriter::WriteAsync(CompositeReader source, uint64_t id,
@@ -418,7 +455,7 @@ auto IndexWriter::WriteAsync(CompositeReader source, uint64_t id,
   }
   merged.claim.candidates = std::move(candidates);
   co_return co_await FlushMerge(std::move(merged), id, field_options, progress,
-                                env);
+                                env, false);
 }
 
 IndexWriter::Merged IndexWriter::MergePieces(
@@ -447,38 +484,44 @@ IndexWriter::Merged IndexWriter::MergePieces(
 auto IndexWriter::FlushMerge(Merged merged, uint64_t id,
                              const IndexFieldOptions* field_options,
                              const MergeWriter::FlushProgress& progress,
-                             const AnnBuildEnv* env) -> yaclib::Future<Merged> {
+                             const AnnBuildEnv* env, bool presorted)
+  -> yaclib::Future<Merged> {
   const auto& candidates = merged.claim.candidates;
   SegmentMeta meta;
   meta.name = FileName(id);
-  MergeWriter merger{_db, _fs, _root,
-                     GetSegmentWriterOptions(true, field_options)};
-  merger.Reset(candidates.begin(), candidates.end());
-  auto files = co_await merger.Flush(meta, progress, env);
-  if (!files) {
+  const auto options = GetSegmentWriterOptions(true, field_options);
+  auto doc_map = MakeMergeDocMap(candidates, IResourceManager::gNoop);
+  auto written = MergeSegments(_db, _fs, _root, doc_map, meta, options,
+                               _merge_pool, progress, env, &merged.profile,
+                               presorted);
+  if (!written.files) {
     co_return merged;
   }
-  merged.reader = OpenWritten(
-    meta, {.files = std::move(files), .inputs = merger.TakeInputs()});
-  merged.maps = MergeMaps(candidates, merger, *merged.reader);
+  merged.reader = OpenWritten(meta, std::move(written));
+  merged.maps =
+    MergeMaps(candidates, doc_map, *merged.reader, options.sort != nullptr);
   SyncFiles sync{.fs = &_fs};
   AddSyncFiles(sync, _root, meta);
-  _fs.SyncFiles(sync.paths);
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    _fs.SyncFiles(sync.paths);
+  }
   merged.meta = std::move(meta);
   co_return merged;
 }
 
 std::shared_ptr<const SegmentReaderImpl> IndexWriter::OpenWritten(
   const SegmentMeta& meta, WrittenSegment written) {
-  if (!_pack) {
-    return SegmentReaderImpl::Open(_db, _fs, _root, meta, _reader_options,
-                                   std::move(written.files),
-                                   std::move(written.inputs));
+  if (_pack) {
+    written.inputs = {};
+    CompactFiles(_fs, _root, meta);
+    written.inputs =
+      SegmentReaderImpl::OpenInputs(_db, _fs, _root, meta, _reader_options);
   }
-  written.inputs = {};
-  CompactFiles(_fs, _root, meta);
+  written.inputs.col->SetDecodedBytes(written.decoded);
   return SegmentReaderImpl::Open(_db, _fs, _root, meta, _reader_options,
-                                 std::move(written.files));
+                                 std::move(written.files),
+                                 std::move(written.inputs));
 }
 
 void IndexWriter::CompactionFloorGuard::Release() noexcept {
@@ -536,8 +579,10 @@ SegmentWriterOptions IndexWriter::GetSegmentWriterOptions(
     .scorer = _topk_scorer,
     .field_options = field_options ? field_options : _field_options.get(),
     .ann_env = compaction ? nullptr : _ann_env,
+    .sort = _sort.empty() ? nullptr : &_sort,
     .hnsw_bases = _reader_options.hnsw_bases,
     .released = _released,
+    .record_decoded_sizes = compaction && _record_decoded_sizes,
   };
 }
 

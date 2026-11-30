@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <utility>
 
@@ -36,12 +37,15 @@
 #include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/async.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -55,6 +59,7 @@ namespace irs {
 
 doc_id_t SegmentWriter::begin(doc_id_t batch_size) {
   SDB_ASSERT(batch_size > 0);
+  SDB_ASSERT(!_sealed);
   SDB_ENSURE(buffered_docs() + batch_size <= doc_limits::kMaxDocs,
              "a segment of more than ", doc_limits::kMaxDocs, " documents");
   _valid = true;
@@ -73,7 +78,20 @@ std::unique_ptr<SegmentWriter> SegmentWriter::make(
 }
 
 size_t SegmentWriter::memory_active() const noexcept {
-  return _docs_mask.ByteSize() + _fields.MemoryActive();
+  const auto held = _docs_mask.ByteSize() + _fields.MemoryActive();
+  if (!_sort || !_col_writer) {
+    return held;
+  }
+  const auto staged = _col_writer->Staged();
+  const uint64_t rows = buffered_docs();
+  const auto sort = FlushOrderBytes(*_sort, *_col_writer, rows);
+  if (sort == 0) {
+    return held + staged.total;
+  }
+  const auto order = rows * 2 * sizeof(doc_id_t);
+  const auto columns =
+    staged.total + std::max(sort, staged.largest + order);
+  return held + std::max(columns, order + _fields.ReorderBytes());
 }
 
 size_t SegmentWriter::memory_reserved() const noexcept {
@@ -104,14 +122,18 @@ SegmentWriter::SegmentWriter(ConstructToken, duckdb::DatabaseInstance& db,
     _db{db},
     _fallback_field_options{options.field_options},
     _ann_env{options.ann_env},
-    _hnsw_bases{options.hnsw_bases} {}
+    _sort{options.sort},
+    _hnsw_bases{options.hnsw_bases} {
+  SDB_ASSERT(!_sort || !_sort->empty());
+}
 
 void SegmentWriter::FlushFields(FlushState& state,
-                                std::span<const BasicTermReader* const> extra) {
+                                std::span<const BasicTermReader* const> extra,
+                                const DocOrder& order) {
   SDB_ASSERT(_field_writer);
 
   try {
-    _fields.Flush(*_field_writer, state, extra);
+    _fields.Flush(*_field_writer, state, extra, order);
   } catch (...) {
     _field_writer.reset();
     throw;
@@ -119,8 +141,11 @@ void SegmentWriter::FlushFields(FlushState& state,
 }
 
 WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
-                                    DocumentMaskBuilder& docs_mask) {
+                                    DocumentMaskBuilder& docs_mask,
+                                    std::vector<doc_id_t>& fed_docs) {
   SDB_ASSERT(_tracker);
+  SDB_ASSERT(!_sealed);
+  DocOrder order;
   FlushState state{
     .tracker = *_tracker,
     .norms = this,
@@ -135,7 +160,10 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
     _col_writer->SetIdxWriter(idx);
     _fields.FinalizeNorms();
     CopyColumns();
-    _col_writer->Commit(buffered_docs());
+    if (_sort) {
+      order = MakeDocOrder(FlushOrder(*_sort, *_col_writer, buffered_docs()));
+    }
+    _col_writer->Commit(buffered_docs(), order.new2old);
     if (_ann_env != nullptr) {
       GetBlocking(_col_writer->ComputeAnn(_ann_env).ToFuture());
     } else {
@@ -154,7 +182,7 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
     std::optional<ReadContext> ivf_ctx;
     const auto cluster_readers =
       PrepareIvfClusterReaders(ann_writers, _col_reader.get(), ivf_ctx);
-    FlushFields(state, cluster_readers);
+    FlushFields(state, cluster_readers, order);
     postings = _field_writer->TakePostings();
   }
 
@@ -170,7 +198,19 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
     .postings = std::move(postings),
   };
 
-  docs_mask = std::move(_docs_mask);
+  fed_docs.clear();
+  if (order.Empty()) {
+    docs_mask = std::move(_docs_mask);
+  } else {
+    std::move(_docs_mask)
+      .Take()
+      .ForEachRun([&](doc_id_t first, doc_id_t end) {
+        order.MaskRows(docs_mask, first - doc_limits::min(),
+                       end - doc_limits::min());
+        return true;
+      });
+    fed_docs = std::move(order.old2doc);
+  }
 
   meta.docs_count = state.doc_count;
   meta.live_docs_count =
@@ -230,11 +270,15 @@ std::shared_ptr<const SegmentReaderImpl> SegmentWriter::SealPiece(uint64_t id) {
   std::vector<std::unique_ptr<ColumnReader>> columns;
   std::vector<NormColumnSpec> norms;
   size_t column_bytes = 0;
+  _sealed = true;
   if (_col_writer) {
     _fields.FinalizeNorms();
     norms = _col_writer->SealNorms(docs);
     HotChunkStats stats;
     for (auto& column : _col_writer->Snapshot(docs)) {
+      for (auto& chunk : column.chunks) {
+        CertifyPayloads(chunk.data);
+      }
       auto& reader = columns.emplace_back(
         HotColumnReader::Make(_db, std::move(column), &stats));
       column_bytes += utils::downCast<HotColumnReader>(*reader).Bytes();
@@ -244,7 +288,7 @@ std::shared_ptr<const SegmentReaderImpl> SegmentWriter::SealPiece(uint64_t id) {
   SDB_ASSERT(_tracker);
   FlushState state{.tracker = *_tracker, .doc_count = docs};
   PieceFieldWriter field_writer{*fields, /*compaction=*/false};
-  _fields.Flush(field_writer, state, {});
+  _fields.Flush(field_writer, state, {}, {});
   SegmentMeta meta;
   meta.name = _seg_name;
   meta.docs_count = static_cast<doc_id_t>(docs);
@@ -297,6 +341,7 @@ void SegmentWriter::SetFieldOptions(
 
 void SegmentWriter::ResetState() noexcept {
   _initialized = false;
+  _sealed = false;
   _docs = 0;
   _docs_mask.Clear();
   _batch_first_doc_id = doc_limits::eof();
@@ -337,7 +382,7 @@ void SegmentWriter::reset(const SegmentMeta& meta) {
   const auto* active = ActiveFieldOptions();
   _tracker = std::make_shared<FileTracker>(_fs, _root, meta.name, 0, _released);
   _col_writer = std::make_unique<ColWriter>(_db, *_tracker);
-  _col_writer->SetDeferredSeal(_deferred_columns);
+  _col_writer->SetDeferredSeal(_deferred_columns || _sort);
   _col_writer->SetFieldOptions(active);
   _col_writer->SetHnswBases(_hnsw_bases);
   _fields.SetColWriter(_col_writer.get());

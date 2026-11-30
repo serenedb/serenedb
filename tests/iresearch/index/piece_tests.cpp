@@ -19,26 +19,37 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <array>
+#include <duckdb/common/vector/immutable_strings.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/utils/async.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
+#include <numeric>
+#include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/merge/support/segment_dump.hpp"
+#include "index/merge/support/segment_gen.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_index_writer.hpp"
@@ -105,6 +116,7 @@ struct ReplayField {
 constexpr field_id kText = 1;
 constexpr field_id kKeyword = 2;
 constexpr field_id kFreqOnly = 3;
+constexpr field_id kKey = 10;
 constexpr auto kTextFeatures = IndexFeatures::Freq | IndexFeatures::Pos |
                                IndexFeatures::Offs | IndexFeatures::Norm;
 constexpr auto kKeywordFeatures = IndexFeatures::Freq | IndexFeatures::Pos;
@@ -128,12 +140,16 @@ std::vector<ReplayToken> MakeDocTokens(uint32_t seed, size_t count) {
 }
 
 void InsertDocs(IndexWriter::Transaction& trx, uint32_t docs,
-                uint32_t first = 0) {
+                uint32_t first = 0, std::span<const int64_t> keys = {}) {
   ReplayStream text;
   ReplayStream keyword;
   ReplayStream freq;
   for (uint32_t d = first; d < first + docs; ++d) {
     auto doc = trx.Insert();
+    if (!keys.empty()) {
+      ::tests::merge::WriteValue(doc, kKey, duckdb::LogicalType::BIGINT,
+                                 duckdb::Value::BIGINT(keys[d]));
+    }
     const auto text_tokens = MakeDocTokens(d, 3 + d % 40);
     text.Reset(&text_tokens);
     ASSERT_TRUE(
@@ -208,12 +224,7 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   EXPECT_EQ(expected.meta().norm, actual.meta().norm);
   EXPECT_EQ(expected.meta().dict, actual.meta().dict);
   EXPECT_EQ(expected.key_width, actual.key_width);
-  const auto* expected_freq = irs::get<FreqAttr>(expected);
-  const auto* actual_freq = irs::get<FreqAttr>(actual);
-  ASSERT_EQ(expected_freq == nullptr, actual_freq == nullptr);
-  if (expected_freq) {
-    EXPECT_EQ(expected_freq->value, actual_freq->value);
-  }
+  EXPECT_EQ(expected.total_term_freq(), actual.total_term_freq());
   const auto features = expected.meta().index_features;
   auto e = expected.iterator();
   auto a = actual.iterator();
@@ -322,6 +333,81 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   ExpectSameSegment(flushed[0], *written.reader);
 }
 
+TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
+  constexpr std::array<uint32_t, 4> kPieceDocs{1, 37, 100, 162};
+  constexpr uint32_t kDocs = 300;
+  std::vector<int64_t> keys(kDocs);
+  std::iota(keys.begin(), keys.end(), int64_t{0});
+  std::shuffle(keys.begin(), keys.end(), std::mt19937_64{3});
+  const auto make_options = [](bool sorted) {
+    auto options = irs::tests::DefaultWriterOptions();
+    options.column_options = [](field_id) { return ColumnOptions{}; };
+    if (sorted) {
+      options.sort = {{.column = kKey, .order = duckdb::OrderType::DESCENDING}};
+    }
+    return options;
+  };
+
+  ::tests::IndexDir flushed_dir{DuckDBEngine::Instance().instance(),
+                                TestEnv::MemoryRoot()};
+  auto flushed_writer = ::tests::IndexWriter::Make(
+    flushed_dir, ::tests::kOmCreate, make_options(true));
+  {
+    auto trx = flushed_writer->GetBatch();
+    InsertDocs(trx.Native(), kDocs, 0, keys);
+    ASSERT_TRUE(trx.Commit());
+  }
+  ASSERT_TRUE(flushed_writer->RefreshCommit());
+  const auto flushed = flushed_writer->GetSnapshot();
+  ASSERT_EQ(1, flushed.size());
+
+  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
+                              TestEnv::MemoryRoot()};
+  auto piece_writer = IndexWriter::Make(piece_dir.Db(), piece_dir.Fs(),
+                                        piece_dir.Root(), make_options(false));
+  std::vector<SegmentReader> pieces;
+  uint32_t first = 0;
+  for (const auto docs : kPieceDocs) {
+    auto trx = piece_writer->GetBatch();
+    trx.SetHot(0);
+    InsertDocs(trx, docs, first, keys);
+    auto piece = trx.SealPiece(first + 1);
+    trx.Abort();
+    ASSERT_NE(nullptr, piece);
+    pieces.emplace_back(std::move(piece));
+    first += docs;
+  }
+  ASSERT_EQ(kDocs, first);
+
+  CompositeReader source{std::move(pieces), /*stats=*/false};
+  ::tests::IndexDir written_dir{DuckDBEngine::Instance().instance(),
+                                TestEnv::MemoryRoot()};
+  auto writer = IndexWriter::Make(written_dir.Db(), written_dir.Fs(),
+                                  written_dir.Root(), make_options(true));
+  auto written = GetBlocking(writer->WriteAsync(
+    std::move(source), writer->NextSegmentId(), nullptr, [] { return true; },
+    nullptr));
+  ASSERT_NE(nullptr, written.reader);
+  ExpectSameSegment(flushed[0], *written.reader);
+  const auto values = ::tests::merge::LiveValues(*written.reader, kKey);
+  ASSERT_EQ(kDocs, values.size());
+  for (uint32_t row = 0; row != kDocs; ++row) {
+    ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>())
+      << row;
+  }
+  uint64_t ranks = 0;
+  for (const auto& map : written.maps) {
+    for (auto rank = map.rank_begin; rank != map.rank_end; ++rank) {
+      const auto key = keys[map.source - 1 + rank];
+      ASSERT_EQ(kDocs - 1 - key,
+                int64_t{TargetOf(map, rank) - doc_limits::min()})
+        << map.source << " " << rank;
+      ++ranks;
+    }
+  }
+  EXPECT_EQ(kDocs, ranks);
+}
+
 TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr std::array<uint32_t, 5> kPieceDocs{1, 1, 37, 100, 161};
   constexpr uint32_t kDocs = 300;
@@ -373,6 +459,190 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   ExpectSameSegment(flushed[0], *merged.reader);
   const auto files = merged_dir.Files().size();
   EXPECT_EQ(0, files);
+}
+
+TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
+  constexpr field_id kLabel = 11;
+  constexpr std::array<uint32_t, 2> kPieceDocs{37, 100};
+  const auto label = [](uint32_t d) {
+    return absl::StrCat(std::string(40, 'x'), d);
+  };
+  const auto make_options = [] {
+    auto options = irs::tests::DefaultWriterOptions();
+    options.column_options = [](field_id) { return ColumnOptions{}; };
+    return options;
+  };
+  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
+                              TestEnv::MemoryRoot()};
+  auto piece_writer = IndexWriter::Make(piece_dir.Db(), piece_dir.Fs(),
+                                        piece_dir.Root(), make_options());
+  std::vector<SegmentReader> pieces;
+  uint64_t bytes = 0;
+  uint32_t first = 0;
+  for (const auto docs : kPieceDocs) {
+    auto trx = piece_writer->GetBatch();
+    trx.SetHot(0);
+    for (uint32_t d = first; d != first + docs; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                                 duckdb::Value{label(d)});
+      bytes += label(d).size();
+    }
+    auto piece = trx.SealPiece(first + 1);
+    trx.Abort();
+    ASSERT_NE(nullptr, piece);
+    const auto& columns = *piece->GetColReader();
+    const auto* column = columns.Column(kLabel);
+    ASSERT_NE(nullptr, column);
+    ReadContext ctx{columns};
+    auto state = column->InitScan(ctx);
+    duckdb::Vector values{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    column->Scan(state, values, docs);
+    const auto& heap = values.GetBufferRef()->GetAuxiliaryData();
+    ASSERT_TRUE(heap);
+    EXPECT_TRUE(duckdb::ImmutableStrings::Certified(*heap));
+    pieces.emplace_back(std::move(piece));
+    first += docs;
+  }
+
+  CompositeReader source{std::move(pieces), /*stats=*/false};
+  ::tests::IndexDir merged_dir{DuckDBEngine::Instance().instance(),
+                               TestEnv::MemoryRoot()};
+  auto writer = IndexWriter::Make(merged_dir.Db(), merged_dir.Fs(),
+                                  merged_dir.Root(), make_options());
+  const auto merged =
+    writer->MergePieces(std::move(source), writer->NextSegmentId(), nullptr);
+  ASSERT_NE(nullptr, merged.reader);
+  const auto* column = merged.reader->GetColReader()->Column(kLabel);
+  ASSERT_NE(nullptr, column);
+  EXPECT_LE(bytes, utils::downCast<HotColumnReader>(*column).Bytes());
+}
+
+TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
+  constexpr field_id kLabel = 11;
+  constexpr field_id kOther = 12;
+  constexpr uint32_t kLabeled = 10;
+  constexpr uint32_t kUnlabeled = 3 * STANDARD_VECTOR_SIZE;
+  const auto make_options = [] {
+    auto options = irs::tests::DefaultWriterOptions();
+    options.column_options = [](field_id) { return ColumnOptions{}; };
+    return options;
+  };
+  ::tests::IndexDir piece_dir{DuckDBEngine::Instance().instance(),
+                              TestEnv::MemoryRoot()};
+  auto piece_writer = IndexWriter::Make(piece_dir.Db(), piece_dir.Fs(),
+                                        piece_dir.Root(), make_options());
+  std::vector<SegmentReader> pieces;
+  {
+    auto trx = piece_writer->GetBatch();
+    trx.SetHot(0);
+    for (uint32_t d = 0; d != kLabeled; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                                 duckdb::Value{absl::StrCat("x", d)});
+    }
+    auto piece = trx.SealPiece(1);
+    trx.Abort();
+    ASSERT_NE(nullptr, piece);
+    pieces.emplace_back(std::move(piece));
+  }
+  {
+    auto trx = piece_writer->GetBatch();
+    trx.SetHot(0);
+    for (uint32_t d = 0; d != kUnlabeled; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kOther, duckdb::LogicalType::BIGINT,
+                                 duckdb::Value::BIGINT(d));
+    }
+    auto piece = trx.SealPiece(kLabeled + 1);
+    trx.Abort();
+    ASSERT_NE(nullptr, piece);
+    ASSERT_EQ(nullptr, piece->GetColReader()->Column(kLabel));
+    pieces.emplace_back(std::move(piece));
+  }
+
+  CompositeReader source{std::move(pieces), /*stats=*/false};
+  ::tests::IndexDir merged_dir{DuckDBEngine::Instance().instance(),
+                               TestEnv::MemoryRoot()};
+  auto writer = IndexWriter::Make(merged_dir.Db(), merged_dir.Fs(),
+                                  merged_dir.Root(), make_options());
+  const auto merged =
+    writer->MergePieces(std::move(source), writer->NextSegmentId(), nullptr);
+  ASSERT_NE(nullptr, merged.reader);
+  const auto& columns = *merged.reader->GetColReader();
+  const auto* column = columns.Column(kLabel);
+  ASSERT_NE(nullptr, column);
+  ReadContext ctx{columns};
+  auto state = column->InitScan(ctx);
+  duckdb::Vector labeled{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+  column->Scan(state, labeled, STANDARD_VECTOR_SIZE);
+  EXPECT_TRUE(labeled.GetBufferRef()->GetAuxiliaryData());
+  duckdb::Vector nulls{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+  column->Scan(state, nulls, STANDARD_VECTOR_SIZE);
+  EXPECT_FALSE(nulls.GetBufferRef()->GetAuxiliaryData());
+  EXPECT_FALSE(duckdb::FlatVector::Validity(nulls).RowIsValid(0));
+}
+
+TEST(PieceTest, MergedPiecesKnowTheirDecodedColumnSizes) {
+  constexpr field_id kLabel = 11;
+  constexpr field_id kNumber = 12;
+  auto options = irs::tests::DefaultWriterOptions();
+  options.column_options = [](field_id) { return ColumnOptions{}; };
+  options.pack = true;
+  options.record_decoded_sizes = true;
+  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  auto writer =
+    IndexWriter::Make(dir.Db(), dir.Fs(), dir.Root(), std::move(options));
+  const auto seal = [&](uint32_t first, uint32_t docs, bool numbers) {
+    auto trx = writer->GetBatch();
+    trx.SetHot(0);
+    for (uint32_t d = first; d != first + docs; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(
+        doc, kLabel, duckdb::LogicalType::VARCHAR,
+        duckdb::Value{absl::StrCat(std::string(40, 'x'), d)});
+      if (numbers) {
+        ::tests::merge::WriteValue(doc, kNumber, duckdb::LogicalType::BIGINT,
+                                   duckdb::Value::BIGINT(d));
+      }
+    }
+    auto piece = trx.SealPiece(first + 1);
+    trx.Abort();
+    return piece;
+  };
+  const auto decoded = [](const SubReader& reader, field_id id) {
+    return reader.GetColReader()->DecodedBytes(id);
+  };
+  const auto merge = [&](std::shared_ptr<const SegmentReaderImpl> first,
+                         std::shared_ptr<const SegmentReaderImpl> second) {
+    std::vector<SegmentReader> pieces;
+    pieces.emplace_back(std::move(first));
+    pieces.emplace_back(std::move(second));
+    return GetBlocking(writer->WriteAsync(
+      CompositeReader{std::move(pieces), /*stats=*/false},
+      writer->NextSegmentId(), nullptr, [] { return true; }, nullptr));
+  };
+
+  const auto a = seal(0, 300, true);
+  const auto b = seal(300, 200, false);
+  ASSERT_NE(nullptr, a);
+  ASSERT_NE(nullptr, b);
+  const auto labels = decoded(*a, kLabel) + decoded(*b, kLabel);
+  const auto numbers = decoded(*a, kNumber) +
+                       200 * NullRowBytes(duckdb::LogicalType::BIGINT);
+  EXPECT_LT(300 * 40, decoded(*a, kLabel));
+  const auto merged = merge(a, b);
+  ASSERT_NE(nullptr, merged.reader);
+  EXPECT_EQ(labels, decoded(*merged.reader, kLabel));
+  EXPECT_EQ(numbers, decoded(*merged.reader, kNumber));
+
+  const auto c = seal(500, 100, true);
+  ASSERT_NE(nullptr, c);
+  const auto again = merge(merged.reader, c);
+  ASSERT_NE(nullptr, again.reader);
+  EXPECT_EQ(labels + decoded(*c, kLabel), decoded(*again.reader, kLabel));
+  EXPECT_EQ(numbers + decoded(*c, kNumber), decoded(*again.reader, kNumber));
 }
 
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {

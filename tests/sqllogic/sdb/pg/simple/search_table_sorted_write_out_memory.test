@@ -1,0 +1,87 @@
+statement ok
+CREATE TABLE swm_sorted (k INT) SORTED BY (k)
+  WITH (compaction_interval = 0, segment_memory_max = 262144);
+
+statement ok
+CREATE TABLE swm_plain (k INT)
+  WITH (compaction_interval = 0, segment_memory_max = 262144);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(2000, 4000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(4000, 6000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(6000, 8000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(8000, 10000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(10000, 12000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(12000, 14000) t(i);
+
+statement ok
+INSERT INTO swm_sorted SELECT (i * 7919) % 16000 FROM range(14000, 16000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(0, 2000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(2000, 4000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(4000, 6000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(6000, 8000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(8000, 10000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(10000, 12000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(12000, 14000) t(i);
+
+statement ok
+INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(14000, 16000) t(i);
+
+query ok retry 40 backoff 250ms
+SELECT max(value) FILTER (WHERE metric = 'num_docs') > 0 AS written
+FROM sdb_metrics WHERE relation_id = 'swm_sorted'::regclass;
+----
+written
+t
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'swm_plain'::regclass;
+----
+docs
+0
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, min(k) AS lo, max(k) AS hi FROM swm_sorted;
+----
+n	keys	lo	hi
+16000	16000	0	15999
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, min(k) AS lo, max(k) AS hi FROM swm_plain;
+----
+n	keys	lo	hi
+16000	16000	0	15999
+
+statement ok
+DROP TABLE swm_sorted;
+
+statement ok
+DROP TABLE swm_plain;

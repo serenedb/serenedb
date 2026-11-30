@@ -35,6 +35,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <vector>
 #include <yaclib/async/future.hpp>
 
@@ -46,6 +47,9 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/index_reader_options.hpp"
+#include "iresearch/index/merge/merge_profile.hpp"
+#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/merge_writer.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_writer.hpp"
@@ -83,11 +87,17 @@ struct IndexWriterOptions : public SegmentOptions {
 
   const AnnBuildEnv* ann_env = nullptr;
 
+  std::vector<SortKey> sort;
+
+  duckdb::shared_ptr<duckdb::DedicatedPool> merge_pool;
+
   std::shared_ptr<std::atomic_uint64_t> segment_ids;
 
   std::shared_ptr<ReleasedSegments> released;
 
   bool pack = false;
+
+  bool record_decoded_sizes = false;
 
   IndexWriterOptions() {}
 };
@@ -106,6 +116,7 @@ class IndexWriter : private util::Noncopyable {
     SegmentMeta meta;
     DocumentMaskBuilder docs_mask;
     std::shared_ptr<const SegmentReaderImpl> reader;
+    std::vector<doc_id_t> fed_docs;
   };
 
   class Document : private util::Noncopyable {
@@ -272,6 +283,7 @@ class IndexWriter : private util::Noncopyable {
     SegmentMeta meta;
     std::shared_ptr<const SegmentReaderImpl> reader;
     std::vector<DocMap> maps;
+    MergeProfile profile;
   };
 
   auto MergeAsync(const CompactionPolicy& policy, CompositeReader source,
@@ -403,7 +415,8 @@ class IndexWriter : private util::Noncopyable {
   auto FlushMerge(Merged merged, uint64_t id,
                   const IndexFieldOptions* field_options,
                   const MergeWriter::FlushProgress& progress,
-                  const AnnBuildEnv* env) -> yaclib::Future<Merged>;
+                  const AnnBuildEnv* env, bool presorted)
+    -> yaclib::Future<Merged>;
 
   std::shared_ptr<const SegmentReaderImpl> OpenWritten(const SegmentMeta& meta,
                                                        WrittenSegment written);
@@ -413,6 +426,8 @@ class IndexWriter : private util::Noncopyable {
   duckdb::FileSystem& _fs;
   std::string _root;
   const AnnBuildEnv* _ann_env = nullptr;
+  std::vector<SortKey> _sort;
+  duckdb::shared_ptr<duckdb::DedicatedPool> _merge_pool;
   std::unique_ptr<HnswBases> _hnsw_bases;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   static constexpr uint64_t kPendingFloor =
@@ -426,6 +441,7 @@ class IndexWriter : private util::Noncopyable {
   IndexReaderOptions _reader_options;
   std::shared_ptr<ReleasedSegments> _released;
   bool _pack = false;
+  bool _record_decoded_sizes = false;
   SegmentLimits _segment_limits;
   SegmentPool _segment_writer_pool;
   std::shared_ptr<std::atomic_uint64_t> _seg_counter;

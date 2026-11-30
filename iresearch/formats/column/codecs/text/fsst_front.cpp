@@ -444,6 +444,20 @@ struct Scan {
   }
 
   template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    const auto& m = s.frames[f];
+    const auto chain = WalkChain(
+      decoder, s.Data(), s.length_reader, lcps, FrameStart(m), s.FrameEnd(f),
+      CompEnd(m), out, m.raw_len, [&](uint32_t, std::string_view v) {
+        *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+      });
+    if (chain.written != m.raw_len || chain.enc_off != CompEnd(m))
+      [[unlikely]] {
+      ThrowCorrupted("text", "frame is inconsistent");
+    }
+  }
+
+  template<typename Frames>
   void EnsureEntry(Frames& s, uint32_t e, uint32_t f) {
     const auto g = (e - s.frames[f].first_entry) / kChainRestart;
     if (!group_decoded[groups.Base(f) + g]) {

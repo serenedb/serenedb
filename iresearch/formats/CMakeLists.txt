@@ -26,6 +26,8 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
+        column/col_copy_check.cpp
+        column/col_file_writer.cpp
         column/col_reader.cpp
         column/col_writer.cpp
         column/column_meta.cpp
@@ -34,6 +36,7 @@ target_sources(
         column/column_reader_point.cpp
         column/column_writer.cpp
         column/hot_column_reader.cpp
+        column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
         column/norm_column_reader.cpp

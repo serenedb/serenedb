@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -418,13 +419,10 @@ duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
   return bind;
 }
 
-template<duckdb::idx_t ValueArg>
-duckdb::unique_ptr<duckdb::FunctionData> BindApply(
+irs::analysis::TokenizerPoolRef BindPool(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  std::string_view definition, bool binds_sql,
-  absl::FunctionRef<irs::analysis::TokenizerOptions()> options,
-  bool token_lists) {
-  const auto& input = ValueInput(fn.GetArguments()[ValueArg]);
+  const duckdb::LogicalType& input, std::string_view definition, bool binds_sql,
+  absl::FunctionRef<irs::analysis::TokenizerOptions()> options) {
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
 
   irs::analysis::TokenizerPoolRef pool;
@@ -453,7 +451,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   if (binds_sql) {
     fn.SetFallible();
   }
-  return ApplyPool<ValueArg>(fn, std::move(pool), binds_sql, token_lists);
+  return pool;
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> Bind(
@@ -480,9 +478,8 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
     wrapper ? absl::StrCat(pg::tokenizer_options::kKeywordGroup.name, "()")
             : std::string{},
     given, false);
-  return BindApply<0>(
-    context, fn, definition, false,
-    [&] {
+  auto pool = BindPool(
+    context, fn, ValueInput(fn.GetArguments()[0]), definition, false, [&] {
       const auto operation = absl::StrCat(name, "()");
       pg::TokenizerOptionsList children;
       if (wrapper) {
@@ -492,8 +489,8 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
       }
       return pg::BuildStage(group.name, ToOptions(std::move(given)),
                             std::move(children), operation);
-    },
-    wrapper);
+    });
+  return ApplyPool<0>(fn, std::move(pool), false, wrapper);
 }
 
 struct TokenizerValue {
@@ -708,10 +705,11 @@ void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
       QualifyType(context, child->Cast<duckdb::TypeExpression>());
     }
   }
-  const auto entry = duckdb::Catalog::GetEntry(
-    context,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TYPE_ENTRY,
-                            type.GetQualifiedName()},
+  duckdb::CatalogEntryRetriever retriever{context};
+  const auto entry = retriever.GetEntry(
+    duckdb::EntryLookupInfo{
+      duckdb::CatalogType::TYPE_ENTRY,
+      duckdb::Binder::BindTableName(retriever, type.GetQualifiedName())},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!entry || entry->internal) {
     return;
@@ -1009,9 +1007,11 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   auto value = TakeValue(input, 0, "ts_lexize()");
   fn.GetArguments()[1] =
     ApplyValueType(context, input.GetArguments()[1]->GetReturnType());
-  return BindApply<1>(
-    context, fn, value.definition, irs::analysis::RunsSql(value.options),
-    [&] { return std::move(value.options); }, false);
+  const bool binds_sql = irs::analysis::RunsSql(value.options);
+  auto pool =
+    BindPool(context, fn, ValueInput(fn.GetArguments()[1]), value.definition,
+             binds_sql, [&] { return std::move(value.options); });
+  return ApplyPool<1>(fn, std::move(pool), binds_sql, false);
 }
 
 duckdb::LogicalType BindTokenLambda(

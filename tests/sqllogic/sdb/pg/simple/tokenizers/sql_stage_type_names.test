@@ -159,3 +159,43 @@ SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
 ----
 db error: ERROR: sql: Type with name tn_absent_kind does not exist!
 Did you mean "name"?
+
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}
+
+
+statement ok
+CREATE SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner
+
+
+statement ok
+CREATE TYPE ${__DATABASE__}.tn_nest_${__DATABASE__}.tn_inner.mood AS ENUM ('deep')
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_deep AS
+    (lambda x: (x::tn_nest_${__DATABASE__}.tn_inner.mood)::TEXT)
+
+
+statement ok
+ATTACH ':memory:' AS tn_nest_${__DATABASE__}
+
+
+query
+SELECT ts_lexize('public.tn_deep', 'deep') AS mood;
+----
+mood
+{deep}
+
+
+statement ok
+DETACH tn_nest_${__DATABASE__}
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_deep
+
+
+statement ok
+DROP SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__} CASCADE

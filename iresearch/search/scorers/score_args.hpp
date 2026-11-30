@@ -31,7 +31,7 @@
 namespace irs {
 
 class ColumnArgsFetcher;
-struct SubReader;
+class SegmentView;
 
 namespace detail {
 
@@ -55,7 +55,7 @@ struct StatsRecord {
 };
 
 struct ScoreRecipe {
-  const SubReader* segment = nullptr;
+  const SegmentView* segment = nullptr;
   ColumnArgsFetcher* fetcher = nullptr;
 
   ScoreArgs Args(const StatsRecord& record, score_t boost) const noexcept {
@@ -69,7 +69,7 @@ struct ScoreRecipe {
 };
 
 inline ScoreFunction PrepareScore(const ScoreArgs& args,
-                                  const NormProvider& segment,
+                                  const SegmentView& segment,
                                   const FieldProperties& field,
                                   const AttributeProvider& attrs) {
   SDB_ASSERT(args.scorer != nullptr && args.fetcher != nullptr);

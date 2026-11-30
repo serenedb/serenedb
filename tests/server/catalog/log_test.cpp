@@ -125,8 +125,8 @@ class LogTest : public ::testing::Test {
   static void Snapshot(Log& log, Lsn covered, bool clean = false,
                        std::span<const uint64_t> segments = {}) {
     log.WriteSnapshot(
-      covered, segments, {}, [](std::span<uint8_t> payload) { return payload; },
-      &Keep, clean);
+      covered, 0, segments, {},
+      [](std::span<uint8_t> payload) { return payload; }, &Keep, clean);
   }
 
   struct Written {

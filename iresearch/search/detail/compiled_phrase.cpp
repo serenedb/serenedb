@@ -214,16 +214,16 @@ std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
   return words;
 }
 
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const IndexReader& index,
-                                            field_id field, DictRef dict) {
+std::vector<PhraseWordStat> PhraseWordStats(
+  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
+  field_id field, DictRef dict) {
   std::vector<PhraseWordStat> words;
   if (!IsAnchored(phrase)) {
     return words;
   }
   words.resize(WordCount(phrase));
-  for (const auto& segment : index) {
-    if (const auto* reader = segment.field(field, dict)) {
+  for (const auto& segment : segments) {
+    if (const auto* reader = segment.Field(field, dict)) {
       AddWordStats(phrase, *reader, words);
     }
   }

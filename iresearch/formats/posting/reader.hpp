@@ -26,22 +26,11 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_meta.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
-
-inline duckdb::shared_ptr<duckdb::InputFile> PrepareInput(
-  const ReaderState& state, std::string_view ext) {
-  const auto name = irs::FileName(state.meta.name, ext);
-  auto file = state.fs.OpenInputFile(state.fs.JoinPath(state.root, name),
-                                     duckdb::MappedFileAccess::RANDOM);
-  format_utils::ReadFooter(*file, name);
-  return file;
-}
 
 inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
@@ -52,8 +41,11 @@ class PostingsReader final {
       .doc = _doc_file.get(), .pos = _pos_file.get(), .pay = _pay_file.get()};
   }
 
-  // features - the set of features available for segment
-  void prepare(const ReaderState& state, IndexFeatures features);
+  void Open(PostingsInputs inputs) noexcept {
+    _doc_file = std::move(inputs.doc);
+    _pos_file = std::move(inputs.pos);
+    _pay_file = std::move(inputs.pay);
+  }
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
                        PostingMeta& state);
@@ -75,38 +67,6 @@ class PostingsReader final {
   duckdb::shared_ptr<duckdb::InputFile> _pos_file;
   duckdb::shared_ptr<duckdb::InputFile> _pay_file;
 };
-
-inline void PostingsReader::prepare(const ReaderState& state,
-                                    IndexFeatures features) {
-  const bool needs_pay =
-    IndexFeatures::None !=
-    (features & (IndexFeatures::Offs | IndexFeatures::Vec));
-
-  if (state.postings) {
-    _doc_file = std::move(state.postings->doc);
-    SDB_ASSERT(_doc_file);
-    if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-      _pos_file = std::move(state.postings->pos);
-      SDB_ASSERT(_pos_file);
-    }
-    if (needs_pay) {
-      _pay_file = std::move(state.postings->pay);
-      SDB_ASSERT(_pay_file);
-    }
-    return;
-  }
-
-  // prepare document input
-  _doc_file = PrepareInput(state, PostingsWriter::kDocExt);
-
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    _pos_file = PrepareInput(state, PostingsWriter::kPosExt);
-  }
-
-  if (needs_pay) {
-    _pay_file = PrepareInput(state, PostingsWriter::kPayExt);
-  }
-}
 
 inline size_t PostingsReader::decode(const byte_type* in,
                                      IndexFeatures features,
@@ -242,16 +202,17 @@ inline TermPostings::ptr PostingsReader::Postings(
   return IteratorImpl(
     field_features, required_features,
     [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return Resolve(*_doc_file, [&]<typename InputType> -> TermPostings::ptr {
-        using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
-        if (!reuse) {
-          reuse = memory::make_managed<Stream>();
-        }
-        SDB_ASSERT(dynamic_cast<Stream*>(reuse.get()) != nullptr);
-        static_cast<Stream&>(*reuse).Prepare(meta, *_doc_file, _pos_file.get(),
-                                             _pay_file.get(), has_score_bounds);
-        return std::move(reuse);
-      });
+      return Resolve(
+        _doc_file.get(), [&]<typename InputType> -> TermPostings::ptr {
+          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
+          if (!reuse) {
+            reuse = memory::make_managed<Stream>();
+          }
+          utils::downCast<Stream>(*reuse).Prepare(
+            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+            has_score_bounds);
+          return std::move(reuse);
+        });
     });
 }
 

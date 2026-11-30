@@ -27,7 +27,7 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/detail/posting_batch.hpp"
@@ -49,8 +49,8 @@ class BoostTerm {
   BoostTerm(BoostTerm&&) = delete;
   BoostTerm& operator=(BoostTerm&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
     _score = _leaf.PrepareScore();
@@ -140,8 +140,8 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
   Posting(Posting&&) = delete;
   Posting& operator=(Posting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
     SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");

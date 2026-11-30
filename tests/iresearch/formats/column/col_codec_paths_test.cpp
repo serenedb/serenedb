@@ -41,14 +41,13 @@
 #include <iresearch/formats/column/codecs/numeric/alp_primitives.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/codecs/text/string_scan.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <random>
 #include <string>
@@ -61,9 +60,9 @@
 
 namespace {
 
+using enum duckdb::CompressionType;
 using duckdb::LogicalType;
 using duckdb::Value;
-using irs::codecs::CodecType;
 
 constexpr irs::field_id kField = 3;
 constexpr std::string_view kSeg = "seg";
@@ -80,7 +79,7 @@ struct Rows {
 struct Case {
   std::string name;
   LogicalType type;
-  CodecType codec;
+  duckdb::CompressionType codec;
   std::function<bool(uint64_t)> valid;
   std::function<Value(uint64_t)> value;
   bool stored = true;
@@ -182,7 +181,7 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckScans(const Case& c, const std::vector<Value>& rows,
-                         irs::ColReader& r, const irs::ColumnReader& col) {
+                         irs::SegmentColumns& r, const irs::ColumnReader& col) {
     {
       auto state = col.InitScan(r.Ctx());
       for (uint64_t pos = 0; pos < c.rows;) {
@@ -229,7 +228,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckGathers(const Case& c, const std::vector<Value>& rows,
-                           irs::ColReader& r, const irs::ColumnReader& col) {
+                           irs::SegmentColumns& r,
+                           const irs::ColumnReader& col) {
     for (const uint64_t step :
          {uint64_t{1}, uint64_t{3}, uint64_t{41}, uint64_t{700}}) {
       std::vector<uint64_t> picked;
@@ -254,7 +254,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckSelections(const Case& c, const std::vector<Value>& rows,
-                              irs::ColReader& r, const irs::ColumnReader& col) {
+                              irs::SegmentColumns& r,
+                              const irs::ColumnReader& col) {
     for (const bool dense : {true, false}) {
       for (const duckdb::idx_t stride :
            {duckdb::idx_t{2}, duckdb::idx_t{9}, duckdb::idx_t{20},
@@ -288,7 +289,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckPoints(const Case& c, const std::vector<Value>& rows,
-                          irs::ColReader& r, const irs::ColumnReader& col) {
+                          irs::SegmentColumns& r,
+                          const irs::ColumnReader& col) {
     std::vector<uint64_t> order;
     for (uint64_t g = 0; g < c.rows; g += 3) {
       order.push_back(g);
@@ -468,7 +470,7 @@ class ColCodecPathsTest : public TestBase {
   }
 
   void CheckFilterForms(const Case& c, const std::vector<Value>& rows,
-                        irs::ColReader& r, const irs::ColumnReader& col) {
+                        irs::SegmentColumns& r, const irs::ColumnReader& col) {
     duckdb::Connection con{_db};
     auto lo = c.value(0);
     auto hi = lo;
@@ -543,7 +545,7 @@ class ColCodecPathsTest : public TestBase {
     }
   }
 
-  void DescribeBlocks(irs::ColReader& r, const irs::ColumnReader& col) {
+  void DescribeBlocks(irs::SegmentColumns& r, const irs::ColumnReader& col) {
     irs::ReadContext ctx{r};
     irs::BlockWindow window{};
     uint64_t row = 0;
@@ -552,8 +554,8 @@ class ColCodecPathsTest : public TestBase {
       const auto segment = col.OpenSegment(window.block, ctx);
       if (segment->function.get_segment_info) {
         EXPECT_FALSE(segment->function.get_segment_info(*segment).empty())
-          << magic_enum::enum_name(block.codec->type) << " block at row "
-          << row;
+          << duckdb::CompressionTypeToString(block.codec->type)
+          << " block at row " << row;
       }
       row += block.tuple_count;
     }
@@ -564,15 +566,16 @@ class ColCodecPathsTest : public TestBase {
     const auto rows = Expected(c);
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     ASSERT_NO_FATAL_FAILURE(Write(dir, c, rows));
-    irs::ColReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), c.rows);
-    if (c.stored && c.codec != CodecType::Auto) {
+    if (c.stored && c.codec != COMPRESSION_AUTO) {
       std::string codecs;
       bool found = false;
       for (const auto& block : col->DataBlocks()) {
-        absl::StrAppend(&codecs, magic_enum::enum_name(block.codec->type), " ");
+        absl::StrAppend(
+          &codecs, duckdb::CompressionTypeToString(block.codec->type), " ");
         found = found || block.codec->type == c.codec;
       }
       ASSERT_TRUE(found) << codecs;
@@ -607,47 +610,47 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
     const auto name = [&](std::string_view shape) {
       return absl::StrCat(type.ToString(), " ", shape);
     };
-    Check({name("for"), type, CodecType::Bitpacking, Periodic,
+    Check({name("for"), type, COMPRESSION_BITPACKING, Periodic,
            [&](uint64_t g) { return Int(type, (g * 7919) % 100); }});
-    Check({name("constant groups"), type, CodecType::Bitpacking, All,
+    Check({name("constant groups"), type, COMPRESSION_BITPACKING, All,
            [&](uint64_t g) { return Int(type, (g / 5000) % 3); }});
-    Check({name("constant groups with nulls"), type, CodecType::Bitpacking,
+    Check({name("constant groups with nulls"), type, COMPRESSION_BITPACKING,
            NullRuns,
            [&](uint64_t g) { return Int(type, 7 + (g / 3000) % 2); }});
-    Check({name("mostly null"), type, CodecType::Bitpacking, Rare,
+    Check({name("mostly null"), type, COMPRESSION_BITPACKING, Rare,
            [&](uint64_t g) { return Int(type, g % 77); }});
-    Check({name("wide"), type, CodecType::Bitpacking, Periodic,
+    Check({name("wide"), type, COMPRESSION_BITPACKING, Periodic,
            [&](uint64_t g) { return Wide(type, g); }, /*stored=*/false});
     const auto size = duckdb::GetTypeIdSize(type.InternalType());
     if (size <= sizeof(int64_t)) {
-      Check({name("near the maximum"), type, CodecType::Bitpacking, Periodic,
+      Check({name("near the maximum"), type, COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return NearMaximum(type, Mix(g) % 28); }});
       Check({name("near the maximum without nulls"), type,
-             CodecType::Bitpacking, All,
+             COMPRESSION_BITPACKING, All,
              [&](uint64_t g) { return NearMaximum(type, Mix(g) % 28); }});
       if (type.IsUnsigned()) {
-        Check({name("the whole range"), type, CodecType::Bitpacking, All,
+        Check({name("the whole range"), type, COMPRESSION_BITPACKING, All,
                [&](uint64_t g) { return Wide(type, g); }});
       }
     }
     if (!AtLeast16Bits(type)) {
-      Check({name("steps"), type, CodecType::Bitpacking, All,
+      Check({name("steps"), type, COMPRESSION_BITPACKING, All,
              [&](uint64_t g) { return Int(type, 3 + (g % 2048) % 40 * 3); },
              /*stored=*/false});
-      Check({name("small steps with noise"), type, CodecType::Bitpacking, All,
+      Check({name("small steps with noise"), type, COMPRESSION_BITPACKING, All,
              [&](uint64_t g) {
                return Int(type, (g % 2048) % 50 * 2 + (g * 7919) % 2);
              },
              /*stored=*/false});
       constexpr uint64_t kShortGroup = 100;
       Check({name("a short last group counting up"), type,
-             CodecType::Bitpacking, All,
+             COMPRESSION_BITPACKING, All,
              [&](uint64_t g) {
                return Int(type, g < kRgSize ? (g * 7919) % 100 : g - kRgSize);
              },
              /*stored=*/true, irs::WriteTier::Flush, kRgSize + kShortGroup});
       Check({name("a short last group with uneven steps"), type,
-             CodecType::Bitpacking, All,
+             COMPRESSION_BITPACKING, All,
              [&](uint64_t g) {
                return Int(type, g < kRgSize ? (g * 7919) % 100
                                             : g - kRgSize + (g * 7919) % 2);
@@ -660,7 +663,7 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
                            : size == sizeof(int32_t) ? 2'090'000
                                                      : 9'000'000'000'000'000;
       const auto lowest = Value::MinimumValue(type).GetValue<int64_t>() + 1;
-      Check({name("a sawtooth across the range"), type, CodecType::Bitpacking,
+      Check({name("a sawtooth across the range"), type, COMPRESSION_BITPACKING,
              All, [&, step, lowest](uint64_t g) {
                return Int(
                  type, static_cast<int64_t>(
@@ -671,34 +674,34 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
     if (type.id() == duckdb::LogicalTypeId::BIGINT) {
       constexpr int64_t kLow = -4'700'000'000'000'000'000;
       constexpr int64_t kJump = std::numeric_limits<int64_t>::max() - 1000;
-      Check({name("one step as wide as the type"), type, CodecType::Bitpacking,
+      Check({name("one step as wide as the type"), type, COMPRESSION_BITPACKING,
              All, [&](uint64_t g) {
                const auto p = static_cast<int64_t>(g % 2048);
                return Int(type, kLow + p + (p < 1024 ? 0 : kJump - 1));
              }});
       const auto lowest = Value::MinimumValue(type).GetValue<int64_t>();
       const auto highest = Value::MaximumValue(type).GetValue<int64_t>();
-      Check({name("falling to the minimum"), type, CodecType::Bitpacking, All,
+      Check({name("falling to the minimum"), type, COMPRESSION_BITPACKING, All,
              [&, lowest](uint64_t g) {
                return Int(type, lowest + 82000 -
                                   static_cast<int64_t>(g % 2048) * 40 +
                                   static_cast<int64_t>(Mix(g) % 4));
              }});
-      Check({name("rising to the maximum"), type, CodecType::Bitpacking, All,
+      Check({name("rising to the maximum"), type, COMPRESSION_BITPACKING, All,
              [&, highest](uint64_t g) {
                return Int(type, highest - 82000 +
                                   static_cast<int64_t>(g % 2048) * 40 -
                                   static_cast<int64_t>(Mix(g) % 4));
              }});
     }
-    Check({name("constant delta"), type, CodecType::Bitpacking, All,
+    Check({name("constant delta"), type, COMPRESSION_BITPACKING, All,
            [&](uint64_t g) { return Int(type, 11 + (g % 2048) * 3); }});
-    Check({name("falling constant delta"), type, CodecType::Bitpacking, All,
+    Check({name("falling constant delta"), type, COMPRESSION_BITPACKING, All,
            [&](uint64_t g) { return Int(type, 9000 - (g % 2048) * 4); }});
     Check(
-      {name("delta for"), type, CodecType::Bitpacking, All,
+      {name("delta for"), type, COMPRESSION_BITPACKING, All,
        [&](uint64_t g) { return Int(type, (g % 2048) * 3 + (g * 7919) % 5); }});
-    Check({name("delta for with nulls"), type, CodecType::Bitpacking, Periodic,
+    Check({name("delta for with nulls"), type, COMPRESSION_BITPACKING, Periodic,
            [&](uint64_t g) {
              return Int(type, 20000 - (g % 2048) * 7 - (g * 31) % 3);
            }});
@@ -719,16 +722,16 @@ TEST_F(ColCodecPathsTest, RleReadsRunsOfEveryType) {
                ? Value::BOOLEAN(v % 2 == 0)
                : Int(type, v);
     };
-    Check({name("runs"), type, CodecType::Rle, All,
+    Check({name("runs"), type, COMPRESSION_RLE, All,
            [&](uint64_t g) { return item((g / 37) % 11); }});
-    Check({name("runs with nulls"), type, CodecType::Rle, Periodic,
+    Check({name("runs with nulls"), type, COMPRESSION_RLE, Periodic,
            [&](uint64_t g) { return item((g / 13) % 100); }});
-    Check({name("long runs with null runs"), type, CodecType::Rle, NullRuns,
+    Check({name("long runs with null runs"), type, COMPRESSION_RLE, NullRuns,
            [&](uint64_t g) { return item(g / 3000); }});
-    Check({name("runs longer than a vector"), type, CodecType::Rle, All,
+    Check({name("runs longer than a vector"), type, COMPRESSION_RLE, All,
            [&](uint64_t g) { return item(g / 5000); }});
     Check(
-      {name("runs that turn single"), type, CodecType::Rle, All,
+      {name("runs that turn single"), type, COMPRESSION_RLE, All,
        [&](uint64_t g) { return item(g % kRgSize < 3000 ? g / 500 : g % 90); },
        /*stored=*/false});
   }
@@ -746,29 +749,30 @@ TEST_F(ColCodecPathsTest, WideIntegersReadThroughEveryPath) {
     const auto narrow = [&](uint64_t g) {
       return Int(type, static_cast<int64_t>((g / 1024) % 4 * 25 + Mix(g) % 16));
     };
-    Check({name("narrow"), type, CodecType::Bitpacking, All, narrow});
-    Check({name("narrow with nulls"), type, CodecType::Bitpacking, Periodic,
+    Check({name("narrow"), type, COMPRESSION_BITPACKING, All, narrow});
+    Check({name("narrow with nulls"), type, COMPRESSION_BITPACKING, Periodic,
            narrow});
-    Check({name("steps"), type, CodecType::Delta, All,
+    Check({name("steps"), type, COMPRESSION_COL_DELTA, All,
            [&](uint64_t g) { return Int(type, static_cast<int64_t>(g / 3)); }});
-    Check({name("runs"), type, CodecType::Rle, All, [&](uint64_t g) {
+    Check({name("runs"), type, COMPRESSION_RLE, All, [&](uint64_t g) {
              return Int(type, static_cast<int64_t>((g / 37) % 11));
            }});
-    Check({name("runs with nulls"), type, CodecType::Rle, Periodic,
+    Check({name("runs with nulls"), type, COMPRESSION_RLE, Periodic,
            [&](uint64_t g) {
              return Int(type, static_cast<int64_t>((g / 13) % 100));
            }});
     Check(
-      {name("runs longer than a vector"), type, CodecType::Rle, All,
+      {name("runs longer than a vector"), type, COMPRESSION_RLE, All,
        [&](uint64_t g) { return Int(type, static_cast<int64_t>(g / 5000)); }});
-    Check({name("few values"), type, CodecType::Dict, All, [&](uint64_t g) {
-             return Int(type, static_cast<int64_t>(Mix(g) % 40 * 1000003));
-           }});
-    Check({name("runs in two halves"), type, CodecType::Rle, All,
+    Check(
+      {name("few values"), type, COMPRESSION_COL_DICT, All, [&](uint64_t g) {
+         return Int(type, static_cast<int64_t>(Mix(g) % 40 * 1000003));
+       }});
+    Check({name("runs in two halves"), type, COMPRESSION_RLE, All,
            [&](uint64_t g) { return halves((g / 37) % 11); }});
-    Check({name("long runs in two halves"), type, CodecType::Rle, All,
+    Check({name("long runs in two halves"), type, COMPRESSION_RLE, All,
            [&](uint64_t g) { return halves(g / 5000); }});
-    Check({name("few values in two halves"), type, CodecType::Dict, All,
+    Check({name("few values in two halves"), type, COMPRESSION_COL_DICT, All,
            [&](uint64_t g) { return halves(Mix(g) % 40); }});
   }
 }
@@ -794,10 +798,11 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
                       .DefaultCastAs(type)
                   : Wide(type, k);
     };
-    const auto check = [&](CodecType codec, std::string_view shape,
-                           const Gen& value, bool (*valid)(uint64_t) = All) {
-      Check({absl::StrCat(type.ToString(), " ", magic_enum::enum_name(codec),
-                          " ", shape),
+    const auto check = [&](duckdb::CompressionType codec,
+                           std::string_view shape, const Gen& value,
+                           bool (*valid)(uint64_t) = All) {
+      Check({absl::StrCat(type.ToString(), " ",
+                          duckdb::CompressionTypeToString(codec), " ", shape),
              type, codec, valid, value});
     };
     const auto bits = [&](uint64_t offset) {
@@ -814,7 +819,7 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
     };
     const Gen spread = [&](uint64_t g) { return wide(g); };
     for (const auto codec :
-         {CodecType::Bitpacking, CodecType::Lz4, CodecType::Zstd}) {
+         {COMPRESSION_BITPACKING, COMPRESSION_LZ4, COMPRESSION_ZSTD}) {
       check(codec, "narrow", narrow);
       check(codec, "spread", spread);
       check(codec, "narrow with nulls", narrow, Periodic);
@@ -823,7 +828,7 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
       const uint64_t mid = type.id() == duckdb::LogicalTypeId::FLOAT
                              ? 40000
                              : uint64_t{4000000000};
-      check(CodecType::Bitpacking, "close bit patterns",
+      check(COMPRESSION_BITPACKING, "close bit patterns",
             [&](uint64_t g) { return bits(Mix(g) % mid); });
     }
     const Gen steps = [&](uint64_t g) {
@@ -832,8 +837,8 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
     const Gen noisy = [&](uint64_t g) {
       return item(static_cast<int64_t>((g / 100 + Mix(g) % 3) % 100));
     };
-    for (const auto codec :
-         {CodecType::Delta, CodecType::DeltaLz4, CodecType::DeltaZstd}) {
+    for (const auto codec : {COMPRESSION_COL_DELTA, COMPRESSION_COL_DELTA_LZ4,
+                             COMPRESSION_COL_DELTA_ZSTD}) {
       check(codec, "steps", steps);
       check(codec, "noisy steps", noisy);
       check(codec, "steps with nulls", steps, Periodic);
@@ -842,12 +847,12 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
       return item(static_cast<int64_t>((g / 37) % 11));
     };
     for (const auto codec :
-         {CodecType::Rle, CodecType::RleLz4, CodecType::RleZstd}) {
+         {COMPRESSION_RLE, COMPRESSION_COL_RLE_LZ4, COMPRESSION_COL_RLE_ZSTD}) {
       check(codec, "runs", runs);
       check(codec, "runs with null runs", runs, NullRuns);
     }
     Check({absl::StrCat(type.ToString(), " RLE_LZ4 a run of 70000 rows"), type,
-           CodecType::RleLz4, All,
+           COMPRESSION_COL_RLE_LZ4, All,
            [&](uint64_t g) { return item(g < 70000 ? 3 : 5); },
            /*stored=*/true, irs::WriteTier::Flush, /*rows=*/140000,
            /*rg_size=*/131072});
@@ -858,7 +863,7 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
     const Gen two_hundred = [&](uint64_t g) { return wide(Mix(g) % 200); };
     const Gen three_hundred = [&](uint64_t g) { return wide(Mix(g) % 300); };
     for (const auto codec :
-         {CodecType::Dict, CodecType::DictLz4, CodecType::DictZstd}) {
+         {COMPRESSION_COL_DICT, COMPRESSION_DICT_LZ4, COMPRESSION_DICT_ZSTD}) {
       check(codec, "50 values", fifty);
       check(codec, "200 values", two_hundred);
       check(codec, "300 values", three_hundred);
@@ -869,8 +874,8 @@ TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
 
 TEST_F(ColCodecPathsTest, RleReadsARunLongerThanARunCounter) {
   for (const LogicalType type : {LogicalType::BIGINT, LogicalType::DOUBLE}) {
-    Check({absl::StrCat(type.ToString(), " one long run"), type, CodecType::Rle,
-           All,
+    Check({absl::StrCat(type.ToString(), " one long run"), type,
+           COMPRESSION_RLE, All,
            [&](uint64_t g) {
              return Int(type, g < 70000 ? 3 : static_cast<int64_t>(g / 2 % 50));
            },
@@ -898,21 +903,21 @@ TEST_F(ColCodecPathsTest, UncompressedAndConstantBlocksOfEveryType) {
                               std::function<bool(uint64_t)>{Periodic},
                               std::function<bool(uint64_t)>{NullRuns},
                               std::function<bool(uint64_t)>{FirstRowsNull}}) {
-      Check({name("uncompressed"), type, CodecType::Uncompressed, valid,
+      Check({name("uncompressed"), type, COMPRESSION_UNCOMPRESSED, valid,
              [&](uint64_t g) { return item((g * 7919) % 120); }});
-      Check({name("constant"), type, CodecType::Auto, valid,
+      Check({name("constant"), type, COMPRESSION_AUTO, valid,
              [&](uint64_t) { return item(42); }});
     }
-    Check({name("all null"), type, CodecType::Auto,
+    Check({name("all null"), type, COMPRESSION_AUTO,
            [](uint64_t) { return false; }, [&](uint64_t) { return item(1); }});
   }
   Check({"interval uncompressed", LogicalType::INTERVAL,
-         CodecType::Uncompressed, Periodic, [](uint64_t g) {
+         COMPRESSION_UNCOMPRESSED, Periodic, [](uint64_t g) {
            return Value::INTERVAL(static_cast<int32_t>(g % 12),
                                   static_cast<int32_t>(g % 28),
                                   static_cast<int64_t>(g) * 1000);
          }});
-  Check({"interval constant", LogicalType::INTERVAL, CodecType::Auto, All,
+  Check({"interval constant", LogicalType::INTERVAL, COMPRESSION_AUTO, All,
          [](uint64_t) { return Value::INTERVAL(1, 2, 3); }});
 }
 
@@ -931,22 +936,22 @@ TEST_F(ColCodecPathsTest, AlpCodecsReadFloatsAndDoubles) {
                               std::function<bool(uint64_t)>{Periodic},
                               std::function<bool(uint64_t)>{NullRuns}}) {
       Check(
-        {name("alp decimals"), type, CodecType::Alp, valid, [&](uint64_t g) {
+        {name("alp decimals"), type, COMPRESSION_ALP, valid, [&](uint64_t g) {
            return item(static_cast<double>(g % 10000) / 100.0);
          }});
       Check(
-        {name("alp exceptions"), type, CodecType::Alp, valid, [&](uint64_t g) {
+        {name("alp exceptions"), type, COMPRESSION_ALP, valid, [&](uint64_t g) {
            return g % 101 == 0
                     ? item(std::sqrt(static_cast<double>(g)) * 1.000001)
                     : item(static_cast<double>(g % 1000) / 10.0);
          }});
-      Check({name("alp one value"), type, CodecType::Alp, valid,
+      Check({name("alp one value"), type, COMPRESSION_ALP, valid,
              [&](uint64_t g) { return item(g % 4096 < 2048 ? 2.5 : 3.25); },
              /*stored=*/false});
-      Check({name("alprd"), type, CodecType::Alprd, valid, [&](uint64_t g) {
+      Check({name("alprd"), type, COMPRESSION_ALPRD, valid, [&](uint64_t g) {
                return item(std::sin(static_cast<double>(g)) * 12345.678901234);
              }});
-      Check({name("alprd exceptions"), type, CodecType::Alprd, valid,
+      Check({name("alprd exceptions"), type, COMPRESSION_ALPRD, valid,
              [&](uint64_t g) {
                return g % 97 == 0 ? item(-1e30 * static_cast<double>(g + 1))
                                   : item(std::sin(static_cast<double>(g)));
@@ -954,25 +959,25 @@ TEST_F(ColCodecPathsTest, AlpCodecsReadFloatsAndDoubles) {
     }
     if (type.id() == duckdb::LogicalTypeId::DOUBLE) {
       Check({name("alprd right parts that span nine bytes"), type,
-             CodecType::Alprd, All, [&](uint64_t g) {
+             COMPRESSION_ALPRD, All, [&](uint64_t g) {
                const auto bits = g * 0x9E3779B97F4A7C15ULL;
                return item(std::bit_cast<double>(
                  (bits & ((uint64_t{1} << 59) - 1)) | bits >> 61 << 60));
              }});
-      Check({name("alp digits near the limit"), type, CodecType::Alp, All,
+      Check({name("alp digits near the limit"), type, COMPRESSION_ALP, All,
              [&](uint64_t g) {
                return item(0x1p63 - 0x1p20 * static_cast<double>(1 + g % 1000));
              }});
       for (const double edge :
            {2147483647.0, 2147483648.0, -2147482625.0, -2147482626.0}) {
         Check({name("alp integers on and past the 32-bit limits"), type,
-               CodecType::Alp, All, [&, edge](uint64_t g) {
+               COMPRESSION_ALP, All, [&, edge](uint64_t g) {
                  return item(edge - static_cast<double>(g % 1024));
                }});
       }
     }
-    Check({name("alp a value that rounds past the limit"), type, CodecType::Alp,
-           All, [&](uint64_t g) {
+    Check({name("alp a value that rounds past the limit"), type,
+           COMPRESSION_ALP, All, [&](uint64_t g) {
              return g % 4 == 0 ? item(9223372036854774784.0)
                                : item(static_cast<double>(g % 1000));
            }});
@@ -982,10 +987,10 @@ TEST_F(ColCodecPathsTest, AlpCodecsReadFloatsAndDoubles) {
       2 * uint64_t{kSampledRows} - STANDARD_VECTOR_SIZE +
       irs::codecs::alp::kSamplesPerVector - 1;
     Check(
-      {name("alp short last vector"), type, CodecType::Alp, All,
+      {name("alp short last vector"), type, COMPRESSION_ALP, All,
        [&](uint64_t g) { return item(static_cast<double>(g % 10000) / 100.0); },
        /*stored=*/true, irs::WriteTier::Flush, kShortLastVector, kSampledRows});
-    Check({name("alprd short last vector"), type, CodecType::Alprd, All,
+    Check({name("alprd short last vector"), type, COMPRESSION_ALPRD, All,
            [&](uint64_t g) {
              return item(std::sin(static_cast<double>(g)) * 12345.678901234);
            },
@@ -1052,7 +1057,7 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
   for (const auto& rows : valid) {
     for (const auto& bits : values) {
       Check({absl::StrCat("valid ", rows.name, ", true ", bits.name),
-             LogicalType::BOOLEAN, CodecType::Roaring, rows.at,
+             LogicalType::BOOLEAN, COMPRESSION_ROARING, rows.at,
              [&](uint64_t g) { return Value::BOOLEAN(bits.at(g)); }});
     }
   }
@@ -1077,23 +1082,23 @@ TEST_F(ColCodecPathsTest, AutoReadsEveryNumericTypeAndShape) {
                         .DefaultCastAs(type)
                     : Wide(type, g);
       };
-      Check({name("narrow"), type, CodecType::Auto, Periodic,
+      Check({name("narrow"), type, COMPRESSION_AUTO, Periodic,
              [&](uint64_t g) { return item((g * 7919) % 100); },
              /*stored=*/false, tier});
-      Check({name("runs"), type, CodecType::Auto, NullRuns,
+      Check({name("runs"), type, COMPRESSION_AUTO, NullRuns,
              [&](uint64_t g) { return item((g / 37) % 11); },
              /*stored=*/false, tier});
-      Check({name("few wide values"), type, CodecType::Auto, All,
+      Check({name("few wide values"), type, COMPRESSION_AUTO, All,
              [&](uint64_t g) { return wide(g % 13); }, /*stored=*/false, tier});
-      Check({name("runs of wide values"), type, CodecType::Auto, Periodic,
+      Check({name("runs of wide values"), type, COMPRESSION_AUTO, Periodic,
              [&](uint64_t g) { return wide((g / 50) % 7); }, /*stored=*/false,
              tier});
-      Check({name("wide"), type, CodecType::Auto, All,
+      Check({name("wide"), type, COMPRESSION_AUTO, All,
              [&](uint64_t g) { return wide(g); }, /*stored=*/false, tier});
-      Check({name("mostly null"), type, CodecType::Auto, Rare,
+      Check({name("mostly null"), type, COMPRESSION_AUTO, Rare,
              [&](uint64_t g) { return item(g % 77); }, /*stored=*/false, tier});
       if (AtLeast16Bits(type)) {
-        Check({name("sorted"), type, CodecType::Auto, All,
+        Check({name("sorted"), type, COMPRESSION_AUTO, All,
                [&](uint64_t g) {
                  return item(static_cast<int64_t>(g) + (g * 7919) % 2);
                },
@@ -1112,21 +1117,21 @@ TEST_F(ColCodecPathsTest, AutoReadsWideIntegers) {
                             static_cast<int>(tier));
       };
       const auto item = [&](int64_t v) { return Int(type, v); };
-      Check({name("narrow"), type, CodecType::Auto, Periodic,
+      Check({name("narrow"), type, COMPRESSION_AUTO, Periodic,
              [&](uint64_t g) { return item((g * 7919) % 100); },
              /*stored=*/false, tier});
-      Check({name("runs"), type, CodecType::Auto, NullRuns,
+      Check({name("runs"), type, COMPRESSION_AUTO, NullRuns,
              [&](uint64_t g) { return item((g / 37) % 11); },
              /*stored=*/false, tier});
-      Check({name("steps"), type, CodecType::Auto, All,
+      Check({name("steps"), type, COMPRESSION_AUTO, All,
              [&](uint64_t g) { return item(11 + (g % 2048) * 3); },
              /*stored=*/false, tier});
-      Check({name("sorted"), type, CodecType::Auto, All,
+      Check({name("sorted"), type, COMPRESSION_AUTO, All,
              [&](uint64_t g) {
                return item(static_cast<int64_t>(g) * 5 + (g * 7919) % 3);
              },
              /*stored=*/false, tier});
-      Check({name("wide"), type, CodecType::Auto, Periodic,
+      Check({name("wide"), type, COMPRESSION_AUTO, Periodic,
              [&](uint64_t g) { return Wide(type, g); }, /*stored=*/false,
              tier});
     }
@@ -1134,19 +1139,21 @@ TEST_F(ColCodecPathsTest, AutoReadsWideIntegers) {
 }
 
 TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
-  static constexpr CodecType kCodecs[] = {
-    CodecType::DictLz4,    CodecType::Lz4,        CodecType::DictZstd,
-    CodecType::Zstd,       CodecType::DictZxc,    CodecType::Zxc,
-    CodecType::DictFsst,   CodecType::Fsst,       CodecType::DictFsstPlus,
-    CodecType::FsstPlus,   CodecType::DictOnpair, CodecType::Onpair,
-    CodecType::DictFsst12, CodecType::Fsst12,
+  static constexpr duckdb::CompressionType kCodecs[] = {
+    COMPRESSION_DICT_LZ4,           COMPRESSION_LZ4,
+    COMPRESSION_DICT_ZSTD,          COMPRESSION_ZSTD,
+    COMPRESSION_DICT_ZXC,           COMPRESSION_ZXC,
+    COMPRESSION_DICT_FSST,          COMPRESSION_FSST,
+    COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_FSST_PLUS,
+    COMPRESSION_COL_DICT_ONPAIR,    COMPRESSION_COL_ONPAIR,
+    COMPRESSION_COL_DICT_FSST12,    COMPRESSION_COL_FSST12,
   };
   const std::string filler(400, 'w');
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     for (const auto codec : kCodecs) {
       const auto name = [&](std::string_view shape) {
-        return absl::StrCat(magic_enum::enum_name(codec), " ", shape, " tier ",
-                            static_cast<int>(tier));
+        return absl::StrCat(duckdb::CompressionTypeToString(codec), " ", shape,
+                            " tier ", static_cast<int>(tier));
       };
       Check(
         {name("categories"), LogicalType::VARCHAR, codec, Periodic,
@@ -1185,14 +1192,25 @@ TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
     irs::codecs::text::kLazyFilterEntries + 907;
   constexpr uint32_t kLargeGroup = 8 * STANDARD_VECTOR_SIZE;
   for (const auto codec :
-       {CodecType::DictLz4, CodecType::DictZstd, CodecType::DictZxc,
-        CodecType::DictFsst, CodecType::DictFsstPlus, CodecType::DictOnpair,
-        CodecType::DictFsst12}) {
-    Check({absl::StrCat(magic_enum::enum_name(codec),
+       {COMPRESSION_DICT_LZ4, COMPRESSION_DICT_ZSTD, COMPRESSION_DICT_ZXC,
+        COMPRESSION_DICT_FSST, COMPRESSION_COL_DICT_FSST_PLUS,
+        COMPRESSION_COL_DICT_ONPAIR, COMPRESSION_COL_DICT_FSST12}) {
+    Check({absl::StrCat(duckdb::CompressionTypeToString(codec),
                         " half of a large dictionary filtered row by row"),
            LogicalType::VARCHAR, codec, All,
            [](uint64_t g) {
              return Value{absl::StrCat("entry_", g % kLargeDictionary)};
+           },
+           /*stored=*/true, irs::WriteTier::Flush, 2 * kLargeGroup + 517,
+           kLargeGroup});
+  }
+  for (const auto codec : {COMPRESSION_FSST, COMPRESSION_COL_FSST12}) {
+    Check({absl::StrCat(duckdb::CompressionTypeToString(codec),
+                        " frames of mostly empty strings longer than a vector"),
+           LogicalType::VARCHAR, codec, Periodic,
+           [](uint64_t g) {
+             return g % 16 == 3 ? Value{absl::StrCat("value_", g % 997)}
+                                : Value{""};
            },
            /*stored=*/true, irs::WriteTier::Flush, 2 * kLargeGroup + 517,
            kLargeGroup});
@@ -1206,15 +1224,15 @@ TEST_F(ColCodecPathsTest, AllNullBlocksFillTheirPartOfAVector) {
     return (g / kUnaligned) % 2 == 0;
   };
   Check({"numbers between all-null blocks", LogicalType::BIGINT,
-         CodecType::Auto, every_other_block,
+         COMPRESSION_AUTO, every_other_block,
          [](uint64_t g) { return Int(LogicalType::BIGINT, (g * 7919) % 1000); },
          /*stored=*/false, irs::WriteTier::Flush, kRows, kUnaligned});
-  Check({"text between all-null blocks", LogicalType::VARCHAR, CodecType::Auto,
+  Check({"text between all-null blocks", LogicalType::VARCHAR, COMPRESSION_AUTO,
          every_other_block,
          [](uint64_t g) { return Value{absl::StrCat("v", g % 211)}; },
          /*stored=*/false, irs::WriteTier::Flush, kRows, kUnaligned});
   Check({"a column that starts with all-null blocks", LogicalType::BIGINT,
-         CodecType::Auto, [](uint64_t g) { return g >= 3 * kUnaligned + 17; },
+         COMPRESSION_AUTO, [](uint64_t g) { return g >= 3 * kUnaligned + 17; },
          [](uint64_t g) { return Int(LogicalType::BIGINT, g % 50); },
          /*stored=*/false, irs::WriteTier::Flush, kRows, kUnaligned});
 }
@@ -1223,10 +1241,11 @@ TEST_F(ColCodecPathsTest, FiltersSplitAVectorAtBlockBoundaries) {
   constexpr uint32_t kUnaligned = 1000;
   static_assert(STANDARD_VECTOR_SIZE % kUnaligned != 0);
   const std::string filler(40, 'w');
-  for (const auto codec : {CodecType::DictFsst, CodecType::DictLz4,
-                           CodecType::Fsst, CodecType::Lz4, CodecType::Auto}) {
+  for (const auto codec :
+       {COMPRESSION_DICT_FSST, COMPRESSION_DICT_LZ4, COMPRESSION_FSST,
+        COMPRESSION_LZ4, COMPRESSION_AUTO}) {
     const auto name = [&](std::string_view shape) {
-      return absl::StrCat(magic_enum::enum_name(codec), " ", shape);
+      return absl::StrCat(duckdb::CompressionTypeToString(codec), " ", shape);
     };
     Check({name("categories"), LogicalType::VARCHAR, codec, Periodic,
            [](uint64_t g) { return Value{absl::StrCat("category_", g % 50)}; },
@@ -1243,9 +1262,9 @@ TEST_F(ColCodecPathsTest, FiltersSplitAVectorAtBlockBoundaries) {
            /*stored=*/false, irs::WriteTier::Flush, kRows, kUnaligned});
   }
   for (const auto codec :
-       {CodecType::Rle, CodecType::Bitpacking, CodecType::Auto}) {
+       {COMPRESSION_RLE, COMPRESSION_BITPACKING, COMPRESSION_AUTO}) {
     const auto name = [&](std::string_view shape) {
-      return absl::StrCat(magic_enum::enum_name(codec), " ", shape);
+      return absl::StrCat(duckdb::CompressionTypeToString(codec), " ", shape);
     };
     Check({name("runs"), LogicalType::BIGINT, codec, All,
            [](uint64_t g) { return Int(LogicalType::BIGINT, (g / 37) % 11); },

@@ -26,12 +26,12 @@
 #include <duckdb/common/vector/array_vector.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/vector_filter_util.hpp>
@@ -45,7 +45,6 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <map>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -55,6 +54,8 @@
 #include "tests_shared.hpp"
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 inline constexpr irs::field_id kVec = 1;
 inline constexpr irs::field_id kName = 2;
@@ -72,12 +73,12 @@ inline constexpr uint32_t kDim = 4;
 // The iteration tests use no scorer. ScoredLeadAndProbe also checks that
 // both execution paths expose distances to the vector scorer.
 
-irs::IndexWriterOptions MakeWriterOptions(
-  irs::codecs::CodecType compression = irs::codecs::CodecType::Auto,
+tests::IndexOptions MakeWriterOptions(
+  duckdb::CompressionType compression = COMPRESSION_AUTO,
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE) {
-  auto opts = irs::tests::DefaultWriterOptions();
-  opts.row_group_size = row_group_size;
-  opts.column_options = [compression](irs::field_id id) -> irs::ColumnOptions {
+  irs::AnnFieldsByColumn anns;
+  anns[kVec].push_back(kVec);
+  auto columns = [compression](irs::field_id id) -> irs::ColumnOptions {
     irs::ColumnOptions col;
     if (id == kVec) {
       col.compression = compression;
@@ -95,8 +96,10 @@ irs::IndexWriterOptions MakeWriterOptions(
     }
     return col;
   };
-  opts.anns[kVec].push_back(kVec);
-  return opts;
+  return {
+    .fields =
+      tests::FieldOptions(std::move(columns), row_group_size, std::move(anns)),
+  };
 }
 
 void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
@@ -118,30 +121,26 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
 }
 
 // Docs 1..n with emb = [doc, 0, 0, 0].
-irs::CompositeReader BuildIndex(
+tests::Reader BuildIndex(
   const ::tests::IndexDir& dir, irs::doc_id_t n,
-  irs::IndexWriterOptions opts = MakeWriterOptions()) {
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
-  EXPECT_NE(nullptr, writer);
-
+  const tests::IndexOptions& opts = MakeWriterOptions()) {
+  dir.Clear();
+  auto writer = dir.Session(opts);
   {
-    auto trx = writer->GetBatch();
     const duckdb::string_t name_value{"doc", 3};
     for (irs::doc_id_t i = 0; i < n; ++i) {
-      auto doc = trx.Insert();
+      auto doc = writer.Insert();
       const auto d = doc.DocId();
       EXPECT_TRUE(doc.WithField(
         kName, irs::StringLayout::kStrings, irs::IndexFeatures::Freq,
         [&](irs::FieldInverter& fld) {
           return fld.InvertKeywords([&](auto&& emit) { emit(name_value, d); });
         }));
-      WriteVectorAt(*doc.GetColWriter(), d, d);
+      WriteVectorAt(*doc.Columns(), d, d);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
-  return writer->GetSnapshot();
+  dir.Commit(writer);
+  return dir.Read();
 }
 
 irs::ByVectorSimilarity MakeKnnFilter() {
@@ -161,23 +160,21 @@ irs::ByVectorSimilarity MakeKnnFilter() {
 // everything PrepareSegment needs to stay on it, so the test cannot silently
 // degrade to the raw-rerank path and pass vacuously.
 void AssertQuantizedPath(const ::tests::IndexDir& dir,
-                         const irs::SubReader& segment) {
-  const auto* ann = segment.Ann(kVec);
-  ASSERT_NE(nullptr, ann);
-  ASSERT_FALSE(ann->Empty());
-  ASSERT_EQ(irs::AnnKind::Ivf, ann->Kind());
+                         const irs::SegmentView& segment) {
+  const auto* tree = segment.Centroids(kVec);
+  ASSERT_NE(nullptr, tree);
+  ASSERT_FALSE(tree->Empty());
   const auto idx_file =
-    dir.Open(irs::FileName(segment.Meta().name, irs::kIdxFormatExt),
+    dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt),
              duckdb::MappedFileAccess::RANDOM);
   ASSERT_TRUE(idx_file);
   duckdb::InputFileReader idx_in{*idx_file};
   const std::vector<float> query(kDim, 0.f);
   ASSERT_NE(nullptr,
             irs::ReadQuantizerCodebook(
-              static_cast<const irs::IvfIndex*>(ann)->Tree(), idx_in,
-              irs::VectorQuantization::SQ8, kDim, irs::VectorMetric::L2Sqr,
-              query, irs::CodebookUse::Search));
-  const auto* postings = segment.field(kVec);
+              *tree, idx_in, irs::VectorQuantization::SQ8, kDim,
+              irs::VectorMetric::L2Sqr, query, irs::CodebookUse::Search));
+  const auto* postings = segment.Field(kVec);
   ASSERT_NE(nullptr, postings);
   ASSERT_NE(irs::IndexFeatures::None,
             postings->meta().index_features & irs::IndexFeatures::Vec);
@@ -190,7 +187,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
     _docs = n;
     _reader = BuildIndex(_dir, n);
     ASSERT_EQ(1U, _reader.size());
-    ASSERT_EQ(n, _reader.docs_count());
+    ASSERT_EQ(n, _reader.Docs());
     AssertQuantizedPath(_dir, _reader[0]);
     _filter = MakeKnnFilter();
     _prepared.emplace(_filter, _reader, nullptr, irs::IResourceManager::gNoop,
@@ -209,7 +206,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   irs::doc_id_t _docs = 0;
   ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
   irs::ColumnArgsFetcher _fetcher;
   std::optional<::tests::PreparedFilter> _prepared;
@@ -468,7 +465,7 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
 }
 
 class RerankExactDistancesTest
-  : public ::testing::TestWithParam<irs::codecs::CodecType> {
+  : public ::testing::TestWithParam<duckdb::CompressionType> {
  protected:
   static constexpr uint32_t kRowGroup = 64;
 
@@ -481,14 +478,14 @@ class RerankExactDistancesTest
     ASSERT_NE(nullptr, child);
     ASSERT_LT(1U, child->DataBlocks().size());
     for (const auto& block : child->DataBlocks()) {
-      ASSERT_EQ(magic_enum::enum_name(GetParam()),
-                magic_enum::enum_name(block.codec->type));
+      ASSERT_EQ(duckdb::CompressionTypeToString(GetParam()),
+                duckdb::CompressionTypeToString(block.codec->type));
     }
   }
 
   ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
 };
 
 TEST_P(RerankExactDistancesTest, Rerank) {
@@ -509,8 +506,8 @@ TEST_P(RerankExactDistancesTest, Rerank) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Codec, RerankExactDistancesTest,
-                         ::testing::Values(irs::codecs::CodecType::Uncompressed,
-                                           irs::codecs::CodecType::Alp));
+                         ::testing::Values(COMPRESSION_UNCOMPRESSED,
+                                           COMPRESSION_ALP));
 
 TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   constexpr irs::field_id kId = 1;
@@ -528,10 +525,9 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{db, dir.Tracker("seg")};
-    auto& cw =
-      w.OpenColumn(kId, vtype,
-                   {.row_group_size = kRowGroup,
-                    .compression = irs::codecs::CodecType::Uncompressed});
+    auto& cw = w.OpenColumn(
+      kId, vtype,
+      {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector v{vtype, STANDARD_VECTOR_SIZE};
@@ -547,16 +543,16 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
     }
     ASSERT_TRUE(w.Commit(0));
   }
-  irs::ColReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(nullptr, col);
   ASSERT_NE(nullptr, col->Child());
   const auto blocks = col->Child()->DataBlocks();
   ASSERT_EQ(3U, blocks.size());
-  ASSERT_EQ(irs::codecs::CodecType::Uncompressed, blocks[0].codec->type);
-  ASSERT_EQ(irs::codecs::CodecType::Uncompressed, blocks[1].codec->type);
+  ASSERT_EQ(COMPRESSION_UNCOMPRESSED, blocks[0].codec->type);
+  ASSERT_EQ(COMPRESSION_UNCOMPRESSED, blocks[1].codec->type);
   ASSERT_NE(blocks[0].file_offset + blocks[0].byte_size, blocks[1].file_offset);
-  ASSERT_EQ(irs::codecs::CodecType::Constant, blocks[2].codec->type);
+  ASSERT_EQ(COMPRESSION_CONSTANT, blocks[2].codec->type);
   const std::vector<float> query{1.f, 2.f, 3.f};
   irs::detail::RawVectorReader reader{*col, r, kDims};
   reader.SetQuery(query, irs::VectorMetric::L2Sqr);

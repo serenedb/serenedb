@@ -49,7 +49,7 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
                             const duckdb::SequenceValue& value);
 
 RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::TableDelta& delta);
+                          const search::StoreDelta& delta);
 
 RecordBuffer ShutdownRecord();
 

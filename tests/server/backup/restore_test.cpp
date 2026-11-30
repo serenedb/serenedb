@@ -103,11 +103,11 @@ class RestoreTest : public ::testing::Test {
       log.SetIdentity({.server_id = kServerId});
       log.Append(Bytes(Payload('A')));
       const auto b = log.Append(Bytes(Half('B')));
-      log.WriteSnapshot(b, {}, {}, &Whole, &Keep, false);
+      log.WriteSnapshot(b, 0, {}, {}, &Whole, &Keep, false);
       log.Pin(Pin().string());
       log.Append(Bytes(Half('C')));
       const auto d = log.Append(Bytes(Payload('D')));
-      log.WriteSnapshot(d, {}, {}, &Whole, &Keep, false);
+      log.WriteSnapshot(d, 0, {}, {}, &Whole, &Keep, false);
       log.Append(Bytes(Payload('E')));
     }
     std::filesystem::create_directories(StoreDir());

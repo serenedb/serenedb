@@ -244,10 +244,11 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
   });
 
+  const auto view = segment.View();
   auto& leaves = local_state.leaves;
   absl::Cleanup clear_leaves = [&] { leaves.clear(); };
   irs::PreparePositiveLeaves(
-    *bind.filter, *segment, {.needs_terms = true},
+    *bind.filter, view, {.needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
   FieldEntry entry{.id = field.Id()};
   OffsetsCollector visitor{std::span{&entry, 1}};

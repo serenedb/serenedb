@@ -42,6 +42,10 @@ class DuckExecutor final : public yaclib::IExecutor {
 
   void Drain() noexcept;
 
+  const duckdb::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
+    return _account;
+  }
+
  private:
   class JobTask;
 
@@ -51,6 +55,7 @@ class DuckExecutor final : public yaclib::IExecutor {
   void Finish() noexcept;
 
   duckdb::TaskScheduler& _scheduler;
+  duckdb::shared_ptr<duckdb::SchedulerAccount> _account;
   duckdb::unique_ptr<duckdb::ProducerToken> _producer;
   std::atomic<uint32_t> _state{0};
 };

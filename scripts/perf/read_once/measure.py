@@ -22,8 +22,8 @@ import psycopg
 
 HEADER = struct.Struct("<II")
 U32 = struct.Struct("<I")
-SNAPSHOT_HEADER = struct.Struct("<QQQQQ")
-SEGMENT_SUFFIXES = (".col", ".idx", ".doc", ".pos", ".pay")
+SNAPSHOT_HEADER = struct.Struct("<6Q16s32s")
+SEGMENT_SUFFIXES = (".col", ".idx", ".doc", ".pos", ".pay", ".nrm")
 FOOTER_SUFFIXES = (".col", ".idx")
 SIZE_BUCKETS = [
     (1 << 10, "lt_1k"),
@@ -366,10 +366,10 @@ def parse_wal(datadir, blobs, tag):
         payloads, end = parse_records(buf)
         if not payloads or len(payloads[0]) != SNAPSHOT_HEADER.size:
             raise RuntimeError(f"{snapshot_path} does not start with a snapshot header")
-        _, covered, number, begin, _ = SNAPSHOT_HEADER.unpack_from(payloads[0])
+        _, covered, number, begin, *_ = SNAPSHOT_HEADER.unpack_from(payloads[0])
         history = PayloadStats()
         tables = PayloadStats()
-        for i, payload in enumerate(payloads[1:]):
+        for i, payload in enumerate(payloads[2:]):
             catalog = U32.unpack_from(payload)[0]
             (history if catalog else tables).add(payload)
             dump_payload(blobs, f"{tag}_snapshot", f"record_{i:06d}", payload)

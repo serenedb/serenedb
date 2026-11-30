@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::probe {
 
 class AllDocs {
  public:
-  explicit AllDocs(const SubReader& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.docs_count())} {}
+  explicit AllDocs(const SegmentView& segment) noexcept
+    : _last{static_cast<doc_id_t>(segment.Docs())} {}
 
   doc_id_t Probe(doc_id_t target) noexcept {
     return target > _last ? doc_limits::eof() : target;

@@ -60,6 +60,7 @@ struct SnapshotHeader {
   uint64_t number = 0;
   Lsn begin = 0;
   uint64_t clean = 0;
+  uint64_t oids = 0;
   std::array<uint8_t, UniqueId::kBytes> server_id{};
   std::array<uint8_t, 32> mock_nonce{};
 };
@@ -380,6 +381,7 @@ struct Scanned {
   bool clean = false;
   Log::Identity identity;
   uint64_t snapshot_bytes = 0;
+  uint64_t oids = 0;
   size_t torn_from = 0;
   size_t torn_to = 0;
 };
@@ -402,6 +404,7 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
     .snapshot = past.exists,
     .identity = IdentityOf(snapshot),
     .snapshot_bytes = past.bytes.size(),
+    .oids = snapshot.oids,
   };
   std::vector<uint8_t> last;
   size_t last_parsed = 0;
@@ -623,6 +626,7 @@ Log::Replayed Log::Replay(Apply apply, CatalogPart part) {
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, kReplacingSuffix));
   }
+  _snapshot_oids = scanned.oids;
   _covered.store(scanned.covered, std::memory_order_release);
   _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
@@ -912,13 +916,15 @@ void Log::FoldTail(Lsn bound, CatalogPart part, Compact compact) {
   _history_bytes.store(TotalBytes(_history), std::memory_order_relaxed);
 }
 
-void Log::WriteSnapshot(Lsn covered, std::span<const uint64_t> segments,
+void Log::WriteSnapshot(Lsn covered, uint64_t oids,
+                        std::span<const uint64_t> segments,
                         std::span<const RecordBuffer> records, CatalogPart part,
                         Compact compact, bool clean) {
   absl::MutexLock files{&_files_mutex};
   SnapshotHeader header{.version = kSnapshotVersion,
                         .covered = covered,
                         .clean = clean ? uint64_t{1} : uint64_t{0},
+                        .oids = oids,
                         .mock_nonce = _identity.mock_nonce};
   absl::c_copy(_identity.server_id.Bytes(), header.server_id.begin());
   {

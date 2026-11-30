@@ -30,13 +30,13 @@
 
 #include "catalog/transaction.h"
 #include "search/store.h"
-#include "search/table.h"
+#include "search/store_commit.h"
 
 namespace sdb::search {
 
 struct TableSnapshot {
   std::shared_ptr<Store> store;
-  std::shared_ptr<const TableState> state;
+  std::shared_ptr<const StoreVersion> state;
 };
 
 bool RecoverSearchStorages(

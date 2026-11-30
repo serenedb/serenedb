@@ -233,6 +233,7 @@ class Transactions final {
 
   struct FinalCheckpoint {
     Lsn covered = 0;
+    uint64_t oids = 0;
     std::vector<uint64_t> segments;
     std::vector<RecordBuffer> records;
   };

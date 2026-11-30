@@ -68,17 +68,16 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   PrunedPosting(PrunedPosting&&) = delete;
   PrunedPosting& operator=(PrunedPosting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
       _doc = doc_limits::min() + meta.doc_delta;
     }
-    _least_score =
-      irs::detail::DensePosting(meta.docs_count, segment.docs_count())
-        ? std::numeric_limits<score_t>::max()
-        : BoundScore({.freq = 1, .norm = 1});
+    _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
+                     ? std::numeric_limits<score_t>::max()
+                     : BoundScore({.freq = 1, .norm = 1});
     if (_walk.Armed()) {
       _most_freq = _walk.Index().Root().freq;
     }
@@ -114,6 +113,31 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   }
 
  private:
+  static constexpr bool kHintsExcluded =
+    requires(Excludes& excludes, std::span<const detail::DocSpan> spans) {
+      excludes.HintSpans(spans);
+    };
+
+  IRS_FORCE_INLINE void Hint() {
+    uint32_t blocks[detail::kMostSpans];
+    const auto count = this->HintCompetitive(blocks);
+    if constexpr (kHintsExcluded) {
+      if (count != 0) {
+        HintExcluded({blocks, count});
+      }
+    }
+  }
+
+  IRS_NO_INLINE void HintExcluded(std::span<const uint32_t> blocks) {
+    const auto& index = _walk.Index();
+    detail::DocSpan spans[detail::kMostSpans];
+    for (size_t i = 0; i != blocks.size(); ++i) {
+      spans[i] = {.first = index.First(blocks[i]),
+                  .last = index.Last(blocks[i])};
+    }
+    _excludes.HintSpans({spans, blocks.size()});
+  }
+
   IRS_NO_INLINE uint32_t FilterBlock(doc_id_t* IRS_RESTRICT docs,
                                      score_t* IRS_RESTRICT scores, uint32_t len,
                                      score_t threshold) {
@@ -150,6 +174,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
           if (_left_in_list == 0) {
             break;
           }
+          Hint();
           const auto state = _walk.Landing();
           In().Seek(state.doc_ptr);
           last = state.doc;

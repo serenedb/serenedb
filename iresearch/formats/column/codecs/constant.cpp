@@ -254,7 +254,7 @@ bool CompressValidity(const Codec& codec, ColumnDataCheckpointData& data) {
 constexpr CompressionFunction kValidityFunction{.compress = CompressValidity};
 
 constexpr Codec kValidity{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kValidityFunction, 1},
   .decompression = kValidityDecompression,
 };
@@ -334,7 +334,7 @@ constexpr CompressionFunction kFunction{.compress = CompressRows};
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
 };

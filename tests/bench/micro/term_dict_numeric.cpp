@@ -31,13 +31,13 @@
 #include <duckdb/common/page_residency.hpp>
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
-#include <iresearch/index/index_meta.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
@@ -204,8 +204,9 @@ struct Data {
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  std::unique_ptr<irs::IdxReader> idx;
-  std::unique_ptr<irs::term_dict::FieldReader> fields;
+  irs::SegmentFileSizes files{};
+  irs::HnswBases hnsw;
+  std::unique_ptr<irs::SegmentIndex> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
 };
 
@@ -222,41 +223,29 @@ void Write(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
-  const irs::FlushState state{
+  irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.doc_count,
   };
-  irs::IdxWriter idx{tracker};
+  irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};
-  writer.SetIdxWriter(idx);
+  state.index = &idx;
   writer.prepare(state, 1);
   writer.write(
     irs::NumericLayout::kNumbers,
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
-  idx.Commit(nullptr);
+  idx.Commit({}, {});
+  data.files = tracker.Files();
 }
 
 void Open(Data& data) {
-  static const irs::SegmentMeta kMeta{[] {
-    irs::SegmentMeta meta;
-    meta.name = "segment";
-    return meta;
-  }()};
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.idx =
-    std::make_unique<irs::IdxReader>(fs, data.root, "segment", true, nullptr);
-  data.fields = std::make_unique<irs::term_dict::FieldReader>();
-  data.fields->prepare(irs::ReaderState{
-    .db = db,
-    .fs = fs,
-    .root = data.root,
-    .meta = kMeta,
-    .idx = data.idx.get(),
-  });
+  data.fields = std::make_unique<irs::SegmentIndex>(
+    db, fs, data.root, "segment", data.files, data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
-    *data.fields->fields(1).front());
+    *data.fields->Fields(1).front());
 }
 
 void SingleDocs(Data& data, std::mt19937_64& rng) {

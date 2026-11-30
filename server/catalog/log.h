@@ -177,12 +177,14 @@ class Log {
 
   Lsn Append(RecordBuffer record);
 
-  void WriteSnapshot(Lsn covered, std::span<const uint64_t> segments,
+  void WriteSnapshot(Lsn covered, uint64_t oids,
+                     std::span<const uint64_t> segments,
                      std::span<const RecordBuffer> records, CatalogPart part,
                      Compact compact, bool clean);
   void DropCovered();
   void Pin(const std::string& to);
   void Clear();
+  uint64_t SnapshotOids() const noexcept { return _snapshot_oids; }
 
   static constexpr uint64_t kTailBytes = uint64_t{16} << 20;
 
@@ -287,6 +289,7 @@ class Log {
   std::atomic<uint64_t> _covered_number{0};
   std::atomic<uint64_t> _snapshot_bytes{0};
   std::atomic<uint64_t> _history_bytes{0};
+  uint64_t _snapshot_oids = 0;
   absl::Mutex _files_mutex;
   std::vector<std::vector<uint8_t>> _history ABSL_GUARDED_BY(_files_mutex);
   absl::Mutex _tail_mutex;

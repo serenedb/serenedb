@@ -20,25 +20,28 @@
 
 #include "iresearch/search/filters/vector_similarity_filter.hpp"
 
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/vector_exact_filter.hpp"
 
 namespace irs {
 
 QueryBuilder::ptr ByVectorSimilarity::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   const auto& opts = options();
-  const auto* ann = segment.Ann(opts.ann_id);
-  if (!ann) {
-    return PrepareExactVectors(
-      segment, ctx, field_id(), opts.query, opts.ann_id, opts.metric,
-      opts.inner, opts.index_part, opts.has_column_part,
-      std::numeric_limits<float>::max(), false, GetBoost());
-  }
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
-  return ann->PrepareKnn(segment, sub_ctx, opts, opts.nprobe, &_cache);
+  if (const auto* hnsw = segment.Hnsw(opts.ann_id)) {
+    return hnsw->PrepareKnn(segment, sub_ctx, opts, opts.nprobe, &_cache);
+  }
+  if (const auto* tree = segment.Centroids(opts.ann_id)) {
+    return PrepareIvfKnn(*tree, segment, sub_ctx, opts, opts.nprobe);
+  }
+  return PrepareExactVectors(
+    segment, ctx, field_id(), opts.query, opts.ann_id, opts.metric, opts.inner,
+    opts.index_part, opts.has_column_part, std::numeric_limits<float>::max(),
+    false, GetBoost());
 }
 
 PrepareCollector::ptr ByVectorSimilarity::MakeCollectorImpl(

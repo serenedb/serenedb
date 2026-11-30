@@ -883,7 +883,7 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
                    duckdb::MemoryStream& stream) {
   const auto id = object.ReadProperty<duckdb::idx_t>(100, "catalog");
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
-  search::TableReplay* replay = nullptr;
+  search::StoreReplay* replay = nullptr;
   auto* catalog = target(id);
   if (catalog) {
     if (auto entry =
@@ -899,18 +899,18 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
     }
   }
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayTableDelta(context, replay, catalog, delta, stream);
+    search::ReplayStoreDelta(context, replay, catalog, delta, stream);
   });
 }
 
 void WriteSection(duckdb::BinarySerializer::List& list, RecordBuffer& out,
                   duckdb::idx_t catalog, duckdb::idx_t table,
-                  const search::TableDelta& delta) {
+                  const search::StoreDelta& delta) {
   list.WriteObject([&](duckdb::BinarySerializer& object) {
     object.WriteProperty(100, "catalog", catalog);
     object.WriteProperty(101, "table", table);
     object.WriteObject(102, "delta", [&](duckdb::BinarySerializer& change) {
-      search::WriteTableDelta(change, out, delta);
+      search::WriteStoreDelta(change, out, delta);
     });
   });
 }
@@ -998,7 +998,7 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
 }
 
 RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::TableDelta& delta) {
+                          const search::StoreDelta& delta) {
   RecordBuffer out;
   WriteCatalogPart(out, false, [](duckdb::BinarySerializer&) {});
   WriteSearchPart(out, 1,

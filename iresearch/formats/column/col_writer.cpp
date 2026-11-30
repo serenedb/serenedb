@@ -32,17 +32,10 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-
-#ifndef IRESEARCH_NO_VECTOR
-#include "iresearch/formats/hnsw/hnsw_writer.hpp"
-#include "iresearch/formats/ivf/ivf_writer.hpp"
-#endif
 
 namespace irs {
 
@@ -62,10 +55,6 @@ void ColWriter::EnsureOut() {
   }
   _out = format_utils::PrepareOutput(_tracker, kColFile);
   _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_out);
-}
-
-bool ColWriter::Empty() const noexcept {
-  return _columns.empty() && _ann_writers.empty();
 }
 
 void ColWriter::SetFieldOptions(
@@ -108,26 +97,7 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
       .codec_params = _field_options->CodecParams(opts),
     };
   }
-  auto& cw = OpenColumn(id, std::move(type), options);
-  if (_field_options && _ann) {
-    for (const auto ann : _field_options->AnnFields(id)) {
-      AttachAnn(id, *_field_options->GetColumnOptions(ann).ann_info);
-    }
-  }
-  return cw;
-}
-
-void ColWriter::KeepColumns(const SegmentColumns& kept) {
-  SDB_ASSERT(_columns.empty() && !_kept);
-  _kept = &kept;
-  if (!_field_options) {
-    return;
-  }
-  for (const auto* column : kept.Columns()) {
-    for (const auto ann : _field_options->AnnFields(column->Id())) {
-      AttachAnn(column->Id(), *_field_options->GetColumnOptions(ann).ann_info);
-    }
-  }
+  return OpenColumn(id, std::move(type), options);
 }
 
 void ColWriter::Close(ColumnEntry& entry) {
@@ -135,52 +105,6 @@ void ColWriter::Close(ColumnEntry& entry) {
   entry.writer->Finish();
   entry.meta = entry.writer->TakeMeta();
   entry.writer.reset();
-}
-
-AnnWriter& ColWriter::AttachAnn(field_id column_id, AnnInfo info) {
-  if (auto it = _ann_by_id.find(info.index_id); it != _ann_by_id.end()) {
-    auto& existing = _ann_writers[it->second];
-    SDB_ASSERT(existing.info == info && existing.column_id == column_id,
-               "ColWriter::AttachAnn: re-attach with mismatched AnnInfo on "
-               "column ",
-               column_id);
-    return *existing.writer;
-  }
-  SDB_ASSERT(_kept ? _kept->HasColumn(column_id) : _by_id.contains(column_id),
-             "ColWriter::AttachAnn: column ", column_id,
-             " must be opened first");
-  std::unique_ptr<AnnWriter> writer;
-  switch (info.kind) {
-#ifndef IRESEARCH_NO_VECTOR
-    case AnnKind::Ivf:
-      writer = std::make_unique<IvfWriter>(info);
-      break;
-    case AnnKind::Hnsw:
-      writer = std::make_unique<HnswWriter>(info, _hnsw_bases);
-      break;
-#endif
-    default:
-      SDB_UNREACHABLE();
-  }
-  auto& entry =
-    _ann_writers.emplace_back(column_id, std::move(info), std::move(writer));
-  _ann_by_id.emplace(entry.info.index_id, _ann_writers.size() - 1);
-  return *entry.writer;
-}
-
-void ColWriter::SetIdxWriter(IdxWriter& idx) noexcept {
-  for (auto& entry : _ann_writers) {
-    entry.writer->SetIdxWriter(idx);
-  }
-}
-
-std::vector<std::unique_ptr<AnnWriter>> ColWriter::TakeAnnWriters() noexcept {
-  std::vector<std::unique_ptr<AnnWriter>> out;
-  out.reserve(_ann_writers.size());
-  for (auto& entry : _ann_writers) {
-    out.push_back(std::move(entry.writer));
-  }
-  return out;
 }
 
 void ColWriter::Rollback() noexcept {
@@ -224,17 +148,13 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
                                          : *next - row;
 }
 
-bool ColWriter::ComputeAnn(const Workers& workers) {
-  return ComputeAnn(workers, kNoCancel);
-}
-
 bool ColWriter::Commit(uint64_t target_row,
                        absl::FunctionRef<bool()> progress) {
   if (_committed) {
     return true;
   }
   ColFooter footer;
-  if (Empty() && !_out) {
+  if (_columns.empty() && !_out) {
     _reader =
       std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
     _committed = true;
@@ -277,27 +197,6 @@ bool ColWriter::Commit(uint64_t target_row,
   _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
                                                    std::move(footer));
   _committed = true;
-  return true;
-}
-
-bool ColWriter::ComputeAnn(const Workers& workers,
-                           absl::FunctionRef<bool()> progress) {
-  if (!_committed || _ann_writers.empty()) {
-    return true;
-  }
-  SDB_ASSERT(_kept || _reader);
-  const auto& reader = _kept ? *_kept : *_reader;
-  ReadContext ctx{reader};
-  for (auto& entry : _ann_writers) {
-    if (!progress()) {
-      return false;
-    }
-    const auto* col = reader.Column(entry.column_id);
-    if (!col) {
-      continue;
-    }
-    entry.writer->Compute(*col, ctx, workers);
-  }
   return true;
 }
 

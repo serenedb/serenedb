@@ -33,7 +33,7 @@
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
@@ -4713,7 +4713,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
 
   {
     irs::FileTracker tracker{dir.Fs(), dir.Root(), "empty"};
-    irs::IdxWriter idx{tracker};
+    irs::IndexWriter idx{tracker};
     idx.Commit({}, {});
     ASSERT_EQ(0, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
@@ -4722,7 +4722,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
 
   irs::FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
   {
-    irs::IdxWriter idx{tracker};
+    irs::IndexWriter idx{tracker};
     idx.BlocksOut().Write<irs::byte_type>(42);
     ASSERT_EQ(irs::kIdxFile, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
@@ -5025,7 +5025,7 @@ TEST_F(DirectoryHookTest, file_tracker_failures) {
   auto hooked = local->Over(fs);
 
   irs::FileTracker tracker{hooked.Fs(), hooked.Root(), "seg"};
-  irs::IdxWriter idx{tracker};
+  irs::IndexWriter idx{tracker};
   ASSERT_THROW(idx.BlocksOut(), duckdb::IOException);
   ASSERT_EQ(0, tracker.Kinds());
   ASSERT_EQ(0, tracker.Bytes());

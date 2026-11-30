@@ -41,7 +41,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/norm.hpp>
@@ -362,9 +362,9 @@ TEST_P(FormatTestCase, fields_read_write) {
     tests::MockTermReader term_reader{
       terms, irs::FieldMeta{field.id, field.index_features}};
 
-    irs::IdxWriter idx{dir().Tracker("segment_name")};
+    irs::IndexWriter idx{dir().Tracker("segment_name")};
     irs::term_dict::FieldWriter writer{/*compaction=*/false};
-    writer.SetIdxWriter(idx);
+    state.index = &idx;
     writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();

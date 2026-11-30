@@ -20,30 +20,40 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
-class IdxWriter final {
- public:
-  explicit IdxWriter(FileTracker& tracker);
+class HnswBases;
 
-  IdxWriter(const IdxWriter&) = delete;
-  IdxWriter& operator=(const IdxWriter&) = delete;
+class IndexWriter final {
+ public:
+  explicit IndexWriter(FileTracker& tracker);
+  ~IndexWriter();
+
+  IndexWriter(const IndexWriter&) = delete;
+  IndexWriter& operator=(const IndexWriter&) = delete;
 
   duckdb::WriteStream& BlocksOut();
 
@@ -52,6 +62,15 @@ class IdxWriter final {
   void AddHnsw(field_id id, HnswMeta meta);
 
   void SetTerms(term_dict::TermsMeta terms) noexcept;
+
+  bool BuildVectors(const SegmentColumns& columns,
+                    const IndexFieldOptions* options,
+                    std::span<const MergeSource> donors, HnswBases* bases,
+                    const Workers& workers, absl::FunctionRef<bool()> progress);
+
+  std::span<const BasicTermReader* const> Clusters() const noexcept {
+    return _clusters;
+  }
 
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
@@ -62,6 +81,10 @@ class IdxWriter final {
   FileTracker& _tracker;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
+  std::vector<std::unique_ptr<AnnWriter>> _vectors;
+  std::optional<ReadContext> _ctx;
+  std::vector<const BasicTermReader*> _clusters;
+  const Workers* _workers = nullptr;
 };
 
 }  // namespace irs

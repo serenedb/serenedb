@@ -43,7 +43,7 @@ target_sources(
         column/variant_column_reader.cpp
         format_utils.cpp
         index/field_writer.cpp
-        index/idx_writer.cpp
+        index/index_writer.cpp
         index/segment_index.cpp
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp

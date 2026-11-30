@@ -20,10 +20,13 @@
 
 #include "iresearch/formats/index/field_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cstring>
 #include <span>
 
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -36,7 +39,14 @@ bool FieldWriter::OwnsBlock() const noexcept {
 }
 
 void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
-  SDB_ASSERT(_idx);
+  SDB_ASSERT(state.index);
+  _clusters.assign(state.clusters.begin(), state.clusters.end());
+  absl::c_sort(_clusters,
+               [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
+                 return lhs->id() < rhs->id();
+               });
+  _next_cluster = 0;
+  keyed_dicts += _clusters.size();
   if (keyed_dicts > OrdinalLimit(kMaxOrdinalBytes)) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("term dictionary: ", keyed_dicts,
@@ -44,10 +54,25 @@ void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
                             OrdinalLimit(kMaxOrdinalBytes)));
   }
   Reset();
+  _idx = state.index;
   _docs = state.doc_count;
   _ordinal_bytes = OrdinalBytes(keyed_dicts);
   _out = nullptr;
-  _pw.Prepare(state);
+  auto features = state;
+  for (const auto* cluster : _clusters) {
+    features.index_features |= cluster->properties().index_features;
+  }
+  _pw.Prepare(features);
+}
+
+void FieldWriter::WriteClustersBefore(field_id id, DictMember member) {
+  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
+    const auto cluster = _clusters[_next_cluster]->id();
+    if (cluster > id || (cluster == id && member == DictMember::Strings)) {
+      return;
+    }
+    WriteTerms(StringLayout::kStrings, *_clusters[_next_cluster]);
+  }
 }
 
 duckdb::WriteStream& FieldWriter::Out() {
@@ -68,6 +93,7 @@ void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
 
 void FieldWriter::WriteSlot(field_id id, DictRef dict,
                             std::span<const doc_id_t> docs) {
+  WriteClustersBefore(id, dict.member);
   BeginSlot(id, dict);
   PostingMeta meta;
   _pw.WritePostings(
@@ -76,6 +102,7 @@ void FieldWriter::WriteSlot(field_id id, DictRef dict,
 }
 
 void FieldWriter::WriteSlot(field_id id, DictRef dict, TermPostings& docs) {
+  WriteClustersBefore(id, dict.member);
   BeginSlot(id, dict);
   PostingMeta meta;
   _pw.Write(docs, meta);
@@ -107,6 +134,17 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
+  const auto id = reader.id();
+  WriteClustersBefore(id, dict.member);
+  if (_next_cluster != _clusters.size() &&
+      _clusters[_next_cluster]->id() == id && dict == StringLayout::kStrings) {
+    WriteTerms(dict, *_clusters[_next_cluster++]);
+    return;
+  }
+  WriteTerms(dict, reader);
+}
+
+void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
   const auto id = reader.id();
   SDB_ASSERT(IsTermMember(dict.member));
   Begin(id, dict);
@@ -378,6 +416,10 @@ void FieldWriter::Reset() noexcept {
 }
 
 void FieldWriter::end() {
+  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
+    WriteTerms(StringLayout::kStrings, *_clusters[_next_cluster]);
+  }
+  _clusters.clear();
   Cut();
   _pw.End();
   if (!_heads.empty()) {

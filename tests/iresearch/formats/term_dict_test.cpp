@@ -32,7 +32,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
@@ -350,9 +350,9 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       .doc_count = docs,
       .index_features = irs::IndexFeatures::None,
     };
-    irs::IdxWriter idx{dir().Tracker(kSegment)};
+    irs::IndexWriter idx{dir().Tracker(kSegment)};
     irs::term_dict::FieldWriter writer{compaction};
-    writer.SetIdxWriter(idx);
+    state.index = &idx;
     const uint64_t keyed = absl::c_count_if(
       fields, [](const Field& field) { return field.entries.size() > 1; });
     writer.prepare(state, std::max(keyed, keyed_bound));
@@ -2675,14 +2675,14 @@ TEST_P(TermDictTest, ordinal_limit_refuses_more_keyed_dictionaries) {
     irs::term_dict::OrdinalLimit(irs::term_dict::kMaxOrdinalBytes);
   ASSERT_EQ(irs::term_dict::kMaxOrdinalBytes,
             irs::term_dict::OrdinalBytes(kLimit));
-  const irs::FlushState state{
+  irs::FlushState state{
     .tracker = dir().Tracker(kSegment),
     .doc_count = 10,
     .index_features = irs::IndexFeatures::None,
   };
-  irs::IdxWriter idx{dir().Tracker(kSegment)};
+  irs::IndexWriter idx{dir().Tracker(kSegment)};
   irs::term_dict::FieldWriter writer{false};
-  writer.SetIdxWriter(idx);
+  state.index = &idx;
   ASSERT_SQL_ERROR(writer.prepare(state, kLimit + 1),
                    ERRCODE_PROGRAM_LIMIT_EXCEEDED);
   writer.prepare(state, kLimit);

@@ -259,16 +259,6 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
         .codec_params =
           field_options ? field_options->CodecParams(opts) : ColCodecParams{},
       });
-    const bool annotated =
-      field_options && !field_options->AnnFields(field_id_v).empty();
-    if (annotated) {
-      for (const auto ann : field_options->AnnFields(field_id_v)) {
-        output
-          .AttachAnn(field_id_v, *field_options->GetColumnOptions(ann).ann_info)
-          .SetMergeSources(sources);
-      }
-    }
-
     const bool distinct = opts.distinct != DistinctStats::None;
     if (distinct) {
       distinct_merger.Begin(opts.distinct);
@@ -297,7 +287,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
       const bool stored_distinct = distinct && !has_mask && !col->Patched() &&
                                    distinct_merger.MergeStored(*col);
 
-      if (!has_mask && !annotated && (!distinct || stored_distinct) &&
+      if (!has_mask && (!distinct || stored_distinct) &&
           !plan.kept[si].empty() && cw.CopyableFrom(*col) &&
           BlocksStartAt(*col, plan.kept[si])) {
         cw.PadNullsTo(out_doc);

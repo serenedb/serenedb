@@ -171,9 +171,7 @@ class SegmentWriter {
   bool Valid() const noexcept { return _valid; }
   std::string_view Error() const noexcept { return _error; }
   duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
-  ColWriter* Columns() noexcept {
-    return KeepsColumns() ? nullptr : _col_writer.get();
-  }
+  ColWriter* Columns() noexcept { return _col_writer.get(); }
   size_t MemoryActive() const noexcept;
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
@@ -230,6 +228,9 @@ class SegmentWriter {
   doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
   bool KeepsColumns() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Columns;
+  }
+  bool KeepsIndex() const noexcept {
+    return _kept.from && _kept.part == SegmentPart::Index;
   }
 
   FieldInverter* Field(field_id id, DictRef dict,

@@ -29,7 +29,7 @@
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
 #include <iresearch/formats/index/idx_footer.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
 #include <iresearch/index/segment.hpp>
@@ -193,13 +193,13 @@ void Write(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
-  const irs::FlushState state{
+  irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.keys.size(),
   };
-  irs::IdxWriter idx{tracker};
+  irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};
-  writer.SetIdxWriter(idx);
+  state.index = &idx;
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();

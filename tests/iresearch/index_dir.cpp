@@ -25,7 +25,7 @@
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database_file_opener.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
@@ -312,7 +312,7 @@ std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
   std::string_view segment, irs::WrittenNorms norms) const {
-  irs::IdxWriter idx{Tracker(segment)};
+  irs::IndexWriter idx{Tracker(segment)};
   idx.Commit({}, std::move(norms));
   return OpenIndex(segment);
 }

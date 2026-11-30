@@ -45,14 +45,11 @@ class HnswWriter final : public AnnWriter {
 
   bool Empty() const noexcept final { return _graph.Empty(); }
 
-  void SetMergeSources(std::span<const MergeSource> sources) noexcept final {
-    _merge_sources = sources;
-  }
-
   void Compute(const ColumnReader& col, ReadContext& ctx,
+               std::span<const MergeSource> donors,
                const Workers& workers) final;
 
-  void Flush(const Workers& workers) final;
+  void Flush(IndexWriter& index, const Workers& workers) final;
 
  private:
   std::shared_ptr<const QuantizerStats> SerializeStats();
@@ -66,7 +63,6 @@ class HnswWriter final : public AnnWriter {
 
   AnnInfo _info;
   HnswBases* _bases;
-  std::span<const MergeSource> _merge_sources;
   HnswGraphWriter _graph;
   std::vector<float> _vectors;
   std::vector<float> _rotation;

@@ -36,7 +36,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
@@ -358,9 +358,8 @@ void IvfTermReader::Finish(duckdb::WriteStream& out) {
 }
 
 void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
+                        std::span<const MergeSource> /*donors*/,
                         const Workers& /*workers*/) {
-  SDB_ASSERT(_idx != nullptr,
-             "IvfWriter::Compute: SetIdxWriter must be called first");
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
@@ -374,15 +373,15 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   _built = true;
 }
 
-void IvfWriter::Flush(const Workers& /*workers*/) {
+void IvfWriter::Flush(IndexWriter& index, const Workers& /*workers*/) {
   if (!_built) {
     return;
   }
-  auto& out = _idx->BlocksOut();
+  auto& out = index.BlocksOut();
   const auto tree_span = _result.data.centroids.Serialize(out);
   const uint64_t stats_offset = out.Position();
   _result.qw->Serialize(out);
-  _idx->AddIvf(_info.index_id, IvfCentroidMeta{
+  index.AddIvf(_info.index_id, IvfCentroidMeta{
                                  .tree_offset = tree_span.offset,
                                  .stats_offset = stats_offset,
                                  .root_byte_size = tree_span.root_byte_size,

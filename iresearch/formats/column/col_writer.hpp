@@ -33,14 +33,11 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -57,8 +54,6 @@ class ColWriter final {
   ColWriter& operator=(const ColWriter&) = delete;
 
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept;
-
-  void SetHnswBases(HnswBases* bases) noexcept { _hnsw_bases = bases; }
 
   void SetDeferredSeal(bool deferred) noexcept {
     SDB_ASSERT(_columns.empty());
@@ -80,27 +75,12 @@ class ColWriter final {
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type,
                            ColumnWriterOptions options);
 
-  AnnWriter& AttachAnn(field_id column_id, AnnInfo info);
-
-  void KeepColumns(const SegmentColumns& kept);
-  void KeepIndex() noexcept {
-    SDB_ASSERT(_columns.empty());
-    _ann = false;
-  }
-
-  void SetIdxWriter(IdxWriter& idx) noexcept;
-
-  std::vector<std::unique_ptr<AnnWriter>> TakeAnnWriters() noexcept;
-
   std::shared_ptr<const SegmentColumns> TakeReader() noexcept {
     return std::move(_reader);
   }
 
   bool Commit(uint64_t target_row);
   bool Commit(uint64_t target_row, absl::FunctionRef<bool()> progress);
-
-  bool ComputeAnn(const Workers& workers);
-  bool ComputeAnn(const Workers& workers, absl::FunctionRef<bool()> progress);
 
   void Rollback() noexcept;
 
@@ -109,12 +89,6 @@ class ColWriter final {
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
-  struct AnnEntry {
-    field_id column_id;
-    AnnInfo info;
-    std::unique_ptr<AnnWriter> writer;
-  };
-
   struct ColumnEntry {
     std::unique_ptr<ColumnWriter> writer;
     ColumnMeta meta;
@@ -123,25 +97,19 @@ class ColWriter final {
   static void Close(ColumnEntry& entry);
 
   void EnsureOut();
-  bool Empty() const noexcept;
 
   FileTracker& _tracker;
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
-  HnswBases* _hnsw_bases = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   std::shared_ptr<const SegmentColumns> _reader;
-  const SegmentColumns* _kept = nullptr;
   std::unique_ptr<WriteContext> _write_ctx;
   std::vector<ColumnEntry> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
-  std::vector<AnnEntry> _ann_writers;
-  irs::containers::FlatHashMap<field_id, size_t> _ann_by_id;
   std::vector<uint64_t> _row_group_starts;
   bool _committed = false;
   bool _deferred = false;
-  bool _ann = true;
 };
 
 }  // namespace irs

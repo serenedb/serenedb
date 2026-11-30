@@ -27,7 +27,6 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/async.hpp>
 #include <string>
 #include <utility>
 
@@ -99,7 +98,7 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   }
   irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
   merger.Reset(sources);
-  auto segment = irs::GetBlocking(merger.Flush(irs::NextSegmentId(*_ids)));
+  auto segment = merger.Flush(irs::NextSegmentId(*_ids));
   absl::c_sort(merged, std::greater<>{});
   for (const auto index : merged) {
     _segments.erase(_segments.begin() + static_cast<ptrdiff_t>(index));

@@ -236,7 +236,7 @@ void PrintHash(Shape shape, const Seg& seg) {
   }
   const auto file = irs::ReadWhole<irs::bstring>(
     duckdb::QueryContext{}, duckdb::FileSystem::GetFileSystem(CsDb()),
-    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg)));
+    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
   HashBlocks(*seg.col, file, hash);
   std::fprintf(stderr, "hash shape%d %016llx\n", static_cast<int>(shape),

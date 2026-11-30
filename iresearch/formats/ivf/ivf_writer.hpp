@@ -50,7 +50,7 @@ namespace irs {
 class SegmentColumns;
 class ColumnReader;
 class ReadContext;
-class IdxWriter;
+class IndexWriter;
 class IvfTermIterator;
 
 struct BuiltIvf {
@@ -137,9 +137,10 @@ class IvfWriter final : public AnnWriter {
   bool Empty() const noexcept final { return !_built; }
 
   void Compute(const ColumnReader& col, ReadContext& ctx,
+               std::span<const MergeSource> donors,
                const Workers& workers) final;
 
-  void Flush(const Workers& workers) final;
+  void Flush(IndexWriter& index, const Workers& workers) final;
 
   VectorMetric Metric() const noexcept { return _info.metric; }
 

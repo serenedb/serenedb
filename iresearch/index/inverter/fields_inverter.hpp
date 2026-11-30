@@ -883,8 +883,7 @@ class FieldsInverter : util::Noncopyable {
     }
   }
 
-  void Flush(FieldSink& fw, FlushState& state,
-             std::span<const BasicTermReader* const> extra);
+  void Flush(FieldSink& fw, FlushState& state);
 
   size_t MemoryActive() const noexcept {
     return _arena.SizeInBytes() + FieldsMemory();

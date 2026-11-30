@@ -28,11 +28,10 @@
 #include <duckdb/storage/buffer_manager.hpp>
 #include <utility>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -130,7 +129,6 @@ void SegmentWriter::Start(uint64_t id) {
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
-  _col_writer->SetHnswBases(&_directory->Hnsw());
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
   _fields.SetFieldOptions(active);
 }
@@ -139,9 +137,7 @@ void SegmentWriter::Keep(const Segment& base, SegmentPart part) {
   SDB_ASSERT(Started() && _docs == 0 && !_kept.from && !base.InMemory());
   _kept = {.from = &base, .part = part};
   if (part == SegmentPart::Columns) {
-    _col_writer->KeepColumns(base.Columns());
-  } else {
-    _col_writer->KeepIndex();
+    _col_writer.reset();
   }
 }
 
@@ -153,21 +149,24 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
 }
 
 WrittenSegment SegmentWriter::Flush() {
-  SDB_ASSERT(_tracker && _col_writer);
-  IdxWriter idx{*_tracker};
+  SDB_ASSERT(_tracker && (_col_writer || KeepsColumns()));
   _fields.FinalizeNorms();
   CopyColumns();
-  _col_writer->SetIdxWriter(idx);
-  _col_writer->Commit(_docs);
-  const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
-  const auto& workers = _options.workers ? *_options.workers : serial;
-  _col_writer->ComputeAnn(workers);
-  auto ann_writers = _col_writer->TakeAnnWriters();
-  auto columns = _col_writer->TakeReader();
-  _col_writer.reset();
+  std::shared_ptr<const SegmentColumns> columns;
+  if (_col_writer) {
+    _col_writer->Commit(_docs);
+    columns = _col_writer->TakeReader();
+    _col_writer.reset();
+  }
 
   IndexInputs index;
-  if (!_kept.from || _kept.part == SegmentPart::Columns) {
+  if (!KeepsIndex()) {
+    const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
+    const auto& workers = _options.workers ? *_options.workers : serial;
+    IndexWriter idx{*_tracker};
+    idx.BuildVectors(KeepsColumns() ? _kept.from->Columns() : *columns,
+                     ActiveFieldOptions(), {}, &_directory->Hnsw(), workers,
+                     [] { return true; });
     auto norms = _norms_writer->Commit(_docs);
     PostingsInputs postings;
     if (_docs != 0) {
@@ -176,24 +175,16 @@ WrittenSegment SegmentWriter::Flush() {
         .norms = &norms.norms,
         .scorer = _options.scorer,
         .doc_count = _docs,
+        .index = &idx,
+        .clusters = idx.Clusters(),
       };
-      _field_writer->SetIdxWriter(idx);
-      std::optional<ReadContext> ivf_ctx;
-      const auto cluster_readers = PrepareIvfClusterReaders(
-        ann_writers, KeepsColumns() ? &_kept.from->Columns() : columns.get(),
-        ivf_ctx);
       try {
-        _fields.Flush(*_field_writer, state, cluster_readers);
+        _fields.Flush(*_field_writer, state);
       } catch (...) {
         _field_writer.reset();
         throw;
       }
       postings = _field_writer->TakePostings();
-    }
-    for (const auto& writer : ann_writers) {
-      if (writer) {
-        writer->Flush(workers);
-      }
     }
     index = idx.Commit(std::move(postings), std::move(norms));
   }
@@ -220,7 +211,7 @@ WrittenSegment SegmentWriter::Seal() {
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = _docs};
-  _fields.Flush(field_writer, state, {});
+  _fields.Flush(field_writer, state);
   auto written =
     MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns),
               std::move(norms.norms), std::move(index),
@@ -248,6 +239,7 @@ void SegmentWriter::CopyColumns() {
   if (_copied_rows.empty()) {
     return;
   }
+  SDB_ASSERT(_col_writer);
   SDB_ASSERT(absl::c_accumulate(_copied_rows, uint64_t{0},
                                 [](uint64_t rows, const CopiedRows& run) {
                                   return rows + run.count;

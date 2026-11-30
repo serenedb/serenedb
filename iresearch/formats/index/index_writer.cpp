@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
@@ -26,10 +26,17 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/hnsw/hnsw_writer.hpp"
+#include "iresearch/formats/ivf/ivf_writer.hpp"
+#endif
 
 namespace irs {
 namespace {
@@ -52,37 +59,84 @@ void WriteGraphFrames(duckdb::BinarySerializer& graph,
 
 }  // namespace
 
-IdxWriter::IdxWriter(FileTracker& tracker) : _tracker{tracker} {}
+IndexWriter::IndexWriter(FileTracker& tracker) : _tracker{tracker} {}
 
-void IdxWriter::EnsureOut() {
+IndexWriter::~IndexWriter() = default;
+
+bool IndexWriter::BuildVectors(const SegmentColumns& columns,
+                               const IndexFieldOptions* options,
+                               std::span<const MergeSource> donors,
+                               HnswBases* bases, const Workers& workers,
+                               absl::FunctionRef<bool()> progress) {
+  SDB_ASSERT(_vectors.empty());
+  _workers = &workers;
+  if (!options) {
+    return true;
+  }
+  for (const auto* column : columns.Columns()) {
+    for (const auto ann : options->AnnFields(column->Id())) {
+      auto info = *options->GetColumnOptions(ann).ann_info;
+      switch (info.kind) {
+#ifndef IRESEARCH_NO_VECTOR
+        case AnnKind::Ivf:
+          _vectors.push_back(std::make_unique<IvfWriter>(std::move(info)));
+          break;
+        case AnnKind::Hnsw:
+          _vectors.push_back(
+            std::make_unique<HnswWriter>(std::move(info), bases));
+          break;
+#endif
+        default:
+          SDB_UNREACHABLE();
+      }
+      if (!progress()) {
+        return false;
+      }
+      if (!_ctx) {
+        _ctx.emplace(columns);
+      }
+      _vectors.back()->Compute(*column, *_ctx, donors, workers);
+      if (const auto* clusters =
+            _vectors.back()->ClusterReader(*_ctx, columns)) {
+        _clusters.push_back(clusters);
+      }
+    }
+  }
+  return true;
+}
+
+void IndexWriter::EnsureOut() {
   if (!_out) {
     _out = format_utils::PrepareOutput(_tracker, kIdxFile);
   }
 }
 
-duckdb::WriteStream& IdxWriter::BlocksOut() {
+duckdb::WriteStream& IndexWriter::BlocksOut() {
   EnsureOut();
   return *_out;
 }
 
-void IdxWriter::AddIvf(field_id id, IvfCentroidMeta meta) {
+void IndexWriter::AddIvf(field_id id, IvfCentroidMeta meta) {
   _footer.ivf.push_back(IvfCentroidEntry{.id = id, .meta = std::move(meta)});
 }
 
-void IdxWriter::AddHnsw(field_id id, HnswMeta meta) {
+void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
   _footer.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 
-void IdxWriter::SetTerms(term_dict::TermsMeta terms) noexcept {
+void IndexWriter::SetTerms(term_dict::TermsMeta terms) noexcept {
   _footer.terms = std::move(terms);
 }
 
-bool IdxWriter::Empty() const noexcept {
+bool IndexWriter::Empty() const noexcept {
   return _footer.ivf.empty() && _footer.hnsw.empty() &&
          _footer.terms.fields.empty();
 }
 
-IndexInputs IdxWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
+IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
+  for (const auto& vectors : _vectors) {
+    vectors->Flush(*this, *_workers);
+  }
   if (Empty() && !_out && norms.specs.empty()) {
     return {.postings = std::move(postings), .norms = std::move(norms.norms)};
   }

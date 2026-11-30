@@ -313,6 +313,7 @@ TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
 }
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
+  SDB_ASSERT(state.clusters.empty());
   _pw.Prepare(state);
 }
 

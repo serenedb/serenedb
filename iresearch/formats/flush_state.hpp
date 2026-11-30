@@ -23,6 +23,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -31,6 +32,8 @@
 namespace irs {
 
 class SegmentNorms;
+class IndexWriter;
+struct BasicTermReader;
 
 struct FlushState {
   FileTracker& tracker;
@@ -38,6 +41,8 @@ struct FlushState {
   ScorerPtr scorer = nullptr;
   const size_t doc_count;
   IndexFeatures index_features{IndexFeatures::None};
+  IndexWriter* index = nullptr;
+  std::span<const BasicTermReader* const> clusters;
 };
 
 }  // namespace irs

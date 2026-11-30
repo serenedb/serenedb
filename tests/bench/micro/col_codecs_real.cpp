@@ -452,7 +452,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
       data.type.InternalType() == duckdb::PhysicalType::VARCHAR) {
     const auto file = irs::ReadWhole<irs::bstring>(
       duckdb::QueryContext{}, fs,
-      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg)));
+      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t parts[7]{};
     for (const auto& block : data_blocks) {
       if (!block.codec || block.byte_size == 0 ||
@@ -485,7 +485,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   if (std::getenv("SDB_BENCH_HASH")) {
     const auto file = irs::ReadWhole<irs::bstring>(
       duckdb::QueryContext{}, fs,
-      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg)));
+      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t hash = 0xcbf29ce484222325ULL;
     const auto mix = [&](const auto& blocks) {
       auto shared = std::numeric_limits<uint64_t>::max();

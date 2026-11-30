@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <memory>
-#include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -35,53 +32,27 @@ namespace irs {
 struct BasicTermReader;
 class SegmentColumns;
 class ColumnReader;
-class IdxWriter;
+class IndexWriter;
 struct MergeSource;
 
 class AnnWriter {
  public:
   virtual ~AnnWriter() = default;
 
-  void SetIdxWriter(IdxWriter& idx) noexcept { _idx = &idx; }
-
   virtual AnnKind Kind() const noexcept = 0;
 
   virtual bool Empty() const noexcept = 0;
 
-  virtual void SetMergeSources(std::span<const MergeSource>) noexcept {}
-
   virtual void Compute(const ColumnReader& col, ReadContext& ctx,
+                       std::span<const MergeSource> donors,
                        const Workers& workers) = 0;
 
-  virtual void Flush(const Workers& workers) = 0;
+  virtual void Flush(IndexWriter& index, const Workers& workers) = 0;
 
   virtual const BasicTermReader* ClusterReader(ReadContext&,
                                                const SegmentColumns&) {
     return nullptr;
   }
-
- protected:
-  IdxWriter* _idx = nullptr;
 };
-
-inline std::vector<const BasicTermReader*> PrepareIvfClusterReaders(
-  std::span<const std::unique_ptr<AnnWriter>> writers,
-  const SegmentColumns* col_reader, std::optional<ReadContext>& ctx) {
-  std::vector<const BasicTermReader*> out;
-  if (col_reader == nullptr || writers.empty()) {
-    return out;
-  }
-  ctx.emplace(*col_reader);
-  out.reserve(writers.size());
-  for (const auto& w : writers) {
-    if (!w) {
-      continue;
-    }
-    if (const auto* r = w->ClusterReader(ctx.value(), *col_reader)) {
-      out.push_back(r);
-    }
-  }
-  return out;
-}
 
 }  // namespace irs

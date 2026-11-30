@@ -42,7 +42,7 @@
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -1203,6 +1203,7 @@ bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
 }
 
 void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
+                         std::span<const MergeSource> donors,
                          const Workers& workers) {
   _d = static_cast<uint32_t>(col.ArraySize());
   _rows = col.RowCount();
@@ -1224,8 +1225,8 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   const auto m = _info.m;
   const auto ef = _info.ef_construction;
   SDB_ASSERT(m != 0 && ef != 0);
-  const auto donor = PickMergeDonor(_merge_sources, _info.index_id, _d,
-                                    _info.metric, m, workers);
+  const auto donor =
+    PickMergeDonor(donors, _info.index_id, _d, _info.metric, m, workers);
 
   if (_qw && RotatesCodes(_info, _d)) {
     auto vectors =
@@ -1308,13 +1309,12 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   });
 }
 
-void HnswWriter::Flush(const Workers& workers) {
+void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
   if (_graph.Empty()) {
     return;
   }
-  SDB_ASSERT(_idx != nullptr);
 
-  auto& out = _idx->BlocksOut();
+  auto& out = index.BlocksOut();
   const uint64_t offset = out.Position();
 
   const HnswHeader header{
@@ -1352,7 +1352,7 @@ void HnswWriter::Flush(const Workers& workers) {
     write_floats(_qw ? _tails : _norms);
   }
 
-  _idx->AddHnsw(_info.index_id, HnswMeta{
+  index.AddHnsw(_info.index_id, HnswMeta{
                                   .offset = offset,
                                   .header = header,
                                   .graph_compression = std::move(graph),

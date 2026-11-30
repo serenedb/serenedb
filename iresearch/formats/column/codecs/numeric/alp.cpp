@@ -1000,7 +1000,8 @@ struct AlpScanState final : SegmentScanState {
 };
 
 template<typename T>
-AlpVector OpenVector(const AlpScanState<T>& state, idx_t vector_index) {
+IRS_FORCE_INLINE AlpVector OpenVector(const AlpScanState<T>& state,
+                                      idx_t vector_index) {
   return OpenVector<T>(
     state.layout, vector_index,
     std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize));
@@ -1145,8 +1146,7 @@ void AlpFilter(const ColumnSegment& segment, ColumnScanState& state,
   if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
     return;
   }
-  duckdb::ColumnSegment::FilterSelection(sel, result, filter_state,
-                                         vector_count, sel_count);
+  FilterRows(sel, result, filter_state, vector_count, sel_count);
 }
 
 template<typename T>
@@ -1176,41 +1176,12 @@ IRS_FORCE_INLINE T ValueAt(const AlpScanState<T>&, const AlpVector& vector,
 }
 
 template<typename T>
-void AlpFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
-                  const idx_t* rows, idx_t count, duckdb::Vector& result,
-                  const duckdb::SelectionVector& result_sel,
-                  idx_t result_offset) {
-  SDB_ASSERT(count != 0 && rows[count - 1] < segment.count);
-  auto& fetch_state =
-    state.GetOrCreateSegmentState<alp::FetchState<AlpScanState<T>>>([&] {
-      return std::make_unique<alp::FetchState<AlpScanState<T>>>(segment.Pin(),
-                                                                segment);
-    });
-  auto* result_data =
-    duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + result_offset;
-  if (alp::CopyOneDecoded(fetch_state, rows, count, result_data, result_sel)) {
-    return;
-  }
-  const idx_t last_vector = rows[count - 1] / kVectorSize;
-  for (idx_t i = 0; i < count;) {
-    if (rows[i] / kVectorSize == fetch_state.decoded_vector ||
-        alp::Dense(fetch_state, rows, i, count, last_vector)) {
-      i =
-        alp::CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
-      continue;
-    }
-    result_data[result_sel.get_index(i)] =
-      alp::FetchValue(fetch_state, rows[i]);
-    ++i;
-  }
-}
-
-template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpScanState<T>>,
   .scan = alp::Scan<AlpScanState<T>>,
+  .select = alp::Select<AlpScanState<T>>,
   .filter = AlpFilter<T>,
-  .fetch_rows = AlpFetchRows<T>,
+  .fetch_rows = alp::FetchRows<AlpScanState<T>>,
   .skip = alp::Skip<AlpScanState<T>>,
 };
 

@@ -102,8 +102,7 @@ struct EntryFrames {
       if (!((i == 0 ? f.first_entry == kFirstEntry
                     : f.first_entry > frames[i - 1].first_entry) &&
             f.first_entry < header.entry_count &&
-            static_cast<uint64_t>(f.comp_off) + f.comp_len <=
-              header.data_size &&
+            CompEnd(f) <= header.data_size &&
             raw + f.raw_len <= header.raw_bytes)) [[unlikely]] {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
@@ -183,6 +182,13 @@ struct EntryFrames {
         return;
       }
     }
+  }
+
+  void WriteRange(duckdb::Vector& result, idx_t result_offset, uint32_t first,
+                  uint32_t end) {
+    EnsureRange(first, end);
+    WriteRefs(result, result_offset, end - first,
+              [first](idx_t i) { return first + i; });
   }
 
   template<typename Entry>
@@ -276,7 +282,7 @@ struct EntryFrames {
   }
 
   void Keep(uint32_t e, std::string_view v) noexcept {
-    std::construct_at(values + e, v.data(), static_cast<uint32_t>(v.size()));
+    std::construct_at(values + e, v);
   }
 
   uint64_t CacheBytes() const noexcept {
@@ -332,8 +338,7 @@ struct FetchFrames {
                     ? FrameAt(table, frame_index + 1).first_entry
                     : header.entry_count;
       if (!(frame.first_entry <= entry && frame.raw_len <= header.raw_bytes &&
-            uint64_t{frame.comp_off} + frame.comp_len <= header.data_size))
-        [[unlikely]] {
+            CompEnd(frame) <= header.data_size)) [[unlikely]] {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
     }

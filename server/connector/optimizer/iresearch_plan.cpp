@@ -1699,14 +1699,6 @@ void TakeColumnConjuncts(
   });
 }
 
-bool HoldsNot(const duckdb::Expression& expr) {
-  return duckdb::ExpressionIterator::AnyExpression<
-    duckdb::BoundOperatorExpression>(
-    expr, [](const duckdb::BoundOperatorExpression& op) {
-      return op.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT;
-    });
-}
-
 bool Claimed(const duckdb::unique_ptr<duckdb::Expression>& conjunct,
              const SearchGetters& getters, duckdb::ClientContext& context) {
   irs::BooleanFilter root;
@@ -1742,14 +1734,54 @@ SearchClaims::SearchClaims(duckdb::LogicalOperator& plan,
   }
 }
 
+void SearchClaims::VisitColumns(
+  const duckdb::Expression& expr, duckdb::idx_t cte_ref,
+  absl::FunctionRef<void(const ScanColumn&)> visit) {
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+      const auto column = _index.ColumnThroughCtes(ref.Binding(), cte_ref);
+      if (column.computed) {
+        VisitColumns(*column.computed, column.cte_ref, visit);
+      } else {
+        visit(column);
+      }
+    });
+}
+
+bool SearchClaims::BindToScan(duckdb::unique_ptr<duckdb::Expression>& expr,
+                              duckdb::idx_t cte_ref, ScanColumn& source) {
+  if (expr->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    bool bound = true;
+    duckdb::ExpressionIterator::EnumerateChildren(
+      *expr, [&](duckdb::unique_ptr<duckdb::Expression>& child) {
+        bound = bound && BindToScan(child, cte_ref, source);
+      });
+    return bound;
+  }
+  auto& ref = expr->Cast<duckdb::BoundColumnRefExpression>();
+  const auto column = _index.ColumnThroughCtes(ref.Binding(), cte_ref);
+  if (column.computed) {
+    expr = column.computed->Copy();
+    return BindToScan(expr, column.cte_ref, source);
+  }
+  if (!column || (source && !SameSource(source, column))) {
+    return false;
+  }
+  source = column;
+  ref.BindingMutable() = column.binding;
+  return true;
+}
+
 bool SearchClaims::Scored(const duckdb::Expression& predicate) {
-  return !_scored.empty() &&
-         !duckdb::ExpressionIterator::AnyExpression<
-           duckdb::BoundColumnRefExpression>(
-           predicate, [&](const duckdb::BoundColumnRefExpression& ref) {
-             return !_scored.contains(
-               _index.ColumnThroughCtes(ref.Binding()).scan);
-           });
+  if (_scored.empty()) {
+    return false;
+  }
+  bool scored = true;
+  VisitColumns(predicate, duckdb::DConstants::INVALID_INDEX,
+               [&](const ScanColumn& column) {
+                 scored = scored && _scored.contains(column.scan);
+               });
+  return scored;
 }
 
 void SearchClaims::Ask(duckdb::Expression& conjunct,
@@ -1767,19 +1799,8 @@ void SearchClaims::ClaimEach(
   irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
   for (size_t id = 0; id != copies.size(); ++id) {
     ScanColumn source;
-    bool one_scan = true;
-    duckdb::ExpressionIterator::VisitExpressionMutable<
-      duckdb::BoundColumnRefExpression>(
-      copies[id], [&](duckdb::BoundColumnRefExpression& ref, auto&) {
-        const auto column = _index.ColumnThroughCtes(ref.Binding());
-        one_scan =
-          one_scan && column && (!source || SameSource(source, column));
-        if (one_scan) {
-          source = column;
-          ref.BindingMutable() = column.binding;
-        }
-      });
-    if (one_scan && source) {
+    if (BindToScan(copies[id], duckdb::DConstants::INVALID_INDEX, source) &&
+        source) {
       auto& claims = claims_by_scan[source.scan];
       claims.copies.push_back(std::move(copies[id]));
       claims.ids.push_back(id);
@@ -1798,17 +1819,21 @@ void SearchClaims::ClaimEach(
   }
 }
 
-bool SearchClaims::OneScoredSource(const duckdb::Expression& conjunct) {
+bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
   ScanColumn source;
   bool one = true;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
-      const auto column = _index.ColumnThroughCtes(ref.Binding());
-      one = one && _scored.contains(column.scan) &&
-            (!source || SameSource(source, column));
-      source = column;
-    });
-  return one;
+  VisitColumns(conjunct, duckdb::DConstants::INVALID_INDEX,
+               [&](const ScanColumn& column) {
+                 one = one && _scored.contains(column.scan) &&
+                       (!source || SameSource(source, column));
+                 source = column;
+               });
+  return one && !duckdb::ExpressionIterator::AnyExpression<
+                  duckdb::BoundOperatorExpression>(
+                  conjunct, [](const duckdb::BoundOperatorExpression& op) {
+                    return op.GetExpressionType() ==
+                           duckdb::ExpressionType::OPERATOR_NOT;
+                  });
 }
 
 void SearchClaims::MarkAnswered() {
@@ -1837,9 +1862,8 @@ void SearchClaims::MarkAnswered() {
   std::vector<Asked*> simulated;
   std::vector<duckdb::RewriteGuard> kept;
   for (auto& asked : _asked) {
-    asked.one_source = OneScoredSource(*asked.conjunct);
-    asked.whole = asked.one_source && !HoldsNot(*asked.conjunct) &&
-                  absl::c_all_of(asked.marks, guards);
+    asked.whole =
+      OneScoredScan(*asked.conjunct) && absl::c_all_of(asked.marks, guards);
     if (asked.whole) {
       continue;
     }
@@ -1877,11 +1901,12 @@ void SearchClaims::MarkAnswered() {
       asked->guarded_parts != 0 && asked->claimed_parts == asked->guarded_parts;
   }
   for (const auto& asked : _asked) {
+    if (!asked.whole) {
+      continue;
+    }
     for (const auto& mark : asked.marks) {
-      if (asked.whole && guards(mark)) {
+      if (guards(mark)) {
         mark.node->SetRewriteGuard(mark.guard);
-      } else if (!asked.whole && !asked.one_source && answers(mark)) {
-        mark.node->SetRewriteGuard(duckdb::RewriteGuard::UNDERIVABLE);
       }
     }
   }

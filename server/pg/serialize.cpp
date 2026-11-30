@@ -2491,6 +2491,19 @@ template<typename Core>
 bool ArrayNeedsQuotingInRecord(SerializationContext& ctx, const RUVF& vdata,
                                duckdb::idx_t row);
 
+template<typename Core, WrapContext InContainer, typename Emit>
+IRS_FORCE_INLINE void EmitArrayIn(SerializationContext& context,
+                                  const RUVF& vdata, duckdb::idx_t row,
+                                  Emit&& emit) {
+  if constexpr (InContainer == WrapContext::Record) {
+    if (ArrayNeedsQuotingInRecord<Core>(context, vdata, row)) {
+      WriteWrapped<WrapContext::Record>(context, emit);
+      return;
+    }
+  }
+  emit();
+}
+
 template<typename Core, uint64_t ElementOID, VarFormat Format,
          WrapContext InContainer, bool kCopyDelim = false>
 struct OneDimArrayCore {
@@ -2513,19 +2526,7 @@ struct OneDimArrayCore {
           context, child_vdata, array_offset, array_size);
         WriteText<kCopyDelim>(context, "}");
       };
-
-      if constexpr (InContainer == WrapContext::Record) {
-        // Wrap the rendered '{...}' as a record field iff its content has any
-        // record trigger char ('(', ')', ',', '"', '\\', whitespace) or is
-        // empty. '{' / '}' are NOT record triggers.
-        if (ArrayNeedsQuotingInRecord<Core>(context, vdata, row)) {
-          WriteWrapped<WrapContext::Record>(context, emit_inside);
-        } else {
-          emit_inside();
-        }
-      } else {
-        emit_inside();
-      }
+      EmitArrayIn<Core, InContainer>(context, vdata, row, emit_inside);
     } else {
       uint64_t element_oid;
       if constexpr (ElementOID == kDynamicOid) {
@@ -2753,16 +2754,7 @@ struct MultiDimArrayCore {
         }
         WriteText<kCopyDelim>(context, "}");
       };
-
-      if constexpr (InContainer == WrapContext::Record) {
-        if (ArrayNeedsQuotingInRecord<Core>(context, vdata, row)) {
-          WriteWrapped<WrapContext::Record>(context, emit_inside);
-        } else {
-          emit_inside();
-        }
-      } else {
-        emit_inside();
-      }
+      EmitArrayIn<Core, InContainer>(context, vdata, row, emit_inside);
     } else {
       // Walk the type to find the leaf OID and count ndim.
       const auto* t = &vdata.logical_type;

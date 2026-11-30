@@ -2,8 +2,9 @@ control substitution on
 
 # Scan of an array of a custom type (1-D and 2-D), an enum and a composite from an
 # attached postgres table -- the scan-side counterpart to
-# lookup_remote_types_pgscan. A composite holding a custom-type field fails
-# cleanly.
+# lookup_remote_types_pgscan. Filters on the enum, whose constants the scan
+# cannot send to postgres, run above the scan; a filter on the rowid, the row's
+# ctid, runs inside it. A composite holding a custom-type field fails cleanly.
 #
 # The remote table is created with postgres_execute because SereneDB's parser has
 # no macaddr type.
@@ -24,7 +25,7 @@ CALL postgres_execute('pgst_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_st
 
 
 statement ok
-CALL postgres_execute('pgst_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_st.mood AS ENUM (''sad'', ''happy'')');
+CALL postgres_execute('pgst_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_st.mood AS ENUM (''sad'', ''happy'', ''ok'')');
 
 
 statement ok
@@ -58,6 +59,58 @@ id	macs	grid	mood	p
 1	{08:00:2b:01:02:01,08:00:2b:01:02:02}	{{08:00:2b:01:02:01,08:00:2b:01:02:02},{08:00:2b:01:02:03,08:00:2b:01:02:04}}	happy	(7,x)
 2	{08:00:2b:01:02:05}	{{08:00:2b:01:02:05}}	sad	(8,y)
 
+
+query
+SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood = 'sad';
+----
+id
+2
+
+query
+SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy') ORDER BY id;
+----
+id
+1
+2
+
+query
+EXPLAIN SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy');
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────╮
+│ Projections: id                      │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+╭─ FILTER ──────────┴──────────────────╮
+│ Expression: mood IN ('sad', 'happy') │
+│ ~0 rows                              │
+╰───────────────────┬──────────────────╯
+╭─ POSTGRES_SCAN ───┴──────────────────╮
+│ Table: docs                          │
+│ Projections: mood, id                │
+│ ~0 rows                              │
+╰──────────────────────────────────────╯
+
+query
+SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
+----
+n
+2
+
+query
+EXPLAIN SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────╮
+│ Projections: id           │
+│ ~0 rows                   │
+╰─────────────┬─────────────╯
+╭─ POSTGRES_SCAN ───────────╮
+│ Table: docs               │
+│ Projections: id           │
+│ Column Filter: rowid >= 0 │
+│ ~0 rows                   │
+╰───────────────────────────╯
 
 statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;

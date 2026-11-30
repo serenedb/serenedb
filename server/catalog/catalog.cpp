@@ -1025,8 +1025,7 @@ bool SereneDBCatalog::VerifyColumnCompression(
   const duckdb::CreateTableInfo&, const duckdb::ColumnDefinition& column,
   const duckdb::LogicalType& type) const {
   const auto compression = column.CompressionType();
-  CheckColumnCodec(column.Name().GetIdentifierName(),
-                   irs::codecs::FindCodec(compression),
+  CheckColumnCodec(column.Name().GetIdentifierName(), compression,
                    duckdb::CompressionTypeToString(compression),
                    column.CompressionLevel(), type);
   return true;

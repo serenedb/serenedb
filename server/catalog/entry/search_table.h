@@ -102,11 +102,10 @@ inline constexpr auto kSearchTableOptions = std::to_array({
 });
 
 void RequireSearchTableIndexOption(std::string_view name);
-irs::codecs::CodecType CheckColumnCodec(std::string_view column_name,
-                                        irs::codecs::CodecType codec,
-                                        std::string_view codec_name,
-                                        uint32_t level,
-                                        const duckdb::LogicalType& column_type);
+duckdb::CompressionType CheckColumnCodec(
+  std::string_view column_name, duckdb::CompressionType codec,
+  std::string_view codec_name, uint32_t level,
+  const duckdb::LogicalType& column_type);
 
 struct TableOption {
   std::string_view name;

@@ -35,7 +35,6 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -191,10 +190,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   c->ctx = std::make_unique<irs::ReadContext>(*c->reader);
   const auto blocks = c->col->DataBlocks();
-  std::fprintf(
-    stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n", shape.name,
-    shape.codec, static_cast<unsigned long long>(c->windows * kWindow),
-    blocks.size(), magic_enum::enum_name(blocks[0].codec->type).data());
+  std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
+               shape.name, shape.codec,
+               static_cast<unsigned long long>(c->windows * kWindow),
+               blocks.size(),
+               duckdb::CompressionTypeToString(blocks[0].codec->type).data());
   return c;
 }
 

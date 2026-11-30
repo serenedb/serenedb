@@ -54,6 +54,7 @@ add_executable(
     search_table_changes_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
+    stack_trace_test.cpp
     storage_version_test.cpp
     striped_counters_test.cpp
     catalog/log_test.cpp
@@ -66,6 +67,7 @@ add_executable(
     connector/duckdb_search_sink_writer_test.cpp
     connector/index_lifecycle_test.cpp
     connector/inet_terms_test.cpp
+    connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp
     connector/pg_serialize_array_test.cpp
     connector/pgoutput_test.cpp
@@ -91,6 +93,10 @@ target_link_libraries(
         iresearch-test-writer
 )
 sdb_link_duckdb_extensions(serenedb-tests)
+target_include_directories(
+    serenedb-tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/database-connector/src/include
+)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)

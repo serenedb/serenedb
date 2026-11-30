@@ -470,6 +470,7 @@ sdb_ivf_sample_factor
 sdb_ivf_search_nprobe
 sdb_levenshtein_max_terms
 sdb_lookup_join_source_hop
+sdb_stack_trace_timeout
 search_backfill_group_bytes
 search_path
 segment_docs_max

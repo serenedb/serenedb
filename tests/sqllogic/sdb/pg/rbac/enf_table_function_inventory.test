@@ -178,6 +178,7 @@ sdb_secret_types
 sdb_secrets
 sdb_sequences
 sdb_settings
+sdb_stack_trace
 sdb_table_sample
 sdb_tables
 sdb_temporary_files

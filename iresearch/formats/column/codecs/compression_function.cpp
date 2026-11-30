@@ -26,6 +26,7 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
+#include <duckdb/storage/table/column_segment.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
@@ -36,7 +37,9 @@
 namespace irs::codecs {
 namespace {
 
-bool CompressAs(CodecType type, ColumnDataCheckpointData& data) {
+using enum duckdb::CompressionType;
+
+bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
   const auto* codec = GetCodec(type, data.type.InternalType());
   return codec && CompressAs(*codec, data);
 }
@@ -57,19 +60,19 @@ duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
 }
 
 void CompressUncompressed(ColumnDataCheckpointData& data) {
-  SDB_ENSURE(CompressAs(CodecType::Uncompressed, data),
+  SDB_ENSURE(CompressAs(COMPRESSION_UNCOMPRESSED, data),
              "column writer: no codec writes the physical type ",
              duckdb::TypeIdToString(data.type.InternalType()));
 }
 
-void Compress(CodecType method, ColumnDataCheckpointData& data) {
-  if (CompressAs(CodecType::Empty, data) ||
-      (!data.disabled.test(std::to_underlying(CodecType::Constant)) &&
-       CompressAs(CodecType::Constant, data))) {
+void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data) {
+  if (CompressAs(COMPRESSION_EMPTY, data) ||
+      (!data.disabled.test(std::to_underlying(COMPRESSION_CONSTANT)) &&
+       CompressAs(COMPRESSION_CONSTANT, data))) {
     return;
   }
   ++data.tuning.row_group;
-  if (method == CodecType::Auto) {
+  if (method == COMPRESSION_AUTO) {
     CompressAuto(data);
   } else if (!CompressAs(method, data)) {
     CompressUncompressed(data);
@@ -79,6 +82,27 @@ void Compress(CodecType method, ColumnDataCheckpointData& data) {
 void ThrowCorrupted(std::string_view codec, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                   ERR_MSG("Corrupted ", codec, " segment: ", what));
+}
+
+duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
+                         duckdb::TableFilterState& filter_state,
+                         duckdb::idx_t count, duckdb::idx_t& sel_count) {
+  SDB_ASSERT(sel_count != count || count == 0 || !sel.IsSet() ||
+             (sel.get_index(0) == 0 && sel.get_index(count - 1) == count - 1));
+  if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
+    duckdb::FlatVector::SetSize(values, count);
+  }
+  if (sel_count != count) {
+    return duckdb::ColumnSegment::FilterSelection(sel, values, filter_state,
+                                                  count, sel_count);
+  }
+  duckdb::SelectionVector every_row;
+  duckdb::ColumnSegment::FilterSelection(every_row, values, filter_state, count,
+                                         sel_count);
+  if (sel_count != count) {
+    sel.Initialize(every_row);
+  }
+  return sel_count;
 }
 
 CompressedSegment::CompressedSegment(const Codec& codec,

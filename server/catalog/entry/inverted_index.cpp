@@ -50,6 +50,7 @@
 #include <duckdb/storage/table/data_table_info.hpp>
 #include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -89,8 +90,7 @@ std::optional<persistence::InvertedIndexData> Unpack(
   if (it == options.end() || it->second.IsNull()) {
     return std::nullopt;
   }
-  return persistence::Unpack<persistence::InvertedIndexData>(
-    "inverted index", index, duckdb::StringValue::Get(it->second));
+  return UnpackInvertedIndex(index, duckdb::StringValue::Get(it->second));
 }
 
 std::string TopKScorerOption(
@@ -229,6 +229,24 @@ InvertedIndexSettings ResolveSettings(
   };
 }
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes) {
+  auto data = persistence::Unpack<persistence::InvertedIndexData>(
+    "inverted index", index, bytes);
+  for (const auto& [_, field] : data.fields) {
+    const auto codec = field.column_options.compression;
+    if (!irs::codecs::IsCodec(codec)) [[unlikely]] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Inverted index \"", index, "\" uses compression ",
+                static_cast<uint32_t>(codec),
+                ", which this release of SereneDB does not have; it was "
+                "written by a newer release"));
+    }
+  }
+  return data;
+}
+
 std::vector<std::string> ParseKeyColumns(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options) {
   auto it = options.find(kKeyColumnsOption);
@@ -259,7 +277,7 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
   }
   if (const auto* entry = FindEntry(id)) {
     auto options = entry->column_options;
-    if (options.compression == irs::codecs::CodecType::Auto) {
+    if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
       options.compression = declared.type;
       options.compression_level = declared.compression_level;
     }
@@ -275,7 +293,7 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
       }
       const auto& options = included->column_options;
       distinct = std::max(distinct, options.distinct);
-      if (options.compression != irs::codecs::CodecType::Auto) {
+      if (options.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
         declared.type = options.compression;
         declared.compression_level = options.compression_level;
       }

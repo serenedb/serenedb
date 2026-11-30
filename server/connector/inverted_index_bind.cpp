@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -41,7 +42,7 @@
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -623,6 +624,15 @@ void ApplyHNSWOptions(std::string_view column_name,
   ValidateQuantBits(catalog::kHNSWKind, column_name, kNbBitsField, cfg);
 }
 
+duckdb::CompressionType CodecNamed(std::string_view name) {
+  for (const auto type : irs::codecs::kCodecTypes) {
+    if (absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name)) {
+      return type;
+    }
+  }
+  return duckdb::CompressionType::ENUM_SIZE;
+}
+
 void ApplyIncludedOpclass(
   duckdb::ClientContext& context, std::string_view owner_label,
   const duckdb::LogicalType& value_type,
@@ -632,7 +642,8 @@ void ApplyIncludedOpclass(
     return;
   }
   uint32_t level = 0;
-  std::string declared{magic_enum::enum_name(irs::codecs::CodecType::Auto)};
+  auto declared =
+    duckdb::CompressionTypeToString(duckdb::CompressionType::COMPRESSION_AUTO);
   for (const auto& [key, raw_val] : *opts) {
     if (key == kCompressionField) {
       declared =
@@ -654,7 +665,7 @@ void ApplyIncludedOpclass(
     }
   }
   entry.column_options.compression = catalog::CheckColumnCodec(
-    owner_label, irs::codecs::FindCodec(declared), declared, level, value_type);
+    owner_label, CodecNamed(declared), declared, level, value_type);
   entry.column_options.compression_level = static_cast<uint8_t>(level);
 }
 
@@ -673,9 +684,9 @@ uint32_t ReadIVFPostingSize(duckdb::ClientContext& context) {
 void FinishAnnOpclass(const irs::AnnInfo& cfg, bool compression,
                       catalog::InvertedIndexField& entry) {
   entry.column_options.ann_info = cfg;
-  entry.column_options.compression = compression
-                                       ? irs::codecs::CodecType::Auto
-                                       : irs::codecs::CodecType::Uncompressed;
+  entry.column_options.compression =
+    compression ? duckdb::CompressionType::COMPRESSION_AUTO
+                : duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   entry.store_values = true;
 }
 

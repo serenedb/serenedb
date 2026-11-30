@@ -188,17 +188,6 @@ set(ZXC_ENABLE_LTO OFF CACHE BOOL "" FORCE)
 sdb_add_module(zxc)
 
 ################################################################################
-### protozero library -- header-only protobuf wire format, used for OTLP
-################################################################################
-
-sdb_update_module(protozero)
-add_library(protozero INTERFACE)
-target_include_directories(
-    protozero
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/protozero/include"
-)
-
-################################################################################
 ### geographiclib-c library -- geodesic computations, used by duckdb_spatial
 ################################################################################
 

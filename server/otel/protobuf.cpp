@@ -23,10 +23,10 @@
 #include <absl/strings/escaping.h>
 
 #include <cstdint>
+#include <duckdb/common/error_data.hpp>
+#include <duckdb/formats/protobuf.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <protozero/exception.hpp>
-#include <protozero/pbf_reader.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,22 +37,17 @@
 namespace sdb::otel {
 namespace {
 
-using protozero::pbf_reader;
-using protozero::pbf_wire_type;
+using duckdb::ProtobufReader;
 
 template<typename Field>
 constexpr uint32_t Tag(Field field) {
   return std::to_underlying(field);
 }
 
-std::string_view View(protozero::data_view view) {
-  return {view.data(), view.size()};
-}
+std::string_view Text(ProtobufReader& reader) { return reader.ReadView(); }
 
-std::string_view Text(pbf_reader& reader) { return View(reader.get_view()); }
-
-std::string ReadHexId(pbf_reader& reader) {
-  const auto raw = View(reader.get_view());
+std::string ReadHexId(ProtobufReader& reader) {
+  const auto raw = reader.ReadView();
   if (raw.empty() || raw.find_first_not_of('\0') == std::string_view::npos) {
     return {};
   }
@@ -60,9 +55,9 @@ std::string ReadHexId(pbf_reader& reader) {
 }
 
 template<typename T, typename Packed, typename Single>
-void ReadRepeated(pbf_reader& reader, std::vector<T>& out, Packed packed,
+void ReadRepeated(ProtobufReader& reader, std::vector<T>& out, Packed packed,
                   Single single) {
-  if (reader.wire_type() == pbf_wire_type::length_delimited) {
+  if (reader.WireType() == duckdb::ProtobufWireType::LENGTH_DELIMITED) {
     for (const auto item : packed(reader)) {
       out.push_back(item);
     }
@@ -71,77 +66,77 @@ void ReadRepeated(pbf_reader& reader, std::vector<T>& out, Packed packed,
   out.push_back(single(reader));
 }
 
-void ReadUint64s(pbf_reader& reader, std::vector<uint64_t>& out) {
+void ReadUint64s(ProtobufReader& reader, std::vector<uint64_t>& out) {
   ReadRepeated(
-    reader, out, [](pbf_reader& r) { return r.get_packed_uint64(); },
-    [](pbf_reader& r) { return r.get_uint64(); });
+    reader, out, [](ProtobufReader& r) { return r.ReadPackedUint64(); },
+    [](ProtobufReader& r) { return r.ReadUint64(); });
 }
 
-void ReadFixed64s(pbf_reader& reader, std::vector<uint64_t>& out) {
+void ReadFixed64s(ProtobufReader& reader, std::vector<uint64_t>& out) {
   ReadRepeated(
-    reader, out, [](pbf_reader& r) { return r.get_packed_fixed64(); },
-    [](pbf_reader& r) { return r.get_fixed64(); });
+    reader, out, [](ProtobufReader& r) { return r.ReadPackedFixed64(); },
+    [](ProtobufReader& r) { return r.ReadFixed64(); });
 }
 
-void ReadDoubles(pbf_reader& reader, std::vector<double>& out) {
+void ReadDoubles(ProtobufReader& reader, std::vector<double>& out) {
   ReadRepeated(
-    reader, out, [](pbf_reader& r) { return r.get_packed_double(); },
-    [](pbf_reader& r) { return r.get_double(); });
+    reader, out, [](ProtobufReader& r) { return r.ReadPackedDouble(); },
+    [](ProtobufReader& r) { return r.ReadDouble(); });
 }
 
-AnyValue* DecodeAnyValue(pbf_reader reader, ValueArena& arena);
+AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena);
 
-void DecodeKeyValue(pbf_reader reader, KeyValue& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<KeyValueTag>(reader.tag())) {
+void DecodeKeyValue(ProtobufReader reader, KeyValue& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<KeyValueTag>(reader.Tag())) {
       case KeyValueTag::Key:
         out.key = Text(reader);
         break;
       case KeyValueTag::Value:
-        out.value = DecodeAnyValue(reader.get_message(), arena);
+        out.value = DecodeAnyValue(reader.ReadMessage(), arena);
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-KeyValueList DecodeKeyValueList(pbf_reader reader, ValueArena& arena) {
+KeyValueList DecodeKeyValueList(ProtobufReader reader, ValueArena& arena) {
   KeyValueList out;
-  while (reader.next()) {
-    if (reader.tag() == Tag(KeyValueListTag::Values)) {
-      DecodeKeyValue(reader.get_message(), out.emplace_back(), arena);
+  while (reader.Next()) {
+    if (reader.Tag() == Tag(KeyValueListTag::Values)) {
+      DecodeKeyValue(reader.ReadMessage(), out.emplace_back(), arena);
     } else {
-      reader.skip();
+      reader.Skip();
     }
   }
   return out;
 }
 
-AnyValue* DecodeAnyValue(pbf_reader reader, ValueArena& arena) {
+AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena) {
   AnyValue* out = arena.Make();
-  while (reader.next()) {
-    switch (static_cast<AnyValueTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<AnyValueTag>(reader.Tag())) {
       case AnyValueTag::StringValue:
         out->value = Text(reader);
         break;
       case AnyValueTag::BoolValue:
-        out->value = reader.get_bool();
+        out->value = reader.ReadBool();
         break;
       case AnyValueTag::IntValue:
-        out->value = reader.get_int64();
+        out->value = reader.ReadInt64();
         break;
       case AnyValueTag::DoubleValue:
-        out->value = reader.get_double();
+        out->value = reader.ReadDouble();
         break;
       case AnyValueTag::ArrayValue: {
         ArrayValue array;
-        pbf_reader values = reader.get_message();
-        while (values.next()) {
-          if (values.tag() == Tag(ArrayValueTag::Values)) {
-            array.values.push_back(DecodeAnyValue(values.get_message(), arena));
+        ProtobufReader values = reader.ReadMessage();
+        while (values.Next()) {
+          if (values.Tag() == Tag(ArrayValueTag::Values)) {
+            array.values.push_back(DecodeAnyValue(values.ReadMessage(), arena));
           } else {
-            values.skip();
+            values.Skip();
           }
         }
         out->value = std::move(array);
@@ -149,39 +144,38 @@ AnyValue* DecodeAnyValue(pbf_reader reader, ValueArena& arena) {
       }
       case AnyValueTag::KvlistValue:
         out->value = KvlistValue{
-          .values = DecodeKeyValueList(reader.get_message(), arena)};
+          .values = DecodeKeyValueList(reader.ReadMessage(), arena)};
         break;
       case AnyValueTag::BytesValue:
-        out->value =
-          BytesValue{.data = absl::Base64Escape(View(reader.get_view()))};
+        out->value = BytesValue{.data = absl::Base64Escape(reader.ReadView())};
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
   return out;
 }
 
-void DecodeResource(pbf_reader reader, Resource& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<ResourceTag>(reader.tag())) {
+void DecodeResource(ProtobufReader reader, Resource& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<ResourceTag>(reader.Tag())) {
       case ResourceTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case ResourceTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeScope(pbf_reader reader, InstrumentationScope& out,
+void DecodeScope(ProtobufReader reader, InstrumentationScope& out,
                  ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<InstrumentationScopeTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<InstrumentationScopeTag>(reader.Tag())) {
       case InstrumentationScopeTag::Name:
         out.name = Text(reader);
         break;
@@ -189,42 +183,42 @@ void DecodeScope(pbf_reader reader, InstrumentationScope& out,
         out.version = Text(reader);
         break;
       case InstrumentationScopeTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case InstrumentationScopeTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeLogRecord(pbf_reader reader, LogRecord& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<LogRecordTag>(reader.tag())) {
+void DecodeLogRecord(ProtobufReader reader, LogRecord& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<LogRecordTag>(reader.Tag())) {
       case LogRecordTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case LogRecordTag::SeverityNumber:
-        out.severity_number = static_cast<SeverityNumber>(reader.get_enum());
+        out.severity_number = static_cast<SeverityNumber>(reader.ReadEnum());
         break;
       case LogRecordTag::SeverityText:
         out.severity_text = Text(reader);
         break;
       case LogRecordTag::Body:
-        out.body = DecodeAnyValue(reader.get_message(), arena);
+        out.body = DecodeAnyValue(reader.ReadMessage(), arena);
         break;
       case LogRecordTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case LogRecordTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       case LogRecordTag::Flags:
-        out.flags = reader.get_fixed32();
+        out.flags = reader.ReadFixed32();
         break;
       case LogRecordTag::TraceId:
         out.trace_id.hex = ReadHexId(reader);
@@ -233,42 +227,42 @@ void DecodeLogRecord(pbf_reader reader, LogRecord& out, ValueArena& arena) {
         out.span_id.hex = ReadHexId(reader);
         break;
       case LogRecordTag::ObservedTimeUnixNano:
-        out.observed_time_unix_nano = reader.get_fixed64();
+        out.observed_time_unix_nano = reader.ReadFixed64();
         break;
       case LogRecordTag::EventName:
         out.event_name = Text(reader);
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeSpanEvent(pbf_reader reader, SpanEvent& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<SpanEventTag>(reader.tag())) {
+void DecodeSpanEvent(ProtobufReader reader, SpanEvent& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<SpanEventTag>(reader.Tag())) {
       case SpanEventTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case SpanEventTag::Name:
         out.name = Text(reader);
         break;
       case SpanEventTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case SpanEventTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeSpanLink(pbf_reader reader, SpanLink& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<SpanLinkTag>(reader.tag())) {
+void DecodeSpanLink(ProtobufReader reader, SpanLink& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<SpanLinkTag>(reader.Tag())) {
       case SpanLinkTag::TraceId:
         out.trace_id.hex = ReadHexId(reader);
         break;
@@ -279,39 +273,39 @@ void DecodeSpanLink(pbf_reader reader, SpanLink& out, ValueArena& arena) {
         out.trace_state = Text(reader);
         break;
       case SpanLinkTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case SpanLinkTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       case SpanLinkTag::Flags:
-        out.flags = reader.get_fixed32();
+        out.flags = reader.ReadFixed32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeStatus(pbf_reader reader, Status& out) {
-  while (reader.next()) {
-    switch (static_cast<StatusTag>(reader.tag())) {
+void DecodeStatus(ProtobufReader reader, Status& out) {
+  while (reader.Next()) {
+    switch (static_cast<StatusTag>(reader.Tag())) {
       case StatusTag::Message:
         out.message = Text(reader);
         break;
       case StatusTag::Code:
-        out.code = static_cast<StatusCode>(reader.get_enum());
+        out.code = static_cast<StatusCode>(reader.ReadEnum());
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeSpan(pbf_reader reader, Span& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<SpanTag>(reader.tag())) {
+void DecodeSpan(ProtobufReader reader, Span& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<SpanTag>(reader.Tag())) {
       case SpanTag::TraceId:
         out.trace_id.hex = ReadHexId(reader);
         break;
@@ -328,53 +322,53 @@ void DecodeSpan(pbf_reader reader, Span& out, ValueArena& arena) {
         out.name = Text(reader);
         break;
       case SpanTag::Kind:
-        out.kind = static_cast<SpanKind>(reader.get_enum());
+        out.kind = static_cast<SpanKind>(reader.ReadEnum());
         break;
       case SpanTag::StartTimeUnixNano:
-        out.start_time_unix_nano = reader.get_fixed64();
+        out.start_time_unix_nano = reader.ReadFixed64();
         break;
       case SpanTag::EndTimeUnixNano:
-        out.end_time_unix_nano = reader.get_fixed64();
+        out.end_time_unix_nano = reader.ReadFixed64();
         break;
       case SpanTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case SpanTag::DroppedAttributesCount:
-        out.dropped_attributes_count = reader.get_uint32();
+        out.dropped_attributes_count = reader.ReadUint32();
         break;
       case SpanTag::Events:
-        DecodeSpanEvent(reader.get_message(), out.events.emplace_back(), arena);
+        DecodeSpanEvent(reader.ReadMessage(), out.events.emplace_back(), arena);
         break;
       case SpanTag::DroppedEventsCount:
-        out.dropped_events_count = reader.get_uint32();
+        out.dropped_events_count = reader.ReadUint32();
         break;
       case SpanTag::Links:
-        DecodeSpanLink(reader.get_message(), out.links.emplace_back(), arena);
+        DecodeSpanLink(reader.ReadMessage(), out.links.emplace_back(), arena);
         break;
       case SpanTag::DroppedLinksCount:
-        out.dropped_links_count = reader.get_uint32();
+        out.dropped_links_count = reader.ReadUint32();
         break;
       case SpanTag::Status:
-        DecodeStatus(reader.get_message(), out.status);
+        DecodeStatus(reader.ReadMessage(), out.status);
         break;
       case SpanTag::Flags:
-        out.flags = reader.get_fixed32();
+        out.flags = reader.ReadFixed32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeExemplar(pbf_reader reader, Exemplar& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<ExemplarTag>(reader.tag())) {
+void DecodeExemplar(ProtobufReader reader, Exemplar& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<ExemplarTag>(reader.Tag())) {
       case ExemplarTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case ExemplarTag::AsDouble:
-        out.value = reader.get_double();
+        out.value = reader.ReadDouble();
         break;
       case ExemplarTag::SpanId:
         out.span_id.hex = ReadHexId(reader);
@@ -383,66 +377,66 @@ void DecodeExemplar(pbf_reader reader, Exemplar& out, ValueArena& arena) {
         out.trace_id.hex = ReadHexId(reader);
         break;
       case ExemplarTag::AsInt:
-        out.value = reader.get_sfixed64();
+        out.value = reader.ReadSfixed64();
         break;
       case ExemplarTag::FilteredAttributes:
-        DecodeKeyValue(reader.get_message(),
+        DecodeKeyValue(reader.ReadMessage(),
                        out.filtered_attributes.emplace_back(), arena);
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeNumberDataPoint(pbf_reader reader, NumberDataPoint& out,
+void DecodeNumberDataPoint(ProtobufReader reader, NumberDataPoint& out,
                            ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<NumberDataPointTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<NumberDataPointTag>(reader.Tag())) {
       case NumberDataPointTag::StartTimeUnixNano:
-        out.start_time_unix_nano = reader.get_fixed64();
+        out.start_time_unix_nano = reader.ReadFixed64();
         break;
       case NumberDataPointTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case NumberDataPointTag::AsDouble:
-        out.value = reader.get_double();
+        out.value = reader.ReadDouble();
         break;
       case NumberDataPointTag::Exemplars:
-        DecodeExemplar(reader.get_message(), out.exemplars.emplace_back(),
+        DecodeExemplar(reader.ReadMessage(), out.exemplars.emplace_back(),
                        arena);
         break;
       case NumberDataPointTag::AsInt:
-        out.value = reader.get_sfixed64();
+        out.value = reader.ReadSfixed64();
         break;
       case NumberDataPointTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case NumberDataPointTag::Flags:
-        out.flags = reader.get_uint32();
+        out.flags = reader.ReadUint32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeHistogramDataPoint(pbf_reader reader, HistogramDataPoint& out,
+void DecodeHistogramDataPoint(ProtobufReader reader, HistogramDataPoint& out,
                               ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<HistogramDataPointTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<HistogramDataPointTag>(reader.Tag())) {
       case HistogramDataPointTag::StartTimeUnixNano:
-        out.start_time_unix_nano = reader.get_fixed64();
+        out.start_time_unix_nano = reader.ReadFixed64();
         break;
       case HistogramDataPointTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case HistogramDataPointTag::Count:
-        out.count = reader.get_fixed64();
+        out.count = reader.ReadFixed64();
         break;
       case HistogramDataPointTag::Sum:
-        out.sum = reader.get_double();
+        out.sum = reader.ReadDouble();
         break;
       case HistogramDataPointTag::BucketCounts:
         ReadFixed64s(reader, out.bucket_counts);
@@ -451,167 +445,167 @@ void DecodeHistogramDataPoint(pbf_reader reader, HistogramDataPoint& out,
         ReadDoubles(reader, out.explicit_bounds);
         break;
       case HistogramDataPointTag::Exemplars:
-        DecodeExemplar(reader.get_message(), out.exemplars.emplace_back(),
+        DecodeExemplar(reader.ReadMessage(), out.exemplars.emplace_back(),
                        arena);
         break;
       case HistogramDataPointTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case HistogramDataPointTag::Flags:
-        out.flags = reader.get_uint32();
+        out.flags = reader.ReadUint32();
         break;
       case HistogramDataPointTag::Min:
-        out.min = reader.get_double();
+        out.min = reader.ReadDouble();
         break;
       case HistogramDataPointTag::Max:
-        out.max = reader.get_double();
+        out.max = reader.ReadDouble();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeExponentialBuckets(pbf_reader reader,
+void DecodeExponentialBuckets(ProtobufReader reader,
                               ExponentialHistogramBuckets& out) {
-  while (reader.next()) {
-    switch (static_cast<ExponentialHistogramBucketsTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<ExponentialHistogramBucketsTag>(reader.Tag())) {
       case ExponentialHistogramBucketsTag::Offset:
-        out.offset = reader.get_sint32();
+        out.offset = reader.ReadSint32();
         break;
       case ExponentialHistogramBucketsTag::BucketCounts:
         ReadUint64s(reader, out.bucket_counts);
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeExponentialHistogramDataPoint(pbf_reader reader,
+void DecodeExponentialHistogramDataPoint(ProtobufReader reader,
                                          ExponentialHistogramDataPoint& out,
                                          ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<ExponentialHistogramDataPointTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<ExponentialHistogramDataPointTag>(reader.Tag())) {
       case ExponentialHistogramDataPointTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case ExponentialHistogramDataPointTag::StartTimeUnixNano:
-        out.start_time_unix_nano = reader.get_fixed64();
+        out.start_time_unix_nano = reader.ReadFixed64();
         break;
       case ExponentialHistogramDataPointTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case ExponentialHistogramDataPointTag::Count:
-        out.count = reader.get_fixed64();
+        out.count = reader.ReadFixed64();
         break;
       case ExponentialHistogramDataPointTag::Sum:
-        out.sum = reader.get_double();
+        out.sum = reader.ReadDouble();
         break;
       case ExponentialHistogramDataPointTag::Scale:
-        out.scale = reader.get_sint32();
+        out.scale = reader.ReadSint32();
         break;
       case ExponentialHistogramDataPointTag::ZeroCount:
-        out.zero_count = reader.get_fixed64();
+        out.zero_count = reader.ReadFixed64();
         break;
       case ExponentialHistogramDataPointTag::Positive:
-        DecodeExponentialBuckets(reader.get_message(), out.positive);
+        DecodeExponentialBuckets(reader.ReadMessage(), out.positive);
         break;
       case ExponentialHistogramDataPointTag::Negative:
-        DecodeExponentialBuckets(reader.get_message(), out.negative);
+        DecodeExponentialBuckets(reader.ReadMessage(), out.negative);
         break;
       case ExponentialHistogramDataPointTag::Flags:
-        out.flags = reader.get_uint32();
+        out.flags = reader.ReadUint32();
         break;
       case ExponentialHistogramDataPointTag::Exemplars:
-        DecodeExemplar(reader.get_message(), out.exemplars.emplace_back(),
+        DecodeExemplar(reader.ReadMessage(), out.exemplars.emplace_back(),
                        arena);
         break;
       case ExponentialHistogramDataPointTag::Min:
-        out.min = reader.get_double();
+        out.min = reader.ReadDouble();
         break;
       case ExponentialHistogramDataPointTag::Max:
-        out.max = reader.get_double();
+        out.max = reader.ReadDouble();
         break;
       case ExponentialHistogramDataPointTag::ZeroThreshold:
-        out.zero_threshold = reader.get_double();
+        out.zero_threshold = reader.ReadDouble();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
-void DecodeSummaryDataPoint(pbf_reader reader, SummaryDataPoint& out,
+void DecodeSummaryDataPoint(ProtobufReader reader, SummaryDataPoint& out,
                             ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<SummaryDataPointTag>(reader.tag())) {
+  while (reader.Next()) {
+    switch (static_cast<SummaryDataPointTag>(reader.Tag())) {
       case SummaryDataPointTag::StartTimeUnixNano:
-        out.start_time_unix_nano = reader.get_fixed64();
+        out.start_time_unix_nano = reader.ReadFixed64();
         break;
       case SummaryDataPointTag::TimeUnixNano:
-        out.time_unix_nano = reader.get_fixed64();
+        out.time_unix_nano = reader.ReadFixed64();
         break;
       case SummaryDataPointTag::Count:
-        out.count = reader.get_fixed64();
+        out.count = reader.ReadFixed64();
         break;
       case SummaryDataPointTag::Sum:
-        out.sum = reader.get_double();
+        out.sum = reader.ReadDouble();
         break;
       case SummaryDataPointTag::QuantileValues: {
         auto& quantile = out.quantile_values.emplace_back();
-        pbf_reader inner = reader.get_message();
-        while (inner.next()) {
-          switch (static_cast<SummaryQuantileValueTag>(inner.tag())) {
+        ProtobufReader inner = reader.ReadMessage();
+        while (inner.Next()) {
+          switch (static_cast<SummaryQuantileValueTag>(inner.Tag())) {
             case SummaryQuantileValueTag::Quantile:
-              quantile.quantile = inner.get_double();
+              quantile.quantile = inner.ReadDouble();
               break;
             case SummaryQuantileValueTag::Value:
-              quantile.value = inner.get_double();
+              quantile.value = inner.ReadDouble();
               break;
             default:
-              inner.skip();
+              inner.Skip();
           }
         }
         break;
       }
       case SummaryDataPointTag::Attributes:
-        DecodeKeyValue(reader.get_message(), out.attributes.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.attributes.emplace_back(),
                        arena);
         break;
       case SummaryDataPointTag::Flags:
-        out.flags = reader.get_uint32();
+        out.flags = reader.ReadUint32();
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
 
 template<typename Point, typename DecodeOne>
-void DecodePoints(pbf_reader reader, std::vector<Point>& points,
+void DecodePoints(ProtobufReader reader, std::vector<Point>& points,
                   AggregationTemporality* temporality, bool* is_monotonic,
                   ValueArena& arena, DecodeOne decode_one) {
-  while (reader.next()) {
-    if (reader.tag() == Tag(MetricShapeTag::DataPoints)) {
-      decode_one(reader.get_message(), points.emplace_back(), arena);
-    } else if (reader.tag() == Tag(MetricShapeTag::AggregationTemporality) &&
+  while (reader.Next()) {
+    if (reader.Tag() == Tag(MetricShapeTag::DataPoints)) {
+      decode_one(reader.ReadMessage(), points.emplace_back(), arena);
+    } else if (reader.Tag() == Tag(MetricShapeTag::AggregationTemporality) &&
                temporality != nullptr) {
-      *temporality = static_cast<AggregationTemporality>(reader.get_enum());
-    } else if (reader.tag() == Tag(MetricShapeTag::IsMonotonic) &&
+      *temporality = static_cast<AggregationTemporality>(reader.ReadEnum());
+    } else if (reader.Tag() == Tag(MetricShapeTag::IsMonotonic) &&
                is_monotonic != nullptr) {
-      *is_monotonic = reader.get_bool();
+      *is_monotonic = reader.ReadBool();
     } else {
-      reader.skip();
+      reader.Skip();
     }
   }
 }
 
-void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
-  while (reader.next()) {
-    switch (static_cast<MetricTag>(reader.tag())) {
+void DecodeMetric(ProtobufReader reader, Metric& out, ValueArena& arena) {
+  while (reader.Next()) {
+    switch (static_cast<MetricTag>(reader.Tag())) {
       case MetricTag::Name:
         out.name = Text(reader);
         break;
@@ -623,14 +617,14 @@ void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
         break;
       case MetricTag::Gauge: {
         Gauge gauge;
-        DecodePoints(reader.get_message(), gauge.data_points, nullptr, nullptr,
+        DecodePoints(reader.ReadMessage(), gauge.data_points, nullptr, nullptr,
                      arena, DecodeNumberDataPoint);
         out.data = std::move(gauge);
         break;
       }
       case MetricTag::Sum: {
         Sum sum;
-        DecodePoints(reader.get_message(), sum.data_points,
+        DecodePoints(reader.ReadMessage(), sum.data_points,
                      &sum.aggregation_temporality, &sum.is_monotonic, arena,
                      DecodeNumberDataPoint);
         out.data = std::move(sum);
@@ -638,7 +632,7 @@ void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
       }
       case MetricTag::Histogram: {
         Histogram histogram;
-        DecodePoints(reader.get_message(), histogram.data_points,
+        DecodePoints(reader.ReadMessage(), histogram.data_points,
                      &histogram.aggregation_temporality, nullptr, arena,
                      DecodeHistogramDataPoint);
         out.data = std::move(histogram);
@@ -646,7 +640,7 @@ void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
       }
       case MetricTag::ExponentialHistogram: {
         ExponentialHistogram exponential;
-        DecodePoints(reader.get_message(), exponential.data_points,
+        DecodePoints(reader.ReadMessage(), exponential.data_points,
                      &exponential.aggregation_temporality, nullptr, arena,
                      DecodeExponentialHistogramDataPoint);
         out.data = std::move(exponential);
@@ -654,17 +648,17 @@ void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
       }
       case MetricTag::Summary: {
         Summary summary;
-        DecodePoints(reader.get_message(), summary.data_points, nullptr,
+        DecodePoints(reader.ReadMessage(), summary.data_points, nullptr,
                      nullptr, arena, DecodeSummaryDataPoint);
         out.data = std::move(summary);
         break;
       }
       case MetricTag::Metadata:
-        DecodeKeyValue(reader.get_message(), out.metadata.emplace_back(),
+        DecodeKeyValue(reader.ReadMessage(), out.metadata.emplace_back(),
                        arena);
         break;
       default:
-        reader.skip();
+        reader.Skip();
     }
   }
 }
@@ -672,38 +666,38 @@ void DecodeMetric(pbf_reader reader, Metric& out, ValueArena& arena) {
 template<typename Record, typename DecodeOne>
 void DecodeRequest(std::string_view wire, ExportRequest<Record>& out,
                    DecodeOne decode_one) {
-  pbf_reader reader{wire.data(), wire.size()};
-  while (reader.next()) {
-    if (reader.tag() != Tag(ExportRequestTag::ResourceRecords)) {
-      reader.skip();
+  ProtobufReader reader{wire.data(), wire.size()};
+  while (reader.Next()) {
+    if (reader.Tag() != Tag(ExportRequestTag::ResourceRecords)) {
+      reader.Skip();
       continue;
     }
     auto& resource_records = out.resources.emplace_back();
-    pbf_reader resource_reader = reader.get_message();
-    while (resource_reader.next()) {
-      switch (static_cast<ResourceRecordsTag>(resource_reader.tag())) {
+    ProtobufReader resource_reader = reader.ReadMessage();
+    while (resource_reader.Next()) {
+      switch (static_cast<ResourceRecordsTag>(resource_reader.Tag())) {
         case ResourceRecordsTag::Resource:
-          DecodeResource(resource_reader.get_message(),
+          DecodeResource(resource_reader.ReadMessage(),
                          resource_records.resource, out.arena);
           break;
         case ResourceRecordsTag::ScopeRecords: {
           auto& scope_records = resource_records.scopes.emplace_back();
-          pbf_reader scope_reader = resource_reader.get_message();
-          while (scope_reader.next()) {
-            switch (static_cast<ScopeRecordsTag>(scope_reader.tag())) {
+          ProtobufReader scope_reader = resource_reader.ReadMessage();
+          while (scope_reader.Next()) {
+            switch (static_cast<ScopeRecordsTag>(scope_reader.Tag())) {
               case ScopeRecordsTag::Scope:
-                DecodeScope(scope_reader.get_message(), scope_records.scope,
+                DecodeScope(scope_reader.ReadMessage(), scope_records.scope,
                             out.arena);
                 break;
               case ScopeRecordsTag::Records:
-                decode_one(scope_reader.get_message(),
+                decode_one(scope_reader.ReadMessage(),
                            scope_records.records.emplace_back(), out.arena);
                 break;
               case ScopeRecordsTag::SchemaUrl:
                 scope_records.schema_url = Text(scope_reader);
                 break;
               default:
-                scope_reader.skip();
+                scope_reader.Skip();
             }
           }
           break;
@@ -712,7 +706,7 @@ void DecodeRequest(std::string_view wire, ExportRequest<Record>& out,
           resource_records.schema_url = Text(resource_reader);
           break;
         default:
-          resource_reader.skip();
+          resource_reader.Skip();
       }
     }
   }
@@ -723,10 +717,10 @@ void Decode(std::string_view wire, Request& out, std::string_view what,
             DecodeOne decode_one) {
   try {
     DecodeRequest(wire, out, decode_one);
-  } catch (const protozero::exception& error) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("OTLP/protobuf: malformed ", what, ": ", error.what()));
+  } catch (const duckdb::InvalidInputException& error) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("OTLP/protobuf: malformed ", what, ": ",
+                            duckdb::ErrorData(error).RawMessage()));
   }
 }
 

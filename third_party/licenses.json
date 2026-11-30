@@ -374,13 +374,6 @@
       "paths": ["third_party/duckdb/third_party/pdqsort"]
     },
     {
-      "name": "protozero",
-      "url": "https://github.com/mapbox/protozero",
-      "license": "BSD-2-Clause",
-      "files": ["third_party/protozero/LICENSE.md"],
-      "paths": ["third_party/protozero"]
-    },
-    {
       "name": "RE2",
       "url": "https://github.com/google/re2",
       "license": "BSD-3-Clause",

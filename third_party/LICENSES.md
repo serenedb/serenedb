@@ -46,7 +46,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [jemalloc](https://jemalloc.net): `third_party/jemalloc/COPYING`
 * [linenoise](https://github.com/antirez/linenoise): `third_party/duckdb/tools/shell/linenoise/LICENSE`
 * [LZ4](https://lz4.org): `third_party/lz4/lib/LICENSE`
-* [protozero](https://github.com/mapbox/protozero): `third_party/protozero/LICENSE.md`
 
 ### BSD-2-Clause OR BSL-1.0
 

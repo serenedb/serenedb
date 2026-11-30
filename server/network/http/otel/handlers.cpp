@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <duckdb/formats/protobuf.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/prepared_statement.hpp>
@@ -38,7 +39,6 @@
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
-#include <protozero/pbf_writer.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -90,17 +90,17 @@ inline constexpr int32_t kCodeUnavailable = 14;
 // and the message is two fields, so it is written directly:
 //   int32 code = 1; string message = 2;
 // https://github.com/googleapis/googleapis/blob/master/google/rpc/status.proto
-inline constexpr protozero::pbf_tag_type kStatusCodeField = 1;
-inline constexpr protozero::pbf_tag_type kStatusMessageField = 2;
+inline constexpr uint32_t kStatusCodeField = 1;
+inline constexpr uint32_t kStatusMessageField = 2;
 
 std::string EncodeStatus(int32_t code, std::string_view message) {
   std::string out;
-  protozero::pbf_writer status{out};
+  duckdb::ProtobufWriter<std::string> status{out};
   if (code != 0) {
-    status.add_int32(kStatusCodeField, code);
+    status.AddInt32(kStatusCodeField, code);
   }
   if (!message.empty()) {
-    status.add_string(kStatusMessageField, message.data(), message.size());
+    status.AddString(kStatusMessageField, message);
   }
   return out;
 }

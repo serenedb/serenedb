@@ -174,13 +174,10 @@ class TrackedAllocator {
     _budget->Free(bytes);
   }
 
-  template<typename U, typename... Args>
-  void construct(U* p, Args&&... args) {
-    if constexpr (kPolicy != TrackedPolicy::Value && sizeof...(Args) == 0) {
-      ::new (static_cast<void*>(p)) U;
-    } else {
-      std::construct_at(p, std::forward<Args>(args)...);
-    }
+  template<typename U>
+    requires(kPolicy != TrackedPolicy::Value)
+  void construct(U* p) noexcept(std::is_nothrow_default_constructible_v<U>) {
+    ::new (static_cast<void*>(p)) U;
   }
 
   LocalBudget& Budget() const noexcept {

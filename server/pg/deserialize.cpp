@@ -565,23 +565,6 @@ bool ReadPgNumeric(std::string_view data, PgNumeric& value) {
   return end == data.size();
 }
 
-constexpr uint64_t kPow10[] = {1,
-                               10,
-                               100,
-                               1000,
-                               10000,
-                               100000,
-                               1000000,
-                               10000000,
-                               100000000,
-                               1000000000,
-                               10000000000,
-                               100000000000,
-                               1000000000000,
-                               10000000000000,
-                               100000000000000,
-                               1000000000000000};
-
 uint64_t SmallNumericMagnitude(const PgNumeric& value, int32_t scale) {
   const auto ndigits = static_cast<int32_t>(value.digits.size() / 2);
   const int32_t dscale = value.dscale;
@@ -594,14 +577,16 @@ uint64_t SmallNumericMagnitude(const PgNumeric& value, int32_t scale) {
     if (below >= 4) {
       group = 0;
     } else if (below > 0) {
-      group = group / kPow10[below] * kPow10[below];
+      group = static_cast<uint32_t>(group / duckdb::PowerOfTen(below) *
+                                    duckdb::PowerOfTen(below));
     }
     const int32_t target = exponent + scale;
     if (target >= 0) {
-      acc += group * kPow10[target];
+      acc += group * duckdb::PowerOfTen(target);
     } else if (target > -4) {
-      acc += group / kPow10[-target];
-      round_digit = group / kPow10[-target - 1] % 10;
+      acc += group / duckdb::PowerOfTen(-target);
+      round_digit =
+        static_cast<uint32_t>(group / duckdb::PowerOfTen(-target - 1) % 10);
     } else if (target == -4) {
       round_digit = group / 1000;
     }

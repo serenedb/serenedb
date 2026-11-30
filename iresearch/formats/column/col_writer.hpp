@@ -88,8 +88,6 @@ class ColWriter final {
     _ann = false;
   }
 
-  bool HasAnn(field_id column_id) const noexcept;
-
   void SetIdxWriter(IdxWriter& idx) noexcept;
 
   std::vector<std::unique_ptr<AnnWriter>> TakeAnnWriters() noexcept;

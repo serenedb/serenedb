@@ -28,6 +28,7 @@
 #include <array>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/execution/expression_executor.hpp>
@@ -101,15 +102,13 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
   ColumnPlan plan;
   const bool index = kept != irs::SegmentPart::Index;
   for (const auto column : target.column_ids) {
-    const bool distinct =
-      config.GetColumnOptions(column).distinct != irs::DistinctStats::None;
     if (kept == irs::SegmentPart::Columns) {
       if (!sink.TermFieldsForColumn(column).empty()) {
         plan.scanned.insert(column);
       }
       continue;
     }
-    if (distinct || (index && !config.AnnFields(column).empty())) {
+    if (config.GetColumnOptions(column).distinct != irs::DistinctStats::None) {
       plan.scanned.insert(column);
       continue;
     }

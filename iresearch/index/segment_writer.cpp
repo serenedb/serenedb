@@ -155,9 +155,9 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
 WrittenSegment SegmentWriter::Flush() {
   SDB_ASSERT(_tracker && _col_writer);
   IdxWriter idx{*_tracker};
-  _col_writer->SetIdxWriter(idx);
   _fields.FinalizeNorms();
   CopyColumns();
+  _col_writer->SetIdxWriter(idx);
   _col_writer->Commit(_docs);
   const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
   const auto& workers = _options.workers ? *_options.workers : serial;

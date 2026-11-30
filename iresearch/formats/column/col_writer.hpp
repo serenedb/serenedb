@@ -131,7 +131,6 @@ class ColWriter final {
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
-  std::string _filename;
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;

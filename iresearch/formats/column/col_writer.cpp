@@ -50,10 +50,7 @@ namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
-  : _tracker{tracker},
-    _filename{FileName(tracker.Name())},
-    _db{&db},
-    _tier{tier} {}
+  : _tracker{tracker}, _db{&db}, _tier{tier} {}
 
 ColWriter::~ColWriter() {
   if (_out && !_committed) {
@@ -65,8 +62,7 @@ void ColWriter::EnsureOut() {
   if (_out) {
     return;
   }
-  _out = format_utils::OpenOutput(_tracker.Fs(), _tracker.Root(), _filename);
-  _tracker.Add(kColFile);
+  _out = format_utils::PrepareOutput(_tracker, kColFile);
   _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_out);
 }
 

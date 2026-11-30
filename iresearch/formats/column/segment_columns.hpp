@@ -47,10 +47,6 @@ inline constexpr std::string_view kFormatExt = "col";
 inline constexpr duckdb::field_id_t kColFieldColumns = 0;
 inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
 
-inline std::string FileName(std::string_view segment_name) {
-  return absl::StrCat(segment_name, ".", kFormatExt);
-}
-
 struct ColFooter {
   std::vector<ColumnMeta> columns;
   std::vector<uint64_t> row_group_starts;

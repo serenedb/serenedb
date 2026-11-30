@@ -3801,7 +3801,7 @@ TEST_F(ColCodecsTest, MappedFileAlignedBlocks) {
       }
     }
     Verify(dir, arm.codec, 5000, *arm.value);
-    dir.Remove(irs::FileName(kSeg));
+    dir.Remove(irs::FileName(kSeg, irs::kColFile));
   }
 }
 
@@ -4241,7 +4241,7 @@ TEST_F(ColCodecsTest, CorruptedDictionaryCodesAreRejected) {
     sizes = dir.Sizes(kSeg, irs::kColFile);
     block_codec = col->DataBlocks().front().codec->type;
   }
-  const auto file = path / irs::FileName(kSeg);
+  const auto file = path / irs::FileName(kSeg, irs::kColFile);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -4322,7 +4322,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4397,7 +4397,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4486,7 +4486,7 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4585,7 +4585,7 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4745,7 +4745,7 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4814,7 +4814,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = block.codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4890,7 +4890,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentCountsAreRejectedByPointReads) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -5084,7 +5084,7 @@ TEST_F(ColCodecsTest, CorruptedNumericCodesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = col->DataBlocks().front().codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -5258,7 +5258,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
       size = block.byte_size;
       sizes = dir.Sizes(kSeg, irs::kColFile);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -5371,7 +5371,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
       size = block.byte_size;
       sizes = dir.Sizes(kSeg, irs::kColFile);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -6828,7 +6828,8 @@ TEST_F(ColCodecsTest, ZstdTextFramesNeverCrossABatchOfTheirRowGroup) {
   }
   std::string bytes;
   {
-    std::ifstream in{path / irs::FileName(kSeg), std::ios::binary};
+    std::ifstream in{path / irs::FileName(kSeg, irs::kColFile),
+                     std::ios::binary};
     bytes.assign(std::istreambuf_iterator<char>{in}, {});
   }
   uint64_t row_in_group = 0;
@@ -6881,7 +6882,8 @@ TEST_F(ColCodecsTest, ZstdTextWithoutALevelCompressesAtLevelThree) {
           20000, DEFAULT_ROW_GROUP_SIZE, values);
     std::string file;
     {
-      std::ifstream in{path / irs::FileName(kSeg), std::ios::binary};
+      std::ifstream in{path / irs::FileName(kSeg, irs::kColFile),
+                       std::ios::binary};
       file.assign(std::istreambuf_iterator<char>{in}, {});
     }
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);

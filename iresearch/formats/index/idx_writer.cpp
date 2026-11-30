@@ -52,15 +52,12 @@ void WriteGraphFrames(duckdb::BinarySerializer& graph,
 
 }  // namespace
 
-IdxWriter::IdxWriter(FileTracker& tracker)
-  : _tracker{tracker}, _filename{FileName(tracker.Name(), kIdxFormatExt)} {}
+IdxWriter::IdxWriter(FileTracker& tracker) : _tracker{tracker} {}
 
 void IdxWriter::EnsureOut() {
-  if (_out) {
-    return;
+  if (!_out) {
+    _out = format_utils::PrepareOutput(_tracker, kIdxFile);
   }
-  _out = format_utils::OpenOutput(_tracker.Fs(), _tracker.Root(), _filename);
-  _tracker.Add(kIdxFile);
 }
 
 duckdb::WriteStream& IdxWriter::BlocksOut() {

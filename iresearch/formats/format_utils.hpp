@@ -57,7 +57,6 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view name);
 
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          std::string_view ext,
                                                           uint8_t kind);
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
@@ -69,8 +68,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 
 class LazyOutput {
  public:
-  LazyOutput(std::string_view ext, uint8_t kind) noexcept
-    : _ext{ext}, _kind{kind} {}
+  explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
 
   void Prepare(FileTracker& tracker) noexcept {
     SDB_ASSERT(!_out);
@@ -92,7 +90,6 @@ class LazyOutput {
  private:
   void Open();
 
-  std::string_view _ext;
   uint8_t _kind;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;

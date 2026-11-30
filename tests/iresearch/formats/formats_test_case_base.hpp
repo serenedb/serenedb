@@ -122,16 +122,16 @@ class SeekPostingsImpl : public SeekPostings {
 inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
                                         std::string_view segment) {
   const auto& files = dir.Tracker(segment).Files();
-  const auto open = [&](std::string_view ext, uint8_t kind) {
+  const auto open = [&](uint8_t kind) {
     return files[irs::KindIndex(kind)].file == 0
              ? nullptr
-             : dir.Open(irs::FileName(segment, ext),
+             : dir.Open(irs::FileName(segment, kind),
                         duckdb::MappedFileAccess::RANDOM);
   };
   return {
-    .doc = open(irs::PostingsWriter::kDocExt, irs::kDocFile),
-    .pos = open(irs::PostingsWriter::kPosExt, irs::kPosFile),
-    .pay = open(irs::PostingsWriter::kPayExt, irs::kPayFile),
+    .doc = open(irs::kDocFile),
+    .pos = open(irs::kPosFile),
+    .pay = open(irs::kPayFile),
   };
 }
 

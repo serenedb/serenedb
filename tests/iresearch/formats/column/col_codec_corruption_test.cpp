@@ -302,7 +302,7 @@ class ColCodecCorruptionTest : public TestBase {
     for (uint64_t g = 0; g < c.rows && probe.IsNull(); ++g) {
       probe = c.value(g);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::fstream io{file, std::ios::in | std::ios::out | std::ios::binary};
     ASSERT_TRUE(io.good());
     std::vector<uint64_t> spots;
@@ -704,7 +704,7 @@ TEST_F(ColCodecCorruptionTest,
   ASSERT_GT(size, uint64_t{16});
   const uint64_t metadata_offset = size - sizeof(uint64_t) - 1;
   {
-    std::fstream io{path / irs::FileName(kSeg),
+    std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                     std::ios::in | std::ios::out | std::ios::binary};
     ASSERT_TRUE(io.good());
     io.seekp(static_cast<std::streamoff>(offset));
@@ -978,8 +978,9 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
       uint64_t offset = 0;
       uint64_t size = 0;
       ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
-      ASSERT_NO_FATAL_FAILURE(RewritePacked(path / irs::FileName(kSeg), offset,
-                                            size, lengths, change));
+      ASSERT_NO_FATAL_FAILURE(
+        RewritePacked(path / irs::FileName(kSeg, irs::kColFile), offset, size,
+                      lengths, change));
       tests::IndexDir dir{Db(), path.string()};
       dir.Adopt(kSeg, irs::kColFile, _sizes);
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
@@ -1060,7 +1061,7 @@ TEST_F(ColCodecCorruptionTest,
   uint64_t size = 0;
   ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
   {
-    std::fstream io{path / irs::FileName(kSeg),
+    std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                     std::ios::in | std::ios::out | std::ios::binary};
     ASSERT_TRUE(io.good());
     std::string bytes(size, '\0');
@@ -1226,7 +1227,7 @@ TEST_F(ColCodecCorruptionTest,
     uint64_t size = 0;
     ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
     {
-      std::fstream io{path / irs::FileName(kSeg),
+      std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                       std::ios::in | std::ios::out | std::ios::binary};
       ASSERT_TRUE(io.good());
       irs::codecs::Header h;
@@ -1287,7 +1288,7 @@ TEST_F(ColCodecCorruptionTest,
     ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
     ASSERT_LT(at + sizeof(value), size);
     {
-      std::fstream io{path / irs::FileName(kSeg),
+      std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                       std::ios::in | std::ios::out | std::ios::binary};
       ASSERT_TRUE(io.good());
       io.seekp(static_cast<std::streamoff>(offset + at));
@@ -1324,7 +1325,7 @@ TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
   uint64_t size = 0;
   ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
   {
-    std::fstream io{path / irs::FileName(kSeg),
+    std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                     std::ios::in | std::ios::out | std::ios::binary};
     ASSERT_TRUE(io.good());
     irs::codecs::Header h;
@@ -1372,7 +1373,7 @@ TEST_F(ColCodecCorruptionTest, TextHeadersRejectAnImpossibleLocalDictionary) {
       uint64_t size = 0;
       ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
       {
-        std::fstream io{path / irs::FileName(kSeg),
+        std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                         std::ios::in | std::ios::out | std::ios::binary};
         ASSERT_TRUE(io.good());
         irs::codecs::Header h;
@@ -1421,7 +1422,7 @@ TEST_F(ColCodecCorruptionTest, FsstPlusPrefixesWithoutASymbolTableAreRefused) {
   uint64_t size = 0;
   ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
   {
-    std::fstream io{path / irs::FileName(kSeg),
+    std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                     std::ios::in | std::ios::out | std::ios::binary};
     ASSERT_TRUE(io.good());
     irs::codecs::Header h;
@@ -1461,7 +1462,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsOfEntriesWithoutFramesAreRefused) {
     uint64_t size = 0;
     ASSERT_NO_FATAL_FAILURE(Write(path, c, offset, size));
     {
-      std::fstream io{path / irs::FileName(kSeg),
+      std::fstream io{path / irs::FileName(kSeg, irs::kColFile),
                       std::ios::in | std::ios::out | std::ios::binary};
       ASSERT_TRUE(io.good());
       irs::codecs::Header h;

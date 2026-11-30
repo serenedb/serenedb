@@ -1235,7 +1235,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersWithImpossibleWidthsAreRejected) {
       size = block.byte_size;
       sizes = dir.Sizes(kSeg, irs::kColFile);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -1287,7 +1287,7 @@ TEST_F(ColNumericCodecTest,
     size = block.byte_size;
     sizes = dir.Sizes(kSeg, irs::kColFile);
   }
-  const auto file = path / irs::FileName(kSeg);
+  const auto file = path / irs::FileName(kSeg, irs::kColFile);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -1357,7 +1357,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersOfBitPackedFloatsAreRejected) {
       size = block.byte_size;
       sizes = dir.Sizes(kSeg, irs::kColFile);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -1416,7 +1416,7 @@ TEST_F(ColNumericCodecTest, CorruptedRunCountIsRejected) {
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg);
+  const auto file = path / irs::FileName(kSeg, irs::kColFile);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -1471,7 +1471,7 @@ TEST_F(ColNumericCodecTest, DictBitpackingBaseBeyondTheDictionaryIsRejected) {
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg);
+  const auto file = path / irs::FileName(kSeg, irs::kColFile);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -4265,7 +4265,7 @@ TEST_F(ColNumericCodecTest, CorruptedFrameTableIsRejected) {
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg);
+  const auto file = path / irs::FileName(kSeg, irs::kColFile);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -4570,7 +4570,7 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
       sizes = dir.Sizes(kSeg, irs::kColFile);
       block_codec = block.codec->type;
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4741,7 +4741,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
       size = block.byte_size;
       sizes = dir.Sizes(kSeg, irs::kColFile);
     }
-    const auto file = path / irs::FileName(kSeg);
+    const auto file = path / irs::FileName(kSeg, irs::kColFile);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};

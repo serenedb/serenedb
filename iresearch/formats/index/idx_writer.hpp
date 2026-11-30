@@ -60,7 +60,6 @@ class IdxWriter final {
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
-  std::string _filename;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
 };

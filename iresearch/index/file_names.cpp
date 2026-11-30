@@ -53,6 +53,15 @@ constexpr std::array kSegmentFileKinds{
   SegmentFileKind{kNrmFile, kNormExt},
 };
 
+static_assert([] {
+  for (size_t i = 0; i != kSegmentFileKinds.size(); ++i) {
+    if (KindIndex(kSegmentFileKinds[i].kind) != i) {
+      return false;
+    }
+  }
+  return kSegmentFileKinds.size() == kFileKinds;
+}());
+
 }  // namespace
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
@@ -91,6 +100,10 @@ std::string FileName(uint64_t id) { return absl::StrFormat("%016x", id); }
 
 std::string FileName(std::string_view name, std::string_view ext) {
   return absl::StrCat(name, ".", ext);
+}
+
+std::string FileName(std::string_view name, uint8_t kind) {
+  return FileName(name, kSegmentFileKinds[KindIndex(kind)].ext);
 }
 
 bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {

@@ -177,10 +177,9 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
 }
 
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          std::string_view ext,
                                                           uint8_t kind) {
   auto out =
-    OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), ext));
+    OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), kind));
   tracker.Add(kind);
   return out;
 }
@@ -200,7 +199,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 
 void LazyOutput::Open() {
   SDB_ASSERT(_tracker);
-  _out = PrepareOutput(*_tracker, _ext, _kind);
+  _out = PrepareOutput(*_tracker, _kind);
 }
 
 duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {

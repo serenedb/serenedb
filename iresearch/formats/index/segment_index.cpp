@@ -140,26 +140,26 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                            std::string_view root, std::string_view segment,
                            const SegmentFileSizes& sizes, HnswBases* hnsw) {
-  const auto open = [&](std::string_view ext, uint8_t kind) {
+  const auto open = [&](uint8_t kind) {
     return sizes[KindIndex(kind)].file == 0
              ? nullptr
-             : fs.OpenInputFile(fs.JoinPath(root, FileName(segment, ext)),
+             : fs.OpenInputFile(fs.JoinPath(root, FileName(segment, kind)),
                                 duckdb::MappedFileAccess::RANDOM);
   };
   IndexInputs inputs{
-    .file = open(kIdxFormatExt, kIdxFile),
+    .file = open(kIdxFile),
     .postings =
       {
-        .doc = open(PostingsWriter::kDocExt, kDocFile),
-        .pos = open(PostingsWriter::kPosExt, kPosFile),
-        .pay = open(PostingsWriter::kPayExt, kPayFile),
+        .doc = open(kDocFile),
+        .pos = open(kPosFile),
+        .pay = open(kPayFile),
       },
   };
   if (inputs.file) {
-    inputs.footer = ReadIdxFooter(
-      *inputs.file, FileName(segment, kIdxFormatExt),
-      sizes[KindIndex(kIdxFile)], sizes[KindIndex(kNrmFile)].file);
-    inputs.norms = SegmentNorms{open(kNormExt, kNrmFile), inputs.footer.norms};
+    inputs.footer = ReadIdxFooter(*inputs.file, FileName(segment, kIdxFile),
+                                  sizes[KindIndex(kIdxFile)],
+                                  sizes[KindIndex(kNrmFile)].file);
+    inputs.norms = SegmentNorms{open(kNrmFile), inputs.footer.norms};
   }
   Adopt(db, std::move(inputs), hnsw);
 }

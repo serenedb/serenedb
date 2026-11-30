@@ -2976,9 +2976,10 @@ TEST_F(ColumnReaderTest, SameColumnsGiveTheSameFileSize) {
       cw.Append(values, kRows);
       ASSERT_TRUE(w.Commit(0));
     }
-    lengths.push_back(
-      mem.Open(irs::FileName(name), duckdb::MappedFileAccess::NORMAL)
-        ->GetSize());
+    lengths.push_back(mem
+                        .Open(irs::FileName(name, irs::kColFile),
+                              duckdb::MappedFileAccess::NORMAL)
+                        ->GetSize());
   }
   EXPECT_EQ(lengths.size(), absl::c_count(lengths, lengths.front()));
 }
@@ -5103,7 +5104,7 @@ void ScanCorruptedLists(duckdb::DatabaseInstance& db, std::string_view segment,
                 expected);
     con.Query("SET force_compression = 'auto'");
   }
-  const auto file = irs::FileName(segment);
+  const auto file = irs::FileName(segment, irs::kColFile);
   const auto whole = dir.ReadWhole(file);
   std::string bytes{reinterpret_cast<const char*>(whole.data()), whole.size()};
   std::string needle(stored.size() * sizeof(uint64_t), '\0');
@@ -5161,7 +5162,7 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
     cw.Append(v, kRows);
     w.Commit(kRows);
   }
-  const auto file = irs::FileName("fseg");
+  const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
   std::vector<irs::ColumnMeta> metas;
   {
@@ -5249,7 +5250,7 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
     }
     w.Commit(kRows);
   }
-  const auto file = irs::FileName("cseg");
+  const auto file = irs::FileName("cseg", irs::kColFile);
   std::string bytes;
   std::vector<irs::ColumnMeta> metas;
   {
@@ -5395,7 +5396,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   const std::string data(kData, '\0');
   {
-    auto out = dir.Create(irs::FileName("nseg"));
+    auto out = dir.Create(irs::FileName("nseg", irs::kColFile));
     out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
                    data.size());
     const auto footer = irs::format_utils::WriteFooter(
@@ -8417,7 +8418,7 @@ std::string ReadWithCorruptedFooter(
     }
     EXPECT_TRUE(w.Commit(kRows));
   }
-  const auto file = irs::FileName("fseg");
+  const auto file = irs::FileName("fseg", irs::kColFile);
   std::string bytes;
   std::vector<irs::ColumnMeta> metas;
   {
@@ -9084,7 +9085,7 @@ TEST_F(ColumnReaderTest, ListGathersAcrossDictionariesOfSeveralEndsBlocks) {
 std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
                                              const tests::IndexDir& dir,
                                              std::string_view segment) {
-  const auto file = irs::FileName(segment);
+  const auto file = irs::FileName(segment, irs::kColFile);
   std::vector<irs::ColumnMeta> metas;
   const auto in = dir.Open(file, duckdb::MappedFileAccess::SEQUENTIAL);
   irs::format_utils::ReadFooter(
@@ -9139,9 +9140,10 @@ TEST_F(ColumnReaderTest, GathersOfACodecWithoutASelectFunctionScanTheirWindow) {
   for (auto& block : metas.front().data) {
     block.codec = &unselected;
   }
-  irs::SegmentColumns r{
-    Db(), dir.Open(irs::FileName("seg"), duckdb::MappedFileAccess::SEQUENTIAL),
-    irs::ColFooter{.columns = std::move(metas)}};
+  irs::SegmentColumns r{Db(),
+                        dir.Open(irs::FileName("seg", irs::kColFile),
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+                        irs::ColFooter{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -9191,9 +9193,10 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
                     .tuple_count = kSplit,
                     .codec = empty,
                   });
-  irs::SegmentColumns r{
-    Db(), dir.Open(irs::FileName("seg"), duckdb::MappedFileAccess::SEQUENTIAL),
-    irs::ColFooter{.columns = std::move(metas)}};
+  irs::SegmentColumns r{Db(),
+                        dir.Open(irs::FileName("seg", irs::kColFile),
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+                        irs::ColFooter{.columns = std::move(metas)}};
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->DataBlocks().size(), 2);

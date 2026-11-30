@@ -53,7 +53,7 @@ class SegmentNormsWriter final {
  private:
   NormColumnWriter& Add(field_id id, uint32_t row_group_size);
 
-  format_utils::LazyOutput _out{kNormExt, kNrmFile};
+  format_utils::LazyOutput _out{kNrmFile};
   std::vector<std::unique_ptr<NormColumnWriter>> _writers;
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
 };

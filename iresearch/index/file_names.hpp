@@ -81,6 +81,8 @@ std::string FileName(uint64_t id);
 
 std::string FileName(std::string_view name, std::string_view ext);
 
+std::string FileName(std::string_view name, uint8_t kind);
+
 bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept;
 
 }  // namespace irs

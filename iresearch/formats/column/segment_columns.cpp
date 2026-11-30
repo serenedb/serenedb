@@ -82,9 +82,10 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                std::string_view segment_name, FileSizes sizes,
                                duckdb::MappedFileAccess access)
   : _db{&db},
-    _file{sizes.file != 0 ? fs.OpenInputFile(
-                              fs.JoinPath(root, FileName(segment_name)), access)
-                          : nullptr},
+    _file{sizes.file != 0
+            ? fs.OpenInputFile(
+                fs.JoinPath(root, FileName(segment_name, kColFile)), access)
+            : nullptr},
     _ctx{db, _file.get()} {
   ColFooter footer;
   if (!_file) {
@@ -92,7 +93,7 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
     return;
   }
   format_utils::ReadFooter(
-    *_file, FileName(segment_name), sizes,
+    *_file, FileName(segment_name, kColFile), sizes,
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
       in.Set<duckdb::DatabaseInstance&>(db);
       in.ReadOptionalList(

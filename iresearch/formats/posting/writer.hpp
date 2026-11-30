@@ -277,9 +277,9 @@ class PostingsWriter final {
   bitset _docs;             // Set of all processed documents
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
-  format_utils::LazyOutput _doc_out{kDocExt, kDocFile};  // Postings (doc+freq)
-  format_utils::LazyOutput _pos_out{kPosExt, kPosFile};  // Positions
-  format_utils::LazyOutput _pay_out{kPayExt, kPayFile};  // Payload (pay+offs)
+  format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
+  format_utils::LazyOutput _pos_out{kPosFile};  // Positions
+  format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
   PostingsInputs _inputs;
   DocBuffer _doc;  // Document stream
   PosBuffer _pos;  // Proximity stream

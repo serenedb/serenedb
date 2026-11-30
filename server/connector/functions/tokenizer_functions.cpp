@@ -730,8 +730,6 @@ void QualifyTypes(duckdb::ClientContext& context,
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::CAST) {
     QualifyType(context,
                 expr.Cast<duckdb::CastExpression>().TargetTypeMutable());
-  } else if (expr.GetExpressionClass() == duckdb::ExpressionClass::TYPE) {
-    QualifyType(context, expr.Cast<duckdb::TypeExpression>());
   }
   duckdb::ParsedExpressionIterator::EnumerateChildren(
     expr,

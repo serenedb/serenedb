@@ -383,12 +383,7 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   const auto parsed = ParseInputExpression(owner, text);
   duckdb::unique_ptr<duckdb::Expression> bound;
   RunInTransaction(ctx.client, [&] {
-    bound = BindInputExpression(ctx.client, owner, *parsed, input);
-    try {
-      bound = shape(std::move(bound));
-    } catch (const std::exception& e) {
-      irs::pg::ThrowWithContext(owner, e);
-    }
+    bound = shape(BindInputExpression(ctx.client, owner, *parsed, input));
   });
   if (!ctx.row_alone(*bound)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),

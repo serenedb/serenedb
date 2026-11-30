@@ -104,3 +104,57 @@ DROP SCHEMA tn_two CASCADE
 
 statement ok
 DROP SCHEMA tn_one CASCADE
+
+
+# A type of another database, or of a nested schema, keeps its whole path.
+
+statement ok
+ATTACH ':memory:' AS tn_db_${__DATABASE__}
+
+
+statement ok
+CREATE TYPE tn_db_${__DATABASE__}.main.mood AS ENUM ('calm')
+
+
+statement ok
+CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer
+
+
+statement ok
+CREATE SCHEMA tn_db_${__DATABASE__}.tn_outer.tn_inner
+
+
+statement ok
+CREATE TYPE tn_db_${__DATABASE__}.tn_outer.tn_inner.mood AS ENUM ('deep')
+
+
+query
+SELECT ts_lexize((lambda x: (x::tn_db_${__DATABASE__}.main.mood)::TEXT), 'calm') AS mood;
+----
+mood
+{calm}
+
+
+statement ok
+USE tn_db_${__DATABASE__}
+
+
+query
+SELECT ts_lexize((lambda x: (x::tn_outer.tn_inner.mood)::TEXT), 'deep') AS mood;
+----
+mood
+{deep}
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+statement ok
+DETACH tn_db_${__DATABASE__}
+
+
+statement error
+SELECT ts_lexize((lambda x: (x::tn_absent_kind)::TEXT), 'calm');
+----
+db error: ERROR: sql: Type with name tn_absent_kind does not exist!

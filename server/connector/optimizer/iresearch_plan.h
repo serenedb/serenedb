@@ -76,12 +76,13 @@ class SearchClaims {
   struct Asked {
     duckdb::Expression* conjunct;
     std::vector<GuardMark> marks;
+    bool one_source = false;
     bool whole = false;
     uint32_t guarded_parts = 0;
     uint32_t claimed_parts = 0;
   };
 
-  bool OneScoredScan(const duckdb::Expression& conjunct);
+  bool OneScoredSource(const duckdb::Expression& conjunct);
   void ClaimEach(std::vector<duckdb::unique_ptr<duckdb::Expression>> copies,
                  absl::FunctionRef<void(size_t)> claimed);
 

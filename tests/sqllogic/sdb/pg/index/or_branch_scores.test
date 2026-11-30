@@ -264,6 +264,48 @@ id	score
 
 
 query
+SELECT id, round(BM25(obs_idx.tableoid)::NUMERIC, 3) AS score FROM obs_idx
+WHERE (kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b')
+ORDER BY id;
+----
+id	score
+1	0.162
+2	0.162
+
+
+query
+EXPLAIN SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
+WHERE (kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b');
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #2, #3                                                                                     │
+│ ~1 row                                                                                                  │
+╰────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
+╭─ FILTER ───────────────────────────────────────────┴────────────────────────────────────────────────────╮
+│ Expression:                                                                                             │
+│ ((note = 'a') OR (note = 'b')) AND (((kind = 'a') AND (note = 'a')) OR ((kind = 'b') AND (note = 'b'))) │
+│ ~1 row                                                                                                  │
+╰────────────────────────────────────────────────────┬────────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────────────────────┴────────────────────────────────────────────────────╮
+│ Index: obs_idx                                                                                          │
+│ Lookup: search                                                                                          │
+│ Index Filter:                                                                                           │
+│ ╭─ Or ────────────────╮                                                                                 │
+│ ╰──────────┬──────────╯                                                                                 │
+│ ╭─ Terms ──┴──────────╮                                                                                 │
+│ │ Field: kind(string) │                                                                                 │
+│ │ Values: 'a', 'b'    │                                                                                 │
+│ ╰─────────────────────╯                                                                                 │
+│ Column Filter:                                                                                          │
+│ optional: ((note = 'a') OR (note = 'b'))                                                                │
+│ Score: bm25(k1=1.2, b=0.75)                                                                             │
+│ Projections: kind, note, id, sdb_inverted_index_score                                                   │
+│ ~1 row                                                                                                  │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
 SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE NOT (body @@ 'dot' OR note = 'b')
 ORDER BY id;

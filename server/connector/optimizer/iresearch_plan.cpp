@@ -1699,6 +1699,14 @@ void TakeColumnConjuncts(
   });
 }
 
+bool HoldsNot(const duckdb::Expression& expr) {
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundOperatorExpression>(
+    expr, [](const duckdb::BoundOperatorExpression& op) {
+      return op.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT;
+    });
+}
+
 bool Claimed(const duckdb::unique_ptr<duckdb::Expression>& conjunct,
              const SearchGetters& getters, duckdb::ClientContext& context) {
   irs::BooleanFilter root;
@@ -1790,7 +1798,7 @@ void SearchClaims::ClaimEach(
   }
 }
 
-bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
+bool SearchClaims::OneScoredSource(const duckdb::Expression& conjunct) {
   ScanColumn source;
   bool one = true;
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
@@ -1800,12 +1808,7 @@ bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
             (!source || SameSource(source, column));
       source = column;
     });
-  return one && !duckdb::ExpressionIterator::AnyExpression<
-                  duckdb::BoundOperatorExpression>(
-                  conjunct, [](const duckdb::BoundOperatorExpression& op) {
-                    return op.GetExpressionType() ==
-                           duckdb::ExpressionType::OPERATOR_NOT;
-                  });
+  return one;
 }
 
 void SearchClaims::MarkAnswered() {
@@ -1834,8 +1837,9 @@ void SearchClaims::MarkAnswered() {
   std::vector<Asked*> simulated;
   std::vector<duckdb::RewriteGuard> kept;
   for (auto& asked : _asked) {
-    asked.whole =
-      OneScoredScan(*asked.conjunct) && absl::c_all_of(asked.marks, guards);
+    asked.one_source = OneScoredSource(*asked.conjunct);
+    asked.whole = asked.one_source && !HoldsNot(*asked.conjunct) &&
+                  absl::c_all_of(asked.marks, guards);
     if (asked.whole) {
       continue;
     }
@@ -1876,7 +1880,7 @@ void SearchClaims::MarkAnswered() {
     for (const auto& mark : asked.marks) {
       if (asked.whole && guards(mark)) {
         mark.node->SetRewriteGuard(mark.guard);
-      } else if (!asked.whole && answers(mark)) {
+      } else if (!asked.whole && !asked.one_source && answers(mark)) {
         mark.node->SetRewriteGuard(duckdb::RewriteGuard::UNDERIVABLE);
       }
     }

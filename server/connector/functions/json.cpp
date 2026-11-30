@@ -417,9 +417,9 @@ void JsonExtractIndexFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t json,
         int64_t index) -> duckdb::optional<duckdb::string_t> {
-      return ExtractedJson(
-        result, ReadJson(parser, json.AsView(),
-                         [&] { return parser.ExtractByIndex<Output>(index); }));
+      return ExtractedJson(result, ReadJson(parser, json.AsView(), [&] {
+                             return parser.ExtractByIndex<Output>(index);
+                           }));
     });
 }
 
@@ -434,8 +434,7 @@ void JsonExtractFieldFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         duckdb::string_t field) -> duckdb::optional<duckdb::string_t> {
       return ExtractedJson(
         result, ReadJson(parser, json.AsView(), [&] {
-          return parser.ExtractByField<Output>(
-            field.AsView());
+          return parser.ExtractByField<Output>(field.AsView());
         }));
     });
 }
@@ -886,7 +885,7 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
     if (!json.validity.RowIsValid(row)) {
       continue;
     }
-    ReadJson(state.parser, AsView(jsons[row]), [&] {
+    ReadJson(state.parser, jsons[row].AsView(), [&] {
       state.items.clear();
       auto doc = state.parser.GetJsonDocument();
       ExtractItems<Function>(state.parser, doc, state.items);
@@ -1270,7 +1269,7 @@ duckdb::OperatorResultType JsonPopulateRecordsetFunction(
     if (!json.validity.RowIsValid(index)) {
       continue;
     }
-    ReadJson(state.parser, AsView(jsons[index]), [&] {
+    ReadJson(state.parser, jsons[index].AsView(), [&] {
       state.fields.clear();
       state.records = 0;
       auto doc = state.parser.GetJsonDocument();
@@ -1377,7 +1376,7 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
     const auto index = json.sel->get_index(row);
     const bool has_json = json.validity.RowIsValid(index);
     if (has_json) {
-      ReadJson(local.parser, AsView(jsons[index]), [&] {
+      ReadJson(local.parser, jsons[index].AsView(), [&] {
         absl::c_fill(local.record, std::nullopt);
         auto doc = local.parser.GetJsonDocument();
         const auto kind = KindOf(TypeOf(doc));

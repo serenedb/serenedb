@@ -101,23 +101,28 @@ template void WriteCopyChunk<RowEncoding::CopyText>(
   message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
   sdb::pg::SerializationContext&, bool);
 
-void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns) {
+void WriteCopyResponse(message::Buffer& out, char type, bool binary,
+                       int16_t columns) {
   message::Writer w{out};
   const auto code = static_cast<int16_t>(binary ? 1 : 0);
   const auto formats_bytes =
     columns > 0 ? static_cast<size_t>(columns) * kInt16 : size_t{0};
   auto* data = w.Alloc(kFrameHeader + 1 + kInt16 + formats_bytes);
-  data[0] = PQ_MSG_COPY_OUT_RESPONSE;
+  data[0] = type;
   absl::big_endian::Store32(
     data + kFrameTag,
     static_cast<int32_t>(kInt32 + 1 + kInt16 + formats_bytes));
-  data[kFrameHeader] = binary ? 1 : 0;  // overall format
-  absl::big_endian::Store16(data + kFrameHeader + 1, columns);  // column count
+  data[kFrameHeader] = binary ? 1 : 0;
+  absl::big_endian::Store16(data + kFrameHeader + 1, columns);
   for (int16_t i = 0; i < columns; ++i) {
     absl::big_endian::Store16(
       data + kFrameHeader + 1 + kInt16 + static_cast<size_t>(i) * kInt16, code);
   }
   w.Commit(false);
+}
+
+void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns) {
+  WriteCopyResponse(out, PQ_MSG_COPY_OUT_RESPONSE, binary, columns);
 }
 
 void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
@@ -462,22 +467,7 @@ void WriteAuthRequest(message::Buffer& out, int32_t code,
 }
 
 void WriteCopyInResponse(message::Buffer& out, bool binary, int16_t columns) {
-  message::Writer w{out};
-  const auto code = static_cast<int16_t>(binary ? 1 : 0);
-  const auto formats_bytes =
-    columns > 0 ? static_cast<size_t>(columns) * kInt16 : size_t{0};
-  auto* data = w.Alloc(kFrameHeader + 1 + kInt16 + formats_bytes);
-  data[0] = PQ_MSG_COPY_IN_RESPONSE;
-  absl::big_endian::Store32(
-    data + kFrameTag,
-    static_cast<int32_t>(kInt32 + 1 + kInt16 + formats_bytes));
-  data[kFrameHeader] = binary ? 1 : 0;  // overall format
-  absl::big_endian::Store16(data + kFrameHeader + 1, columns);  // column count
-  for (int16_t i = 0; i < columns; ++i) {
-    absl::big_endian::Store16(
-      data + kFrameHeader + 1 + kInt16 + static_cast<size_t>(i) * kInt16, code);
-  }
-  w.Commit(false);
+  WriteCopyResponse(out, PQ_MSG_COPY_IN_RESPONSE, binary, columns);
 }
 
 void WriteReadyForQuery(message::Buffer& out, char txn_status) {

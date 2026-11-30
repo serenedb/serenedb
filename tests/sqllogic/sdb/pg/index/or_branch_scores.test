@@ -905,6 +905,48 @@ QUERY PLAN
 
 
 query
+SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+WHERE p.k >= 'b' AND d.kind >= 'a'
+ORDER BY d.id;
+----
+id	score
+4	1
+
+
+query
+EXPLAIN SELECT d.id, BM25(d.tableoid) AS score FROM obs_idx d JOIN picks p ON d.kind = p.k
+WHERE p.k >= 'b' AND d.kind >= 'a';
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────────────────╮
+│ Projections: id, score                           │
+│ ~0 rows                                          │
+╰─────────────────────────┬────────────────────────╯
+╭─ HASH_JOIN ─────────────┴────────────────────────╮
+│ Join Type: INNER                                 │
+│ Conditions: kind = k                             │
+│ ~0 rows                                          │
+╰─────────────────────────┬────────────────────────╯
+                          ├────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ────────┴────────────────────────╮  ╭─ IRESEARCH_SCAN ────────╮
+│ Index: obs_idx                                   │  │ Table: picks            │
+│ Lookup: search                                   │  │ Projections: k          │
+│ Index Filter:                                    │  │ Column Filter: k >= 'b' │
+│ ╭─ And ───────────────╮                          │  │ ~1 row                  │
+│ ╰──────────┬──────────╯                          │  ╰─────────────────────────╯
+│            ├────────────────────────╮            │
+│ ╭─ Range ──┴──────────╮  ╭─ Range ──┴──────────╮ │
+│ │ Field: kind(string) │  │ Field: kind(string) │ │
+│ │ Range: >=a          │  │ Range: >=b          │ │
+│ ╰─────────────────────╯  │ Score: unscored     │ │
+│                          ╰─────────────────────╯ │
+│ Score: bm25(k1=1.2, b=0.75)                      │
+│ Projections: kind, id, sdb_inverted_index_score  │
+│ ~1 row                                           │
+╰──────────────────────────────────────────────────╯
+
+
+query
 SELECT d.id, BM25(d.tableoid) AS score FROM obs_f f JOIN obs_idx d ON f.f = d.id
 WHERE d.id > 1
 ORDER BY d.id;

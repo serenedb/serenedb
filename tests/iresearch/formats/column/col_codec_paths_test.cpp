@@ -1043,7 +1043,7 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
     {"runs", [](uint64_t g) { return g / 211 % 2 == 0; }},
     {"long runs", [](uint64_t g) { return g / 1500 % 2 == 0; }},
     {"rare", [](uint64_t g) { return g % 61 == 7; }},
-    {"few", [](uint64_t g) { return g % 700 == 5; }},
+    {"few", [](uint64_t g) { return g % 700 == 0; }},
     {"frequent", [](uint64_t g) { return g % 13 != 5; }},
     {"a kind per vector",
      [&](uint64_t g) {

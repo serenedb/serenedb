@@ -174,49 +174,25 @@ struct FixedSizeAppender {
   }
 
   template<typename Stats>
-  IRS_FORCE_INLINE static void CopyRows(Stats& stats,
-                                        const duckdb::UnifiedVectorFormat& data,
-                                        const T* source, T* target,
-                                        idx_t offset, idx_t count) {
-    idx_t first = 0;
-    while (first < count && !data.validity.RowIsValidUnsafe(
-                              data.sel->get_index(offset + first))) {
-      ++first;
-    }
-    if (first == count) {
-      absl::c_fill(std::span{target, count}, duckdb::NullValue<T>());
-      if (count != 0) {
-        stats.SetHasNull();
-      }
-      return;
-    }
-    const T seed = source[data.sel->get_index(offset + first)];
-    stats.SetHasValid();
-    stats.UpdateMinMax(seed);
-    bool any_null = false;
-    for (idx_t i = 0; i < count; ++i) {
-      const auto source_idx = data.sel->get_index(offset + i);
-      const bool valid = data.validity.RowIsValidUnsafe(source_idx);
-      const T value = source[source_idx];
-      stats.UpdateMinMax(valid ? value : seed);
-      target[i] = valid ? value : duckdb::NullValue<T>();
-      any_null |= !valid;
-    }
-    if (any_null) {
-      stats.SetHasNull();
-    }
-  }
-
-  template<typename Stats>
   IRS_FORCE_INLINE static void Copy(Stats& stats,
                                     const duckdb::UnifiedVectorFormat& data,
                                     const T* source, T* target, idx_t offset,
                                     idx_t count) {
     if (data.validity.CanHaveNull()) {
-      if (data.sel->IsSet()) {
-        CopyRows(stats, data, source, target, offset, count);
-      } else {
+      if (!data.sel->IsSet()) {
         CopyWords(stats, data.validity, source, target, offset, count);
+        return;
+      }
+      for (idx_t i = 0; i < count; ++i) {
+        const auto source_idx = data.sel->get_index(offset + i);
+        if (!data.validity.RowIsValid(source_idx)) {
+          stats.SetHasNull();
+          target[i] = duckdb::NullValue<T>();
+          continue;
+        }
+        stats.SetHasValid();
+        stats.UpdateMinMax(source[source_idx]);
+        target[i] = source[source_idx];
       }
       return;
     }

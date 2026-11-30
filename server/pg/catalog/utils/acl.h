@@ -43,7 +43,9 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(
 
 void VisitDefaultAcls(
   duckdb::ClientContext& context, const duckdb::CatalogEntry& database,
-  absl::FunctionRef<void(const duckdb::DefaultAcl& row)> visitor);
+  absl::FunctionRef<void(const duckdb::DefaultAcl& row,
+                         duckdb::optional_ptr<duckdb::CatalogEntry> schema)>
+    visitor);
 
 std::string DescribeDefaultAcl(duckdb::ClientContext& context,
                                const duckdb::DefaultAcl& row,

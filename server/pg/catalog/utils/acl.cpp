@@ -233,7 +233,9 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(
 
 void VisitDefaultAcls(
   duckdb::ClientContext& context, const duckdb::CatalogEntry& database,
-  absl::FunctionRef<void(const duckdb::DefaultAcl& row)> visitor) {
+  absl::FunctionRef<void(const duckdb::DefaultAcl& row,
+                         duckdb::optional_ptr<duckdb::CatalogEntry> schema)>
+    visitor) {
   auto attached =
     duckdb::DatabaseManager::Get(context).GetDatabase(context, database.name);
   if (!attached || attached->oid != database.oid) {
@@ -242,8 +244,10 @@ void VisitDefaultAcls(
   auto& catalog = attached->GetCatalog().Cast<catalog::BaseCatalog>();
   const auto transaction = catalog.GetCatalogTransaction(context);
   for (const auto& row : database.Cast<duckdb::DatabaseEntry>().DefaultAcls()) {
-    if (row.scope == kInvalidOid || catalog.LookupOid(transaction, row.scope)) {
-      visitor(row);
+    if (row.scope == kInvalidOid) {
+      visitor(row, nullptr);
+    } else if (auto schema = catalog.LookupOid(transaction, row.scope)) {
+      visitor(row, schema);
     }
   }
 }
@@ -345,20 +349,21 @@ void VisitRoleReferences(
     if (!record) {
       continue;
     }
-    VisitDefaultAcls(context, *record, [&](const duckdb::DefaultAcl& row) {
-      const char deptype = row.role == role ? 'o' : names(row.acl) ? 'a' : 0;
-      if (!deptype) {
-        return;
-      }
-      visitor({record->oid, kPgDefaultAclTable, row.oid, 0, deptype}, [&] {
-        return DescribeDefaultAcl(
-          context, row,
-          row.scope == kInvalidOid
-            ? std::string_view{}
-            : std::string_view{database.LookupOid(transaction, row.scope)
-                                 ->name.GetIdentifierName()});
+    VisitDefaultAcls(
+      context, *record,
+      [&](const duckdb::DefaultAcl& row,
+          duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
+        const char deptype = row.role == role ? 'o' : names(row.acl) ? 'a' : 0;
+        if (!deptype || (schema && !shown(*schema))) {
+          return;
+        }
+        visitor({record->oid, kPgDefaultAclTable, row.oid, 0, deptype}, [&] {
+          return DescribeDefaultAcl(
+            context, row,
+            schema ? std::string_view{schema->name.GetIdentifierName()}
+                   : std::string_view{});
+        });
       });
-    });
   }
   cluster.Set(DATABASE_ENTRY)
     .Scan(cluster_transaction, [&](duckdb::CatalogEntry& database) {

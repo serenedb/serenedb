@@ -64,9 +64,13 @@ class PgDefaultAcl final : public SystemTableScan<kPgDefaultAclSql> {
     if (database.oid != Database().GetAttached().oid) {
       return;
     }
-    VisitDefaultAcls(Context(), database, [&](const duckdb::DefaultAcl& row) {
-      Emit<kDefaultAcl>(row);
-    });
+    VisitDefaultAcls(Context(), database,
+                     [&](const duckdb::DefaultAcl& row,
+                         duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
+                       if (!schema || Shows(*schema)) {
+                         Emit<kDefaultAcl>(row);
+                       }
+                     });
   }
 };
 

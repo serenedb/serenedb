@@ -415,28 +415,26 @@ ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
   if (!database) {
     return identity;
   }
-  VisitDefaultAcls(context, *database, [&](const duckdb::DefaultAcl& row) {
-    if (row.oid != oid) {
-      return;
-    }
-    const auto schema =
-      row.scope == kInvalidOid ? nullptr : SchemaByOid(session, row.scope);
-    if (row.scope != kInvalidOid && !schema) {
-      return;
-    }
-    const std::string_view schema_name =
-      schema ? std::string_view{schema->name.GetIdentifierName()}
-             : std::string_view{};
-    auto target = absl::StrCat(
-      "for role ",
-      QuoteIdentifier(catalog::RolesOf(&context)->NameOf(row.role)));
-    if (schema) {
-      absl::StrAppend(&target, " in schema ", QuoteIdentifier(schema_name));
-    }
-    absl::StrAppend(&target, " on ", DefaultAclTargets(row.objtype));
-    identity.description = DescribeDefaultAcl(context, row, schema_name);
-    identity.identity = std::move(target);
-  });
+  VisitDefaultAcls(
+    context, *database,
+    [&](const duckdb::DefaultAcl& row,
+        duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
+      if (row.oid != oid || (schema && !Shown(session, *schema))) {
+        return;
+      }
+      const std::string_view schema_name =
+        schema ? std::string_view{schema->name.GetIdentifierName()}
+               : std::string_view{};
+      auto target = absl::StrCat(
+        "for role ",
+        QuoteIdentifier(catalog::RolesOf(&context)->NameOf(row.role)));
+      if (schema) {
+        absl::StrAppend(&target, " in schema ", QuoteIdentifier(schema_name));
+      }
+      absl::StrAppend(&target, " on ", DefaultAclTargets(row.objtype));
+      identity.description = DescribeDefaultAcl(context, row, schema_name);
+      identity.identity = std::move(target);
+    });
   return identity;
 }
 

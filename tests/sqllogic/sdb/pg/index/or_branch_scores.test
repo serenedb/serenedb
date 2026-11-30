@@ -242,6 +242,28 @@ id	score
 
 
 query
+SELECT id, round(BM25(obs_idx.tableoid)::NUMERIC, 3) AS score FROM obs_idx
+WHERE (kind = 'a' AND note = 'a') OR (kind = 'a' AND note = 'b')
+ORDER BY id;
+----
+id	score
+1	0.162
+2	0.162
+3	0.162
+
+
+query
+SELECT id, round(BM25(obs_idx.tableoid)::NUMERIC, 3) AS score FROM obs_idx
+WHERE ((kind = 'a' OR body @@ 'dot') AND note = 'a') OR ((kind = 'a' OR body @@ 'dot') AND note = 'b')
+ORDER BY id;
+----
+id	score
+1	0.415
+2	0.162
+3	0.505
+
+
+query
 SELECT id, BM25(obs_idx.tableoid) AS score FROM obs_idx
 WHERE NOT (body @@ 'dot' OR note = 'b')
 ORDER BY id;
@@ -269,6 +291,34 @@ id	f	score
 1	2	0.253
 3	1	0.343
 3	2	0.343
+
+
+query
+SELECT o.id, f.f, round(BM25(o.tableoid)::NUMERIC, 3) AS score FROM obs_idx o, obs_f f
+WHERE ((o.kind = 'a' OR o.body @@ 'dot') AND f.f = 1) OR ((o.kind = 'a' OR o.body @@ 'dot') AND f.f = 2)
+ORDER BY o.id, f.f;
+----
+id	f	score
+1	1	0.415
+1	2	0.415
+2	1	0.162
+2	2	0.162
+3	1	0.505
+3	2	0.505
+
+
+query
+SELECT o.id, f.f, round(BM25(o.tableoid)::NUMERIC, 3) AS score FROM obs_idx o, obs_f f
+WHERE ((o.kind = 'a' OR o.id < 2)::merge('max') AND f.f = 1) OR ((o.kind = 'a' OR o.id < 2)::merge('max') AND f.f = 2)
+ORDER BY o.id, f.f;
+----
+id	f	score
+1	1	1.000
+1	2	1.000
+2	1	0.162
+2	2	0.162
+3	1	0.162
+3	2	0.162
 
 
 query

@@ -1874,8 +1874,10 @@ void SearchClaims::MarkAnswered() {
   }
   for (const auto& asked : _asked) {
     for (const auto& mark : asked.marks) {
-      if (asked.whole ? guards(mark) : answers(mark)) {
+      if (asked.whole && guards(mark)) {
         mark.node->SetRewriteGuard(mark.guard);
+      } else if (!asked.whole && answers(mark)) {
+        mark.node->SetRewriteGuard(duckdb::RewriteGuard::UNDERIVABLE);
       }
     }
   }

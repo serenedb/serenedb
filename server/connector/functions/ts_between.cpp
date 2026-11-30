@@ -59,7 +59,7 @@ bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
       ERR_HINT("Use a bound that produces a single token with the column's "
                "analyzer."));
   }
-  out.assign(irs::AsBytesView(terms[0]));
+  out.assign(terms[0].AsBytesView());
   return true;
 }
 

@@ -342,7 +342,7 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
 bool AcceptsTerm(const CompiledPhrase& phrase, const CompiledPhrase::Slot& slot,
                  const duckdb::string_t& term) {
   if (slot.pattern) {
-    return slot.pattern->Accepts(AsBytesView(term));
+    return slot.pattern->Accepts(term.AsBytesView());
   }
   const auto* found = phrase.accept.Find(term);
   return found &&

@@ -164,7 +164,7 @@ DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
       sink.SetNull(r);
       continue;
     }
-    const auto name = AsView(names[idx]);
+    const auto name = names[idx].AsView();
     const auto [it, inserted] =
       index.try_emplace(name, static_cast<uint32_t>(groups.names.size()));
     if (inserted) {

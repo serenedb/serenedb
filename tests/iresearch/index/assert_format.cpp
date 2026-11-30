@@ -282,7 +282,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
   uint32_t prev_pos = 0;
   uint32_t last_offs_end = 0;
   for (size_t i = 0; i < terms.size(); ++i) {
-    tests::Term& trm = field.insert(irs::AsBytesView(terms[i]));
+    tests::Term& trm = field.insert(terms[i].AsBytesView());
 
     if (trm.postings.empty() ||
         std::prev(std::end(trm.postings))->id() != doc_id) {

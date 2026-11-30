@@ -21,6 +21,7 @@
 #include "otel/mapper.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_format.h>
 #include <absl/time/civil_time.h>
 #include <absl/time/time.h>
@@ -55,14 +56,17 @@ struct NullableNumber {
 
 template<JsonWriteContext Context>
 void SerdeWrite(Context ctx, SortedAttributes attributes) {
-  std::vector<const KeyValue*> sorted;
+  absl::InlinedVector<const KeyValue*, 8> sorted;
   sorted.reserve(attributes.attributes->size());
   for (const auto& kv : *attributes.attributes) {
     sorted.push_back(&kv);
   }
-  absl::c_stable_sort(sorted, [](const KeyValue* lhs, const KeyValue* rhs) {
+  const auto by_key = [](const KeyValue* lhs, const KeyValue* rhs) {
     return lhs->key < rhs->key;
-  });
+  };
+  if (!absl::c_is_sorted(sorted, by_key)) {
+    absl::c_stable_sort(sorted, by_key);
+  }
   auto& sink = ctx.io();
   sink.OnObjectBegin();
   bool first = true;
@@ -187,7 +191,7 @@ std::string BodyToText(const AnyValue* body) {
     return std::string{*text};
   }
   if (const auto* bytes = std::get_if<BytesValue>(&body->value)) {
-    return bytes->data;
+    return std::string{bytes->data};
   }
   if (std::holds_alternative<std::monostate>(body->value)) {
     return {};
@@ -247,7 +251,7 @@ std::string_view TemporalityName(AggregationTemporality temporality) {
   return "Unspecified";
 }
 
-std::string EventsToJson(const std::vector<SpanEvent>& events) {
+std::string EventsToJson(const duckdb::ArenaList<SpanEvent>& events) {
   std::vector<EventJson> items;
   items.reserve(events.size());
   for (const auto& event : events) {
@@ -259,7 +263,7 @@ std::string EventsToJson(const std::vector<SpanEvent>& events) {
   return ToJson(items);
 }
 
-std::string LinksToJson(const std::vector<SpanLink>& links) {
+std::string LinksToJson(const duckdb::ArenaList<SpanLink>& links) {
   std::vector<LinkJson> items;
   items.reserve(links.size());
   for (const auto& link : links) {
@@ -271,7 +275,7 @@ std::string LinksToJson(const std::vector<SpanLink>& links) {
   return ToJson(items);
 }
 
-std::string ExemplarsToJson(const std::vector<Exemplar>& exemplars) {
+std::string ExemplarsToJson(const duckdb::ArenaList<Exemplar>& exemplars) {
   std::vector<ExemplarJson> items;
   items.reserve(exemplars.size());
   for (const auto& exemplar : exemplars) {

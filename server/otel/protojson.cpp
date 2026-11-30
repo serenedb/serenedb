@@ -224,7 +224,7 @@ template<ProtoJsonContext Context, size_t HexLength>
 void SerdeRead(Context ctx, HexId<HexLength>& out) {
   auto text = ctx.io().ReadString();
   if (text.empty()) {
-    out.hex.clear();
+    out.hex = {};
     return;
   }
   if (text.size() != HexLength) {
@@ -237,7 +237,13 @@ void SerdeRead(Context ctx, HexId<HexLength>& out) {
   if (text.find_first_not_of('0') == std::string::npos) {
     text.clear();
   }
-  out.hex = std::move(text);
+  out.hex = ctx.arg().arena->Copy(text);
+}
+
+template<ProtoJsonContext Context, typename T>
+void SerdeRead(Context ctx, duckdb::ArenaList<T>& out) {
+  ctx.io().ForEachListElement(
+    [&] { ReadField(ctx, ctx.arg().arena->Append(out)); });
 }
 
 template<ProtoJsonContext Context>
@@ -259,7 +265,7 @@ void SerdeRead(Context ctx, AnyValue*& out) {
     } else if (key == "double_value") {
       read(double{});
     } else if (key == "bytes_value") {
-      out->value = BytesValue{.data = src.ReadString()};
+      out->value = BytesValue{.data = ctx.arg().arena->Copy(src.ReadString())};
     } else if (key == "array_value") {
       read(ArrayValue{});
     } else if (key == "kvlist_value") {

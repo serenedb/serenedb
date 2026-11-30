@@ -250,7 +250,7 @@ class Out {
   }
 
   template<auto C>
-  void Bigints(const std::vector<uint64_t>& items) {
+  void Bigints(const duckdb::ArenaList<uint64_t>& items) {
     Expect<C, Type::List, Type::Bigint>();
     List<C>(items, [](duckdb::Vector& child, duckdb::idx_t i, uint64_t v) {
       duckdb::FlatVector::GetDataMutable<int64_t>(child)[i] =

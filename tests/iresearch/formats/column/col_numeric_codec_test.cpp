@@ -4677,6 +4677,19 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
        duckdb::Store(first, block + end - 2 * sizeof(uint32_t));
      },
      "Corrupted ALP segment: vector offsets do not describe a data range"},
+    {"an alp vector whose packed values start unaligned",
+     duckdb::LogicalType::DOUBLE, CodecType::Alp, decimals,
+     [](duckdb::data_ptr_t block, uint64_t) {
+       const auto end = duckdb::Load<uint32_t>(block);
+       const auto first =
+         duckdb::Load<uint32_t>(block + end - sizeof(uint32_t));
+       const auto second =
+         duckdb::Load<uint32_t>(block + end - 2 * sizeof(uint32_t));
+       ASSERT_GT(first, sizeof(uint32_t));
+       std::memmove(block + first - 1, block + first, second - first);
+       duckdb::Store<uint32_t>(first - 1, block + end - sizeof(uint32_t));
+     },
+     "Corrupted ALP segment: vector offsets do not describe a data range"},
     {"alprd vectors that end inside the dictionary",
      duckdb::LogicalType::DOUBLE, CodecType::Alprd, decimals,
      [](duckdb::data_ptr_t block, uint64_t) {

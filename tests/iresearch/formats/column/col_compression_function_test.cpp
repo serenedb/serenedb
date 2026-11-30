@@ -641,9 +641,12 @@ TEST_F(ColCompressionFunctionTest,
     vector.append(reinterpret_cast<const char*>(&digit), sizeof(digit));
   }
   ASSERT_EQ(vector.size(), kVectorHeader + kPacked);
-  std::string segment(sizeof(uint32_t), '\0');
+  const uint32_t start =
+    sizeof(uint32_t) +
+    (sizeof(uint32_t) - (sizeof(uint32_t) + kVectorHeader) % sizeof(uint32_t)) %
+      sizeof(uint32_t);
+  std::string segment(start, '\0');
   segment.append(vector);
-  const uint32_t start = sizeof(uint32_t);
   segment.append(reinterpret_cast<const char*>(&start), sizeof(start));
   const auto metadata_end = static_cast<uint32_t>(segment.size());
   std::memcpy(segment.data(), &metadata_end, sizeof(metadata_end));

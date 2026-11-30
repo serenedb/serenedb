@@ -75,3 +75,4 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_batched/memory	s
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/memory	slow	takes 15 min under asan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	takes 7 min under asan; dev runs it
 iresearch-load:LoadTest	slow	takes 12 min under asan; dev runs it
+recovery:recovery/range_agg_window_memory.test	memory	peak RSS grows 690 MB under asan (200 MB with its quarantine off, 100 MB in dev), over the test's 384 MiB bound; dev, tsan and msan run it

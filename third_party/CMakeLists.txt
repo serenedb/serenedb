@@ -688,7 +688,7 @@ else()
         set(SDB_TPC_EXTENSION_NAMES "tpch;tpcds;")
     endif()
     set(BUILD_EXTENSIONS
-        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;arrow;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial"
+        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;arrow;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial;markdown"
         CACHE STRING
         ""
         FORCE
@@ -704,7 +704,6 @@ else()
     # these files after the BUILD_EXTENSIONS list is resolved.
     set(DUCKDB_EXTENSION_CONFIGS
         "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_clickhouse/extension_config.cmake"
-        "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_markdown/extension_config.cmake"
         CACHE STRING
         ""
         FORCE
@@ -714,12 +713,10 @@ endif()
 sdb_update_module(
     duckdb_httpfs
     duckdb_azure
-    duckdb_avro
     duckdb_iceberg
     duckdb_postgres
     postgres
     duckdb_inet
-    duckdb_markdown
     duckdb_spatial
     database-connector
 )

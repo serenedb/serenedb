@@ -126,8 +126,8 @@
       "name": "duckdb-avro",
       "url": "https://github.com/duckdb/duckdb-avro",
       "license": "MIT",
-      "files": ["third_party/duckdb_avro/LICENSE"],
-      "paths": ["third_party/duckdb_avro"]
+      "files": ["third_party/duckdb/extension/avro/LICENSE"],
+      "paths": ["third_party/duckdb/extension/avro"]
     },
     {
       "name": "duckdb-azure",
@@ -161,8 +161,8 @@
       "name": "duckdb-markdown",
       "url": "https://github.com/teaguesterling/duckdb_markdown",
       "license": "MIT",
-      "files": ["third_party/duckdb_markdown/LICENSE"],
-      "paths": ["third_party/duckdb_markdown"]
+      "files": ["third_party/duckdb/extension/markdown/LICENSE"],
+      "paths": ["third_party/duckdb/extension/markdown"]
     },
     {
       "name": "duckdb-nanoarrow",

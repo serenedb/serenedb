@@ -91,10 +91,6 @@
 	path = third_party/duckdb_httpfs
 	url = https://github.com/serenedb/duckdb-httpfs.git
 	shallow = true
-[submodule "third_party/duckdb_avro"]
-	path = third_party/duckdb_avro
-	url = https://github.com/serenedb/duckdb-avro.git
-	shallow = true
 [submodule "third_party/duckdb_iceberg"]
 	path = third_party/duckdb_iceberg
 	url = https://github.com/serenedb/duckdb-iceberg.git
@@ -158,10 +154,6 @@
 [submodule "third_party/duckdb_spatial"]
 	path = third_party/duckdb_spatial
 	url = https://github.com/serenedb/duckdb-spatial.git
-	shallow = true
-[submodule "third_party/duckdb_markdown"]
-	path = third_party/duckdb_markdown
-	url = https://github.com/serenedb/duckdb_markdown.git
 	shallow = true
 [submodule "third_party/cmark-gfm"]
 	path = third_party/cmark-gfm

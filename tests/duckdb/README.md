@@ -23,7 +23,7 @@ the regular sqllogic tree under [tests/sqllogic/](../sqllogic/).
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite duckdb                         # every suite
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite core     # just duckdb core
-scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite avro --duckdb-suite inet
+scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite iceberg --duckdb-suite inet
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --duckdb-suite interop  # DuckDB files against the official duckdb/duckdb image
 scripts/ci/test.py --build-dir build_clangd --suite duckdb --test '*test/sql/aggregate/*'
 ```
@@ -67,7 +67,7 @@ Between updates, our changes go into the current version branch as pull requests
 
 ### Review PRs
 
-An update is reviewed patchset by patchset. Every fork whose upstream is in the `duckdb` organization, or that is a DuckDB extension (`duckdb_markdown`), has one review PR from `mbkkt/update-duckdb` into `mbkkt/update-duckdb-base`. Other vendored forks (re2, OpenBLAS) have none. The review PRs are permanent: they are never merged or closed, and every update reuses them, so a patch's review history stays in one place.
+An update is reviewed patchset by patchset. Every fork whose upstream is in the `duckdb` organization has one review PR from `mbkkt/update-duckdb` into `mbkkt/update-duckdb-base`. Other vendored forks (re2, OpenBLAS) have none. The review PRs are permanent: they are never merged or closed, and every update reuses them, so a patch's review history stays in one place.
 
 1. Build the update on `mbkkt/update-duckdb` (the recipe below) and force-push it while the update is in review.
 2. Force-push `mbkkt/update-duckdb-base` to the fork's boundary. The PR then shows exactly our patchset.
@@ -78,11 +78,9 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 |---|---|
 | `third_party/duckdb` | https://github.com/serenedb/duckdb/pull/137 |
 | `third_party/duckdb_httpfs` | https://github.com/serenedb/duckdb-httpfs/pull/5 |
-| `third_party/duckdb_avro` | https://github.com/serenedb/duckdb-avro/pull/2 |
 | `third_party/duckdb_iceberg` | https://github.com/serenedb/duckdb-iceberg/pull/26 |
 | `third_party/duckdb_postgres` | https://github.com/serenedb/duckdb-postgres/pull/10 |
 | `third_party/duckdb_inet` | https://github.com/serenedb/duckdb-inet/pull/2 |
-| `third_party/duckdb_markdown` | https://github.com/serenedb/duckdb_markdown/pull/2 |
 | `third_party/duckdb_azure` | https://github.com/serenedb/duckdb-azure/pull/2 |
 | `third_party/duckdb_spatial` | https://github.com/serenedb/duckdb-spatial/pull/4 |
 | `third_party/database-connector` | https://github.com/serenedb/database-connector/pull/3 |
@@ -114,9 +112,18 @@ An update is reviewed patchset by patchset. Every fork whose upstream is in the 
 
 Upstream did not move: the boundaries of 2026-10-06 stand, and every fork's tree is its 2026-10-06 head's. Each patchset was rebuilt one commit per concern, and duckdb's ends with one `regen:` commit in place of the sixteen its pull requests had added.
 
-### Arrow, in-tree since 2026-11-30
+### Arrow, Avro and Markdown, in-tree since 2026-11-30
 
-duckdb-nanoarrow (`e390b9b4f8`, added on 2026-11-18) is the duckdb fork's in-tree `arrow` extension, with its tests under `test/sql/arrow` and their data, the 24 arrow-testing IPC integration files among them, under `data/arrow`. The formats engine reads and writes the IPC format itself, so neither apache/arrow-nanoarrow nor flatcc is a submodule any more.
+Three extensions are the duckdb fork's own code, each with its tests under `test/sql/<name>` and their data under `data/<name>`. Each is a copy of its fork's head of 2026-11-30, the fork keeping its history, and started from the upstream commit below. Our patchsets had rewritten most of each, so none is updated from upstream any more.
+
+| extension | upstream | started from | copied from |
+|---|---|---|---|
+| `arrow` | duckdb/duckdb-nanoarrow | `e390b9b4f8`, added on 2026-11-18 | serenedb/duckdb-nanoarrow `ecb4ff4e18` |
+| `avro` | duckdb/duckdb-avro | `4a0e73dc6a` (update of 2026-10-06) | serenedb/duckdb-avro `3b18aba552` |
+| `markdown` | teaguesterling/duckdb_markdown | `769f8c0e39` (update of 2026-10-06) | serenedb/duckdb_markdown `e1d9d0917b` |
+
+- The formats engine reads and writes the Arrow IPC format itself, so neither apache/arrow-nanoarrow nor flatcc is a submodule any more. The arrow tests' data includes the 24 arrow-testing IPC integration files.
+- Markdown's tests read the extension's own README and docs, kept under `data/markdown/repo`. cmark-gfm stays a submodule.
 
 ### Our patchset by area (duckdb core)
 

@@ -91,12 +91,12 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [CityHash](https://github.com/google/cityhash): `third_party/clickhouse-cpp/clickhouse/cityhash/COPYING`
 * [database-connector](https://github.com/duckdb/database-connector): `third_party/database-connector/LICENSE`
 * [DuckDB](https://duckdb.org): `third_party/duckdb/LICENSE`
-* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `third_party/duckdb_avro/LICENSE`
+* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `third_party/duckdb/extension/avro/LICENSE`
 * [duckdb-azure](https://github.com/duckdb/duckdb-azure): `third_party/duckdb_azure/LICENSE`
 * [duckdb-httpfs](https://github.com/duckdb/duckdb-httpfs): `third_party/duckdb_httpfs/LICENSE`
 * [duckdb-iceberg](https://github.com/duckdb/duckdb-iceberg): `third_party/duckdb_iceberg/LICENSE`
 * [duckdb-inet](https://github.com/duckdb/duckdb-inet): `third_party/duckdb_inet/LICENSE`
-* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `third_party/duckdb_markdown/LICENSE`
+* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `third_party/duckdb/extension/markdown/LICENSE`
 * [duckdb-nanoarrow](https://github.com/duckdb/duckdb-nanoarrow): `third_party/duckdb/extension/arrow/LICENSE`
 * [duckdb-postgres](https://github.com/duckdb/duckdb-postgres): `third_party/duckdb_postgres/LICENSE`
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `third_party/duckdb_spatial/LICENSE`

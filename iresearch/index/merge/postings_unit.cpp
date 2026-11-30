@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
-#include <absl/synchronization/mutex.h>
 
 #include <span>
 #include <utility>
@@ -39,13 +38,18 @@
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
-#include "iresearch/index/merge/partition_tasks.hpp"
-#include "iresearch/index/merge/term_ranges.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
+
+struct DictKey {
+  field_id id;
+  DictMember member;
+
+  auto operator<=>(const DictKey&) const = default;
+};
 
 template<typename Postings>
 class CompoundFieldIterator final : public BasicTermReader {
@@ -194,40 +198,17 @@ TermOnlyIterator::ptr CompoundFieldIterator<Postings>::iterator() const {
   return memory::to_managed<TermOnlyIterator>(_term_itr);
 }
 
-void WriteParts(term_dict::FieldWriter& writer,
-                const term_dict::PartsField& field,
-                const MergeWorkers& workers) {
-  const auto count = field.parts.size();
-  std::vector<std::unique_ptr<term_dict::PartBlocks>> built(count);
-  absl::Mutex mutex;
-  size_t appended = 0;
-  ForEachPartition(count, workers, [&](size_t part) {
-    auto run = std::make_unique<term_dict::PartBlocks>(field, part);
-    absl::MutexLock lock{&mutex};
-    built[part] = std::move(run);
-    for (; appended != count && built[appended]; ++appended) {
-      writer.AppendPart(*built[appended]);
-      built[appended].reset();
-    }
-  });
-  writer.EndParts(field);
-}
-
 template<typename Postings>
-bool WriteFields(const FlushState& flush_state, PostingsOutputs outputs,
-                 const MergeDocMap& inputs,
+bool WriteFields(const FlushState& flush_state, const MergeDocMap& inputs,
                  const IndexFieldOptions* field_options,
                  const MergeProgress& progress,
                  const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
                  std::span<const BasicTermReader* const> extra,
-                 std::span<const std::unique_ptr<TermRangeMerge>> ranges,
-                 uint64_t keyed_dicts, const MergeWorkers& workers,
-                 PostingsInputs& postings) {
+                 uint64_t keyed_dicts, PostingsInputs& postings) {
   CompoundFieldIterator<Postings> field_itr{inputs, progress, field_options};
   term_dict::FieldWriter field_writer{/*compaction=*/true};
   field_writer.SetIdxWriter(idx);
-  field_writer.prepare(flush_state, keyed_dicts + extra.size(),
-                       std::move(outputs));
+  field_writer.prepare(flush_state, keyed_dicts + extra.size());
 
   std::vector<const BasicTermReader*> sorted_extra(extra.begin(), extra.end());
   absl::c_sort(sorted_extra,
@@ -273,17 +254,6 @@ bool WriteFields(const FlushState& flush_state, PostingsOutputs outputs,
 
     field_itr.SetProperties(
       MergedFieldProperties(key.id, meta.index_features, merged_norm_ids));
-
-    if (auto* range = FindTermRange(ranges, key)) {
-      const auto parts = range->Parts();
-      WriteParts(
-        field_writer,
-        field_writer.BeginParts(meta.dict, field_itr, parts, range->DocCount()),
-        workers);
-      range->ReleaseParts();
-      continue;
-    }
-
     field_writer.write(meta.dict, field_itr);
   }
 
@@ -310,15 +280,12 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
   return props;
 }
 
-bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
-                   const MergeDocMap& inputs, MergedDocOrder order,
-                   const IndexFieldOptions* field_options,
+bool WritePostings(const FlushState& flush_state, const MergeDocMap& inputs,
+                   MergedDocOrder order, const IndexFieldOptions* field_options,
                    const MergeProgress& progress,
                    const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
                    std::span<const BasicTermReader* const> extra,
-                   std::span<const std::unique_ptr<TermRangeMerge>> ranges,
-                   uint64_t keyed_dicts, const MergeWorkers& workers,
-                   PostingsInputs& postings) {
+                   uint64_t keyed_dicts, PostingsInputs& postings) {
   const auto write = [&] {
     switch (order) {
       case MergedDocOrder::Concatenated:
@@ -330,9 +297,8 @@ bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
     }
     SDB_UNREACHABLE();
   }();
-  return write(flush_state, std::move(outputs), inputs, field_options, progress,
-               merged_norm_ids, idx, extra, ranges, keyed_dicts, workers,
-               postings);
+  return write(flush_state, inputs, field_options, progress, merged_norm_ids,
+               idx, extra, keyed_dicts, postings);
 }
 
 }  // namespace irs

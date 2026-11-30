@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -288,7 +287,7 @@ class Transactions final {
   Lsn ReservedEnd() const;
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
-  void TruncateInBackground();
+  void MaintainInBackground(bool snapshot_due);
 
   static constexpr int64_t kMinDeadSlots = 64;
 
@@ -406,8 +405,8 @@ class TransactionManager final : public duckdb::TransactionManager {
   void Remove(duckdb::Transaction& transaction);
 
   absl::Mutex _mutex;
-  absl::flat_hash_map<const duckdb::Transaction*,
-                      std::unique_ptr<DatabaseTransaction>>
+  irs::containers::FlatHashMap<const duckdb::Transaction*,
+                               std::unique_ptr<DatabaseTransaction>>
     _active ABSL_GUARDED_BY(_mutex);
 };
 

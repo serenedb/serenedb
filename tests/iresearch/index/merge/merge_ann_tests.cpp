@@ -41,6 +41,7 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <random>
 #include <span>
@@ -131,7 +132,7 @@ float Distance(const std::vector<float>& l, const std::vector<float>& r) {
 std::shared_ptr<const irs::HnswData> Graph(const irs::SubReader& segment) {
   const auto* ann = segment.Ann(kVec);
   EXPECT_NE(nullptr, ann);
-  return irs::utils::downCast<const irs::HnswIndex>(*ann).Load();
+  return irs::utils::downCast<const irs::HnswIndex>(*ann).Load(irs::SerialFor);
 }
 
 double NeighborDistanceRatio(const irs::HnswGraph& graph, const Vectors& vecs) {
@@ -315,7 +316,7 @@ TEST(MergeAnnTest, MergeUnitsBuildTheGraphOnAnnWorkers) {
   };
   const auto release = [&](uint32_t workers) { held -= workers; };
   const irs::AnnBuildEnv env{
-    .executor = pool.Get(), .acquire = acquire, .release = release};
+    .executor = *pool, .acquire = acquire, .release = release};
   CompactAll(*writer, &env);
   pool->SoftStop();
   pool->Wait();

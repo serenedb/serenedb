@@ -29,8 +29,6 @@
 #include <duckdb/storage/statistics/variant_stats.hpp>
 #include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/utils/type_limits.hpp>
 #include <vector>
 
 #include "catalog/entry/search_table.h"
@@ -211,15 +209,6 @@ class ScanPartition final : public duckdb::PartitionRowGroup {
   const irs::CompositeReader& _reader;
 };
 
-uint64_t DeletedRows(const irs::SubReader& segment, uint64_t begin,
-                     uint64_t end) {
-  const auto* mask = segment.docs_mask();
-  return mask ? mask->CountInRange(
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
-              : 0;
-}
-
 size_t RowGroupCount(const ScanBindData& bind, const irs::IndexReader& reader) {
   const auto rg_size = bind.relation.RowGroupSize();
   size_t row_groups = 0;
@@ -281,6 +270,10 @@ struct CoveringBlocks {
 
   bool OneBlock() const noexcept { return first.block == last.block; }
 
+  bool HoldOnly(uint64_t begin, uint64_t end) const noexcept {
+    return first.begin == begin && last.end == end;
+  }
+
   void MergeOthers(duckdb::BaseStatistics& stats) const {
     for (auto block = first.block + 1; block <= last.block; ++block) {
       stats.Merge(column->DataBlocks()[block].statistics);
@@ -323,7 +316,8 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     }
     const auto& blocks = Blocks(index.GetPrimaryIndex());
     return blocks.column && !blocks.column->Patched() &&
-           DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0;
+           (blocks.HoldOnly(_begin, _end) ||
+            DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0);
   }
 
   bool HasPendingWrites() final { return false; }
@@ -454,7 +448,8 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   const auto row_groups = RowGroupCount(bind, reader);
   std::vector<Partition> partitions;
   std::vector<duckdb::BaseStatistics> merged;
-  duckdb::vector<duckdb::optional_ptr<const duckdb::BaseStatistics>> statistics;
+  duckdb::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics>
+    statistics;
   partitions.reserve(row_groups);
   merged.reserve(row_groups);
   statistics.reserve(row_groups);
@@ -466,14 +461,17 @@ void SelectScannedRowGroups(const ScanBindData& bind,
         StatsColumn(bind, reader[position.seg].GetColReader(), column_index,
                     end),
         begin, end};
+      const bool holds_min_max = blocks.column && live == end - begin &&
+                                 !blocks.column->Patched() &&
+                                 blocks.HoldOnly(begin, end);
       if (!blocks.column) {
         statistics.emplace_back();
       } else if (blocks.OneBlock()) {
-        statistics.emplace_back(&blocks.FirstStatistics());
+        statistics.emplace_back(&blocks.FirstStatistics(), holds_min_max);
       } else {
         auto& stats = merged.emplace_back(blocks.FirstStatistics().Copy());
         blocks.MergeOthers(stats);
-        statistics.emplace_back(&stats);
+        statistics.emplace_back(&stats, holds_min_max);
       }
     });
   auto kept = duckdb::RowGroupReorderer::OrderPartitions(

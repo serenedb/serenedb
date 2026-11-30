@@ -94,6 +94,8 @@ class OrderedInputNormReader : public NormReader {
     return ReadNorm(CachedRegion(_regions[input], *column, source), source);
   }
 
+  void Hint(doc_id_t, doc_id_t) noexcept final {}
+
   score_t GetAvg() const noexcept final { return _avg; }
 
  private:
@@ -170,6 +172,8 @@ class InputNormReader : public NormReader {
       CachedRegion(_regions[piece.input], *_columns[piece.input], source);
     return ReadNorm(region, source);
   }
+
+  void Hint(doc_id_t, doc_id_t) noexcept final {}
 
   score_t GetAvg() const noexcept final { return _avg; }
 

@@ -21,7 +21,6 @@
 #include "iresearch/index/merge/merge_plan.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 
 #include <algorithm>
 #include <atomic>
@@ -50,7 +49,6 @@
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/index/merge/term_ranges.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/async.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -66,8 +64,6 @@ constexpr uint64_t kCopyCostDivisor = 10;
 constexpr double kEncodeCostPerRow = 0.3;
 constexpr uint64_t kRangesPerThread = 4;
 constexpr uint64_t kRowsPerOrderPartition = uint64_t{1} << 18;
-constexpr uint64_t kTermsPerPart = 4096;
-constexpr uint64_t kPartsPerThread = 4;
 
 uint64_t EncodeCost(uint64_t bytes, uint64_t rows) {
   return bytes +
@@ -391,8 +387,7 @@ uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
   return bytes;
 }
 
-void MergePlan::PlanUnits(std::span<const field_id> norm_fields,
-                          uint64_t term_volume) {
+void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   std::vector<size_t> after_norms;
   for (const auto id : norm_fields) {
     const auto norms = AddUnit({
@@ -433,87 +428,19 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields,
   }
   const uint64_t postings_bytes =
     input_bytes > column_bytes ? input_bytes - column_bytes : 0;
-  uint64_t ranged_bytes = 0;
   std::vector<size_t> before_postings;
-  for (const auto& range : _term_ranges) {
-    const auto bytes =
-      math::Proportion(postings_bytes, range->Volume(), term_volume);
-    ranged_bytes += bytes;
-    for (uint32_t part = 0; part != range->PartCount(); ++part) {
-      before_postings.push_back(AddUnit({
-        .kind = MergeUnitKind::TermRange,
-        .id = range->Key().id,
-        .member = range->Key().member,
-        .cost = bytes / range->PartCount(),
-        .part = part,
-      }));
-    }
-  }
   if (_ivf) {
     before_postings.push_back(last_ann);
   }
   AddUnit({
     .kind = MergeUnitKind::Postings,
-    .cost = postings_bytes - ranged_bytes + ranged_bytes / kCopyCostDivisor,
+    .cost = postings_bytes,
     .deps = std::move(before_postings),
   });
   const auto index = AddUnit({.kind = MergeUnitKind::Index});
   for (size_t unit = footer; unit != index; ++unit) {
     _units[index].deps.push_back(unit);
   }
-}
-
-uint64_t MergePlan::PlanTermRanges() {
-  if (_threads < 2) {
-    return 0;
-  }
-  std::vector<DictKey> ranged;
-  for (const auto& [id, field] : _field_meta_map) {
-    for (const auto member : {DictMember::Strings, DictMember::Numbers}) {
-      const auto& merged = Member(field, member);
-      if (merged.present && !IsSubsetOf(IndexFeatures::Vec, merged.features)) {
-        ranged.push_back({.id = id, .member = member});
-      }
-    }
-  }
-  absl::c_sort(ranged);
-  uint64_t volume = 0;
-  for (const auto key : ranged) {
-    std::vector<TermRangeMerge::Input> inputs;
-    uint64_t terms = 0;
-    for (const auto& input : _doc_map) {
-      const auto* reader = MemberTerms(*input.reader, key.id, key.member);
-      if (!reader) {
-        continue;
-      }
-      terms += reader->size();
-      volume += TermVolume(*reader);
-      inputs.push_back({.terms = reader, .remap = &input.remap});
-    }
-    const auto parts =
-      std::min<uint64_t>(terms / kTermsPerPart, _threads * kPartsPerThread);
-    if (parts < 2) {
-      continue;
-    }
-    if (!_term_sink) {
-      _term_sink =
-        std::make_unique<TermRangeSink>(_tracker, _db, _index_features);
-    }
-    _term_ranges.emplace_back(std::make_unique<TermRangeMerge>(
-      key,
-      MergedFieldProperties(
-        key.id, Member(_field_meta_map[key.id], key.member).features,
-        _merged_norm_ids),
-      std::move(inputs), DocsOrder(), _progress, parts,
-      TermRangeMerge::Target{
-        .norms = &*_norms,
-        .scorer = _scorer,
-        .doc_count = _segment.docs_count,
-        .sink = _term_sink.get(),
-      },
-      Workers()));
-  }
-  return volume;
 }
 
 bool MergePlan::MergeColumn(const MergeUnit& unit) {
@@ -551,12 +478,9 @@ bool MergePlan::MergePostings(MergeStepClock& clock) {
     .index_features = _index_features,
   };
   return _segment.docs_count == 0 ||
-         WritePostings(
-           state,
-           _term_sink ? std::move(_term_sink->Outputs()) : PostingsOutputs{},
-           _doc_map, DocsOrder(), _field_options, _progress,
-           _merged_norm_ids, *_idx, cluster_readers, _term_ranges,
-           KeyedDicts(_field_meta_map), Workers(), _inputs.postings);
+         WritePostings(state, _doc_map, DocsOrder(), _field_options, _progress,
+                       _merged_norm_ids, *_idx, cluster_readers,
+                       KeyedDicts(_field_meta_map), _inputs.postings);
 }
 
 bool MergePlan::WriteIndex(MergeStepClock& clock) {
@@ -690,8 +614,7 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
     _norms->AddField(out, id, stats.sum, stats.non_zero);
     merged_norms.push_back(id);
   }
-  const auto term_volume = PlanTermRanges();
-  PlanUnits(merged_norms, term_volume);
+  PlanUnits(merged_norms);
   clock.Lap(MergeStep::Prepare);
   return true;
 }
@@ -760,12 +683,6 @@ bool MergePlan::RunUnit(size_t unit) {
       GetBlocking(
         _col_writer->ComputeAnn(work.id, *_col_reader, _env).ToFuture());
       return lap(MergeStep::Ann);
-    case MergeUnitKind::TermRange: {
-      auto* range =
-        FindTermRange(_term_ranges, {.id = work.id, .member = work.member});
-      SDB_ASSERT(range);
-      return range->MergePart(work.part) && lap(MergeStep::Postings);
-    }
     case MergeUnitKind::Postings:
       return MergePostings(clock) && lap(MergeStep::Postings);
     case MergeUnitKind::Index:

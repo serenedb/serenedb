@@ -24,7 +24,6 @@ target_sources(
         merge/norms_unit.cpp
         merge/postings_unit.cpp
         merge/term_keys.cpp
-        merge/term_ranges.cpp
         merge_writer.cpp
         norm.cpp
         segment_reader.cpp

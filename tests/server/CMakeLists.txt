@@ -41,6 +41,7 @@ add_executable(
     network_pg_implicit_txn_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
+    network_pg_simple_query_test.cpp
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
@@ -98,5 +99,5 @@ sdb_link_duckdb_extensions(serenedb-tests)
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)
     add_dependencies(serenedb-tests serenedb)
-    sdb_embed_docs_index(serenedb-tests)
+    sdb_embed_docs_index(serenedb-tests serenedb)
 endif()

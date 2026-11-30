@@ -694,7 +694,7 @@ TEST_F(SortedMergeTest, UnsortedInputsWithoutTheKeySortItAsNull) {
   }
 }
 
-TEST_F(SortedMergeTest, UnsortedInputsMergeWholeColumnsAndRangedTerms) {
+TEST_F(SortedMergeTest, UnsortedInputsMergeWholeColumns) {
   std::mt19937_64 gen{29};
   for (const int64_t first : {0, 1, 2}) {
     auto keys = Keys(first, 3, 3000);
@@ -718,7 +718,6 @@ TEST_F(SortedMergeTest, UnsortedInputsMergeWholeColumnsAndRangedTerms) {
     EXPECT_EQ(1, CountUnits(plan.Units(), MergeUnitKind::Column, id));
     EXPECT_EQ(0, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, id));
   }
-  EXPECT_LT(1, CountUnits(plan.Units(), MergeUnitKind::TermRange, kIdField));
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }

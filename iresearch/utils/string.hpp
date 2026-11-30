@@ -49,14 +49,8 @@ using bytes_view = basic_string_view<byte_type>;
 // NOLINTEND
 
 template<typename Char>
-inline constexpr Char kEmptyChar{};
-
-template<typename Char>
-constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
-
-template<typename Char>
 constexpr bool IsNull(basic_string_view<Char> str) noexcept {
-  return str.data() == nullptr;
+  return !str.data();
 }
 
 template<typename ElemDst, typename ElemSrc>
@@ -75,8 +69,12 @@ inline size_t CommonPrefixLength(basic_string_view<Char> lhs,
     .size();
 }
 
-IRS_FORCE_INLINE inline uint64_t LoadHead(const byte_type* p,
-                                          size_t size) noexcept {
+inline uint64_t HeadAt(bytes_view key, size_t skip) noexcept {
+  if (skip >= key.size()) {
+    return 0;
+  }
+  const auto* p = key.data() + skip;
+  const size_t size = key.size() - skip;
   if (size >= sizeof(uint64_t)) {
     return absl::big_endian::Load64(p);
   }
@@ -90,12 +88,7 @@ IRS_FORCE_INLINE inline uint64_t LoadHead(const byte_type* p,
            uint64_t{absl::big_endian::Load16(p + size - sizeof(uint16_t))}
              << (64 - 8 * size);
   }
-  return size == 0 ? 0 : uint64_t{*p} << 56;
-}
-
-inline uint64_t HeadAt(bytes_view key, size_t skip) noexcept {
-  return skip >= key.size() ? 0
-                            : LoadHead(key.data() + skip, key.size() - skip);
+  return uint64_t{*p} << 56;
 }
 
 }  // namespace irs

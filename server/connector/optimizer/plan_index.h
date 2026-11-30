@@ -81,9 +81,14 @@ class PlannedScan {
 struct ScanColumn {
   PlannedScan* scan = nullptr;
   duckdb::ColumnBinding binding;
+  duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX;
 
   explicit operator bool() const noexcept { return scan; }
 };
+
+inline bool SameSource(const ScanColumn& lhs, const ScanColumn& rhs) noexcept {
+  return lhs.scan == rhs.scan && lhs.cte_ref == rhs.cte_ref;
+}
 
 struct ForwardedBinding {
   duckdb::ColumnBinding binding;
@@ -98,6 +103,7 @@ class PlanIndex {
   const duckdb::LogicalProjection* Projection(duckdb::TableIndex index) const;
   ForwardedBinding Walk(duckdb::ColumnBinding binding) const;
   ScanColumn Column(duckdb::ColumnBinding binding);
+  ScanColumn ColumnThroughCtes(duckdb::ColumnBinding binding);
   bool NullPadded(const duckdb::LogicalOperator& op,
                   const PlannedScan& scan) const;
   bool AnyScan() const noexcept { return !_scans.empty(); }
@@ -123,6 +129,9 @@ class PlanIndex {
   PlannedScan* AddScan(duckdb::LogicalGet& get, bool padded);
 
   irs::containers::FlatHashMap<duckdb::idx_t, Producer> _producers;
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalOperator*>
+    _cte_definitions;
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _cte_refs;
   std::deque<PlannedScan> _scans;
   bool _stores_expressions = false;
 };

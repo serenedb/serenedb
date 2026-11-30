@@ -135,3 +135,50 @@ units	misordered	n
 
 statement ok
 DROP TABLE stf;
+
+statement ok
+CREATE TABLE spu (b INT, k BIGINT) SORTED BY (k)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 262144);
+
+statement ok
+INSERT INTO spu
+SELECT 1, (1999 - i) * 20 + 1 FROM range(2000) t(i)
+UNION ALL SELECT 2, (1999 - i) * 20 + 2 FROM range(2000) t(i)
+UNION ALL SELECT 3, (1999 - i) * 20 + 3 FROM range(2000) t(i)
+UNION ALL SELECT 4, (1999 - i) * 20 + 4 FROM range(2000) t(i)
+UNION ALL SELECT 5, (1999 - i) * 20 + 5 FROM range(2000) t(i)
+UNION ALL SELECT 6, (1999 - i) * 20 + 6 FROM range(2000) t(i)
+UNION ALL SELECT 7, (1999 - i) * 20 + 7 FROM range(2000) t(i)
+UNION ALL SELECT 8, (1999 - i) * 20 + 8 FROM range(2000) t(i)
+UNION ALL SELECT 9, (1999 - i) * 20 + 9 FROM range(2000) t(i)
+UNION ALL SELECT 10, (1999 - i) * 20 + 10 FROM range(2000) t(i)
+UNION ALL SELECT 11, (1999 - i) * 20 + 11 FROM range(2000) t(i)
+UNION ALL SELECT 12, (1999 - i) * 20 + 12 FROM range(2000) t(i)
+UNION ALL SELECT 13, (1999 - i) * 20 + 13 FROM range(2000) t(i)
+UNION ALL SELECT 14, (1999 - i) * 20 + 14 FROM range(2000) t(i)
+UNION ALL SELECT 15, (1999 - i) * 20 + 15 FROM range(2000) t(i)
+UNION ALL SELECT 16, (1999 - i) * 20 + 16 FROM range(2000) t(i)
+UNION ALL SELECT 17, (1999 - i) * 20 + 17 FROM range(2000) t(i)
+UNION ALL SELECT 18, (1999 - i) * 20 + 18 FROM range(2000) t(i)
+UNION ALL SELECT 19, (1999 - i) * 20 + 19 FROM range(2000) t(i)
+UNION ALL SELECT 20, (1999 - i) * 20 + 20 FROM range(2000) t(i);
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') BETWEEN 1 AND 2 AS pooled
+FROM sdb_metrics WHERE relation_id = 'spu'::regclass;
+----
+pooled
+t
+
+statement ok
+VACUUM (FLUSH_TABLE) spu;
+
+query
+SELECT count(*) AS n, count(DISTINCT k) AS keys, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM spu);
+----
+n	keys	misordered
+40000	40000	0
+
+statement ok
+DROP TABLE spu;

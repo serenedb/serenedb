@@ -59,19 +59,14 @@ inline Records ReadRecords(duckdb::InputFileReader& in) {
   return {std::move(data), end};
 }
 
-inline void WriteRecord(irs::RecordEncoder& encoder, duckdb::WriteStream& out,
+inline void WriteRecord(irs::PostingsWriter& writer, duckdb::WriteStream& out,
                         const irs::PostingMeta& meta) {
-  encoder.Encode(out, meta);
-  if (meta.inline_size != 0) {
-    out.WriteData(meta.inline_data, meta.inline_size);
-  }
+  writer.Encode(out, meta);
 }
 
 inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
                          irs::PostingMeta& meta) {
-  const auto size = irs::PostingsReader::decode(in, features, meta);
-  meta.inline_data = in + size;
-  return size + meta.inline_size;
+  return irs::PostingsReader::decode(in, features, meta);
 }
 
 class SeekPostings : public irs::lead::Node {

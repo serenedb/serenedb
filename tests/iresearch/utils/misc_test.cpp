@@ -29,38 +29,6 @@
 
 #include "tests_shared.hpp"
 
-TEST(misc_test, cached_func_contexpr) {
-  constexpr auto kCachedFunc =
-    irs::CacheFunc<uint32_t, 3>(0, [](uint32_t v) { return v + 1; });
-  static_assert(3 == kCachedFunc.size());
-  static_assert(1 == kCachedFunc.get<false>(0));
-  static_assert(2 == kCachedFunc.get<true>(1));
-  static_assert(3 == kCachedFunc.get<true>(2));
-  static_assert(4 == kCachedFunc.get<true>(3));
-  static_assert(5 == kCachedFunc.get<true>(4));
-}
-
-TEST(misc_test, cached_func) {
-  size_t calls = 0;
-  auto cached_func = irs::CacheFunc<uint32_t, 3>(0, [&](uint32_t v) {
-    ++calls;
-    return v + 1;
-  });
-  ASSERT_EQ(calls, cached_func.size());
-  ASSERT_EQ(3, cached_func.size());
-  ASSERT_EQ(3, cached_func.size());
-  ASSERT_EQ(1, cached_func.get<true>(0));
-  ASSERT_EQ(3, calls);
-  ASSERT_EQ(2, cached_func.get<true>(1));
-  ASSERT_EQ(3, calls);
-  ASSERT_EQ(3, cached_func.get<false>(2));
-  ASSERT_EQ(3, calls);
-  ASSERT_EQ(4, cached_func.get<true>(3));
-  ASSERT_EQ(4, calls);
-  ASSERT_EQ(5, cached_func.get<true>(4));
-  ASSERT_EQ(5, calls);
-}
-
 TEST(misc_test, once_flag_runs_its_function_once) {
   irs::OnceFlag once;
   size_t calls = 0;

@@ -12,6 +12,7 @@ add_library(
     iresearch-test-support
     OBJECT
     formats/column/test_cs_helpers.cpp
+    scripted_file_system.cpp
     search/filter_test_case_base.cpp
     tests_main.cpp
     tests_param.cpp
@@ -129,7 +130,6 @@ add_executable(
     index/merge/support/segment_dump.cpp
     index/merge/support/segment_gen.cpp
     index/merge/term_keys_tests.cpp
-    index/merge/term_ranges_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
     index/norm_test.cpp
@@ -148,8 +148,10 @@ add_executable(
     search/boost_query_test.cpp
     search/col_filter_leaf_test.cpp
     search/conjunction_leaves_test.cpp
+    search/count_single_valued_test.cpp
     search/count_subtract_test.cpp
     search/dfi_test.cpp
+    search/disjoint_disjunction_test.cpp
     search/doc_collector_test.cpp
     search/docs_mask_plan_test.cpp
     search/document_mask_test.cpp
@@ -204,7 +206,6 @@ add_executable(
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp
     utils/bitset_tests.cpp
-    utils/bitvector_tests.cpp
     utils/blocking_once_test.cpp
     utils/compression_test.cpp
     utils/group_commit_test.cpp
@@ -226,7 +227,6 @@ add_executable(
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
     utils/serializer_tests.cpp
-    utils/std_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
     utils/wildcard_utils_test.cpp

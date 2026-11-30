@@ -47,7 +47,6 @@ namespace {
 using namespace tests::merge;
 using irs::MergeUnitKind;
 
-constexpr size_t kRangeThreads = 2;
 constexpr irs::field_id kHnswColumn = kFirstColumn + 1;
 constexpr irs::field_id kIvfColumn = kFirstColumn + 2;
 
@@ -143,11 +142,6 @@ class MergeExecutorTest : public ::testing::Test {
   irs::SegmentMeta _meta;
 };
 
-class MergeExecutorRangesTest : public MergeExecutorTest {
- protected:
-  MergeExecutorRangesTest() : MergeExecutorTest{2500} {}
-};
-
 size_t Find(const irs::MergePlan& plan, MergeUnitKind kind,
             irs::field_id id = irs::field_limits::invalid()) {
   const auto units = plan.Units();
@@ -157,17 +151,6 @@ size_t Find(const irs::MergePlan& plan, MergeUnitKind kind,
   });
   EXPECT_NE(units.end(), it);
   return static_cast<size_t>(it - units.begin());
-}
-
-std::vector<size_t> TermRangeParts(const irs::MergePlan& plan) {
-  std::vector<size_t> parts;
-  const auto units = plan.Units();
-  for (size_t unit = 0; unit != units.size(); ++unit) {
-    if (units[unit].kind == MergeUnitKind::TermRange) {
-      parts.push_back(unit);
-    }
-  }
-  return parts;
 }
 
 std::vector<size_t> Roots(const irs::MergePlan& plan) {
@@ -345,56 +328,6 @@ TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {
   EXPECT_TRUE(_writer->Compact(everything));
   _writer->RefreshCommit();
   EXPECT_EQ(1, _writer->GetSnapshot().size());
-}
-
-TEST_F(MergeExecutorRangesTest, PostingsWaitForEveryTermRangePart) {
-  const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _plain, MergePool(kRangeThreads));
-  const auto units = plan->Units();
-  const auto parts = TermRangeParts(*plan);
-  ASSERT_LT(1, parts.size());
-  EXPECT_EQ(parts, units[Find(*plan, MergeUnitKind::Postings)].deps);
-  for (const auto part : parts) {
-    EXPECT_TRUE(units[part].deps.empty());
-    EXPECT_LT(0, units[part].cost);
-  }
-  ASSERT_TRUE(irs::ExecuteMerge(*plan));
-  EXPECT_EQ("", MergedDifference(out));
-}
-
-TEST_F(MergeExecutorRangesTest, PostingsWaitForTheIvfBuildAfterTheirParts) {
-  const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _vectors, MergePool(kRangeThreads));
-  const auto units = plan->Units();
-  auto deps = TermRangeParts(*plan);
-  ASSERT_FALSE(deps.empty());
-  deps.push_back(Find(*plan, MergeUnitKind::Ann, kIvfColumn));
-  EXPECT_EQ(deps, units[Find(*plan, MergeUnitKind::Postings)].deps);
-  if (!duckdb::FaultPoints::Arm("irs::MergeUnit::Skip")) {
-    GTEST_SKIP() << "built without fault injection";
-  }
-  const absl::Cleanup disarm = [] {
-    duckdb::FaultPoints::Disarm("irs::MergeUnit::Skip");
-  };
-  EXPECT_TRUE(irs::ExecuteMerge(*plan));
-}
-
-TEST_F(MergeExecutorRangesTest, AFailedUnitStopsTheTermRangeParts) {
-  if (!duckdb::FaultPoints::Arm("irs::MergeUnit")) {
-    GTEST_SKIP() << "built without fault injection";
-  }
-  const absl::Cleanup disarm = [] {
-    duckdb::FaultPoints::Disarm("irs::MergeUnit");
-  };
-  const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _plain, MergePool(kRangeThreads));
-  const auto parts = TermRangeParts(*plan);
-  ASSERT_LT(0, parts.size());
-  EXPECT_THROW(std::ignore = irs::ExecuteMerge(*plan), irs::SqlException);
-  duckdb::FaultPoints::Disarm("irs::MergeUnit");
-  for (const auto part : parts) {
-    EXPECT_FALSE(plan->RunUnit(part)) << part;
-  }
 }
 
 TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {

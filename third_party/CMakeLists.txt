@@ -152,6 +152,7 @@ add_library(Boost::headers ALIAS boost_boost)
 ################################################################################
 
 add_library(sdb_icu INTERFACE)
+set_property(TARGET sdb_icu PROPERTY SYSTEM OFF)
 target_include_directories(
     sdb_icu
     INTERFACE
@@ -559,7 +560,7 @@ endif()
 set(ROARING_USE_CPM OFF CACHE BOOL "" FORCE)
 set(TEST_DATA_DIR tests/testdata/)
 set(BENCHMARK_DATA_DIR benchmarks/realdata/)
-sdb_add_module(croaring)
+sdb_add_module(croaring COVERAGE)
 unset(TEST_DATA_DIR)
 unset(BENCHMARK_DATA_DIR)
 if(ENABLE_ROARING_TESTS)
@@ -753,15 +754,6 @@ if(TARGET iceberg_planning_scan_plan)
 endif()
 if(TARGET libpq)
     target_compile_options(libpq PRIVATE -w)
-    if(SDB_COVERAGE)
-        target_compile_options(
-            libpq
-            PRIVATE
-                -fno-profile-instr-generate
-                -fno-coverage-mapping
-                -fno-coverage-mcdc
-        )
-    endif()
 endif()
 
 if(TARGET duckdb_shell)
@@ -776,7 +768,11 @@ target_include_directories(
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/src/include
         ${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/utf8proc/include
+)
+target_include_directories(
+    duckdb_static
+    SYSTEM
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/utf8proc/include
 )
 
 # Link extension objects that aren't automatically included in duckdb_static

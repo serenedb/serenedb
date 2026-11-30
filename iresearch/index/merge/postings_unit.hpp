@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <memory>
 #include <span>
 
 #include "iresearch/formats/basic_term_reader.hpp"
@@ -32,8 +31,6 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/merge_workers.hpp"
-#include "iresearch/index/merge/term_ranges.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -48,14 +45,11 @@ inline bool IsIndexField(const IndexFieldOptions* field_options, field_id id) {
 FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
                                       const MergedNormIdMap& merged_norm_ids);
 
-bool WritePostings(const FlushState& flush_state, PostingsOutputs outputs,
-                   const MergeDocMap& inputs, MergedDocOrder order,
-                   const IndexFieldOptions* field_options,
+bool WritePostings(const FlushState& flush_state, const MergeDocMap& inputs,
+                   MergedDocOrder order, const IndexFieldOptions* field_options,
                    const MergeProgress& progress,
                    const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
                    std::span<const BasicTermReader* const> extra,
-                   std::span<const std::unique_ptr<TermRangeMerge>> ranges,
-                   uint64_t keyed_dicts, const MergeWorkers& workers,
-                   PostingsInputs& postings);
+                   uint64_t keyed_dicts, PostingsInputs& postings);
 
 }  // namespace irs

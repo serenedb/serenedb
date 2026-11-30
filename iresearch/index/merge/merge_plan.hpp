@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
-
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -50,11 +48,11 @@
 #include "iresearch/index/merge/merge_workers.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/index/merge/term_ranges.hpp"
 #include "iresearch/index/segment_reader_impl.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -65,7 +63,6 @@ enum class MergeUnitKind : uint8_t {
   ColumnCopy,
   ColumnsFooter,
   Ann,
-  TermRange,
   Postings,
   Index,
 };
@@ -73,7 +70,6 @@ enum class MergeUnitKind : uint8_t {
 struct MergeUnit {
   MergeUnitKind kind;
   field_id id = field_limits::invalid();
-  DictMember member = DictMember::Strings;
   uint64_t cost = 0;
   uint32_t part = 0;
   std::vector<size_t> deps;
@@ -94,7 +90,7 @@ struct MergedField {
   std::array<MergedMember, kDictMembers> members;
 };
 
-using MergedFieldMap = absl::flat_hash_map<field_id, MergedField>;
+using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
 class MergePlan {
  public:
@@ -168,9 +164,7 @@ class MergePlan {
 
   uint64_t AddColumns(const std::vector<size_t>& after_norms);
 
-  void PlanUnits(std::span<const field_id> norm_fields, uint64_t term_volume);
-
-  uint64_t PlanTermRanges();
+  void PlanUnits(std::span<const field_id> norm_fields);
 
   bool MergeColumn(const MergeUnit& unit);
 
@@ -210,8 +204,6 @@ class MergePlan {
   SegmentInputs _inputs;
   std::optional<InputNormProvider> _norms;
   std::optional<ReadContext> _ivf_ctx;
-  std::unique_ptr<TermRangeSink> _term_sink;
-  std::vector<std::unique_ptr<TermRangeMerge>> _term_ranges;
 };
 
 }  // namespace irs

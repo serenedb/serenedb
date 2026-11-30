@@ -20,8 +20,9 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -29,39 +30,17 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/block_writer.hpp"
 #include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_ranges.hpp"
-#include "iresearch/formats/index/term_parts.hpp"
+#include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 
 namespace irs::term_dict {
-
-struct PartsField {
-  field_id id = field_limits::invalid();
-  FieldProperties props;
-  std::span<const TermPart> parts;
-  std::vector<uint64_t> inline_bases;
-  bstring key_prefix;
-  duckdb_fsst_encoder_t* fsst = nullptr;
-  uint64_t total_freq = 0;
-  uint64_t first_inline = 0;
-  uint64_t docs = 0;
-  uint32_t width = 0;
-  bool encode = true;
-};
-
-struct PartBlocks {
-  PartBlocks(const PartsField& field, size_t part);
-
-  BlockWriter blocks;
-  std::vector<uint32_t> prefixes;
-  bstring min;
-  uint64_t terms = 0;
-};
 
 class FieldWriter final : public FieldSink {
  public:
@@ -71,16 +50,8 @@ class FieldWriter final : public FieldSink {
   FieldWriter& operator=(const FieldWriter&) = delete;
 
   void SetIdxWriter(IdxWriter& idx) noexcept { _idx = &idx; }
-  void prepare(const FlushState& state, uint64_t keyed_dicts) final {
-    prepare(state, keyed_dicts, {});
-  }
-  void prepare(const FlushState& state, uint64_t keyed_dicts,
-               PostingsOutputs postings);
+  void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
-  PartsField BeginParts(DictRef dict, const BasicTermReader& reader,
-                        std::span<const TermPart> parts, uint64_t docs);
-  void AppendPart(PartBlocks& built);
-  void EndParts(const PartsField& field);
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
@@ -90,37 +61,41 @@ class FieldWriter final : public FieldSink {
 
  private:
   void Begin(field_id id, DictRef dict) noexcept;
-  void BeginTerms(const BasicTermReader& reader, const FieldProperties& props);
   void BeginSlot(field_id id, DictRef dict);
   void EndSlot(field_id id, const PostingMeta& meta);
-  void SampleFsst(const BasicTermReader& reader);
-  void TrainFsst();
+  bool OwnsBlock() const noexcept;
   void Add(bytes_view term, const PostingMeta& meta);
-  void AssignOrdinal();
   void Commit(bytes_view term, const PostingMeta& meta);
+  void FeedIndex();
+  bool Append(bytes_view term, const PostingMeta& meta);
+  void Cut();
+  void WriteBlock(uint64_t size);
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
-                uint64_t first_inline, const PostingsWriter::FieldStats& stats);
+                uint64_t docs_sum);
+  void EndKeyed(FieldHead& head);
+  void WriteLevels(FieldHead& head);
   void ResetField() noexcept;
   void Reset() noexcept;
 
   PostingsWriter _pw;
-  BlockWriter _blocks;
+  BlockEncoder _encoder;
+  BlockRecords _records;
   RangeWriter _ranges;
-  RecordOutput _record;
-  FsstEncoder _fsst;
-  std::string _fsst_table;
-  bstring _samples;
-  std::vector<size_t> _sample_lengths;
-  bstring _range_regions;
+  std::vector<SpanningBlock> _spans;
   std::vector<FieldHead> _heads;
-  std::vector<uint32_t> _prefixes;
+  DictIndexBuilder _index;
   bstring _key_prefix;
   bstring _min;
+  bstring _last;
+  Separators _separators;
+  std::vector<DictSections> _sections;
   PostingMeta _single;
-  std::array<byte_type, PostingMeta::kInlineBytes> _single_inline{};
   IdxWriter* _idx = nullptr;
+  duckdb::WriteStream* _out = nullptr;
   uint64_t _docs = 0;
   uint64_t _terms = 0;
+  uint64_t _first_page = 0;
+  uint32_t _blocks = 0;
   uint32_t _width = 0;
   uint32_t _ordinal = 0;
   uint32_t _ordinal_bytes = 1;
@@ -129,7 +104,6 @@ class FieldWriter final : public FieldSink {
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
-  bool _encode = true;
   const bool _compaction;
 };
 

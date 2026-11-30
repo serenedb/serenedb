@@ -622,13 +622,16 @@ bool PipelineTokenizer::Scan(const duckdb::string_t& value, ScanSink& sink,
   auto& head = _head->writer;
   head.BeginScan(&sink);
   head.BeginValue(doc_limits::min(), value.GetSize());
-  absl::Cleanup discard = [&] { DiscardLinks(); };
-  if (!_front->Scan(value, head, traits)) [[unlikely]] {
-    return false;
+  const bool ok = _front->Scan(value, head, traits);
+  if (!ok) [[unlikely]] {
+    head.RejectValue();
   }
   head.EndValue();
+  if (!ok) [[unlikely]] {
+    head.Discard();
+    return false;
+  }
   head.Finish();
-  std::move(discard).Cancel();
   return true;
 }
 

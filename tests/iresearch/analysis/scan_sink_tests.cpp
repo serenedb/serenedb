@@ -534,7 +534,7 @@ TEST(scan_sink_test, failed_scan_rejects_the_value) {
   }
 }
 
-TEST(scan_sink_test, thrown_scan_keeps_no_tokens) {
+TEST(scan_sink_test, unbind_drops_what_a_thrown_scan_left) {
   std::vector<Tokenizer::ptr> stages;
   stages.emplace_back(std::make_unique<ThrowOnMarker>());
   stages.emplace_back(
@@ -544,10 +544,12 @@ TEST(scan_sink_test, thrown_scan_keeps_no_tokens) {
   const auto expected = Fill(*pipeline, "Word");
   ASSERT_TRUE(expected.tokens);
   EXPECT_THROW(Scan(*pipeline, "THROW", 1), std::runtime_error);
+  pipeline->Unbind();
   const auto scanned = Scan(*pipeline, "Word", 1);
   ASSERT_TRUE(scanned.tokens);
   EXPECT_EQ(*scanned.tokens, *expected.tokens);
   EXPECT_THROW(Scan(*pipeline, "THROW", 1), std::runtime_error);
+  pipeline->Unbind();
   const auto filled = Fill(*pipeline, "Word");
   ASSERT_TRUE(filled.tokens);
   EXPECT_EQ(*filled.tokens, *expected.tokens);

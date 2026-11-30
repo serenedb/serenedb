@@ -211,6 +211,8 @@ class TokenSink : util::Noncopyable {
 
   const TokenBatch& Batch() const noexcept { return _batch; }
 
+  bool Empty() const noexcept { return _batch.count == 0 && _nruns == 0; }
+
   void Bind(TokenConsumer& consumer, StoreSink* store) noexcept {
     SDB_ASSERT((_batch.count == 0 && _nruns == 0) ||
                (&consumer == _consumer && store == _store_consumer));

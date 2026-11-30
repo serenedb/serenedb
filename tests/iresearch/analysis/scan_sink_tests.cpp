@@ -33,6 +33,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -113,6 +114,18 @@ class FailOnMarker final : public tests::MockTokenizer<FailOnMarker> {
       return false;
     }
     sink.Emit<Layout>(raw);
+    return true;
+  }
+};
+
+class ThrowOnMarker final : public tests::MockTokenizer<ThrowOnMarker> {
+ public:
+  template<irs::TokenLayout Layout>
+  bool DoFill(const duckdb::string_t& raw, irs::TokenSink& sink) {
+    sink.Emit<Layout>(raw);
+    if (std::string_view{raw.GetData(), raw.GetSize()} == "THROW") {
+      throw std::runtime_error{"stage failed"};
+    }
     return true;
   }
 };
@@ -519,6 +532,29 @@ TEST(scan_sink_test, failed_scan_rejects_the_value) {
     EXPECT_EQ(*got.tokens, *Fill(*tokenizer, "Word").tokens);
     EXPECT_FALSE(Scan(*tokenizer, "FAIL", 1).tokens);
   }
+}
+
+TEST(scan_sink_test, thrown_scan_keeps_no_tokens) {
+  std::vector<Tokenizer::ptr> stages;
+  stages.emplace_back(std::make_unique<ThrowOnMarker>());
+  stages.emplace_back(
+    tests::MakeBound(TokenizerOptions{NormalizingTokenizer::Options{
+      .locale = duckdb::text::Locale::FromName("en"), .accent = false}}));
+  const auto pipeline = std::make_unique<PipelineTokenizer>(std::move(stages));
+  const auto expected = Fill(*pipeline, "Word");
+  ASSERT_TRUE(expected.tokens);
+  EXPECT_THROW(Scan(*pipeline, "THROW", 1), std::runtime_error);
+  const auto scanned = Scan(*pipeline, "Word", 1);
+  ASSERT_TRUE(scanned.tokens);
+  EXPECT_EQ(*scanned.tokens, *expected.tokens);
+  EXPECT_THROW(Scan(*pipeline, "THROW", 1), std::runtime_error);
+  const auto filled = Fill(*pipeline, "Word");
+  ASSERT_TRUE(filled.tokens);
+  EXPECT_EQ(*filled.tokens, *expected.tokens);
+  EXPECT_THROW(Fill(*pipeline, "THROW"), std::runtime_error);
+  const auto rescanned = Scan(*pipeline, "Word", 1);
+  ASSERT_TRUE(rescanned.tokens);
+  EXPECT_EQ(*rescanned.tokens, *expected.tokens);
 }
 
 TEST(scan_sink_test, scan_rebinds_a_sink_bound_for_another_fill) {

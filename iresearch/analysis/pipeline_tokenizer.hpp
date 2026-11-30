@@ -281,6 +281,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   };
 
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
+  IRS_NO_INLINE void DiscardLinks() noexcept;
 
   std::vector<Tokenizer::ptr> _pipeline;
   Tokenizer* _front = nullptr;

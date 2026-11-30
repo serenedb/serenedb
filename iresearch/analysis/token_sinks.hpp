@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/storage/arena_allocator.hpp>
@@ -31,7 +33,6 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/misc.hpp"
 
 namespace irs {
 
@@ -210,13 +211,7 @@ class ValueAnalyzer {
     _writer.Bind(out, store);
     out.Prepare(value);
     const FillCtx ctx{Consumer::kLayout, traits};
-    bool finished = false;
-    Finally discard = [&]() noexcept {
-      if (!finished) {
-        _writer.Discard();
-        out.Discard();
-      }
-    };
+    absl::Cleanup discard = [&] { Discard(out); };
     bool ok;
     if constexpr (Consumer::kLayout == TokenLayout::TermsPosOffs) {
       ok = tokenizer.Fill(value, doc_limits::min(), _writer, ctx);
@@ -227,13 +222,19 @@ class ValueAnalyzer {
       return false;
     }
     _writer.Finish();
-    finished = true;
+    std::move(discard).Cancel();
     return true;
   }
 
   size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
 
  private:
+  template<typename Consumer>
+  IRS_NO_INLINE void Discard(Consumer& out) noexcept {
+    _writer.Discard();
+    out.Discard();
+  }
+
   TokenSink _writer;
 };
 

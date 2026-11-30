@@ -20,6 +20,8 @@
 
 #include "pipeline_tokenizer.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <span>
 
@@ -154,6 +156,12 @@ void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
   }
   if (column && _interpose) {
     _links.back()->Bind(nullptr, layout, false);
+  }
+}
+
+void PipelineTokenizer::DiscardLinks() noexcept {
+  for (auto& link : _links) {
+    link->writer.Discard();
   }
 }
 
@@ -540,14 +548,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     sink.Rebind(*prev);
     _links.back()->SetThrough(nullptr);
   };
-  bool filled = false;
-  Finally discard = [&]() noexcept {
-    if (!filled) {
-      for (auto& link : _links) {
-        link->writer.Discard();
-      }
-    }
-  };
+  absl::Cleanup discard = [&] { DiscardLinks(); };
   if (_interpose) {
     sink.Finish();
     prev = sink.Rebind(*_links.back());
@@ -581,7 +582,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     });
   }
   drain();
-  filled = true;
+  std::move(discard).Cancel();
 }
 
 bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
@@ -595,21 +596,14 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
     link->BindValue(value);
   }
   _head->SetAscii(ctx.traits.ascii);
-  bool filled = false;
-  Finally discard = [&]() noexcept {
-    if (!filled) {
-      for (auto& link : _links) {
-        link->writer.Discard();
-      }
-    }
-  };
+  absl::Cleanup discard = [&] { DiscardLinks(); };
   if (!_front->Fill(value, doc_limits::min(), _head->writer, ctx)) {
     return false;
   }
   for (auto& link : _links) {
     link->writer.Finish();
   }
-  filled = true;
+  std::move(discard).Cancel();
   return true;
 }
 
@@ -628,16 +622,13 @@ bool PipelineTokenizer::Scan(const duckdb::string_t& value, ScanSink& sink,
   auto& head = _head->writer;
   head.BeginScan(&sink);
   head.BeginValue(doc_limits::min(), value.GetSize());
-  const bool ok = _front->Scan(value, head, traits);
-  if (!ok) [[unlikely]] {
-    head.RejectValue();
-  }
-  head.EndValue();
-  if (!ok) [[unlikely]] {
-    head.Discard();
+  absl::Cleanup discard = [&] { DiscardLinks(); };
+  if (!_front->Scan(value, head, traits)) [[unlikely]] {
     return false;
   }
+  head.EndValue();
   head.Finish();
+  std::move(discard).Cancel();
   return true;
 }
 

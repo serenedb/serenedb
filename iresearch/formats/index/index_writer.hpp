@@ -33,7 +33,6 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
@@ -45,7 +44,12 @@
 
 namespace irs {
 
+struct BasicTermReader;
 class HnswBases;
+class HnswWriter;
+class IvfWriter;
+struct MergeSource;
+class SegmentColumns;
 
 class IndexWriter final {
  public:
@@ -81,7 +85,10 @@ class IndexWriter final {
   FileTracker& _tracker;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
   IdxFooter _footer;
-  std::vector<std::unique_ptr<AnnWriter>> _vectors;
+#ifndef IRESEARCH_NO_VECTOR
+  std::vector<std::unique_ptr<IvfWriter>> _ivf;
+  std::vector<std::unique_ptr<HnswWriter>> _hnsw;
+#endif
   std::optional<ReadContext> _ctx;
   std::vector<const BasicTermReader*> _clusters;
   const Workers* _workers = nullptr;

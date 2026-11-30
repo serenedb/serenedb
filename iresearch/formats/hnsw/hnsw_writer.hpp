@@ -26,30 +26,29 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
 class ColumnReader;
+class IndexWriter;
 class ReadContext;
+struct MergeSource;
 
-class HnswWriter final : public AnnWriter {
+class HnswWriter final {
  public:
   HnswWriter(AnnInfo info, HnswBases& bases);
-  ~HnswWriter() final;
-
-  AnnKind Kind() const noexcept final { return AnnKind::Hnsw; }
-
-  bool Empty() const noexcept final { return _graph.Empty(); }
+  ~HnswWriter();
 
   void Compute(const ColumnReader& col, ReadContext& ctx,
-               std::span<const MergeSource> donors,
-               const Workers& workers) final;
+               std::span<const MergeSource> donors, const Workers& workers);
 
-  void Flush(IndexWriter& index, const Workers& workers) final;
+  void Flush(IndexWriter& index, const Workers& workers);
 
  private:
   std::shared_ptr<const QuantizerStats> SerializeStats();

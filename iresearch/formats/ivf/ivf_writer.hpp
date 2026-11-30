@@ -28,7 +28,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
@@ -126,26 +125,18 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   mutable std::unique_ptr<IvfTermIterator> _it;
 };
 
-class IvfWriter final : public AnnWriter {
+class IvfWriter final {
  public:
   explicit IvfWriter(AnnInfo info);
 
-  ~IvfWriter() final;
+  ~IvfWriter();
 
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
+  void Compute(const ColumnReader& col, ReadContext& ctx);
 
-  bool Empty() const noexcept final { return !_built; }
-
-  void Compute(const ColumnReader& col, ReadContext& ctx,
-               std::span<const MergeSource> donors,
-               const Workers& workers) final;
-
-  void Flush(IndexWriter& index, const Workers& workers) final;
-
-  VectorMetric Metric() const noexcept { return _info.metric; }
+  void Flush(IndexWriter& index);
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const SegmentColumns& col_reader) final;
+                                       const SegmentColumns& col_reader);
 
  private:
   struct Result {

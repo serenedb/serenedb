@@ -360,9 +360,7 @@ void IvfTermReader::Finish(duckdb::WriteStream& out) {
   _qw->Finish(out);
 }
 
-void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
-                        std::span<const MergeSource> /*donors*/,
-                        const Workers& /*workers*/) {
+void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
@@ -376,7 +374,7 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   _built = true;
 }
 
-void IvfWriter::Flush(IndexWriter& index, const Workers& /*workers*/) {
+void IvfWriter::Flush(IndexWriter& index) {
   if (!_built) {
     return;
   }

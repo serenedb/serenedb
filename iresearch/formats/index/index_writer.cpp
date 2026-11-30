@@ -70,38 +70,36 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
                                std::span<const MergeSource> donors,
                                HnswBases& bases, const Workers& workers,
                                absl::FunctionRef<bool()> progress) {
-  SDB_ASSERT(_vectors.empty());
   _workers = &workers;
   if (!options) {
     return true;
   }
   for (const auto* column : columns.Columns()) {
     for (const auto ann : options->AnnFields(column->Id())) {
-      auto info = *options->GetColumnOptions(ann).ann_info;
-      switch (info.kind) {
-#ifndef IRESEARCH_NO_VECTOR
-        case AnnKind::Ivf:
-          _vectors.push_back(std::make_unique<IvfWriter>(std::move(info)));
-          break;
-        case AnnKind::Hnsw:
-          _vectors.push_back(
-            std::make_unique<HnswWriter>(std::move(info), bases));
-          break;
-#endif
-        default:
-          SDB_UNREACHABLE();
-      }
+#ifdef IRESEARCH_NO_VECTOR
+      SDB_UNREACHABLE();
+#else
       if (!progress()) {
         return false;
       }
       if (!_ctx) {
         _ctx.emplace(columns);
       }
-      _vectors.back()->Compute(*column, *_ctx, donors, workers);
-      if (const auto* clusters =
-            _vectors.back()->ClusterReader(*_ctx, columns)) {
+      auto info = *options->GetColumnOptions(ann).ann_info;
+      if (info.kind == AnnKind::Hnsw) {
+        auto& hnsw = *_hnsw.emplace_back(
+          std::make_unique<HnswWriter>(std::move(info), bases));
+        hnsw.Compute(*column, *_ctx, donors, workers);
+        continue;
+      }
+      SDB_ASSERT(info.kind == AnnKind::Ivf);
+      auto& ivf =
+        *_ivf.emplace_back(std::make_unique<IvfWriter>(std::move(info)));
+      ivf.Compute(*column, *_ctx);
+      if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);
       }
+#endif
     }
   }
   return true;
@@ -140,9 +138,14 @@ bool IndexWriter::Empty() const noexcept {
 }
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
-  for (const auto& vectors : _vectors) {
-    vectors->Flush(*this, *_workers);
+#ifndef IRESEARCH_NO_VECTOR
+  for (const auto& ivf : _ivf) {
+    ivf->Flush(*this);
   }
+  for (const auto& hnsw : _hnsw) {
+    hnsw->Flush(*this, *_workers);
+  }
+#endif
   if (Empty() && !_out && norms.specs.empty()) {
     return {.postings = std::move(postings), .norms = std::move(norms.norms)};
   }

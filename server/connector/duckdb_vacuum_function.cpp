@@ -472,6 +472,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       }
     }
     pg::ProgressMetrics::Add(progress.items_processed, 1);
+    for (const auto* store : {step.storage.get(), step.search_data.get()}) {
+      if (store) {
+        store->AwaitPublished();
+      }
+    }
     SDB_WAIT_ON_FAILURE("pause_vacuum_mid_walk");
   }
 }

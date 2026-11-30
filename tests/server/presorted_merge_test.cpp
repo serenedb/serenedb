@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -27,7 +28,6 @@
 #include <duckdb/common/sorting/presorted_merge.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/main/appender.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <limits>
 #include <random>
 #include <string>
@@ -453,79 +453,76 @@ TEST_F(PresortedMergeTest, MergingInStepsGivesTheSameOrder) {
   }
 }
 
-TEST_F(PresortedMergeTest, PartitionOnSeveralThreadsCutsLikeOnOne) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*_db.instance);
+TEST_F(PresortedMergeTest, PartitionStepsInAnyOrderCutLikePartition) {
   const std::vector<Key> keys{{duckdb::LogicalType::VARCHAR},
                               {duckdb::LogicalType::BIGINT}};
   for (uint64_t seed = 0; seed != 6; ++seed) {
     const auto inputs =
       SortEach(keys, RandomInputs(keys, 3 + seed * 7, 600, 20, seed));
     const auto expected = Expected(keys, inputs);
+    std::vector<idx_t> order(inputs.size());
+    absl::c_iota(order, idx_t{0});
+    std::mt19937_64 gen{seed};
     for (const bool keep_equal_keys : {false, true}) {
       SCOPED_TRACE(absl::StrCat(seed, " ", keep_equal_keys));
       const auto serial = MakeMerge(keys, inputs);
       serial->Partition(16, keep_equal_keys);
-      const auto parallel = MakeMerge(keys, inputs);
-      parallel->Partition(16, keep_equal_keys, scheduler, 4);
-      ASSERT_EQ(serial->PartitionCount(), parallel->PartitionCount());
-      ASSERT_LT(1, parallel->PartitionCount());
+      const auto stepped = MakeMerge(keys, inputs);
+      const auto state = stepped->BeginPartition(16, keep_equal_keys);
+      absl::c_shuffle(order, gen);
+      for (const auto i : order) {
+        stepped->Sample(*state, i);
+      }
+      stepped->Split(*state);
+      absl::c_shuffle(order, gen);
+      for (const auto i : order) {
+        stepped->Locate(*state, i);
+      }
+      stepped->EndPartition(*state);
+      ASSERT_EQ(serial->PartitionCount(), stepped->PartitionCount());
+      ASSERT_LT(1, stepped->PartitionCount());
       std::vector<idx_t> taken(inputs.size());
       size_t at = 0;
-      for (idx_t p = 0; p <= parallel->PartitionCount(); ++p) {
+      for (idx_t p = 0; p <= stepped->PartitionCount(); ++p) {
         idx_t cut = 0;
         for (idx_t i = 0; i != inputs.size(); ++i) {
           EXPECT_EQ(serial->PartitionBegin(p, i),
-                    parallel->PartitionBegin(p, i));
-          cut += parallel->PartitionBegin(p, i);
+                    stepped->PartitionBegin(p, i));
+          cut += stepped->PartitionBegin(p, i);
         }
         ASSERT_LE(at, cut);
         for (; at != cut; ++at) {
           ++taken[expected[at].first];
         }
         for (idx_t i = 0; i != inputs.size(); ++i) {
-          EXPECT_EQ(taken[i], parallel->PartitionBegin(p, i));
+          EXPECT_EQ(taken[i], stepped->PartitionBegin(p, i));
         }
       }
-      EXPECT_EQ(expected, Expand(MergeAll(*parallel)));
-      const auto pooled = MakeMerge(keys, inputs);
-      pooled->Partition(
-        16, keep_equal_keys, scheduler, 4,
-        scheduler.CreateAccount(scheduler.CreateDedicatedPool(2)));
-      ASSERT_EQ(serial->PartitionCount(), pooled->PartitionCount());
-      for (idx_t p = 0; p <= pooled->PartitionCount(); ++p) {
-        for (idx_t i = 0; i != inputs.size(); ++i) {
-          EXPECT_EQ(serial->PartitionBegin(p, i), pooled->PartitionBegin(p, i));
-        }
-      }
+      EXPECT_EQ(expected, Expand(MergeAll(*stepped)));
     }
   }
 }
 
-TEST_F(PresortedMergeTest, FailedReadStopsPartitionOnEveryThreadCount) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(*_db.instance);
+TEST_F(PresortedMergeTest, FailedReadStopsPartition) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   const auto inputs = SortEach(keys, RandomInputs(keys, 12, 300, 100, 5));
-  for (const idx_t threads : {idx_t{1}, idx_t{4}}) {
-    SCOPED_TRACE(threads);
-    duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> sources;
-    for (const auto& rows : inputs) {
-      sources.push_back(duckdb::make_shared_ptr<ValuesInput>(rows));
-    }
-    sources.insert(sources.begin() + 5,
-                   duckdb::make_shared_ptr<FailingInput>());
-    duckdb::PresortedMerge merge{
-      {duckdb::LogicalType::BIGINT},
-      {duckdb::OrderModifiers{duckdb::OrderType::ASCENDING,
-                              duckdb::OrderByNullType::NULLS_LAST}},
-      std::move(sources)};
-    try {
-      merge.Partition(8, false, scheduler, threads);
-      ADD_FAILURE() << "the partition read every input";
-    } catch (const std::exception& e) {
-      EXPECT_NE(std::string_view{e.what()}.find("unreadable input"),
-                std::string_view::npos)
-        << e.what();
-    }
+  duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> sources;
+  for (const auto& rows : inputs) {
+    sources.push_back(duckdb::make_shared_ptr<ValuesInput>(rows));
+  }
+  sources.insert(sources.begin() + 5, duckdb::make_shared_ptr<FailingInput>());
+  duckdb::PresortedMerge merge{
+    {duckdb::LogicalType::BIGINT},
+    {duckdb::OrderModifiers{duckdb::OrderType::ASCENDING,
+                            duckdb::OrderByNullType::NULLS_LAST}},
+    std::move(sources)};
+  try {
+    merge.Partition(8);
+    ADD_FAILURE() << "the partition read every input";
+  } catch (const std::exception& e) {
+    EXPECT_NE(std::string_view{e.what()}.find("unreadable input"),
+              std::string_view::npos)
+      << e.what();
   }
 }
 

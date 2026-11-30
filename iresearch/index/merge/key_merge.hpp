@@ -59,6 +59,9 @@ class KeyOrder {
   const MergeOrder& Order() const noexcept { return *_order; }
 
  private:
+  class ConcatItem;
+  class ExpandItem;
+
   struct Span {
     uint64_t first = std::numeric_limits<uint64_t>::max();
     uint64_t last = 0;
@@ -76,15 +79,9 @@ class KeyOrder {
 
   void PlanParts(const duckdb::PresortedMerge& merge);
 
-  void ConcatOrder();
+  void Place(size_t partition, size_t input, uint64_t begin, uint64_t count);
 
-  bool Expand(const duckdb::PresortedMerge& merge, size_t partition,
-              const MergeProgress& progress);
-
-  void Place(const duckdb::PresortedMerge& merge, size_t partition,
-             std::span<const duckdb::PresortedRun> runs);
-
-  void Finish();
+  void IsolateInputs();
 
   MergeDocMap& _doc_map;
   const std::vector<SortKey>& _spec;

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <iresearch/formats/column/col_reader.hpp>
@@ -35,6 +37,7 @@
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <span>
@@ -241,8 +244,10 @@ TEST_P(InputNormsTest, PermutedNormsFollowTheirRows) {
   const auto rows = merged.Rows();
   {
     irs::ColWriter out{_out.Db(), _out.Tracker("permuted")};
-    irs::MergeNormColumn(out.StreamNormColumn(_column), kNormField, sources,
-                         &merged);
+    ASSERT_TRUE(irs::RunSteps(*irs::MergeNormColumn(out.StreamNormColumn(_column),
+                                                    kNormField, sources,
+                                                    &merged),
+                              [] { return true; }));
     ASSERT_TRUE(out.Commit(rows));
   }
   irs::ColReader reader = irs::tests::OpenColReader(_out, "permuted");
@@ -279,6 +284,117 @@ TEST_P(InputNormsTest, PermutedNormsFollowTheirRows) {
     }
   }
   EXPECT_NE(0, nonzero);
+}
+
+TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
+  constexpr size_t kDocs = irs::kMergeStepRows + 1000;
+  auto dir = MemoryDir();
+  auto options = irs::tests::DefaultWriterOptions();
+  options.column_options = PlainColumns;
+  auto writer =
+    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
+  WriteNormedDocs(*writer,
+                  std::vector<std::string>(kDocs, "alpha beta gamma"));
+  std::vector<std::string> varied(kDocs, "alpha");
+  for (size_t i = 0; i != kDocs; ++i) {
+    for (size_t w = 0; w != i % 7; ++w) {
+      varied[i] += " beta";
+    }
+  }
+  WriteNormedDocs(*writer, varied);
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_LE(2, inputs.size());
+  std::vector<irs::MergeSource> sources;
+  std::vector<uint32_t> live;
+  std::vector<uint64_t> starts;
+  for (const auto* input : inputs) {
+    sources.push_back(irs::MergeSource{.reader = input,
+                                       .col_reader = input->GetColReader(),
+                                       .alive_count = input->live_docs_count()});
+    starts.push_back(live.size());
+    auto norms = input->norms(NormColumnOf(*input));
+    ASSERT_NE(nullptr, norms);
+    for (irs::doc_id_t doc = irs::doc_limits::min();
+         doc <= input->docs_count(); ++doc) {
+      live.push_back(norms->Get(doc));
+    }
+  }
+  const auto rows = live.size();
+  const auto input_of = [&](uint64_t rank) {
+    return static_cast<uint8_t>(absl::c_upper_bound(starts, rank) -
+                                starts.begin() - 1);
+  };
+  std::vector<uint32_t> ranks(rows);
+  std::iota(ranks.begin(), ranks.end(), uint32_t{0});
+  std::vector<uint8_t> interleaved(rows);
+  absl::c_transform(ranks, interleaved.begin(), input_of);
+  std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{5});
+  std::vector<uint32_t> interleaved_ranks(rows);
+  auto next = starts;
+  irs::MergeOrder interleaved_order{sources.size(), rows,
+                                    irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != rows; ++row) {
+    interleaved_ranks[row] = static_cast<uint32_t>(next[interleaved[row]]++);
+    interleaved_order.Set(row, interleaved[row]);
+  }
+  while (interleaved_order.FinishStep()) {
+  }
+  std::vector<uint32_t> permuted_ranks = ranks;
+  std::shuffle(permuted_ranks.begin(), permuted_ranks.end(), std::mt19937{9});
+  irs::MergeOrder permuted_order{sources.size(), rows,
+                                 irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != rows; ++row) {
+    permuted_order.Set(row, input_of(permuted_ranks[row]));
+  }
+  irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+  permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
+  permuted_order.SetPermutation(std::move(permutation));
+  while (permuted_order.FinishStep()) {
+  }
+  const auto column_id = NormColumnOf(*inputs.front());
+  const struct {
+    std::string_view name;
+    const irs::MergeOrder* order;
+    const std::vector<uint32_t>* ranks;
+  } cases[] = {
+    {"concatenated", nullptr, &ranks},
+    {"interleaved", &interleaved_order, &interleaved_ranks},
+    {"permuted", &permuted_order, &permuted_ranks},
+  };
+  auto out = MemoryDir();
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    {
+      irs::ColWriter col{out.Db(), out.Tracker(std::string{c.name})};
+      auto& norms = col.StreamNormColumn(column_id);
+      const auto item =
+        irs::MergeNormColumn(norms, kNormField, sources, c.order);
+      size_t steps = 0;
+      for (auto before = norms.RowCount(); item->Step();
+           before = norms.RowCount()) {
+        ASSERT_LE(norms.RowCount() - before, irs::kMergeStepRows);
+        ++steps;
+      }
+      EXPECT_LT(rows / irs::kMergeStepRows, steps);
+      ASSERT_TRUE(col.Commit(rows));
+    }
+    irs::ColReader merged = irs::tests::OpenColReader(out, std::string{c.name});
+    const auto* column = merged.NormColumn(column_id);
+    ASSERT_NE(nullptr, column);
+    std::vector<uint32_t> actual(rows);
+    for (size_t r = 0; r != column->RegionCount(); ++r) {
+      const auto& region = column->Region(r);
+      for (auto doc = region.first_doc; doc != region.end_doc;) {
+        const auto n = std::min<irs::doc_id_t>(region.end_doc - doc, 4096);
+        column->Decode(doc, n, actual.data() + (doc - irs::doc_limits::min()));
+        doc += n;
+      }
+    }
+    for (uint64_t row = 0; row != rows; ++row) {
+      ASSERT_EQ(live[(*c.ranks)[row]], actual[row]) << "row " << row;
+    }
+  }
 }
 
 TEST_P(InputNormsTest, LiveStatsMatchTheMergedColumn) {

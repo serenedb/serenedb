@@ -46,6 +46,7 @@
 #include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/merge/input_norms.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
@@ -123,19 +124,51 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
   return count;
 }
 
-doc_id_t ComputeDocIds(ManagedVector<doc_id_t>& doc_id_map,
-                       const SubReader& reader, doc_id_t next_id) {
-  doc_id_map.resize(reader.docs_count() + doc_limits::min(), doc_limits::eof());
-  auto mask = MakeGenericDocsMask(reader);
-  VisitLive(mask, doc_limits::min(), LiveEnd(reader),
-            [&](doc_id_t window, std::span<const uint32_t> live) {
-              auto* IRS_RESTRICT out = doc_id_map.data() + window;
-              for (const auto doc : live) {
-                out[doc] = next_id++;
-              }
-            });
-  return next_id;
-}
+class DocIdsItem final : public MergeItem {
+ public:
+  explicit DocIdsItem(MergeDocMap& doc_map) noexcept : _doc_map{doc_map} {}
+
+  bool Step() final {
+    for (; _input != _doc_map.size(); ++_input) {
+      auto& input = _doc_map[_input];
+      const auto& reader = *input.reader;
+      if (_first == doc_limits::min()) {
+        input.remap.base_id = _next;
+        if (reader.live_docs_count() == reader.docs_count()) {
+          _next += static_cast<doc_id_t>(reader.docs_count());
+          continue;
+        }
+        input.remap.id_map.resize(reader.docs_count() + doc_limits::min(),
+                                  doc_limits::eof());
+      }
+      auto mask = MakeGenericDocsMask(reader);
+      const auto end = static_cast<doc_id_t>(
+        std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
+      VisitLive(mask, _first, end,
+                [&](doc_id_t window, std::span<const uint32_t> live) {
+                  auto* IRS_RESTRICT out = input.remap.id_map.data() + window;
+                  for (const auto doc : live) {
+                    out[doc] = _next++;
+                  }
+                });
+      _first = end;
+      if (_first == LiveEnd(reader)) {
+        _first = doc_limits::min();
+        ++_input;
+      }
+      return _input != _doc_map.size();
+    }
+    return false;
+  }
+
+  uint64_t Docs() const noexcept { return _next - doc_limits::min(); }
+
+ private:
+  MergeDocMap& _doc_map;
+  size_t _input = 0;
+  doc_id_t _first = doc_limits::min();
+  doc_id_t _next = doc_limits::min();
+};
 
 std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
                                            uint64_t row_group_size) {
@@ -538,21 +571,12 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
     }
     _segment.docs_count = _key_order->Order().Rows();
   } else {
-    doc_id_t base_id = doc_limits::min();
-    for (auto& input : _doc_map) {
-      const auto& reader = *input.reader;
-      const auto docs_count = reader.docs_count();
-      input.remap.base_id = base_id;
-      if (reader.live_docs_count() == docs_count) {
-        base_id += static_cast<doc_id_t>(docs_count);
-      } else {
-        base_id = ComputeDocIds(input.remap.id_map, reader, base_id);
-      }
-      if (!doc_limits::valid(base_id)) {
-        return false;
-      }
+    DocIdsItem item{_doc_map};
+    if (!RunSteps(item, _progress)) {
+      return false;
     }
-    _segment.docs_count = base_id - doc_limits::min();
+    SDB_ASSERT(item.Docs() == live_docs);
+    _segment.docs_count = item.Docs();
   }
   for (const auto& input : _doc_map) {
     ComputeFieldMeta(_field_meta_map, _index_features, *input.reader,
@@ -667,9 +691,10 @@ bool MergePlan::RunUnit(size_t unit) {
     case MergeUnitKind::Norms: {
       const auto it = _merged_norm_ids.find(work.id);
       SDB_ASSERT(it != _merged_norm_ids.end());
-      MergeNormColumn(_col_writer->StreamNormColumn(it->second), work.id,
-                      _sources, Order());
-      return lap(MergeStep::Norms);
+      return RunSteps(*MergeNormColumn(_col_writer->StreamNormColumn(it->second),
+                                       work.id, _sources, Order()),
+                      _progress) &&
+             lap(MergeStep::Norms);
     }
     case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:

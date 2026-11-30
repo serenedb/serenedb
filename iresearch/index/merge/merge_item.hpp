@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "iresearch/index/merge/merge_progress.hpp"
 
 namespace irs {
+
+inline constexpr uint64_t kMergeStepRows = uint64_t{1} << 16;
 
 class MergeItem {
  public:

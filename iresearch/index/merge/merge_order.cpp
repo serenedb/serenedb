@@ -30,6 +30,8 @@ MergeOrder::MergeOrder(size_t inputs, uint64_t rows, IResourceManager& memory)
   : _narrow{{memory}},
     _wide{{memory}},
     _permutation{{memory}},
+    _checkpoints(inputs, 0),
+    _live(inputs, 0),
     _inputs{inputs} {
   SDB_ASSERT(inputs <= kSortedMergeInputsMax);
   if (inputs > kNarrowInputs) {
@@ -39,16 +41,18 @@ MergeOrder::MergeOrder(size_t inputs, uint64_t rows, IResourceManager& memory)
   }
 }
 
-void MergeOrder::Finish() {
-  std::vector<uint64_t> live(_inputs, 0);
-  _checkpoints.assign(_inputs, 0);
+bool MergeOrder::FinishStep() {
+  SDB_ASSERT(_counted % kCheckpointRows == 0);
+  const auto end = std::min(Rows(), _counted + kCheckpointRows);
   const auto ids = Inputs();
-  for (uint64_t row = 0; row != Rows(); ++row) {
-    ++live[ids[row]];
-    if ((row + 1) % kCheckpointRows == 0) {
-      _checkpoints.insert(_checkpoints.end(), live.begin(), live.end());
-    }
+  for (auto row = _counted; row != end; ++row) {
+    ++_live[ids[row]];
   }
+  if (end - _counted == kCheckpointRows) {
+    _checkpoints.insert(_checkpoints.end(), _live.begin(), _live.end());
+  }
+  _counted = end;
+  return _counted != Rows();
 }
 
 void MergeOrder::LiveRowsBefore(uint64_t row, std::span<uint64_t> live) const {

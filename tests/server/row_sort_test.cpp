@@ -28,6 +28,7 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,8 +102,8 @@ int Compare(const Row& lhs, const Row& rhs, const Shape& shape) {
   return 0;
 }
 
-TEST(RowSortTest, OrdersRowsByEveryKeyLayout) {
-  const std::vector<Shape> shapes{
+std::vector<Shape> Shapes() {
+  return {
     {"integer", {duckdb::LogicalType::INTEGER}, {kAscNullsLast}},
     {"boolean_smallint",
      {duckdb::LogicalType::BOOLEAN, duckdb::LogicalType::SMALLINT},
@@ -120,42 +121,101 @@ TEST(RowSortTest, OrdersRowsByEveryKeyLayout) {
      {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT},
      {kDescNullsFirst, kAscNullsFirst}},
   };
-  constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 904;
-  std::mt19937_64 rng{42};
-  for (const auto& shape : shapes) {
-    SCOPED_TRACE(shape.name);
-    std::vector<Row> rows(kRows);
-    for (auto& row : rows) {
-      for (const auto& type : shape.types) {
-        row.push_back(RandomValue(type, rng));
-      }
-    }
-    duckdb::RowSort sort{shape.types, shape.modifiers, kRows};
-    duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types);
-    for (size_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
-      const auto n = std::min<size_t>(STANDARD_VECTOR_SIZE, kRows - first);
-      chunk.Reset();
-      for (size_t c = 0; c != shape.types.size(); ++c) {
-        for (size_t r = 0; r != n; ++r) {
-          chunk.data[c].Append(rows[first + r][c]);
-        }
-      }
-      chunk.CheckCardinality(n);
-      sort.Append(chunk);
-    }
-    std::vector<duckdb::sel_t> order(kRows);
-    sort.Sort(order);
-    auto seen = order;
-    absl::c_sort(seen);
-    for (size_t i = 0; i != kRows; ++i) {
-      ASSERT_EQ(seen[i], i);
-    }
-    for (size_t i = 1; i != kRows; ++i) {
-      ASSERT_LE(Compare(rows[order[i - 1]], rows[order[i]], shape), 0)
-        << "at " << i;
+}
+
+std::vector<Row> RandomRows(const Shape& shape, size_t count,
+                            std::mt19937_64& rng) {
+  std::vector<Row> rows(count);
+  for (auto& row : rows) {
+    for (const auto& type : shape.types) {
+      row.push_back(RandomValue(type, rng));
     }
   }
+  return rows;
+}
+
+void AppendRows(duckdb::RowSort& sort, const Shape& shape,
+                std::span<const Row> rows) {
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types);
+  for (size_t first = 0; first < rows.size(); first += STANDARD_VECTOR_SIZE) {
+    const auto n = std::min<size_t>(STANDARD_VECTOR_SIZE, rows.size() - first);
+    chunk.Reset();
+    for (size_t c = 0; c != shape.types.size(); ++c) {
+      for (size_t r = 0; r != n; ++r) {
+        chunk.data[c].Append(rows[first + r][c]);
+      }
+    }
+    chunk.CheckCardinality(n);
+    sort.Append(chunk);
+  }
+}
+
+void ExpectOrdered(std::span<const duckdb::sel_t> order,
+                   std::span<const Row> rows, const Shape& shape) {
+  std::vector<duckdb::sel_t> seen{order.begin(), order.end()};
+  absl::c_sort(seen);
+  for (size_t i = 0; i != rows.size(); ++i) {
+    ASSERT_EQ(seen[i], i);
+  }
+  for (size_t i = 1; i != rows.size(); ++i) {
+    ASSERT_LE(Compare(rows[order[i - 1]], rows[order[i]], shape), 0)
+      << "at " << i;
+  }
+}
+
+TEST(RowSortTest, OrdersRowsByEveryKeyLayout) {
+  constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 904;
+  std::mt19937_64 rng{42};
+  for (const auto& shape : Shapes()) {
+    SCOPED_TRACE(shape.name);
+    const auto rows = RandomRows(shape, kRows, rng);
+    duckdb::RowSort sort{shape.types, shape.modifiers, kRows};
+    AppendRows(sort, shape, rows);
+    std::vector<duckdb::sel_t> order(kRows);
+    sort.Sort(order);
+    ExpectOrdered(order, rows, shape);
+  }
+}
+
+TEST(RowSortTest, MergedRunsOrderRowsByEveryKeyLayout) {
+  constexpr size_t kRunRows[] = {1, 3000, STANDARD_VECTOR_SIZE, 517, 6000};
+  constexpr size_t kMergeRows = 777;
+  std::mt19937_64 rng{43};
+  for (const auto& shape : Shapes()) {
+    SCOPED_TRACE(shape.name);
+    size_t total = 0;
+    for (const auto run : kRunRows) {
+      total += run;
+    }
+    const auto rows = RandomRows(shape, total, rng);
+    duckdb::RowSort sort{shape.types, shape.modifiers, total};
+    for (size_t first = 0; const auto run : kRunRows) {
+      AppendRows(sort, shape, std::span{rows}.subspan(first, run));
+      sort.SortRun();
+      sort.SortRun();
+      first += run;
+    }
+    std::vector<duckdb::sel_t> order(total);
+    for (size_t merged = 0; merged != total;) {
+      const auto want = std::min(kMergeRows, total - merged);
+      ASSERT_EQ(want,
+                sort.MergeRuns(std::span{order}.subspan(merged, want)));
+      merged += want;
+    }
+    std::vector<duckdb::sel_t> rest(kMergeRows);
+    EXPECT_EQ(0, sort.MergeRuns(rest));
+    ExpectOrdered(order, rows, shape);
+  }
+}
+
+TEST(RowSortTest, NoRowsMergeIntoNothing) {
+  const auto shape = Shapes().front();
+  duckdb::RowSort sort{shape.types, shape.modifiers, 4};
+  sort.SortRun();
+  std::vector<duckdb::sel_t> order(4);
+  EXPECT_EQ(0, sort.MergeRuns(order));
+  sort.Sort({});
 }
 
 }  // namespace

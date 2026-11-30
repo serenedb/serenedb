@@ -1,0 +1,79 @@
+statement ok
+CREATE TABLE fvc (a INT, b TEXT) SORTED BY (a)
+WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE TABLE fvc_other (id INT)
+WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO fvc VALUES (3, 'c'), (1, 'a'), (2, 'b')
+
+
+query
+SELECT string_agg(a::text, ',' ORDER BY rowid) AS physical FROM fvc;
+----
+physical
+3,1,2
+
+
+statement ok
+SET sdb_faults = 'pause_search_commit_before_irs'
+
+
+connection writer
+statement async ok
+INSERT INTO fvc_other VALUES (1)
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_commit_before_irs:parked'
+
+
+connection flusher
+statement async ok
+VACUUM (FLUSH_TABLE) fvc
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT indexes_processed FROM pg_stat_progress_vacuum
+WHERE relid = 'fvc'::regclass;
+----
+indexes_processed
+1
+
+
+connection reader
+query
+SELECT string_agg(a::text, ',' ORDER BY rowid) AS physical FROM fvc;
+----
+physical
+3,1,2
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_commit_before_irs:release'
+
+
+wait
+
+
+connection default
+query
+SELECT string_agg(a::text, ',' ORDER BY rowid) AS physical FROM fvc;
+----
+physical
+1,2,3
+
+
+connection default
+query
+SELECT count(*) AS n FROM fvc_other;
+----
+n
+1

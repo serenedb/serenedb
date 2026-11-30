@@ -62,7 +62,7 @@ class MergeOrder {
     }
   }
 
-  void Finish();
+  bool FinishStep();
 
   uint64_t Rows() const noexcept { return _narrow.size() + _wide.size(); }
 
@@ -89,6 +89,8 @@ class MergeOrder {
   ManagedVector<uint16_t> _wide;
   ManagedVector<uint32_t> _permutation;
   std::vector<uint64_t> _checkpoints;
+  std::vector<uint64_t> _live;
+  uint64_t _counted = 0;
   size_t _inputs = 0;
 };
 

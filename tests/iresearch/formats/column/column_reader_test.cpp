@@ -8413,7 +8413,8 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
                                                              : 2);
     }
     order.SetPermutation(std::move(permutation));
-    order.Finish();
+    while (order.FinishStep()) {
+    }
     {
       irs::ColWriter out{Db(), dir.Tracker("merged")};
       irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
@@ -8492,7 +8493,8 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   for (uint64_t row = 0; row != kRows; ++row) {
     interleaved_order.Set(row, interleaved[row]);
   }
-  interleaved_order.Finish();
+  while (interleaved_order.FinishStep()) {
+  }
   std::vector<uint32_t> permuted_ranks = ranks;
   std::shuffle(permuted_ranks.begin(), permuted_ranks.end(), std::mt19937{13});
   irs::MergeOrder permuted_order{sources.size(), kRows,
@@ -8503,7 +8505,8 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
   permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
-  permuted_order.Finish();
+  while (permuted_order.FinishStep()) {
+  }
   const struct {
     std::string_view name;
     const irs::MergeOrder* order;

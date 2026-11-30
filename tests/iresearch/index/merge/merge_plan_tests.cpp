@@ -34,8 +34,10 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
+#include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -237,6 +239,110 @@ TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
   ASSERT_TRUE(plan.Prepare(MergePool(1)));
   EXPECT_EQ(irs::kMergeDocsMax, _meta.docs_count);
   EXPECT_FALSE(plan.Units().empty());
+}
+
+class MaskedSegment final : public irs::SubReader {
+ public:
+  MaskedSegment(uint64_t docs, uint64_t every)
+    : _mask{EveryNth(docs, every)} {
+    _meta.docs_count = docs;
+    _meta.live_docs_count = docs - _mask.Count();
+  }
+
+  const irs::SegmentInfo& Meta() const final { return _meta; }
+
+  const irs::DocumentMask* docs_mask() const final { return &_mask; }
+
+  irs::lead::Node::ptr docs_iterator() const final { return {}; }
+
+  std::span<const irs::field_id> field_ids() const final { return {}; }
+
+  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
+    return {};
+  }
+
+  irs::NormReader::ptr norms(irs::field_id) const final { return {}; }
+
+ private:
+  static irs::DocumentMask EveryNth(uint64_t docs, uint64_t every) {
+    irs::DocumentMaskBuilder deleted;
+    for (uint64_t doc = 0; doc < docs; doc += every) {
+      deleted.Add(static_cast<irs::doc_id_t>(doc + irs::doc_limits::min()));
+    }
+    return std::move(deleted).Finish();
+  }
+
+  irs::SegmentInfo _meta;
+  irs::DocumentMask _mask;
+};
+
+TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
+  const MaskedSegment first{2 * irs::kMergeStepRows + 100, 7};
+  const OversizedSegment whole{1000};
+  const MaskedSegment last{3005, 3};
+  const irs::SubReader* const segments[] = {&first, &whole, &last};
+  _doc_map.clear();
+  for (const auto* segment : segments) {
+    _doc_map.emplace_back(segment, irs::IResourceManager::gNoop);
+  }
+  const auto mapped = [&] {
+    uint64_t docs = 0;
+    for (const auto& input : _doc_map) {
+      docs += absl::c_count_if(input.remap.id_map, [](irs::doc_id_t doc) {
+        return !irs::doc_limits::eof(doc);
+      });
+    }
+    return docs;
+  };
+  uint64_t before = 0;
+  uint64_t widest = 0;
+  size_t mapping_steps = 0;
+  const auto out = MemoryDir();
+  auto plan = MakePlan(out, nullptr, [&] {
+    const auto now = mapped();
+    widest = std::max(widest, now - before);
+    mapping_steps += now != before ? 1 : 0;
+    before = now;
+    return true;
+  });
+  ASSERT_TRUE(plan.Prepare(MergePool(1)));
+  const auto masked = first.live_docs_count() + last.live_docs_count();
+  EXPECT_EQ(masked, mapped());
+  EXPECT_LE(widest, irs::kMergeStepRows);
+  EXPECT_LT(2, mapping_steps);
+  EXPECT_EQ(first.live_docs_count() + 1000 + last.live_docs_count(),
+            _meta.docs_count);
+  irs::doc_id_t next = irs::doc_limits::min();
+  for (size_t i = 0; i != std::size(segments); ++i) {
+    SCOPED_TRACE(i);
+    const auto& remap = _doc_map[i].remap;
+    EXPECT_EQ(next, remap.base_id);
+    if (segments[i] == &whole) {
+      EXPECT_TRUE(remap.id_map.empty());
+      next += 1000;
+      continue;
+    }
+    const auto* mask = segments[i]->docs_mask();
+    for (irs::doc_id_t doc = irs::doc_limits::min();
+         doc <= segments[i]->docs_count(); ++doc) {
+      if (mask->Contains(doc)) {
+        ASSERT_TRUE(irs::doc_limits::eof(remap.id_map[doc])) << doc;
+      } else {
+        ASSERT_EQ(next++, remap.id_map[doc]) << doc;
+      }
+    }
+  }
+
+  ResetMerge();
+  _doc_map.clear();
+  for (const auto* segment : segments) {
+    _doc_map.emplace_back(segment, irs::IResourceManager::gNoop);
+  }
+  size_t calls = 0;
+  const auto stopped_out = MemoryDir();
+  auto stopped = MakePlan(stopped_out, nullptr, [&] { return ++calls < 2; });
+  EXPECT_FALSE(stopped.Prepare(MergePool(1)));
+  EXPECT_EQ(2, calls);
 }
 
 TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {

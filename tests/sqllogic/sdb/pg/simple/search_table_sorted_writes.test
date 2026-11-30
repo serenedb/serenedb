@@ -30,7 +30,10 @@ CREATE TABLE stf (k INT, v TEXT) SORTED BY (k)
   WITH (compaction_interval = 0, compaction_floor_segment_bytes = 4096);
 
 statement ok
-INSERT INTO stf SELECT (i * 7919) % 20000, 'v' || i FROM range(20000) t(i);
+INSERT INTO stf SELECT (i * 7919) % 20000, 'v' || i FROM range(10000) t(i);
+
+statement ok
+INSERT INTO stf SELECT (i * 7919) % 20000, 'v' || i FROM range(10000, 20000) t(i);
 
 query
 SELECT count(DISTINCT rowid >> 32) > 1 AS several_units, count(*) FILTER (WHERE prev > k) AS misordered

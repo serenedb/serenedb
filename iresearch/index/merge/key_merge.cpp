@@ -21,7 +21,6 @@
 #include "iresearch/index/merge/key_merge.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/sorting/row_sort.hpp>
 #include <duckdb/common/types.hpp>
@@ -33,6 +32,7 @@
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/function/create_sort_key.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -44,6 +44,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/partition_tasks.hpp"
 #include "iresearch/types.hpp"
@@ -190,67 +191,263 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
   duckdb::ObjectCache* _cache;
 };
 
-bool SortLiveRows(MergeDocMap& doc_map, std::span<const KeyColumn> keys,
-                  const duckdb::vector<duckdb::LogicalType>& types,
-                  duckdb::vector<duckdb::OrderModifiers> modifiers,
-                  uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order,
-                  const MergeProgress& progress) {
-  duckdb::RowSort sort{types, std::move(modifiers), rows};
-  duckdb::DataChunk chunk;
-  chunk.InitializeEmpty(types);
-  std::vector<duckdb::sel_t> live(STANDARD_VECTOR_SIZE +
-                                  doc_limits::kDocsSlack);
-  for (const auto& input : doc_map) {
-    const auto& reader = *input.reader;
-    SegmentKeyReader key_reader{reader, keys, cache};
+class SortedRunsItem final : public MergeItem {
+ public:
+  SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
+                 const duckdb::vector<duckdb::LogicalType>& types,
+                 duckdb::vector<duckdb::OrderModifiers> modifiers,
+                 uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order)
+    : _doc_map{doc_map},
+      _keys{std::move(keys)},
+      _cache{cache},
+      _order{order},
+      _rows{rows},
+      _sort{std::in_place, types, std::move(modifiers), rows},
+      _live(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack),
+      _permutation{{doc_map.get_allocator().Manager()}},
+      _rank_rows{{doc_map.get_allocator().Manager()}} {
+    _chunk.InitializeEmpty(types);
+  }
+
+  bool Step() final {
+    switch (_phase) {
+      case Phase::Read:
+        Read();
+        return true;
+      case Phase::Merge:
+        Merge();
+        return true;
+      case Phase::Assign:
+        return Assign();
+    }
+    SDB_UNREACHABLE();
+  }
+
+ private:
+  enum class Phase : uint8_t { Read, Merge, Assign, };
+
+  void Read() {
+    if (_appended - _sorted >= kMergeStepRows) {
+      SortRun();
+      return;
+    }
+    while (!_reader && _input != _doc_map.size()) {
+      const auto& reader = *_doc_map[_input].reader;
+      if (reader.live_docs_count() != 0) {
+        _reader.emplace(reader, _keys, _cache);
+        _first = doc_limits::min();
+      } else {
+        ++_input;
+      }
+    }
+    if (!_reader) {
+      if (_sorted != _appended) {
+        SortRun();
+        return;
+      }
+      SDB_ASSERT(_appended == _rows);
+      _permutation.resize(_rows);
+      _rank_rows.resize(_rows);
+      _input = 0;
+      _first = doc_limits::min();
+      _phase = Phase::Merge;
+      return;
+    }
+    const auto& reader = *_doc_map[_input].reader;
     auto mask = MakeGenericDocsMask(reader);
-    for (auto first = doc_limits::min(); first < LiveEnd(reader);) {
-      if (!progress()) {
-        return false;
+    const auto count = static_cast<doc_id_t>(
+      std::min<uint64_t>(LiveEnd(reader) - _first, STANDARD_VECTOR_SIZE));
+    const auto alive = mask.FillLive(_first, count, _live.data());
+    if (alive != 0) {
+      _reader->Read(_first - doc_limits::min(), count, _chunk);
+      if (alive != count) {
+        _chunk.Slice(duckdb::SelectionVector{_live.data(), alive}, alive);
       }
-      const auto count = static_cast<doc_id_t>(
-        std::min<uint64_t>(LiveEnd(reader) - first, STANDARD_VECTOR_SIZE));
-      const auto alive = mask.FillLive(first, count, live.data());
-      if (alive != 0) {
-        key_reader.Read(first - doc_limits::min(), count, chunk);
-        if (alive != count) {
-          chunk.Slice(duckdb::SelectionVector{live.data(), alive}, alive);
-        }
-        sort.Append(chunk);
-      }
-      first += count;
+      _sort->Append(_chunk);
+      _appended += alive;
+    }
+    _first += count;
+    if (_first == LiveEnd(reader)) {
+      _reader.reset();
+      ++_input;
     }
   }
-  ManagedVector<uint32_t> permutation{{doc_map.get_allocator().Manager()}};
-  permutation.resize(rows);
-  sort.Sort(permutation);
-  ManagedVector<uint32_t> rank_rows{{doc_map.get_allocator().Manager()}};
-  rank_rows.resize(rows);
-  for (uint32_t row = 0; row != rows; ++row) {
-    rank_rows[permutation[row]] = row;
+
+  void SortRun() {
+    _sort->SortRun();
+    _sorted = _appended;
   }
-  uint32_t rank = 0;
-  for (size_t i = 0; i != doc_map.size(); ++i) {
-    const auto& reader = *doc_map[i].reader;
-    auto* const id_map = doc_map[i].remap.id_map.data();
+
+  void Merge() {
+    const auto count = std::min(_rows - _merged, kMergeStepRows);
+    const auto written = _sort->MergeRuns(
+      std::span{_permutation}.subspan(_merged, count));
+    SDB_ASSERT(written == count);
+    for (auto row = _merged; row != _merged + written; ++row) {
+      _rank_rows[_permutation[row]] = static_cast<uint32_t>(row);
+    }
+    _merged += written;
+    if (_merged == _rows) {
+      _sort.reset();
+      _phase = Phase::Assign;
+    }
+  }
+
+  bool Assign() {
+    const auto& reader = *_doc_map[_input].reader;
+    auto* const id_map = _doc_map[_input].remap.id_map.data();
     auto mask = MakeGenericDocsMask(reader);
-    VisitLive(mask, doc_limits::min(), LiveEnd(reader),
+    const auto end = static_cast<doc_id_t>(
+      std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
+    VisitLive(mask, _first, end,
               [&](doc_id_t window, std::span<const uint32_t> live) {
                 for (const auto doc : live) {
-                  const auto row = rank_rows[rank++];
-                  order.Set(row, i);
+                  const auto row = _rank_rows[_rank++];
+                  _order.Set(row, _input);
                   id_map[window + doc] =
                     static_cast<doc_id_t>(row + doc_limits::min());
                 }
               });
+    _first = end;
+    if (_first != LiveEnd(reader)) {
+      return true;
+    }
+    _first = doc_limits::min();
+    if (++_input != _doc_map.size()) {
+      return true;
+    }
+    SDB_ASSERT(_rank == _rows);
+    _order.SetPermutation(std::move(_permutation));
+    _rank_rows.clear();
+    _rank_rows.shrink_to_fit();
+    return false;
   }
-  SDB_ASSERT(rank == rows);
-  order.SetPermutation(std::move(permutation));
-  order.Finish();
-  return true;
-}
+
+  MergeDocMap& _doc_map;
+  std::vector<KeyColumn> _keys;
+  duckdb::ObjectCache* _cache;
+  MergeOrder& _order;
+  uint64_t _rows;
+  std::optional<duckdb::RowSort> _sort;
+  duckdb::DataChunk _chunk;
+  std::vector<duckdb::sel_t> _live;
+  std::optional<SegmentKeyReader> _reader;
+  ManagedVector<uint32_t> _permutation;
+  ManagedVector<uint32_t> _rank_rows;
+  Phase _phase = Phase::Read;
+  size_t _input = 0;
+  doc_id_t _first = doc_limits::min();
+  uint64_t _appended = 0;
+  uint64_t _sorted = 0;
+  uint64_t _merged = 0;
+  uint64_t _rank = 0;
+};
+
+class FinishOrderItem final : public MergeItem {
+ public:
+  explicit FinishOrderItem(MergeOrder& order) noexcept : _order{order} {}
+
+  bool Step() final { return _order.FinishStep(); }
+
+ private:
+  MergeOrder& _order;
+};
 
 }  // namespace
+
+class KeyOrder::ConcatItem final : public MergeItem {
+ public:
+  explicit ConcatItem(KeyOrder& order) noexcept : _order{order} {}
+
+  bool Step() final {
+    if (_input == _order._doc_map.size()) {
+      return false;
+    }
+    const auto& reader = _order.Reader(_input);
+    if (_first == doc_limits::min()) {
+      _order._isolated[_input] = _next - doc_limits::min();
+    }
+    auto* const id_map = _order._doc_map[_input].remap.id_map.data();
+    auto mask = MakeGenericDocsMask(reader);
+    const auto end = static_cast<doc_id_t>(
+      std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
+    VisitLive(mask, _first, end,
+              [&](doc_id_t window, std::span<const uint32_t> live) {
+                for (const auto doc : live) {
+                  _order._order->Set(_next - doc_limits::min(), _input);
+                  id_map[window + doc] = _next++;
+                }
+              });
+    _first = end;
+    if (_first != LiveEnd(reader)) {
+      return true;
+    }
+    _first = doc_limits::min();
+    return ++_input != _order._doc_map.size();
+  }
+
+ private:
+  KeyOrder& _order;
+  size_t _input = 0;
+  doc_id_t _first = doc_limits::min();
+  doc_id_t _next = doc_limits::min();
+};
+
+class KeyOrder::ExpandItem final : public MergeItem {
+ public:
+  ExpandItem(KeyOrder& order, const duckdb::PresortedMerge& merge,
+             size_t partition)
+    : _order{order},
+      _merge{merge},
+      _partition{partition},
+      _state{merge.BeginMerge(partition)} {}
+
+  bool Step() final {
+    if (_run == _runs.size()) {
+      if (_state->Done()) {
+        return false;
+      }
+      _runs.clear();
+      _run = 0;
+      duckdb::optional_idx unsorted;
+      if (!_merge.Merge(
+            *_state, _runs, STANDARD_VECTOR_SIZE, [] { return true; },
+            unsorted)) {
+        SDB_ASSERT(unsorted.IsValid());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+          ERR_MSG("segment ", _order.Reader(unsorted.GetIndex()).Meta().name,
+                  " is not sorted by the sort key of its merge"));
+      }
+    }
+    for (auto budget = kMergeStepRows; budget != 0 && _run != _runs.size();) {
+      const auto& run = _runs[_run];
+      SDB_ASSERT(run.input < _order._doc_map.size());
+      SDB_ASSERT(_merge.PartitionBegin(_partition, run.input) <= run.begin);
+      SDB_ASSERT(run.begin + run.count <=
+                 _merge.PartitionBegin(_partition + 1, run.input));
+      const auto count = std::min<uint64_t>(budget, run.count - _offset);
+      _order.Place(_partition, static_cast<size_t>(run.input),
+                   run.begin + _offset, count);
+      budget -= count;
+      _offset += count;
+      if (_offset == run.count) {
+        ++_run;
+        _offset = 0;
+      }
+    }
+    return _run != _runs.size() || !_state->Done();
+  }
+
+ private:
+  KeyOrder& _order;
+  const duckdb::PresortedMerge& _merge;
+  size_t _partition;
+  duckdb::unique_ptr<duckdb::PresortedMergeState> _state;
+  duckdb::vector<duckdb::PresortedRun> _runs;
+  size_t _run = 0;
+  uint64_t _offset = 0;
+};
 
 void KeyOrder::PlanParts(const duckdb::PresortedMerge& merge) {
   const auto count = static_cast<size_t>(merge.PartitionCount());
@@ -274,24 +471,6 @@ void KeyOrder::PlanParts(const duckdb::PresortedMerge& merge) {
     _parts[p].end = next;
     _parts[p].spans.resize(_doc_map.size());
   }
-}
-
-void KeyOrder::ConcatOrder() {
-  doc_id_t next = doc_limits::min();
-  for (size_t i = 0; i != _doc_map.size(); ++i) {
-    const auto& reader = Reader(i);
-    auto* const id_map = _doc_map[i].remap.id_map.data();
-    auto mask = MakeGenericDocsMask(reader);
-    _isolated[i] = next - doc_limits::min();
-    VisitLive(mask, doc_limits::min(), LiveEnd(reader),
-              [&](doc_id_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  _order->Set(next - doc_limits::min(), i);
-                  id_map[window + doc] = next++;
-                }
-              });
-  }
-  _order->Finish();
 }
 
 bool KeyOrder::Prepare(size_t partitions, const MergeProgress& progress,
@@ -322,91 +501,90 @@ bool KeyOrder::Prepare(size_t partitions, const MergeProgress& progress,
   }
   _order.emplace(_doc_map.size(), rows, _doc_map.get_allocator().Manager());
   if (keys.empty() || rows == 0) {
-    ConcatOrder();
-    return true;
-  }
-  if (!_presorted) {
-    return SortLiveRows(_doc_map, keys, types, std::move(modifiers), rows,
-                        _cache, *_order, progress);
-  }
-  duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> inputs;
-  for (const auto& input : _doc_map) {
-    inputs.emplace_back(
-      duckdb::make_shared_ptr<SegmentKeys>(*input.reader, keys, _cache));
-  }
-  duckdb::PresortedMerge merge{std::move(types), std::move(modifiers),
-                               std::move(inputs)};
-  merge.Partition(partitions, false, &workers.scheduler, workers.threads,
-                  MergeAccount(workers));
-  PlanParts(merge);
-  std::atomic_bool stopped{false};
-  ForEachPartition(merge.PartitionCount(), workers, [&](size_t partition) {
-    if (!Expand(merge, partition, progress)) {
-      stopped.store(true, std::memory_order_relaxed);
-    }
-  });
-  if (stopped.load(std::memory_order_relaxed)) {
-    return false;
-  }
-  Finish();
-  return true;
-}
-
-bool KeyOrder::Expand(const duckdb::PresortedMerge& merge, size_t partition,
-                      const MergeProgress& progress) {
-  const auto state = merge.BeginMerge(partition);
-  duckdb::vector<duckdb::PresortedRun> runs;
-  while (!state->Done()) {
-    runs.clear();
-    duckdb::optional_idx unsorted;
-    if (!merge.Merge(*state, runs, STANDARD_VECTOR_SIZE, progress, unsorted)) {
-      if (unsorted.IsValid()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-          ERR_MSG("segment ", Reader(unsorted.GetIndex()).Meta().name,
-                  " is not sorted by the sort key of its merge"));
-      }
+    ConcatItem item{*this};
+    if (!RunSteps(item, progress)) {
       return false;
     }
-    Place(merge, partition, runs);
+  } else if (!_presorted) {
+    SortedRunsItem item{_doc_map, std::move(keys), types, std::move(modifiers),
+                        rows,     _cache,          *_order};
+    if (!RunSteps(item, progress)) {
+      return false;
+    }
+  } else {
+    duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> inputs;
+    for (const auto& input : _doc_map) {
+      inputs.emplace_back(
+        duckdb::make_shared_ptr<SegmentKeys>(*input.reader, keys, _cache));
+    }
+    duckdb::PresortedMerge merge{std::move(types), std::move(modifiers),
+                                 std::move(inputs)};
+    const auto partition = merge.BeginPartition(partitions);
+    if (!RunStepsOnEach(_doc_map.size(), workers, progress, [&](size_t input) {
+          merge.Sample(*partition, input);
+          return false;
+        })) {
+      return false;
+    }
     if (!progress()) {
       return false;
     }
+    merge.Split(*partition);
+    if (!RunStepsOnEach(_doc_map.size(), workers, progress, [&](size_t input) {
+          merge.Locate(*partition, input);
+          return false;
+        })) {
+      return false;
+    }
+    if (!progress()) {
+      return false;
+    }
+    merge.EndPartition(*partition);
+    PlanParts(merge);
+    std::vector<std::optional<ExpandItem>> items(merge.PartitionCount());
+    if (!RunStepsOnEach(items.size(), workers, progress, [&](size_t part) {
+          auto& item = items[part];
+          if (!item) {
+            item.emplace(*this, merge, part);
+          }
+          if (item->Step()) {
+            return true;
+          }
+          item.reset();
+          return false;
+        })) {
+      return false;
+    }
+    IsolateInputs();
   }
-  return true;
+  FinishOrderItem finish{*_order};
+  return RunSteps(finish, progress);
 }
 
-void KeyOrder::Place(const duckdb::PresortedMerge& merge, size_t partition,
-                     std::span<const duckdb::PresortedRun> runs) {
+void KeyOrder::Place(size_t partition, size_t input, uint64_t begin,
+                     uint64_t count) {
   SDB_ASSERT(partition < _parts.size());
   auto& part = _parts[partition];
-  for (const auto& run : runs) {
-    SDB_ASSERT(run.input < _doc_map.size());
-    const auto input = static_cast<size_t>(run.input);
-    SDB_ASSERT(merge.PartitionBegin(partition, input) <= run.begin);
-    SDB_ASSERT(run.begin + run.count <=
-               merge.PartitionBegin(partition + 1, input));
-    auto& remap = _doc_map[input].remap;
-    auto& span = part.spans[input];
-    const auto begin = static_cast<doc_id_t>(run.begin + doc_limits::min());
-    const auto end = static_cast<doc_id_t>(begin + run.count);
-    auto mask = MakeGenericDocsMask(*_doc_map[input].reader);
-    VisitLive(mask, begin, end,
-              [&](doc_id_t window, std::span<const uint32_t> live) {
-                for (const auto offset : live) {
-                  const auto doc = static_cast<doc_id_t>(window + offset);
-                  SDB_ASSERT(remap.id_map[doc] == doc_limits::eof());
-                  _order->Set(part.next, input);
-                  remap.id_map[doc] =
-                    static_cast<doc_id_t>(part.next + doc_limits::min());
-                  span.first = std::min(span.first, part.next);
-                  span.last = part.next++;
-                }
-              });
-  }
+  auto& remap = _doc_map[input].remap;
+  auto& span = part.spans[input];
+  const auto first = static_cast<doc_id_t>(begin + doc_limits::min());
+  const auto end = static_cast<doc_id_t>(first + count);
+  auto mask = MakeGenericDocsMask(Reader(input));
+  VisitLive(mask, first, end,
+            [&](doc_id_t window, std::span<const uint32_t> live) {
+              for (const auto offset : live) {
+                const auto doc = static_cast<doc_id_t>(window + offset);
+                SDB_ASSERT(remap.id_map[doc] == doc_limits::eof());
+                _order->Set(part.next, input);
+                remap.id_map[doc] =
+                  static_cast<doc_id_t>(part.next + doc_limits::min());
+                span.first = std::min(span.first, part.next);
+                span.last = part.next++;
+              }
+            });
 }
 
-void KeyOrder::Finish() {
+void KeyOrder::IsolateInputs() {
   SDB_IF_FAILURE("irs::KeyOrder::Finish") {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -428,7 +606,6 @@ void KeyOrder::Finish() {
     }
   }
   _parts = {};
-  _order->Finish();
 }
 
 SortFootprint InputSortFootprint(const SubReader& input,

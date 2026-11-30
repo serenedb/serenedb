@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <duckdb/parallel/task_executor.hpp>
 
+#include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merge_workers.hpp"
 
 namespace irs {
@@ -75,6 +76,22 @@ void ForEachPartition(size_t count, const MergeWorkers& workers,
   ForEachPartition(count, workers.threads, work, [&] {
     return duckdb::TaskExecutor{workers.scheduler, MergeAccount(workers)};
   });
+}
+
+template<typename Step>
+[[nodiscard]] bool RunStepsOnEach(size_t count, const MergeWorkers& workers,
+                                  const MergeProgress& progress,
+                                  const Step& step) {
+  std::atomic_bool stopped{false};
+  ForEachPartition(count, workers, [&](size_t index) {
+    do {
+      if (stopped.load(std::memory_order_relaxed) || !progress()) {
+        stopped.store(true, std::memory_order_relaxed);
+        return;
+      }
+    } while (step(index));
+  });
+  return !stopped.load(std::memory_order_relaxed);
 }
 
 }  // namespace irs

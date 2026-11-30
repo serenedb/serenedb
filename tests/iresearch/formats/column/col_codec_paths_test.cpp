@@ -316,7 +316,8 @@ class ColCodecPathsTest : public TestBase {
     }
     irs::ColumnReader::PointReader cursor{r, col};
     constexpr duckdb::idx_t kOffset = 5;
-    for (const uint64_t step : {uint64_t{1}, uint64_t{7}, uint64_t{97}}) {
+    for (const uint64_t step :
+         {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
       std::vector<uint32_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
         batch.push_back(static_cast<uint32_t>(g));
@@ -1014,7 +1015,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g);
      }},
     {"runs", NullRuns},
+    {"short runs", [](uint64_t g) { return g / 50 % 4 != 0; }},
     {"rare", Rare},
+    {"few", [](uint64_t g) { return g % 700 != 3; }},
     {"frequent", Periodic},
     {"a kind per vector",
      [&](uint64_t g) {
@@ -1038,7 +1041,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g + 1);
      }},
     {"runs", [](uint64_t g) { return g / 211 % 2 == 0; }},
+    {"long runs", [](uint64_t g) { return g / 1500 % 2 == 0; }},
     {"rare", [](uint64_t g) { return g % 61 == 7; }},
+    {"few", [](uint64_t g) { return g % 700 == 5; }},
     {"frequent", [](uint64_t g) { return g % 13 != 5; }},
     {"a kind per vector",
      [&](uint64_t g) {

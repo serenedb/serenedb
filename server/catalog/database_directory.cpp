@@ -84,7 +84,7 @@ Ownership& Owners() {
 }
 
 std::string Owner() {
-  return std::string{backup::PositionSource::Instance().ServerId().Bytes()};
+  return backup::PositionSource::Instance().ServerId().Bytes();
 }
 
 std::string OwnerName(std::string_view content) {

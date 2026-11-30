@@ -20,39 +20,35 @@
 
 #include "server/utils/unique_id.h"
 
-#include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/random/random.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 namespace sdb {
 namespace {
 
-constexpr size_t kTimeBytes = 6;
+constexpr int kRandomBits = 80;
+constexpr auto kRandomMask = (absl::uint128{1} << kRandomBits) - 1;
 
 }  // namespace
 
 UniqueId UniqueId::New() {
-  UniqueId id;
   const auto millis = static_cast<uint64_t>(absl::ToUnixMillis(absl::Now()));
-  for (size_t i = 0; i != kTimeBytes; ++i) {
-    id._bytes[i] = static_cast<uint8_t>(millis >> (8 * (kTimeBytes - 1 - i)));
-  }
   absl::BitGen gen;
-  for (size_t i = kTimeBytes; i != kBytes; ++i) {
-    id._bytes[i] = absl::Uniform<uint8_t>(gen);
-  }
-  return id;
+  return UniqueId{(absl::uint128{millis} << kRandomBits) |
+                  (absl::Uniform<absl::uint128>(gen) & kRandomMask)};
 }
 
 std::optional<UniqueId> UniqueId::FromBytes(std::string_view bytes) {
   if (bytes.size() != kBytes) {
     return std::nullopt;
   }
-  UniqueId id;
-  absl::c_copy(bytes, id._bytes.begin());
-  return id;
+  return UniqueId{absl::MakeUint128(
+    absl::big_endian::Load64(bytes.data()),
+    absl::big_endian::Load64(bytes.data() + sizeof(uint64_t)))};
 }
 
 std::optional<UniqueId> UniqueId::FromHex(std::string_view hex) {
@@ -63,18 +59,14 @@ std::optional<UniqueId> UniqueId::FromHex(std::string_view hex) {
   return FromBytes(bytes);
 }
 
-UniqueId::operator bool() const noexcept {
-  return absl::c_any_of(_bytes, [](uint8_t b) { return b != 0; });
+std::string UniqueId::Bytes() const {
+  std::string bytes(kBytes, '\0');
+  absl::big_endian::Store64(bytes.data(), absl::Uint128High64(_value));
+  absl::big_endian::Store64(bytes.data() + sizeof(uint64_t),
+                            absl::Uint128Low64(_value));
+  return bytes;
 }
 
-uint64_t UniqueId::High() const noexcept {
-  uint64_t high = 0;
-  for (size_t i = 0; i != sizeof(high); ++i) {
-    high = (high << 8) | _bytes[i];
-  }
-  return high;
-}
-
-std::string UniqueId::Hex() const { return absl::BytesToHexString(Bytes()); }
+std::string UniqueId::Hex() const { return absl::StrFormat("%032x", _value); }
 
 }  // namespace sdb

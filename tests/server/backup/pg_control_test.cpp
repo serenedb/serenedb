@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
@@ -178,6 +179,13 @@ TEST(UniqueIdTest, StartsWithItsMillisecondsAndRoundTrips) {
   EXPECT_EQ(id.Hex().size(), 2 * UniqueId::kBytes);
   EXPECT_EQ(UniqueId::FromHex(id.Hex()), id);
   EXPECT_EQ(UniqueId::FromBytes(id.Bytes()), id);
+  EXPECT_EQ(id.Hex(), absl::BytesToHexString(id.Bytes()));
+  const auto fixed = UniqueId::FromHex("0123456789abcdeffedcba9876543210");
+  ASSERT_TRUE(fixed);
+  EXPECT_EQ(fixed->High(), uint64_t{0x0123456789abcdef});
+  EXPECT_EQ(absl::BytesToHexString(fixed->Bytes()),
+            "0123456789abcdeffedcba9876543210");
+  EXPECT_EQ(fixed->Hex(), "0123456789abcdeffedcba9876543210");
   EXPECT_FALSE(UniqueId::FromHex("0123"));
   EXPECT_FALSE(UniqueId::FromHex(std::string(2 * UniqueId::kBytes, 'x')));
   EXPECT_FALSE(UniqueId::FromBytes("short"));

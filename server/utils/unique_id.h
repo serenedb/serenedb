@@ -20,7 +20,8 @@
 
 #pragma once
 
-#include <array>
+#include <absl/numeric/int128.h>
+
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -32,23 +33,25 @@ namespace sdb {
 
 class UniqueId final {
  public:
-  static constexpr size_t kBytes = 16;
+  static constexpr size_t kBytes = sizeof(absl::uint128);
+
+  UniqueId() = default;
 
   static UniqueId New();
   static std::optional<UniqueId> FromBytes(std::string_view bytes);
   static std::optional<UniqueId> FromHex(std::string_view hex);
 
-  explicit operator bool() const noexcept;
-  uint64_t High() const noexcept;
-  std::string_view Bytes() const noexcept {
-    return {reinterpret_cast<const char*>(_bytes.data()), _bytes.size()};
-  }
+  explicit operator bool() const noexcept { return _value != 0; }
+  uint64_t High() const noexcept { return absl::Uint128High64(_value); }
+  std::string Bytes() const;
   std::string Hex() const;
 
   auto operator<=>(const UniqueId&) const = default;
 
  private:
-  std::array<uint8_t, kBytes> _bytes{};
+  explicit UniqueId(absl::uint128 value) noexcept : _value{value} {}
+
+  absl::uint128 _value = 0;
 };
 
 }  // namespace sdb

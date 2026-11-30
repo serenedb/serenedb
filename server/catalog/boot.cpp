@@ -99,9 +99,8 @@ void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
     const auto file =
       fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                           duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
-    const auto bytes = wal_id.Bytes();
-    file->Write(duckdb::QueryContext{}, const_cast<char*>(bytes.data()),
-                bytes.size(), 0);
+    auto bytes = wal_id.Bytes();
+    file->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
     file->Close();
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",
@@ -137,7 +136,7 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
 
 void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
                const UniqueId& server_id) {
-  const auto self = std::string{server_id.Bytes()};
+  const auto self = server_id.Bytes();
   const bool own = owner.content == self;
   if (!own && !owner.content.empty()) {
     SDB_INFO(STARTUP,

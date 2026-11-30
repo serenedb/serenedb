@@ -87,6 +87,7 @@
 #include "gtest/gtest.h"
 #include "hook_file_system.hpp"
 #include "index_dir.hpp"
+#include "scripted_file_system.hpp"
 #include "tests_shared.hpp"
 
 #ifdef SERENEDB_HAVE_JEMALLOC
@@ -595,6 +596,98 @@ TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
     EXPECT_EQ(source[from].byte_size, copied[to].byte_size);
     EXPECT_EQ(source[from].codec, copied[to].codec);
   }
+}
+
+TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
+  constexpr uint32_t kRgSize = 4096;
+  constexpr uint64_t kRows = 3 * kRgSize;
+  constexpr uint64_t kWidth = 65;
+  constexpr irs::field_id kId = 1;
+  const auto check = [&](auto zero, const duckdb::LogicalType& element) {
+    using T = decltype(zero);
+    SCOPED_TRACE(element.ToString());
+    const auto type = duckdb::LogicalType::ARRAY(element, kWidth);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    {
+      irs::ColWriter w{Db(), dir.Tracker("src")};
+      auto& cw =
+        w.OpenColumn(kId, type,
+                     {.row_group_size = kRgSize,
+                      .compression = irs::codecs::CodecType::Uncompressed});
+      for (uint64_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
+        duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
+        auto* values = duckdb::FlatVector::GetDataMutable<T>(
+          duckdb::ArrayVector::GetChildMutable(batch));
+        for (uint64_t i = 0; i < STANDARD_VECTOR_SIZE * kWidth; ++i) {
+          values[i] = static_cast<T>(first * kWidth + i);
+        }
+        duckdb::FlatVector::SetSize(batch, STANDARD_VECTOR_SIZE);
+        cw.Append(batch, STANDARD_VECTOR_SIZE);
+      }
+      w.Commit(0);
+    }
+    irs::ColReader src = irs::tests::OpenColReader(dir, "src");
+    const auto* source = src.Column(kId);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(source->Child(), nullptr);
+    {
+      irs::ColWriter w{Db(), dir.Tracker("dst")};
+      auto& cw = w.OpenColumn(kId, type, {.row_group_size = kRgSize});
+      irs::ReadContext context{src};
+      cw.CopyRows(1, *source, context, 1, kRows - 2);
+      w.Commit(0);
+    }
+    irs::ColReader dst = irs::tests::OpenColReader(dir, "dst");
+    const auto* column = dst.Column(kId);
+    ASSERT_NE(column, nullptr);
+    ASSERT_EQ(column->RowCount(), kRows - 1);
+    ASSERT_NE(column->Child(), nullptr);
+
+    const auto& source_elements = *source->Child();
+    const auto& copied_elements = *column->Child();
+    const auto from = source_elements.Locate(kRgSize * kWidth);
+    const auto to = copied_elements.Locate(kRgSize * kWidth);
+    const auto stop = source_elements.Locate(2 * kRgSize * kWidth).block;
+    ASSERT_NE(from.end % kWidth, 0);
+    ASSERT_LE(to.block + stop - from.block,
+              copied_elements.DataBlocks().size());
+    for (size_t i = 0; i < stop - from.block; ++i) {
+      const auto& original = source_elements.DataBlocks()[from.block + i];
+      const auto& copied = copied_elements.DataBlocks()[to.block + i];
+      EXPECT_EQ(source_elements.DataBlockFirstRow(from.block + i),
+                copied_elements.DataBlockFirstRow(to.block + i));
+      EXPECT_EQ(copied.tuple_count, original.tuple_count);
+      EXPECT_EQ(copied.codec, original.codec);
+      EXPECT_EQ(copied.byte_size, original.byte_size);
+    }
+
+    auto state = column->InitScan(dst.Ctx());
+    for (uint64_t first = 0; first < column->RowCount();) {
+      const auto take =
+        std::min<uint64_t>(column->RowCount() - first, STANDARD_VECTOR_SIZE);
+      duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
+      column->Scan(state, batch, take);
+      batch.Flatten(take);
+      const auto& valid = duckdb::FlatVector::Validity(batch);
+      const auto& child = duckdb::ArrayVector::GetChild(batch);
+      const auto* values = duckdb::FlatVector::GetData<T>(child);
+      for (uint64_t row = 0; row < take; ++row) {
+        const auto source_row = first + row;
+        ASSERT_EQ(valid.RowIsValid(row), source_row != 0);
+        if (source_row != 0) {
+          for (uint64_t i = 0; i < kWidth; ++i) {
+            ASSERT_EQ(values[row * kWidth + i],
+                      static_cast<T>(source_row * kWidth + i));
+          }
+        }
+      }
+      first += take;
+    }
+  };
+  check(float{}, duckdb::LogicalType::FLOAT);
+  check(double{}, duckdb::LogicalType::DOUBLE);
+  check(int32_t{}, duckdb::LogicalType::INTEGER);
+  check(int64_t{}, duckdb::LogicalType::BIGINT);
 }
 
 TEST_F(ColumnReaderTest, CopiesOnlyBlocksInTheForcedCodec) {
@@ -2531,105 +2624,8 @@ TEST_F(ColumnReaderTest, BlobPointReaderHoldsOnlyTheLastValue) {
 #endif
 }
 
-struct PrefetchRange {
-  uint64_t offset = 0;
-  uint64_t size = 0;
-};
-
-class ScriptedMapping final : public duckdb::MemoryMappedFile {
- public:
-  explicit ScriptedMapping(irs::bstring bytes)
-    : MemoryMappedFile{{},
-                       duckdb::FileOpenFlags::FILE_FLAGS_READ,
-                       Reserve(bytes.size()),
-                       static_cast<duckdb::idx_t>(bytes.size())},
-      _bytes{std::move(bytes)} {
-    KeepUntil(size);
-  }
-  ~ScriptedMapping() final { ::munmap(data, Reserved(size)); }
-
-  void Sync() final {}
-  bool Trim(duckdb::idx_t /*offset*/, duckdb::idx_t /*length*/) final {
-    return false;
-  }
-  void Close() final {}
-  void Advise(duckdb::MappedFileAccess /*access*/) final {}
-  void Prefetch(duckdb::idx_t location, duckdb::idx_t nr_bytes) final {
-    prefetched.emplace_back(location, nr_bytes);
-    Load(location / Page(), Pages(location + nr_bytes));
-  }
-  void Evict(duckdb::idx_t /*location*/, duckdb::idx_t /*nr_bytes*/) final {}
-
-  void Drop(uint64_t offset, uint64_t length) {
-    const auto first = offset / Page();
-    const auto end = Pages(std::min<uint64_t>(offset + length, size));
-    ASSERT_EQ(
-      ::madvise(data + first * Page(), (end - first) * Page(), MADV_DONTNEED),
-      0);
-  }
-
-  void KeepUntil(uint64_t end) {
-    const auto all = Pages(size);
-    const auto kept = Pages(std::min<uint64_t>(end, size));
-    Load(0, kept);
-    if (kept != all) {
-      ASSERT_EQ(
-        ::madvise(data + kept * Page(), (all - kept) * Page(), MADV_DONTNEED),
-        0);
-    }
-  }
-
-  std::vector<PrefetchRange> prefetched;
-
- private:
-  static uint64_t Page() noexcept {
-    return static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
-  }
-  static uint64_t Pages(uint64_t bytes) noexcept {
-    return (bytes + Page() - 1) / Page();
-  }
-  static uint64_t Reserved(uint64_t bytes) noexcept {
-    return std::max<uint64_t>(Pages(bytes), 1) * Page();
-  }
-  static duckdb::data_ptr_t Reserve(uint64_t bytes) {
-    auto* const mapped =
-      ::mmap(nullptr, Reserved(bytes), PROT_READ | PROT_WRITE,
-             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    SDB_ENSURE(mapped != MAP_FAILED, "ScriptedMapping: mmap failed");
-    ::madvise(mapped, Reserved(bytes), MADV_NOHUGEPAGE);
-    return static_cast<duckdb::data_ptr_t>(mapped);
-  }
-  void Load(uint64_t first, uint64_t end) noexcept {
-    const auto from = first * Page();
-    const auto to = std::min<uint64_t>(end * Page(), size);
-    if (from < to) {
-      std::memcpy(data + from, _bytes.data() + from, to - from);
-    }
-  }
-
-  irs::bstring _bytes;
-};
-
-class ScriptedFileSystem final : public tests::HookFileSystem {
- public:
-  using HookFileSystem::HookFileSystem;
-
-  duckdb::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& /*path*/) final {
-    return nullptr;
-  }
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
-    const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags /*flags*/,
-    const duckdb::MMapOptions& /*options*/,
-    duckdb::optional_ptr<duckdb::FileOpener> /*opener*/) final {
-    auto mapping = duckdb::make_uniq<ScriptedMapping>(
-      irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, *this, path.path));
-    mapped = mapping.get();
-    return mapping;
-  }
-
-  ScriptedMapping* mapped = nullptr;
-};
+using tests::PrefetchRange;
+using tests::ScriptedFileSystem;
 
 TEST_F(ColumnReaderTest, PointReadsPrefetchTheirBlockUnlessRandomAccess) {
   constexpr uint64_t kRows = 20000;
@@ -6089,6 +6085,222 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   }
 }
 
+TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 65536;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, norm_val(d));
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_EQ(prefetched.size(), 1);
+  prefetched.clear();
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_TRUE(prefetched.empty());
+  reader->Hint(doc(1000), doc(41000));
+  EXPECT_TRUE(prefetched.empty());
+  for (uint64_t d = 30000; d != 30128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+  }
+}
+
+TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 16384;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, norm_val(d));
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_GT(nr->RegionCount(), 1);
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_TRUE(prefetched.empty());
+  reader->Hint(doc(1000), doc(1127));
+  EXPECT_EQ(prefetched.size(), 1);
+  for (uint64_t d = 1000; d != 1128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+  }
+  EXPECT_EQ(reader->Get(doc(30000)), norm_val(30000));
+  prefetched.clear();
+  reader->Hint(doc(1000), doc(1127));
+  EXPECT_TRUE(prefetched.empty());
+}
+
+TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  for (const uint32_t row_group_size : {65536U, 16384U}) {
+    tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+    {
+      irs::ColWriter w{Db(), mem.Tracker("seg")};
+      auto& nw = w.OpenNormColumn(kN, row_group_size);
+      for (uint64_t d = 0; d < kDocs; ++d) {
+        nw.Append(d, norm_val(d));
+      }
+      w.Commit(kDocs);
+    }
+    irs::ColReader r = irs::tests::OpenColReader(mem, "seg");
+    const auto* nr = r.NormColumn(kN);
+    ASSERT_NE(nr, nullptr);
+    ASSERT_FALSE(nr->Paged());
+    const auto reader = irs::MakePersistedNormReader(*nr);
+    reader->Hint(doc(1000), doc(1127));
+    reader->Hint(doc(30000), doc(30127));
+    for (uint64_t d = 1000; d != 1128; ++d) {
+      EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 65536;
+  constexpr irs::field_id kN = 50;
+  constexpr uint32_t kNorm = 7;
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, kNorm);
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_TRUE(prefetched.empty());
+  for (uint64_t d = 30000; d != 30128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), kNorm) << "doc " << d;
+  }
+}
+
+TEST_F(ColumnReaderTest,
+       ANormHintWhoseEpochEndedWhileItReadLeavesItsPagesUnknown) {
+  constexpr uint64_t kDocs = 60000;
+  constexpr uint32_t kRgSize = 65536;
+  constexpr irs::field_id kN = 50;
+  const auto norm_val = [](uint64_t d) {
+    return static_cast<uint32_t>(d + 300);
+  };
+  const auto doc = [](uint64_t d) {
+    return static_cast<irs::doc_id_t>(d + irs::doc_limits::min());
+  };
+
+  tests::IndexDir mem{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), mem.Tracker("seg")};
+    auto& nw = w.OpenNormColumn(kN, kRgSize);
+    for (uint64_t d = 0; d < kDocs; ++d) {
+      nw.Append(d, norm_val(d));
+    }
+    w.Commit(kDocs);
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::ColReader r{Db(),  fs,   mem.Root(),
+                   "seg", true, duckdb::MappedFileAccess::RANDOM};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto* nr = r.NormColumn(kN);
+  ASSERT_NE(nr, nullptr);
+  ASSERT_TRUE(nr->Paged());
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  duckdb::PageResidency::Invalidate();
+  auto& prefetched = fs.mapped->prefetched;
+  prefetched.clear();
+  const auto reader = irs::MakePersistedNormReader(*nr);
+
+  fs.mapped->on_prefetch = [&] {
+    duckdb::PageResidency::Invalidate();
+    EXPECT_TRUE(nr->Residency().Adopt(duckdb::PageResidency::Epoch()));
+  };
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_EQ(prefetched.size(), 1);
+  fs.mapped->on_prefetch = nullptr;
+  prefetched.clear();
+  reader->Hint(doc(30000), doc(30127));
+  EXPECT_EQ(prefetched.size(), 1);
+  for (uint64_t d = 30000; d != 30128; ++d) {
+    EXPECT_EQ(reader->Get(doc(d)), norm_val(d)) << "doc " << d;
+  }
+}
+
 // BlobPointReader: point-read raw bytes of a BLOB column (incl null rows),
 // across row-group boundaries -- the geo/wildcard exact-match access path.
 TEST_F(ColumnReaderTest, BlobPointReaderFetch) {
@@ -8389,6 +8601,15 @@ TEST_F(ColumnReaderTest, FooterBlocksSmallerThanTheirCodecNeedsAreRejected) {
               data_size(8), fetch),
             "Corrupted numeric segment: segment is smaller than its header");
   EXPECT_EQ(ReadWithCorruptedFooter(
+              Db(), duckdb::LogicalType::HUGEINT,
+              {.compression = irs::codecs::CodecType::Dict},
+              [](uint64_t g) {
+                return duckdb::Value::HUGEINT(duckdb::hugeint_t{
+                  static_cast<int64_t>(g % 3), g % 50 * 7919});
+              },
+              data_size(8), fetch),
+            "Corrupted numeric segment: segment is smaller than its header");
+  EXPECT_EQ(ReadWithCorruptedFooter(
               Db(), duckdb::LogicalType::DOUBLE,
               {.compression = irs::codecs::CodecType::Alp},
               [](uint64_t g) {
@@ -8464,6 +8685,39 @@ TEST_F(ColumnReaderTest, Fsst12BlocksWithoutTheirSharedSymbolTableAreRejected) {
                 reader.FetchRow(0, out, 0);
               }),
             "Corrupted text segment: entry is inconsistent");
+}
+
+TEST_F(ColumnReaderTest,
+       Fsst12BlocksThatDisagreeOnTheSizeOfTheirSharedTableAreRejected) {
+  const ValueOf urls = [](uint64_t g) {
+    return duckdb::Value{absl::StrCat("https://example.org/", g % 977, "/item/",
+                                      (g * 7919) % 100003)};
+  };
+  const irs::ColumnWriterOptions fsst12{
+    .compression = irs::codecs::CodecType::Fsst12,
+    .codec_params = {.segment_target = 16 * 1024},
+  };
+  EXPECT_EQ(ReadWithCorruptedFooter(
+              Db(), duckdb::LogicalType::VARCHAR, fsst12, urls,
+              [](irs::ColumnMeta& meta) {
+                ASSERT_GE(meta.data.size(), 2);
+                auto& second = meta.data[1];
+                ASSERT_NE(second.shared_size, 0);
+                ASSERT_EQ(second.shared_offset, meta.data[0].shared_offset);
+                ASSERT_EQ(second.shared_size, meta.data[0].shared_size);
+                --second.shared_size;
+              },
+              [](irs::ColReader& r, const irs::ColumnReader& col) {
+                auto state = col.InitScan(r.Ctx());
+                for (uint64_t pos = 0; pos < col.RowCount();
+                     pos += STANDARD_VECTOR_SIZE) {
+                  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+                  col.Scan(state, out,
+                           std::min<uint64_t>(col.RowCount() - pos,
+                                              STANDARD_VECTOR_SIZE));
+                }
+              }),
+            "Corrupted text segment: symbol table is inconsistent");
 }
 
 TEST_F(ColumnReaderTest,

@@ -539,6 +539,11 @@ void ConnectionContext::ReportIdle() {
   _progress->ReportIdle(pg::IdleState(transaction));
 }
 
+void ConnectionContext::ReportQuery(std::string_view query) {
+  _progress->BeginQuery(query, duckdb::Timestamp::GetCurrentTimestamp().value,
+                        _query_in_transaction);
+}
+
 void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
   if (_transaction) {
     _transaction->PrepareCommit(*this);

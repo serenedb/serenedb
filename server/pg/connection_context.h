@@ -302,6 +302,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   const duckdb::idx_t _login_role_id;
   duckdb::idx_t _session_role_id;
   duckdb::idx_t _effective_role_id;
+  const bool _owns_temporary_objects;
   SideChannel _side_channel;
   const bool _owns_temporary_objects;
   bool _in_transaction_block = false;
@@ -317,6 +318,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   duckdb::transaction_t _transaction_owner = duckdb::MAX_TRANSACTION_ID;
   utils::DrainGate::Pass _commit_pass;
   uint32_t _internal_statements = 0;
+  uint64_t _queries_begun = 0;
   bool _query_in_transaction = false;
   bool _had_query_in_transaction = false;
 };

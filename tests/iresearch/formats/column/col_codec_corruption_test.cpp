@@ -50,7 +50,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <set>
 #include <string>
 #include <vector>
@@ -62,9 +61,9 @@
 
 namespace {
 
+using enum duckdb::CompressionType;
 using duckdb::LogicalType;
 using duckdb::Value;
-using irs::codecs::CodecType;
 
 constexpr irs::field_id kField = 5;
 constexpr std::string_view kSeg = "seg";
@@ -81,7 +80,7 @@ struct Rows {
 struct Case {
   std::string name;
   LogicalType type;
-  CodecType codec;
+  duckdb::CompressionType codec;
   std::function<Value(uint64_t)> value;
   std::set<std::string> rejected;
   bool validity = false;
@@ -146,9 +145,9 @@ class ColCodecCorruptionTest : public TestBase {
     }
     ASSERT_FALSE(target->DataBlocks().empty());
     const auto& block = target->DataBlocks().front();
-    if (c.codec != CodecType::Auto && !c.validity) {
-      ASSERT_EQ(magic_enum::enum_name(block.codec->type),
-                magic_enum::enum_name(c.codec));
+    if (c.codec != COMPRESSION_AUTO && !c.validity) {
+      ASSERT_EQ(duckdb::CompressionTypeToString(block.codec->type),
+                duckdb::CompressionTypeToString(c.codec));
     }
     offset = block.file_offset;
     size = block.byte_size;
@@ -344,7 +343,7 @@ Value Null(const LogicalType& type) { return Value{type}; }
 TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
   Sweep({"for",
          LogicalType::BIGINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>((g * 7919) % 1000) - 500);
          },
@@ -354,7 +353,7 @@ TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"delta for",
          LogicalType::BIGINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>(g * 3 + (g * 7919) % 5));
          },
@@ -364,7 +363,7 @@ TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"constant delta",
          LogicalType::INTEGER,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::INTEGER(1000 + static_cast<int32_t>(g) * 5);
          },
@@ -373,7 +372,7 @@ TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"constant",
          LogicalType::SMALLINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return g < 2048 ? Value::SMALLINT(7)
                            : Value::SMALLINT(static_cast<int16_t>(g % 50));
@@ -384,7 +383,7 @@ TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"hugeint",
          LogicalType::HUGEINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::HUGEINT(
              duckdb::hugeint_t{static_cast<int64_t>((g * 31) % 100000)});
@@ -397,7 +396,7 @@ TEST_F(ColCodecCorruptionTest, BitpackingRejectsDamagedSegments) {
 TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
   Sweep({"bitpacking",
          LogicalType::BIGINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>((g * 7919) % 1000) - 500);
          },
@@ -409,7 +408,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
          /*rows=*/300});
   Sweep({"rle",
          LogicalType::BIGINT,
-         CodecType::Rle,
+         COMPRESSION_RLE,
          [](uint64_t g) { return Value::BIGINT(static_cast<int64_t>(g / 7)); },
          {"Corrupted numeric segment: blocks are inconsistent",
           "Corrupted numeric segment: frame table is inconsistent",
@@ -420,7 +419,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
          /*rows=*/300});
   Sweep({"alp",
          LogicalType::DOUBLE,
-         CodecType::Alp,
+         COMPRESSION_ALP,
          [](uint64_t g) {
            return Value::DOUBLE(static_cast<double>((g * 7919) % 100000) / 100);
          },
@@ -433,7 +432,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
   Sweep(
     {"alprd",
      LogicalType::DOUBLE,
-     CodecType::Alprd,
+     COMPRESSION_ALPRD,
      [](uint64_t g) {
        return Value::DOUBLE(std::sqrt(static_cast<double>(g + 2)));
      },
@@ -449,7 +448,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
      /*rows=*/300});
   Sweep({"alp few values",
          LogicalType::DOUBLE,
-         CodecType::Alp,
+         COMPRESSION_ALP,
          [](uint64_t g) { return Value::DOUBLE(static_cast<double>(g) / 10); },
          {"Corrupted ALP segment: bit width # exceeds #",
           "Corrupted ALP segment: exception count # exceeds vector size #",
@@ -463,7 +462,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
   Sweep(
     {"alprd few values",
      LogicalType::DOUBLE,
-     CodecType::Alprd,
+     COMPRESSION_ALPRD,
      [](uint64_t g) {
        return Value::DOUBLE(std::sqrt(static_cast<double>(g + 2)));
      },
@@ -479,7 +478,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
   Sweep(
     {"alp last vector of one value",
      LogicalType::DOUBLE,
-     CodecType::Alp,
+     COMPRESSION_ALP,
      [](uint64_t g) {
        return g == 100 || g == 200 || g == 300
                 ? Value::DOUBLE(std::sqrt(static_cast<double>(g)) * 1.000001)
@@ -498,7 +497,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
   Sweep(
     {"alprd vectors stored as is",
      LogicalType::DOUBLE,
-     CodecType::Alprd,
+     COMPRESSION_ALPRD,
      [](uint64_t g) {
        auto bits = Mix(g);
        if ((bits >> 52 & 0x7FF) == 0x7FF) {
@@ -518,7 +517,7 @@ TEST_F(ColCodecCorruptionTest, SmallSegmentsRejectDamagedHeaders) {
 TEST_F(ColCodecCorruptionTest, RleRejectsDamagedSegments) {
   Sweep({"bigint",
          LogicalType::BIGINT,
-         CodecType::Rle,
+         COMPRESSION_RLE,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>((g / 37) % 11));
          },
@@ -529,7 +528,7 @@ TEST_F(ColCodecCorruptionTest, RleRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"double",
          LogicalType::DOUBLE,
-         CodecType::Rle,
+         COMPRESSION_RLE,
          [](uint64_t g) {
            return Value::DOUBLE(static_cast<double>((g / 50) % 7) + 0.5);
          },
@@ -540,7 +539,7 @@ TEST_F(ColCodecCorruptionTest, RleRejectsDamagedSegments) {
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"single runs",
          LogicalType::INTEGER,
-         CodecType::Rle,
+         COMPRESSION_RLE,
          [](uint64_t g) {
            return Value::INTEGER(g < 2000 ? static_cast<int32_t>(g / 500)
                                           : static_cast<int32_t>(g % 90));
@@ -556,7 +555,7 @@ TEST_F(ColCodecCorruptionTest, AlpCodecsRejectDamagedSegments) {
   Sweep(
     {"alp double",
      LogicalType::DOUBLE,
-     CodecType::Alp,
+     COMPRESSION_ALP,
      [](uint64_t g) {
        return g % 101 == 0
                 ? Value::DOUBLE(std::sqrt(static_cast<double>(g)) * 1.000001)
@@ -573,7 +572,7 @@ TEST_F(ColCodecCorruptionTest, AlpCodecsRejectDamagedSegments) {
   Sweep(
     {"alp float",
      LogicalType::FLOAT,
-     CodecType::Alp,
+     COMPRESSION_ALP,
      [](uint64_t g) {
        return g % 67 == 0
                 ? Value::FLOAT(std::sqrt(static_cast<float>(g)) * 1.0001F)
@@ -590,7 +589,7 @@ TEST_F(ColCodecCorruptionTest, AlpCodecsRejectDamagedSegments) {
   Sweep(
     {"alprd double",
      LogicalType::DOUBLE,
-     CodecType::Alprd,
+     COMPRESSION_ALPRD,
      [](uint64_t g) {
        return g % 97 == 0 ? Value::DOUBLE(-1e300 * static_cast<double>(g + 1))
                           : Value::DOUBLE(std::sin(static_cast<double>(g)));
@@ -606,7 +605,7 @@ TEST_F(ColCodecCorruptionTest, AlpCodecsRejectDamagedSegments) {
   Sweep(
     {"alprd float",
      LogicalType::FLOAT,
-     CodecType::Alprd,
+     COMPRESSION_ALPRD,
      [](uint64_t g) {
        return g % 89 == 0
                 ? Value::FLOAT(-1e30F * static_cast<float>(g + 1))
@@ -629,7 +628,7 @@ TEST_F(ColCodecCorruptionTest, ValidityCodecsRejectDamagedSegments) {
   Sweep(
     {"sparse nulls",
      LogicalType::BIGINT,
-     CodecType::Bitpacking,
+     COMPRESSION_BITPACKING,
      [&](uint64_t g) {
        return g % 97 == 0 ? Null(LogicalType::BIGINT) : ints(g);
      },
@@ -639,7 +638,7 @@ TEST_F(ColCodecCorruptionTest, ValidityCodecsRejectDamagedSegments) {
      /*validity=*/true});
   Sweep({"null runs",
          LogicalType::BIGINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [&](uint64_t g) {
            return (g / 50) % 4 == 0 ? Null(LogicalType::BIGINT) : ints(g);
          },
@@ -650,7 +649,7 @@ TEST_F(ColCodecCorruptionTest, ValidityCodecsRejectDamagedSegments) {
          /*validity=*/true});
   Sweep({"dense nulls",
          LogicalType::BIGINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [&](uint64_t g) {
            return Mix(g) % 3 == 0 ? Null(LogicalType::BIGINT) : ints(g);
          },
@@ -659,7 +658,7 @@ TEST_F(ColCodecCorruptionTest, ValidityCodecsRejectDamagedSegments) {
   Sweep(
     {"mostly null",
      LogicalType::BIGINT,
-     CodecType::Bitpacking,
+     COMPRESSION_BITPACKING,
      [&](uint64_t g) {
        return g % 50 == 0 ? ints(g) : Null(LogicalType::BIGINT);
      },
@@ -670,14 +669,14 @@ TEST_F(ColCodecCorruptionTest, ValidityCodecsRejectDamagedSegments) {
   Sweep(
     {"roaring booleans",
      LogicalType::BOOLEAN,
-     CodecType::Roaring,
+     COMPRESSION_ROARING,
      [](uint64_t g) { return Value::BOOLEAN(g % 97 == 0); },
      {"Corrupted roaring segment: container data extends into the metadata",
       "Corrupted roaring segment: container metadata extends past the segment",
       "Corrupted roaring segment: metadata offset exceeds the segment"}});
   Sweep({"roaring boolean runs",
          LogicalType::BOOLEAN,
-         CodecType::Roaring,
+         COMPRESSION_ROARING,
          [](uint64_t g) { return Value::BOOLEAN((g / 100) % 2 == 0); },
          {"Corrupted roaring segment: container data extends into the metadata",
           "Corrupted roaring segment: metadata offset exceeds the segment",
@@ -689,7 +688,7 @@ TEST_F(ColCodecCorruptionTest,
        RoaringRejectsMoreContainersThanItsMetadataHolds) {
   const Case c{"roaring booleans",
                LogicalType::BOOLEAN,
-               CodecType::Roaring,
+               COMPRESSION_ROARING,
                [](uint64_t g) { return Value::BOOLEAN(g % 97 == 0); },
                {}};
   const auto path = test_dir() / "col_codec_corruption_roaring_metadata";
@@ -718,12 +717,12 @@ TEST_F(ColCodecCorruptionTest,
 TEST_F(ColCodecCorruptionTest, UncompressedRejectsDamagedSegments) {
   Sweep({"bigint",
          LogicalType::BIGINT,
-         CodecType::Uncompressed,
+         COMPRESSION_UNCOMPRESSED,
          [](uint64_t g) { return Value::BIGINT(static_cast<int64_t>(Mix(g))); },
          {}});
   Sweep({"short strings",
          LogicalType::VARCHAR,
-         CodecType::Uncompressed,
+         COMPRESSION_UNCOMPRESSED,
          [](uint64_t g) { return Value{absl::StrCat("row-", g % 97)}; },
          {"Corrupted uncompressed string segment: dictionary is outside the "
           "segment or overlaps offsets",
@@ -733,7 +732,7 @@ TEST_F(ColCodecCorruptionTest, UncompressedRejectsDamagedSegments) {
   Sweep(
     {"overflow strings",
      LogicalType::VARCHAR,
-     CodecType::Uncompressed,
+     COMPRESSION_UNCOMPRESSED,
      [&](uint64_t g) {
        return g % 400 == 7 ? Value{absl::StrCat("row-", g, "-", long_text)}
                            : Value{absl::StrCat("row-", g)};
@@ -752,7 +751,7 @@ TEST_F(ColCodecCorruptionTest,
        NumericCodecsWithByteLeavesRejectDamagedSegments) {
   Sweep({"lz4",
          LogicalType::BIGINT,
-         CodecType::Lz4,
+         COMPRESSION_LZ4,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>(g % 16) * 1000);
          },
@@ -762,7 +761,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"zstd",
          LogicalType::INTEGER,
-         CodecType::Zstd,
+         COMPRESSION_ZSTD,
          [](uint64_t g) {
            return Value::INTEGER(static_cast<int32_t>(g % 64) * 3);
          },
@@ -772,7 +771,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"delta lz4",
          LogicalType::BIGINT,
-         CodecType::DeltaLz4,
+         COMPRESSION_COL_DELTA_LZ4,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>(g * 5 + g % 3));
          },
@@ -782,7 +781,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"dict zstd",
          LogicalType::BIGINT,
-         CodecType::DictZstd,
+         COMPRESSION_DICT_ZSTD,
          [](uint64_t g) {
            return Value::BIGINT(static_cast<int64_t>(Mix(g % 40) % 100000));
          },
@@ -793,7 +792,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"rle lz4",
          LogicalType::INTEGER,
-         CodecType::RleLz4,
+         COMPRESSION_COL_RLE_LZ4,
          [](uint64_t g) {
            return Value::INTEGER(static_cast<int32_t>((g / 9) % 13));
          },
@@ -804,7 +803,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"rle zstd",
          LogicalType::SMALLINT,
-         CodecType::RleZstd,
+         COMPRESSION_COL_RLE_ZSTD,
          [](uint64_t g) {
            return Value::SMALLINT(static_cast<int16_t>((g / 5) % 7));
          },
@@ -815,7 +814,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted numeric segment: unsupported version #"}});
   Sweep({"hugeint halves",
          LogicalType::HUGEINT,
-         CodecType::Bitpacking,
+         COMPRESSION_BITPACKING,
          [](uint64_t g) {
            return Value::HUGEINT(
              duckdb::hugeint_t{static_cast<int64_t>(g % 4) << 20, Mix(g)});
@@ -846,7 +845,7 @@ TEST_F(ColCodecCorruptionTest,
        TextCodecsWithSymbolTablesRejectDamagedSegments) {
   Sweep({"fsst",
          LogicalType::VARCHAR,
-         CodecType::Fsst,
+         COMPRESSION_FSST,
          TextRow,
          {"Corrupted text segment: entry is inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -857,7 +856,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted text segment: unsupported version #"}});
   Sweep({"fsst12",
          LogicalType::VARCHAR,
-         CodecType::Fsst12,
+         COMPRESSION_COL_FSST12,
          TextRow,
          {"Corrupted text segment: entry is inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -867,7 +866,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted text segment: unsupported version #"}});
   Sweep({"fsst plus",
          LogicalType::VARCHAR,
-         CodecType::FsstPlus,
+         COMPRESSION_COL_FSST_PLUS,
          TextRow,
          {"Corrupted text segment: entry is inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -879,7 +878,7 @@ TEST_F(ColCodecCorruptionTest,
           "Corrupted text segment: unsupported version #"}});
   Sweep({"onpair",
          LogicalType::VARCHAR,
-         CodecType::Onpair,
+         COMPRESSION_COL_ONPAIR,
          TextRow,
          {"Corrupted text segment: entry is inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -893,7 +892,7 @@ TEST_F(ColCodecCorruptionTest,
 TEST_F(ColCodecCorruptionTest, TextCodecsWithByteLeavesRejectDamagedSegments) {
   Sweep({"lz4",
          LogicalType::VARCHAR,
-         CodecType::Lz4,
+         COMPRESSION_LZ4,
          TextRow,
          {"Corrupted text segment: entry lengths are inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -902,7 +901,7 @@ TEST_F(ColCodecCorruptionTest, TextCodecsWithByteLeavesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"zstd",
          LogicalType::VARCHAR,
-         CodecType::Zstd,
+         COMPRESSION_ZSTD,
          TextRow,
          {"Corrupted text segment: entry lengths are inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -911,7 +910,7 @@ TEST_F(ColCodecCorruptionTest, TextCodecsWithByteLeavesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"zxc",
          LogicalType::VARCHAR,
-         CodecType::Zxc,
+         COMPRESSION_ZXC,
          TextRow,
          {"Corrupted text segment: entry lengths are inconsistent",
           "Corrupted text segment: frame is inconsistent",
@@ -987,7 +986,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
   damaged(
     {"an fsst length that runs past the data, read by rows of its group",
      LogicalType::VARCHAR,
-     CodecType::Fsst,
+     COMPRESSION_FSST,
      [](uint64_t g) {
        return Value{absl::StrCat("tenant-", Mix(g) % 100000, "/item-", g % 7)};
      },
@@ -1011,7 +1010,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
   damaged(
     {"an fsst_plus prefix id longer than the rest of its frame",
      LogicalType::VARCHAR,
-     CodecType::FsstPlus,
+     COMPRESSION_COL_FSST_PLUS,
      [](uint64_t g) {
        return g + 1 == kRows
                 ? Value{"x"}
@@ -1043,7 +1042,7 @@ TEST_F(ColCodecCorruptionTest,
   const Case c{
     "fsst",
     LogicalType::VARCHAR,
-    CodecType::Fsst,
+    COMPRESSION_FSST,
     [](uint64_t g) {
       return Value{absl::StrCat("tenant-", Mix(g) % 100000, "/item-", g % 7)};
     },
@@ -1105,7 +1104,7 @@ TEST_F(ColCodecCorruptionTest,
 TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
   Sweep({"dict lz4",
          LogicalType::VARCHAR,
-         CodecType::DictLz4,
+         COMPRESSION_DICT_LZ4,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1117,7 +1116,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict lz4 without nulls",
          LogicalType::VARCHAR,
-         CodecType::DictLz4,
+         COMPRESSION_DICT_LZ4,
          TextWithoutNulls,
          {"Corrupted numeric segment: frame table is inconsistent",
           "Corrupted numeric segment: header is inconsistent",
@@ -1130,7 +1129,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict zstd",
          LogicalType::VARCHAR,
-         CodecType::DictZstd,
+         COMPRESSION_DICT_ZSTD,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1142,7 +1141,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict zxc",
          LogicalType::VARCHAR,
-         CodecType::DictZxc,
+         COMPRESSION_DICT_ZXC,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1154,7 +1153,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict fsst",
          LogicalType::VARCHAR,
-         CodecType::DictFsst,
+         COMPRESSION_DICT_FSST,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1168,7 +1167,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict fsst12",
          LogicalType::VARCHAR,
-         CodecType::DictFsst12,
+         COMPRESSION_COL_DICT_FSST12,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1181,7 +1180,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict fsst plus",
          LogicalType::VARCHAR,
-         CodecType::DictFsstPlus,
+         COMPRESSION_COL_DICT_FSST_PLUS,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1195,7 +1194,7 @@ TEST_F(ColCodecCorruptionTest, TextDictionariesRejectDamagedSegments) {
           "Corrupted text segment: unsupported version #"}});
   Sweep({"dict onpair",
          LogicalType::VARCHAR,
-         CodecType::DictOnpair,
+         COMPRESSION_COL_DICT_ONPAIR,
          RepeatedText,
          {"Corrupted numeric segment: header is inconsistent",
           "Corrupted numeric segment: unsupported version #",
@@ -1253,12 +1252,12 @@ TEST_F(ColCodecCorruptionTest,
   };
   valueless({"no nulls",
              LogicalType::VARCHAR,
-             CodecType::DictLz4,
+             COMPRESSION_DICT_LZ4,
              TextWithoutNulls,
              {}},
             "Corrupted text segment: header is inconsistent");
   valueless(
-    {"nulls", LogicalType::VARCHAR, CodecType::DictLz4, RepeatedText, {}},
+    {"nulls", LogicalType::VARCHAR, COMPRESSION_DICT_LZ4, RepeatedText, {}},
     "Corrupted text segment: dictionary code is out of range");
 }
 
@@ -1266,7 +1265,7 @@ TEST_F(ColCodecCorruptionTest,
        UncompressedStringsRejectAHeaderOrOffsetOutOfRange) {
   const Case c{"short strings",
                LogicalType::VARCHAR,
-               CodecType::Uncompressed,
+               COMPRESSION_UNCOMPRESSED,
                [](uint64_t g) { return Value{absl::StrCat("row-", g % 97)}; },
                {}};
   const auto damaged = [&](std::string_view name, uint64_t at, uint32_t value,
@@ -1309,7 +1308,8 @@ TEST_F(ColCodecCorruptionTest,
 }
 
 TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
-  const Case c{"onpair", LogicalType::VARCHAR, CodecType::Onpair, TextRow, {}};
+  const Case c{
+    "onpair", LogicalType::VARCHAR, COMPRESSION_COL_ONPAIR, TextRow, {}};
   const auto path = test_dir() / "col_codec_corruption_onpair_padding";
   std::filesystem::create_directories(path);
   uint64_t offset = 0;
@@ -1379,8 +1379,8 @@ TEST_F(ColCodecCorruptionTest, TextHeadersRejectAnImpossibleLocalDictionary) {
       EXPECT_EQ(absl::StrJoin(messages, "\n"),
                 "Corrupted text segment: header is inconsistent");
     };
-  const Case zstd{"zstd", LogicalType::VARCHAR, CodecType::Zstd, TextRow, {}};
-  const Case fsst{"fsst", LogicalType::VARCHAR, CodecType::Fsst, TextRow, {}};
+  const Case zstd{"zstd", LogicalType::VARCHAR, COMPRESSION_ZSTD, TextRow, {}};
+  const Case fsst{"fsst", LogicalType::VARCHAR, COMPRESSION_FSST, TextRow, {}};
   using irs::codecs::FrameDictionary;
   damaged(zstd, [](irs::codecs::Header& h) {
     h.flags = FrameDictionary::Local;
@@ -1405,7 +1405,7 @@ TEST_F(ColCodecCorruptionTest, TextHeadersRejectAnImpossibleLocalDictionary) {
 
 TEST_F(ColCodecCorruptionTest, FsstPlusPrefixesWithoutASymbolTableAreRefused) {
   const Case c{
-    "fsst_plus", LogicalType::VARCHAR, CodecType::FsstPlus, TextRow, {}};
+    "fsst_plus", LogicalType::VARCHAR, COMPRESSION_COL_FSST_PLUS, TextRow, {}};
   const auto path = test_dir() / "col_codec_corruption_fsst_plus_prefixes";
   std::filesystem::create_directories(path);
   uint64_t offset = 0;
@@ -1438,8 +1438,8 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsOfEntriesWithoutFramesAreRefused) {
   const auto empty = [](uint64_t g) {
     return g % 3 == 0 ? Null(LogicalType::VARCHAR) : Value{""};
   };
-  for (const auto codec : {CodecType::Lz4, CodecType::DictLz4}) {
-    const Case c{std::string{magic_enum::enum_name(codec)},
+  for (const auto codec : {COMPRESSION_LZ4, COMPRESSION_DICT_LZ4}) {
+    const Case c{duckdb::CompressionTypeToString(codec),
                  LogicalType::VARCHAR,
                  codec,
                  empty,

@@ -64,7 +64,6 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -75,6 +74,8 @@
 #include <vector>
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 uint64_t RequestedRows() {
   static const uint64_t rows = [] {
@@ -197,76 +198,76 @@ struct Rows2 {
 
 struct ColArm {
   const char* name;
-  irs::codecs::CodecType codec;
+  duckdb::CompressionType codec;
   uint8_t level;
 };
 
 constexpr ColArm kNumArms[] = {
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"bitpacking", irs::codecs::CodecType::Bitpacking, 0},
-  {"rle", irs::codecs::CodecType::Rle, 0},
-  {"alp", irs::codecs::CodecType::Alp, 0},
-  {"alprd", irs::codecs::CodecType::Alprd, 0},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"zstd", irs::codecs::CodecType::Zstd, 0},
-  {"delta", irs::codecs::CodecType::Delta, 0},
-  {"delta_lz4", irs::codecs::CodecType::DeltaLz4, 0},
-  {"delta_zstd", irs::codecs::CodecType::DeltaZstd, 0},
-  {"rle_lz4", irs::codecs::CodecType::RleLz4, 0},
-  {"rle_zstd", irs::codecs::CodecType::RleZstd, 0},
-  {"dict", irs::codecs::CodecType::Dict, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_zstd", irs::codecs::CodecType::DictZstd, 0},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"bitpacking", COMPRESSION_BITPACKING, 0},
+  {"rle", COMPRESSION_RLE, 0},
+  {"alp", COMPRESSION_ALP, 0},
+  {"alprd", COMPRESSION_ALPRD, 0},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"zstd", COMPRESSION_ZSTD, 0},
+  {"delta", COMPRESSION_COL_DELTA, 0},
+  {"delta_lz4", COMPRESSION_COL_DELTA_LZ4, 0},
+  {"delta_zstd", COMPRESSION_COL_DELTA_ZSTD, 0},
+  {"rle_lz4", COMPRESSION_COL_RLE_LZ4, 0},
+  {"rle_zstd", COMPRESSION_COL_RLE_ZSTD, 0},
+  {"dict", COMPRESSION_COL_DICT, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_zstd", COMPRESSION_DICT_ZSTD, 0},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 constexpr ColArm kColArms[] = {
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"dict_fsst", irs::codecs::CodecType::DictFsst, 0},
-  {"fsst", irs::codecs::CodecType::Fsst, 0},
-  {"dict_fsst_plus", irs::codecs::CodecType::DictFsstPlus, 0},
-  {"fsst_plus", irs::codecs::CodecType::FsstPlus, 0},
-  {"dict_onpair", irs::codecs::CodecType::DictOnpair, 0},
-  {"onpair", irs::codecs::CodecType::Onpair, 0},
-  {"dict_fsst12", irs::codecs::CodecType::DictFsst12, 0},
-  {"fsst12", irs::codecs::CodecType::Fsst12, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_lz4_hc2", irs::codecs::CodecType::DictLz4, 2},
-  {"dict_lz4_hc4", irs::codecs::CodecType::DictLz4, 4},
-  {"dict_lz4_hc6", irs::codecs::CodecType::DictLz4, 6},
-  {"dict_lz4_hc9", irs::codecs::CodecType::DictLz4, 9},
-  {"dict_lz4_hc12", irs::codecs::CodecType::DictLz4, 12},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"lz4_hc4", irs::codecs::CodecType::Lz4, 4},
-  {"lz4_hc6", irs::codecs::CodecType::Lz4, 6},
-  {"lz4_hc9", irs::codecs::CodecType::Lz4, 9},
-  {"lz4_hc12", irs::codecs::CodecType::Lz4, 12},
-  {"dict_zstd1", irs::codecs::CodecType::DictZstd, 1},
-  {"dict_zstd2", irs::codecs::CodecType::DictZstd, 2},
-  {"dict_zstd3", irs::codecs::CodecType::DictZstd, 3},
-  {"dict_zstd6", irs::codecs::CodecType::DictZstd, 6},
-  {"dict_zstd9", irs::codecs::CodecType::DictZstd, 9},
-  {"dict_zstd12", irs::codecs::CodecType::DictZstd, 12},
-  {"dict_zstd15", irs::codecs::CodecType::DictZstd, 15},
-  {"dict_zstd19", irs::codecs::CodecType::DictZstd, 19},
-  {"zstd1", irs::codecs::CodecType::Zstd, 1},
-  {"zstd3", irs::codecs::CodecType::Zstd, 3},
-  {"zstd6", irs::codecs::CodecType::Zstd, 6},
-  {"zstd9", irs::codecs::CodecType::Zstd, 9},
-  {"zstd12", irs::codecs::CodecType::Zstd, 12},
-  {"zstd19", irs::codecs::CodecType::Zstd, 19},
-  {"dict_zxc1", irs::codecs::CodecType::DictZxc, 1},
-  {"dict_zxc2", irs::codecs::CodecType::DictZxc, 2},
-  {"dict_zxc3", irs::codecs::CodecType::DictZxc, 3},
-  {"dict_zxc4", irs::codecs::CodecType::DictZxc, 4},
-  {"dict_zxc5", irs::codecs::CodecType::DictZxc, 5},
-  {"dict_zxc6", irs::codecs::CodecType::DictZxc, 6},
-  {"dict_zxc7", irs::codecs::CodecType::DictZxc, 7},
-  {"zxc1", irs::codecs::CodecType::Zxc, 1},
-  {"zxc3", irs::codecs::CodecType::Zxc, 3},
-  {"zxc5", irs::codecs::CodecType::Zxc, 5},
-  {"zxc7", irs::codecs::CodecType::Zxc, 7},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
+  {"fsst", COMPRESSION_FSST, 0},
+  {"dict_fsst_plus", COMPRESSION_COL_DICT_FSST_PLUS, 0},
+  {"fsst_plus", COMPRESSION_COL_FSST_PLUS, 0},
+  {"dict_onpair", COMPRESSION_COL_DICT_ONPAIR, 0},
+  {"onpair", COMPRESSION_COL_ONPAIR, 0},
+  {"dict_fsst12", COMPRESSION_COL_DICT_FSST12, 0},
+  {"fsst12", COMPRESSION_COL_FSST12, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_lz4_hc2", COMPRESSION_DICT_LZ4, 2},
+  {"dict_lz4_hc4", COMPRESSION_DICT_LZ4, 4},
+  {"dict_lz4_hc6", COMPRESSION_DICT_LZ4, 6},
+  {"dict_lz4_hc9", COMPRESSION_DICT_LZ4, 9},
+  {"dict_lz4_hc12", COMPRESSION_DICT_LZ4, 12},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"lz4_hc4", COMPRESSION_LZ4, 4},
+  {"lz4_hc6", COMPRESSION_LZ4, 6},
+  {"lz4_hc9", COMPRESSION_LZ4, 9},
+  {"lz4_hc12", COMPRESSION_LZ4, 12},
+  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
+  {"dict_zstd2", COMPRESSION_DICT_ZSTD, 2},
+  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
+  {"dict_zstd6", COMPRESSION_DICT_ZSTD, 6},
+  {"dict_zstd9", COMPRESSION_DICT_ZSTD, 9},
+  {"dict_zstd12", COMPRESSION_DICT_ZSTD, 12},
+  {"dict_zstd15", COMPRESSION_DICT_ZSTD, 15},
+  {"dict_zstd19", COMPRESSION_DICT_ZSTD, 19},
+  {"zstd1", COMPRESSION_ZSTD, 1},
+  {"zstd3", COMPRESSION_ZSTD, 3},
+  {"zstd6", COMPRESSION_ZSTD, 6},
+  {"zstd9", COMPRESSION_ZSTD, 9},
+  {"zstd12", COMPRESSION_ZSTD, 12},
+  {"zstd19", COMPRESSION_ZSTD, 19},
+  {"dict_zxc1", COMPRESSION_DICT_ZXC, 1},
+  {"dict_zxc2", COMPRESSION_DICT_ZXC, 2},
+  {"dict_zxc3", COMPRESSION_DICT_ZXC, 3},
+  {"dict_zxc4", COMPRESSION_DICT_ZXC, 4},
+  {"dict_zxc5", COMPRESSION_DICT_ZXC, 5},
+  {"dict_zxc6", COMPRESSION_DICT_ZXC, 6},
+  {"dict_zxc7", COMPRESSION_DICT_ZXC, 7},
+  {"zxc1", COMPRESSION_ZXC, 1},
+  {"zxc3", COMPRESSION_ZXC, 3},
+  {"zxc5", COMPRESSION_ZXC, 5},
+  {"zxc7", COMPRESSION_ZXC, 7},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 uint32_t SegmentTarget() {
@@ -709,7 +710,7 @@ void PrintSegmentInfo(const ColArm& arm, const ColSeg& seg) {
   irs::BlockWindow window{};
   uint64_t row = 0;
   for (const auto& block : seg.col->DataBlocks()) {
-    std::string key{magic_enum::enum_name(block.codec->type)};
+    std::string key{duckdb::CompressionTypeToString(block.codec->type)};
     if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
       window = seg.col->Locate(row, window);
       auto segment = seg.col->OpenSegment(window.block, ctx);
@@ -752,7 +753,7 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
                  static_cast<unsigned long long>(row),
                  static_cast<unsigned long long>(block.tuple_count),
                  static_cast<unsigned long long>(block.byte_size),
-                 std::string{magic_enum::enum_name(block.codec->type)}.c_str(),
+                 duckdb::CompressionTypeToString(block.codec->type).c_str(),
                  info.c_str());
     row += block.tuple_count;
   }

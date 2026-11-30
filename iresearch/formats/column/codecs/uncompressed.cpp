@@ -241,7 +241,7 @@ constexpr DecompressionFunction kFixedSizeDecompression{
 
 template<typename T, bool kStats = true>
 constexpr Codec kFixedSize{
-  .type = CodecType::Uncompressed,
+  .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<FixedSizeBytes<T>, FixedSizeAppender<T, kStats>>, 1},
   .decompression = kFixedSizeDecompression<T>,
 };
@@ -383,7 +383,7 @@ constexpr DecompressionFunction kValidityDecompression{
 };
 
 constexpr Codec kValidity{
-  .type = CodecType::Uncompressed,
+  .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<ValidityBytes, ValidityAppender>, 1},
   .decompression = kValidityDecompression,
 };
@@ -636,7 +636,7 @@ constexpr DecompressionFunction kStringDecompression{
 };
 
 constexpr Codec kString{
-  .type = CodecType::Uncompressed,
+  .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<nullptr, StringAppender>, 1},
   .decompression = kStringDecompression,
 };

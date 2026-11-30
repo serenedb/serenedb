@@ -138,7 +138,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Absent() const;
   bool Opened() const noexcept { return !_root.empty(); }
   bool Remote() const noexcept { return _remote; }
-  bool ReadOnly() const noexcept { return !_writes; }
 
   void Open();
 

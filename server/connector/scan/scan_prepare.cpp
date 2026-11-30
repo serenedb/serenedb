@@ -76,28 +76,29 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
   }
   if (!g.stats_barrier.Released()) {
     absl::Cleanup abandon = [&g] { g.stats_barrier.Abandon(); };
-    for (ScanUnits::Range range; g.prepare.ClaimOne(range);) {
-      for (; range.next != range.end; ++range.next) {
-        const auto seg = g.prepare[range.next].seg;
-        EnsureSegmentQuery(g, &l, seg);
-        SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
-          if (seg + 1 == g.total_segments) {
-            THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    for (;;) {
+      const auto seg = g.prepare_next.fetch_add(1, std::memory_order_relaxed);
+      if (seg >= g.total_segments) {
+        break;
+      }
+      EnsureSegmentQuery(g, &l, seg);
+      SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
+        if (seg + 1 == g.total_segments) {
+          THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        }
+      }
+      if (g.stats_barrier.Arrive()) {
+        if (g.collector) {
+          const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
+          g.collector->Finish();
+          if (g.profile) {
+            g.profile->AddStats(ElapsedTicks(start));
+          }
+          if (g.ScanExplain()) {
+            g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
           }
         }
-        if (g.stats_barrier.Arrive()) {
-          if (g.collector) {
-            const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
-            g.collector->Finish();
-            if (g.profile) {
-              g.profile->AddStats(ElapsedTicks(start));
-            }
-            if (g.ScanExplain()) {
-              g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
-            }
-          }
-          g.stats_barrier.Release(input);
-        }
+        g.stats_barrier.Release(input);
       }
     }
     std::move(abandon).Cancel();

@@ -47,12 +47,7 @@ using FooterWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
 using FooterReader =
   absl::FunctionRef<void(duckdb::BinaryDeserializer&, uint64_t)>;
 
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out);
-
 uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write);
-
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes);
 
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, FooterReader read);

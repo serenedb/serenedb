@@ -147,32 +147,17 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
   }
 }
 
-uint32_t WalkRowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end,
-                       uint64_t budget, uint64_t& rgs) {
-  if (from >= end) {
-    return from;
-  }
-  auto i = from;
-  for (auto run = g.units.RunOf(from); i < end && rgs < budget; ++run) {
-    for (const auto run_end = std::min(end, g.units.RunEnd(run));
-         i < run_end && rgs < budget; ++i) {
-      const auto unit = g.units.At(run, i);
-      rgs += unit.rg_end - unit.rg_begin;
-    }
-  }
-  return i;
-}
-
 uint64_t RowGroups(const ScanGlobalState& g, uint32_t from, uint32_t end) {
-  uint64_t rgs = 0;
-  WalkRowGroups(g, from, end, std::numeric_limits<uint64_t>::max(), rgs);
-  return rgs;
+  return g.units.GroupsBefore(end) - g.units.GroupsBefore(from);
 }
 
 uint32_t AheadUnits(const ScanGlobalState& g, uint32_t from, uint32_t end,
                     uint64_t budget) {
-  uint64_t rgs = 0;
-  return WalkRowGroups(g, from, end, budget, rgs);
+  if (from >= end || budget == 0) {
+    return from;
+  }
+  return std::min(end,
+                  g.units.UnitsCovering(g.units.GroupsBefore(from) + budget));
 }
 
 void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {

@@ -46,7 +46,6 @@ class SegmentNorms final {
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
-  const duckdb::InputFile* File() const noexcept { return _file.get(); }
   const NormColumnReader* Column(field_id id) const noexcept;
   NormReader::ptr Reader(field_id id) const;
 

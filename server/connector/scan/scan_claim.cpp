@@ -79,8 +79,12 @@ irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
 void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _workers = std::max(workers, 1U);
   _left = std::make_unique<std::atomic_uint32_t[]>(segments);
+  _run_groups.reserve(_runs.size() + 1);
+  _run_groups.push_back(0);
   for (const auto& run : _runs) {
     _left[run.seg].store(run.count, std::memory_order_relaxed);
+    _run_groups.push_back(_run_groups.back() +
+                          (run.whole ? run.groups->Count() : run.count));
   }
 }
 
@@ -570,12 +574,6 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     OrderUnits(g, std::move(keys));
   } else {
     g.units.Slice();
-  }
-  if (g.stats_stage) {
-    for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
-      g.prepare.AddSegment(seg, g.segments[seg].groups, {}, true);
-    }
-    g.prepare.Seal(g.total_segments, g.workers);
   }
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;

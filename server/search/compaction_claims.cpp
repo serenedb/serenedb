@@ -131,14 +131,4 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   return {this, std::move(candidates)};
 }
 
-auto CompactionClaims::All(std::span<const irs::SegmentView> segments)
-  -> Claim {
-  irs::Compaction candidates;
-  candidates.reserve(segments.size());
-  for (const auto& segment : segments) {
-    candidates.push_back(&segment);
-  }
-  return {nullptr, std::move(candidates)};
-}
-
 }  // namespace sdb::search

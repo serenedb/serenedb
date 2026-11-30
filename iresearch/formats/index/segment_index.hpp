@@ -65,7 +65,6 @@ class SegmentIndex final {
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
   }
-  const duckdb::InputFile* File() const noexcept { return _file.get(); }
 
   PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);

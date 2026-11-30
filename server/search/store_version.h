@@ -95,7 +95,6 @@ class StoreVersion {
   void SealView();
 
   std::span<const irs::SegmentView> Segments() const noexcept { return _views; }
-  size_t Find(uint64_t id) const noexcept;
   uint64_t Docs() const noexcept { return _docs; }
   uint64_t LiveDocs() const noexcept { return _live; }
   uint64_t PatchedDocs() const noexcept { return _patched; }

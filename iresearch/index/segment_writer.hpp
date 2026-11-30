@@ -125,7 +125,6 @@ class SegmentWriter {
   void Start(uint64_t id);
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return _tracker.has_value(); }
-  uint64_t Id() const noexcept { return _id; }
   doc_id_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
     return limits.memory <= MemoryActive() || limits.docs < _docs + batch;
@@ -176,7 +175,6 @@ class SegmentWriter {
     return KeepsColumns() ? nullptr : _col_writer.get();
   }
   size_t MemoryActive() const noexcept;
-  size_t MemoryReserved() const noexcept;
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
   }

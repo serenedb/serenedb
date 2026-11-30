@@ -111,11 +111,6 @@ size_t SegmentWriter::MemoryActive() const noexcept {
   return _removed.ByteSize() + _fields.MemoryActive();
 }
 
-size_t SegmentWriter::MemoryReserved() const noexcept {
-  return sizeof(SegmentWriter) + _removed.ByteCapacity() +
-         _fields.MemoryReserved();
-}
-
 bool SegmentWriter::Remove(doc_id_t doc) noexcept {
   if (!doc_limits::valid(doc) || _docs <= doc - doc_limits::min()) {
     return false;

@@ -20,23 +20,11 @@
 
 #include "iresearch/index/segment_directory.hpp"
 
-#include <duckdb/common/path.hpp>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
 
 namespace irs {
-
-SegmentDirectory::SegmentDirectory(duckdb::DatabaseInstance& db,
-                                   duckdb::FileSystem& fs, std::string root,
-                                   std::shared_ptr<ReleasedSegments> released,
-                                   bool pack)
-  : _db{db},
-    _fs{fs},
-    _root{std::move(root)},
-    _released{std::move(released)},
-    _remote{duckdb::Path::IsRemote(_root)},
-    _pack{pack} {}
 
 SegmentFileHold::SegmentFileHold(
   std::shared_ptr<const SegmentDirectory> directory, uint64_t number,

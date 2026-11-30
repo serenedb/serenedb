@@ -221,15 +221,6 @@ StoreVersion::StoreVersion(const StoreVersion& other)
     layout{other.layout},
     memory_end{other.memory_end} {}
 
-size_t StoreVersion::Find(uint64_t id) const noexcept {
-  for (size_t i = 0; i != entries.size(); ++i) {
-    if (entries[i]->Id() == id) {
-      return i;
-    }
-  }
-  return entries.size();
-}
-
 void StoreVersion::SealView() {
   _views.clear();
   _views.reserve(entries.size());

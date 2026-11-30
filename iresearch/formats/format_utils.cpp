@@ -84,32 +84,6 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
   deserializer.End();
 }
 
-uint32_t WriteFooterImpl(duckdb::BufferedFileWriter& out,
-                         const FooterWriter* write) {
-  const uint32_t data_crc32c = out.Checksum();
-  const auto begin = out.Position();
-  duckdb::BinarySerializer serializer{out};
-  serializer.Begin();
-  serializer.WritePropertyWithDefault<uint32_t>(kFieldDataCrc32c, "data_crc32c",
-                                                data_crc32c, 0);
-  if (write) {
-    serializer.WriteObject(kFieldMeta, "meta",
-                           [&](duckdb::BinarySerializer& meta) {
-                             SDB_IF_FAILURE("irs::FooterMetaUnpacked") {
-                               (*write)(meta);
-                               return;
-                             }
-                             WritePackedMeta(meta, out, *write);
-                           });
-  }
-  serializer.End();
-  const auto size = out.Position() - begin;
-  SDB_ENSURE(size <= std::numeric_limits<uint32_t>::max(), "footer of ", size,
-             " bytes does not fit its 32-bit length");
-  out.Write<uint32_t>(out.Checksum());
-  return static_cast<uint32_t>(size);
-}
-
 void CheckSize(const duckdb::InputFile& file, std::string_view name,
                FileSizes sizes) {
   if (file.GetSize() != sizes.file) {
@@ -120,8 +94,33 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
   }
 }
 
-Footer ReadFooterImpl(const duckdb::InputFile& file, std::string_view name,
-                      FileSizes sizes, const FooterReader* read) {
+}  // namespace
+
+uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write) {
+  const uint32_t data_crc32c = out.Checksum();
+  const auto begin = out.Position();
+  duckdb::BinarySerializer serializer{out};
+  serializer.Begin();
+  serializer.WritePropertyWithDefault<uint32_t>(kFieldDataCrc32c, "data_crc32c",
+                                                data_crc32c, 0);
+  serializer.WriteObject(kFieldMeta, "meta",
+                         [&](duckdb::BinarySerializer& meta) {
+                           SDB_IF_FAILURE("irs::FooterMetaUnpacked") {
+                             write(meta);
+                             return;
+                           }
+                           WritePackedMeta(meta, out, write);
+                         });
+  serializer.End();
+  const auto size = out.Position() - begin;
+  SDB_ENSURE(size <= std::numeric_limits<uint32_t>::max(), "footer of ", size,
+             " bytes does not fit its 32-bit length");
+  out.Write<uint32_t>(out.Checksum());
+  return static_cast<uint32_t>(size);
+}
+
+Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
+                  FileSizes sizes, FooterReader read) {
   CheckSize(file, name, sizes);
   const auto length = file.GetSize();
   const uint64_t footer_len = sizes.footer;
@@ -153,12 +152,10 @@ Footer ReadFooterImpl(const duckdb::InputFile& file, std::string_view name,
     footer.data_expected_crc32c =
       deserializer.ReadPropertyWithExplicitDefault<uint32_t>(kFieldDataCrc32c,
                                                              "data_crc32c", 0);
-    if (read) {
-      deserializer.ReadObject(kFieldMeta, "meta",
-                              [&](duckdb::BinaryDeserializer& meta) {
-                                ReadMeta(meta, stream, *read, footer.data_len);
-                              });
-    }
+    deserializer.ReadObject(kFieldMeta, "meta",
+                            [&](duckdb::BinaryDeserializer& meta) {
+                              ReadMeta(meta, stream, read, footer.data_len);
+                            });
     deserializer.End();
   } catch (const duckdb::SerializationException& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -168,26 +165,6 @@ Footer ReadFooterImpl(const duckdb::InputFile& file, std::string_view name,
   }
   file.Evict(footer.data_len, footer_and_crc);
   return footer;
-}
-
-}  // namespace
-
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out) {
-  return WriteFooterImpl(out, nullptr);
-}
-
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write) {
-  return WriteFooterImpl(out, &write);
-}
-
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes) {
-  return ReadFooterImpl(file, name, sizes, nullptr);
-}
-
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read) {
-  return ReadFooterImpl(file, name, sizes, &read);
 }
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,

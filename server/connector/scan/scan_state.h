@@ -139,7 +139,6 @@ class ScanUnits {
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
 
   uint32_t Size() const noexcept { return _size; }
-  ScanUnit operator[](uint32_t i) const noexcept { return At(RunOf(i), i); }
   ScanUnit At(uint32_t run, uint32_t i) const noexcept {
     const auto& span = _runs[run];
     SDB_ASSERT(span.first <= i && i < span.first + span.count);
@@ -152,6 +151,28 @@ class ScanUnits {
   }
   uint32_t RunEnd(uint32_t run) const noexcept {
     return _runs[run].first + _runs[run].count;
+  }
+  uint64_t GroupsBefore(uint32_t i) const noexcept {
+    if (i == _size) {
+      return _run_groups.back();
+    }
+    const auto run = RunOf(i);
+    const auto& span = _runs[run];
+    return _run_groups[run] + (span.whole ? 0 : i - span.first);
+  }
+  uint32_t UnitsCovering(uint64_t groups) const noexcept {
+    if (groups == 0) {
+      return 0;
+    }
+    if (groups > _run_groups.back()) {
+      return _size;
+    }
+    const auto last = groups - 1;
+    const auto run = static_cast<uint32_t>(
+      absl::c_upper_bound(_run_groups, last) - _run_groups.begin() - 1);
+    const auto& span = _runs[run];
+    return span.first + 1 +
+           (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
   }
   uint32_t Claimed() const noexcept {
     return _slices[std::min<size_t>(_next.load(std::memory_order_relaxed),
@@ -168,14 +189,6 @@ class ScanUnits {
 
   bool Claim(Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
-  bool ClaimOne(Range& range) noexcept {
-    const auto next = _next.fetch_add(1, std::memory_order_relaxed);
-    if (next >= Size()) {
-      return false;
-    }
-    range = {next, next + 1};
-    return true;
-  }
   template<typename KeysOf, typename Unknown, typename Pruned>
   bool ClaimOrdered(Range& range, uint32_t& run, KeysOf&& keys_of,
                     Unknown&& unknown, Pruned&& pruned) {
@@ -289,6 +302,7 @@ class ScanUnits {
   }
 
   std::vector<Run> _runs;
+  std::vector<uint64_t> _run_groups;
   std::vector<uint32_t> _live;
   uint32_t _size = 0;
   std::vector<uint32_t> _slices;
@@ -474,7 +488,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
-  ScanUnits prepare;
+  std::atomic_uint32_t prepare_next{0};
   ScanBarrier stats_barrier;
 
   ScanShape shape = ScanShape::Stream;

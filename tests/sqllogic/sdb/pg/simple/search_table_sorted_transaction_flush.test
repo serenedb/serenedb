@@ -1,0 +1,61 @@
+statement ok
+CREATE TABLE stx (id BIGINT, k INT, v TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 16384);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO stx SELECT i, (i * 7919) % 800, 'v' || i FROM range(0, 400) t(i);
+
+query
+SELECT count(*) FILTER (WHERE prev > k) > 0 AS unsorted
+FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM stx);
+----
+unsorted
+t
+
+statement ok
+UPDATE stx SET v = 'p' || id WHERE id % 10 = 0;
+
+statement ok
+UPDATE stx SET k = k + 1000 WHERE id % 13 = 0;
+
+statement ok
+DELETE FROM stx WHERE id % 7 = 0;
+
+statement ok
+INSERT INTO stx SELECT i, (i * 7919) % 800, 'v' || i FROM range(400, 800) t(i);
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM stx);
+----
+units	misordered
+1	0
+
+statement ok
+UPDATE stx SET v = 'q' || id WHERE id % 10 = 5;
+
+statement ok
+DELETE FROM stx WHERE id % 11 = 0;
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE k <> (id * 7919) % 800 + CASE WHEN id < 400 AND id % 13 = 0 THEN 1000 ELSE 0 END OR v <> CASE WHEN id % 10 = 5 THEN 'q' || id WHEN id < 400 AND id % 10 = 0 THEN 'p' || id ELSE 'v' || id END OR id % 11 = 0 OR (id < 400 AND id % 7 = 0)) AS wrong
+FROM stx;
+----
+n	wrong
+675	0
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM stx);
+----
+units	misordered
+1	0
+
+statement ok
+DROP TABLE stx;

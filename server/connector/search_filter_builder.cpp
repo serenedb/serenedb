@@ -392,10 +392,16 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
                                   : term_dict::ElementKind(info.logical_type)};
 }
 
-duckdb::LogicalTypeId FieldTermType(const SearchColumnInfo& info) {
+bool TermsAreBytes(const SearchColumnInfo& info) {
+  const auto& analyzer = *info.tokenizer.analyzer;
+  if (analyzer.type() == irs::Type<irs::analysis::WildcardTokenizer>::id()) {
+    return irs::utils::downCast<irs::analysis::WildcardTokenizer>(analyzer)
+      .BinaryTerms();
+  }
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
-  return pool ? pool->Config().term_type
-              : term_dict::ElementKind(info.logical_type);
+  return (pool ? pool->Config().term_type
+               : term_dict::ElementKind(info.logical_type)) ==
+         duckdb::LogicalTypeId::BLOB;
 }
 
 void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {

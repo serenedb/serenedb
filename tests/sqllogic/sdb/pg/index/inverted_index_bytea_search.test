@@ -916,6 +916,18 @@ rows
 {1,2}
 
 statement ok
+INSERT INTO bl VALUES (3, ['\xc3a9'::bytea])
+
+query
+SELECT 'like' AS form, list(id ORDER BY id) AS ids FROM bl_idx WHERE l @@ ts_like('_')
+UNION ALL SELECT 'wildcard', list(id ORDER BY id) FROM bl_idx WHERE l @@ to_tsquery('?')
+ORDER BY form
+----
+form	ids
+like	{1}
+wildcard	{1}
+
+statement ok
 CREATE TABLE bd(id INTEGER PRIMARY KEY, a VARCHAR, b BYTEA, e FLOAT[3])
 
 statement ok

@@ -50,7 +50,7 @@ Filters to rows where the indexed `column` satisfies a [`TSQUERY`](../../data_ty
 
 Each returns a [`TSQUERY`](../../data_types/tsquery.md). A bare string literal is also a valid `TSQUERY` — it is tokenized by the column's [dictionary](../../statements/create_text_search_dictionary/index.md) (multi-token input uses `OR` semantics), unless its whole text is a [query expression](../../data_types/tsquery.md#query-text).
 
-A column's terms are bytes when the column is `BYTEA`, unless its dictionary turns the bytes into text, and when its dictionary turns text into bytes, as `(lambda x: encode(x))` does. Patterns and edit distances count the bytes of byte terms and the characters of text terms.
+A column's terms are bytes when the column is `BYTEA`, unless its dictionary turns the bytes into text, and when its dictionary turns text into bytes, as `(lambda x: encode(x))` does. The terms of a [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md) dictionary are those of the tokenizer it wraps. Patterns and edit distances count the bytes of byte terms and the characters of text terms.
 
 | Function | Description |
 | :--- | :--- |

@@ -1773,15 +1773,36 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<RoaringScanState>(segment);
 }
 
+bool ContainersHaveNulls(const RoaringScanState& scan, idx_t start,
+                         idx_t count) {
+  for (idx_t container = start / kContainerSize;
+       container * kContainerSize < start + count; ++container) {
+    const auto metadata = scan.container_metadata[container];
+    if (metadata.type == ContainerType::Bitset) {
+      return true;
+    }
+    const idx_t rows =
+      std::min<idx_t>(scan.count - container * kContainerSize, kContainerSize);
+    if (metadata.nulls ? metadata.count != 0 : metadata.count != rows) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void ScanValidity(const ColumnSegment&, ColumnScanState& state,
                   idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
                   duckdb::ScanVectorType scan_type) {
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
     result.Flatten();
   }
-  ScanPartial(
-    state.scan_state->Cast<RoaringScanState>(), state.GetPositionInSegment(),
-    duckdb::FlatVector::ValidityMutable(result), result_offset, scan_count);
+  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  const auto start = state.GetPositionInSegment();
+  if (!ContainersHaveNulls(scan, start, scan_count)) {
+    return;
+  }
+  ScanPartial(scan, start, duckdb::FlatVector::ValidityMutable(result),
+              result_offset, scan_count);
 }
 
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,

@@ -195,6 +195,23 @@ class ColCodecPathsTest : public TestBase {
         pos += take;
       }
     }
+    {
+      auto state = col.InitScan(r.Ctx());
+      std::vector<duckdb::Vector> kept;
+      kept.reserve((c.rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
+      for (uint64_t pos = 0; pos < c.rows; pos += STANDARD_VECTOR_SIZE) {
+        col.Scan(state, kept.emplace_back(c.type, STANDARD_VECTOR_SIZE),
+                 std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE));
+      }
+      for (size_t v = 0; v < kept.size(); ++v) {
+        const uint64_t pos = v * STANDARD_VECTOR_SIZE;
+        const auto take =
+          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
+        for (duckdb::idx_t k = 0; k < take; ++k) {
+          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, kept[v], k, pos + k));
+        }
+      }
+    }
     for (const uint64_t skip : {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
                                 uint64_t{c.rg_size + 100}}) {
       auto state = col.InitScan(r.Ctx());

@@ -114,7 +114,7 @@ bool AnyRunsSql(const Children& children) {
 
 TokenizerOptions Clone(const TokenizerOptions& cfg) {
   return std::visit(
-    []<typename Options>(const Options& options) -> TokenizerOptions {
+    [&]<typename Options>(const Options& options) -> TokenizerOptions {
       Options copy;
       const auto from = utils::FieldsOf(options);
       const auto to = utils::FieldsOf(copy);

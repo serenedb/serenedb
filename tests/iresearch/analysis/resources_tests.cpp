@@ -86,11 +86,11 @@ TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
 }
 
 irs::analysis::BoundTokenizerOptions KeywordConfig() {
-  return {
+  return {{
     .config = irs::KeywordTokenizer::Options{},
     .input = duckdb::LogicalTypeId::VARCHAR,
     .term_type = duckdb::LogicalTypeId::VARCHAR,
-  };
+  }};
 }
 
 TokenizerPoolRef GetPool(duckdb::DatabaseInstance& db, std::string_view key) {

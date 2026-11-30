@@ -248,7 +248,7 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
       stream, sdb::catalog::BuildVersions().written);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
   } catch (const irs::SqlException& e) {
-    EXPECT_STREQ(e.what(), "search log: rows longer than their chunks");
+    EXPECT_STREQ(e.what(), "search WAL: rows longer than their chunks");
   }
 }
 

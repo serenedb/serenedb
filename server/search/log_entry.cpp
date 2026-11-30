@@ -53,7 +53,7 @@ namespace {
 
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("search log: ", what));
+                  ERR_MSG("search WAL: ", what));
 }
 
 void WriteMask(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,

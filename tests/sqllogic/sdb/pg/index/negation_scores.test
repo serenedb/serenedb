@@ -307,3 +307,65 @@ ORDER BY id;
 ----
 id
 6
+
+
+statement ok
+CREATE TABLE ngh (id INT PRIMARY KEY, body TEXT NOT NULL, geo GEOMETRY('OGC:CRS84') NOT NULL);
+
+
+statement ok
+CREATE INDEX ngh_idx ON ngh USING inverted (id, body ngs_d, geo ngs_s2);
+
+
+statement ok
+INSERT INTO ngh VALUES (1, 'dot', 'POINT(37.616 55.704)'), (2, 'dot', 'GEOMETRYCOLLECTION EMPTY'),
+  (3, 'dot', 'POINT(10 10)'), (4, 'fig', 'GEOMETRYCOLLECTION EMPTY');
+
+
+query
+SELECT id, BM25(ngh_idx.tableoid) AS score FROM ngh_idx
+WHERE NOT (body @@ 'dot' AND (ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0 OR body @@ 'fig'))
+ORDER BY id;
+----
+id	score
+3	0
+4	0
+
+
+query
+SELECT id FROM ngh_idx
+WHERE NOT (body @@ 'dot' AND (ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0 OR body @@ 'fig'))
+ORDER BY id;
+----
+id
+3
+4
+
+
+query
+SELECT id, BM25(ngh_idx.tableoid) AS score FROM ngh_idx
+WHERE NOT (body @@ 'dot' AND ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) BETWEEN 0.0 AND 500.0)
+ORDER BY id;
+----
+id	score
+3	0
+4	0
+
+
+query
+SELECT id, BM25(ngh_idx.tableoid) AS score FROM ngh_idx
+WHERE NOT (body @@ 'dot' AND (ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0)::score('constant(2)'))
+ORDER BY id;
+----
+id	score
+3	0
+4	0
+
+
+query
+SELECT id, BM25(ngh_idx.tableoid) AS score FROM ngh_idx
+WHERE NOT (body @@ 'fig' OR (body @@ 'dot' AND ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0))
+ORDER BY id;
+----
+id	score
+3	0

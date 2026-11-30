@@ -596,18 +596,12 @@ bool ComparesGeoDistance(const duckdb::Expression& expr) {
   return found;
 }
 
-// A geometry without a centroid makes the distance UNKNOWN, so its FALSE
-// rows are exactly the inverted range.
-bool IsGeoDistanceRange(const duckdb::Expression& expr) {
-  switch (expr.GetExpressionType()) {
-    case duckdb::ExpressionType::COMPARE_LESSTHAN:
-    case duckdb::ExpressionType::COMPARE_GREATERTHAN:
-    case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return ComparesGeoDistance(expr);
-    default:
-      return false;
-  }
+bool ContainsGeoDistance(const duckdb::Expression& expr) {
+  return TryGetGeoDistanceCall(expr) ||
+         duckdb::ExpressionIterator::AnyChild(
+           expr, [](const duckdb::Expression& child) {
+             return ContainsGeoDistance(child);
+           });
 }
 
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
@@ -749,11 +743,14 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
 }
 
 bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
+  if (ContainsGeoDistance(expr)) {
+    return true;
+  }
   if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
     return IsStrictDisjunct(
       *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
   }
-  return IsStrictDisjunct(expr) || IsNullTest(expr) || IsGeoDistanceRange(expr);
+  return IsStrictDisjunct(expr) || IsNullTest(expr);
 }
 
 absl::Status FromNotFalse(BoolTarget group, const FilterContext& ctx,
@@ -855,7 +852,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (markers.empty() && !has_nullable_group) ||
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
-               IsGeoDistanceRange(*child);
+               ContainsGeoDistance(*child);
       }));
     true_or_unknown = !whole && is_and &&
                       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
@@ -897,7 +894,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (excludes && IsGeoDistanceRange(*child)) {
+    if (excludes && ContainsGeoDistance(*child)) {
       if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
         return s;
       }

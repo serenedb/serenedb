@@ -101,6 +101,13 @@ Did you mean "evcr_att.ledger"?
 
 
 connection c_evcr_att user=evcr_att password=evcr_pw
+statement error
+CREATE VIEW evcr_att.deferred WITH (defer_binding = true) AS SELECT * FROM evcr_secret.ledger;
+----
+db error: ERROR: unrecognized parameter "defer_binding"
+
+
+connection c_evcr_att user=evcr_att password=evcr_pw
 statement ok
 DROP VIEW evcr_tv;
 

@@ -484,15 +484,15 @@ QUERY PLAN
 │ Projections:                                                                                                                                           │
 │ CASE  WHEN ((#1 > 1)) THEN ("error"('More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row., │
 │ Use "SET scalar_subquery_error_on_multiple_rows=false" to revert to previous behavior of returning a random row.')) ELSE #0 END                        │
-│ ~1 row                                                                                                                                                 │
+│ ??? rows                                                                                                                                               │
 ╰────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────╯
 ╭─ UNGROUPED_AGGREGATE ──────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────╮
 │ Aggregates: "first"(#0), count_star()                                                                                                                  │
-│ ~1 row                                                                                                                                                 │
+│ ??? rows                                                                                                                                               │
 ╰────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────╯
 ╭─ SECURE_VIEW ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────╮
 │ View: edb_read_cfg                                                                                                                                     │
-│ ~1,000 rows                                                                                                                                            │
+│ ??? rows                                                                                                                                               │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 
@@ -503,7 +503,7 @@ EXPLAIN SELECT v FROM edb_rows('-x');
 QUERY PLAN
 ╭─ SECURE_VIEW ──╮
 │ View: edb_rows │
-│ ~1,000 rows    │
+│ ??? rows       │
 ╰────────────────╯
 
 
@@ -516,52 +516,48 @@ QUERY PLAN
 │ CTE Name: __duckdb_delim_46        │
 │ Table Index: 46                    │
 │ Execution Mode: PIPELINE_DEPENDENT │
-│ ~0 rows                            │
+│ ??? rows                           │
 ╰──────────────────┬─────────────────╯
                    ├─────────────────────────────────────────╮
 ╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴────────────────────╮
 │ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0  │
-│ Projections: s                     │  │ ~0 rows                                 │
+│ Projections: s                     │  │ ??? rows                                │
 │ ~2 rows                            │  ╰────────────────────┬────────────────────╯
 ╰────────────────────────────────────╯  ╭─ CTE ──────────────┴────────────────────╮
                                         │ CTE Name: __duckdb_delim_dedup_44       │
                                         │ Table Index: 44                         │
                                         │ Execution Mode: PIPELINE_DEPENDENT      │
-                                        │ ~0 rows                                 │
+                                        │ ??? rows                                │
                                         ╰────────────────────┬────────────────────╯
-                                                             ├─────────────────────────────────────────────╮
-                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ────────┴────────────────────╮
-                                        │ Projections:                            │  │ Projections: #1, #0                      │
-                                        │ __internal_decompress_string(#0)        │  │ ~1,000 rows                              │
-                                        │ ~1 row                                  │  ╰─────────────────────┬────────────────────╯
-                                        ╰────────────────────┬────────────────────╯  ╭─ PROJECTION ────────┴────────────────────╮
-                                        ╭─ HASH_GROUP_BY ────┴────────────────────╮  │ Projections:                             │
-                                        │ Groups: #0                              │  │ #0, __internal_decompress_string(#1)     │
-                                        │ ~1 row                                  │  │ ~1,000 rows                              │
-                                        ╰────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
-                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ HASH_JOIN ─────────┴────────────────────╮
-                                        │ Projections:                            │  │ Join Type: INNER                         │
-                                        │ __internal_compress_string_uhugeint(#0) │  │ Conditions: s IS NOT DISTINCT FROM s     │
-                                        │ ~2 rows                                 │  │ ~1,000 rows                              │
-                                        ╰────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
-                                        ╭─ CTE_SCAN ─────────┴────────────────────╮                        ├────────────────────────────────────────────╮
-                                        │ CTE Index: 46                           │  ╭─ PROJECTION ────────┴────────────────────╮  ╭─ PROJECTION ───────┴────────────────────╮
-                                        │ ~2 rows                                 │  │ Projections:                             │  │ Projections:                            │
-                                        ╰─────────────────────────────────────────╯  │ #0,                                      │  │ __internal_compress_string_uhugeint(#0) │
-                                                                                     │ __internal_compress_string_uhugeint(#1)  │  │ ~2 rows                                 │
-                                                                                     │ ~1,000 rows                              │  ╰────────────────────┬────────────────────╯
-                                                                                     ╰─────────────────────┬────────────────────╯  ╭─ CTE_SCAN ─────────┴────────────────────╮
-                                                                                     ╭─ HASH_JOIN ─────────┴────────────────────╮  │ CTE Index: 46                           │
-                                                                                     │ Join Type: INNER                         │  │ ~2 rows                                 │
-                                                                                     │ Conditions:                              │  ╰─────────────────────────────────────────╯
-                                                                                     │ 0_who IS NOT DISTINCT FROM 0_who         │
-                                                                                     │ ~1,000 rows                              │
-                                                                                     ╰─────────────────────┬────────────────────╯
-                                                                                                           ├───────────────────────────────╮
-                                                                                     ╭─ SECURE_VIEW ───────┴────────────────────╮  ╭─ CTE_SCAN ────╮
-                                                                                     │ View: edb_tokens                         │  │ CTE Index: 44 │
-                                                                                     │ ~1,000 rows                              │  │ ~1 row        │
-                                                                                     ╰──────────────────────────────────────────╯  ╰───────────────╯
+                                                             ├────────────────────────────────────────────╮
+                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ───────┴────────────────────╮
+                                        │ Projections:                            │  │ Projections:                            │
+                                        │ __internal_decompress_string(#0)        │  │ __internal_decompress_string(#0), #1    │
+                                        │ ~1 row                                  │  │ ??? rows                                │
+                                        ╰────────────────────┬────────────────────╯  ╰────────────────────┬────────────────────╯
+                                        ╭─ HASH_GROUP_BY ────┴────────────────────╮  ╭─ HASH_JOIN ────────┴────────────────────╮
+                                        │ Groups: #0                              │  │ Join Type: INNER                        │
+                                        │ ~1 row                                  │  │ Conditions: s IS NOT DISTINCT FROM s    │
+                                        ╰────────────────────┬────────────────────╯  │ ??? rows                                │
+                                        ╭─ PROJECTION ───────┴────────────────────╮  ╰────────────────────┬────────────────────╯
+                                        │ Projections:                            │                       ├─────────────────────────────────────────────╮
+                                        │ __internal_compress_string_uhugeint(#0) │  ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ────────┴────────────────────╮
+                                        │ ~2 rows                                 │  │ Projections:                            │  │ Projections:                             │
+                                        ╰────────────────────┬────────────────────╯  │ __internal_compress_string_uhugeint(#0) │  │ #0,                                      │
+                                        ╭─ CTE_SCAN ─────────┴────────────────────╮  │ ~2 rows                                 │  │ __internal_compress_string_uhugeint(#1)  │
+                                        │ CTE Index: 46                           │  ╰────────────────────┬────────────────────╯  │ ??? rows                                 │
+                                        │ ~2 rows                                 │  ╭─ CTE_SCAN ─────────┴────────────────────╮  ╰─────────────────────┬────────────────────╯
+                                        ╰─────────────────────────────────────────╯  │ CTE Index: 46                           │  ╭─ HASH_JOIN ─────────┴────────────────────╮
+                                                                                     │ ~2 rows                                 │  │ Join Type: INNER                         │
+                                                                                     ╰─────────────────────────────────────────╯  │ Conditions:                              │
+                                                                                                                                  │ 0_who IS NOT DISTINCT FROM 0_who         │
+                                                                                                                                  │ ??? rows                                 │
+                                                                                                                                  ╰─────────────────────┬────────────────────╯
+                                                                                                                                                        ├───────────────────────────────╮
+                                                                                                                                  ╭─ SECURE_VIEW ───────┴────────────────────╮  ╭─ CTE_SCAN ────╮
+                                                                                                                                  │ View: edb_tokens                         │  │ CTE Index: 44 │
+                                                                                                                                  │ ??? rows                                 │  │ ~1 row        │
+                                                                                                                                  ╰──────────────────────────────────────────╯  ╰───────────────╯
 
 
 connection c_edb user=edb_probe password=edb_pw
@@ -573,34 +569,34 @@ QUERY PLAN
 │ CTE Name: __duckdb_delim_36        │
 │ Table Index: 36                    │
 │ Execution Mode: PIPELINE_DEPENDENT │
-│ ~0 rows                            │
+│ ??? rows                           │
 ╰──────────────────┬─────────────────╯
                    ├──────────────────────────────────────────────────────────────────────────────────╮
 ╭─ CTE ────────────┴─────────────────╮                                            ╭─ HASH_JOIN ───────┴──────────────────╮
 │ CTE Name: __duckdb_delim_27        │                                            │ Join Type: SINGLE                    │
 │ Table Index: 27                    │                                            │ Conditions: s IS NOT DISTINCT FROM s │
-│ Execution Mode: PIPELINE_DEPENDENT │                                            │ ~1,000 rows                          │
-│ ~0 rows                            │                                            ╰───────────────────┬──────────────────╯
+│ Execution Mode: PIPELINE_DEPENDENT │                                            │ ??? rows                             │
+│ ??? rows                           │                                            ╰───────────────────┬──────────────────╯
 ╰──────────────────┬─────────────────╯                                                                ├──────────────────────────────╮
                    ├────────────────────────────────────────╮                     ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
 ╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ──────┴──────────────────╮  │ CTE Index: 36                        │  │ View: edb_token │
-│ Table: edb_who                     │  │ Projections: #0                      │  │ ~0 rows                              │  │ ~1,000 rows     │
-│ Projections: s                     │  │ ~1,000 rows                          │  ╰──────────────────────────────────────╯  ╰─────────────────╯
+│ Table: edb_who                     │  │ Projections: #0                      │  │ ~0 rows                              │  │ ??? rows        │
+│ Projections: s                     │  │ ??? rows                             │  ╰──────────────────────────────────────╯  ╰─────────────────╯
 │ ~2 rows                            │  ╰───────────────────┬──────────────────╯
 ╰────────────────────────────────────╯  ╭─ FILTER ──────────┴──────────────────╮
                                         │ Expression:                          │
                                         │ CAST(SUBQUERY AS INTEGER) > 0        │
-                                        │ ~1,000 rows                          │
+                                        │ ??? rows                             │
                                         ╰───────────────────┬──────────────────╯
                                         ╭─ HASH_JOIN ───────┴──────────────────╮
                                         │ Join Type: SINGLE                    │
                                         │ Conditions: s IS NOT DISTINCT FROM s │
-                                        │ ~1,000 rows                          │
+                                        │ ??? rows                             │
                                         ╰───────────────────┬──────────────────╯
                                                             ├──────────────────────────────╮
                                         ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ SECURE_VIEW ───╮
                                         │ CTE Index: 27                        │  │ View: edb_token │
-                                        │ ~2 rows                              │  │ ~1,000 rows     │
+                                        │ ~2 rows                              │  │ ??? rows        │
                                         ╰──────────────────────────────────────╯  ╰─────────────────╯
 
 

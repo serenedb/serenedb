@@ -73,3 +73,28 @@ FROM (SELECT title, n FROM vcsv_gz_idx ORDER BY n DESC LIMIT 2000);
 ----
 count	count
 2000	2000
+
+statement ok
+COPY (SELECT i AS id, repeat('w', 800 + i % 7) AS pad, CASE WHEN i % 3 = 0 THEN 'red fox' ELSE 'blue cat' END AS body, i * 10 AS n
+      FROM generate_series(1, 3000) t(i))
+TO '${__TEST_DIR__}/vcsv_wide.csv.gz' (FORMAT csv, HEADER, COMPRESSION gzip);
+
+statement ok
+CREATE VIEW vcsv_wide_v AS SELECT * FROM read_csv('${__TEST_DIR__}/vcsv_wide.csv.gz', buffer_size = 4096);
+
+statement ok
+CREATE INDEX vcsv_wide_idx ON vcsv_wide_v USING inverted (body vcsv_words, n) INCLUDE (n);
+
+query
+SELECT count(*), count(*) FILTER (WHERE pad = repeat('w', 800 + id % 7) AND n = id * 10 AND body = CASE WHEN id % 3 = 0 THEN 'red fox' ELSE 'blue cat' END)
+FROM (SELECT id, pad, body, n FROM vcsv_wide_idx);
+----
+count	count
+3000	3000
+
+query
+SELECT count(*), count(*) FILTER (WHERE pad = repeat('w', 800 + id % 7) AND n = id * 10)
+FROM (SELECT id, pad, n FROM vcsv_wide_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC);
+----
+count	count
+1000	1000

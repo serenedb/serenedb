@@ -587,12 +587,29 @@ bool ReachesNullableKey(const FilterContext& ctx,
   return reaches;
 }
 
+bool ComparesGeoDistance(const duckdb::Expression& expr) {
+  bool found = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      found = found || TryGetGeoDistanceCall(child);
+    });
+  return found;
+}
+
+bool ContainsGeoDistance(const duckdb::Expression& expr) {
+  return TryGetGeoDistanceCall(expr) ||
+         duckdb::ExpressionIterator::AnyChild(
+           expr, [](const duckdb::Expression& child) {
+             return ContainsGeoDistance(child);
+           });
+}
+
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
 // is not provably strict.
 bool IsStrictPredicate(const duckdb::Expression& expr) {
   const auto& peeled = PeelGroupModifiers(expr);
   if (IsStrictComparisonShape(peeled)) {
-    return true;
+    return !ComparesGeoDistance(peeled);
   }
   if (peeled.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     return IsIndexOnlyPredicateName(
@@ -602,6 +619,12 @@ bool IsStrictPredicate(const duckdb::Expression& expr) {
         .GetIdentifierName());
   }
   return false;
+}
+
+bool IsNullTest(const duckdb::Expression& expr) {
+  const auto type = expr.GetExpressionType();
+  return type == duckdb::ExpressionType::OPERATOR_IS_NULL ||
+         type == duckdb::ExpressionType::OPERATOR_IS_NOT_NULL;
 }
 
 bool IsStrictDisjunct(const duckdb::Expression& expr) {
@@ -614,9 +637,21 @@ bool IsStrictDisjunct(const duckdb::Expression& expr) {
     [](const auto& child) { return IsStrictDisjunct(*child); });
 }
 
+[[noreturn]] void ThrowMinMatchWithoutOr() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("::min_match(K) applies to an OR of predicates"),
+    ERR_HINT("Write it on an OR group, e.g. (a @@ 'x' OR b @@ 'y' OR c @@ "
+             "'z')::min_match(2). To count the words or alternatives of one "
+             "@@ match, put it on the query: col @@ 'x y z'::min_match(2)."));
+}
+
 void RejectRewrittenMinMatch(const duckdb::BoundFunctionExpression& cast,
                              size_t seen) {
   const auto written = WrittenMinMatchBranches(cast);
+  if (written == 1) {
+    ThrowMinMatchWithoutOr();
+  }
   if (written && written != seen) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -707,6 +742,52 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
   return absl::OkStatus();
 }
 
+bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
+  if (ContainsGeoDistance(expr)) {
+    return true;
+  }
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return IsStrictDisjunct(
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  return IsStrictDisjunct(expr) || IsNullTest(expr);
+}
+
+absl::Status FromNotFalse(BoolTarget group, const FilterContext& ctx,
+                          const duckdb::Expression& expr) {
+  const auto target =
+    group.occur == irs::Occur::Must ? group : AddGroup(group, irs::Occur::Must);
+  auto false_rows = ctx;
+  false_rows.negated = true;
+  return FromExpression({target.node, irs::Occur::MustNot}, false_rows, expr);
+}
+
+absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
+                               const duckdb::Expression& expr) {
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return FromExpression(
+      {group.node, irs::Occur::MustNot}, ctx,
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  std::vector<NullMarker> markers;
+  if (!IsNullTest(expr)) {
+    CollectNullableMarkers(ctx, expr, markers);
+  }
+  if (markers.empty()) {
+    return FromExpression(group, ctx, expr);
+  }
+  UniqueMarkers(markers);
+  const auto either = AddGroup(group, irs::Occur::Should);
+  if (auto s = FromExpression(either, ctx, expr); !s.ok()) {
+    return s;
+  }
+  for (const auto& marker : markers) {
+    AddNullMarkers(either, marker);
+  }
+  SetMinMatch(*either.node, 1);
+  return absl::OkStatus();
+}
+
 absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
                        const duckdb::BoundConjunctionExpression& conj,
                        bool is_and) {
@@ -721,14 +802,20 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   BoolTarget group;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
+  bool true_or_unknown = false;
+  bool excludes = false;
+  const auto split = [&] {
+    group_is_union = is_and;
+    group = open(parent, group_is_union);
+    group.node->SetMergeType(irs::ScoreMergeType::Max);
+  };
   if (ctx.negated && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         SDB_ASSERT(child);
         return IsComparisonExpr(*child) || IsNullConstant(*child);
       })) {
     // De Morgan's law: if we negate a group of comparisons, comparisons
     // consume negation by inversion so we can reduce NOT filters.
-    group_is_union = is_and;
-    group = open(parent, group_is_union);
+    split();
   } else if (ctx.negated) {
     if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
           return ReachesNullableKey(ctx, *child);
@@ -761,30 +848,36 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         CollectNullableMarkers(ctx, *child, group_markers);
         return !group_markers.empty();
       });
-    if (!markers.empty() || has_nullable_group) {
-      const bool claimable =
-        !is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-          return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child);
-        });
-      if (!claimable) {
-        if (absl::c_any_of(conj.GetChildren(), [](const auto& child) {
-              return ContainsIndexOnlyPredicate(*child);
-            })) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("negated group over nullable columns mixes index-only "
-                    "search predicates with a shape that must stay a row "
-                    "filter"),
-            ERR_HINT("Rewrite the negation as a strict disjunction, or add "
-                     "`IS NOT NULL` conjuncts on the nullable columns."));
-        }
-        return absl::InvalidArgumentError(
-          "negated group over nullable columns is only index-claimable as a "
-          "strict disjunction");
+    const bool whole =
+      (markers.empty() && !has_nullable_group) ||
+      (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+        return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
+               ContainsGeoDistance(*child);
+      }));
+    true_or_unknown = !whole && is_and &&
+                      absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+                        return CanBuildTrueOrUnknown(*child);
+                      });
+    if (whole || true_or_unknown) {
+      group = open(Negate(parent), group_is_union);
+      excludes = true;
+      sub_ctx.negated = false;
+      if (true_or_unknown) {
+        markers.clear();
       }
+    } else if (!is_and && parent.occur == irs::Occur::Must &&
+               ctx.boost == irs::kNoBoost) {
+      for (const auto& child : conj.GetChildren()) {
+        if (auto s = FromExpression(parent, sub_ctx, *child); !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
+    } else {
+      markers.clear();
+      null_aware_groups = false;
+      split();
     }
-    group = open(Negate(parent), group_is_union);
-    sub_ctx.negated = false;
   } else {
     group = open(parent, group_is_union);
     sub_ctx.negated = false;
@@ -800,6 +893,18 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         }
         continue;
       }
+    }
+    if (excludes && ContainsGeoDistance(*child)) {
+      if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
+        return s;
+      }
+      continue;
+    }
+    if (true_or_unknown) {
+      if (auto s = FromTrueOrUnknown(group, sub_ctx, *child); !s.ok()) {
+        return s;
+      }
+      continue;
     }
     if (group_is_union && !ctx.negated &&
         child->GetExpressionClass() ==
@@ -1492,7 +1597,6 @@ struct StringBuiltin {
   StringBuiltinBuilder keyword;
   StringBuiltinBuilder wildcard;
   bool like_pattern = false;
-  bool per_term = false;
 };
 
 const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
@@ -1506,7 +1610,7 @@ const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
     {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
     {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
-    {"~~", {&BuildTSLike, &BuildTSLike, true, true}},
+    {"~~", {&BuildTSLike, &BuildTSLike, true}},
     {"~~*", {&BuildTSILike, &BuildTSILike, true}},
 };
 
@@ -1620,10 +1724,9 @@ absl::Status FromFunctionExpression(
         builder = builtin->second.keyword;
       } else if (analyzer.type() ==
                    irs::Type<irs::analysis::WildcardTokenizer>::id() &&
-                 (builtin->second.per_term ||
-                  irs::utils::downCast<irs::analysis::WildcardTokenizer>(
-                    analyzer)
-                    .KeepsWholeValues())) {
+                 irs::utils::downCast<irs::analysis::WildcardTokenizer>(
+                   analyzer)
+                   .KeepsWholeValues()) {
         builder = builtin->second.wildcard;
       }
       if (!builder) {
@@ -2170,12 +2273,7 @@ size_t CountMinMatchBranches(const duckdb::Expression& operand) {
       cur->Cast<duckdb::BoundFunctionExpression>()));
   }
   if (cur->GetExpressionType() != duckdb::ExpressionType::CONJUNCTION_OR) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("::min_match(K) applies to an OR of predicates"),
-      ERR_HINT("Write it on an OR group, e.g. (a @@ 'x' OR b @@ 'y' OR c @@ "
-               "'z')::min_match(2). To count the words or alternatives of one "
-               "@@ match, put it on the query: col @@ 'x y z'::min_match(2)."));
+    ThrowMinMatchWithoutOr();
   }
   return cur->Cast<duckdb::BoundConjunctionExpression>().GetChildren().size();
 }

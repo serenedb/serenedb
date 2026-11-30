@@ -131,6 +131,9 @@ struct SegmentRowGroups {
   uint64_t docs = 0;
 };
 
+uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
+                     uint64_t end);
+
 void SelectScannedRowGroups(const ScanBindData& bind,
                             std::span<const irs::SegmentView> reader,
                             bool order_prunes, bool limit_prunes,

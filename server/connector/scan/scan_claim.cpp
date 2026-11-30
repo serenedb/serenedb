@@ -28,6 +28,7 @@
 #include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -48,6 +49,15 @@ SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
   : row_group_size{row_group_size}, docs{segment.Docs()} {
   starts = segment.Base().Columns().RowGroupStarts();
+}
+
+uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
+                     uint64_t end) {
+  const auto* mask = segment.Deleted();
+  return mask ? mask->CountInRange(
+                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
+                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
+              : 0;
 }
 
 UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
@@ -453,10 +463,13 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
+  uint64_t rows = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& segment = g.segments[seg];
     segment.groups = SegmentRowGroups{g.reader[seg], g.rg_size};
+    segment.first_row = rows;
     row_groups += segment.groups.Count();
+    rows += g.reader[seg].LiveDocs();
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);

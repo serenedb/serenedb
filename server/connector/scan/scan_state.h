@@ -350,6 +350,7 @@ enum class FetchedCopy : uint8_t {
 
 struct ScanSegment {
   SegmentRowGroups groups;
+  uint64_t first_row = 0;
   irs::BlockingOnce prepare;
   bool skips = false;
   bool split = false;

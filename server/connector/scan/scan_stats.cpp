@@ -29,8 +29,6 @@
 #include <duckdb/storage/statistics/variant_stats.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/utils/type_limits.hpp>
 #include <vector>
 
 #include "catalog/entry/search_table.h"
@@ -206,15 +204,6 @@ class ScanPartition final : public duckdb::PartitionRowGroup {
   const ScanBindData& _bind;
   const search::StoreVersion& _reader;
 };
-
-uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
-                     uint64_t end) {
-  const auto* mask = segment.Deleted();
-  return mask ? mask->CountInRange(
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
-              : 0;
-}
 
 size_t RowGroupCount(const ScanBindData& bind,
                      std::span<const irs::SegmentView> reader) {

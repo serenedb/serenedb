@@ -50,3 +50,26 @@ title	n
 title-three-long-enough-to-not-inline	30
 title-two-long-enough-to-not-inline	20
 title-one-long-enough-to-not-inline	10
+
+statement ok
+COPY (SELECT * FROM read_csv('${__TEST_DIR__}/vcsv_src.csv')) TO '${__TEST_DIR__}/vcsv_src.csv.gz' (FORMAT csv, HEADER, COMPRESSION gzip);
+
+statement ok
+CREATE VIEW vcsv_gz_v AS SELECT * FROM read_csv('${__TEST_DIR__}/vcsv_src.csv.gz', buffer_size = 4096);
+
+statement ok
+CREATE INDEX vcsv_gz_idx ON vcsv_gz_v USING inverted (body vcsv_words, n) INCLUDE (n);
+
+query
+SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
+FROM (SELECT title, body, n FROM vcsv_gz_idx WHERE body @@ ts_phrase('fox'));
+----
+count	count
+1000	1000
+
+query
+SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline')
+FROM (SELECT title, n FROM vcsv_gz_idx ORDER BY n DESC LIMIT 2000);
+----
+count	count
+2000	2000

@@ -279,59 +279,52 @@ bool TimestampFromWire(int64_t us, duckdb::timestamp_t& ts) {
          ts.IsFinite();
 }
 
-int64_t TimestampSecondsFromWire(int64_t us) {
+int64_t TimestampUnitsFromWire(int64_t us, int64_t micros_per_unit,
+                               int64_t gap) {
   if (us == std::numeric_limits<int64_t>::max()) {
     return us;
   }
   if (us == std::numeric_limits<int64_t>::min()) {
     return -std::numeric_limits<int64_t>::max();
   }
-  return us / 1'000'000 + kGapSec;
-}
-
-int64_t TimestampMillisFromWire(int64_t us) {
-  if (us == std::numeric_limits<int64_t>::max()) {
-    return us;
-  }
-  if (us == std::numeric_limits<int64_t>::min()) {
-    return -std::numeric_limits<int64_t>::max();
-  }
-  return us / 1000 + kGapMs;
+  return us / micros_per_unit + gap;
 }
 
 bool IsTimeOfDay(int64_t us) {
   return us >= 0 && us <= duckdb::Interval::MICROS_PER_DAY;
 }
 
-struct TimestampBin {
+template<typename Write>
+struct WireTimestampBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     if (data.size() != 8) {
       return false;
     }
+    const auto us = absl::big_endian::Load<int64_t>(data.data());
     duckdb::timestamp_t ts;
-    if (!TimestampFromWire(absl::big_endian::Load<int64_t>(data.data()), ts)) {
-      return false;
-    }
+    return TimestampFromWire(us, ts) && Write::Apply(us, ts, sink);
+  }
+};
+
+struct WriteTimestamp {
+  template<typename Sink>
+  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
     sink.Fixed(ts);
     return true;
   }
 };
 
-struct TimestampTzBin {
+struct WriteTimestampTz {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    duckdb::timestamp_t ts;
-    if (!TimestampFromWire(absl::big_endian::Load<int64_t>(data.data()), ts)) {
-      return false;
-    }
+  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
     sink.Fixed(duckdb::timestamp_tz_t{ts.value});
     return true;
   }
 };
+
+using TimestampBin = WireTimestampBin<WriteTimestamp>;
+using TimestampTzBin = WireTimestampBin<WriteTimestampTz>;
 
 struct TimeBin {
   template<typename Sink>
@@ -396,71 +389,43 @@ struct DateBin {
 // Scaled timestamp/time variants normalize to PG micros on the wire, so reverse
 // the serializer's scaling. Text reuses DuckDB's string casts, which parse the
 // column's exact precision (the generic varchar cast would lose sub-second).
-struct TimestampSecBin {
+struct WriteTimestampSec {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    const auto us = absl::big_endian::Load<int64_t>(data.data());
-    duckdb::timestamp_t ts;
-    if (!TimestampFromWire(us, ts)) {
-      return false;
-    }
-    sink.Fixed(duckdb::timestamp_sec_t(TimestampSecondsFromWire(us)));
+  static bool Apply(int64_t us, duckdb::timestamp_t, Sink& sink) {
+    sink.Fixed(
+      duckdb::timestamp_sec_t(TimestampUnitsFromWire(us, 1'000'000, kGapSec)));
     return true;
   }
 };
 
-struct TimestampMsBin {
+struct WriteTimestampMs {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    const auto us = absl::big_endian::Load<int64_t>(data.data());
-    duckdb::timestamp_t ts;
-    if (!TimestampFromWire(us, ts)) {
-      return false;
-    }
-    sink.Fixed(duckdb::timestamp_ms_t(TimestampMillisFromWire(us)));
+  static bool Apply(int64_t us, duckdb::timestamp_t, Sink& sink) {
+    sink.Fixed(
+      duckdb::timestamp_ms_t(TimestampUnitsFromWire(us, 1000, kGapMs)));
     return true;
   }
 };
 
-struct TimestampNsBin {
+template<typename T>
+struct WriteTimestampNanos {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    duckdb::timestamp_t ts;
+  static bool Apply(int64_t, duckdb::timestamp_t ts, Sink& sink) {
     duckdb::timestamp_ns_t ns;
-    if (!TimestampFromWire(absl::big_endian::Load<int64_t>(data.data()), ts) ||
-        !duckdb::Timestamp::TryFromTimestampNanos(ts, 0, ns)) {
+    if (!duckdb::Timestamp::TryFromTimestampNanos(ts, 0, ns)) {
       return false;
     }
-    sink.Fixed(ns);
+    sink.Fixed(T(ns.value));
     return true;
   }
 };
 
-struct TimestampTzNsBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    duckdb::timestamp_t ts;
-    duckdb::timestamp_ns_t ns;
-    if (!TimestampFromWire(absl::big_endian::Load<int64_t>(data.data()), ts) ||
-        !duckdb::Timestamp::TryFromTimestampNanos(ts, 0, ns)) {
-      return false;
-    }
-    sink.Fixed(duckdb::timestamp_tz_ns_t(ns.value));
-    return true;
-  }
-};
+using TimestampSecBin = WireTimestampBin<WriteTimestampSec>;
+using TimestampMsBin = WireTimestampBin<WriteTimestampMs>;
+using TimestampNsBin =
+  WireTimestampBin<WriteTimestampNanos<duckdb::timestamp_ns_t>>;
+using TimestampTzNsBin =
+  WireTimestampBin<WriteTimestampNanos<duckdb::timestamp_tz_ns_t>>;
 
 struct TimeNsBin {
   template<typename Sink>

@@ -47,9 +47,6 @@ using Options = irs::containers::NodeHashMap<std::string, OptionEntry>;
 struct OptionsContext {
   std::string_view operation;
   std::function<void(std::string)> notice;
-  // Appended to "unrecognized option" errors. Empty in scalar-function
-  // contexts where the WITH-syntax suggestion would be misleading.
-  std::string_view help_hint;
 };
 
 class OptionsParser {
@@ -86,7 +83,6 @@ class OptionsParser {
   OptionsParser(Options options, const OptionGroup& option_group,
                 OptionsContext context)
     : _operation{context.operation},
-      _help_hint{context.help_hint},
       _notice{std::move(context.notice)},
       _options{std::move(options)},
       _option_group{option_group} {
@@ -244,8 +240,7 @@ class OptionsParser {
       if (absl::c_contains(known_names, name)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("option \"", name, "\" is not applicable in this context"),
-          ERR_HINT(_help_hint));
+          ERR_MSG("option \"", name, "\" is not applicable in this context"));
       }
       auto hint = FindClosestName(known_names, name);
       auto msg =
@@ -253,14 +248,12 @@ class OptionsParser {
           ? absl::StrCat(_operation, ": option \"", name, "\" not recognized")
           : absl::StrCat(_operation, ": option \"", name,
                          "\" not recognized, did you mean \"", hint, "\"?");
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(msg),
-                      ERR_HINT(_help_hint));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(msg));
     }
   }
 
  protected:
   std::string _operation;
-  std::string _help_hint;
   std::function<void(std::string)> _notice;
   Options _options;
   const OptionGroup& _option_group;

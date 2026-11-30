@@ -29,20 +29,26 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/entry/tokenizer.h"
 #include "pg/option_help.h"
 
 namespace sdb::connector {
 
 inline constexpr std::string_view kTokenizerValueTypeName = "tokenizer";
 
-duckdb::LogicalType TokenizerType();
+const duckdb::LogicalType& TokenizerType();
 
 duckdb::Value DefaultValue(const pg::OptionInfo& info);
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
 
+irs::analysis::BoundTokenizerOptions BindOptions(
+  duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
+  const duckdb::LogicalType& input);
+
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
-  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool);
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::Tokenizer& dictionary);
 
 struct CompiledTokenizer {
   irs::analysis::TokenizerOptions options;

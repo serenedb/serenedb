@@ -27,14 +27,6 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
-namespace {
-
-duckdb::LogicalTypeId CommonTermType(duckdb::LogicalTypeId a,
-                                     duckdb::LogicalTypeId b) noexcept {
-  return a == b ? a : duckdb::LogicalTypeId::BLOB;
-}
-
-}  // namespace
 
 UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
   : Tokenizer{kTraits}, _subs{std::move(options)} {
@@ -67,7 +59,9 @@ BoundTokenizerOptions UnionTokenizer::Bind(Options def,
     auto& bound =
       *out.children.emplace_back(std::make_unique<BoundTokenizerOptions>(
         BindConfig(std::move(*child), input, ctx)));
-    term_type = CommonTermType(term_type, bound.term_type);
+    if (term_type != bound.term_type) {
+      term_type = duckdb::LogicalTypeId::BLOB;
+    }
   }
   return {.config = std::move(out), .term_type = term_type};
 }

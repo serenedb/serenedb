@@ -55,7 +55,6 @@
 namespace irs::analysis {
 namespace {
 
-constexpr std::string_view kInputColumn = "input";
 constexpr uint32_t kBatch = STANDARD_VECTOR_SIZE;
 
 void ValidateParsed(std::string_view owner, duckdb::ParsedExpression& expr) {
@@ -192,35 +191,6 @@ duckdb::unique_ptr<duckdb::Expression> AsTokens(
   }
   return duckdb::BoundCastExpression::AddCastToType(
     ctx, std::move(bound), list ? duckdb::LogicalType::LIST(term) : term);
-}
-
-template<typename Shape>
-BoundSql BindAs(BindContext& ctx, std::string_view owner, std::string_view text,
-                const duckdb::LogicalType& input, Shape&& shape) {
-  const auto parsed = ParseInputExpression(owner, text);
-  duckdb::unique_ptr<duckdb::Expression> bound;
-  RunInTransaction(ctx.client, [&] {
-    bound = BindInputExpression(ctx.client, owner, *parsed, input);
-    try {
-      bound = shape(std::move(bound));
-    } catch (const std::exception& e) {
-      irs::pg::ThrowWithContext(owner, e);
-    }
-  });
-  if (!ctx.row_alone(*bound)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-                    ERR_MSG(owner, ": the expression depends on the session"),
-                    ERR_HINT("Its result must follow from the value alone, "
-                             "not from settings such as TimeZone or "
-                             "bytea_output."));
-  }
-  duckdb::MemoryStream stream;
-  duckdb::BinarySerializer::Serialize(*bound, stream);
-  return {
-    .bytes = std::string{reinterpret_cast<const char*>(stream.GetData()),
-                         stream.GetPosition()},
-    .type = bound->GetReturnType(),
-  };
 }
 
 bool IsDirectCall(const duckdb::Expression& expr) {
@@ -406,8 +376,34 @@ struct SqlCall {
 };
 
 BoundSql BindSql(BindContext& ctx, std::string_view owner,
-                 std::string_view text, const duckdb::LogicalType& input) {
-  return BindAs(ctx, owner, text, input, [](auto bound) { return bound; });
+                 std::string_view text, const duckdb::LogicalType& input,
+                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
+                   duckdb::unique_ptr<duckdb::Expression>)>
+                   shape) {
+  const auto parsed = ParseInputExpression(owner, text);
+  duckdb::unique_ptr<duckdb::Expression> bound;
+  RunInTransaction(ctx.client, [&] {
+    bound = BindInputExpression(ctx.client, owner, *parsed, input);
+    try {
+      bound = shape(std::move(bound));
+    } catch (const std::exception& e) {
+      irs::pg::ThrowWithContext(owner, e);
+    }
+  });
+  if (!ctx.row_alone(*bound)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG(owner, ": the expression depends on the session"),
+                    ERR_HINT("Its result must follow from the value alone, "
+                             "not from settings such as TimeZone or "
+                             "bytea_output."));
+  }
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer::Serialize(*bound, stream);
+  return {
+    .bytes = std::string{reinterpret_cast<const char*>(stream.GetData()),
+                         stream.GetPosition()},
+    .type = bound->GetReturnType(),
+  };
 }
 
 duckdb::shared_ptr<SqlExpression> SqlExpression::Get(
@@ -459,7 +455,7 @@ BoundTokenizerOptions SqlTokenizer::Bind(Options def,
                                          const duckdb::LogicalType& input,
                                          BindContext& ctx) {
   const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
-  auto bound = BindAs(ctx, type_name(), def.expression, text, [&](auto expr) {
+  auto bound = BindSql(ctx, type_name(), def.expression, text, [&](auto expr) {
     return AsTokens(ctx.client, std::move(expr));
   });
   const bool list = bound.type.id() == duckdb::LogicalTypeId::LIST;

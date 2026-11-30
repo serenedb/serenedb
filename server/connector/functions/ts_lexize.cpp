@@ -216,7 +216,6 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
-  const auto& value = fn.GetArguments()[1];
   if (const auto& arg = input.GetArguments()[1]->GetReturnType();
       arg.id() == duckdb::LogicalTypeId::GEOMETRY) {
     ValidateGeometryCRS84(arg, "ts_lexize()");
@@ -230,14 +229,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
     }
-    if (irs::analysis::RunsSql(entry->Config())) {
-      fn.SetFallible();
-    }
-    return BindDictionaryLexize(
-      fn, entry->GetTokenizer()->Bind(context,
-                                      value.id() == duckdb::LogicalTypeId::LIST
-                                        ? duckdb::ListType::GetChildType(value)
-                                        : value));
+    return BindDictionaryLexize(context, fn, *entry->GetTokenizer());
   }
   if (!input.TryGetConstant(0)) {
     fn.SetFallible();

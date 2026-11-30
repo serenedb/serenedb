@@ -928,17 +928,6 @@ duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
   }
 }
 
-irs::analysis::TokenizerPoolRef BindColumn(duckdb::ClientContext& context,
-                                           std::string_view column_name,
-                                           const duckdb::LogicalType& type,
-                                           const TokenizerCatalogEntry& dict) {
-  try {
-    return dict.GetTokenizer()->Bind(context, ColumnInput(type));
-  } catch (const std::exception& e) {
-    irs::pg::ThrowWithContext(absl::StrCat("Column '", column_name, "'"), e);
-  }
-}
-
 // The opclass a CREATE INDEX key was written with. `options` is nullopt when
 // the name carried no parentheses, which is what separates a built-in from a
 // text search dictionary of the same name: `included`/`ivf` name the built-in
@@ -1085,7 +1074,12 @@ void ApplyOpclassToEntry(
     ThrowUnknownOpclassError(opclass.name, label, schema_name);
   }
   ValidateColumn(label, value_type, dict->Config());
-  const auto tokenizer = BindColumn(context, label, value_type, *dict);
+  irs::analysis::TokenizerPoolRef tokenizer;
+  try {
+    tokenizer = dict->GetTokenizer()->Bind(context, ColumnInput(value_type));
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
+  }
   entry.tokenizer = catalog::PackTokenizerOptions(tokenizer->Config());
   FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
   if (IsGeoSourceAnalyzer(tokenizer->Config())) {

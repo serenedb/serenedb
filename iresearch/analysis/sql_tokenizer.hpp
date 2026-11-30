@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
+#include <duckdb/planner/expression.hpp>
 #include <duckdb/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string>
@@ -34,13 +36,18 @@ namespace irs::analysis {
 struct SqlCall;
 struct BoundTokenizerOptions;
 
+inline constexpr std::string_view kInputColumn = "input";
+
 struct BoundSql {
   std::string bytes;
   duckdb::LogicalType type;
 };
 
 BoundSql BindSql(BindContext& ctx, std::string_view owner,
-                 std::string_view text, const duckdb::LogicalType& input);
+                 std::string_view text, const duckdb::LogicalType& input,
+                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
+                   duckdb::unique_ptr<duckdb::Expression>)>
+                   shape);
 
 class SqlExpression final : public duckdb::ObjectCacheEntry {
  public:

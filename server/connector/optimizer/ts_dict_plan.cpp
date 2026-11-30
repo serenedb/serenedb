@@ -339,9 +339,7 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   const auto [kind, agg_name] = *fn_info;
   const bool bytes = element == duckdb::LogicalTypeId::BLOB;
   if (kind == TsDictColumn::Term) {
-    const auto output =
-      scan.Bind().relation.ResolveTokenizers(context).TermType(
-        index->TermField(col_id), element);
+    const auto output = index->TermType(index->TermField(col_id), element);
     if (output != duckdb::LogicalTypeId::VARCHAR) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -1788,7 +1786,7 @@ bool TsDictFacetPushdown::WhereOk() {
   }
   const bool claimable =
     WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
-      auto& [getter, expr_getter, analyzed_fields, column_id, _] = getters;
+      auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
       size_t computed_residuals = 0;
       for (auto& expr : _where->expressions) {
         if (expr->HasParameter()) {
@@ -2181,7 +2179,7 @@ class TsDictFilterClaim {
     }
     auto& req = _bind_data.ts_dict.requests.front();
     if (!req.bytes) {
-      const auto output = _getters.tokenizers.TermType(
+      const auto output = _bind_data.relation.inverted_config->TermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
       if (output != duckdb::LogicalTypeId::VARCHAR) {
         THROW_SQL_ERROR(

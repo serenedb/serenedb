@@ -46,7 +46,8 @@ BoundTokenizerOptions FilterTokensTokenizer::Bind(
   out.max_length = def.max_length;
   if (!def.predicate.empty()) {
     auto bound =
-      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type});
+      BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type},
+              [](auto expr) { return expr; });
     if (bound.type != duckdb::LogicalType::BOOLEAN) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG(type_name(), ": the lambda must return BOOLEAN, ",

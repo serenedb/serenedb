@@ -390,12 +390,10 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
           .tokenizer_column = field.tokenizer_column};
 }
 
-duckdb::LogicalTypeId IndexTokenizers::TermType(
+duckdb::LogicalTypeId InvertedIndexConfig::TermType(
   irs::field_id field_id, duckdb::LogicalTypeId values) const {
-  SDB_ASSERT(_config);
-  const auto& fields = _config->Tokenizers();
-  const auto it = fields.find(field_id);
-  SDB_ASSERT(it != fields.end());
+  const auto it = _tokenizers.find(field_id);
+  SDB_ASSERT(it != _tokenizers.end());
   return it->second.tokenizer ? it->second.tokenizer->Config().term_type
                               : values;
 }

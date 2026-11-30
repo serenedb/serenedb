@@ -30,7 +30,7 @@
 #include <utility>
 
 #include "catalog/persistence/blob.h"
-#include "connector/index_expression.hpp"
+#include "connector/functions/tokenizer_functions.h"
 
 namespace sdb::catalog {
 
@@ -50,12 +50,6 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
     "text search dictionary", name, bytes);
 }
 
-irs::analysis::BoundTokenizerOptions UnpackBoundOptions(
-  std::string_view name, std::string_view bytes) {
-  return persistence::Unpack<irs::analysis::BoundTokenizerOptions>(
-    "text search dictionary", name, bytes);
-}
-
 namespace {
 
 std::string BoundKey(std::string_view packed) {
@@ -64,18 +58,23 @@ std::string BoundKey(std::string_view packed) {
 
 }  // namespace
 
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
+  return BoundKey(PackTokenizerOptions(bound));
+}
+
 irs::analysis::TokenizerPoolRef PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions bound) {
-  return irs::analysis::TokenizerPool::Get(
-    db, BoundKey(PackTokenizerOptions(bound)),
-    [&] { return std::move(bound); });
+  return irs::analysis::TokenizerPool::Get(db, BoundPoolKey(bound),
+                                           [&] { return std::move(bound); });
 }
 
 irs::analysis::TokenizerPoolRef PoolOf(duckdb::DatabaseInstance& db,
                                        std::string_view name,
                                        std::string_view packed) {
-  return irs::analysis::TokenizerPool::Get(
-    db, BoundKey(packed), [&] { return UnpackBoundOptions(name, packed); });
+  return irs::analysis::TokenizerPool::Get(db, BoundKey(packed), [&] {
+    return persistence::Unpack<irs::analysis::BoundTokenizerOptions>(
+      "text search dictionary", name, packed);
+  });
 }
 
 TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
@@ -102,13 +101,9 @@ irs::analysis::TokenizerPoolRef Tokenizer::Bind(
       return it->second;
     }
   }
-  irs::analysis::BindContext ctx{
-    .client = context,
-    .row_alone = connector::ComputedFromRowAlone,
-  };
   auto pool = PoolOf(
     duckdb::DatabaseInstance::GetDatabase(context),
-    irs::analysis::BindConfig(irs::analysis::Clone(_config), input, ctx));
+    connector::BindOptions(context, irs::analysis::Clone(_config), input));
   const absl::MutexLock lock{&_mutex};
   return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }

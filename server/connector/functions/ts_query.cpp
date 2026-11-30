@@ -474,9 +474,8 @@ void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
 // Folds ts_* constructor/operator/parser calls into TSQUERY constants whose
 // text is the rendered SQL form. Registered as a pre-optimize hook so it runs
 // before the anchored iresearch claim regardless of which built-in optimizers
-// are enabled. Folds bottom-up (children first) -- the order that defines the
-// canonical text pinned in tsquery_type.test. `^` (TSQueryBoostFn) is a real
-// value function: excluded here, folded by the expression rewriter instead.
+// are enabled. `^` (TSQueryBoostFn) is a real value function: excluded here,
+// folded by the expression rewriter instead.
 class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
  public:
   explicit TSQueryFoldVisitor(duckdb::ClientContext& context)
@@ -500,7 +499,7 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     }
     const auto outer = _keep;
     if (call && !outer) {
-      if (auto folded = Folded(*call)) {
+      if (auto folded = TryFoldTSQueryCall(_context, *call)) {
         *slot = duckdb::make_uniq<duckdb::BoundConstantExpression>(
           std::move(*folded));
         return;
@@ -517,11 +516,6 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
   }
 
  private:
-  std::optional<duckdb::Value> Folded(
-    const duckdb::BoundFunctionExpression& call) const {
-    return TryFoldTSQueryCall(_context, call);
-  }
-
   duckdb::ClientContext& _context;
   bool _keep = false;
   std::vector<duckdb::ColumnBinding> _score_anchors;

@@ -58,6 +58,7 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/expression/bound_lambda_expression.hpp>
 #include <duckdb/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/analysis/sql_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -72,6 +73,7 @@
 #include "connector/functions/list_token_sink.hpp"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
+#include "connector/term_dict.h"
 #include "pg/connection_context.h"
 #include "pg/option_help.h"
 #include "pg/tokenizer_options.h"
@@ -144,14 +146,14 @@ bool TakesLambda(const pg::OptionGroup& group) {
   });
 }
 
-const pg::OptionGroup& FindGroup(std::string_view function) {
-  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
-    if (group.function == function) {
-      return group;
-    }
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("no tokenizer function named \"", function, "\""));
+const pg::OptionGroup& FindConstructorGroup(std::string_view name) {
+  const auto* group =
+    absl::c_find_if(pg::tokenizer_options::kTokenizerSubgroups,
+                    [&](const pg::OptionGroup& group) {
+                      return ConstructorName(group) == name;
+                    });
+  SDB_ASSERT(group != std::end(pg::tokenizer_options::kTokenizerSubgroups));
+  return *group;
 }
 
 void Put(pg::Options& options, std::string_view key, duckdb::Value value) {
@@ -256,17 +258,6 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   });
 }
 
-duckdb::LogicalTypeId TokenType(const duckdb::LogicalType& tokens) {
-  switch (tokens.id()) {
-    case duckdb::LogicalTypeId::LIST:
-      return duckdb::ListType::GetChildType(tokens).id();
-    case duckdb::LogicalTypeId::ARRAY:
-      return duckdb::ArrayType::GetChildType(tokens).id();
-    default:
-      return tokens.id();
-  }
-}
-
 bool IsTokenizerType(const duckdb::LogicalType& type) {
   return type.id() == duckdb::LogicalTypeId::VARCHAR && type.HasAlias() &&
          type.GetAlias() == kTokenizerValueTypeName;
@@ -302,7 +293,7 @@ duckdb::LogicalType TextValueType(duckdb::ClientContext& context,
       return duckdb::LogicalType::VARCHAR;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::ARRAY:
-      switch (TokenType(value)) {
+      switch (term_dict::ElementKind(value)) {
         case duckdb::LogicalTypeId::BLOB:
           return duckdb::LogicalType::LIST(duckdb::LogicalType::BLOB);
         case duckdb::LogicalTypeId::VARCHAR:
@@ -400,21 +391,10 @@ pg::Options ToOptions(std::vector<GivenOption> given) {
   return options;
 }
 
-std::string PoolKey(std::string_view definition,
-                    const duckdb::LogicalType& input) {
-  return absl::StrCat(definition, std::string_view{"\0", 1},
-                      static_cast<uint32_t>(input.id()),
-                      input.IsJSONType() ? "j" : "");
-}
-
-irs::analysis::BoundTokenizerOptions BindOptions(
-  duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
-  const duckdb::LogicalType& input) {
-  irs::analysis::BindContext bind_ctx{
-    .client = context,
-    .row_alone = connector::ComputedFromRowAlone,
-  };
-  return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
+const duckdb::LogicalType& ValueInput(const duckdb::LogicalType& value) {
+  return value.id() == duckdb::LogicalTypeId::LIST
+           ? duckdb::ListType::GetChildType(value)
+           : value;
 }
 
 template<duckdb::idx_t ValueArg>
@@ -444,20 +424,25 @@ duckdb::unique_ptr<duckdb::FunctionData> BindApply(
   std::string_view definition, bool binds_sql,
   absl::FunctionRef<irs::analysis::TokenizerOptions()> options,
   bool token_lists) {
-  const auto& value_type = fn.GetArguments()[ValueArg];
-  const auto& input = value_type.id() == duckdb::LogicalTypeId::LIST
-                        ? duckdb::ListType::GetChildType(value_type)
-                        : value_type;
+  const auto& input = ValueInput(fn.GetArguments()[ValueArg]);
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
 
   irs::analysis::TokenizerPoolRef pool;
-  bool built = true;
+  bool built = false;
   if (binds_sql) {
-    pool = catalog::PoolOf(db, BindOptions(context, options(), input));
-  } else {
-    built = false;
+    auto bound = BindOptions(context, options(), input);
     pool =
-      irs::analysis::TokenizerPool::Get(db, PoolKey(definition, input), [&] {
+      irs::analysis::TokenizerPool::Get(db, catalog::BoundPoolKey(bound), [&] {
+        built = true;
+        return std::move(bound);
+      });
+  } else {
+    pool = irs::analysis::TokenizerPool::Get(
+      db,
+      absl::StrCat(definition, std::string_view{"\0", 1},
+                   static_cast<uint32_t>(input.id()),
+                   input.IsJSONType() ? "j" : ""),
+      [&] {
         built = true;
         return BindOptions(context, options(), input);
       });
@@ -476,7 +461,7 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
   const std::string name = fn.GetName().GetIdentifierName();
-  const auto& group = FindGroup(name);
+  const auto& group = FindConstructorGroup(name);
   const auto flat = SignatureOptions(group);
   auto& args = input.GetArguments();
   SDB_ASSERT(args.size() == flat.size() + 1);
@@ -544,20 +529,6 @@ void ConstructTokenizer(duckdb::DataChunk& /*args*/,
   result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
   duckdb::ConstantVector::GetData<duckdb::string_t>(result)[0] =
     duckdb::StringVector::AddString(result, value.definition);
-}
-
-std::string_view ConstructorName(const pg::OptionGroup& group) {
-  return group.function.empty() ? group.name : group.function;
-}
-
-const pg::OptionGroup& FindConstructorGroup(std::string_view name) {
-  const auto* group =
-    absl::c_find_if(pg::tokenizer_options::kTokenizerSubgroups,
-                    [&](const pg::OptionGroup& group) {
-                      return ConstructorName(group) == name;
-                    });
-  SDB_ASSERT(group != std::end(pg::tokenizer_options::kTokenizerSubgroups));
-  return *group;
 }
 
 std::vector<pg::OptionInfo> ConstructorOptions(const pg::OptionGroup& group) {
@@ -628,7 +599,6 @@ duckdb::BoundFunctionExpression* TokenizerListValue(duckdb::Expression& expr) {
            : nullptr;
 }
 
-constexpr std::string_view kInput = "input";
 constexpr std::string_view kListValue = "list_value";
 
 const duckdb::FunctionExpression* AsCall(const duckdb::ParsedExpression& expr) {
@@ -655,11 +625,6 @@ bool IsPipe(const duckdb::ParsedExpression& expr) {
   const auto& fn = expr.Cast<duckdb::FunctionExpression>();
   return fn.IsOperator() && fn.GetArguments().size() == 2 &&
          fn.FunctionName().GetIdentifierName() == "|";
-}
-
-bool IsUserTemplate(const pg::OptionGroup& group) {
-  return group.kind != pg::TemplateKind::Features &&
-         group.name != pg::tokenizer_options::kSqlGroup.name;
 }
 
 const pg::OptionGroup* FindTemplate(std::string_view name) {
@@ -709,21 +674,23 @@ bool IsColumn(const duckdb::ParsedExpression& expr, std::string_view name) {
 
 bool RenameParameter(duckdb::unique_ptr<duckdb::ParsedExpression>& expr,
                      std::string_view param) {
-  const bool input = IsColumn(*expr, kInput);
+  const bool input = IsColumn(*expr, irs::analysis::kInputColumn);
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::PARAMETER ||
-      (input && !absl::EqualsIgnoreCase(param, kInput))) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(input ? absl::StrCat("column \"", kInput, "\"")
-                                  : absl::StrCat("\"", expr->ToString(), "\""),
-                            " is not available in an SQL stage"),
-                    ERR_HINT("the value is passed as the first argument, so "
-                             "write lower(); name it with a lambda when it is "
-                             "not the first argument, as in (lambda x: "
-                             "nullif(x, 'skip'))"));
+      (input && !absl::EqualsIgnoreCase(param, irs::analysis::kInputColumn))) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(input
+                ? absl::StrCat("column \"", irs::analysis::kInputColumn, "\"")
+                : absl::StrCat("\"", expr->ToString(), "\""),
+              " is not available in an SQL stage"),
+      ERR_HINT("the value is passed as the first argument, so "
+               "write lower(); name it with a lambda when it is "
+               "not the first argument, as in (lambda x: "
+               "nullif(x, 'skip'))"));
   }
   if (IsColumn(*expr, param)) {
     expr = duckdb::make_uniq<duckdb::ColumnRefExpression>(
-      duckdb::Identifier{kInput});
+      duckdb::Identifier{irs::analysis::kInputColumn});
     return true;
   }
   bool used = false;
@@ -809,7 +776,7 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
     context, lambda, kSubject,
     "the parameter is the value being analyzed, as in ... | (lambda x: "
     "upper(x))");
-  const bool identity = IsColumn(*body, kInput);
+  const bool identity = IsColumn(*body, irs::analysis::kInputColumn);
   pg::Options options;
   if (!identity) {
     Put(options, pg::tokenizer_options::kSqlExpression.name,
@@ -824,14 +791,6 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
                               : pg::tokenizer_options::kSqlGroup.name,
                      std::move(options), {}, kSubject),
   };
-}
-
-duckdb::unique_ptr<duckdb::ParsedExpression> ParseLambda(
-  std::string_view source) {
-  auto parsed = duckdb::Parser::GetBuiltinParser().ParseExpressionList(source);
-  SDB_ASSERT(parsed.size() == 1 && parsed[0]->GetExpressionClass() ==
-                                     duckdb::ExpressionClass::LAMBDA);
-  return std::move(parsed[0]);
 }
 
 TokenizerValue BindTokenizer(
@@ -964,6 +923,10 @@ void AppendStage(pg::TokenizerOptionsList& stages,
                  irs::analysis::TokenizerOptions options) {
   if (auto* pipeline = std::get_if<irs::analysis::PipelineTokenizer::Options>(
         &options.config)) {
+    if (stages.empty()) {
+      stages = std::move(pipeline->children);
+      return;
+    }
     for (auto& child : pipeline->children) {
       stages.push_back(std::move(child));
     }
@@ -981,10 +944,11 @@ duckdb::unique_ptr<duckdb::FunctionData> BindPipe(
   pg::TokenizerOptionsList stages;
   AppendStage(stages, std::move(lhs.options));
   AppendStage(stages, std::move(rhs.options));
+  absl::StrAppend(&lhs.definition, " | ", rhs.definition);
+  absl::StrAppend(&lhs.full_definition, " | ", rhs.full_definition);
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
-  bind->value.definition = absl::StrCat(lhs.definition, " | ", rhs.definition);
-  bind->value.full_definition =
-    absl::StrCat(lhs.full_definition, " | ", rhs.full_definition);
+  bind->value.definition = std::move(lhs.definition);
+  bind->value.full_definition = std::move(lhs.full_definition);
   bind->value.options =
     pg::BuildStage(irs::analysis::PipelineTokenizer::type_name(), {},
                    std::move(stages), kOperation);
@@ -998,7 +962,9 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   auto& context = input.GetClientContext();
   const auto source = input.TryGetConstant(0);
   SDB_ASSERT(source && !source->IsNull());
-  const auto parsed = ParseLambda(duckdb::StringValue::Get(*source));
+  const auto parsed = duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
+    duckdb::StringValue::Get(*source));
+  SDB_ASSERT(parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA);
   QualifyTypes(context, *parsed);
   const auto& lambda = parsed->Cast<duckdb::LambdaExpression>();
   const auto predicate =
@@ -1058,7 +1024,8 @@ duckdb::LogicalType BindTokenLambda(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("the lambda of a token filter takes exactly one parameter"));
   }
-  return TokenType(function_child_types[0]) == duckdb::LogicalTypeId::BLOB
+  return term_dict::ElementKind(function_child_types[0]) ==
+             duckdb::LogicalTypeId::BLOB
            ? duckdb::LogicalType::BLOB
            : duckdb::LogicalType::VARCHAR;
 }
@@ -1067,7 +1034,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& tokens = input.GetArguments()[0]->GetReturnType();
-  const auto element = TokenType(tokens);
+  const auto element = term_dict::ElementKind(tokens);
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB &&
       element != duckdb::LogicalTypeId::SQLNULL) {
@@ -1398,14 +1365,16 @@ TokenizerValue SqlCallStage(duckdb::ClientContext& context,
     ThrowUnknownStage(context, fn);
   }
   auto& args = call->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
-  args.insert(args.begin(), duckdb::FunctionArgument{
-                              duckdb::make_uniq<duckdb::ColumnRefExpression>(
-                                duckdb::Identifier{kInput})});
+  args.insert(
+    args.begin(),
+    duckdb::FunctionArgument{duckdb::make_uniq<duckdb::ColumnRefExpression>(
+      duckdb::Identifier{irs::analysis::kInputColumn})});
   const auto expression = call->ToString();
   pg::Options options;
   Put(options, pg::tokenizer_options::kSqlExpression.name,
       duckdb::Value{expression});
-  auto definition = absl::StrCat("(lambda ", kInput, ": ", expression, ")");
+  auto definition = absl::StrCat("(lambda ", irs::analysis::kInputColumn, ": ",
+                                 expression, ")");
   return {.definition = definition,
           .full_definition = std::move(definition),
           .options = pg::BuildStage(pg::tokenizer_options::kSqlGroup.name,
@@ -1418,20 +1387,16 @@ bool IsStage(const duckdb::ParsedExpression& expr) {
          expr.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF;
 }
 
-void CheckStage(const duckdb::ParsedExpression& expr) {
-  if (!IsStage(expr)) {
+void PrepareStage(duckdb::unique_ptr<duckdb::ParsedExpression>& expr) {
+  if (!IsStage(*expr)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("\"", expr.ToString(), "\" is not a stage"),
+      ERR_MSG("\"", expr->ToString(), "\" is not a stage"),
       ERR_HINT("a stage is a template call, an SQL function call taking the "
                "value as its first argument, a lambda, a list of stages or a "
                "dictionary name; wrap anything else in a lambda, as in "
                "(lambda x: x || '!')"));
   }
-}
-
-void PrepareStage(duckdb::unique_ptr<duckdb::ParsedExpression>& expr) {
-  CheckStage(*expr);
   const auto* call = AsCall(*expr);
   if (call && IsPlainCall(*call) && LowerName(*call) == kListValue) {
     auto& args = expr->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
@@ -1482,22 +1447,6 @@ std::string Spelled(const duckdb::ColumnRefExpression& ref) {
                        });
 }
 
-bool IsAnalyzer(const duckdb::ParsedExpression& expr) {
-  if (IsPipe(expr) || AsTemplateCall(expr) ||
-      expr.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
-    return true;
-  }
-  const auto* call = AsCall(expr);
-  if (!call || !IsPlainCall(*call) || LowerName(*call) != kListValue) {
-    return false;
-  }
-  const auto& args = call->GetArguments();
-  return !args.empty() &&
-         absl::c_all_of(args, [](const duckdb::FunctionArgument& arg) {
-           return IsStage(arg.GetExpression());
-         });
-}
-
 void CheckOptionValue(std::string_view name,
                       const duckdb::ParsedExpression& value) {
   if (value.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
@@ -1507,7 +1456,15 @@ void CheckOptionValue(std::string_view name,
       ERR_MSG(name, "(): argument \"", spelled, "\" is not a constant"),
       ERR_HINT("quote string values: '", spelled, "'"));
   }
-  if (IsAnalyzer(value)) {
+  const auto* call = AsCall(value);
+  if (IsPipe(value) || AsTemplateCall(value) ||
+      value.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA ||
+      (call && IsPlainCall(*call) && LowerName(*call) == kListValue &&
+       !call->GetArguments().empty() &&
+       absl::c_all_of(call->GetArguments(),
+                      [](const duckdb::FunctionArgument& arg) {
+                        return IsStage(arg.GetExpression());
+                      }))) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG(name, "() does not take an analyzer argument"),
                     ERR_HINT("chain analyzers with |: ... | ", name, "(...)"));
@@ -1658,19 +1615,19 @@ TokenizerValue BindTokenizer(
 
 }  // namespace
 
-duckdb::LogicalType TokenizerType() {
-  return duckdb::LogicalType{duckdb::LogicalType::VARCHAR}.WithAlias(
-    std::string{kTokenizerValueTypeName});
+const duckdb::LogicalType& TokenizerType() {
+  static const auto kType =
+    duckdb::LogicalType{duckdb::LogicalType::VARCHAR}.WithAlias(
+      std::string{kTokenizerValueTypeName});
+  return kType;
 }
 
 CompiledTokenizer CompileTokenizerDefinition(
   duckdb::ClientContext& context, std::string_view definition,
   duckdb::unique_ptr<duckdb::ParsedExpression> parsed) {
   if (!parsed) {
-    auto list =
-      duckdb::Parser::GetBuiltinParser().ParseExpressionList(definition);
-    SDB_ASSERT(list.size() == 1);
-    parsed = std::move(list[0]);
+    parsed =
+      duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
   }
   auto value = BindTokenizer(context, nullptr, std::move(parsed),
                              "CREATE TEXT SEARCH DICTIONARY");
@@ -1678,9 +1635,25 @@ CompiledTokenizer CompileTokenizerDefinition(
           .definition = std::move(value.full_definition)};
 }
 
+irs::analysis::BoundTokenizerOptions BindOptions(
+  duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
+  const duckdb::LogicalType& input) {
+  irs::analysis::BindContext bind_ctx{
+    .client = context,
+    .row_alone = ComputedFromRowAlone,
+  };
+  return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
+}
+
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
-  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool) {
-  return ApplyPool<1>(fn, std::move(pool), true, false);
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::Tokenizer& dictionary) {
+  if (irs::analysis::RunsSql(dictionary.Config())) {
+    fn.SetFallible();
+  }
+  return ApplyPool<1>(
+    fn, dictionary.Bind(context, ValueInput(fn.GetArguments()[1])), true,
+    false);
 }
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {

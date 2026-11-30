@@ -82,7 +82,6 @@
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/tokenizer_functions.h"
-#include "connector/index_expression.hpp"
 #include "pg/option_help.h"
 #include "pg/options_parser.h"
 #include "pg/tokenizer_options.h"
@@ -164,15 +163,12 @@ class CreateTSDictionaryOptions : public OptionsParser {
  public:
   CreateTSDictionaryOptions(std::string_view type, Options options,
                             TokenizerOptionsList children,
-                            std::string_view operation = kCreateOperation)
+                            std::string_view operation)
     : OptionsParser{std::move(options),
                     kTSDictionaryGroup,
-                    {.operation = operation,
-                     .help_hint = operation == kCreateOperation
-                                    ? "Use WITH (HELP) to see available options"
-                                    : ""}},
+                    {.operation = operation}},
       _children{std::move(children)} {
-    ParseOptions([&] { BuildChild(type, _config); });
+    ParseOptions([&] { Dispatch(type, _config); });
   }
 
   irs::analysis::TokenizerOptions Result() && { return std::move(_config); }
@@ -673,10 +669,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
-  void BuildChild(std::string_view type, irs::analysis::TokenizerOptions& out) {
-    Dispatch(type, out);
-  }
-
   template<auto Builder>
   static void Build(CreateTSDictionaryOptions& self,
                     irs::analysis::TokenizerOptions& cfg) {
@@ -787,7 +779,7 @@ std::string Signature(const OptionGroup& group) {
   if (group.kind == TemplateKind::Wrapper) {
     params.insert(params.begin(), "<analyzer>");
   }
-  const auto name = group.function.empty() ? group.name : group.function;
+  const auto name = ConstructorName(group);
   return absl::StrCat(name, "(", absl::StrJoin(params, ", "), ")");
 }
 
@@ -825,8 +817,7 @@ std::string FormatTSDictionaryHelp() {
                   "<analyzer> | [<analyzer>, ...] | <function>(<arguments>) | "
                   "(lambda <x>: <expression>) | <dictionary name>\n\n");
   for (const auto& group : tokenizer_options::kTokenizerSubgroups) {
-    if (group.kind == TemplateKind::Features ||
-        group.name == tokenizer_options::kSqlGroup.name) {
+    if (!IsUserTemplate(group)) {
       continue;
     }
     if (group.name == tokenizer_options::kPipelineGroup.name) {
@@ -889,13 +880,13 @@ void CheckWithClause(const duckdb::named_parameter_map_t& with) {
 }
 
 irs::analysis::BoundTokenizerOptions BindAnyInput(
-  const irs::analysis::TokenizerOptions& cfg, irs::analysis::BindContext& ctx) {
+  duckdb::ClientContext& context, const irs::analysis::TokenizerOptions& cfg) {
   std::exception_ptr text_refusal;
   for (const auto& input : {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
                             duckdb::LogicalType{duckdb::LogicalType::BLOB},
                             duckdb::LogicalType::GEOMETRY()}) {
     try {
-      return irs::analysis::BindConfig(irs::analysis::Clone(cfg), input, ctx);
+      return connector::BindOptions(context, irs::analysis::Clone(cfg), input);
     } catch (const irs::SqlException&) {
       if (!text_refusal) {
         text_refusal = std::current_exception();
@@ -923,11 +914,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
     context, info.definition, std::move(info.parsed_definition));
   auto features = ParseFeatures(info.options, TypeNameOf(cfg));
 
-  irs::analysis::BindContext bind_ctx{
-    .client = context,
-    .row_alone = connector::ComputedFromRowAlone,
-  };
-  const auto bound = BindAnyInput(cfg, bind_ctx);
+  const auto bound = BindAnyInput(context, cfg);
   auto test_analyzer = irs::analysis::CreateTokenizer(
     bound,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());

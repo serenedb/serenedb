@@ -584,3 +584,15 @@ inline constexpr OptionGroup kTokenizerSubgroups[] = {
 };
 
 }  // namespace sdb::pg::tokenizer_options
+namespace sdb::pg {
+
+constexpr std::string_view ConstructorName(const OptionGroup& group) {
+  return group.function.empty() ? group.name : group.function;
+}
+
+constexpr bool IsUserTemplate(const OptionGroup& group) {
+  return group.kind != TemplateKind::Features &&
+         group.name != tokenizer_options::kSqlGroup.name;
+}
+
+}  // namespace sdb::pg

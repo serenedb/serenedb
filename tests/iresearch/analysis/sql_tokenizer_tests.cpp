@@ -245,8 +245,6 @@ TEST(SqlTokenizerTest, bindErrors) {
   };
   expect_bind_error("no_such_function_xyz(input)");
   expect_bind_error("upper(no_such_column)");
-  expect_bind_error("length(input)");
-  expect_bind_error("[length(input)]");
   expect_bind_error("random()::VARCHAR");
 }
 
@@ -312,6 +310,24 @@ TEST(SqlTokenizerTest, blobResultsBindAsBlobTerms) {
 
   ASSERT_EQ(duckdb::LogicalTypeId::VARCHAR,
             tests::Bound(Sql("upper(input)")).term_type);
+}
+
+TEST(SqlTokenizerTest, otherResultsBecomeTextTerms) {
+  ASSERT_EQ(duckdb::LogicalTypeId::VARCHAR,
+            tests::Bound(Sql("length(input)")).term_type);
+  auto scalar = MakeBound("length(input)");
+  ASSERT_EQ(tests::AnalyzeTerms(*scalar, "abc"),
+            (std::vector<std::string>{"3"}));
+  AssertColumnMatchesPerValue(*scalar, {"abc", "", "xyz"});
+
+  auto list = MakeBound("[length(input), length(input) * 2]");
+  ASSERT_EQ(tests::AnalyzeTerms(*list, "abc"),
+            (std::vector<std::string>{"3", "6"}));
+  AssertColumnMatchesPerValue(*list, {"abc", "", "xyz"});
+
+  auto array = MakeBound("[input, upper(input)]::VARCHAR[2]");
+  ASSERT_EQ(tests::AnalyzeTerms(*array, "ab"),
+            (std::vector<std::string>{"ab", "AB"}));
 }
 
 TEST(SqlTokenizerTest, bytesInputIsBoundAsBlob) {

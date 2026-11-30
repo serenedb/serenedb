@@ -544,8 +544,16 @@ CREATE TEXT SEARCH DICTIONARY err_list_constant AS [split_text_csv(','), 'x'];
 statement error
 CREATE TEXT SEARCH DICTIONARY err_sql_unknown_fn AS whaaat();
 
-statement error
-CREATE TEXT SEARCH DICTIONARY err_sql_type AS split_text_csv(',') | (lambda x: length(x));
+statement ok
+CREATE TEXT SEARCH DICTIONARY cv_lengths AS split_text_csv(',') | (lambda x: length(x));
+
+
+query
+SELECT ts_lexize('cv_lengths', 'ab,cde');
+----
+ts_lexize
+{2,3}
+
 
 statement error
 CREATE TEXT SEARCH DICTIONARY err_catalog_call AS split_text_csv(',') | system.main.upper();

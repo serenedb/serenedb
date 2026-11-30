@@ -1,0 +1,106 @@
+control substitution on
+
+# A type a dictionary's SQL stage names is the one its creator's search_path
+# finds, whichever session uses the dictionary first.
+
+statement ok
+CREATE SCHEMA tn_one
+
+
+statement ok
+CREATE SCHEMA tn_two
+
+
+statement ok
+CREATE TYPE tn_one.mood AS ENUM ('happy')
+
+
+statement ok
+CREATE TYPE tn_two.mood AS ENUM ('sad')
+
+
+statement ok
+SET search_path = tn_one, public
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: (x::mood)::TEXT)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS
+    split_text() | filter_tokens(lambda x: x::mood IS NOT NULL)
+
+
+statement ok
+RESET search_path
+
+
+connection other
+statement ok
+SET search_path = tn_two, public
+
+
+connection other
+query
+SELECT ts_lexize('public.tn_mood', 'happy') AS mood, ts_lexize('public.tn_moods', 'happy') AS moods;
+----
+mood	moods
+{happy}	{happy}
+
+
+connection other
+statement error
+SELECT ts_lexize('public.tn_mood', 'sad');
+----
+db error: ERROR: Could not convert string 'sad' to mood when casting from source column input
+
+
+# The stored definition names the type with its schema.
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/sql_stage_type_names';
+
+
+query
+SELECT rtrim(line, ';') AS line
+FROM (SELECT unnest(string_split(content, chr(10))) AS line
+      FROM read_text('${__TEST_DIR__}/sql_stage_type_names/schema.sql'))
+WHERE line LIKE 'CREATE TEXT SEARCH DICTIONARY%'
+ORDER BY 1;
+----
+line
+CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: CAST(CAST(x AS tn_one.mood) AS text))
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (CAST(x AS tn_one.mood) IS NOT NULL), min_length := 0, max_length := 0)
+
+
+# A tokenizer value in a query resolves the name through the session's
+# search_path, as the rest of the query does.
+
+connection other
+query
+SELECT ts_lexize((lambda x: (x::mood)::TEXT), 'sad') AS mood;
+----
+mood
+{sad}
+
+
+connection other
+statement ok
+RESET search_path
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_moods
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_mood
+
+
+statement ok
+DROP SCHEMA tn_two CASCADE
+
+
+statement ok
+DROP SCHEMA tn_one CASCADE

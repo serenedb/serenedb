@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
+#include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
@@ -42,11 +43,13 @@
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
+#include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/expression/cast_expression.hpp>
 #include <duckdb/parser/expression/columnref_expression.hpp>
 #include <duckdb/parser/expression/constant_expression.hpp>
 #include <duckdb/parser/expression/function_expression.hpp>
 #include <duckdb/parser/expression/lambda_expression.hpp>
+#include <duckdb/parser/expression/type_expression.hpp>
 #include <duckdb/parser/parsed_expression_iterator.hpp>
 #include <duckdb/parser/parser.hpp>
 #include <duckdb/planner/binder.hpp>
@@ -731,6 +734,43 @@ bool RenameParameter(duckdb::unique_ptr<duckdb::ParsedExpression>& expr,
   return used;
 }
 
+void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
+  for (auto& child : type.GetChildren()) {
+    if (child->GetExpressionClass() == duckdb::ExpressionClass::TYPE) {
+      QualifyType(context, child->Cast<duckdb::TypeExpression>());
+    }
+  }
+  const auto entry = duckdb::Catalog::GetEntry(
+    context,
+    duckdb::EntryLookupInfo{duckdb::CatalogType::TYPE_ENTRY,
+                            type.GetQualifiedName()},
+    duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!entry || entry->internal) {
+    return;
+  }
+  auto name =
+    entry->Cast<duckdb::StandardEntry>().GetQualifiedName(entry->name);
+  if (entry->ParentCatalog().GetName() ==
+        duckdb::DatabaseManager::GetDefaultDatabase(context) &&
+      entry->ParentSchemaPath().size() == 1) {
+    name.StripCatalog();
+  }
+  type.SetQualifiedName(std::move(name));
+}
+
+void QualifyTypes(duckdb::ClientContext& context,
+                  duckdb::ParsedExpression& expr) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::CAST) {
+    QualifyType(context,
+                expr.Cast<duckdb::CastExpression>().TargetTypeMutable());
+  } else if (expr.GetExpressionClass() == duckdb::ExpressionClass::TYPE) {
+    QualifyType(context, expr.Cast<duckdb::TypeExpression>());
+  }
+  duckdb::ParsedExpressionIterator::EnumerateChildren(
+    expr,
+    [&](duckdb::ParsedExpression& child) { QualifyTypes(context, child); });
+}
+
 duckdb::unique_ptr<duckdb::ParsedExpression> CompileLambda(
   duckdb::ClientContext& context, const duckdb::LambdaExpression& lambda,
   std::string_view subject, std::string_view hint) {
@@ -760,8 +800,11 @@ duckdb::unique_ptr<duckdb::ParsedExpression> CompileLambda(
 }
 
 TokenizerValue LambdaStage(duckdb::ClientContext& context,
-                           const duckdb::LambdaExpression& lambda) {
+                           const duckdb::LambdaExpression& source) {
   constexpr std::string_view kSubject = "a lambda stage";
+  const auto qualified = source.Copy();
+  QualifyTypes(context, *qualified);
+  const auto& lambda = qualified->Cast<duckdb::LambdaExpression>();
   const auto body = CompileLambda(
     context, lambda, kSubject,
     "the parameter is the value being analyzed, as in ... | (lambda x: "
@@ -956,6 +999,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   const auto source = input.TryGetConstant(0);
   SDB_ASSERT(source && !source->IsNull());
   const auto parsed = ParseLambda(duckdb::StringValue::Get(*source));
+  QualifyTypes(context, *parsed);
   const auto& lambda = parsed->Cast<duckdb::LambdaExpression>();
   const auto predicate =
     CompileLambda(context, lambda, absl::StrCat(name, "(): the lambda"),
@@ -1346,6 +1390,7 @@ bool DictionaryExists(duckdb::ClientContext& context,
 TokenizerValue SqlCallStage(duckdb::ClientContext& context,
                             const duckdb::FunctionExpression& fn) {
   duckdb::unique_ptr<duckdb::ParsedExpression> call = fn.Copy();
+  QualifyTypes(context, *call);
   RenameParameter(call, {});
   RejectNestedAnalyzers(fn);
   if (IsPlainCall(fn) && (DictionaryExists(context, fn.FunctionName()) ||

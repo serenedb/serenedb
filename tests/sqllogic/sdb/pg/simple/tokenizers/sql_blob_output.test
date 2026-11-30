@@ -78,22 +78,6 @@ ts_lexize
 {AB}
 
 
-# --- Any other element type is rejected when the dictionary is created ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY sql_bigint AS
-    (lambda x: length(x))
-----
-db error: ERROR: sql: expression must return VARCHAR, BLOB, or a list of them, got BIGINT
-
-
-statement error
-CREATE TEXT SEARCH DICTIONARY sql_bigint_list AS
-    (lambda x: [length(x)])
-----
-db error: ERROR: sql: expression must return VARCHAR, BLOB, or a list of them, got BIGINT[]
-
-
 # --- BLOB tokens index and match: the whole value is one binary term ---
 
 statement ok

@@ -10,7 +10,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/duckdb/third_party/parquet/LICENSE`
-* [Apache Thrift](https://thrift.apache.org): `third_party/duckdb/third_party/thrift/thrift/LICENSE`
 * [clickhouse-cpp](https://github.com/ClickHouse/clickhouse-cpp): `third_party/clickhouse-cpp/LICENSE`
 * [FastPFor](https://github.com/lemire/FastPFor): `third_party/duckdb/third_party/fastpforlib/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`

@@ -32,13 +32,6 @@
       "paths": ["third_party/duckdb/third_party/parquet"]
     },
     {
-      "name": "Apache Thrift",
-      "url": "https://thrift.apache.org",
-      "license": "Apache-2.0",
-      "files": ["third_party/duckdb/third_party/thrift/thrift/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/thrift"]
-    },
-    {
       "name": "Azure SDK for C++",
       "url": "https://github.com/Azure/azure-sdk-for-cpp",
       "license": "MIT",

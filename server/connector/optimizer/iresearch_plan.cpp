@@ -1758,20 +1758,21 @@ void SearchClaims::ClaimEach(
   };
   irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
   for (size_t id = 0; id != copies.size(); ++id) {
-    PlannedScan* scan = nullptr;
+    ScanColumn source;
     bool one_scan = true;
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
       copies[id], [&](duckdb::BoundColumnRefExpression& ref, auto&) {
         const auto column = _index.ColumnThroughCtes(ref.Binding());
-        one_scan = one_scan && column && (!scan || column.scan == scan);
+        one_scan =
+          one_scan && column && (!source || SameSource(source, column));
         if (one_scan) {
-          scan = column.scan;
+          source = column;
           ref.BindingMutable() = column.binding;
         }
       });
-    if (one_scan && scan) {
-      auto& claims = claims_by_scan[scan];
+    if (one_scan && source) {
+      auto& claims = claims_by_scan[source.scan];
       claims.copies.push_back(std::move(copies[id]));
       claims.ids.push_back(id);
     }
@@ -1790,14 +1791,14 @@ void SearchClaims::ClaimEach(
 }
 
 bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
-  const PlannedScan* scan = nullptr;
+  ScanColumn source;
   bool one = true;
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
       const auto column = _index.ColumnThroughCtes(ref.Binding());
-      one =
-        one && _scored.contains(column.scan) && (!scan || scan == column.scan);
-      scan = column.scan;
+      one = one && _scored.contains(column.scan) &&
+            (!source || SameSource(source, column));
+      source = column;
     });
   return one && !duckdb::ExpressionIterator::AnyExpression<
                   duckdb::BoundOperatorExpression>(

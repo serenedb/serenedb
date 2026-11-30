@@ -217,15 +217,19 @@ ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
 }
 
 ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding) {
+  auto cte_ref = duckdb::DConstants::INVALID_INDEX;
   for (;;) {
     const auto resolved = Walk(binding).binding;
     const auto ref = _cte_refs.find(resolved.table_index.index);
     if (ref == _cte_refs.end()) {
-      return {Scan(resolved.table_index), resolved};
+      return {Scan(resolved.table_index), resolved, cte_ref};
+    }
+    if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
+      cte_ref = ref->first;
     }
     const auto definition = _cte_definitions.find(ref->second);
     if (definition == _cte_definitions.end()) {
-      return {nullptr, resolved};
+      return {nullptr, resolved, cte_ref};
     }
     const auto bindings = definition->second->GetColumnBindings();
     const auto column = resolved.column_index.GetIndex();

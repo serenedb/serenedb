@@ -81,9 +81,14 @@ class PlannedScan {
 struct ScanColumn {
   PlannedScan* scan = nullptr;
   duckdb::ColumnBinding binding;
+  duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX;
 
   explicit operator bool() const noexcept { return scan; }
 };
+
+inline bool SameSource(const ScanColumn& lhs, const ScanColumn& rhs) noexcept {
+  return lhs.scan == rhs.scan && lhs.cte_ref == rhs.cte_ref;
+}
 
 struct ForwardedBinding {
   duckdb::ColumnBinding binding;

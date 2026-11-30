@@ -111,6 +111,17 @@ id	score
 
 
 query
+WITH c AS NOT MATERIALIZED (SELECT id, body, tag, BM25(obs_idx.tableoid) AS score FROM obs_idx)
+SELECT a.id, round(a.score::NUMERIC, 3) AS a_score, round(b.score::NUMERIC, 3) AS b_score FROM c a JOIN c b ON a.id = b.id
+WHERE (a.body @@ 'dot' AND b.tag @@ 'dog') OR (a.body @@ 'dot' AND b.tag @@ 'zzz')
+ORDER BY a.id;
+----
+id	a_score	b_score
+1	0.253	0.692
+3	0.343	0.343
+
+
+query
 SELECT id FROM obs_idx
 WHERE body @@ 'zzz' OR true
 ORDER BY id;

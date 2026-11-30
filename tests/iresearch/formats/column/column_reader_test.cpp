@@ -8329,7 +8329,8 @@ TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
     irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
     for (const auto id : merger.Columns()) {
       merger.Open(id, out);
-      ASSERT_TRUE(merger.Merge(id, out, [] { return true; }));
+      ASSERT_TRUE(
+        irs::RunSteps(*merger.MergeColumn(id, out), [] { return true; }));
     }
     ASSERT_TRUE(out.Commit(kRows));
   }
@@ -8418,7 +8419,8 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
       irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
       for (const auto id : merger.Columns()) {
         merger.Open(id, out);
-        ASSERT_TRUE(merger.Merge(id, out, [] { return true; }));
+        ASSERT_TRUE(
+          irs::RunSteps(*merger.MergeColumn(id, out), [] { return true; }));
       }
       ASSERT_TRUE(out.Commit(kRows));
     }
@@ -8432,6 +8434,113 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
         duckdb::Value::NotDistinctFrom(values[row], live[ranks[row]]))
         << "row " << row << " got " << values[row].ToString() << " want "
         << live[ranks[row]].ToString();
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint64_t kPad = irs::ColumnMerger::kPadRowsPerStep;
+  constexpr uint64_t kFirstRows = 5000;
+  constexpr uint64_t kGapDocs = 3 * kPad + 77;
+  constexpr uint64_t kSecondRows = 3000;
+  constexpr uint64_t kRows = kFirstRows + kGapDocs + kSecondRows;
+  const auto type = duckdb::LogicalType::VARCHAR;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> live;
+  std::vector<duckdb::Value> second;
+  WriteViaSql(Db(), dir, "first", kId, type,
+              absl::StrCat("SELECT 'bounded-first-' || i FROM range(",
+                           kFirstRows, ") t(i)"),
+              DEFAULT_ROW_GROUP_SIZE, live);
+  WriteViaSql(Db(), dir, "second", kId, type,
+              absl::StrCat("SELECT 'bounded-second-' || i FROM range(",
+                           kSecondRows, ") t(i)"),
+              DEFAULT_ROW_GROUP_SIZE, second);
+  live.resize(kFirstRows + kGapDocs, duckdb::Value{type});
+  live.insert(live.end(), second.begin(), second.end());
+  irs::ColReader first_reader = irs::tests::OpenColReader(dir, "first");
+  irs::ColReader second_reader = irs::tests::OpenColReader(dir, "second");
+  const MergedSegment first_segment{kFirstRows};
+  const MergedSegment gap_segment{kGapDocs};
+  const MergedSegment second_segment{kSecondRows};
+  const std::array sources{
+    irs::MergeSource{.reader = &first_segment,
+                     .col_reader = &first_reader,
+                     .alive_count = kFirstRows},
+    irs::MergeSource{
+      .reader = &gap_segment, .col_reader = nullptr, .alive_count = kGapDocs},
+    irs::MergeSource{.reader = &second_segment,
+                     .col_reader = &second_reader,
+                     .alive_count = kSecondRows},
+  };
+  const auto input_of = [&](uint64_t rank) -> uint8_t {
+    return rank < kFirstRows ? 0 : rank < kFirstRows + kGapDocs ? 1 : 2;
+  };
+  std::vector<uint32_t> ranks(kRows);
+  std::iota(ranks.begin(), ranks.end(), uint32_t{0});
+  std::vector<uint8_t> interleaved(kRows);
+  absl::c_transform(ranks, interleaved.begin(), input_of);
+  std::shuffle(interleaved.begin(), interleaved.end(), std::mt19937{11});
+  std::vector<uint32_t> interleaved_ranks(kRows);
+  std::array<uint64_t, 3> next{0, kFirstRows, kFirstRows + kGapDocs};
+  for (uint64_t row = 0; row != kRows; ++row) {
+    interleaved_ranks[row] = static_cast<uint32_t>(next[interleaved[row]]++);
+  }
+  irs::MergeOrder interleaved_order{sources.size(), kRows,
+                                    irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != kRows; ++row) {
+    interleaved_order.Set(row, interleaved[row]);
+  }
+  interleaved_order.Finish();
+  std::vector<uint32_t> permuted_ranks = ranks;
+  std::shuffle(permuted_ranks.begin(), permuted_ranks.end(), std::mt19937{13});
+  irs::MergeOrder permuted_order{sources.size(), kRows,
+                                 irs::IResourceManager::gNoop};
+  for (uint64_t row = 0; row != kRows; ++row) {
+    permuted_order.Set(row, input_of(permuted_ranks[row]));
+  }
+  irs::ManagedVector<uint32_t> permutation{{irs::IResourceManager::gNoop}};
+  permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
+  permuted_order.SetPermutation(std::move(permutation));
+  permuted_order.Finish();
+  const struct {
+    std::string_view name;
+    const irs::MergeOrder* order;
+    const std::vector<uint32_t>* ranks;
+  } cases[] = {
+    {"unsorted", nullptr, &ranks},
+    {"interleaved", &interleaved_order, &interleaved_ranks},
+    {"permuted", &permuted_order, &permuted_ranks},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    size_t pads = 0;
+    {
+      irs::ColWriter out{Db(), dir.Tracker(std::string{c.name})};
+      irs::ColumnMerger merger{sources, nullptr, c.order,
+                               Db().GetObjectCache()};
+      merger.Open(kId, out);
+      const auto item = merger.MergeColumn(kId, out);
+      auto& cw = out.OpenedColumn(kId);
+      for (auto before = cw.NextRow(); item->Step(); before = cw.NextRow()) {
+        const auto advanced = cw.NextRow() - before;
+        ASSERT_LE(advanced, kPad);
+        pads += advanced > STANDARD_VECTOR_SIZE ? 1 : 0;
+      }
+      ASSERT_TRUE(out.Commit(kRows));
+    }
+    if (c.order == nullptr) {
+      EXPECT_EQ(3, pads);
+    }
+    irs::ColReader merged =
+      irs::tests::OpenColReader(dir, std::string{c.name});
+    const auto values = ScanValues(*merged.Column(kId), merged.Ctx());
+    ASSERT_EQ(kRows, values.size());
+    for (uint64_t row = 0; row != kRows; ++row) {
+      ASSERT_TRUE(
+        duckdb::Value::NotDistinctFrom(values[row], live[(*c.ranks)[row]]))
+        << "row " << row << " got " << values[row].ToString();
     }
   }
 }

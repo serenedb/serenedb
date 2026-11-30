@@ -142,8 +142,8 @@ class ColumnReader {
 
   struct ScanState {
     ScanState();
-    ScanState(ScanState&&);
-    ScanState& operator=(ScanState&&);
+    ScanState(ScanState&&) noexcept;
+    ScanState& operator=(ScanState&&) noexcept;
     ~ScanState();
 
     std::shared_ptr<ReadContext> ctx;

@@ -75,47 +75,6 @@ uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
   return out.AppendAligned(parts);
 }
 
-class BlockReadAhead {
- public:
-  BlockReadAhead(const ReadContext& source,
-                 std::span<const ColumnBlockMeta> blocks) noexcept
-    : _file{source.File()}, _blocks{blocks} {}
-
-  void At(size_t block) {
-    if (_file == nullptr || block < _next || _end == _blocks.size()) {
-      return;
-    }
-    std::vector<duckdb::FileRange> ranges;
-    uint64_t bytes = 0;
-    auto shared = std::numeric_limits<uint64_t>::max();
-    const auto from = std::max(block, _end);
-    auto end = from;
-    for (; end != _blocks.size() && bytes < kWindow; ++end) {
-      const auto& m = _blocks[end];
-      if (m.shared_size != 0 && m.shared_offset != shared) {
-        shared = m.shared_offset;
-        ranges.push_back({.offset = m.shared_offset, .size = m.shared_size});
-        bytes += m.shared_size;
-      }
-      if (m.byte_size != 0) {
-        ranges.push_back({.offset = m.file_offset, .size = m.byte_size});
-        bytes += m.byte_size;
-      }
-    }
-    _next = from + (end - from) / 2;
-    _end = end;
-    _file->Prefetch(ranges);
-  }
-
- private:
-  static constexpr uint64_t kWindow = duckdb::ExternalFileCache::MAX_READ_AHEAD;
-
-  const duckdb::InputFile* _file;
-  std::span<const ColumnBlockMeta> _blocks;
-  size_t _next = 0;
-  size_t _end = 0;
-};
-
 void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
                     duckdb::idx_t count) {
   const auto& validity = duckdb::FlatVector::Validity(arrays);
@@ -860,23 +819,67 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
   sink.push_back(std::move(m));
 }
 
+void BlockReadAhead::At(size_t block) {
+  if (_file == nullptr || block < _next || _end == _blocks.size()) {
+    return;
+  }
+  std::vector<duckdb::FileRange> ranges;
+  uint64_t bytes = 0;
+  auto shared = std::numeric_limits<uint64_t>::max();
+  const auto from = std::max(block, _end);
+  auto end = from;
+  for (; end != _blocks.size() && bytes < kWindow; ++end) {
+    const auto& m = _blocks[end];
+    if (m.shared_size != 0 && m.shared_offset != shared) {
+      shared = m.shared_offset;
+      ranges.push_back({.offset = m.shared_offset, .size = m.shared_size});
+      bytes += m.shared_size;
+    }
+    if (m.byte_size != 0) {
+      ranges.push_back({.offset = m.file_offset, .size = m.byte_size});
+      bytes += m.byte_size;
+    }
+  }
+  _next = from + (end - from) / 2;
+  _end = end;
+  _file->Prefetch(ranges);
+}
+
+ColumnWriter::BlockCopy::BlockCopy(ColumnWriter& writer,
+                                   const ColumnReader& column,
+                                   ReadContext& source)
+  : _writer{&writer},
+    _column{&column},
+    _source{&source},
+    _blocks{column.DataBlocks()},
+    _ahead{source, _blocks} {
+  SDB_ASSERT(writer.CopyableFrom(column));
+  writer.SealRowGroup();
+  writer._shared_source = nullptr;
+}
+
+bool ColumnWriter::BlockCopy::Step() {
+  if (_next != _blocks.size()) {
+    _ahead.At(_next);
+    _writer->CopyBlock(_blocks[_next], *_source, _writer->_meta.data);
+    if (++_next != _blocks.size()) {
+      return true;
+    }
+  }
+  _writer->CopyValidity(*_column, *_source, 0, _column->RowCount());
+  _writer->_row_start += _column->RowCount();
+  _writer->OpenRowGroup();
+  return false;
+}
+
 bool ColumnWriter::CopyBlocks(const ColumnReader& column, ReadContext& source,
                               absl::FunctionRef<bool()> progress) {
-  SDB_ASSERT(CopyableFrom(column));
-  SealRowGroup();
-  _shared_source = nullptr;
-  const auto blocks = column.DataBlocks();
-  BlockReadAhead ahead{source, blocks};
-  for (size_t b = 0; b != blocks.size(); ++b) {
+  BlockCopy copy{*this, column, source};
+  do {
     if (!progress()) {
       return false;
     }
-    ahead.At(b);
-    CopyBlock(blocks[b], source, _meta.data);
-  }
-  CopyValidity(column, source, 0, column.RowCount());
-  _row_start += column.RowCount();
-  OpenRowGroup();
+  } while (copy.Step());
   return true;
 }
 

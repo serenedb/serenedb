@@ -202,9 +202,19 @@ struct ListScanState {
 };
 
 ColumnReader::ScanState::ScanState() = default;
-ColumnReader::ScanState::ScanState(ScanState&&) = default;
-ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
-  default;
+ColumnReader::ScanState::ScanState(ScanState&&) noexcept = default;
+ColumnReader::ScanState& ColumnReader::ScanState::operator=(
+  ScanState&& other) noexcept {
+  // The segments hold block handles registered in ctx (a ReadContext is their
+  // block manager), and a handle unregisters itself from it when destroyed.
+  // Member-wise assignment would release ctx first, so the old state is
+  // destroyed in destructor order (segments before ctx) before taking the new.
+  if (this != &other) {
+    std::destroy_at(this);
+    std::construct_at(this, std::move(other));
+  }
+  return *this;
+}
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,

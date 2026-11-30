@@ -57,36 +57,6 @@
 namespace irs {
 namespace {
 
-class DistinctMerger {
- public:
-  void Begin(DistinctStats mode) {
-    _mode = mode;
-    _distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
-  }
-
-  bool MergeStored(const ColumnReader& col) {
-    if (const auto* src = col.Distinct()) {
-      _distinct->Merge(*src);
-      return true;
-    }
-    return false;
-  }
-
-  void MergeValues(const duckdb::Vector& values, duckdb::idx_t count) {
-    UpdateDistinct(*_distinct, _mode, values, count, _hashes);
-  }
-
-  duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
-    SDB_ASSERT(_distinct);
-    return std::move(_distinct);
-  }
-
- private:
-  DistinctStats _mode = DistinctStats::None;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
-  duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
-};
-
 bool BlocksStartAt(const ColumnReader& column,
                    std::span<const uint64_t> starts) {
   BlockWindow w;
@@ -256,78 +226,142 @@ ColumnWriter& ColumnMerger::OpenPart(field_id column, uint32_t part,
                                WriterOptions(column));
 }
 
-template<typename Visit>
-bool ColumnMerger::VisitRows(field_id column, uint64_t begin, uint64_t end,
-                             std::span<const std::shared_ptr<ReadContext>> ctxs,
-                             const MergeProgress& progress, Visit&& visit) {
-  const auto& type = First(column).Type();
-  ColumnReader::VectorScratch batch_scratch{type};
-  uint64_t source_end = 0;
-  for (size_t si = 0; si < _sources.size() && source_end < end; ++si) {
-    const auto& s = _sources[si];
-    const uint64_t source_begin = source_end;
-    source_end += s.alive_count;
-    const uint64_t lo = std::max(begin, source_begin);
-    const uint64_t hi = std::min(end, source_end);
-    const auto* col = ColumnOf(s, column);
-    if (lo >= hi || !col) {
-      continue;
-    }
-    SDB_ASSERT(col->Type() == type);
-    const uint64_t skip = lo - source_begin;
-    auto state =
-      col->InitScan(ctxs.empty() ? MergeReadContext(*s.col_reader, _cache,
-                                                    StreamsFrames(type))
-                                 : ctxs[si]);
-    const uint64_t total = col->RowCount();
-    if (!HasRemovals(s.reader->Meta())) {
-      const uint64_t stop = std::min(skip + (hi - lo), total);
-      uint64_t pos = std::min(skip, stop);
-      col->Skip(state, pos);
-      while (pos < stop) {
-        if (!progress()) {
-          return false;
-        }
-        const auto take =
-          std::min<duckdb::idx_t>(stop - pos, STANDARD_VECTOR_SIZE);
-        auto& batch = batch_scratch.Reset();
-        col->Scan(state, batch, take);
-        visit(si, source_begin + pos, batch, take);
-        pos += take;
+struct ColumnMerger::Batch {
+  uint64_t at = 0;
+  const duckdb::Vector* values = nullptr;
+  duckdb::idx_t count = 0;
+  size_t source = 0;
+};
+
+class ColumnMerger::Cursor {
+ public:
+  virtual ~Cursor() = default;
+
+  virtual bool Next(Batch& out) = 0;
+};
+
+class ColumnMerger::RowsCursor final : public Cursor {
+ public:
+  RowsCursor(ColumnMerger& merger, field_id column, uint64_t begin,
+             uint64_t end)
+    : _merger{&merger},
+      _column{column},
+      _begin{begin},
+      _end{end},
+      _scratch{merger.First(column).Type()} {}
+
+  bool Next(Batch& out) final {
+    while (_col || Open()) {
+      if (_masked ? NextMasked(out) : NextPlain(out)) {
+        return true;
       }
-      continue;
+      _col = nullptr;
     }
-    uint64_t to_skip = skip;
-    uint64_t need = hi - lo;
-    uint64_t scanned = 0;
-    for (uint64_t pos = 0; pos < total && need != 0;
-         pos += STANDARD_VECTOR_SIZE) {
-      const auto take =
-        std::min<duckdb::idx_t>(total - pos, STANDARD_VECTOR_SIZE);
-      auto& kept_idx = KeptFor(si, pos);
-      const uint64_t kept_in_window = ValuedIn(kept_idx, take);
-      if (to_skip >= kept_in_window) {
-        to_skip -= kept_in_window;
+    return false;
+  }
+
+ private:
+  bool Open() {
+    const auto sources = _merger->_sources;
+    while (_next_source < sources.size() && _source_end < _end) {
+      const auto si = _next_source++;
+      const auto& s = sources[si];
+      const uint64_t source_begin = _source_end;
+      _source_end += s.alive_count;
+      const uint64_t lo = std::max(_begin, source_begin);
+      const uint64_t hi = std::min(_end, _source_end);
+      const auto* col = ColumnOf(s, _column);
+      if (lo >= hi || !col) {
         continue;
       }
-      if (!progress()) {
-        return false;
+      SDB_ASSERT(col->Type() == _scratch.vector.GetType());
+      _col = col;
+      _source = si;
+      _source_begin = source_begin;
+      _hi = hi;
+      _total = col->RowCount();
+      _state = col->InitScan(MergeReadContext(*s.col_reader, _merger->_cache,
+                                              StreamsFrames(col->Type())));
+      const uint64_t skip = lo - source_begin;
+      _masked = HasRemovals(s.reader->Meta());
+      if (_masked) {
+        _pos = 0;
+        _scanned = 0;
+        _to_skip = skip;
+        _need = hi - lo;
+      } else {
+        _stop = std::min(skip + (hi - lo), _total);
+        _pos = std::min(skip, _stop);
+        col->Skip(_state, _pos);
       }
-      const auto kept = std::min(kept_in_window, to_skip + need) - to_skip;
-      const duckdb::SelectionVector sel{kept_idx.data() + to_skip, kept};
-      const uint64_t at = hi - need;
-      to_skip = 0;
-      need -= kept;
-      col->Skip(state, pos - scanned);
-      auto& batch = batch_scratch.Reset();
-      col->Scan(state, batch, take);
-      scanned = pos + take;
-      duckdb::Vector selected{batch, sel, kept};
-      visit(si, at, selected, kept);
+      return true;
     }
+    return false;
   }
-  return true;
-}
+
+  bool NextPlain(Batch& out) {
+    if (_pos >= _stop) {
+      return false;
+    }
+    const auto take = std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
+    auto& batch = _scratch.Reset();
+    _col->Scan(_state, batch, take);
+    out = {.at = _source_begin + _pos,
+           .values = &batch,
+           .count = take,
+           .source = _source};
+    _pos += take;
+    return true;
+  }
+
+  bool NextMasked(Batch& out) {
+    for (; _pos < _total && _need != 0; _pos += STANDARD_VECTOR_SIZE) {
+      const auto take =
+        std::min<duckdb::idx_t>(_total - _pos, STANDARD_VECTOR_SIZE);
+      auto& kept_idx = _merger->KeptFor(_source, _pos);
+      const uint64_t kept_in_window = ValuedIn(kept_idx, take);
+      if (_to_skip >= kept_in_window) {
+        _to_skip -= kept_in_window;
+        continue;
+      }
+      const auto kept = std::min(kept_in_window, _to_skip + _need) - _to_skip;
+      const duckdb::SelectionVector sel{kept_idx.data() + _to_skip, kept};
+      const uint64_t at = _hi - _need;
+      _to_skip = 0;
+      _need -= kept;
+      _col->Skip(_state, _pos - _scanned);
+      auto& batch = _scratch.Reset();
+      _col->Scan(_state, batch, take);
+      _scanned = _pos + take;
+      _selected.emplace(batch, sel, kept);
+      out = {.at = at, .values = &*_selected, .count = kept, .source = _source};
+      _pos += STANDARD_VECTOR_SIZE;
+      return true;
+    }
+    return false;
+  }
+
+  ColumnMerger* _merger;
+  field_id _column;
+  uint64_t _begin;
+  uint64_t _end;
+  ColumnReader::VectorScratch _scratch;
+  std::optional<duckdb::Vector> _selected;
+  const ColumnReader* _col = nullptr;
+  ColumnReader::ScanState _state;
+  size_t _next_source = 0;
+  size_t _source = 0;
+  uint64_t _source_begin = 0;
+  uint64_t _source_end = 0;
+  uint64_t _hi = 0;
+  uint64_t _total = 0;
+  uint64_t _pos = 0;
+  uint64_t _stop = 0;
+  uint64_t _scanned = 0;
+  uint64_t _to_skip = 0;
+  uint64_t _need = 0;
+  bool _masked = false;
+};
 
 struct ColumnMerger::OrderedInput {
   OrderedInput(const duckdb::LogicalType& type, bool fresh, uint32_t step)
@@ -438,176 +472,397 @@ void ColumnMerger::LoadOrdered(OrderedInput& in, size_t si) {
   }
 }
 
-template<typename Visit>
-bool ColumnMerger::VisitOrdered(field_id column, uint64_t begin, uint64_t end,
-                                const MergeProgress& progress, Visit&& visit) {
-  static constexpr uint16_t kNullSlot = std::numeric_limits<uint16_t>::max();
-  const auto& type = First(column).Type();
-  const auto inputs = _order->Inputs();
-  std::vector<uint64_t> live(_sources.size());
-  _order->LiveRowsBefore(begin, live);
-  std::vector<uint64_t> last(_sources.size());
-  _order->LiveRowsBefore(end, last);
-  std::vector<std::unique_ptr<OrderedInput>> cursors(_sources.size());
-  std::vector<uint32_t> active;
-  const bool fresh = IngestsLists(type);
-  const auto step = OrderedStep(_sources.size());
-  ColumnReader::VectorScratch staging{type};
-  std::optional<duckdb::Vector> owned;
-  const duckdb::Vector null_row{duckdb::Value{type}, duckdb::count_t{1}};
-  duckdb::SelectionVector out_sel{STANDARD_VECTOR_SIZE};
-  std::array<uint16_t, STANDARD_VECTOR_SIZE> slot_input;
-  std::array<uint16_t, STANDARD_VECTOR_SIZE> slot_index;
-  uint32_t n = 0;
-  bool nulls = false;
-  uint64_t chunk_at = begin;
-  const auto flush = [&] {
-    if (n == 0) {
-      return;
-    }
-    if (active.size() == 1 && !nulls) {
-      auto& in = *cursors[active.front()];
-      visit(chunk_at, duckdb::Vector{*in.batch, in.pending_sel, n}, n);
-    } else {
-      auto& out =
-        fresh ? owned.emplace(type, STANDARD_VECTOR_SIZE) : staging.Reset();
-      uint32_t off = 0;
-      for (const auto a : active) {
-        auto& in = *cursors[a];
-        duckdb::ImmutableStrings::Copy(*in.batch, out, in.pending_sel,
-                                       in.pending, 0, off);
-        in.base = off;
-        off += in.pending;
+class ColumnMerger::OrderedCursor final : public Cursor {
+ public:
+  OrderedCursor(ColumnMerger& merger, field_id column, uint64_t begin,
+                uint64_t end)
+    : _merger{&merger},
+      _column{column},
+      _type{merger.First(column).Type()},
+      _inputs{merger._order->Inputs()},
+      _live(merger._sources.size()),
+      _last(merger._sources.size()),
+      _cursors(merger._sources.size()),
+      _fresh{IngestsLists(_type)},
+      _step{OrderedStep(merger._sources.size())},
+      _staging{_type},
+      _null_row{duckdb::Value{_type}, duckdb::count_t{1}},
+      _out_sel{STANDARD_VECTOR_SIZE},
+      _row{begin},
+      _run_end{begin},
+      _end{end},
+      _chunk_at{begin} {
+    merger._order->LiveRowsBefore(begin, _live);
+    merger._order->LiveRowsBefore(end, _last);
+  }
+
+  bool Next(Batch& out) final {
+    Release();
+    while (_row < _end) {
+      if (_row == _run_end) {
+        CloseRun();
+        OpenRun();
       }
-      if (nulls) {
-        duckdb::ImmutableStrings::Copy(null_row, out, 1, 0, off);
-      }
-      duckdb::FlatVector::SetSize(out, off + (nulls ? 1 : 0));
-      for (uint32_t k = 0; k != n; ++k) {
-        out_sel.set_index(k, slot_input[k] == kNullSlot
-                               ? off
-                               : cursors[slot_input[k]]->base + slot_index[k]);
-      }
-      visit(chunk_at, duckdb::Vector{out, out_sel, n}, n);
-    }
-    for (const auto a : active) {
-      auto& cursor = cursors[a];
-      cursor->pending = 0;
-      if (cursor->live == last[a]) {
-        cursor.reset();
-      }
-    }
-    active.clear();
-    n = 0;
-    nulls = false;
-  };
-  for (uint64_t row = begin; row < end;) {
-    const auto i = inputs[row];
-    auto run_end = row + 1;
-    while (run_end < end && inputs[run_end] == i) {
-      ++run_end;
-    }
-    auto& cursor = cursors[i];
-    if (!cursor) {
-      cursor = std::make_unique<OrderedInput>(type, fresh, step);
-      OpenOrdered(*cursor, i, column, live[i]);
-    }
-    auto& in = *cursor;
-    while (row < run_end) {
+      auto& in = *_cursors[_input];
       if (in.live >= in.valued) {
         const auto take =
-          n == 0 ? run_end - row
-                 : std::min<uint64_t>(run_end - row, STANDARD_VECTOR_SIZE - n);
-        if (n != 0) {
-          std::fill_n(slot_input.begin() + n, take, kNullSlot);
-          n += static_cast<uint32_t>(take);
-          nulls = true;
+          _n == 0
+            ? _run_end - _row
+            : std::min<uint64_t>(_run_end - _row, STANDARD_VECTOR_SIZE - _n);
+        if (_n != 0) {
+          std::fill_n(_slot_input.begin() + _n, take, kNullSlot);
+          _n += static_cast<uint32_t>(take);
+          _nulls = true;
         }
-        row += take;
+        _row += take;
         in.live += take;
-        if (n == STANDARD_VECTOR_SIZE) {
-          flush();
+        if (_n == STANDARD_VECTOR_SIZE) {
+          Flush(out);
+          return true;
         }
         continue;
       }
       if (in.at == in.size) {
         if (in.pending != 0) {
-          flush();
+          Flush(out);
+          return true;
         }
-        if (!progress()) {
-          return false;
-        }
-        LoadOrdered(in, i);
+        _merger->LoadOrdered(in, _input);
         continue;
       }
       const auto take = static_cast<uint32_t>(std::min<uint64_t>(
-        {run_end - row, in.size - in.at, STANDARD_VECTOR_SIZE - n}));
-      if (n == 0) {
-        chunk_at = row;
+        {_run_end - _row, in.size - in.at, STANDARD_VECTOR_SIZE - _n}));
+      if (_n == 0) {
+        _chunk_at = _row;
       }
       if (in.pending == 0) {
-        active.push_back(i);
+        _active.push_back(_input);
       }
       for (uint32_t k = 0; k != take; ++k) {
         const auto at = in.at + k;
         in.pending_sel.set_index(in.pending + k, in.rows ? in.rows[at] : at);
-        slot_input[n + k] = i;
-        slot_index[n + k] = static_cast<uint16_t>(in.pending + k);
+        _slot_input[_n + k] = static_cast<uint16_t>(_input);
+        _slot_index[_n + k] = static_cast<uint16_t>(in.pending + k);
       }
       in.pending += take;
       in.at += take;
       in.live += take;
-      n += take;
-      row += take;
-      if (n == STANDARD_VECTOR_SIZE) {
-        flush();
+      _n += take;
+      _row += take;
+      if (_n == STANDARD_VECTOR_SIZE) {
+        Flush(out);
+        return true;
       }
     }
-    if (cursor && cursor->live == last[i] && cursor->pending == 0) {
+    CloseRun();
+    if (_n != 0) {
+      Flush(out);
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  static constexpr uint16_t kNullSlot = std::numeric_limits<uint16_t>::max();
+
+  void OpenRun() {
+    _input = _inputs[_row];
+    _run_end = _row + 1;
+    while (_run_end < _end && _inputs[_run_end] == _input) {
+      ++_run_end;
+    }
+    auto& cursor = _cursors[_input];
+    if (!cursor) {
+      cursor = std::make_unique<OrderedInput>(_type, _fresh, _step);
+      _merger->OpenOrdered(*cursor, _input, _column, _live[_input]);
+    }
+    _run_open = true;
+  }
+
+  void CloseRun() {
+    if (!_run_open) {
+      return;
+    }
+    _run_open = false;
+    auto& cursor = _cursors[_input];
+    if (cursor && cursor->live == _last[_input] && cursor->pending == 0) {
       cursor.reset();
     }
   }
-  flush();
-  return true;
-}
 
-template<typename Visit>
-bool ColumnMerger::VisitPermuted(field_id column, const MergeProgress& progress,
-                                 Visit&& visit) {
-  const auto& type = First(column).Type();
-  const auto permutation = _order->Permutation();
-  const auto rows = static_cast<duckdb::idx_t>(permutation.size());
-  duckdb::Vector all{type, rows};
-  uint64_t filled = 0;
-  const auto fill_nulls = [&](uint64_t end) {
-    for (; filled < end; ++filled) {
-      duckdb::FlatVector::SetNull(all, filled, true);
+  void Flush(Batch& out) {
+    SDB_ASSERT(_n != 0);
+    if (_active.size() == 1 && !_nulls) {
+      auto& in = *_cursors[_active.front()];
+      _result.emplace(*in.batch, in.pending_sel, _n);
+    } else {
+      auto& merged =
+        _fresh ? _owned.emplace(_type, STANDARD_VECTOR_SIZE) : _staging.Reset();
+      uint32_t off = 0;
+      for (const auto a : _active) {
+        auto& in = *_cursors[a];
+        duckdb::ImmutableStrings::Copy(*in.batch, merged, in.pending_sel,
+                                       in.pending, 0, off);
+        in.base = off;
+        off += in.pending;
+      }
+      if (_nulls) {
+        duckdb::ImmutableStrings::Copy(_null_row, merged, 1, 0, off);
+      }
+      duckdb::FlatVector::SetSize(merged, off + (_nulls ? 1 : 0));
+      for (uint32_t k = 0; k != _n; ++k) {
+        _out_sel.set_index(k, _slot_input[k] == kNullSlot
+                                ? off
+                                : _cursors[_slot_input[k]]->base +
+                                    _slot_index[k]);
+      }
+      _result.emplace(merged, _out_sel, _n);
     }
-  };
-  if (!VisitRows(column, 0, rows, {}, progress,
-                 [&](size_t, uint64_t at, const duckdb::Vector& values,
-                     duckdb::idx_t count) {
-                   fill_nulls(at);
-                   duckdb::ImmutableStrings::Copy(values, all, count, 0, at);
-                   filled = at + count;
-                 })) {
-    return false;
+    out = {.at = _chunk_at, .values = &*_result, .count = _n};
+    _flushed = true;
   }
-  fill_nulls(rows);
-  duckdb::FlatVector::SetSize(all, rows);
-  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-  for (duckdb::idx_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
-    if (!progress()) {
+
+  void Release() {
+    if (!_flushed) {
+      return;
+    }
+    _flushed = false;
+    for (const auto a : _active) {
+      auto& cursor = _cursors[a];
+      cursor->pending = 0;
+      if (cursor->live == _last[a]) {
+        cursor.reset();
+      }
+    }
+    _active.clear();
+    _n = 0;
+    _nulls = false;
+  }
+
+  ColumnMerger* _merger;
+  field_id _column;
+  const duckdb::LogicalType& _type;
+  MergeOrder::InputIds _inputs;
+  std::vector<uint64_t> _live;
+  std::vector<uint64_t> _last;
+  std::vector<std::unique_ptr<OrderedInput>> _cursors;
+  std::vector<uint32_t> _active;
+  bool _fresh;
+  uint32_t _step;
+  ColumnReader::VectorScratch _staging;
+  std::optional<duckdb::Vector> _owned;
+  std::optional<duckdb::Vector> _result;
+  const duckdb::Vector _null_row;
+  duckdb::SelectionVector _out_sel;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> _slot_input;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> _slot_index;
+  uint64_t _row;
+  uint64_t _run_end;
+  uint64_t _end;
+  uint64_t _chunk_at;
+  uint32_t _input = 0;
+  uint32_t _n = 0;
+  bool _nulls = false;
+  bool _run_open = false;
+  bool _flushed = false;
+};
+
+class ColumnMerger::PermutedCursor final : public Cursor {
+ public:
+  PermutedCursor(ColumnMerger& merger, field_id column)
+    : _permutation{merger._order->Permutation()},
+      _rows{static_cast<duckdb::idx_t>(_permutation.size())},
+      _all{merger.First(column).Type(), _rows},
+      _decode{merger, column, 0, _rows},
+      _sel{STANDARD_VECTOR_SIZE} {}
+
+  bool Next(Batch& out) final {
+    if (!_decoded) {
+      Batch in;
+      if (_decode.Next(in)) {
+        FillNulls(in.at);
+        duckdb::ImmutableStrings::Copy(*in.values, _all, in.count, 0, in.at);
+        _filled = in.at + in.count;
+        out = {};
+        return true;
+      }
+      FillNulls(_rows);
+      duckdb::FlatVector::SetSize(_all, _rows);
+      _decoded = true;
+    }
+    if (_first >= _rows) {
       return false;
     }
-    const auto n = std::min<duckdb::idx_t>(rows - first, STANDARD_VECTOR_SIZE);
+    const auto n = std::min<duckdb::idx_t>(_rows - _first, STANDARD_VECTOR_SIZE);
     for (duckdb::idx_t i = 0; i != n; ++i) {
-      sel.set_index(i, permutation[first + i]);
+      _sel.set_index(i, _permutation[_first + i]);
     }
-    visit(first, duckdb::Vector{all, sel, n}, n);
+    _result.emplace(_all, _sel, n);
+    out = {.at = _first, .values = &*_result, .count = n};
+    _first += n;
+    return true;
   }
-  return true;
-}
+
+ private:
+  void FillNulls(uint64_t end) {
+    for (; _filled < end; ++_filled) {
+      duckdb::FlatVector::SetNull(_all, _filled, true);
+    }
+  }
+
+  std::span<const uint32_t> _permutation;
+  duckdb::idx_t _rows;
+  duckdb::Vector _all;
+  RowsCursor _decode;
+  duckdb::SelectionVector _sel;
+  std::optional<duckdb::Vector> _result;
+  uint64_t _filled = 0;
+  duckdb::idx_t _first = 0;
+  bool _decoded = false;
+};
+
+class ColumnMerger::DistinctMerger {
+ public:
+  explicit DistinctMerger(DistinctStats mode)
+    : _mode{mode},
+      _distinct{duckdb::make_shared_ptr<duckdb::DistinctStatistics>()} {}
+
+  bool MergeStored(const ColumnReader& col) {
+    if (const auto* src = col.Distinct()) {
+      _distinct->Merge(*src);
+      return true;
+    }
+    return false;
+  }
+
+  void MergeValues(const duckdb::Vector& values, duckdb::idx_t count) {
+    UpdateDistinct(*_distinct, _mode, values, count, _hashes);
+  }
+
+  duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
+    SDB_ASSERT(_distinct);
+    return std::move(_distinct);
+  }
+
+ private:
+  DistinctStats _mode;
+  duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
+  duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
+};
+
+class ColumnMerger::FillItem final : public MergeItem {
+ public:
+  FillItem(field_id column, std::unique_ptr<Cursor> cursor, ColumnWriter& cw,
+           uint64_t end, ColWriter& output, std::optional<uint32_t> part,
+           std::optional<DistinctMerger> distinct = {},
+           std::vector<bool> stored = {})
+    : _column{column},
+      _cursor{std::move(cursor)},
+      _cw{&cw},
+      _end{end},
+      _output{&output},
+      _part{part},
+      _distinct{std::move(distinct)},
+      _stored{std::move(stored)} {}
+
+  bool Step() final {
+    if (!_pending.values && _cursor) {
+      if (!_cursor->Next(_pending)) {
+        _cursor.reset();
+      } else if (_pending.count == 0) {
+        _pending = {};
+        return true;
+      }
+    }
+    const auto target = _pending.values ? _pending.at : _end;
+    if (const auto next = _cw->NextRow(); next < target) {
+      _cw->PadNullsTo(std::min(target, next + kPadRowsPerStep));
+      return true;
+    }
+    if (_pending.values) {
+      SDB_ASSERT(_cw->NextRow() == _pending.at);
+      _cw->Append(*_pending.values, _pending.count);
+      if (_distinct && (_stored.empty() || !_stored[_pending.source])) {
+        _distinct->MergeValues(*_pending.values, _pending.count);
+      }
+      _pending = {};
+      return true;
+    }
+    if (_part) {
+      _output->CloseColumnPart(_column, *_part);
+      return false;
+    }
+    if (_distinct) {
+      _cw->SetDistinct(_distinct->Take());
+    }
+    _output->CloseColumn(_column);
+    return false;
+  }
+
+ private:
+  field_id _column;
+  std::unique_ptr<Cursor> _cursor;
+  ColumnWriter* _cw;
+  uint64_t _end;
+  ColWriter* _output;
+  std::optional<uint32_t> _part;
+  std::optional<DistinctMerger> _distinct;
+  std::vector<bool> _stored;
+  Batch _pending;
+};
+
+class ColumnMerger::CopyItem final : public MergeItem {
+ public:
+  CopyItem(ColumnMerger& merger, field_id column, uint32_t part, size_t input,
+           uint64_t begin, uint64_t end, ColWriter& output)
+    : _merger{&merger},
+      _column{column},
+      _part{part},
+      _input{input},
+      _begin{begin},
+      _end{end},
+      _output{&output},
+      _cw{&merger.OpenPart(column, part, begin, output)} {}
+
+  bool Step() final {
+    if (_fill) {
+      return _fill->Step();
+    }
+    if (!_copy) {
+      const auto& source = _merger->_sources[_input];
+      const auto& col = *ColumnOf(source, _column);
+      if (!_cw->CopyableFrom(col) ||
+          ReencodePays(EstimateReencode(*source.col_reader, col,
+                                        *_merger->_field_options,
+                                        _merger->_cache))) {
+        _fill.emplace(_column, _merger->RangeCursor(_column, _begin, _end),
+                      *_cw, _end, *_output, _part);
+        return true;
+      }
+      _ctx.emplace(*source.col_reader);
+      _copy.emplace(*_cw, col, *_ctx);
+      return true;
+    }
+    if (_copy->Step()) {
+      return true;
+    }
+    _output->CloseColumnPart(_column, _part);
+    return false;
+  }
+
+ private:
+  ColumnMerger* _merger;
+  field_id _column;
+  uint32_t _part;
+  size_t _input;
+  uint64_t _begin;
+  uint64_t _end;
+  ColWriter* _output;
+  ColumnWriter* _cw;
+  std::optional<FillItem> _fill;
+  std::optional<ReadContext> _ctx;
+  std::optional<ColumnWriter::BlockCopy> _copy;
+};
 
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
                            const IndexFieldOptions* field_options,
@@ -683,51 +938,32 @@ bool ColumnMerger::Copyable(field_id column, size_t input,
   return BlocksRelocatable(*col) && BlocksStartAt(*col, row_groups);
 }
 
-bool ColumnMerger::MergeRange(field_id column, uint32_t part, uint64_t begin,
-                              uint64_t end, ColWriter& output,
-                              const MergeProgress& progress) {
-  return FillPart(OpenPart(column, part, begin, output), column, part, begin,
-                  end, output, progress);
-}
-
-bool ColumnMerger::FillPart(ColumnWriter& cw, field_id column, uint32_t part,
-                            uint64_t begin, uint64_t end, ColWriter& output,
-                            const MergeProgress& progress) {
+std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(
+  field_id column, uint64_t begin, uint64_t end) {
   SDB_ASSERT(begin < end);
   SDB_ASSERT(!_order || !_order->Permuted());
-  const auto append = [&](uint64_t at, const duckdb::Vector& values,
-                          duckdb::idx_t count) {
-    cw.Append(at, values, count);
-  };
-  if (!(_order ? VisitOrdered(column, begin, end, progress, append)
-               : VisitRows(
-                   column, begin, end, {}, progress,
-                   [&](size_t, uint64_t at, const duckdb::Vector& values,
-                       duckdb::idx_t count) { append(at, values, count); }))) {
-    return false;
+  if (_order) {
+    return std::make_unique<OrderedCursor>(*this, column, begin, end);
   }
-  cw.PadNullsTo(end);
-  output.CloseColumnPart(column, part);
-  return true;
+  return std::make_unique<RowsCursor>(*this, column, begin, end);
 }
 
-bool ColumnMerger::CopyRange(field_id column, uint32_t part, size_t input,
-                             uint64_t begin, uint64_t end, ColWriter& output,
-                             const MergeProgress& progress) {
-  const auto& source = _sources[input];
-  const auto& col = *ColumnOf(source, column);
+std::unique_ptr<MergeItem> ColumnMerger::MergeRange(field_id column,
+                                                    uint32_t part,
+                                                    uint64_t begin,
+                                                    uint64_t end,
+                                                    ColWriter& output) {
   auto& cw = OpenPart(column, part, begin, output);
-  if (!cw.CopyableFrom(col) ||
-      ReencodePays(
-        EstimateReencode(*source.col_reader, col, *_field_options, _cache))) {
-    return FillPart(cw, column, part, begin, end, output, progress);
-  }
-  ReadContext ctx{*source.col_reader};
-  if (!cw.CopyBlocks(col, ctx, progress)) {
-    return false;
-  }
-  output.CloseColumnPart(column, part);
-  return true;
+  return std::make_unique<FillItem>(column, RangeCursor(column, begin, end), cw,
+                                    end, output, part);
+}
+
+std::unique_ptr<MergeItem> ColumnMerger::CopyRange(field_id column,
+                                                   uint32_t part, size_t input,
+                                                   uint64_t begin, uint64_t end,
+                                                   ColWriter& output) {
+  return std::make_unique<CopyItem>(*this, column, part, input, begin, end,
+                                    output);
 }
 
 void ColumnMerger::Open(field_id column, ColWriter& output) const {
@@ -741,57 +977,37 @@ void ColumnMerger::Open(field_id column, ColWriter& output) const {
   }
 }
 
-bool ColumnMerger::Merge(field_id column, ColWriter& output,
-                         const MergeProgress& progress) {
+std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
+                                                     ColWriter& output) {
   const auto opts = Options(column);
-  auto& cw = output.OpenedColumn(column);
-  const bool distinct = opts.distinct != DistinctStats::None;
-  DistinctMerger distinct_merger;
-  if (distinct) {
-    distinct_merger.Begin(opts.distinct);
+  std::optional<DistinctMerger> distinct;
+  if (opts.distinct != DistinctStats::None) {
+    distinct.emplace(opts.distinct);
   }
-
   uint64_t rows = 0;
-  bool merged = false;
+  std::unique_ptr<Cursor> cursor;
+  std::vector<bool> stored;
   if (_order) {
     rows = _order->Rows();
-    const auto append = [&](uint64_t at, const duckdb::Vector& values,
-                            duckdb::idx_t count) {
-      cw.Append(at, values, count);
-      if (distinct) {
-        distinct_merger.MergeValues(values, count);
-      }
-    };
-    merged = _order->Permuted()
-               ? VisitPermuted(column, progress, append)
-               : VisitOrdered(column, 0, rows, progress, append);
+    if (_order->Permuted()) {
+      cursor = std::make_unique<PermutedCursor>(*this, column);
+    } else {
+      cursor = std::make_unique<OrderedCursor>(*this, column, 0, rows);
+    }
   } else {
-    std::vector<bool> stored(_sources.size());
+    stored.resize(_sources.size());
     for (size_t si = 0; si != _sources.size(); ++si) {
       const auto& s = _sources[si];
       rows += s.alive_count;
       const auto* col = ColumnOf(s, column);
       stored[si] = distinct && col && !HasRemovals(s.reader->Meta()) &&
-                   !col->Patched() && distinct_merger.MergeStored(*col);
+                   !col->Patched() && distinct->MergeStored(*col);
     }
-    merged = VisitRows(column, 0, rows, {}, progress,
-                       [&](size_t si, uint64_t at, const duckdb::Vector& values,
-                           duckdb::idx_t count) {
-                         cw.Append(at, values, count);
-                         if (distinct && !stored[si]) {
-                           distinct_merger.MergeValues(values, count);
-                         }
-                       });
+    cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);
   }
-  if (!merged) {
-    return false;
-  }
-  cw.PadNullsTo(rows);
-  if (distinct) {
-    cw.SetDistinct(distinct_merger.Take());
-  }
-  output.CloseColumn(column);
-  return true;
+  return std::make_unique<FillItem>(
+    column, std::move(cursor), output.OpenedColumn(column), rows, output,
+    std::nullopt, std::move(distinct), std::move(stored));
 }
 
 }  // namespace irs

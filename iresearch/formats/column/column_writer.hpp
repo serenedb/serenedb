@@ -31,6 +31,7 @@
 #include <duckdb/common/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <span>
@@ -80,8 +81,41 @@ struct ColumnWriteState {
   std::vector<ColumnWriteState> children;
 };
 
+class BlockReadAhead {
+ public:
+  BlockReadAhead(const ReadContext& source,
+                 std::span<const ColumnBlockMeta> blocks) noexcept
+    : _file{source.File()}, _blocks{blocks} {}
+
+  void At(size_t block);
+
+ private:
+  static constexpr uint64_t kWindow = duckdb::ExternalFileCache::MAX_READ_AHEAD;
+
+  const duckdb::InputFile* _file;
+  std::span<const ColumnBlockMeta> _blocks;
+  size_t _next = 0;
+  size_t _end = 0;
+};
+
 class ColumnWriter final {
  public:
+  class BlockCopy {
+   public:
+    BlockCopy(ColumnWriter& writer, const ColumnReader& column,
+              ReadContext& source);
+
+    bool Step();
+
+   private:
+    ColumnWriter* _writer;
+    const ColumnReader* _column;
+    ReadContext* _source;
+    std::span<const ColumnBlockMeta> _blocks;
+    BlockReadAhead _ahead;
+    size_t _next = 0;
+  };
+
   ColumnWriter(ColWriter& owner, field_id id, duckdb::LogicalType type,
                const ColumnWriterOptions& options, bool deferred,
                uint64_t first_row);
@@ -111,6 +145,8 @@ class ColumnWriter final {
   }
 
   void PadNullsTo(uint64_t target_row);
+
+  uint64_t NextRow() const noexcept { return _row_start + _staged_rows; }
 
   std::span<const WriteChunk> Staged() const noexcept {
     return {_staged.data(), _staged_chunks};

@@ -446,14 +446,16 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
 bool MergePlan::MergeColumn(const MergeUnit& unit) {
   const auto it = _ranges.find(unit.id);
   if (it == _ranges.end()) {
-    return _columns->Merge(unit.id, *_col_writer, _progress);
+    return RunSteps(*_columns->MergeColumn(unit.id, *_col_writer), _progress);
   }
   const auto& range = it->second[unit.part];
-  return range.input == kEncode
-           ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
-                                  *_col_writer, _progress)
-           : _columns->CopyRange(unit.id, unit.part, range.input, range.begin,
-                                 range.end, *_col_writer, _progress);
+  const auto item =
+    range.input == kEncode
+      ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
+                             *_col_writer)
+      : _columns->CopyRange(unit.id, unit.part, range.input, range.begin,
+                            range.end, *_col_writer);
+  return RunSteps(*item, _progress);
 }
 
 bool MergePlan::MergePostings(MergeStepClock& clock) {

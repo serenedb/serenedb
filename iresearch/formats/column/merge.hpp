@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstdint>
 #include <duckdb/main/database.hpp>
 #include <memory>
@@ -37,8 +35,8 @@
 #include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/misc.hpp"
 
@@ -53,6 +51,8 @@ struct MergeSource {
 
 class ColumnMerger {
  public:
+  static constexpr uint64_t kPadRowsPerStep = uint64_t{16} * STANDARD_VECTOR_SIZE;
+
   ColumnMerger(std::span<const MergeSource> sources,
                const IndexFieldOptions* field_options, const MergeOrder* order,
                duckdb::ObjectCache& cache);
@@ -75,14 +75,15 @@ class ColumnMerger {
 
   void Open(field_id column, ColWriter& output) const;
 
-  bool Merge(field_id column, ColWriter& output, const MergeProgress& progress);
+  std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output);
 
-  bool MergeRange(field_id column, uint32_t part, uint64_t begin, uint64_t end,
-                  ColWriter& output, const MergeProgress& progress);
+  std::unique_ptr<MergeItem> MergeRange(field_id column, uint32_t part,
+                                        uint64_t begin, uint64_t end,
+                                        ColWriter& output);
 
-  bool CopyRange(field_id column, uint32_t part, size_t input, uint64_t begin,
-                 uint64_t end, ColWriter& output,
-                 const MergeProgress& progress);
+  std::unique_ptr<MergeItem> CopyRange(field_id column, uint32_t part,
+                                       size_t input, uint64_t begin,
+                                       uint64_t end, ColWriter& output);
 
  private:
   struct KeptRows {
@@ -95,6 +96,14 @@ class ColumnMerger {
   };
 
   struct OrderedInput;
+  struct Batch;
+  class Cursor;
+  class RowsCursor;
+  class OrderedCursor;
+  class PermutedCursor;
+  class DistinctMerger;
+  class FillItem;
+  class CopyItem;
 
   std::vector<duckdb::sel_t>& KeptFor(size_t si, uint64_t pos);
 
@@ -113,26 +122,12 @@ class ColumnMerger {
   ColumnWriter& OpenPart(field_id column, uint32_t part, uint64_t first_row,
                          ColWriter& output) const;
 
-  bool FillPart(ColumnWriter& cw, field_id column, uint32_t part,
-                uint64_t begin, uint64_t end, ColWriter& output,
-                const MergeProgress& progress);
-
-  template<typename Visit>
-  bool VisitRows(field_id column, uint64_t begin, uint64_t end,
-                 std::span<const std::shared_ptr<ReadContext>> ctxs,
-                 const MergeProgress& progress, Visit&& visit);
+  std::unique_ptr<Cursor> RangeCursor(field_id column, uint64_t begin,
+                                      uint64_t end);
 
   void OpenOrdered(OrderedInput& in, size_t si, field_id column, uint64_t live);
 
   void LoadOrdered(OrderedInput& in, size_t si);
-
-  template<typename Visit>
-  bool VisitOrdered(field_id column, uint64_t begin, uint64_t end,
-                    const MergeProgress& progress, Visit&& visit);
-
-  template<typename Visit>
-  bool VisitPermuted(field_id column, const MergeProgress& progress,
-                     Visit&& visit);
 
   std::span<const MergeSource> _sources;
   const IndexFieldOptions* _field_options;

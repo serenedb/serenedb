@@ -21,6 +21,7 @@
 #include "otel/protobuf.h"
 
 #include <absl/strings/escaping.h>
+#include <simdutf.h>
 
 #include <cstdint>
 #include <duckdb/common/error_data.hpp>
@@ -105,6 +106,13 @@ void ReserveFields(ProtobufReader reader, uint32_t tag,
   arena.Reserve(list, count);
 }
 
+std::string_view Base64(std::string_view raw, ValueArena& arena) {
+  char* out = arena.AllocateText(
+    simdutf::base64_length_from_binary(raw.size(), simdutf::base64_default));
+  return {out, simdutf::binary_to_base64(raw.data(), raw.size(), out,
+                                         simdutf::base64_default)};
+}
+
 AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena);
 
 void DecodeKeyValue(ProtobufReader reader, KeyValue& out, ValueArena& arena) {
@@ -169,8 +177,7 @@ AnyValue* DecodeAnyValue(ProtobufReader reader, ValueArena& arena) {
           .values = DecodeKeyValueList(reader.ReadMessage(), arena)};
         break;
       case AnyValueTag::BytesValue:
-        out->value =
-          BytesValue{.data = arena.Copy(absl::Base64Escape(reader.ReadView()))};
+        out->value = BytesValue{.data = Base64(reader.ReadView(), arena)};
         break;
       default:
         reader.Skip();

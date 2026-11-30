@@ -265,7 +265,7 @@ void SerdeRead(Context ctx, AnyValue*& out) {
     } else if (key == "double_value") {
       read(double{});
     } else if (key == "bytes_value") {
-      out->value = BytesValue{.data = ctx.arg().arena->Copy(src.ReadString())};
+      out->value = BytesValue{.data = src.ReadStringView()};
     } else if (key == "array_value") {
       read(ArrayValue{});
     } else if (key == "kvlist_value") {

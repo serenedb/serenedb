@@ -1921,6 +1921,13 @@ void IResearchPushdownComplexFilter(
   }
   auto& bind_data = bind_data_ptr->Cast<connector::ScanBindData>();
   SDB_ASSERT(&bind_data == get.bind_data.get());
+  if (!bind_data.score.text) {
+    for (auto& filter : filters) {
+      if (filter->GetRewriteGuard() == duckdb::RewriteGuard::DERIVED) {
+        filter->SetRewriteGuard(duckdb::RewriteGuard::NONE);
+      }
+    }
+  }
   PlannedScan scan{get};
   if (bind_data.ts_dict.Active()) {
     ClaimTsDictFilter(filters, scan, context);

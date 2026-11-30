@@ -1593,7 +1593,7 @@ void ConflictArbiter::ForEachHolder(
 
 bool ProposedKeys::Shard::Insert(std::string_view key, size_t hash) {
   const auto [it, inserted] = keys.insert({
-    .key = {key.data(), static_cast<uint32_t>(key.size())},
+    .key = duckdb::string_t{key},
     .hash = hash,
   });
   if (inserted) {
@@ -1633,13 +1633,12 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
   for (size_t a = 0; a != width; ++a) {
     const auto at = row * width + a;
     const auto key = scratch.keys[at];
-    if (key.data() &&
-        _arbiters[a]
-          .proposed->Of(scratch.hashes[at])
-          .keys.contains(HashedKey{
-            .key = {key.data(), static_cast<uint32_t>(key.size())},
-            .hash = scratch.hashes[at],
-          })) {
+    if (key.data() && _arbiters[a]
+                        .proposed->Of(scratch.hashes[at])
+                        .keys.contains(HashedKey{
+                          .key = duckdb::string_t{key},
+                          .hash = scratch.hashes[at],
+                        })) {
       return false;
     }
   }

@@ -47,7 +47,6 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -59,9 +58,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
-#include <yaclib/async/wait.hpp>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/future.hpp>
 
 #include "catalog/catalog.h"
 #include "catalog/record.h"
@@ -375,7 +371,7 @@ irs::SegmentLimits Store::Limits() const noexcept {
 irs::SegmentSession Store::Session() const {
   SDB_ASSERT(_writes);
   return {_writes,
-          {.scorer = _topk_scorer.get(), .ann_env = &AnnBuildEnv()},
+          {.scorer = _topk_scorer.get(), .workers = &BuildWorkers()},
           *catalog::SegmentIds(),
           Limits()};
 }
@@ -384,7 +380,7 @@ Store::Piece Store::StartPiece() {
   SDB_ASSERT(_pieces);
   Piece piece{
     .session = {_pieces,
-                {.scorer = _topk_scorer.get(), .ann_env = &AnnBuildEnv()},
+                {.scorer = _topk_scorer.get(), .workers = &BuildWorkers()},
                 *catalog::SegmentIds(),
                 Limits()},
     .id = irs::NextSegmentId(*catalog::SegmentIds()),
@@ -502,9 +498,9 @@ bool Store::RewriteDirtiest() {
       }
     };
   bool empty = false;
-  const auto folded = irs::GetBlocking(CompactUnsafeAsync(
+  const auto folded = CompactUnsafe(
     ClaimMaintenance(), fold, [] { return true; }, empty, options.get(),
-    &AnnBuildEnv()));
+    BuildWorkers());
   return folded.res.ok() && !empty;
 }
 
@@ -524,8 +520,7 @@ bool Store::MergePiecesLocked(
   if (docs < field_options->row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    written =
-      irs::GetBlocking(merger.Flush(id, [] { return true; }, &AnnBuildEnv()));
+    written = merger.Flush(id, [] { return true; }, &BuildWorkers());
     if (written.segment) {
       irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                             irs::SegmentFileNames(written.segment->Files()));
@@ -611,8 +606,7 @@ bool Store::WriteOutLocked() {
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
   irs::MergeWriter merger{_writes, MergeOptions(field_options.get())};
   merger.Reset(views);
-  auto written =
-    irs::GetBlocking(merger.Flush(id, [] { return true; }, &AnnBuildEnv()));
+  auto written = merger.Flush(id, [] { return true; }, &BuildWorkers());
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
   }
@@ -774,37 +768,32 @@ void Store::RequestCleanup() noexcept {
   RunCoalesced(&Store::_cleanup_requests, &DoCleanup, "cleaning up its files");
 }
 
-auto Store::CompactUnsafeAsync(utils::DrainGate::Pass maintenance,
-                               const irs::CompactionPolicy& policy,
-                               const irs::MergeWriter::FlushProgress& progress,
-                               bool& empty_compaction,
-                               const irs::IndexFieldOptions* field_options,
-                               const irs::AnnBuildEnv* env)
-  -> yaclib::Future<ResultWithTime> {
+ResultWithTime Store::CompactUnsafe(
+  utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
+  const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
+  const irs::IndexFieldOptions* field_options, const irs::Workers& workers) {
   empty_compaction = false;
   if (!maintenance) {
-    co_return ResultWithTime{BackupInProgressError(), 0};
+    return ResultWithTime{BackupInProgressError(), 0};
   }
   const irs::MergeWriter::FlushProgress interruptible = [&progress] {
     return !IsBackupActive() && progress();
   };
   const auto begin = std::chrono::steady_clock::now();
-  auto result = co_await CompactUnsafeImpl(
-    policy, interruptible, empty_compaction, field_options, env);
+  auto result = CompactUnsafeImpl(policy, interruptible, empty_compaction,
+                                  field_options, workers);
   const auto time_ms = MillisSince(begin);
   if (result.ok() && empty_compaction && IsBackupActive()) {
-    co_return ResultWithTime{BackupInProgressError(), time_ms};
+    return ResultWithTime{BackupInProgressError(), time_ms};
   }
   _maintenance.RecordCompaction(result, empty_compaction, time_ms);
-  co_return ResultWithTime{std::move(result), time_ms};
+  return ResultWithTime{std::move(result), time_ms};
 }
 
-auto Store::CompactUnsafeImpl(const irs::CompactionPolicy& policy,
-                              const irs::MergeWriter::FlushProgress& progress,
-                              bool& empty_compaction,
-                              const irs::IndexFieldOptions* field_options,
-                              const irs::AnnBuildEnv* env)
-  -> yaclib::Future<absl::Status> {
+absl::Status Store::CompactUnsafeImpl(
+  const irs::CompactionPolicy& policy,
+  const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
+  const irs::IndexFieldOptions* field_options, const irs::Workers& workers) {
   empty_compaction = false;
   _merges.fetch_add(1, std::memory_order_relaxed);
   absl::Cleanup counted = [this] {
@@ -814,14 +803,14 @@ auto Store::CompactUnsafeImpl(const irs::CompactionPolicy& policy,
   SDB_PARK_ONCE_ON_FAILURE("search_compaction_before_selection");
   if (IsSearchTable() && !IsCurrentConfig(field_options)) {
     empty_compaction = true;
-    co_return absl::OkStatus();
+    return absl::OkStatus();
   }
   try {
     const std::shared_ptr<const StoreVersion> cold = ColdView();
     auto claim = _claims.Select(policy, cold->Segments());
     if (claim.Empty()) {
       empty_compaction = true;
-      co_return absl::OkStatus();
+      return absl::OkStatus();
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
     std::vector<irs::SegmentView> views;
@@ -835,10 +824,10 @@ auto Store::CompactUnsafeImpl(const irs::CompactionPolicy& policy,
     const auto id = irs::NextSegmentId(*catalog::SegmentIds());
     irs::MergeWriter merger{_writes, MergeOptions(field_options)};
     merger.Reset(views);
-    auto written = co_await merger.Flush(id, progress, env);
+    auto written = merger.Flush(id, progress, &workers);
     if (!written.segment) {
       empty_compaction = true;
-      co_return absl::OkStatus();
+      return absl::OkStatus();
     }
     irs::SyncSegments({&written, 1});
     SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
@@ -849,11 +838,11 @@ auto Store::CompactUnsafeImpl(const irs::CompactionPolicy& policy,
     CommitReplace(Ids(entries), Folded(entries), std::move(added),
                   std::move(maps), 0, /*logged=*/true);
   } catch (const std::exception& e) {
-    co_return absl::InternalError(
+    return absl::InternalError(
       absl::StrCat("compaction of table ", _id,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));
   }
-  co_return absl::OkStatus();
+  return absl::OkStatus();
 }
 
 std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
@@ -890,7 +879,6 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   GetSearchEngine().Maintenance().Enter(context).reset();
   WriteOut();
   const ManualCompactionSlot slot;
-  const irs::AnnBuildEnv* env = slot.AnnEnv();
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {
@@ -904,20 +892,15 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
         buckets[i % target].push_back(segments[i].Id());
       }
     }
-    std::vector<yaclib::Future<GroupCompaction>> groups(buckets.size());
+    std::vector<GroupCompaction> groups(buckets.size());
     irs::ParallelFor(irs::QueryWorkers(context), buckets.size(), [&](size_t b) {
-      groups[b] = CompactGroupAsync(context, buckets[b], progress, env);
+      groups[b] =
+        CompactGroup(context, buckets[b], progress, slot.BuildWorkers());
     });
-    if (absl::c_any_of(groups,
-                       [](const auto& group) { return !group.Ready(); })) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      yaclib::Wait(groups.begin(), groups.end());
-    }
     absl::Status status;
     bool merged = false;
     bool contended = false;
-    for (auto& group : groups) {
-      const auto result = irs::GetReady(std::move(group));
+    for (const auto& result : groups) {
       status.Update(result.status);
       merged = merged || result.merged || result.contended;
       contended = contended || result.contended;
@@ -939,10 +922,10 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   return cleanup;
 }
 
-yaclib::Future<Store::GroupCompaction> Store::CompactGroupAsync(
+Store::GroupCompaction Store::CompactGroup(
   duckdb::ClientContext& context, std::span<const uint64_t> ids,
   const irs::MergeWriter::FlushProgress& progress,
-  const irs::AnnBuildEnv* env) {
+  const irs::Workers& workers) {
   GroupCompaction result;
   const irs::CompactionPolicy group =
     [ids, &result](irs::Compaction& candidates,
@@ -963,13 +946,13 @@ yaclib::Future<Store::GroupCompaction> Store::CompactGroupAsync(
   bool empty = false;
   do {
     const auto field_options = CompactionOptions();
-    result.status = (co_await CompactUnsafeAsync(
-                       GetSearchEngine().Maintenance().Enter(context), group,
-                       progress, empty, field_options.get(), env))
-                      .res;
+    result.status =
+      CompactUnsafe(GetSearchEngine().Maintenance().Enter(context), group,
+                    progress, empty, field_options.get(), workers)
+        .res;
   } while (absl::IsUnavailable(result.status));
   result.merged = !empty;
-  co_return result;
+  return result;
 }
 
 void Store::AwaitMerges(duckdb::ClientContext& context) {

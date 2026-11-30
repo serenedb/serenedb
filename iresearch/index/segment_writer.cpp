@@ -35,7 +35,6 @@
 #include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/utils/async.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
@@ -160,11 +159,9 @@ WrittenSegment SegmentWriter::Flush() {
   _fields.FinalizeNorms();
   CopyColumns();
   _col_writer->Commit(_docs);
-  if (_options.ann_env != nullptr) {
-    GetBlocking(_col_writer->ComputeAnn(_options.ann_env).ToFuture());
-  } else {
-    GetReady(_col_writer->ComputeAnn(/*env=*/nullptr).ToFuture());
-  }
+  const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
+  const auto& workers = _options.workers ? *_options.workers : serial;
+  _col_writer->ComputeAnn(workers);
   auto ann_writers = _col_writer->TakeAnnWriters();
   auto columns = _col_writer->TakeReader();
   _col_writer.reset();
@@ -195,7 +192,7 @@ WrittenSegment SegmentWriter::Flush() {
     }
     for (const auto& writer : ann_writers) {
       if (writer) {
-        writer->Flush();
+        writer->Flush(workers);
       }
     }
     index = idx.Commit(std::move(postings), std::move(norms));

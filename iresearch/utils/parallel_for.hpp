@@ -108,4 +108,10 @@ inline auto On(duckdb::ClientContext& context) {
   };
 }
 
+inline auto On(const Workers& workers) {
+  return [&workers](size_t count, absl::FunctionRef<void(size_t)> body) {
+    ParallelFor(workers, count, body);
+  };
+}
+
 }  // namespace irs

@@ -30,7 +30,6 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
@@ -305,8 +304,8 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const ::tests::IndexOptions options;
   MergeWriter writer{written_dir.Directory(), options.Writer()};
   writer.Reset(source);
-  const auto written = GetBlocking(
-    writer.Flush(NextSegmentId(written_dir.SegmentIds()), [] { return true; }));
+  const auto written =
+    writer.Flush(NextSegmentId(written_dir.SegmentIds()), [] { return true; });
   ASSERT_NE(nullptr, written.segment);
   ExpectSameSegment(flushed[0], written.View());
 }

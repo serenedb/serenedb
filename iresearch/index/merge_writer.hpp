@@ -27,9 +27,7 @@
 #include <memory>
 #include <span>
 #include <vector>
-#include <yaclib/async/future.hpp>
 
-#include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/segment_writer.hpp"
@@ -71,9 +69,8 @@ class MergeWriter : public util::Noncopyable {
 
   void Reset(std::span<const SegmentView> sources);
 
-  auto Flush(uint64_t id, const FlushProgress& progress = {},
-             const AnnBuildEnv* env = nullptr)
-    -> yaclib::Future<WrittenSegment>;
+  WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
+                       const Workers* workers = nullptr);
 
   WrittenSegment FlushPiece(uint64_t id);
 

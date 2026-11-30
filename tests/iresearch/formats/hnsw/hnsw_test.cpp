@@ -29,7 +29,7 @@
 #include <duckdb.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <iresearch/formats/ann_build_env.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
@@ -43,13 +43,13 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <numeric>
 #include <random>
 #include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
-#include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
@@ -643,9 +643,17 @@ struct WideGraph {
   uint64_t idx_bytes = 0;
 };
 
+irs::Workers TestWorkers() {
+  return {
+    .scheduler = duckdb::TaskScheduler::GetScheduler(
+      irs::DuckDBEngine::Instance().instance()),
+    .width = 4,
+  };
+}
+
 WideGraph BuildWideGraph(const tests::IndexDir& dir,
                          const std::vector<std::vector<float>>& vecs,
-                         const irs::AnnBuildEnv& env) {
+                         const irs::Workers& workers) {
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
                  .kind = irs::AnnKind::Hnsw,
@@ -657,7 +665,7 @@ WideGraph BuildWideGraph(const tests::IndexDir& dir,
                  .m = 2048,
                  .ef_construction = 2048,
                });
-  opts.ann_env = &env;
+  opts.workers = &workers;
   auto writer = dir.Session(opts);
   {
     auto& trx = writer;
@@ -681,29 +689,16 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
     GTEST_SKIP() << "this build has no fault injection";
   }
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto pool = yaclib::MakeFairThreadPool(4);
-  absl::Cleanup stop = [&] {
-    pool->SoftStop();
-    pool->Wait();
-  };
-  std::atomic<uint32_t> held{0};
-  const auto acquire = [&](uint32_t want, uint32_t) {
-    held.fetch_add(want);
-    return want;
-  };
-  const auto release = [&](uint32_t n) { held.fetch_sub(n); };
-  const irs::AnnBuildEnv env{
-    .executor = *pool, .acquire = acquire, .release = release};
+  const auto workers = TestWorkers();
   const auto vecs = MakeVectors(2000, 29);
   const tests::IndexDir raw_dir{irs::DuckDBEngine::Instance().instance(),
                                 TestEnv::MemoryRoot()};
-  const auto raw = BuildWideGraph(raw_dir, vecs, env);
+  const auto raw = BuildWideGraph(raw_dir, vecs, workers);
   duckdb::FaultPoints::Disarm(kRawGraph);
   const tests::IndexDir packed_dir{irs::DuckDBEngine::Instance().instance(),
                                    TestEnv::MemoryRoot()};
-  const auto packed = BuildWideGraph(packed_dir, vecs, env);
+  const auto packed = BuildWideGraph(packed_dir, vecs, workers);
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
-  EXPECT_EQ(held.load(), 0U);
 
   const auto load = [](const tests::Reader& reader) {
     return static_cast<const irs::HnswIndex&>(*reader[0].Ann(kVec))
@@ -1739,26 +1734,12 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
 class HnswBuildWorkersTest
   : public ::testing::TestWithParam<irs::AnnInfo::Quantizer> {};
 
-TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
+TEST_P(HnswBuildWorkersTest, ParallelBuildFindsTheNearestRows) {
   constexpr size_t kRows = 6000;
   constexpr size_t kK = 10;
   const auto quant = GetParam();
   const auto vecs = MakeVectors(kRows, 11);
-
-  auto pool = yaclib::MakeFairThreadPool(4);
-  std::atomic<uint32_t> held{0};
-  std::atomic<uint32_t> top_ups{0};
-  const auto acquire = [&](uint32_t want, uint32_t have) -> uint32_t {
-    const uint32_t grant = have == 0 ? 1U : std::min(want, 3U);
-    if (have != 0 && grant != 0) {
-      top_ups.fetch_add(1);
-    }
-    held.fetch_add(grant);
-    return grant;
-  };
-  const auto release = [&](uint32_t n) { held.fetch_sub(n); };
-  const irs::AnnBuildEnv env{
-    .executor = *pool, .acquire = acquire, .release = release};
+  const auto workers = TestWorkers();
 
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
@@ -1771,7 +1752,7 @@ TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
                  .m = 8,
                  .ef_construction = 64,
                });
-  opts.ann_env = &env;
+  opts.workers = &workers;
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
@@ -1786,8 +1767,6 @@ TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
   dir.Commit(writer);
   const auto reader = dir.Read();
   ASSERT_EQ(kRows, reader.Docs());
-  EXPECT_GT(top_ups.load(), 0U);
-  EXPECT_EQ(held.load(), 0U);
 
   size_t total_hits = 0;
   size_t matched = 0;
@@ -1802,8 +1781,6 @@ TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
   }
   EXPECT_GE(static_cast<double>(matched) / static_cast<double>(total_hits),
             0.95);
-  pool->SoftStop();
-  pool->Wait();
 }
 
 INSTANTIATE_TEST_SUITE_P(

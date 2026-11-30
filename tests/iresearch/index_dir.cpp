@@ -29,7 +29,6 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge_writer.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
@@ -173,7 +172,7 @@ size_t Reader::Merge(
   }
   irs::MergeWriter merger{directory, options};
   merger.Reset(sources);
-  auto merged = irs::GetBlocking(merger.Flush(id, progress));
+  auto merged = merger.Flush(id, progress);
   if (!merged.segment) {
     return 0;
   }
@@ -331,7 +330,7 @@ size_t IndexDir::RemoveReleased() const {
 irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
   irs::SegmentSession session{
     Directory(),
-    {.scorer = options.scorer, .ann_env = options.ann_env},
+    {.scorer = options.scorer, .workers = options.workers},
     SegmentIds(),
     options.limits};
   session.SetFieldOptions(options.fields);

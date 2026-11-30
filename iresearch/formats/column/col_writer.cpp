@@ -31,8 +31,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/future.hpp>
 
 #include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/format_utils.hpp"
@@ -232,8 +230,8 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
                                          : *next - row;
 }
 
-yaclib::Task<bool> ColWriter::ComputeAnn(const AnnBuildEnv* env) {
-  return ComputeAnn(env, kNoCancel);
+bool ColWriter::ComputeAnn(const Workers& workers) {
+  return ComputeAnn(workers, kNoCancel);
 }
 
 bool ColWriter::Commit(uint64_t target_row,
@@ -288,25 +286,25 @@ bool ColWriter::Commit(uint64_t target_row,
   return true;
 }
 
-yaclib::Task<bool> ColWriter::ComputeAnn(const AnnBuildEnv* env,
-                                         absl::FunctionRef<bool()> progress) {
+bool ColWriter::ComputeAnn(const Workers& workers,
+                           absl::FunctionRef<bool()> progress) {
   if (!_committed || _ann_writers.empty()) {
-    co_return true;
+    return true;
   }
   SDB_ASSERT(_kept || _reader);
   const auto& reader = _kept ? *_kept : *_reader;
   ReadContext ctx{reader};
   for (auto& entry : _ann_writers) {
     if (!progress()) {
-      co_return false;
+      return false;
     }
     const auto* col = reader.Column(entry.column_id);
     if (!col) {
       continue;
     }
-    co_await entry.writer->Compute(*col, ctx, env);
+    entry.writer->Compute(*col, ctx, workers);
   }
-  co_return true;
+  return true;
 }
 
 }  // namespace irs

@@ -46,7 +46,6 @@
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/queries/posting_heads.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <string>
@@ -963,8 +962,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
   ASSERT_NE(nullptr,
-            irs::GetReady(merger.Flush(irs::NextSegmentId(merged.SegmentIds())))
-              .segment);
+            merger.Flush(irs::NextSegmentId(merged.SegmentIds())).segment);
   EXPECT_LT(store.Requests().get, blocks / 3);
 }
 

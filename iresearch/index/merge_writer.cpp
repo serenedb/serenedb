@@ -31,8 +31,6 @@
 #include <optional>
 #include <span>
 #include <vector>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/future.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/ann_writer.hpp"
@@ -862,9 +860,8 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
   }
 }
 
-auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
-                        const AnnBuildEnv* env)
-  -> yaclib::Future<WrittenSegment> {
+WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
+                                  const Workers* workers) {
   bool result = false;
   FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
                       _directory->Released()};
@@ -885,7 +882,7 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                       fields_itr, index_features,
                                       _field_options) ||
       !progress_callback()) {
-    co_return {};
+    return {};
   }
 
   std::vector<MergeSource> sources;
@@ -899,14 +896,16 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
       (!sources.empty() &&
        !MergeInto(sources, *col_writer, _field_options, progress_callback)) ||
       !progress_callback()) {
-    co_return {};
+    return {};
   }
 
+  const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
+  const auto& build = workers ? *workers : serial;
   IdxWriter idx{tracker};
   col_writer->SetIdxWriter(idx);
   if (!col_writer->Commit(docs, progress_callback) ||
-      !co_await col_writer->ComputeAnn(env, progress_callback)) {
-    co_return {};
+      !col_writer->ComputeAnn(build, progress_callback)) {
+    return {};
   }
   auto ann_writers = col_writer->TakeAnnWriters();
   auto columns = col_writer->TakeReader();
@@ -918,7 +917,7 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     index_features |= reader->properties().index_features;
   }
   if (!progress_callback()) {
-    co_return {};
+    return {};
   }
 
   PostingsInputs postings;
@@ -935,25 +934,25 @@ auto MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     field_writer->SetIdxWriter(idx);
     if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
                      cluster_readers, KeyedDicts(field_meta_map))) {
-      co_return {};
+      return {};
     }
     postings = field_writer->TakePostings();
   }
   for (const auto& writer : ann_writers) {
     if (writer) {
-      writer->Flush();
+      writer->Flush(build);
     }
   }
   auto inputs = idx.Commit(std::move(postings), std::move(norms));
   if (!progress_callback() || docs == 0) {
-    co_return {};
+    return {};
   }
   WrittenSegment written{
     .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
                            std::move(inputs), {}),
   };
   result = true;
-  co_return written;
+  return written;
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {

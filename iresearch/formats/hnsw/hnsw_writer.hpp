@@ -49,24 +49,23 @@ class HnswWriter final : public AnnWriter {
     _merge_sources = sources;
   }
 
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
+  void Compute(const ColumnReader& col, ReadContext& ctx,
+               const Workers& workers) final;
 
-  void Flush() final;
+  void Flush(const Workers& workers) final;
 
  private:
   std::shared_ptr<const QuantizerStats> SerializeStats();
 
   std::shared_ptr<const QuantizerStats> EncodeRotated(
     std::span<const float> vectors, std::span<const uint8_t> valid,
-    const AnnBuildEnv* env);
+    const Workers& workers);
 
   bool TrainQuantizer(const ColumnReader& col, ReadContext& ctx, bool normalize,
-                      std::vector<float>& batch_buf, const AnnBuildEnv* env);
+                      std::vector<float>& batch_buf, const Workers& workers);
 
   AnnInfo _info;
   HnswBases* _bases;
-  const AnnBuildEnv* _env = nullptr;
   std::span<const MergeSource> _merge_sources;
   HnswGraphWriter _graph;
   std::vector<float> _vectors;

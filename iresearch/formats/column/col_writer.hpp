@@ -32,9 +32,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <yaclib/async/future.hpp>
 
-#include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
@@ -103,9 +101,8 @@ class ColWriter final {
   bool Commit(uint64_t target_row);
   bool Commit(uint64_t target_row, absl::FunctionRef<bool()> progress);
 
-  yaclib::Task<bool> ComputeAnn(const AnnBuildEnv* env);
-  yaclib::Task<bool> ComputeAnn(const AnnBuildEnv* env,
-                                absl::FunctionRef<bool()> progress);
+  bool ComputeAnn(const Workers& workers);
+  bool ComputeAnn(const Workers& workers, absl::FunctionRef<bool()> progress);
 
   void Rollback() noexcept;
 

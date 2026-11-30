@@ -248,7 +248,10 @@ std::vector<catalog::RecordBuffer> SnapshotRecords(
   if (context) {
     return records(irs::On(*context));
   }
-  return records(irs::AnnParallelFor(&GetSearchEngine().SnapshotEnv()));
+  auto& engine = GetSearchEngine();
+  return records([&engine](size_t count, absl::FunctionRef<void(size_t)> body) {
+    engine.ParallelSnapshot(count, body);
+  });
 }
 
 void StartSearchStorageTasks() {

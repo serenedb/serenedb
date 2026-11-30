@@ -136,10 +136,10 @@ class IvfWriter final : public AnnWriter {
 
   bool Empty() const noexcept final { return !_built; }
 
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
+  void Compute(const ColumnReader& col, ReadContext& ctx,
+               const Workers& workers) final;
 
-  void Flush() final;
+  void Flush(const Workers& workers) final;
 
   VectorMetric Metric() const noexcept { return _info.metric; }
 

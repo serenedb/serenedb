@@ -35,7 +35,6 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parser/column_list.hpp>
-#include <iresearch/formats/ann_build_env.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
@@ -43,7 +42,6 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -280,13 +278,12 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   // `field_options` (nullable) is the per-merge per-column encoding config,
   // pinned by the caller for the whole merge.
-  auto CompactUnsafeAsync(utils::DrainGate::Pass maintenance,
-                          const irs::CompactionPolicy& policy,
-                          const irs::MergeWriter::FlushProgress& progress,
-                          bool& empty_compaction,
-                          const irs::IndexFieldOptions* field_options,
-                          const irs::AnnBuildEnv* env)
-    -> yaclib::Future<ResultWithTime>;
+  ResultWithTime CompactUnsafe(utils::DrainGate::Pass maintenance,
+                               const irs::CompactionPolicy& policy,
+                               const irs::MergeWriter::FlushProgress& progress,
+                               bool& empty_compaction,
+                               const irs::IndexFieldOptions* field_options,
+                               const irs::Workers& workers);
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
@@ -365,10 +362,10 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool contended = false;
   };
 
-  yaclib::Future<GroupCompaction> CompactGroupAsync(
-    duckdb::ClientContext& context, std::span<const uint64_t> ids,
-    const irs::MergeWriter::FlushProgress& progress,
-    const irs::AnnBuildEnv* env);
+  GroupCompaction CompactGroup(duckdb::ClientContext& context,
+                               std::span<const uint64_t> ids,
+                               const irs::MergeWriter::FlushProgress& progress,
+                               const irs::Workers& workers);
 
   void OpenWriter();
   void EnsureOpen();
@@ -393,12 +390,10 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  auto CompactUnsafeImpl(const irs::CompactionPolicy& policy,
-                         const irs::MergeWriter::FlushProgress& progress,
-                         bool& empty_compaction,
-                         const irs::IndexFieldOptions* field_options,
-                         const irs::AnnBuildEnv* env)
-    -> yaclib::Future<absl::Status>;
+  absl::Status CompactUnsafeImpl(
+    const irs::CompactionPolicy& policy,
+    const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
+    const irs::IndexFieldOptions* field_options, const irs::Workers& workers);
 
   absl::Mutex _settings_mutex;
   TasksSettings _tasks_settings;

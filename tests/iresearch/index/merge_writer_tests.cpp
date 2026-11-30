@@ -29,7 +29,6 @@
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -251,7 +250,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
     writer.Reset(reader);
 
     const auto merged_segment =
-      irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
     ASSERT_NE(nullptr, merged_segment.segment);
 
     const auto segment_view = merged_segment.View();
@@ -296,8 +295,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    const auto merged_segment = irs::GetReady(
-      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress));
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
     ASSERT_NE(0, merged_segment.segment->Files().kinds);
@@ -318,10 +317,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    ASSERT_EQ(nullptr,
-              irs::GetReady(
-                writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress))
-                .segment);
+    ASSERT_EQ(
+      nullptr,
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress).segment);
   }
 
   size_t progress_call_count = 0;
@@ -339,8 +337,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     irs::MergeWriter writer(dir.Directory(), options);
 
     writer.Reset(reader);
-    const auto merged_segment = irs::GetReady(
-      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress));
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
     ASSERT_NE(0, merged_segment.segment->Files().kinds);
@@ -367,10 +365,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
     writer.Reset(reader);
-    ASSERT_EQ(nullptr,
-              irs::GetReady(
-                writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress))
-                .segment);
+    ASSERT_EQ(
+      nullptr,
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress).segment);
     ASSERT_EQ(0, call_count);
   }
 }
@@ -434,7 +431,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     writer.Reset(segments);
 
     const auto merged_segment =
-      irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
     ASSERT_NE(nullptr, merged_segment.segment);
   }
 
@@ -451,7 +448,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     writer.Reset(segments);
 
     const auto merged_segment =
-      irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
     ASSERT_NE(nullptr, merged_segment.segment);
   }
 }
@@ -1104,7 +1101,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
   const auto merged_segment =
-    irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
   ASSERT_NE(nullptr, merged_segment.segment);
 
   const auto segment_view = merged_segment.View();
@@ -2116,7 +2113,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
   const auto merged_segment =
-    irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
   ASSERT_NE(nullptr, merged_segment.segment);
   const auto segment_view = merged_segment.View();
   const auto* segment = &segment_view;
@@ -2221,7 +2218,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
   const auto merged_segment =
-    irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds())));
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
   ASSERT_NE(nullptr, merged_segment.segment);
   const auto segment_view = merged_segment.View();
   const auto* segment = &segment_view;
@@ -2287,9 +2284,8 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   const irs::SegmentWriterOptions options{};
   irs::MergeWriter writer(dir.Directory(), options);
   writer.Reset(reader);
-  ASSERT_SQL_ERROR(
-    irs::GetReady(writer.Flush(irs::NextSegmentId(dir.SegmentIds()))),
-    ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(writer.Flush(irs::NextSegmentId(dir.SegmentIds())),
+                   ERRCODE_INDEX_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(

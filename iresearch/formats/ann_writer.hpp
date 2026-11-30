@@ -24,12 +24,11 @@
 #include <optional>
 #include <span>
 #include <vector>
-#include <yaclib/coro/task.hpp>
 
-#include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
@@ -51,10 +50,10 @@ class AnnWriter {
 
   virtual void SetMergeSources(std::span<const MergeSource>) noexcept {}
 
-  virtual yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                                 const AnnBuildEnv* env) = 0;
+  virtual void Compute(const ColumnReader& col, ReadContext& ctx,
+                       const Workers& workers) = 0;
 
-  virtual void Flush() = 0;
+  virtual void Flush(const Workers& workers) = 0;
 
   virtual const BasicTermReader* ClusterReader(ReadContext&,
                                                const SegmentColumns&) {

@@ -30,7 +30,6 @@
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>
-#include <yaclib/async/make.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
@@ -358,8 +357,8 @@ void IvfTermReader::Finish(duckdb::WriteStream& out) {
   _qw->Finish(out);
 }
 
-yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
-                                  const AnnBuildEnv* /*env*/) {
+void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
+                        const Workers& /*workers*/) {
   SDB_ASSERT(_idx != nullptr,
              "IvfWriter::Compute: SetIdxWriter must be called first");
   const auto d = static_cast<uint32_t>(col.ArraySize());
@@ -369,14 +368,13 @@ yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   IvfBuilder builder{_info};
   auto built = builder.Compute(col, ctx, qw.get());
   if (built.empty) {
-    co_return {};
+    return;
   }
   _result = Result{.qw = std::move(qw), .data = std::move(built)};
   _built = true;
-  co_return {};
 }
 
-void IvfWriter::Flush() {
+void IvfWriter::Flush(const Workers& /*workers*/) {
   if (!_built) {
     return;
   }

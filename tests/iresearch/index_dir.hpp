@@ -66,12 +66,12 @@ struct IndexOptions {
     return {
       .scorer = scorer,
       .field_options = fields.get(),
-      .ann_env = ann_env,
+      .workers = workers,
     };
   }
 
   irs::ScorerPtr scorer = nullptr;
-  const irs::AnnBuildEnv* ann_env = nullptr;
+  const irs::Workers* workers = nullptr;
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
 };

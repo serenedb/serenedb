@@ -31,7 +31,6 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/ann_build_env.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
@@ -42,6 +41,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -51,7 +51,7 @@ class IndexFieldOptions;
 struct SegmentWriterOptions {
   ScorerPtr scorer;
   const IndexFieldOptions* field_options = nullptr;
-  const AnnBuildEnv* ann_env = nullptr;
+  const Workers* workers = nullptr;
 };
 
 struct SegmentLimits {

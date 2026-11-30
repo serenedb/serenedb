@@ -758,15 +758,10 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   }
 
   void Train(const float* vecs, size_t n) final {
-    TrainParallel(vecs, n,
-                  [](size_t tasks, absl::FunctionRef<void(size_t)> task) {
-                    for (size_t t = 0; t < tasks; ++t) {
-                      task(t);
-                    }
-                  });
+    TrainParallel(vecs, n, Serial);
   }
 
-  void TrainParallel(const float* vecs, size_t n, TrainFanout fanout) final {
+  void TrainParallel(const float* vecs, size_t n, Parallel parallel) final {
     if (n == 0) {
       return;
     }
@@ -787,7 +782,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     }
     const size_t dsub = _pq.dsub;
     _errors.assign(_pq.M, 0.f);
-    fanout(_pq.M, [&](size_t m) {
+    parallel(_pq.M, [&](size_t m) {
       std::vector<float> sub(n * dsub);
       for (size_t i = 0; i < n; ++i) {
         std::copy_n(vecs + i * _d + m * dsub, dsub, sub.data() + i * dsub);

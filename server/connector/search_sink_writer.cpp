@@ -674,7 +674,7 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
           fmt, static_cast<uint32_t>(count),
           [&](uint32_t i, uint32_t idx) {
             const irs::doc_id_t doc = first_doc + i;
-            if (!InvertJsonLeaf(members, w, layout, doc, AsView(data[idx]),
+            if (!InvertJsonLeaf(members, w, layout, doc, data[idx].AsView(),
                                 store_writer) &&
                 store_writer) {
               AppendBlobAt(*store_writer, doc, duckdb::string_t{});
@@ -730,8 +730,8 @@ void SearchSinkInsertBaseImpl::WriteJsonListBatch(duckdb::idx_t count,
             irs::analysis::ForEachValidRow(
               child_fmt, offset, static_cast<uint32_t>(length),
               [&](uint32_t, uint32_t child_idx) {
-                InvertJsonLeaf(members, w, layout, doc, AsView(data[child_idx]),
-                               nullptr);
+                InvertJsonLeaf(members, w, layout, doc,
+                               data[child_idx].AsView(), nullptr);
                 return true;
               },
               [&](uint32_t) {
@@ -757,7 +757,7 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   irs::analysis::ForEachValidRow(
     fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
-      const auto json = AsView(data[idx]);
+      const auto json = data[idx].AsView();
       const auto first = json.find_first_not_of(" \t\n\r");
       if (first != std::string_view::npos &&
           (json[first] == '{' || json[first] == '[') &&

@@ -192,7 +192,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
     for (duckdb::idx_t row = 0; row != scanned; ++row) {
       if (const auto entry = values[row]; entry.IsValid()) {
         const auto& value = entry.GetValue();
-        visit({value.GetData(), value.GetSize()});
+        visit(value.AsView());
       }
     }
     count = 0;
@@ -227,8 +227,7 @@ void ForEachChunkKey(
       continue;
     }
     const auto& value = entry.GetValue();
-    visit({value.GetData(), value.GetSize()},
-          static_cast<irs::doc_id_t>(first + row));
+    visit(value.AsView(), static_cast<irs::doc_id_t>(first + row));
   }
 }
 
@@ -281,14 +280,14 @@ std::optional<Duplicate> FindDuplicateIn(
   ForEachSegmentKey(
     segments, spec.key.field,
     [&](std::string_view key, size_t rows) {
-      while (next != keys.size() && KeyView(keys[next]) < key) {
+      while (next != keys.size() && keys[next].AsView() < key) {
         const auto run = take_run();
-        if (!settle(KeyView(keys[next]), run)) {
+        if (!settle(keys[next].AsView(), run)) {
           return false;
         }
         next += run;
       }
-      while (next != keys.size() && KeyView(keys[next]) == key) {
+      while (next != keys.size() && keys[next].AsView() == key) {
         ++rows;
         ++next;
       }
@@ -297,7 +296,7 @@ std::optional<Duplicate> FindDuplicateIn(
     range);
   while (!found && next != keys.size()) {
     const auto run = take_run();
-    if (settle(KeyView(keys[next]), run)) {
+    if (settle(keys[next].AsView(), run)) {
       next += run;
     }
   }
@@ -322,7 +321,7 @@ std::optional<Duplicate> FindDuplicate(
   const auto bounds = SplitSegmentKeys(segments, spec.key.field, keys, parts);
   std::vector<std::optional<Duplicate>> found(bounds.size() + 1);
   const auto below = [](const duckdb::string_t& key, std::string_view bound) {
-    return KeyView(key) < bound;
+    return key.AsView() < bound;
   };
   irs::ParallelFor(irs::QueryWorkers(context), found.size(), [&](size_t part) {
     const KeyRange range{
@@ -1207,14 +1206,14 @@ void Writes::CheckReferences(duckdb::ClientContext& context, StoreWrites& w,
                              std::span<const duckdb::string_t> keys) {
   const auto* parent = ReferencedTable(*w.table, spec, Latest(*w.table));
   if (!parent || spec.referenced_field == 0) {
-    ThrowMissingReference(context, *w.table, spec, KeyView(keys.front()));
+    ThrowMissingReference(context, *w.table, spec, keys.front().AsView());
   }
   const auto& store = *parent->Storage();
   const TableRows rows{store, Related(store, w)};
   auto probe = rows.Probe(spec.referenced_field);
   for (const auto& key : keys) {
-    if (!probe.Exists(KeyView(key))) {
-      ThrowMissingReference(context, *w.table, spec, KeyView(key));
+    if (!probe.Exists(key.AsView())) {
+      ThrowMissingReference(context, *w.table, spec, key.AsView());
     }
   }
   w.related_checked.try_emplace(store.GetId(), rows.Live().State());
@@ -1251,7 +1250,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
       auto probe = rows.Probe(child.spec->key.field);
       std::optional<KeyProbe> held;
       for (const auto& key : keys) {
-        if (!probe.Exists(KeyView(key))) {
+        if (!probe.Exists(key.AsView())) {
           continue;
         }
         if (!own) {
@@ -1260,8 +1259,8 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
         if (!held) {
           held.emplace(own->Probe(removed.field));
         }
-        if (!held->Exists(KeyView(key))) {
-          ThrowStillReferenced(context, *w.table, *unique, child, KeyView(key));
+        if (!held->Exists(key.AsView())) {
+          ThrowStillReferenced(context, *w.table, *unique, child, key.AsView());
         }
       }
       w.related_checked.try_emplace(store.GetId(), rows.Live().State());
@@ -1391,7 +1390,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
   }
   for (const auto& row : keyed) {
-    w.buffered_keys.Add(row.field, KeyView(row.key), row.doc);
+    w.buffered_keys.Add(row.field, row.key.AsView(), row.doc);
   }
   w.keyed_rows = rows;
   w.checked_segments = w.own_segments.size();
@@ -1529,7 +1528,7 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
     for (duckdb::idx_t row = 0; row != count; ++row) {
       if (const auto entry = values[row]; entry.IsValid()) {
         const auto& value = entry.GetValue();
-        const std::string_view key{value.GetData(), value.GetSize()};
+        const auto key = value.AsView();
         scratch.keys[row * width + a] = key;
         scratch.hashes[row * width + a] = absl::HashOf(key);
       }

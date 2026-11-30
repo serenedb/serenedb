@@ -287,7 +287,7 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     }
     SDB_ASSERT(first);
     writer.Merge(stats);
-    bytes = {first->GetData(), first->GetSize()};
+    bytes = first->AsView();
     return true;
   } else {
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {

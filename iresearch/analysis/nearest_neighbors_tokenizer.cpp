@@ -58,7 +58,7 @@ NearestNeighborsTokenizer::NearestNeighborsTokenizer(const Options& options,
 
 template<TokenLayout Layout>
 bool NearestNeighborsTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  fast_text::TextBuf text{std::string_view{raw.GetData(), raw.GetSize()}};
+  fast_text::TextBuf text{raw.AsView()};
   std::istream ss{&text};
 
   _model_dict->getLine(ss, _line_token_ids, _line_token_label_ids);

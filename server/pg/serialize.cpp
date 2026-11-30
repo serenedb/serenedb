@@ -381,15 +381,14 @@ template<WrapContext InContainer>
 struct VarcharTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    EmitTextItem<InContainer>(ctx,
-                              std::string_view{raw.GetData(), raw.GetSize()});
+    EmitTextItem<InContainer>(ctx, raw.AsView());
   }
 };
 
 struct VarcharBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -397,7 +396,7 @@ template<WrapContext InContainer>
 struct XmlTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto xml = XmlOut({raw.GetData(), raw.GetSize()});
+    const auto xml = XmlOut(raw.AsView());
     if (xml.declaration.empty()) {
       EmitTextItem<InContainer>(ctx, xml.body);
     } else {
@@ -409,7 +408,7 @@ struct XmlTextCore {
 struct XmlBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto xml = XmlOut({raw.GetData(), raw.GetSize()});
+    const auto xml = XmlOut(raw.AsView());
     ctx.writer->Write(xml.declaration);
     ctx.writer->Write(xml.body);
   }
@@ -418,8 +417,7 @@ struct XmlBinCore {
 struct CharBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto value =
-      static_cast<char>(CharIn({raw.GetData(), raw.GetSize()}));
+    const auto value = static_cast<char>(CharIn(raw.AsView()));
     ctx.writer->Write(std::string_view{&value, 1});
   }
 };
@@ -432,7 +430,7 @@ struct GeometryTextCore {
   static constexpr absl::CharSet kCopyDelims{"ABCDEF"};
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
     static constexpr char kHexUpper[] = "0123456789ABCDEF";
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
     if constexpr (kCopyDelim) {
       const char delim = ctx.copy_delim;
       ctx.writer->Write(4 * value.size(), [&](uint8_t* data) {
@@ -464,7 +462,7 @@ struct GeometryTextCore {
 struct GeometryBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -493,8 +491,7 @@ struct EnumTextCore {
     SerializationContext& ctx,
     const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
     const auto label = EnumLabel(vdata.logical_type, vdata.unified, idx);
-    EmitTextItem<InContainer>(
-      ctx, std::string_view{label.GetData(), label.GetSize()});
+    EmitTextItem<InContainer>(ctx, label.AsView());
   }
 };
 
@@ -503,7 +500,7 @@ struct EnumBinCore {
     SerializationContext& ctx,
     const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
     const auto label = EnumLabel(vdata.logical_type, vdata.unified, idx);
-    ctx.writer->Write(std::string_view{label.GetData(), label.GetSize()});
+    ctx.writer->Write(label.AsView());
   }
 };
 
@@ -702,7 +699,7 @@ template<WrapContext InContainer>
 struct ByteaHexTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
     // '\\xnnnn' always starts with '\\' which triggers wrap in both array and
     // record contexts.
     if constexpr (InContainer == WrapContext::None) {
@@ -767,7 +764,7 @@ struct ByteaEscapeTextCore {
   using CopyDelimEscaped = ByteaEscapeTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = absl::CharSet::AsciiPrintable();
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
 
     if constexpr (InContainer == WrapContext::None) {
       ByteaOutEscape<kCopyDelim>(ctx, value);
@@ -789,7 +786,7 @@ struct ByteaEscapeTextCore {
 struct ByteaBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -1089,8 +1086,7 @@ struct TimestampNsTextCore {
     duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
     const auto str = duckdb::StringCast::Operation(timestamp, heap);
     WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx,
-                            std::string_view{str.GetData(), str.GetSize()});
+      WriteText<kCopyDelim>(ctx, str.AsView());
     });
   }
 };
@@ -1207,18 +1203,15 @@ struct TimestampTzNsTextCore {
         const auto str =
           duckdb::StringCast::Operation(duckdb::timestamp_ns_t{local_ns}, heap);
         WithWrapIfNested<InContainer>(ctx, true, [&] {
-          WriteText<kCopyDelim>(ctx,
-                                std::string_view{str.GetData(), str.GetSize()});
+          WriteText<kCopyDelim>(ctx, str.AsView());
           WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
         });
         return;
       }
     }
     const auto str = duckdb::StringCast::Operation(tz, heap);
-    WithWrapIfNested<InContainer>(ctx, tz.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx,
-                            std::string_view{str.GetData(), str.GetSize()});
-    });
+    WithWrapIfNested<InContainer>(
+      ctx, tz.IsFinite(), [&] { WriteText<kCopyDelim>(ctx, str.AsView()); });
   }
 };
 
@@ -1258,7 +1251,7 @@ struct TimeNsTextCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value time) {
     duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
     const auto str = duckdb::StringCast::Operation(time, heap);
-    WriteText<kCopyDelim>(ctx, std::string_view{str.GetData(), str.GetSize()});
+    WriteText<kCopyDelim>(ctx, str.AsView());
   }
 };
 
@@ -1448,7 +1441,7 @@ using JsonTextCore = VarcharTextCore<InContainer>;
 struct JsonBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -1561,7 +1554,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
       const auto& raw =
         duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
           vdata.unified)[idx];
-      const std::string_view v{raw.GetData(), raw.GetSize()};
+      const auto v = raw.AsView();
       return absl::c_any_of(v,
                             [](char c) { return !absl::ascii_isprint(c); }) ||
              TextNeedsQuotingIn<InContainer>(v);
@@ -1580,7 +1573,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
       const auto& raw =
         duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
           vdata.unified)[idx];
-      std::string_view v{raw.GetData(), raw.GetSize()};
+      auto v = raw.AsView();
       if (IsXml(type)) {
         const auto xml = XmlOut(v);
         if (!xml.declaration.empty()) {
@@ -1592,8 +1585,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
     }
     case ENUM: {
       const auto label = EnumLabel(type, vdata.unified, idx);
-      return TextNeedsQuotingIn<InContainer>(
-        std::string_view{label.GetData(), label.GetSize()});
+      return TextNeedsQuotingIn<InContainer>(label.AsView());
     }
     case ARRAY:
     case LIST:

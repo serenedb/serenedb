@@ -34,10 +34,6 @@
 
 namespace sdb::search {
 
-inline std::string_view KeyView(const duckdb::string_t& key) noexcept {
-  return {key.GetData(), key.GetSize()};
-}
-
 struct HashedKey {
   mutable duckdb::string_t key;
   size_t hash = 0;

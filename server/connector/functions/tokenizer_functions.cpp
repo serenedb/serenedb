@@ -538,9 +538,10 @@ std::vector<pg::OptionInfo> ConstructorOptions(const pg::OptionGroup& group) {
   return options;
 }
 
-duckdb::unique_ptr<duckdb::Expression> TokenizerPlaceholder() {
+duckdb::unique_ptr<duckdb::Expression> TokenizerConstant(
+  const TokenizerValue& value) {
   return duckdb::make_uniq<duckdb::BoundConstantExpression>(
-    duckdb::Value{std::string{}}.WithType(TokenizerType()));
+    duckdb::Value{value.full_definition}.WithType(TokenizerType()));
 }
 
 TokenizerValueBindData* ConstructedValue(duckdb::Expression& expr) {
@@ -816,7 +817,7 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
                              std::string_view operation) {
   if (auto* constructed = ConstructedValue(*expr)) {
     auto value = std::move(constructed->value);
-    expr = TokenizerPlaceholder();
+    expr = TokenizerConstant(value);
     return value;
   }
   if (auto* list = TokenizerListValue(*expr)) {
@@ -824,8 +825,9 @@ TokenizerValue TakeValueFrom(duckdb::ClientContext& context,
     for (auto& branch : list->GetChildrenMutable()) {
       branches.push_back(TakeValueFrom(context, binder, branch, operation));
     }
-    expr = TokenizerPlaceholder();
-    return MakeUnion(std::move(branches));
+    auto value = MakeUnion(std::move(branches));
+    expr = TokenizerConstant(value);
+    return value;
   }
   if (expr->HasParameter() || !expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

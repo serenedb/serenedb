@@ -112,6 +112,7 @@ def _wal_owner(node: Path) -> tuple[bytes, bytes]:
     return owner[:16], owner[16:]
 
 
+@pytest.mark.faults
 def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         tmp_path: Path) -> None:
     with FakeS3() as fake:
@@ -165,6 +166,7 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
             assert again.stop() == 0, again.output()
 
 
+@pytest.mark.faults
 def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
         tmp_path: Path) -> None:
     with FakeS3() as fake:

@@ -41,17 +41,14 @@ namespace irs::analysis {
 
 struct TokenStage;
 struct TokenizerOptions;
-struct BoundTokenizerOptions;
 
 class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
   using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
-  using Bound = ChildOptions<PipelineTokenizer, BoundTokenizerOptions>;
-  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static BoundTokenizerOptions Bind(Options def,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& ctx);
-  static TokenTraits TraitsFor(const Bound& bound);
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits TraitsFor(const Options& options);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 

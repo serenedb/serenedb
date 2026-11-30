@@ -61,18 +61,19 @@ duckdb::LogicalTypeId TermTypeOf(const Options& options,
 }
 
 template<typename Options>
-BoundTokenizerOptions BindTemplate(Options options,
-                                   const duckdb::LogicalType& input,
-                                   BindContext& /*ctx*/) {
+TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
+                              BindContext& /*ctx*/) {
   const auto term_type = TermTypeOf(options, input);
   return {.config = std::move(options), .term_type = term_type};
 }
 
 template<typename Options>
-  requires requires { typename Options::Owner::Bound; }
-BoundTokenizerOptions BindTemplate(Options options,
-                                   const duckdb::LogicalType& input,
-                                   BindContext& ctx) {
+  requires requires(Options options, const duckdb::LogicalType& input,
+                    BindContext& ctx) {
+    Options::Owner::Bind(std::move(options), input, ctx);
+  }
+TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
+                              BindContext& ctx) {
   return Options::Owner::Bind(std::move(options), input, ctx);
 }
 
@@ -120,9 +121,16 @@ TokenizerOptions Clone(const TokenizerOptions& cfg) {
       [&]<size_t... I>(std::index_sequence<I...>) {
         ((std::get<I>(to) = CloneField(std::get<I>(from))), ...);
       }(std::make_index_sequence<std::tuple_size_v<decltype(to)>>{});
-      return {.config = std::move(copy)};
+      return {.config = std::move(copy),
+              .input = cfg.input,
+              .term_type = cfg.term_type};
     },
     cfg.config);
+}
+
+BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound) {
+  return BoundTokenizerOptions{
+    Clone(static_cast<const TokenizerOptions&>(bound))};
 }
 
 bool RunsSql(const TokenizerOptions& options) {
@@ -149,7 +157,7 @@ BoundTokenizerOptions BindConfig(TokenizerOptions definition,
     [&](auto& options) { return BindTemplate(std::move(options), input, ctx); },
     definition.config);
   bound.input = input.id();
-  return bound;
+  return BoundTokenizerOptions{std::move(bound)};
 }
 
 }  // namespace irs::analysis

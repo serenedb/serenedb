@@ -374,10 +374,10 @@ TEST(ShingleTokenizerTest, bigrams_with_unigrams) {
 }
 
 TEST(ShingleTokenizerTest, without_a_base_the_value_is_one_token) {
-  const ShingleTokenizer::Bound bound{.min_shingle_size = 2,
-                                      .max_shingle_size = 2};
-  auto analyzer = ShingleTokenizer::Make(bound, tests::MakeCtx());
-  EXPECT_EQ(ShingleTokenizer::TraitsFor(bound), analyzer->Traits());
+  const ShingleTokenizer::Options options{.min_shingle_size = 2,
+                                          .max_shingle_size = 2};
+  auto analyzer = ShingleTokenizer::Make(options, tests::MakeCtx());
+  EXPECT_EQ(ShingleTokenizer::TraitsFor(options), analyzer->Traits());
   EXPECT_EQ(std::vector<std::string>{"quick brown"},
             Emit(*analyzer, "quick brown"));
 }

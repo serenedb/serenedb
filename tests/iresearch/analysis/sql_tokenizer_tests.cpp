@@ -218,8 +218,10 @@ TEST(SqlTokenizerTest, rebindAcrossPoolCycles) {
 
 TEST(SqlTokenizerTest, storedExpressionThatDoesNotReadNamesTheStage) {
   auto bound = tests::Bound(Sql("upper(input)"));
-  auto& sql = std::get<SqlTokenizer::Bound>(bound.config);
-  sql.bound.resize(sql.bound.size() / 2);
+  auto& sql = std::get<SqlTokenizer::Options>(bound.config);
+  const auto bytes = sql.bound->Bytes();
+  sql.bound = std::make_shared<irs::analysis::BoundSqlExpression>(
+    std::string{bytes.substr(0, bytes.size() / 2)});
   auto a = irs::analysis::CreateTokenizer(bound, tests::Cache());
   try {
     a->Bind(tests::EngineContext());

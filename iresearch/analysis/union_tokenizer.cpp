@@ -42,35 +42,32 @@ UnionTokenizer::UnionTokenizer(std::vector<Tokenizer::ptr> options)
   }
 }
 
-BoundTokenizerOptions UnionTokenizer::Bind(Options def,
-                                           const duckdb::LogicalType& input,
-                                           BindContext& ctx) {
-  Bound out;
+TokenizerOptions UnionTokenizer::Bind(Options def,
+                                      const duckdb::LogicalType& input,
+                                      BindContext& ctx) {
   if (def.children.empty()) {
-    return {.config = std::move(out),
+    return {.config = std::move(def),
             .term_type = TextOrBytes(type_name(), input)};
   }
   auto term_type = duckdb::LogicalTypeId::VARCHAR;
-  out.children.reserve(def.children.size());
   for (auto& child : def.children) {
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
     }
-    auto& bound =
-      *out.children.emplace_back(std::make_unique<BoundTokenizerOptions>(
-        BindConfig(std::move(*child), input, ctx)));
-    if (term_type != bound.term_type) {
+    child = std::make_unique<TokenizerOptions>(
+      BindConfig(std::move(*child), input, ctx));
+    if (term_type != child->term_type) {
       term_type = duckdb::LogicalTypeId::BLOB;
     }
   }
-  return {.config = std::move(out), .term_type = term_type};
+  return {.config = std::move(def), .term_type = term_type};
 }
 
-Tokenizer::ptr UnionTokenizer::Make(const Bound& bound,
+Tokenizer::ptr UnionTokenizer::Make(const Options& options,
                                     const MakeContext& ctx) {
   std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(bound.children.size());
-  for (const auto& child : bound.children) {
+  live_children.reserve(options.children.size());
+  for (const auto& child : options.children) {
     SDB_ASSERT(child);
     live_children.push_back(CreateTokenizer(*child, ctx.cache));
   }

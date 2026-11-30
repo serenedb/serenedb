@@ -41,7 +41,6 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenizerOptions;
-struct BoundTokenizerOptions;
 
 class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                                private util::Noncopyable {
@@ -60,18 +59,16 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     std::vector<bstring> frequent_words;
   };
   using Options = Fields<TokenizerOptions>;
-  using Bound = Fields<BoundTokenizerOptions>;
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_shingles";
   }
-  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static BoundTokenizerOptions Bind(Options def,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& ctx);
-  static TokenTraits TraitsFor(const Bound& bound);
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits TraitsFor(const Options& options);
 
-  ShingleTokenizer(Tokenizer::ptr base, const Bound& bound);
+  ShingleTokenizer(Tokenizer::ptr base, const Options& options);
 
   auto& Base(this auto& self) noexcept { return *self._analyzer; }
   uint32_t MinShingle() const noexcept { return _min; }
@@ -109,11 +106,12 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
  private:
   static TokenTraits TraitsOver(const TokenTraits& producer,
-                                const Bound& bound) noexcept {
+                                const Options& options) noexcept {
     return {
-      .explicit_pos = bound.output_unigrams || !bound.frequent_words.empty() ||
+      .explicit_pos = options.output_unigrams ||
+                      !options.frequent_words.empty() ||
                       producer.explicit_pos ||
-                      bound.min_shingle_size != bound.max_shingle_size,
+                      options.min_shingle_size != options.max_shingle_size,
       .offsets = producer.offsets,
     };
   }

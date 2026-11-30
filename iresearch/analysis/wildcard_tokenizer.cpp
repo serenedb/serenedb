@@ -32,29 +32,28 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr WildcardTokenizer::Make(const Bound& bound,
+Tokenizer::ptr WildcardTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
   const bool binary_terms =
-    (bound.base_analyzer ? bound.base_analyzer->term_type : ctx.input) ==
+    (options.base_analyzer ? options.base_analyzer->term_type : ctx.input) ==
     duckdb::LogicalTypeId::BLOB;
   Tokenizer::ptr base;
-  if (bound.base_analyzer) {
-    base = CreateTokenizer(*bound.base_analyzer, ctx.cache);
+  if (options.base_analyzer) {
+    base = CreateTokenizer(*options.base_analyzer, ctx.cache);
   }
-  return std::make_unique<WildcardTokenizer>(std::move(base), bound.ngram_size,
-                                             binary_terms);
+  return std::make_unique<WildcardTokenizer>(std::move(base),
+                                             options.ngram_size, binary_terms);
 }
 
-BoundTokenizerOptions WildcardTokenizer::Bind(Options def,
-                                              const duckdb::LogicalType& input,
-                                              BindContext& ctx) {
+TokenizerOptions WildcardTokenizer::Bind(Options def,
+                                         const duckdb::LogicalType& input,
+                                         BindContext& ctx) {
   TextOrBytes(type_name(), input);
-  Bound out{.ngram_size = def.ngram_size};
   if (def.base_analyzer) {
-    out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
+    def.base_analyzer = std::make_unique<TokenizerOptions>(
       BindConfig(std::move(*def.base_analyzer), input, ctx));
   }
-  return {.config = std::move(out), .term_type = duckdb::LogicalTypeId::BLOB};
+  return {.config = std::move(def), .term_type = duckdb::LogicalTypeId::BLOB};
 }
 
 namespace {

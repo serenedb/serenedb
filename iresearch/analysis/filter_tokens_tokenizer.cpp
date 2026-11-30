@@ -33,17 +33,15 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr FilterTokensTokenizer::Make(const Bound& bound,
+Tokenizer::ptr FilterTokensTokenizer::Make(const Options& options,
                                            const MakeContext& ctx) {
-  return std::make_unique<FilterTokensTokenizer>(bound, ctx);
+  return std::make_unique<FilterTokensTokenizer>(options, ctx);
 }
 
-BoundTokenizerOptions FilterTokensTokenizer::Bind(
-  Options def, const duckdb::LogicalType& input, BindContext& ctx) {
+TokenizerOptions FilterTokensTokenizer::Bind(Options def,
+                                             const duckdb::LogicalType& input,
+                                             BindContext& ctx) {
   const auto term_type = TextOrBytes(type_name(), input);
-  Bound out;
-  out.min_length = def.min_length;
-  out.max_length = def.max_length;
   if (!def.predicate.empty()) {
     auto bound =
       BindSql(ctx, type_name(), def.predicate, duckdb::LogicalType{term_type},
@@ -53,21 +51,21 @@ BoundTokenizerOptions FilterTokensTokenizer::Bind(
                       ERR_MSG(type_name(), ": the lambda must return BOOLEAN, ",
                               "got ", bound.type.ToString()));
     }
-    out.bound = std::move(bound.bytes);
+    def.bound = std::move(bound.expression);
   }
-  return {.config = std::move(out), .term_type = term_type};
+  return {.config = std::move(def), .term_type = term_type};
 }
 
-FilterTokensTokenizer::FilterTokensTokenizer(const Bound& bound,
+FilterTokensTokenizer::FilterTokensTokenizer(const Options& options,
                                              const MakeContext& ctx)
   : TypedTokenizer{kTraits},
-    _min{bound.min_length},
-    _max{bound.max_length == 0 ? std::numeric_limits<size_t>::max()
-                               : bound.max_length},
-    _by_length{bound.min_length != 0 || bound.max_length != 0} {
-  if (!bound.bound.empty()) {
-    _predicate = std::make_unique<SqlPredicate>(type_name(), bound.bound,
-                                                ctx.input, ctx.cache);
+    _min{options.min_length},
+    _max{options.max_length == 0 ? std::numeric_limits<size_t>::max()
+                                 : options.max_length},
+    _by_length{options.min_length != 0 || options.max_length != 0} {
+  if (options.bound) {
+    _predicate =
+      std::make_unique<SqlPredicate>(type_name(), options.bound, ctx.input);
   }
 }
 

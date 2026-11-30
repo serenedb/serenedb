@@ -36,7 +36,6 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenizerOptions;
-struct BoundTokenizerOptions;
 
 class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
                                 private util::Noncopyable {
@@ -50,13 +49,11 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
     size_t ngram_size = 3;
   };
   using Options = Fields<TokenizerOptions>;
-  using Bound = Fields<BoundTokenizerOptions>;
   static constexpr TokenTraits kTraits{.store = true};
-  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
 
-  static BoundTokenizerOptions Bind(Options def,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_wildcard_ngrams";

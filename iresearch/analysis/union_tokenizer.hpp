@@ -35,17 +35,14 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenizerOptions;
-struct BoundTokenizerOptions;
 
 class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
   using Options = ChildOptions<UnionTokenizer, TokenizerOptions>;
-  using Bound = ChildOptions<UnionTokenizer, BoundTokenizerOptions>;
   static constexpr TokenTraits kTraits{.explicit_pos = true};
-  static Tokenizer::ptr Make(const Bound& bound, const MakeContext& ctx);
-  static BoundTokenizerOptions Bind(Options def,
-                                    const duckdb::LogicalType& input,
-                                    BindContext& ctx);
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept { return "union"; }
 

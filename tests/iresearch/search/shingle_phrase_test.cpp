@@ -113,7 +113,7 @@ std::unique_ptr<ShingleTokenizer> MakeShingles(
   uint32_t min, uint32_t max, bool unigrams = true,
   std::vector<std::string_view> frequent = {},
   std::string_view separator = " ") {
-  ShingleTokenizer::Bound options{
+  ShingleTokenizer::Options options{
     .min_shingle_size = min,
     .max_shingle_size = max,
     .output_unigrams = unigrams,

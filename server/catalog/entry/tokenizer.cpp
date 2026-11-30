@@ -50,31 +50,21 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
     "text search dictionary", name, bytes);
 }
 
-namespace {
-
-std::string BoundKey(std::string_view packed) {
-  return absl::StrCat(std::string_view{"\0", 1}, packed);
-}
-
-}  // namespace
-
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
-  return BoundKey(PackTokenizerOptions(bound));
+  return absl::StrCat(std::string_view{"\0", 1}, PackTokenizerOptions(bound));
 }
 
 irs::analysis::TokenizerPoolRef PoolOf(
-  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions bound) {
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound) {
   return irs::analysis::TokenizerPool::Get(db, BoundPoolKey(bound),
                                            [&] { return std::move(bound); });
 }
 
-irs::analysis::TokenizerPoolRef PoolOf(duckdb::DatabaseInstance& db,
-                                       std::string_view name,
-                                       std::string_view packed) {
-  return irs::analysis::TokenizerPool::Get(db, BoundKey(packed), [&] {
-    return persistence::Unpack<irs::analysis::BoundTokenizerOptions>(
-      "text search dictionary", name, packed);
-  });
+irs::analysis::TokenizerPoolRef PoolOf(
+  duckdb::DatabaseInstance& db,
+  const irs::analysis::BoundTokenizerOptions& bound) {
+  return irs::analysis::TokenizerPool::Get(
+    db, BoundPoolKey(bound), [&] { return irs::analysis::Clone(bound); });
 }
 
 TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,

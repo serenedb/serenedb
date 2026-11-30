@@ -1071,14 +1071,14 @@ Tokenizer::ptr MakeUnion2() {
 }
 
 Tokenizer::ptr MakeShingle() {
-  ShingleTokenizer::Bound opts;
+  ShingleTokenizer::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 4;
   return std::make_unique<ShingleTokenizer>(MakeDelimiter(), std::move(opts));
 }
 
 Tokenizer::ptr MakeShingleFrequent() {
-  ShingleTokenizer::Bound opts;
+  ShingleTokenizer::Options opts;
   opts.min_shingle_size = 2;
   opts.max_shingle_size = 3;
   for (const char* w : {"the", "and", "over", "under"}) {

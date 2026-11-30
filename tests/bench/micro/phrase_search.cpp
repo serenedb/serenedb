@@ -78,7 +78,7 @@ class WhitespaceTokenizer final
 
 std::unique_ptr<irs::analysis::ShingleTokenizer> MakeShingles(
   uint32_t min, uint32_t max, bool frequent = false) {
-  irs::analysis::ShingleTokenizer::Bound options{
+  irs::analysis::ShingleTokenizer::Options options{
     .min_shingle_size = min,
     .max_shingle_size = max,
   };

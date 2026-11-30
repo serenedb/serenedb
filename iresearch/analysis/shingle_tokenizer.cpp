@@ -28,54 +28,48 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr ShingleTokenizer::Make(const Bound& bound,
+Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
                                       const MakeContext& ctx) {
   Tokenizer::ptr base;
-  if (bound.base_analyzer) {
-    base = CreateTokenizer(*bound.base_analyzer, ctx.cache);
+  if (options.base_analyzer) {
+    base = CreateTokenizer(*options.base_analyzer, ctx.cache);
   }
-  return std::make_unique<ShingleTokenizer>(std::move(base), bound);
+  return std::make_unique<ShingleTokenizer>(std::move(base), options);
 }
 
-TokenTraits ShingleTokenizer::TraitsFor(const Bound& bound) {
-  return TraitsOver(bound.base_analyzer ? TraitsOf(*bound.base_analyzer)
-                                        : KeywordTokenizer::kTraits,
-                    bound);
+TokenTraits ShingleTokenizer::TraitsFor(const Options& options) {
+  return TraitsOver(options.base_analyzer ? TraitsOf(*options.base_analyzer)
+                                          : KeywordTokenizer::kTraits,
+                    options);
 }
 
-BoundTokenizerOptions ShingleTokenizer::Bind(Options def,
-                                             const duckdb::LogicalType& input,
-                                             BindContext& ctx) {
-  Bound out{.min_shingle_size = def.min_shingle_size,
-            .max_shingle_size = def.max_shingle_size,
-            .output_unigrams = def.output_unigrams,
-            .fallback_unigrams = def.fallback_unigrams,
-            .token_separator = std::move(def.token_separator),
-            .frequent_words = std::move(def.frequent_words)};
+TokenizerOptions ShingleTokenizer::Bind(Options def,
+                                        const duckdb::LogicalType& input,
+                                        BindContext& ctx) {
   if (!def.base_analyzer) {
-    return {.config = std::move(out),
+    return {.config = std::move(def),
             .term_type = TextOrBytes(type_name(), input)};
   }
-  out.base_analyzer = std::make_unique<BoundTokenizerOptions>(
+  def.base_analyzer = std::make_unique<TokenizerOptions>(
     BindConfig(std::move(*def.base_analyzer), input, ctx));
-  const auto term_type = out.base_analyzer->term_type;
-  return {.config = std::move(out), .term_type = term_type};
+  const auto term_type = def.base_analyzer->term_type;
+  return {.config = std::move(def), .term_type = term_type};
 }
 
-ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Bound& bound)
+ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
   : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
-                              bound)},
+                              options)},
     _analyzer{std::move(base)},
-    _min{bound.min_shingle_size},
-    _max{bound.max_shingle_size},
-    _output_unigrams{bound.output_unigrams},
-    _fallback_unigrams{bound.fallback_unigrams},
-    _separator{bound.token_separator} {
+    _min{options.min_shingle_size},
+    _max{options.max_shingle_size},
+    _output_unigrams{options.output_unigrams},
+    _fallback_unigrams{options.fallback_unigrams},
+    _separator{options.token_separator} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }
   _producer = _analyzer->Traits();
-  for (const auto& word : bound.frequent_words) {
+  for (const auto& word : options.frequent_words) {
     _frequent.Insert(ViewCast<char>(bytes_view{word}));
   }
   if (HasFrequentWords()) {

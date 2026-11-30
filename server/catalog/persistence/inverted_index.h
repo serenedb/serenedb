@@ -22,10 +22,12 @@
 
 #include <cstdint>
 #include <duckdb/common/types.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,7 +70,7 @@ struct FieldRecord {
   bool is_keyword = false;
   irs::ColumnOptions column_options;
   duckdb::idx_t text_dictionary = 0;
-  std::string tokenizer;
+  std::shared_ptr<irs::analysis::BoundTokenizerOptions> tokenizer;
 };
 
 struct UniqueKeyRecord {

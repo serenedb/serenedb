@@ -467,11 +467,11 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
   }
 }
 
-Tokenizer::ptr PipelineTokenizer::Make(const Bound& bound,
+Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
   std::vector<Tokenizer::ptr> stages;
-  stages.reserve(bound.children.size());
-  for (const auto& child : bound.children) {
+  stages.reserve(options.children.size());
+  for (const auto& child : options.children) {
     SDB_ASSERT(child);
     auto tokenizer = CreateTokenizer(*child, ctx.cache);
     SDB_ENSURE(tokenizer);
@@ -486,25 +486,25 @@ Tokenizer::ptr PipelineTokenizer::Make(const Bound& bound,
   return std::make_unique<PipelineTokenizer>(std::move(stages));
 }
 
-TokenTraits PipelineTokenizer::TraitsFor(const Bound& bound) {
-  if (bound.children.empty()) {
+TokenTraits PipelineTokenizer::TraitsFor(const Options& options) {
+  if (options.children.empty()) {
     return {};
   }
-  auto traits = TraitsOf(*bound.children.front());
-  for (const auto& child : std::span{bound.children}.subspan(1)) {
+  auto traits = TraitsOf(*options.children.front());
+  for (const auto& child : std::span{options.children}.subspan(1)) {
     traits = Chain(traits, TraitsOf(*child));
   }
   return traits;
 }
 
-BoundTokenizerOptions PipelineTokenizer::Bind(Options def,
-                                              const duckdb::LogicalType& input,
-                                              BindContext& ctx) {
-  Bound out;
+TokenizerOptions PipelineTokenizer::Bind(Options def,
+                                         const duckdb::LogicalType& input,
+                                         BindContext& ctx) {
   if (def.children.empty()) {
-    return {.config = std::move(out),
+    return {.config = std::move(def),
             .term_type = TextOrBytes(type_name(), input)};
   }
+  Options out;
   duckdb::LogicalType stage_input = input;
   out.children.reserve(def.children.size());
   for (auto& child : def.children) {
@@ -517,7 +517,7 @@ BoundTokenizerOptions PipelineTokenizer::Bind(Options def,
       continue;
     }
     out.children.emplace_back(
-      std::make_unique<BoundTokenizerOptions>(std::move(bound)));
+      std::make_unique<TokenizerOptions>(std::move(bound)));
   }
   return {.config = std::move(out), .term_type = stage_input.id()};
 }

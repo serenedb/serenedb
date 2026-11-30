@@ -34,6 +34,7 @@
 #include "icu_text_tokenizer.hpp"
 #include "iresearch/analysis/keyword_tokenizer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "multi_delimited_tokenizer.hpp"
 #include "nearest_neighbors_tokenizer.hpp"
@@ -62,21 +63,9 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-template<typename T>
-struct BoundOf {
-  using type = typename T::Options;
-};
-
-template<typename T>
-  requires requires { typename T::Bound; }
-struct BoundOf<T> {
-  using type = typename T::Bound;
-};
-
 template<typename... Templates>
 struct TokenizerTemplates {
   using Definition = std::variant<typename Templates::Options...>;
-  using Bound = std::variant<typename BoundOf<Templates>::type...>;
 };
 
 using AllTemplates = TokenizerTemplates<
@@ -92,41 +81,52 @@ using AllTemplates = TokenizerTemplates<
 
 struct TokenizerOptions {
   AllTemplates::Definition config;
-};
-
-struct BoundTokenizerOptions {
-  AllTemplates::Bound config;
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::INVALID;
   duckdb::LogicalTypeId term_type = duckdb::LogicalTypeId::INVALID;
 };
 
-template<typename Bound>
-TokenTraits TemplateTraits(const Bound& /*bound*/) {
-  return Bound::Owner::kTraits;
+struct BoundTokenizerOptions : TokenizerOptions {};
+
+inline auto SerdeFields(BoundTokenizerOptions& bound) {
+  return utils::FieldsOf(static_cast<TokenizerOptions&>(bound));
 }
 
-template<typename Bound>
-  requires requires(const Bound& bound) { Bound::Owner::TraitsFor(bound); }
-TokenTraits TemplateTraits(const Bound& bound) {
-  return Bound::Owner::TraitsFor(bound);
+inline auto SerdeFields(const BoundTokenizerOptions& bound) {
+  return utils::FieldsOf(static_cast<const TokenizerOptions&>(bound));
 }
 
-inline TokenTraits TraitsOf(const BoundTokenizerOptions& bound) {
-  return std::visit([](const auto& b) { return TemplateTraits(b); },
+template<typename Options>
+TokenTraits TemplateTraits(const Options& /*options*/) {
+  return Options::Owner::kTraits;
+}
+
+template<typename Options>
+  requires requires(const Options& options) {
+    Options::Owner::TraitsFor(options);
+  }
+TokenTraits TemplateTraits(const Options& options) {
+  return Options::Owner::TraitsFor(options);
+}
+
+inline TokenTraits TraitsOf(const TokenizerOptions& bound) {
+  return std::visit([](const auto& options) { return TemplateTraits(options); },
                     bound.config);
 }
 
 TokenizerOptions Clone(const TokenizerOptions& cfg);
 
+BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);
+
 bool RunsSql(const TokenizerOptions& options);
 
-inline Tokenizer::ptr CreateTokenizer(const BoundTokenizerOptions& bound,
+inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
                                       duckdb::SharedObjectCache& cache) {
+  SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
   const MakeContext ctx{.input = bound.input, .cache = cache};
   return std::visit(
-    [&]<typename Bound>(const Bound& b) -> Tokenizer::ptr {
-      auto tokenizer = Bound::Owner::Make(b, ctx);
-      SDB_ASSERT(!tokenizer || tokenizer->Traits() == TemplateTraits(b));
+    [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
+      auto tokenizer = Options::Owner::Make(options, ctx);
+      SDB_ASSERT(!tokenizer || tokenizer->Traits() == TemplateTraits(options));
       return tokenizer;
     },
     bound.config);

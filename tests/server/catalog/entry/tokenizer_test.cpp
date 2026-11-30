@@ -178,7 +178,7 @@ TEST(TokenizerEntry, DictionariesAndIndexFieldsWithOneBindingShareAPool) {
   const auto first = make()->Bind(context, duckdb::LogicalType::VARCHAR);
   const auto second = make()->Bind(context, duckdb::LogicalType::VARCHAR);
   EXPECT_EQ(first, second);
-  EXPECT_EQ(first, PoolOf(db, "dict", PackTokenizerOptions(first->Config())));
+  EXPECT_EQ(first, PoolOf(db, first->Config()));
   EXPECT_NE(first, make()->Bind(context, duckdb::LogicalType::BLOB));
 }
 

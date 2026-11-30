@@ -394,31 +394,30 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   }
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer::Serialize(*bound, stream);
+  auto type = bound->GetReturnType();
   return {
-    .bytes = std::string{reinterpret_cast<const char*>(stream.GetData()),
-                         stream.GetPosition()},
-    .type = bound->GetReturnType(),
+    .expression = std::make_shared<BoundSqlExpression>(
+      std::string{reinterpret_cast<const char*>(stream.GetData()),
+                  stream.GetPosition()},
+      std::move(bound)),
+    .type = std::move(type),
   };
 }
 
-duckdb::shared_ptr<SqlExpression> SqlExpression::Get(
-  duckdb::SharedObjectCache& cache, std::string_view bound) {
-  return cache.GetOrBuild<SqlExpression>(
-    bound, [&] { return duckdb::make_uniq<SqlExpression>(bound); });
-}
+BoundSqlExpression::BoundSqlExpression(
+  std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr)
+  : _bytes{std::move(bytes)}, _expr{std::move(expr)} {}
 
-SqlExpression::SqlExpression(std::string_view bound) : _bound{bound} {}
+BoundSqlExpression::~BoundSqlExpression() = default;
 
-SqlExpression::~SqlExpression() = default;
-
-const duckdb::Expression& SqlExpression::Deserialize(duckdb::ClientContext& ctx,
-                                                     std::string_view owner) {
+const duckdb::Expression& BoundSqlExpression::Get(duckdb::ClientContext& ctx,
+                                                  std::string_view owner) {
   const absl::MutexLock lock{&_mutex};
   if (!_expr) {
     duckdb::MemoryStream stream{
-      reinterpret_cast<duckdb::data_ptr_t>(_bound.data()), _bound.size()};
+      reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
     duckdb::bound_parameter_map_t params;
-    std::unique_ptr<duckdb::Expression> expr;
+    duckdb::unique_ptr<duckdb::Expression> expr;
     RunInTransaction(ctx, [&] {
       try {
         expr = duckdb::BinaryDeserializer::Deserialize<duckdb::Expression>(
@@ -428,40 +427,41 @@ const duckdb::Expression& SqlExpression::Deserialize(duckdb::ClientContext& ctx,
       }
     });
     _expr = std::move(expr);
-    _bound = {};
   }
   return *_expr;
 }
 
-SqlTokenizer::SqlTokenizer(const Bound& bound, const MakeContext& ctx)
-  : Tokenizer{TraitsFor(bound)},
-    _expression{SqlExpression::Get(ctx.cache, bound.bound)},
+SqlTokenizer::SqlTokenizer(const Options& options, const MakeContext& ctx)
+  : Tokenizer{TraitsFor(options)},
+    _expression{options.bound},
     _input{ctx.input} {
-  SDB_ASSERT(!bound.bound.empty());
+  SDB_ASSERT(_expression);
 }
 
 SqlTokenizer::~SqlTokenizer() = default;
 
-Tokenizer::ptr SqlTokenizer::Make(const Bound& bound, const MakeContext& ctx) {
-  return std::make_unique<SqlTokenizer>(bound, ctx);
+Tokenizer::ptr SqlTokenizer::Make(const Options& options,
+                                  const MakeContext& ctx) {
+  return std::make_unique<SqlTokenizer>(options, ctx);
 }
 
-BoundTokenizerOptions SqlTokenizer::Bind(Options def,
-                                         const duckdb::LogicalType& input,
-                                         BindContext& ctx) {
+TokenizerOptions SqlTokenizer::Bind(Options def,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx) {
   const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
   auto bound = BindSql(ctx, type_name(), def.expression, text, [&](auto expr) {
     return AsTokens(ctx.client, std::move(expr));
   });
-  const bool list = bound.type.id() == duckdb::LogicalTypeId::LIST;
-  const auto term_type =
-    list ? duckdb::ListType::GetChildType(bound.type).id() : bound.type.id();
-  return {.config = Bound{.list = list, .bound = std::move(bound.bytes)},
-          .term_type = term_type};
+  def.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
+  const auto term_type = def.list
+                           ? duckdb::ListType::GetChildType(bound.type).id()
+                           : bound.type.id();
+  def.bound = std::move(bound.expression);
+  return {.config = std::move(def), .term_type = term_type};
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {
-  const auto& expr = _expression->Deserialize(ctx, type_name());
+  const auto& expr = _expression->Get(ctx, type_name());
   try {
     _call = std::make_unique<SqlCall>(ctx, expr, _input);
   } catch (const std::exception& e) {
@@ -535,19 +535,17 @@ bool Accepted(const duckdb::UnifiedVectorFormat& verdicts, uint32_t row) {
 
 }  // namespace
 
-SqlPredicate::SqlPredicate(std::string_view owner, std::string_view bound,
-                           duckdb::LogicalTypeId input,
-                           duckdb::SharedObjectCache& cache)
-  : _owner{owner},
-    _expression{SqlExpression::Get(cache, bound)},
-    _input{input} {
-  SDB_ASSERT(!bound.empty());
+SqlPredicate::SqlPredicate(std::string_view owner,
+                           std::shared_ptr<BoundSqlExpression> expression,
+                           duckdb::LogicalTypeId input)
+  : _owner{owner}, _expression{std::move(expression)}, _input{input} {
+  SDB_ASSERT(_expression);
 }
 
 SqlPredicate::~SqlPredicate() = default;
 
 void SqlPredicate::Bind(duckdb::ClientContext& ctx) {
-  const auto& expr = _expression->Deserialize(ctx, _owner);
+  const auto& expr = _expression->Get(ctx, _owner);
   try {
     _call = std::make_unique<SqlCall>(ctx, expr, _input);
   } catch (const std::exception& e) {

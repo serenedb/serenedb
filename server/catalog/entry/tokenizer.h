@@ -47,11 +47,11 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 
 irs::analysis::TokenizerPoolRef PoolOf(
-  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions bound);
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound);
 
-irs::analysis::TokenizerPoolRef PoolOf(duckdb::DatabaseInstance& db,
-                                       std::string_view name,
-                                       std::string_view packed);
+irs::analysis::TokenizerPoolRef PoolOf(
+  duckdb::DatabaseInstance& db,
+  const irs::analysis::BoundTokenizerOptions& bound);
 
 class Tokenizer final {
  public:

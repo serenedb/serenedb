@@ -459,7 +459,7 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
                           pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
     EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.term_type);
-    const auto& stages = std::get<PipelineTokenizer::Bound>(bound.config);
+    const auto& stages = std::get<PipelineTokenizer::Options>(bound.config);
     for (size_t i = 1; i < stages.children.size(); ++i) {
       EXPECT_EQ(stages.children[i - 1]->term_type, stages.children[i]->input);
     }

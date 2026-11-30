@@ -37,8 +37,8 @@ namespace {
 using irs::analysis::FilterTokensTokenizer;
 using Options = FilterTokensTokenizer::Options;
 
-FilterTokensTokenizer::Bound Bind(Options opts) {
-  return std::get<FilterTokensTokenizer::Bound>(
+Options Bind(Options opts) {
+  return std::get<Options>(
     tests::Bound(irs::analysis::TokenizerOptions{std::move(opts)}).config);
 }
 

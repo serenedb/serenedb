@@ -444,10 +444,9 @@ InvertedIndexConfig::InvertedIndexConfig(
     }
     FieldTokenizer resolved;
     if (field.HasTextDictionary()) {
-      SDB_ASSERT(!field.tokenizer.empty());
+      SDB_ASSERT(field.tokenizer);
       resolved.tokenizer =
-        PoolOf(irs::DuckDBEngine::Instance().instance(),
-               absl::StrCat(field.text_dictionary), field.tokenizer);
+        PoolOf(irs::DuckDBEngine::Instance().instance(), *field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;

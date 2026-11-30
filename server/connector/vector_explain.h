@@ -22,7 +22,7 @@
 
 #include <duckdb/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/explain/explanation.hpp>
 #include <optional>
@@ -50,7 +50,7 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
 
 class DistanceExplainer final : public irs::explain::Explainer {
  public:
-  DistanceExplainer(const irs::SubReader& segment,
+  DistanceExplainer(const irs::SegmentView& segment,
                     const VectorScorerOptions& vs, std::string_view column);
 
   irs::explain::Node Explain(irs::doc_id_t doc,

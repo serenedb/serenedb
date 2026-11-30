@@ -58,14 +58,14 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
  public:
   PostingFill() = default;
 
-  PostingFill(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingFill(const PostingMeta& meta, const duckdb::InputFile* doc_in,
               IndexFeatures layout, bool has_score_bounds, bool has_freq,
               bool batches = true)
     : _batches{batches} {
     Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {

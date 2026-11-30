@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -94,7 +94,7 @@ inline bool BoundedDisjunction(const QueryBuilder& child,
   return true;
 }
 
-inline bool ConstantTerms(const QueryBuilder& child, const SubReader& segment,
+inline bool ConstantTerms(const QueryBuilder& child, const SegmentView& segment,
                           const Context& ctx, NestedClause& out) {
   if (child.Kind() != QueryKind::Terms) {
     return false;
@@ -105,7 +105,6 @@ inline bool ConstantTerms(const QueryBuilder& child, const SubReader& segment,
   const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const auto merge = query.MergeType();
   if (merge == ScoreMergeType::Noop || field == nullptr || scorer == nullptr ||
-      irs::detail::DocOf(*field) == nullptr ||
       irs::detail::UniformityOf(*field, scorer) !=
         irs::detail::Terms::Constant) {
     return false;
@@ -142,8 +141,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   std::span<const irs::detail::PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx, ScoreMergeType merge) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
   SDB_ASSERT(!filters.empty());
   if (merge != ScoreMergeType::Sum || terms.size() + filters.size() < 2) {
     return {};
@@ -182,7 +181,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   std::stable_partition(
     clauses.begin() + 1, clauses.end(),
     [](const NestedClause& clause) { return clause.phrase == nullptr; });
-  const auto docs = static_cast<double>(segment.docs_count());
+  const auto docs = static_cast<double>(segment.Docs());
   double share = 1.0;
   uint64_t others = 0;
   bool constants = false;
@@ -198,7 +197,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     return {};
   }
   if (constants &&
-      clauses.front().docs * kConstantLeadDensity < segment.docs_count()) {
+      clauses.front().docs * kConstantLeadDensity < segment.Docs()) {
     return {};
   }
   const double matches =
@@ -226,10 +225,9 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
   }
   const auto* const doc = irs::detail::DocOf(
     irs::detail::FieldOf(clauses.front().terms.front(), nullptr));
-  SDB_ASSERT(doc != nullptr);
   const bool posting_lead = clauses.front().terms.size() == 1;
   const auto size = clauses.size();
-  return Resolve<P>(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedClause<Input>;
     using Group = probe::OrLeaves<Leaf, 0, true>;
     using Window =
@@ -239,7 +237,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
                              const irs::detail::PostingClause& posting) {
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, *doc, irs::detail::LayoutOf(own),
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
     const auto each = [&](const NestedClause& clause) {
@@ -265,7 +263,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
         const auto& posting = clause.terms.front();
         const auto& own = *posting.state.reader;
         return memory::make_managed<PrunedClauseImpl<Leaf>>(
-          posting.state.cookie, *doc, irs::detail::LayoutOf(own), segment, own,
+          posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
           posting.Args(&ctx.fetcher));
       }
       return memory::make_managed<PrunedClauseImpl<Group>>(clause.terms.size(),
@@ -316,7 +314,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
       return make.template operator()<PostingPrunedLead<Input>>(
-        std::forward_as_tuple(posting.state.cookie, *doc,
+        std::forward_as_tuple(posting.state.cookie, doc,
                               irs::detail::LayoutOf(own), segment, own,
                               posting.Args(&ctx.fetcher)));
     }

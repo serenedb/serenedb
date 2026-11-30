@@ -33,6 +33,7 @@
 #include <duckdb/common/vector/unified_vector_format.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -65,7 +66,8 @@ struct StagedColumn {
 struct ColumnWriterOptions {
   bool skip_validity = false;
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-  codecs::CodecType compression = codecs::CodecType::Auto;
+  duckdb::CompressionType compression =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   DistinctStats distinct = DistinctStats::None;
   ColCodecParams codec_params;
 
@@ -77,6 +79,31 @@ struct ColumnWriteState {
   uint64_t list_running = 0;
   uint64_t list_distinct = 0;
   std::vector<ColumnWriteState> children;
+};
+
+class ColumnSource final {
+ public:
+  ColumnSource(const ColumnReader& column, ReadContext& ctx) noexcept
+    : _column{&column}, _ctx{&ctx} {}
+
+  const ColumnReader& Column() const noexcept { return *_column; }
+  ReadContext& Context() const noexcept { return *_ctx; }
+
+  void Reset(const ColumnReader& column, ReadContext& ctx) noexcept {
+    SDB_ASSERT(column.Type() == _column->Type());
+    _column = &column;
+    _ctx = &ctx;
+    _scan.reset();
+  }
+
+  ColumnReader::ScanState& ScanAt(uint64_t row);
+  duckdb::Vector& Batch();
+
+ private:
+  const ColumnReader* _column;
+  ReadContext* _ctx;
+  std::optional<ColumnReader::ScanState> _scan;
+  std::optional<ColumnReader::VectorScratch> _batch;
 };
 
 class ColumnWriter final {
@@ -110,11 +137,9 @@ class ColumnWriter final {
 
   void PadNullsTo(uint64_t target_row);
 
-  bool CopyableFrom(const ColumnReader& column) const;
-  [[nodiscard]] bool CopyBlocks(const ColumnReader& column, ReadContext& source,
-                                absl::FunctionRef<bool()> progress);
-  void CopyRows(uint64_t start_row, const ColumnReader& column,
-                ReadContext& source, uint64_t first, uint64_t count);
+  [[nodiscard]] bool CopyRows(uint64_t start_row, ColumnSource& source,
+                              uint64_t first, uint64_t count,
+                              absl::FunctionRef<bool()> progress);
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
@@ -141,29 +166,30 @@ class ColumnWriter final {
   }
 
   bool LayoutMatches(const ColumnReader& column) const noexcept;
-  codecs::CodecType ForcedCodec(duckdb::PhysicalType physical) const;
+  duckdb::CompressionType ForcedCodec() const;
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
                  std::vector<ColumnBlockMeta>& sink);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
-  void DecodeRows(const ColumnReader& column, ReadContext& source,
-                  uint64_t first, uint64_t count);
+  bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
+                  absl::FunctionRef<bool()> progress);
 
   void SealRowGroup();
   void SealStaged(const WriteRows& rows);
   void OpenRowGroup() noexcept;
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
-                codecs::CodecType method, codecs::ColumnTuning& tuning,
+                duckdb::CompressionType method, codecs::ColumnTuning& tuning,
                 std::vector<ColumnBlockMeta>& sink);
 
-  bool Enabled(codecs::CodecType method,
+  bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;
 
-  void CompressPlain(const duckdb::LogicalType& type, codecs::CodecType codec,
-                     const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
+  void CompressPlain(const duckdb::LogicalType& type,
+                     duckdb::CompressionType codec, const WriteRows& rows,
+                     std::vector<ColumnBlockMeta>& sink);
 
   void SealValidity(const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
 
@@ -201,8 +227,9 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
-  codecs::CodecType _method = codecs::CodecType::Auto;
-  codecs::CodecType _global_method = codecs::CodecType::Auto;
+  duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
+  duckdb::CompressionType _global_method =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   codecs::CodecSet _disabled;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;

@@ -74,7 +74,7 @@ inline constexpr uint32_t kMostWideDictionaryEntries = 2048;
 
 struct WideHeader {
   WideForm form{};
-  CodecType codes{};
+  duckdb::CompressionType codes{};
   uint8_t reserved[2] = {};
   uint32_t entries = 0;
   uint64_t low_size = 0;
@@ -662,11 +662,12 @@ struct WideEntries final : State {
       .entries = static_cast<uint32_t>(values.size()),
     };
     out.resize(sizeof(WideHeader) + values.size() * sizeof(W));
-    CompressAutoCodes({codes.data(), codes.size()},
-                      [&](CodecType codec, std::string_view bytes) {
-                        header.codes = codec;
-                        out.append(bytes);
-                      });
+    CompressAutoCodes(
+      {codes.data(), codes.size()},
+      [&](duckdb::CompressionType codec, std::string_view bytes) {
+        header.codes = codec;
+        out.append(bytes);
+      });
     SDB_ASSERT(CodesCodec(header.codes));
     std::memcpy(out.data(), &header, sizeof(WideHeader));
     std::memcpy(out.data() + sizeof(WideHeader), values.data(),

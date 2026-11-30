@@ -23,7 +23,7 @@
 #include <algorithm>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -33,8 +33,8 @@ namespace irs::fill {
 
 class AllDocs {
  public:
-  explicit AllDocs(const SubReader& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.docs_count())} {}
+  explicit AllDocs(const SegmentView& segment) noexcept
+    : _last{static_cast<doc_id_t>(segment.Docs())} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return FillOrImpl(min, max, mask, [](doc_id_t, doc_id_t) noexcept {});

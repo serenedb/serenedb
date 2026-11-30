@@ -55,7 +55,7 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
   const auto shared_size =
     d.ReadPropertyWithExplicitDefault<uint64_t>(6, "shared_size", 0);
   const auto* codec =
-    codecs::GetCodec(codecs::CodecType{compression_type}, physical);
+    codecs::GetCodec(duckdb::CompressionType{compression_type}, physical);
   if (!codec) [[unlikely]] {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

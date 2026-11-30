@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -53,12 +54,12 @@ class HitBatcher {
   // (ClassifySegmentColFilters) -- no re-check here, and `states` is the
   // worker's filter-state cache backing them. Both empty/null on the
   // count/top-k paths, where the plan applies the filters instead.
-  void BeginSegment(uint32_t seg_idx, const irs::ColReader* col_reader,
+  void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
                     std::span<const ColFilterSpec> filters = {});
 
-  void CollectBlocks(const irs::ColReader& col_reader, uint64_t first,
+  void CollectBlocks(const irs::SegmentColumns& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;
 
   bool Bound(uint32_t seg_idx) const noexcept {
@@ -165,7 +166,7 @@ class HitBatcher {
   const bool _prefetch;
 
   std::unique_ptr<irs::ReadContext> _ctx;
-  const irs::ColReader* _col_reader = nullptr;
+  const irs::SegmentColumns* _col_reader = nullptr;
   std::vector<Column> _columns;
   std::vector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;

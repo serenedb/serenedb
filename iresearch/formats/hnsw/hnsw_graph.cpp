@@ -78,8 +78,7 @@ uint64_t PackBatchBytes(bytes_view raw, uint32_t frame_bytes) noexcept {
 compression::Frames WritePacked(duckdb::WriteStream& out,
                                 compression::Method method, bytes_view raw,
                                 uint32_t frame_bytes,
-                                std::span<byte_type> slots,
-                                ParallelFor parallel) {
+                                std::span<byte_type> slots, Parallel parallel) {
   compression::Frames frames{
     .codec = method.codec, .raw_bytes = raw.size(), .frame_bytes = frame_bytes};
   const auto batch = PackBatchBytes(raw, frame_bytes);
@@ -101,7 +100,7 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
 
 template<typename T, typename A>
 void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
-                std::vector<T, A>& v, ParallelFor parallel) {
+                std::vector<T, A>& v, Parallel parallel) {
   SDB_ASSERT(frames.raw_bytes % sizeof(T) == 0);
   v.resize(frames.raw_bytes / sizeof(T));
   const std::span<byte_type> raw{reinterpret_cast<byte_type*>(v.data()),
@@ -183,7 +182,7 @@ void HnswGraph::Serialize(duckdb::WriteStream& out) const {
 }
 
 HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
-                                           ParallelFor parallel) const {
+                                           Parallel parallel) const {
   out.Write<uint32_t>(_m);
   out.Write<uint32_t>(_entry);
   out.Write<uint32_t>(_max_level);
@@ -224,7 +223,7 @@ HnswGraph HnswGraph::Deserialize(duckdb::InputFileReader& in) {
 
 HnswGraph HnswGraph::DeserializePacked(duckdb::InputFileReader& in,
                                        const HnswGraphFrames& frames,
-                                       ParallelFor parallel) {
+                                       Parallel parallel) {
   HnswGraph g;
   g._m = in.Read<uint32_t>();
   g._m0 = 2 * g._m;

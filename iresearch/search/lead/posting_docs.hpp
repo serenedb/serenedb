@@ -35,12 +35,12 @@ class PostingLead : public PostingLeaf<InputType, kCursorShape> {
  public:
   PostingLead() = default;
 
-  PostingLead(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingLead(const PostingMeta& meta, const duckdb::InputFile* doc_in,
               IndexFeatures layout, bool bounds) {
     Prepare(meta, doc_in, layout, bounds);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {

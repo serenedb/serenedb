@@ -30,9 +30,9 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
@@ -55,7 +55,7 @@ class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const ColReader& col_reader) noexcept
+                        const SegmentColumns& col_reader) noexcept
     : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
     SDB_ASSERT(_matcher);
   }
@@ -80,7 +80,7 @@ class WildcardNGramVerifier {
 
 class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
  public:
-  WildcardNGramQuery(const SubReader& segment,
+  WildcardNGramQuery(const SegmentView& segment,
                      std::shared_ptr<const re2::RE2> matcher,
                      QueryBuilder::ptr&& approx, field_id store_field_id,
                      score_t boost)
@@ -97,7 +97,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   struct Recipe {
     std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
-    const ColReader* col_reader = nullptr;
+    const SegmentColumns* col_reader = nullptr;
 
     WildcardNGramVerifier Make() const {
       return WildcardNGramVerifier{matcher, *column, *col_reader};
@@ -108,11 +108,9 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
 
   Recipe MakeRecipe() const {
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
-    const auto* col_reader = _segment.GetColReader();
-    SDB_ASSERT(col_reader != nullptr);
-    const auto* column = col_reader->Column(_store_field_id);
+    const auto* column = _segment.Column(_store_field_id);
     SDB_ASSERT(column != nullptr);
-    return Recipe{_matcher, column, col_reader};
+    return Recipe{_matcher, column, &_segment.Base().Columns()};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
@@ -165,7 +163,7 @@ struct ByWildcardNGramOptions {
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

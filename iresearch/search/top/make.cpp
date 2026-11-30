@@ -23,7 +23,7 @@
 #include <span>
 #include <typeinfo>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/detail/make.hpp"
@@ -189,12 +189,12 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   const auto* const field = state.Reader();
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
   const auto* const doc = irs::detail::DocOf(*field);
-  const auto docs_count = static_cast<doc_id_t>(multi.Segment().docs_count());
-  if (doc && irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, *doc,
-                                                                 docs_count)) {
+  const auto docs_count = static_cast<doc_id_t>(multi.Segment().Docs());
+  if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
+                                                          docs_count)) {
     auto buckets = irs::detail::DisjunctionBuckets(terms, field);
     return memory::make_managed<ConstantUnionMember<lead::BitsetDocs>>(
-      score, irs::detail::BuildBitset(buckets, *doc, docs_count));
+      score, irs::detail::BuildBitset(buckets, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {

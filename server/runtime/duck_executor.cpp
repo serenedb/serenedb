@@ -45,8 +45,8 @@ class DuckExecutor::JobTask final : public duckdb::Task {
 DuckExecutor::DuckExecutor(duckdb::TaskScheduler& scheduler,
                            duckdb::SchedulerClass scheduler_class)
   : _scheduler{scheduler},
-    _producer{
-      scheduler.CreateProducer(scheduler.CreateAccount(scheduler_class))} {}
+    _account{scheduler.CreateAccount(scheduler_class)},
+    _producer{scheduler.CreateProducer(_account)} {}
 
 DuckExecutor::~DuckExecutor() { Drain(); }
 

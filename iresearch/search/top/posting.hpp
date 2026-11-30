@@ -27,7 +27,7 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/top/admit.hpp"
@@ -54,8 +54,8 @@ class Posting : public Root {
   Posting(Posting&&) = delete;
   Posting& operator=(Posting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
     _block.Prepare(meta, doc_in, segment, field, args, layout, bounds);

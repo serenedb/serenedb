@@ -43,6 +43,7 @@
 #include <duckdb/transaction/duck_transaction_manager.hpp>
 #include <duckdb/transaction/meta_transaction.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -272,17 +273,19 @@ void Store::Open() {
     catalog::BeginStorageWork();
   }
   const bool detached = _on_disk && _read_only;
+  const auto hnsw = std::make_shared<irs::HnswBases>();
   _segments = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, _root, detached ? nullptr : _released, !OwnsFiles());
-  _writes = detached ? std::make_shared<const irs::SegmentDirectory>(
-                         db, fs, fs.JoinPath(memory, "segments"), nullptr, true)
-                     : _segments;
+    db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
+  _writes = detached
+              ? std::make_shared<const irs::SegmentDirectory>(
+                  db, fs, fs.JoinPath(memory, "segments"), nullptr, hnsw, true)
+              : _segments;
   {
     WithPublishedConfig([&](const auto& config) { OpenVersions(config); });
   }
   if (IsSearchTable()) {
     _pieces = std::make_shared<const irs::SegmentDirectory>(
-      db, fs, fs.JoinPath(memory, "pieces"), nullptr, true);
+      db, fs, fs.JoinPath(memory, "pieces"), nullptr, hnsw, true);
   }
 }
 

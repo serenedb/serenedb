@@ -66,39 +66,6 @@ struct VectorFilterOptions {
   bool operator==(const VectorFilterOptions& rhs) const noexcept = default;
 };
 
-struct AnnIndex {
-  virtual ~AnnIndex() = default;
-
-  virtual AnnKind Kind() const noexcept = 0;
-
-  virtual uint32_t Dim() const noexcept = 0;
-
-  virtual bool Empty() const noexcept = 0;
-
-  virtual bool SupportsFilter() const noexcept = 0;
-
-  virtual bool SupportsRange() const noexcept = 0;
-
-  virtual QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
-                                       const PrepareContext& ctx,
-                                       const VectorFilterOptions& opts,
-                                       uint32_t effort,
-                                       AnnQueryCache* cache) const = 0;
-
-  virtual QueryBuilder::ptr PrepareRange(const SegmentView& segment,
-                                         const PrepareContext& ctx,
-                                         const VectorFilterOptions& opts,
-                                         float radius, bool inclusive,
-                                         uint32_t effort,
-                                         AnnQueryCache* cache) const = 0;
-
-  virtual AnnExactCodes PrepareExact(const PrepareContext& /*ctx*/,
-                                     std::span<const float> /*query*/,
-                                     VectorMetric /*metric*/) const {
-    return {};
-  }
-};
-
 inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
                                const SegmentView& segment,
                                const PrepareContext& ctx,

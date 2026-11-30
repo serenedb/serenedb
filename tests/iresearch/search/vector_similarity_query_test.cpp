@@ -160,10 +160,9 @@ irs::ByVectorSimilarity MakeKnnFilter() {
 // degrade to the raw-rerank path and pass vacuously.
 void AssertQuantizedPath(const ::tests::IndexDir& dir,
                          const irs::SegmentView& segment) {
-  const auto* ann = segment.Ann(kVec);
-  ASSERT_NE(nullptr, ann);
-  ASSERT_FALSE(ann->Empty());
-  ASSERT_EQ(irs::AnnKind::Ivf, ann->Kind());
+  const auto* tree = segment.Centroids(kVec);
+  ASSERT_NE(nullptr, tree);
+  ASSERT_FALSE(tree->Empty());
   const auto idx_file =
     dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt),
              duckdb::MappedFileAccess::RANDOM);
@@ -172,9 +171,8 @@ void AssertQuantizedPath(const ::tests::IndexDir& dir,
   const std::vector<float> query(kDim, 0.f);
   ASSERT_NE(nullptr,
             irs::ReadQuantizerCodebook(
-              static_cast<const irs::IvfIndex*>(ann)->Tree(), idx_in,
-              irs::VectorQuantization::SQ8, kDim, irs::VectorMetric::L2Sqr,
-              query, irs::CodebookUse::Search));
+              *tree, idx_in, irs::VectorQuantization::SQ8, kDim,
+              irs::VectorMetric::L2Sqr, query, irs::CodebookUse::Search));
   const auto* postings = segment.Field(kVec);
   ASSERT_NE(nullptr, postings);
   ASSERT_NE(irs::IndexFeatures::None,

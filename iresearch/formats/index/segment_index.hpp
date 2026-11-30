@@ -42,23 +42,26 @@
 
 namespace irs {
 
-struct AnnIndex;
+class CentroidsTree;
+class HnswIndex;
 
 class SegmentIndex final {
  public:
   SegmentIndex();
   SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                std::string_view root, std::string_view segment,
-               const SegmentFileSizes& sizes, HnswBases* hnsw);
+               const SegmentFileSizes& sizes, HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
-               HnswBases* hnsw);
+               HnswBases& hnsw);
   SegmentIndex(const SegmentIndex&) = delete;
   SegmentIndex& operator=(const SegmentIndex&) = delete;
   ~SegmentIndex();
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
-  const AnnIndex* Ann(field_id field) const noexcept;
+  const HnswIndex* Hnsw(field_id field) const noexcept;
+  const CentroidsTree* Centroids(field_id field) const noexcept;
+  const duckdb::InputFile& File() const noexcept { return *_file; }
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
   template<typename Self>
@@ -80,7 +83,7 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
-  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases* hnsw);
+  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::shared_ptr<duckdb::InputFile> _file;
@@ -94,7 +97,8 @@ class SegmentIndex final {
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_id;
   std::vector<field_id> _ids;
-  containers::FlatHashMap<field_id, std::unique_ptr<AnnIndex>> _anns;
+  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
+  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
 };
 
 namespace term_dict {

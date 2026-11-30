@@ -21,9 +21,10 @@
 #include "iresearch/search/filters/vector_exact_filter.hpp"
 
 #include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/search/detail/collectors.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/vector_exact_query.hpp"
 
 namespace irs {
@@ -44,8 +45,8 @@ QueryBuilder::ptr PrepareExactVectors(
     return QueryBuilder::Empty();
   }
   AnnExactCodes codes;
-  if (const auto* ann = segment.Ann(ann_id)) {
-    codes = ann->PrepareExact(ctx, query, metric);
+  if (const auto* hnsw = segment.Hnsw(ann_id)) {
+    codes = hnsw->PrepareExact(ctx, query, metric);
   }
   std::optional<score_t> threshold;
   if (radius != std::numeric_limits<float>::max()) {

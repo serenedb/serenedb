@@ -32,7 +32,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
 #include "iresearch/utils/string.hpp"

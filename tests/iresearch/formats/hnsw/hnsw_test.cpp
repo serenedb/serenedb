@@ -291,12 +291,10 @@ TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
   ASSERT_EQ(1U, reader.size());
   ASSERT_EQ(kRows, reader.Docs());
 
-  const auto* ann = (reader)[0].Ann(kVec);
-  ASSERT_NE(nullptr, ann);
-  ASSERT_EQ(irs::AnnKind::Hnsw, ann->Kind());
-  ASSERT_EQ(kDim, ann->Dim());
-  ASSERT_FALSE(ann->Empty());
-  ASSERT_TRUE(ann->SupportsFilter());
+  const auto* hnsw = (reader)[0].Hnsw(kVec);
+  ASSERT_NE(nullptr, hnsw);
+  ASSERT_EQ(kDim, hnsw->Header().d);
+  ASSERT_EQ(kRows, hnsw->Header().rows);
 
   size_t total_hits = 0;
   size_t matched = 0;
@@ -588,8 +586,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
                       TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, Metric(), Quant(), NbBits());
   const auto& segment = (reader)[0];
-  const auto& built =
-    static_cast<const irs::HnswIndex&>(*segment.Ann(kVec)).Header();
+  const auto& built = segment.Hnsw(kVec)->Header();
 
   const auto name =
     irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt);
@@ -612,9 +609,8 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   files[irs::KindIndex(irs::kIdxFile)] = sizes;
   const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
                               zeroed.Root(), irs::FileName(segment.Id()),
-                              files,         nullptr};
-  const auto& header =
-    static_cast<const irs::HnswIndex&>(*idx.Ann(kVec)).Header();
+                              files,         zeroed.Directory()->Hnsw()};
+  const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
   EXPECT_EQ(Quant(), header.quant);
@@ -701,8 +697,7 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
 
   const auto load = [](const tests::Reader& reader) {
-    return static_cast<const irs::HnswIndex&>(*reader[0].Ann(kVec))
-      .Load(ThreadsFor);
+    return reader[0].Hnsw(kVec)->Load(ThreadsFor);
   };
   const auto from_raw = load(raw.reader);
   ASSERT_GT(raw.idx_bytes, 2 * irs::compression::kFrameBytes);
@@ -807,7 +802,7 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   irs::SegmentFileSizes files{};
   files[irs::KindIndex(irs::kIdxFile)] = sizes;
   ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, nullptr}),
+                                      files, dir.Directory()->Hnsw()}),
                    ERRCODE_DATA_CORRUPTED);
 }
 
@@ -975,8 +970,7 @@ std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
   const tests::Reader& reader) {
   std::vector<std::shared_ptr<const std::vector<float>>> out;
   for (const auto& segment : reader) {
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    out.push_back(ann->Load(irs::Serial)->rotation);
+    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial)->rotation);
   }
   return out;
 }
@@ -1234,8 +1228,7 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   ASSERT_NE(nullptr, flushed[0]);
   EXPECT_EQ(flushed[0], flushed[1]);
   for (const auto& segment : dir.Read()) {
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    EXPECT_EQ(ann->Load(irs::Serial)->tails.size(),
+    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial)->tails.size(),
               size_t{kBatch} * irs::HnswCodeTails(kD));
   }
 
@@ -1812,8 +1805,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
     const auto reader = dir.Read();
     EXPECT_EQ(1U, reader.size());
     const auto& segment = (reader)[0];
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    const auto data = ann->Load(irs::Serial);
+    const auto data = segment.Hnsw(kVec)->Load(irs::Serial);
     const auto& graph = data->graph;
     size_t links = 0;
     size_t near = 0;

@@ -31,6 +31,7 @@
 #include <duckdb/common/file_system.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/parser/parser.hpp>
@@ -91,7 +92,8 @@ tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   std::vector<irs::WrittenSegment> segments;
   for (auto& segment :
        irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db, fs, std::string{root}, nullptr, false),
+                              db, fs, std::string{root}, nullptr,
+                              std::make_shared<irs::HnswBases>(), false),
                             text)) {
     segments.push_back({.segment = std::move(segment)});
   }

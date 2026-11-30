@@ -123,7 +123,10 @@ class Segment {
     return Index().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
-  const AnnIndex* Ann(field_id field) const { return Index().Ann(field); }
+  const HnswIndex* Hnsw(field_id field) const { return Index().Hnsw(field); }
+  const CentroidsTree* Centroids(field_id field) const {
+    return Index().Centroids(field);
+  }
 
  private:
   friend std::shared_ptr<const Segment> OpenWritten(

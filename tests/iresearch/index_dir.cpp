@@ -25,6 +25,7 @@
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database_file_opener.hpp>
 #include <iresearch/formats/format_utils.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -213,7 +214,7 @@ IndexDir::State::State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
     segments{std::move(segments)},
     directory{std::make_shared<const irs::SegmentDirectory>(
       db, fs, this->root, this->segments->released,
-      kind == StorageKind::Memory)} {}
+      std::make_shared<irs::HnswBases>(), kind == StorageKind::Memory)} {}
 
 IndexDir::State::~State() {
   if (kind != StorageKind::Memory || !owner) {
@@ -306,8 +307,8 @@ void IndexDir::Adopt(std::string_view segment, uint8_t kind,
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
   std::string_view segment) const {
-  return std::make_unique<irs::SegmentIndex>(Db(), Fs(), Root(), segment,
-                                             Tracker(segment).Files(), nullptr);
+  return std::make_unique<irs::SegmentIndex>(
+    Db(), Fs(), Root(), segment, Tracker(segment).Files(), Directory()->Hnsw());
 }
 
 std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(

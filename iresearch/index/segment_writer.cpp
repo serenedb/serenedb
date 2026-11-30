@@ -165,7 +165,7 @@ WrittenSegment SegmentWriter::Flush() {
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
     idx.BuildVectors(KeepsColumns() ? _kept.from->Columns() : *columns,
-                     ActiveFieldOptions(), {}, &_directory->Hnsw(), workers,
+                     ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
                      [] { return true; });
     auto norms = _norms_writer->Commit(_docs);
     PostingsInputs postings;

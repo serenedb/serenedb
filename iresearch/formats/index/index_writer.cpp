@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/index/index_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/types.hpp>
@@ -66,7 +68,7 @@ IndexWriter::~IndexWriter() = default;
 bool IndexWriter::BuildVectors(const SegmentColumns& columns,
                                const IndexFieldOptions* options,
                                std::span<const MergeSource> donors,
-                               HnswBases* bases, const Workers& workers,
+                               HnswBases& bases, const Workers& workers,
                                absl::FunctionRef<bool()> progress) {
   SDB_ASSERT(_vectors.empty());
   _workers = &workers;
@@ -116,8 +118,13 @@ duckdb::WriteStream& IndexWriter::BlocksOut() {
   return *_out;
 }
 
-void IndexWriter::AddIvf(field_id id, IvfCentroidMeta meta) {
-  _footer.ivf.push_back(IvfCentroidEntry{.id = id, .meta = std::move(meta)});
+void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf) {
+  const auto head = absl::c_find_if(
+    _footer.terms.fields, [id](const term_dict::FieldHead& field) {
+      return field.id == id && field.member == DictMember::Strings;
+    });
+  SDB_ASSERT(head != _footer.terms.fields.end());
+  head->ivf = ivf;
 }
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
@@ -129,8 +136,7 @@ void IndexWriter::SetTerms(term_dict::TermsMeta terms) noexcept {
 }
 
 bool IndexWriter::Empty() const noexcept {
-  return _footer.ivf.empty() && _footer.hnsw.empty() &&
-         _footer.terms.fields.empty();
+  return _footer.hnsw.empty() && _footer.terms.fields.empty();
 }
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
@@ -146,18 +152,6 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
   const auto& written = _footer;
   const auto footer_len =
     format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& footer) {
-      footer.WriteOptionalList(
-        kIdxFieldIvf, "ivf", written.ivf.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          const auto& e = written.ivf[i];
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", e.id);
-            obj.WriteProperty<uint64_t>(1, "tree_offset", e.meta.tree_offset);
-            obj.WriteProperty<uint64_t>(3, "stats_offset", e.meta.stats_offset);
-            obj.WriteProperty<uint64_t>(5, "root_byte_size",
-                                        e.meta.root_byte_size);
-          });
-        });
       footer.WriteOptionalList(
         kIdxFieldHnsw, "hnsw", written.hnsw.size(),
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {

@@ -130,7 +130,7 @@ std::shared_ptr<const Segment> OpenWritten(
                                     pack ? nullptr
                                          : std::make_shared<const SegmentIndex>(
                                              directory->Db(), std::move(index),
-                                             &directory->Hnsw())},
+                                             directory->Hnsw())},
     docs, files, SegmentBytes(files.sizes));
   tracker.Disown();
   if (pack) {
@@ -198,7 +198,7 @@ const SegmentIndex& Segment::Index() const {
     const auto& directory = Directory();
     return std::make_shared<const SegmentIndex>(
       directory.Db(), directory.Fs(), directory.Root(), FileName(_files.index),
-      _files.sizes, &directory.Hnsw());
+      _files.sizes, directory.Hnsw());
   });
 }
 

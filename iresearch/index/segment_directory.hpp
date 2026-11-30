@@ -27,21 +27,26 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace irs {
+
+class HnswBases;
 
 class SegmentDirectory {
  public:
   SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                    std::string root, std::shared_ptr<ReleasedSegments> released,
-                   bool pack)
+                   std::shared_ptr<HnswBases> hnsw, bool pack)
     : _db{db},
       _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
-      _pack{pack} {}
+      _hnsw{std::move(hnsw)},
+      _pack{pack} {
+    SDB_ASSERT(_hnsw);
+  }
   SegmentDirectory(const SegmentDirectory&) = delete;
   SegmentDirectory& operator=(const SegmentDirectory&) = delete;
 
@@ -49,7 +54,7 @@ class SegmentDirectory {
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
   std::string_view Root() const noexcept { return _root; }
   bool Pack() const noexcept { return _pack; }
-  HnswBases& Hnsw() const noexcept { return _hnsw; }
+  HnswBases& Hnsw() const noexcept { return *_hnsw; }
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
   }
@@ -59,7 +64,7 @@ class SegmentDirectory {
   duckdb::FileSystem& _fs;
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
-  mutable HnswBases _hnsw;
+  std::shared_ptr<HnswBases> _hnsw;
   bool _pack;
 };
 

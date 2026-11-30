@@ -69,10 +69,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
     const auto read_rotation = [&] {
       std::vector<float> rotation;
       read_floats(rotation, size_t{_meta.header.d} * _meta.header.d);
-      data->rotation =
-        _bases
-          ? _bases->Share(_field, std::move(rotation))
-          : std::make_shared<const std::vector<float>>(std::move(rotation));
+      data->rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
       read_floats(data->vectors,
@@ -98,8 +95,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
       }
       if (_meta.header.rotated) {
         read_rotation();
-        data->byte_rotation = _bases ? _bases->Bytes(data->rotation)
-                                     : MakeByteBasis(*data->rotation);
+        data->byte_rotation = _bases.Bytes(data->rotation);
         read_floats(data->tails, static_cast<size_t>(_meta.header.rows) *
                                    HnswCodeTails(_meta.header.d));
       }
@@ -138,7 +134,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            HnswSearchLimits limits,
                                            AnnQueryCache* cache) const {
   SDB_ASSERT(opts.query.size() == _meta.header.d);
-  if (Empty()) {
+  if (_meta.header.rows == 0) {
     return QueryBuilder::Empty();
   }
   auto data = Load(ctx.parallel);
@@ -166,7 +162,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
 AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
                                       std::span<const float> query,
                                       VectorMetric metric) const {
-  if (Empty() || query.size() != _meta.header.d ||
+  if (_meta.header.rows == 0 || query.size() != _meta.header.d ||
       (metric == VectorMetric::Cosine) !=
         (_meta.header.metric == VectorMetric::Cosine)) {
     return {};

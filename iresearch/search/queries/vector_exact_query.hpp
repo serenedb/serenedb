@@ -27,7 +27,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 
 namespace irs {

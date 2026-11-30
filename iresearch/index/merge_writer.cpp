@@ -861,7 +861,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
   const auto& build = workers ? *workers : serial;
   IndexWriter idx{tracker};
-  if (!idx.BuildVectors(*columns, _field_options, sources, &_directory->Hnsw(),
+  if (!idx.BuildVectors(*columns, _field_options, sources, _directory->Hnsw(),
                         build, progress_callback)) {
     return {};
   }

@@ -73,7 +73,10 @@ class SegmentView {
   const TermReader* Field(field_id field, DictRef dict = {}) const {
     return _segment->Field(field, dict);
   }
-  const AnnIndex* Ann(field_id field) const { return _segment->Ann(field); }
+  const HnswIndex* Hnsw(field_id field) const { return _segment->Hnsw(field); }
+  const CentroidsTree* Centroids(field_id field) const {
+    return _segment->Centroids(field);
+  }
   lead::Node::ptr DocsIterator() const;
 
  private:

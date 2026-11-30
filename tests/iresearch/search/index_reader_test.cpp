@@ -22,6 +22,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <initializer_list>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -77,7 +78,8 @@ void CommitNames(const tests::IndexDir& dir,
 irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
                     const irs::SegmentView& segment, irs::SegmentFiles files) {
   return irs::Segment{std::make_shared<const irs::SegmentDirectory>(
-                        dir.Db(), fs, dir.Root(), nullptr, false),
+                        dir.Db(), fs, dir.Root(), nullptr,
+                        std::make_shared<irs::HnswBases>(), false),
                       segment.Docs(), files};
 }
 

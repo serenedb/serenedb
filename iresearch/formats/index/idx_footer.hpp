@@ -42,14 +42,6 @@
 
 namespace irs {
 
-struct AnnIndex;
-
-struct IvfCentroidMeta {
-  uint64_t tree_offset = 0;
-  uint64_t stats_offset = 0;
-  uint64_t root_byte_size = 0;
-};
-
 struct HnswHeader {
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
@@ -76,7 +68,6 @@ struct HnswMeta {
 
 inline constexpr std::string_view kIdxFormatExt = "idx";
 
-inline constexpr duckdb::field_id_t kIdxFieldIvf = 1;
 inline constexpr duckdb::field_id_t kIdxFieldHnsw = 2;
 inline constexpr duckdb::field_id_t kIdxFieldTerms = 3;
 inline constexpr duckdb::field_id_t kIdxFieldNorms = 4;
@@ -86,18 +77,12 @@ inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
 inline constexpr duckdb::field_id_t kHnswGraphBase = 1;
 inline constexpr duckdb::field_id_t kHnswGraphUpper = 2;
 
-struct IvfCentroidEntry {
-  field_id id;
-  IvfCentroidMeta meta;
-};
-
 struct HnswEntry {
   field_id id;
   HnswMeta meta;
 };
 
 struct IdxFooter {
-  std::vector<IvfCentroidEntry> ivf;
   std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;

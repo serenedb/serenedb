@@ -174,6 +174,7 @@ struct Data {
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
   irs::SegmentFileSizes files{};
+  irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::TermReader* field = nullptr;
   std::string error;
@@ -211,7 +212,7 @@ void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, nullptr);
+    db, fs, data.root, "segment", data.files, data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 

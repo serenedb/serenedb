@@ -133,12 +133,11 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
     if (src.reader == nullptr || src.alive_count <= best.alive) {
       continue;
     }
-    const auto* ann = src.reader->Ann(column);
-    if (ann == nullptr || ann->Kind() != AnnKind::Hnsw || ann->Empty()) {
+    const auto* hnsw = src.reader->Hnsw(column);
+    if (hnsw == nullptr) {
       continue;
     }
-    const auto& hnsw = irs::utils::downCast<const HnswIndex>(*ann);
-    const auto& header = hnsw.Header();
+    const auto& header = hnsw->Header();
     if (header.d != d || header.metric != metric || header.rows == 0) {
       continue;
     }
@@ -147,7 +146,7 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
     if (missing > kHnswMaxMissingRatio) {
       continue;
     }
-    best = MergeDonor{.index = &hnsw,
+    best = MergeDonor{.index = hnsw,
                       .reader = src.reader,
                       .out_base = base,
                       .alive = src.alive_count};
@@ -1065,15 +1064,12 @@ void ForEachValidRun(std::span<const uint8_t> valid, Fn&& fn) {
   }
 }
 
-HnswBases::Basis AcquireBasis(HnswBases* bases, field_id field,
+HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
                               const MergeDonor& donor,
                               const std::vector<float>& vectors,
                               std::span<const uint8_t> valid, uint32_t d,
                               bool enough, const Workers& workers) {
-  HnswBases::Basis basis;
-  if (bases) {
-    basis = bases->Find(field);
-  }
+  auto basis = bases.Find(field);
   if (!basis && donor.index) {
     const auto data = donor.index->Load(On(workers));
     SDB_ASSERT(data);
@@ -1083,8 +1079,8 @@ HnswBases::Basis AcquireBasis(HnswBases* bases, field_id field,
     basis = std::make_shared<const std::vector<float>>(
       TrainPanoramaBasis(vectors, valid, d));
   }
-  if (basis && bases) {
-    basis = bases->Publish(field, std::move(basis));
+  if (basis) {
+    basis = bases.Publish(field, std::move(basis));
   }
   SDB_ASSERT(!basis || basis->size() == size_t{d} * d);
   return basis;
@@ -1112,7 +1108,7 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
 
 }  // namespace
 
-HnswWriter::HnswWriter(AnnInfo info, HnswBases* bases)
+HnswWriter::HnswWriter(AnnInfo info, HnswBases& bases)
   : _info{std::move(info)}, _bases{bases} {}
 
 HnswWriter::~HnswWriter() = default;

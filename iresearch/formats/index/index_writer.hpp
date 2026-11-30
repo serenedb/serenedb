@@ -57,7 +57,7 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, IvfCentroidMeta meta);
+  void AddIvf(field_id id, term_dict::IvfHead ivf);
 
   void AddHnsw(field_id id, HnswMeta meta);
 
@@ -65,7 +65,7 @@ class IndexWriter final {
 
   bool BuildVectors(const SegmentColumns& columns,
                     const IndexFieldOptions* options,
-                    std::span<const MergeSource> donors, HnswBases* bases,
+                    std::span<const MergeSource> donors, HnswBases& bases,
                     const Workers& workers, absl::FunctionRef<bool()> progress);
 
   std::span<const BasicTermReader* const> Clusters() const noexcept {

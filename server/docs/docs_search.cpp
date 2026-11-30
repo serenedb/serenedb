@@ -40,6 +40,7 @@
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -214,7 +215,7 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
       ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, root, nullptr, /*pack=*/false);
+    db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
   for (auto& segment : irs::OpenSegmentList(
          directory, {reinterpret_cast<const char*>(segments->bytes.data()),
                      segments->bytes.size()})) {

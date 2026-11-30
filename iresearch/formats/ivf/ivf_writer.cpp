@@ -178,6 +178,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());
   }
+  if (valid_rows.empty()) {
+    return result;
+  }
 
   if (sample_train && train_seen != 0) {
     qw->Train(train.data(), train.size() / d);
@@ -381,10 +384,10 @@ void IvfWriter::Flush(IndexWriter& index, const Workers& /*workers*/) {
   const auto tree_span = _result.data.centroids.Serialize(out);
   const uint64_t stats_offset = out.Position();
   _result.qw->Serialize(out);
-  index.AddIvf(_info.index_id, IvfCentroidMeta{
-                                 .tree_offset = tree_span.offset,
-                                 .stats_offset = stats_offset,
-                                 .root_byte_size = tree_span.root_byte_size,
+  index.AddIvf(_info.index_id, term_dict::IvfHead{
+                                 .tree = tree_span.offset,
+                                 .stats = stats_offset,
+                                 .root_size = tree_span.root_byte_size,
                                });
 }
 

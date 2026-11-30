@@ -6135,8 +6135,12 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{
-    Db(), fs, mem.Root(), "seg", mem.Tracker("seg").Files(), nullptr};
+  const irs::SegmentIndex index{Db(),
+                                fs,
+                                mem.Root(),
+                                "seg",
+                                mem.Tracker("seg").Files(),
+                                mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6179,8 +6183,12 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{
-    Db(), fs, mem.Root(), "seg", mem.Tracker("seg").Files(), nullptr};
+  const irs::SegmentIndex index{Db(),
+                                fs,
+                                mem.Root(),
+                                "seg",
+                                mem.Tracker("seg").Files(),
+                                mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6256,8 +6264,12 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{
-    Db(), fs, mem.Root(), "seg", mem.Tracker("seg").Files(), nullptr};
+  const irs::SegmentIndex index{Db(),
+                                fs,
+                                mem.Root(),
+                                "seg",
+                                mem.Tracker("seg").Files(),
+                                mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
@@ -6296,8 +6308,12 @@ TEST_F(ColumnReaderTest,
   mem.CommitNorms("seg", w.Commit(kDocs));
 
   ScriptedFileSystem fs{mem.Fs()};
-  const irs::SegmentIndex index{
-    Db(), fs, mem.Root(), "seg", mem.Tracker("seg").Files(), nullptr};
+  const irs::SegmentIndex index{Db(),
+                                fs,
+                                mem.Root(),
+                                "seg",
+                                mem.Tracker("seg").Files(),
+                                mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
   const auto* nr = index.Norms().Column(kN);
   ASSERT_NE(nr, nullptr);

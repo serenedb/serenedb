@@ -28,15 +28,11 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/hnsw/hnsw_reader.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-
-#ifndef IRESEARCH_NO_VECTOR
-#include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
-#endif
 
 namespace irs {
 namespace {
@@ -71,22 +67,6 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
     file, filename, sizes,
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
 #ifndef IRESEARCH_NO_VECTOR
-      in.ReadOptionalList(
-        kIdxFieldIvf, "ivf",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            footer.ivf.push_back({
-              .id = obj.ReadProperty<uint64_t>(0, "id"),
-              .meta =
-                {
-                  .tree_offset = obj.ReadProperty<uint64_t>(1, "tree_offset"),
-                  .stats_offset = obj.ReadProperty<uint64_t>(3, "stats_offset"),
-                  .root_byte_size =
-                    obj.ReadProperty<uint64_t>(5, "root_byte_size"),
-                },
-            });
-          });
-        });
       in.ReadOptionalList(
         kIdxFieldHnsw, "hnsw",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -139,7 +119,7 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                            std::string_view root, std::string_view segment,
-                           const SegmentFileSizes& sizes, HnswBases* hnsw) {
+                           const SegmentFileSizes& sizes, HnswBases& hnsw) {
   const auto open = [&](uint8_t kind) {
     return sizes[KindIndex(kind)].file == 0
              ? nullptr
@@ -165,7 +145,7 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
 }
 
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                           HnswBases* hnsw) {
+                           HnswBases& hnsw) {
   Adopt(db, std::move(inputs), hnsw);
 }
 
@@ -174,24 +154,17 @@ SegmentIndex::SegmentIndex() = default;
 SegmentIndex::~SegmentIndex() = default;
 
 void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
-                         HnswBases* hnsw) {
+                         HnswBases& hnsw) {
   _file = std::move(inputs.file);
   OpenNorms(std::move(inputs.norms));
   auto& footer = inputs.footer;
 #ifndef IRESEARCH_NO_VECTOR
-  for (const auto& [id, meta] : footer.ivf) {
-    duckdb::InputFileReader body{*_file};
-    body.Seek(meta.tree_offset);
-    auto entry = CentroidsTree::Deserialize(body, meta.root_byte_size);
-    entry.SetQuantStatsOffset(meta.stats_offset);
-    _anns.emplace(id, std::make_unique<IvfIndex>(std::move(entry), *_file));
-  }
   for (auto& [id, meta] : footer.hnsw) {
-    _anns.emplace(
+    _hnsw.emplace(
       id, std::make_unique<HnswIndex>(std::move(meta), id, hnsw, *_file));
   }
 #else
-  SDB_ASSERT(footer.ivf.empty() && footer.hnsw.empty());
+  SDB_ASSERT(footer.hnsw.empty());
 #endif
   const auto& terms = footer.terms;
   _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
@@ -220,6 +193,18 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
   bstring prefix;
   uint32_t ordinal = 0;
   for (const auto& head : heads) {
+    if (head.ivf) {
+#ifndef IRESEARCH_NO_VECTOR
+      duckdb::InputFileReader body{*_file};
+      body.Seek(head.ivf->tree);
+      auto tree = CentroidsTree::Deserialize(body, head.ivf->root_size);
+      tree.SetQuantStatsOffset(head.ivf->stats);
+      _centroids.emplace(head.id,
+                         std::make_unique<CentroidsTree>(std::move(tree)));
+#else
+      SDB_ASSERT(false);
+#endif
+    }
     if (head.term_count == 1) {
       AddDict(head.id, _singles.emplace_back(*this, head));
       continue;
@@ -262,9 +247,14 @@ std::span<const TermReader* const> SegmentIndex::Fields(field_id field) const {
   return std::span{_dicts}.subspan(it->second.first, it->second.count);
 }
 
-const AnnIndex* SegmentIndex::Ann(field_id field) const noexcept {
-  const auto it = _anns.find(field);
-  return it == _anns.end() ? nullptr : it->second.get();
+const HnswIndex* SegmentIndex::Hnsw(field_id field) const noexcept {
+  const auto it = _hnsw.find(field);
+  return it == _hnsw.end() ? nullptr : it->second.get();
+}
+
+const CentroidsTree* SegmentIndex::Centroids(field_id field) const noexcept {
+  const auto it = _centroids.find(field);
+  return it == _centroids.end() ? nullptr : it->second.get();
 }
 
 PieceTermReader& SegmentIndex::AddPiece(FieldMeta meta, uint32_t width) {

@@ -30,6 +30,7 @@
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/optimizer/column_lifetime_analyzer.hpp>
 #include <duckdb/optimizer/optimizer.hpp>
+#include <duckdb/parser/expression_map.hpp>
 #include <duckdb/planner/expression/bound_between_expression.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
@@ -37,6 +38,7 @@
 #include <duckdb/planner/expression/bound_conjunction_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <duckdb/planner/expression/bound_operator_expression.hpp>
 #include <duckdb/planner/expression/bound_parameter_expression.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression/bound_window_expression.hpp>
@@ -44,6 +46,7 @@
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <duckdb/planner/logical_operator_visitor.hpp>
 #include <duckdb/planner/operator/logical_aggregate.hpp>
+#include <duckdb/planner/operator/logical_filter.hpp>
 #include <duckdb/planner/operator/logical_get.hpp>
 #include <duckdb/planner/operator/logical_join.hpp>
 #include <duckdb/planner/operator/logical_order.hpp>
@@ -1696,7 +1699,189 @@ void TakeColumnConjuncts(
   });
 }
 
+bool Claimed(const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+             const SearchGetters& getters, duckdb::ClientContext& context) {
+  irs::BooleanFilter root;
+  connector::FilterScorers scorers;
+  DeferredClaimBuilder deferred;
+  deferred.column_id = &getters.column_id;
+  try {
+    return TryClaimIResearchConjunctImpl(root, conjunct, getters.getter,
+                                         getters.expr_getter, context, &scorers,
+                                         &deferred);
+  } catch (const irs::SqlException&) {
+    return false;
+  }
+}
+
 }  // namespace
+
+const duckdb::BoundColumnRefExpression* ScoreAnchor(
+  const duckdb::BoundFunctionExpression& call) {
+  return IsScorerFunctionName(call.Function().GetName().GetIdentifierName())
+           ? AnchorOf(call)
+           : nullptr;
+}
+
+SearchClaims::SearchClaims(duckdb::LogicalOperator& plan,
+                           duckdb::ClientContext& context,
+                           std::span<const duckdb::ColumnBinding> score_anchors)
+  : _index{plan}, _context{context} {
+  for (const auto anchor : score_anchors) {
+    if (const auto column = _index.ColumnThroughCtes(anchor)) {
+      _scored.insert(column.scan);
+    }
+  }
+}
+
+bool SearchClaims::Scored(const duckdb::Expression& predicate) {
+  return !_scored.empty() &&
+         !duckdb::ExpressionIterator::AnyExpression<
+           duckdb::BoundColumnRefExpression>(
+           predicate, [&](const duckdb::BoundColumnRefExpression& ref) {
+             return !_scored.contains(
+               _index.ColumnThroughCtes(ref.Binding()).scan);
+           });
+}
+
+void SearchClaims::Ask(duckdb::Expression& conjunct,
+                       std::vector<GuardMark> marks) {
+  _asked.push_back({.conjunct = &conjunct, .marks = std::move(marks)});
+}
+
+void SearchClaims::ClaimEach(
+  std::vector<duckdb::unique_ptr<duckdb::Expression>> copies,
+  absl::FunctionRef<void(size_t)> claimed) {
+  struct Claims {
+    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> copies;
+    std::vector<size_t> ids;
+  };
+  irs::containers::FlatHashMap<PlannedScan*, Claims> claims_by_scan;
+  for (size_t id = 0; id != copies.size(); ++id) {
+    ScanColumn source;
+    bool one_scan = true;
+    duckdb::ExpressionIterator::VisitExpressionMutable<
+      duckdb::BoundColumnRefExpression>(
+      copies[id], [&](duckdb::BoundColumnRefExpression& ref, auto&) {
+        const auto column = _index.ColumnThroughCtes(ref.Binding());
+        one_scan =
+          one_scan && column && (!source || SameSource(source, column));
+        if (one_scan) {
+          source = column;
+          ref.BindingMutable() = column.binding;
+        }
+      });
+    if (one_scan && source) {
+      auto& claims = claims_by_scan[source.scan];
+      claims.copies.push_back(std::move(copies[id]));
+      claims.ids.push_back(id);
+    }
+  }
+  for (auto& [scan, claims] : claims_by_scan) {
+    duckdb::Optimizer::OptimizeExpressions(_context, claims.copies);
+    WithSearchGetters(*scan, _context, [&](const SearchGetters& getters) {
+      for (size_t i = 0; i < claims.copies.size(); ++i) {
+        if (Claimed(claims.copies[i], getters, _context)) {
+          claimed(claims.ids[i]);
+        }
+      }
+      return true;
+    });
+  }
+}
+
+bool SearchClaims::OneScoredScan(const duckdb::Expression& conjunct) {
+  ScanColumn source;
+  bool one = true;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+      const auto column = _index.ColumnThroughCtes(ref.Binding());
+      one = one && _scored.contains(column.scan) &&
+            (!source || SameSource(source, column));
+      source = column;
+    });
+  return one && !duckdb::ExpressionIterator::AnyExpression<
+                  duckdb::BoundOperatorExpression>(
+                  conjunct, [](const duckdb::BoundOperatorExpression& op) {
+                    return op.GetExpressionType() ==
+                           duckdb::ExpressionType::OPERATOR_NOT;
+                  });
+}
+
+void SearchClaims::MarkAnswered() {
+  std::vector<duckdb::unique_ptr<duckdb::Expression>> copies;
+  std::vector<const duckdb::Expression*> in_place;
+  duckdb::expression_map_t<bool> answered;
+  for (const auto& asked : _asked) {
+    for (const auto& mark : asked.marks) {
+      if (mark.in_place && answered.try_emplace(*mark.node, false).second) {
+        auto copy = mark.node->Copy();
+        copy->SetRewriteGuard(duckdb::RewriteGuard::SCORED);
+        copies.push_back(std::move(copy));
+        in_place.push_back(mark.node);
+      }
+    }
+  }
+  ClaimEach(std::move(copies),
+            [&](size_t id) { answered.find(*in_place[id])->second = true; });
+  const auto answers = [&](const GuardMark& mark) {
+    return mark.in_place && answered.find(*mark.node)->second;
+  };
+  const auto guards = [&](const GuardMark& mark) {
+    return !mark.in_place || answers(mark);
+  };
+  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> guarded;
+  std::vector<Asked*> simulated;
+  std::vector<duckdb::RewriteGuard> kept;
+  for (auto& asked : _asked) {
+    asked.whole =
+      OneScoredScan(*asked.conjunct) && absl::c_all_of(asked.marks, guards);
+    if (asked.whole) {
+      continue;
+    }
+    simulated.push_back(&asked);
+    kept.clear();
+    for (const auto& mark : asked.marks) {
+      kept.push_back(mark.node->GetRewriteGuard());
+      if (guards(mark)) {
+        mark.node->SetRewriteGuard(mark.guard);
+      }
+    }
+    guarded.push_back(asked.conjunct->Copy());
+    for (size_t i = 0; i != asked.marks.size(); ++i) {
+      asked.marks[i].node->SetRewriteGuard(kept[i]);
+    }
+  }
+  duckdb::Optimizer::OptimizeExpressions(_context, guarded);
+  std::vector<Asked*> owners;
+  copies.clear();
+  for (size_t id = 0; id != guarded.size(); ++id) {
+    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
+    parts.push_back(std::move(guarded[id]));
+    duckdb::LogicalFilter::SplitPredicates(parts);
+    for (auto& part : parts) {
+      if (part->IsScored()) {
+        copies.push_back(std::move(part));
+        owners.push_back(simulated[id]);
+        ++simulated[id]->guarded_parts;
+      }
+    }
+  }
+  ClaimEach(std::move(copies), [&](size_t id) { ++owners[id]->claimed_parts; });
+  for (auto* asked : simulated) {
+    asked->whole =
+      asked->guarded_parts != 0 && asked->claimed_parts == asked->guarded_parts;
+  }
+  for (const auto& asked : _asked) {
+    for (const auto& mark : asked.marks) {
+      if (asked.whole && guards(mark)) {
+        mark.node->SetRewriteGuard(mark.guard);
+      } else if (!asked.whole && answers(mark)) {
+        mark.node->SetRewriteGuard(duckdb::RewriteGuard::UNDERIVABLE);
+      }
+    }
+  }
+}
 
 void IResearchPushdownComplexFilter(
   duckdb::ClientContext& context, duckdb::LogicalGet& get,

@@ -61,7 +61,7 @@ sdb_add_module(fast_float)
 set(SIMDJSON_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 set(SIMDJSON_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 set(SIMDJSON_DEVELOPMENT_CHECKS ${SDB_DEV} CACHE BOOL "" FORCE)
-sdb_add_module(simdjson COVERAGE)
+sdb_add_module(simdjson)
 
 ################################################################################
 ## YACLib
@@ -431,7 +431,25 @@ target_include_directories(
 set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
 set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
 set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
-set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+foreach(
+    protocol
+    DICT
+    FILE
+    FTP
+    GOPHER
+    IMAP
+    IPFS
+    LDAP
+    LDAPS
+    MQTT
+    POP3
+    RTSP
+    SMTP
+    TELNET
+    TFTP
+)
+    set(CURL_DISABLE_${protocol} ON CACHE BOOL "" FORCE)
+endforeach()
 # nghttp2 was removed from third_party; force HTTP/2 off so curl does not pick
 # up a system libnghttp2.
 set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)

@@ -50,6 +50,8 @@ Filters to rows where the indexed `column` satisfies a [`TSQUERY`](../../data_ty
 
 Each returns a [`TSQUERY`](../../data_types/tsquery.md). A bare string literal is also a valid `TSQUERY` — it is tokenized by the column's [dictionary](../../statements/create_text_search_dictionary/index.md) (multi-token input uses `OR` semantics), unless its whole text is a [query expression](../../data_types/tsquery.md#query-text).
 
+A column's terms are bytes when the column is `BYTEA`, unless its dictionary turns the bytes into text, and when its dictionary turns text into bytes, as `(lambda x: encode(x))` does. Patterns and edit distances count the bytes of byte terms and the characters of text terms.
+
 | Function | Description |
 | :--- | :--- |
 | [`ts_phrase(text[, gap, text, ...])`](#ts_phrase) | Match the tokens of `text` as a phrase, with optional gaps. |
@@ -135,7 +137,7 @@ Match indexed tokens against a SQL `LIKE` pattern.
 | :--- | :--- | :--- | :--- |
 | `pattern` | `VARCHAR`/`BLOB` | — | A `LIKE` pattern. `%` matches any run of characters (including none), `_` matches exactly one character, and `\` makes the next character literal (`\%`, `\_`, `\\`). A pattern that ends in an unpaired `\` is an error. The pattern is matched against terms as they are stored in the index. |
 
-**How it works.** `ts_like` is applied to the *indexed* term form, not the raw text, so it is not tokenized further — match it against a column whose dictionary stores whole values (such as a `keyword`-style category column). It is the inverted-index analogue of SQL `LIKE`: a row matches when any of its indexed tokens satisfies the pattern. On a `BYTEA` column, or when `pattern` is `BYTEA`, it compares bytes, as `LIKE` does on `BYTEA`: `_` matches exactly one byte and `%` any run of bytes.
+**How it works.** `ts_like` is applied to the *indexed* term form, not the raw text, so it is not tokenized further — match it against a column whose dictionary stores whole values (such as a `keyword`-style category column). It is the inverted-index analogue of SQL `LIKE`: a row matches when any of its indexed tokens satisfies the pattern. On [byte terms](#tsquery-constructors), or when `pattern` is `BYTEA`, it compares bytes, as `LIKE` does on `BYTEA`: `_` matches exactly one byte and `%` any run of bytes.
 
 On a `VARCHAR` column indexed with `keyword()` or with [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md) over `keyword()`, the SQL forms need no `@@`: `LIKE`, `ILIKE` and their `NOT` forms, with or without `ESCAPE`, `~`, `~*`, `!~*`, `SIMILAR TO`, `regexp_matches` and `regexp_full_match` (unless their options include `'l'` or `'s'`), `starts_with`, `prefix`, `ends_with`, `suffix` and `contains` are answered from the index and return the same rows as on the table, except that `ILIKE` through the index ignores case the way `~*` does: there `'İstanbul' ILIKE 'istanbul%'` is false, and `σ` also matches `ς`.
 
@@ -175,7 +177,7 @@ Match indexed tokens against a regular expression.
 | `pattern` | `VARCHAR`/`BLOB` | — | The regular expression. It must match a whole indexed term (anchored implicitly, not a substring search). |
 | `syntax` | `VARCHAR` | `'perl'` | Dialect: `'perl'` (RE2 / Perl-compatible) or `'posix'` (POSIX ERE). Case-insensitive. |
 
-**How it works.** The pattern is applied to each indexed term and a row matches when any term matches. Because terms are stored in their analyzed form (lower-cased by the dictionary in our setup), write the pattern against that form — `ts_regexp('QUICK')` finds nothing, but the inline flag `ts_regexp('(?i)QUICK')` does (in `'perl'` mode). The `'posix'` dialect is handy for bracket-class patterns such as `gr[ae]y`. On a `BYTEA` column, or when `pattern` is `BYTEA`, the pattern is matched byte by byte: `.` and a character class match exactly one byte, and a pattern character that takes two bytes in UTF-8 stands for those two bytes.
+**How it works.** The pattern is applied to each indexed term and a row matches when any term matches. Because terms are stored in their analyzed form (lower-cased by the dictionary in our setup), write the pattern against that form — `ts_regexp('QUICK')` finds nothing, but the inline flag `ts_regexp('(?i)QUICK')` does (in `'perl'` mode). The `'posix'` dialect is handy for bracket-class patterns such as `gr[ae]y`. On [byte terms](#tsquery-constructors), or when `pattern` is `BYTEA`, the pattern is matched byte by byte: `.` and a character class match exactly one byte, and a pattern character that takes two bytes in UTF-8 stands for those two bytes.
 
 A pattern that is not valid in its dialect, such as `ts_regexp('(abc')` or `ts_regexp('\d+', 'posix')`, fails the query with `invalid regular expression: …`, and so does one too large to compile. On a [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md#searching) column, an invalid pattern matches no row instead, and one too large fails with `pattern cannot be verified: …`.
 
@@ -222,7 +224,7 @@ Fuzzy match: find tokens within a bounded edit distance of `text` — the standa
 - **Starts with.** `starts_with := true` compares the query with the beginning of each term instead of the whole term, which is what completing a word the user is still typing needs. `ts_levenshtein('trutl', 1, starts_with := true)` reaches `turtle`, because its first five letters `turtl` are one transposition from `trutl`, where the whole word is two edits away. The similarity that [`ts_dict_score`](./term-dictionary.md) reports is that of the closest beginning. Distance `0` matches every term [`ts_starts_with`](#ts_starts_with) matches, but [scores](./scoring.md#patterns) them as a fuzzy match rather than with its constant. A `text` no longer than `distance` matches every term, because the empty beginning is already within the distance; the automatic distance never picks one that long. It combines with `transpositions` and `prefix`, and the expansion cap below applies to it.
 - **Expansion cap.** [`sdb_levenshtein_max_terms`](../../indexes/inverted/maintenance.md#session-settings) (default `50`) bounds how many dictionary terms the predicate expands to. The terms closest to the query survive; the rest neither match nor score. Set it to `0` to match every term within the edit distance, or narrow the candidate set with `prefix`. The cap applies per index segment, so a wide predicate can match more terms while they sit in separate segments than after a merge.
 - **Term enumeration.** A predicate on the column that a [`ts_dict_*`](./term-dictionary.md) query enumerates is exempt from the cap, because there the terms are the result rather than a means to one. Other predicates in the same query keep it, and since enumeration only sees matching documents, capping one of those narrows the returned terms too.
-- **Bytes.** On a `BYTEA` column, or when `text` or `prefix` is `BYTEA`, every byte is a character: `é` is two edits from `e`, the automatic distance counts bytes, and a value that is not valid UTF-8 matches itself.
+- **Bytes.** On [byte terms](#tsquery-constructors), or when `text` or `prefix` is `BYTEA`, every byte is a character: `é` is two edits from `e`, the automatic distance counts bytes, and a value that is not valid UTF-8 matches itself.
 
 | Query | Matches `id` | Why |
 | :--- | :--- | :--- |
@@ -653,7 +655,7 @@ Parse a single Lucene-style query string into a `TSQUERY`.
 
 A quoted single word or pattern needs neither positions nor the column's text: `"car"` matches and scores like [`ts_phrase('car')`](#ts_phrase), and `"b*"` like `b*`.
 
-On a `BYTEA` column every byte is a character: `?` matches exactly one byte, `~N` counts edits in bytes, and `/re/` matches bytes, as [`ts_like`](#ts_like), [`ts_levenshtein`](#ts_levenshtein) and [`ts_regexp`](#ts_regexp) do there.
+On [byte terms](#tsquery-constructors) every byte is a character: `?` matches exactly one byte, `~N` counts edits in bytes, and `/re/` matches bytes, as [`ts_like`](#ts_like), [`ts_levenshtein`](#ts_levenshtein) and [`ts_regexp`](#ts_regexp) do there.
 
 These combine freely. Despite the PostgreSQL-compatible name, this builds a SereneDB inverted-index query, not a PostgreSQL `tsquery`.
 

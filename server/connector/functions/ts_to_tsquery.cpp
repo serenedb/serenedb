@@ -251,8 +251,7 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
       .id = info->field_id,
       .dict = TextOf(*info),
       .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
-      .bytes = term_dict::ElementKind(info->logical_type) ==
-               duckdb::LogicalTypeId::BLOB};
+      .bytes = FieldTermType(*info) == duckdb::LogicalTypeId::BLOB};
     _held.push_back(std::move(*info));
     return true;
   }
@@ -284,8 +283,8 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
   root.SetBoost(ctx.boost);
   irs::ParserContext parser_ctx{root, column_info.field_id, TextOf(column_info),
                                 PhraseAnalyzer(ctx, column_info)};
-  parser_ctx.default_bytes = term_dict::ElementKind(column_info.logical_type) ==
-                             duckdb::LogicalTypeId::BLOB;
+  parser_ctx.default_bytes =
+    FieldTermType(column_info) == duckdb::LogicalTypeId::BLOB;
   std::optional<IndexFields> provider;
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);

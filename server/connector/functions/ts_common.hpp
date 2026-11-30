@@ -197,7 +197,7 @@ inline bool IsBlob(const duckdb::Expression& expr) {
 }
 inline bool ComparesBytes(const SearchColumnInfo& column_info,
                           const duckdb::BoundFunctionExpression& func) {
-  return column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB ||
+  return FieldTermType(column_info) == duckdb::LogicalTypeId::BLOB ||
          IsBlob(*func.GetChildren()[0]);
 }
 void GetIntArg(const duckdb::Expression& expr, int64_t& out, ArgError err);

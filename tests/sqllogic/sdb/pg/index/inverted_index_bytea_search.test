@@ -1146,6 +1146,77 @@ SELECT list(id ORDER BY id) AS ids FROM bfz_idx WHERE v @@ to_tsquery('é~0.5')
 ids
 {1,4}
 
+# The terms decide, not the column: a text column whose dictionary emits bytes
+# matches bytes, and a bytea column whose dictionary emits text matches
+# characters.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bfz_to_bytes AS (lambda x: encode(x))
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bfz_to_text AS (lambda x: decode(x))
+
+statement ok
+CREATE TABLE bfz_mixed(id INTEGER PRIMARY KEY, t VARCHAR, b BYTEA)
+
+statement ok
+CREATE INDEX bfz_mixed_idx ON bfz_mixed USING inverted(id, t bfz_to_bytes, b bfz_to_text)
+
+statement ok
+INSERT INTO bfz_mixed VALUES (1, 'é', '\xc3a9'::bytea), (2, 'e', '\x65'::bytea), (3, 'ab', '\x6162'::bytea)
+
+query
+SELECT 'levenshtein' AS form, list(id ORDER BY id) AS ids FROM bfz_mixed_idx WHERE t @@ ts_levenshtein('e', 1)
+UNION ALL SELECT 'fuzzy', list(id ORDER BY id) FROM bfz_mixed_idx WHERE t @@ to_tsquery('e~1')
+UNION ALL SELECT 'like', list(id ORDER BY id) FROM bfz_mixed_idx WHERE t @@ ts_like('_')
+UNION ALL SELECT 'wildcard', list(id ORDER BY id) FROM bfz_mixed_idx WHERE t @@ to_tsquery('?')
+UNION ALL SELECT 'regexp', list(id ORDER BY id) FROM bfz_mixed_idx WHERE t @@ ts_regexp('.')
+UNION ALL SELECT 'regex', list(id ORDER BY id) FROM bfz_mixed_idx WHERE t @@ to_tsquery('/./')
+ORDER BY form
+----
+form	ids
+fuzzy	{2}
+levenshtein	{2}
+like	{2}
+regex	{2}
+regexp	{2}
+wildcard	{2}
+
+query
+SELECT 'levenshtein' AS form, list(id ORDER BY id) AS ids FROM bfz_mixed_idx WHERE b @@ ts_levenshtein('e', 1)
+UNION ALL SELECT 'fuzzy', list(id ORDER BY id) FROM bfz_mixed_idx WHERE b @@ to_tsquery('e~1')
+UNION ALL SELECT 'like', list(id ORDER BY id) FROM bfz_mixed_idx WHERE b @@ ts_like('_')
+UNION ALL SELECT 'wildcard', list(id ORDER BY id) FROM bfz_mixed_idx WHERE b @@ to_tsquery('?')
+UNION ALL SELECT 'regexp', list(id ORDER BY id) FROM bfz_mixed_idx WHERE b @@ ts_regexp('.')
+UNION ALL SELECT 'regex', list(id ORDER BY id) FROM bfz_mixed_idx WHERE b @@ to_tsquery('/./')
+ORDER BY form
+----
+form	ids
+fuzzy	{1,2}
+levenshtein	{1,2}
+like	{1,2}
+regex	{1,2}
+regexp	{1,2}
+wildcard	{1,2}
+
+query
+SELECT 't' AS field, list(id ORDER BY id) AS ids FROM bfz_mixed_idx WHERE tableoid @@ to_tsquery('t:?')
+UNION ALL SELECT 'b', list(id ORDER BY id) FROM bfz_mixed_idx WHERE tableoid @@ to_tsquery('b:?')
+ORDER BY field
+----
+field	ids
+b	{1,2}
+t	{2}
+
+statement ok
+DROP TABLE bfz_mixed
+
+statement ok
+DROP TEXT SEARCH DICTIONARY bfz_to_text
+
+statement ok
+DROP TEXT SEARCH DICTIONARY bfz_to_bytes
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY btext_words AS split_text(case := 'lower')
 

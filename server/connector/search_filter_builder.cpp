@@ -392,6 +392,12 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
                                   : term_dict::ElementKind(info.logical_type)};
 }
 
+duckdb::LogicalTypeId FieldTermType(const SearchColumnInfo& info) {
+  const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
+  return pool ? pool->Config().term_type
+              : term_dict::ElementKind(info.logical_type);
+}
+
 void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {
   const auto add = [&](irs::DictMember member) {
     AddTerm(parent, marker.field, {.layout = marker.layout, .member = member},

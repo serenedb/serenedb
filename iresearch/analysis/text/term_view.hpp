@@ -44,11 +44,6 @@ static_assert(duckdb::string_t::INLINE_BYTES == 12);
 
 inline constexpr size_t kTermViewSlack = 16;
 
-IRS_FORCE_INLINE inline bytes_view AsBytesView(
-  const duckdb::string_t& s) noexcept {
-  return {reinterpret_cast<const byte_type*>(s.GetData()), s.GetSize()};
-}
-
 namespace detail {
 
 IRS_FORCE_INLINE inline uint32_t LoadU32(const char* p) noexcept {

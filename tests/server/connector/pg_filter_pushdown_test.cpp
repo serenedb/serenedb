@@ -23,6 +23,7 @@
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/filter/expression_filter.hpp>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,26 @@ TEST(PgFilterPushdownTest, NumbersAreComparedWithoutACollation) {
             R"("name" = 7)");
   EXPECT_EQ(In({duckdb::Value::INTEGER(1), duckdb::Value::INTEGER(5)}),
             R"("name" IN (1, 5))");
+}
+
+TEST(PgFilterPushdownTest, DoublesKeepTheSignOfInfinityAndZero) {
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  EXPECT_EQ(Compared(COMPARE_EQUAL, duckdb::Value::DOUBLE(-kInfinity)),
+            R"("name" = '-inf'::DOUBLE PRECISION)");
+  EXPECT_EQ(Compared(COMPARE_GREATERTHAN, duckdb::Value::DOUBLE(-kInfinity)),
+            R"("name" > '-inf'::DOUBLE PRECISION)");
+  EXPECT_EQ(Compared(COMPARE_LESSTHAN, duckdb::Value::DOUBLE(kInfinity)),
+            R"("name" < 'inf'::DOUBLE PRECISION)");
+  EXPECT_EQ(Compared(COMPARE_EQUAL, duckdb::Value::DOUBLE(-0.0)),
+            R"("name" = '-0'::DOUBLE PRECISION)");
+  EXPECT_EQ(
+    Compared(COMPARE_EQUAL,
+             duckdb::Value::DOUBLE(std::numeric_limits<double>::quiet_NaN())),
+    R"("name" = 'nan'::DOUBLE PRECISION)");
+  EXPECT_EQ(
+    In({duckdb::Value::DOUBLE(-kInfinity), duckdb::Value::DOUBLE(-0.0),
+        duckdb::Value::DOUBLE(1.5)}),
+    R"("name" IN ('-inf'::DOUBLE PRECISION, '-0'::DOUBLE PRECISION, 1.5))");
 }
 
 }  // namespace

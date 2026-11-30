@@ -128,7 +128,7 @@ void ForEachPattern(const CompiledPhrase& phrase, const duckdb::string_t& term,
   if (phrase.pattern_slots.empty()) {
     return;
   }
-  const auto view = AsBytesView(term);
+  const auto view = term.AsBytesView();
   for (const auto slot : phrase.pattern_slots) {
     if (phrase.slots[slot].pattern->Accepts(view)) {
       visit(slot);

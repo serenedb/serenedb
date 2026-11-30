@@ -103,7 +103,7 @@ class SortingOffsetTokenizer final
       if (ends[l] != ends[r]) {
         return ends[l] < ends[r];
       }
-      return irs::AsBytesView(terms[l]) < irs::AsBytesView(terms[r]);
+      return terms[l].AsBytesView() < terms[r].AsBytesView();
     });
     for (const auto i : _order) {
       sink.Emit<Layout>(raw, terms[i].GetData(),

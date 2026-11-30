@@ -202,7 +202,7 @@ void RelationForkBytesFunction(duckdb::DataChunk& args,
       writer.WriteNull();
       continue;
     }
-    const auto name = connector::AsView(fork.GetValue());
+    const auto name = fork.GetValue().AsView();
     const auto bytes = RelationBytes(
       session, static_cast<uint64_t>(oid.GetValue()), name == "main", false);
     if (!bytes) {
@@ -220,14 +220,14 @@ void RelationForkBytesFunction(duckdb::DataChunk& args,
 }
 
 std::string KeyText(duckdb::string_t name) {
-  return absl::StrCat("\"", connector::AsView(name), "\"");
+  return absl::StrCat("\"", name.AsView(), "\"");
 }
 
 std::string KeyText(int64_t oid) { return absl::StrCat("with OID ", oid); }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> DatabaseEntry(
   duckdb::ClientContext& context, duckdb::string_t name) {
-  return FindDatabase(context, connector::AsView(name));
+  return FindDatabase(context, name.AsView());
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> DatabaseEntry(
@@ -257,9 +257,9 @@ void DatabaseSizeFunction(duckdb::DataChunk& args,
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaEntry(
   const Session& session, duckdb::string_t name) {
-  return session.database->GetSchema(
-    *session.transaction, duckdb::Identifier{connector::AsView(name)},
-    duckdb::OnEntryNotFound::RETURN_NULL);
+  return session.database->GetSchema(*session.transaction,
+                                     duckdb::Identifier{name.AsView()},
+                                     duckdb::OnEntryNotFound::RETURN_NULL);
 }
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SchemaEntry(
@@ -333,8 +333,8 @@ void TablespaceSizeFunction(duckdb::DataChunk& args,
     args.data[0], result, args.size(), [&](Key key) {
       if constexpr (std::is_same_v<Key, duckdb::string_t>) {
         return TablespaceBytes(
-          session, cluster.Tablespace(
-                     transaction, duckdb::Identifier{connector::AsView(key)}));
+          session,
+          cluster.Tablespace(transaction, duckdb::Identifier{key.AsView()}));
       } else {
         return TablespaceBytes(
           session,
@@ -544,7 +544,7 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(),
-    [](duckdb::string_t text) { return SizeBytes(connector::AsView(text)); });
+    [](duckdb::string_t text) { return SizeBytes(text.AsView()); });
 }
 
 }  // namespace

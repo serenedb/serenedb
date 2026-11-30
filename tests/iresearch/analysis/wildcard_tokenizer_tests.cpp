@@ -179,7 +179,7 @@ RowTokens AnalyzeEachElement(irs::analysis::WildcardTokenizer& stream,
       continue;
     }
     for (const auto& t : tokens.terms()) {
-      out.terms.emplace_back(irs::AsBytesView(t));
+      out.terms.emplace_back(t.AsBytesView());
     }
     store.append(tokens.store());
   }
@@ -348,8 +348,7 @@ TEST(wildcard_tokenizer_tests, base_fill_failure_leaves_no_residue) {
   ASSERT_EQ(expected.terms().size(), sink.terms().size());
   for (size_t i = 0; i < expected.terms().size(); ++i) {
     SCOPED_TRACE(testing::Message() << "token=" << i);
-    ASSERT_EQ(irs::AsBytesView(expected.terms()[i]),
-              irs::AsBytesView(sink.terms()[i]));
+    ASSERT_EQ(expected.terms()[i].AsBytesView(), sink.terms()[i].AsBytesView());
   }
   ASSERT_FALSE(sink.store().empty());
   ASSERT_EQ(expected.store(), sink.store());

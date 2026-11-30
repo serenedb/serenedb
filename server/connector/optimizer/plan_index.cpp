@@ -212,17 +212,18 @@ ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
 }
 
 ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
-  const auto resolved = Walk(binding).binding;
-  return {Scan(resolved.table_index), resolved};
+  const auto [resolved, computed] = Walk(binding);
+  return {Scan(resolved.table_index), resolved,
+          duckdb::DConstants::INVALID_INDEX, computed};
 }
 
-ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding) {
-  auto cte_ref = duckdb::DConstants::INVALID_INDEX;
+ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
+                                        duckdb::idx_t cte_ref) {
   for (;;) {
-    const auto resolved = Walk(binding).binding;
+    const auto [resolved, computed] = Walk(binding);
     const auto ref = _cte_refs.find(resolved.table_index.index);
     if (ref == _cte_refs.end()) {
-      return {Scan(resolved.table_index), resolved, cte_ref};
+      return {Scan(resolved.table_index), resolved, cte_ref, computed};
     }
     if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
       cte_ref = ref->first;

@@ -126,18 +126,18 @@ void AppendTokenSlots(irs::ByPhraseOptions& options,
   const auto terms = tokens.terms();
   const auto pos = tokens.pos();
   for (size_t i = 0; i < terms.size();) {
-    const auto term = irs::AsBytesView(terms[i]);
+    const auto term = terms[i].AsBytesView();
     size_t end = i + 1;
     bool same = true;
     for (; end < terms.size() && pos[end] == pos[i]; ++end) {
-      same = same && irs::AsBytesView(terms[end]) == term;
+      same = same && terms[end].AsBytesView() == term;
     }
     if (same) {
       options.push_back<irs::ByTermOptions>(gap.min, gap.max).term = term;
     } else {
       auto& set = options.push_back<irs::TermSetOptions>(gap.min, gap.max);
       for (size_t k = i; k < end; ++k) {
-        set.terms.emplace(irs::AsBytesView(terms[k]));
+        set.terms.emplace(terms[k].AsBytesView());
       }
     }
     if (end < terms.size()) {

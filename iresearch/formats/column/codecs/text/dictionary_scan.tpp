@@ -543,7 +543,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     return static_cast<uint32_t>(PartitionIndex(
       1, entries.header.entry_count,
-      [&](size_t e) { return before(View(entries.values[e])); }));
+      [&](size_t e) { return before(entries.values[e].AsView()); }));
   }
 
   uint32_t Lower(std::string_view key) {

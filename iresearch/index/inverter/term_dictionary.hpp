@@ -131,7 +131,7 @@ class TermDictionary : util::Noncopyable {
       std::memcpy(&v, &term, sizeof v);
       return static_cast<uint32_t>(absl::HashOf(v));
     }
-    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(AsBytesView(term)));
+    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(term.AsBytesView()));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

@@ -91,7 +91,7 @@ ByPhraseOptions SplitGrams(analysis::Tokenizer& ngram,
     return part;
   }
   for (const auto& token : tokens.terms()) {
-    part.push_back<ByTermOptions>(ByTermOptions{bstring{AsBytesView(token)}});
+    part.push_back<ByTermOptions>(ByTermOptions{bstring{token.AsBytesView()}});
   }
   return part;
 }

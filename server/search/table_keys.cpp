@@ -556,7 +556,7 @@ std::vector<std::string> SplitSegmentKeys(
     const auto share = std::max<uint64_t>(1, wanted * keys.size() / total);
     const auto stride = std::max<uint64_t>(1, keys.size() / share);
     for (size_t i = 0; i < keys.size(); i += stride) {
-      samples.emplace_back(KeyView(keys[i]));
+      samples.emplace_back(keys[i].AsView());
     }
   }
   absl::c_sort(samples);

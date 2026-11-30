@@ -29,6 +29,7 @@
 #include <duckdb/storage/statistics/variant_stats.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/utils/string.hpp>
 #include <vector>
 
 #include "catalog/entry/search_table.h"
@@ -52,11 +53,6 @@ const duckdb::BaseStatistics* StoredColumnStats(
   const ScanBindData& bind, const search::StoreVersion& reader,
   ColumnId col_id) {
   return StoresColumnStats(bind, col_id) ? reader.ColumnStats(col_id) : nullptr;
-}
-
-duckdb::string_t AsStringT(irs::bytes_view bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()),
-          static_cast<uint32_t>(bytes.size())};
 }
 
 uint64_t RowsOnlyDocs(const search::StoreVersion& reader) {
@@ -106,10 +102,12 @@ duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
     duckdb::StringStats::CreateEmpty(duckdb::LogicalType::VARCHAR).ToUnique();
   if (const auto* terms =
         reader.TermRange(field_id, irs::StringLayout::kStrings)) {
-    duckdb::StringStats::SetMin(*bounds, AsStringT(terms->min),
-                                duckdb::StringStatsType::EXACT_STATS);
-    duckdb::StringStats::SetMax(*bounds, AsStringT(terms->max),
-                                duckdb::StringStatsType::EXACT_STATS);
+    duckdb::StringStats::SetMin(
+      *bounds, duckdb::string_t{irs::ViewCast<char>(terms->min)},
+      duckdb::StringStatsType::EXACT_STATS);
+    duckdb::StringStats::SetMax(
+      *bounds, duckdb::string_t{irs::ViewCast<char>(terms->max)},
+      duckdb::StringStatsType::EXACT_STATS);
     distinct = DistinctWith(*terms, RowsOnlyDocs(reader));
   }
   for (const auto& segment : reader.Segments()) {

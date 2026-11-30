@@ -44,7 +44,7 @@ Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
     }
   }
   return delim::Make<MultiDelimitedTokenizer>(
-    delim::FinderFor(std::vector<bstring>{opts.delimiters}));
+    delim::FinderFor(opts.delimiters));
 }
 
 }  // namespace irs::analysis

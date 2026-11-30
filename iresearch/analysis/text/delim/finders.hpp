@@ -27,9 +27,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -498,7 +501,9 @@ inline Finder FinderFor(const ByteSet& set) {
   return chars;
 }
 
-inline Finder FinderFor(std::vector<bstring>&& delimiters) {
+template<typename Delimiters>
+  requires std::same_as<std::remove_cvref_t<Delimiters>, std::vector<bstring>>
+Finder FinderFor(Delimiters&& delimiters) {
   if (absl::c_all_of(delimiters,
                      [](const auto& delim) { return delim.size() == 1; })) {
     if (delimiters.empty()) {
@@ -510,9 +515,10 @@ inline Finder FinderFor(std::vector<bstring>&& delimiters) {
     return ManyCharsFinder{FirstBytes(delimiters)};
   }
   if (delimiters.size() == 1) {
-    return FinderFor(std::move(delimiters[0]));
+    return FinderFor(bstring{std::forward_like<Delimiters>(delimiters[0])});
   }
-  MultiStringFinder strings{std::move(delimiters)};
+  MultiStringFinder strings{
+    std::vector<bstring>{std::forward<Delimiters>(delimiters)}};
   if (strings.delims.size() <= re2::MultiLiteralFinder::kMaxLiterals &&
       absl::c_all_of(strings.delims,
                      [](const auto& delim) { return delim.size() > 1; })) {

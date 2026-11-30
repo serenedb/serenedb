@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <roaring/roaring.h>
 
 #include <algorithm>
@@ -85,19 +86,48 @@ class PieceRuns {
   uint32_t _same = 0;
 };
 
-size_t IndexOf(const Entries& entries, uint64_t id) noexcept {
-  for (size_t i = 0; i < entries.size(); ++i) {
-    if (entries[i]->Id() == id) {
-      return i;
-    }
-  }
-  return entries.size();
+const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
+  const auto it = absl::c_find_if(
+    state.entries, [&](const auto& entry) { return entry->Id() == id; });
+  return it == state.entries.end() ? nullptr : it->get();
 }
 
-const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
-  const auto i = IndexOf(state.entries, id);
-  return i == state.entries.size() ? nullptr : state.entries[i].get();
-}
+using EntryIds = absl::InlinedVector<uint64_t, 4>;
+
+class EntryPositions {
+ public:
+  EntryPositions(const Entries& entries, EntryIds ids)
+    : _entries{entries}, _ids{std::move(ids)} {
+    absl::c_sort(_ids);
+    _ids.erase(std::unique(_ids.begin(), _ids.end()), _ids.end());
+    _at.assign(_ids.size(), _entries.size());
+    for (size_t i = 0, left = _ids.size(); left != 0 && i != _entries.size();
+         ++i) {
+      const auto id = _entries[i]->Id();
+      const auto it = absl::c_lower_bound(_ids, id);
+      if (it != _ids.end() && *it == id) {
+        _at[static_cast<size_t>(it - _ids.begin())] = i;
+        --left;
+      }
+    }
+  }
+
+  size_t operator[](uint64_t id) const noexcept {
+    const auto it = absl::c_lower_bound(_ids, id);
+    return it != _ids.end() && *it == id
+             ? _at[static_cast<size_t>(it - _ids.begin())]
+             : _entries.size();
+  }
+  const StoreEntry* Find(uint64_t id) const noexcept {
+    const auto i = (*this)[id];
+    return i == _entries.size() ? nullptr : _entries[i].get();
+  }
+
+ private:
+  const Entries& _entries;
+  EntryIds _ids;
+  absl::InlinedVector<size_t, 4> _at;
+};
 
 const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   if (!state.moved) {
@@ -189,7 +219,8 @@ using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
 
 void Follow(const StoreVersion& state, uint64_t id,
             const irs::DocumentMask& docs, Mapped& out) {
-  const auto* moved = FindEntry(state, id) ? nullptr : FindMoved(state, id);
+  const auto* moved = FindMoved(state, id);
+  SDB_ASSERT(!moved || !FindEntry(state, id));
   if (!moved) {
     out[id].Merge(docs);
     return;
@@ -221,9 +252,9 @@ void ForgetSettled(StoreEntry& entry, Tick oldest) {
                 [&](const PatchedRows& rows) { return rows.tick <= oldest; });
 }
 
-bool Conflicting(const StoreVersion& state, uint64_t id,
-                 const irs::DocumentMask& docs, Tick snapshot) {
-  if (const auto* entry = FindEntry(state, id)) {
+bool Conflicting(const StoreVersion& state, const StoreEntry* entry,
+                 uint64_t id, const irs::DocumentMask& docs, Tick snapshot) {
+  if (entry) {
     return (entry->deleted && docs.Intersects(*entry->deleted)) ||
            PatchedAfter(*entry, docs, snapshot);
   }
@@ -240,7 +271,8 @@ bool Conflicting(const StoreVersion& state, uint64_t id,
     }
     irs::DocumentMaskBuilder mapped;
     return irs::MapDocs(map, docs, mapped) &&
-           Conflicting(state, map.target, std::move(mapped).Finish(), snapshot);
+           Conflicting(state, FindEntry(state, map.target), map.target,
+                       std::move(mapped).Finish(), snapshot);
   });
 }
 
@@ -266,7 +298,8 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
                  std::vector<SegmentPatch>& out) {
-  const auto* moved = FindEntry(state, id) ? nullptr : FindMoved(state, id);
+  const auto* moved = FindMoved(state, id);
+  SDB_ASSERT(!moved || !FindEntry(state, id));
   if (!moved) {
     AddSegmentPatch(out, id, field, type, rows, values);
     return;
@@ -291,7 +324,7 @@ void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
 }
 
 bool Current(const StoreVersion& state, const SegmentPatch& patch) {
-  return FindEntry(state, patch.segment) || !FindMoved(state, patch.segment);
+  return !FindMoved(state, patch.segment);
 }
 
 bool PatchesCurrent(const StoreVersion& state,
@@ -903,8 +936,7 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   const std::shared_ptr<const irs::DocRemoval>& removal) const {
   const auto state = State();
   const bool current = absl::c_all_of(removal->groups, [&](const auto& group) {
-    return FindEntry(*state, group.segment) ||
-           !FindMoved(*state, group.segment);
+    return !FindMoved(*state, group.segment);
   });
   if (current) {
     return removal;
@@ -937,10 +969,16 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
   if (state->tick <= snapshot) {
     return 0;
   }
+  EntryIds ids;
+  for (const auto& group : removal.groups) {
+    ids.push_back(group.segment);
+  }
+  const EntryPositions positions{state->entries, std::move(ids)};
   return absl::c_any_of(removal.groups,
                         [&](const auto& group) {
-                          return Conflicting(*state, group.segment, group.docs,
-                                             snapshot);
+                          return Conflicting(
+                            *state, positions.Find(group.segment),
+                            group.segment, group.docs, snapshot);
                         })
            ? state->tick
            : 0;
@@ -996,6 +1034,18 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     rows.first = state.memory_end;
     delta.rows.push_back(std::move(rows));
   }
+  EntryIds ids;
+  for (const auto& [id, docs] : deletes) {
+    if (!own.contains(id)) {
+      ids.push_back(id);
+    }
+  }
+  for (const auto& patch : commit.patches) {
+    if (!own.contains(patch.segment)) {
+      ids.push_back(patch.segment);
+    }
+  }
+  const EntryPositions positions{state.entries, std::move(ids)};
   irs::containers::FlatHashMap<uint64_t, size_t> segment_at;
   irs::containers::FlatHashMap<uint64_t, size_t> piece_at;
   const auto changed = [](auto& at, std::vector<SegmentDelta>& deltas,
@@ -1019,7 +1069,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       }
       continue;
     }
-    const auto* entry = FindEntry(state, id);
+    const auto* entry = positions.Find(id);
     if (!entry) {
       continue;
     }
@@ -1041,7 +1091,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       target = &piece(state.memory_end);
     } else if (own.contains(patch.segment)) {
       target = &segment(patch.segment);
-    } else if (const auto* entry = FindEntry(state, patch.segment)) {
+    } else if (const auto* entry = positions.Find(patch.segment)) {
       target = entry->piece ? &piece(entry->first) : &segment(patch.segment);
     } else {
       continue;
@@ -1097,16 +1147,26 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     }
     return changes[change_of[i]];
   };
+  EntryIds ids;
   for (const auto& removal : commit.removals) {
     for (const auto& group : removal->groups) {
-      if (const auto i = IndexOf(entries, group.segment); i != entries.size()) {
+      ids.push_back(group.segment);
+    }
+  }
+  for (const auto& patch : commit.patches) {
+    ids.push_back(patch.segment);
+  }
+  const EntryPositions positions{entries, std::move(ids)};
+  for (const auto& removal : commit.removals) {
+    for (const auto& group : removal->groups) {
+      if (const auto i = positions[group.segment]; i != entries.size()) {
         change(i).deletes.push_back(&group.docs);
       }
     }
   }
   bool tracked = false;
   for (const auto& patch : commit.patches) {
-    if (const auto i = IndexOf(entries, patch.segment); i != entries.size()) {
+    if (const auto i = positions[patch.segment]; i != entries.size()) {
       auto& entry = change(i);
       SDB_ASSERT(!entry.patch);
       entry.patch = &patch;
@@ -1158,9 +1218,14 @@ Store::Replacement Store::PrepareReplace(
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
+  EntryIds ids{replaced.begin(), replaced.end()};
+  for (const auto& map : replacement.maps) {
+    ids.push_back(map.source);
+  }
+  const EntryPositions positions{state.entries, std::move(ids)};
   Mapped carried;
   for (const auto& map : replacement.maps) {
-    const auto* source = FindEntry(state, map.source);
+    const auto* source = positions.Find(map.source);
     if (!source) {
       carried[map.target].AddRange(
         map.base,
@@ -1176,7 +1241,7 @@ Store::Replacement Store::PrepareReplace(
     carried_rows;
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
-    const auto* source = FindEntry(state, replaced[r]);
+    const auto* source = positions.Find(replaced[r]);
     if (!source) {
       continue;
     }
@@ -1267,23 +1332,27 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
   auto& entries = next->entries;
   auto moved = next->moved ? std::make_shared<MovedSegments>(*next->moved)
                            : std::make_shared<MovedSegments>();
+  const EntryPositions positions{
+    entries, {replacement.replaced.begin(), replacement.replaced.end()}};
+  irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
   auto at = entries.size();
   for (const auto id : replacement.replaced) {
-    const auto i = IndexOf(entries, id);
-    if (i == entries.size()) {
-      continue;
+    if (const auto i = positions[id]; i != entries.size()) {
+      sources.try_emplace(id, MovedSegment{.tick = tick});
+      at = std::min(at, i);
     }
-    MovedSegment source{.tick = tick};
-    for (const auto& map : replacement.maps) {
-      if (map.source == id) {
-        source.maps.push_back(map);
-      }
+  }
+  for (const auto& map : replacement.maps) {
+    if (const auto it = sources.find(map.source); it != sources.end()) {
+      it->second.maps.push_back(map);
     }
+  }
+  for (auto& [id, source] : sources) {
     moved->insert_or_assign(
       id, std::make_shared<const MovedSegment>(std::move(source)));
-    entries.erase(entries.begin() + i);
-    at = std::min(at, i);
   }
+  std::erase_if(
+    entries, [&](const auto& entry) { return sources.contains(entry->Id()); });
   next->moved = std::move(moved);
   for (auto& entry : replacement.added) {
     if (entry->piece) {
@@ -1300,9 +1369,11 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
 void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
   absl::MutexLock lock{&_state_mutex};
   auto next = SameEntries();
+  const EntryPositions positions{next->entries,
+                                 {entries.begin(), entries.end()}};
   bool reopened = false;
   for (const auto id : entries) {
-    const auto i = IndexOf(next->entries, id);
+    const auto i = positions[id];
     if (i == next->entries.size()) {
       continue;
     }

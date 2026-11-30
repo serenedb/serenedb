@@ -598,7 +598,6 @@ struct RowGroupCheck {
 struct RowGroupChecks {
   std::vector<RowGroupCheck> columns;
   std::vector<MultiColumnCheck> multi;
-  duckdb::vector<duckdb::BaseStatistics> stats;
 
   void Clear() noexcept {
     columns.clear();

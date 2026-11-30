@@ -20,6 +20,8 @@
 
 #include "connector/full_scanner.h"
 
+#include <absl/algorithm/container.h>
+
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -30,8 +32,14 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <limits>
 
 namespace sdb::connector {
+namespace {
+
+constexpr size_t kNotLoaded = std::numeric_limits<size_t>::max();
+
+}  // namespace
 
 FullScanner::FullScanner(
   const irs::SegmentView& segment,
@@ -45,11 +53,17 @@ FullScanner::FullScanner(
   _sel.Initialize(_sel_data);
   _multi.reserve(multi.size());
   for (const auto& check : multi) {
-    _multi.push_back({
+    auto& filter = _multi.emplace_back(MultiFilter{
       .filter = check.filter,
       .readers = check.readers,
       .windows = std::vector<irs::BlockWindow>(check.readers.size()),
+      .loaded = std::vector<size_t>(check.readers.size(), kNotLoaded),
     });
+    filter.stats.reserve(check.readers.size());
+    for (const auto* reader : check.readers) {
+      filter.stats.push_back(
+        duckdb::BaseStatistics::CreateEmpty(reader->Type()));
+    }
   }
 
   // `.col` filters (the score is computed, not stored -- never a bulk filter).
@@ -190,25 +204,27 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
       continue;
     }
     auto end = std::numeric_limits<uint64_t>::max();
-    _multi_stats.clear();
+    const bool covered =
+      absl::c_all_of(multi.readers, [&](const irs::ColumnReader* reader) {
+        return row < reader->RowCount();
+      });
+    if (!covered) {
+      continue;
+    }
     for (size_t i = 0; i != multi.readers.size(); ++i) {
       const auto* reader = multi.readers[i];
-      if (row >= reader->RowCount()) {
-        _multi_stats.clear();
-        break;
+      auto& window = multi.windows[i];
+      window = reader->Locate(row, window);
+      end = std::min<uint64_t>(end, window.end);
+      if (multi.loaded[i] != window.block) {
+        multi.stats[i].Copy(reader->DataBlocks()[window.block].statistics);
+        multi.loaded[i] = window.block;
       }
-      multi.windows[i] = reader->Locate(row, multi.windows[i]);
-      end = std::min<uint64_t>(end, multi.windows[i].end);
-      _multi_stats.push_back(
-        reader->DataBlocks()[multi.windows[i].block].statistics.Copy());
-    }
-    if (_multi_stats.size() != multi.readers.size()) {
-      continue;
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
           *_context, *multi.filter->expr,
           duckdb::array_ptr<const duckdb::BaseStatistics>(
-            _multi_stats.data(), _multi_stats.size())))) {
+            multi.stats.data(), multi.stats.size())))) {
       dead_end = std::max(dead_end, end);
     } else {
       multi.live_begin = row;

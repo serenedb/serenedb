@@ -634,26 +634,26 @@ namespace {
 
 bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
                      uint64_t begin, uint64_t end) {
-  for (const auto& check : checks.multi) {
-    checks.stats.clear();
-    for (const auto* reader : check.readers) {
+  SDB_ASSERT(begin < end);
+  for (auto& check : checks.multi) {
+    for (size_t r = 0; r != check.readers.size(); ++r) {
+      const auto* reader = check.readers[r];
+      auto& stats = check.stats[r];
       irs::BlockWindow window;
-      bool first = true;
       for (auto row = begin; row < end; row = window.end) {
         window = reader->Locate(row, window);
         const auto& block = reader->DataBlocks()[window.block].statistics;
-        if (first) {
-          checks.stats.push_back(block.Copy());
-          first = false;
+        if (row == begin) {
+          stats.Copy(block);
         } else {
-          checks.stats.back().Merge(block);
+          stats.Merge(block);
         }
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
           context, *check.filter->expr,
           duckdb::array_ptr<const duckdb::BaseStatistics>(
-            checks.stats.data(), checks.stats.size())))) {
+            check.stats.data(), check.stats.size())))) {
       return true;
     }
   }
@@ -752,6 +752,11 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
       check.readers.push_back(column);
     }
     if (check.readers.size() == expression.column_indexes.size()) {
+      check.stats.reserve(check.readers.size());
+      for (const auto* reader : check.readers) {
+        check.stats.push_back(
+          duckdb::BaseStatistics::CreateEmpty(reader->Type()));
+      }
       checks.push_back(std::move(check));
     }
   }

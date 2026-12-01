@@ -930,6 +930,15 @@ void CompileTokenizer(duckdb::ClientContext& context,
       ERR_HINT("A step of this dictionary produces no text offsets."));
   }
 
+  if (features.HasFeatures(irs::IndexFeatures::Norm) && traits.store) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("the 'norm' feature cannot be combined with an analyzer that "
+              "stores a per-document blob"),
+      ERR_HINT("norm and the stored blob share one synthetic column; drop "
+               "the 'norm' feature."));
+  }
+
   info.features = std::to_underlying(features.GetIndexFeatures());
   info.config = catalog::PackTokenizerOptions(cfg);
   info.definition = std::move(definition);

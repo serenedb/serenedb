@@ -76,7 +76,7 @@ PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
   delimiters.reserve(static_cast<size_t>(re.nsub()));
   for (int i = 0; i < re.nsub(); ++i) {
     bstring literal;
-    if (!AppendLiteralOf(*re.sub()[i], fold_case, literal) || literal.empty()) {
+    if (!AppendLiteralOf(*re.sub()[i], fold_case, literal)) {
       return {};
     }
     delimiters.push_back(std::move(literal));
@@ -99,9 +99,6 @@ PatternFinder SplitOnRunes(re2::CharClass& cc) {
     for (auto r = range.lo; r <= range.hi; ++r) {
       AppendRune(delimiters.emplace_back(), r, false);
     }
-  }
-  if (delimiters.empty()) {
-    return {};
   }
   return FinderFor<PatternFinder>(std::move(delimiters));
 }

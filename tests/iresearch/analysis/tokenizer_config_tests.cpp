@@ -426,6 +426,25 @@ TEST(TokenizerOptions, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);
 }
 
+TEST(TokenizerOptions, PatternsMatchTheTermsOfEveryBoundSpec) {
+  for (const auto& spec : tests::fuzz::AllSpecs()) {
+    SCOPED_TRACE(spec.name);
+    BoundTokenizerOptions bound;
+    try {
+      bound = tests::Bound(spec.config(), duckdb::LogicalType{spec.input});
+    } catch (const std::exception&) {
+      continue;
+    }
+    const auto* wildcard =
+      std::get_if<WildcardTokenizer::Options>(&bound.config);
+    const auto expected = !wildcard ? bound.term_type
+                          : wildcard->base_analyzer
+                            ? wildcard->base_analyzer->term_type
+                            : bound.input;
+    EXPECT_EQ(expected, PatternTermTypeOf(bound));
+  }
+}
+
 TEST(TokenizerOptions, ATextTemplateKeepsTheTypeItIsGiven) {
   const Cfg keyword{irs::KeywordTokenizer::Options{}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(keyword).term_type);

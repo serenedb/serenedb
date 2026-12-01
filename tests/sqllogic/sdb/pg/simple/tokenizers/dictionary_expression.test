@@ -838,6 +838,12 @@ SELECT ts_lexize('call_option', 'A B') AS tokens;
 tokens
 {a,b}
 
+statement error
+CREATE TEXT SEARCH DICTIONARY bad_nested_pipeline AS split_text(case := lower(pipeline()));
+----
+db error: ERROR: Scalar Function with name pipeline does not exist!<slt:ignore>
+
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY no_stopwords AS split_text() | remove_stopwords(stopwords := []);
 

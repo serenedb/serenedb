@@ -452,21 +452,11 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
     return false;
   }
   const auto& type = folded.type();
-  const bool array = type.id() == duckdb::LogicalTypeId::ARRAY;
-  const bool floats =
-    (array || type.id() == duckdb::LogicalTypeId::LIST) &&
-    irs::analysis::ElementType(type).id() == duckdb::LogicalTypeId::FLOAT;
-  duckdb::optional<duckdb::Value> casted;
-  if (!floats) {
-    casted = folded.DefaultTryCastAs(
-      duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dim));
-    if (!casted || casted->IsNull()) {
-      return false;
-    }
-  }
-  const auto& children = casted  ? duckdb::ArrayValue::GetChildren(*casted)
-                         : array ? duckdb::ArrayValue::GetChildren(folded)
-                                 : duckdb::ListValue::GetChildren(folded);
+  SDB_ASSERT(irs::analysis::ElementType(type).id() ==
+             duckdb::LogicalTypeId::FLOAT);
+  const auto& children = type.id() == duckdb::LogicalTypeId::ARRAY
+                           ? duckdb::ArrayValue::GetChildren(folded)
+                           : duckdb::ListValue::GetChildren(folded);
   if (children.size() != dim) {
     return false;
   }

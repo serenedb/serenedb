@@ -652,12 +652,18 @@ TEST(PatternTokenizerFastSplit, eligibility) {
   ASSERT_TRUE(Detects<Regex>("ab|a"));
   ASSERT_TRUE(Detects<delim::MultiStringFinder>("(?:,|;;)+"));
   ASSERT_TRUE(Detects<delim::MultiStringFinder>("(?i),|;;"));
+  ASSERT_TRUE(Detects<delim::MultiStringFinder>("(?i:,)|;;"));
+  ASSERT_TRUE(Detects<delim::OneCharFinder>("(?:,+)+?"));
   ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("§|€"));
   ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("§x|€y"));
   ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("[§€]"));
   ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("[§€]+"));
   ASSERT_TRUE(Detects<delim::MultiStringFinder>("[,;§]"));
   ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("[€汉]"));
+  ASSERT_TRUE(Detects<delim::FingerprintedStringFinder>("[，；]"));
+  ASSERT_TRUE(Detects<delim::MultiStringFinder>("[~-\\x{81}]"));
+  ASSERT_TRUE(Detects<Regex>("[\\x{D800}\\x{D801}]"));
+  ASSERT_TRUE(Detects<Regex>("[^\\x00-\\x{10FFFF}]"));
   ASSERT_TRUE(Detects<Regex>("[§€]", 0));
   ASSERT_TRUE(Detects<Regex>("[\\x{4E00}-\\x{9FFF}]"));
   ASSERT_TRUE(Detects<Regex>("[§€０-９]"));

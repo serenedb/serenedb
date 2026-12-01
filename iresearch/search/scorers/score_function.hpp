@@ -33,7 +33,7 @@
 
 namespace irs {
 
-using scores_size_t = uint16_t;  // NOLINT
+using scores_size_t = uint32_t;  // NOLINT
 inline constexpr scores_size_t kScoreBlock = 32;
 static_assert(kScoreBlock < std::numeric_limits<scores_size_t>::max());
 using ScoreMask = uint32_t;

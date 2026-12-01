@@ -126,6 +126,43 @@ void StoreReplay::UpdateMemory(std::span<const irs::FieldPatch> patches) {
   MergePatches(_memory_patches, patches);
 }
 
+StoreReplay StoreReplay::Fork() {
+  StoreReplay fork;
+  for (auto& [id, segment] : _segments) {
+    if (!segment.deleted.Empty()) {
+      auto added = std::exchange(segment.deleted, {}).Finish();
+      segment.base = std::make_shared<const irs::DocumentMask>(
+        segment.base ? irs::DocumentMask::Union(segment.base, added)
+                     : std::move(added));
+    }
+    fork._segments.try_emplace(id, Segment{
+                                     .logged = segment.logged,
+                                     .base = segment.base,
+                                     .patches = segment.patches,
+                                   });
+  }
+  fork._chunks.reserve(_chunks.size());
+  for (const auto& chunk : _chunks) {
+    auto rows = duckdb::make_uniq<duckdb::DataChunk>();
+    rows->Initialize(duckdb::Allocator::DefaultAllocator(),
+                     chunk.rows->GetTypes(), chunk.rows->size());
+    chunk.rows->Copy(*rows);
+    fork._chunks.push_back({
+      .first = chunk.first,
+      .rows = std::move(rows),
+      .columns = chunk.columns,
+      .deleted = chunk.deleted,
+    });
+  }
+  fork._memory_patches = _memory_patches;
+  fork._manifest = _manifest;
+  fork._catalog = _catalog;
+  fork._memory_end = _memory_end;
+  fork._top = _top;
+  fork._replayed = true;
+  return fork;
+}
+
 std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
   _pieces.clear();
   const auto live = [](const Chunk& chunk) {
@@ -166,9 +203,19 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   std::vector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
+                          const std::shared_ptr<const irs::DocumentMask>& base,
                           irs::DocumentMaskBuilder& deleted,
                           std::vector<irs::FieldPatch>& patches) {
-    if (!deleted.Empty()) {
+    if (base) {
+      if (entry->deleted) {
+        deleted.Merge(*entry->deleted);
+      }
+      entry->deleted =
+        deleted.Empty()
+          ? base
+          : std::make_shared<const irs::DocumentMask>(
+              irs::DocumentMask::Union(base, std::move(deleted).Finish()));
+    } else if (!deleted.Empty()) {
       if (entry->deleted) {
         deleted.Merge(*entry->deleted);
       }
@@ -191,7 +238,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
-    finish(std::move(entry), segment.deleted, segment.patches);
+    finish(std::move(entry), segment.base, segment.deleted, segment.patches);
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
@@ -205,7 +252,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     std::vector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),
                  patches);
-    finish(std::move(entry), deleted, patches);
+    finish(std::move(entry), nullptr, deleted, patches);
   }
   return entries;
 }

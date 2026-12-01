@@ -44,6 +44,7 @@ class StoreReplay {
  public:
   struct Segment {
     LoggedSegment logged;
+    std::shared_ptr<const irs::DocumentMask> base;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
@@ -75,6 +76,7 @@ class StoreReplay {
     _replayed = true;
     _manifest = std::move(manifest);
   }
+  StoreReplay Fork();
 
   bool Replayed() const noexcept { return _replayed; }
   uint64_t Top() const noexcept { return _top; }

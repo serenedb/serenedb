@@ -52,6 +52,7 @@ add_executable(
     search_compaction_claims_test.cpp
     search_engine_test.cpp
     search_log_entry_test.cpp
+    search_store_replay_test.cpp
     search_store_version_test.cpp
     search_table_changes_test.cpp
     serializer_binary_test.cpp

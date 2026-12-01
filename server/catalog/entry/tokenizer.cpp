@@ -95,6 +95,12 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
   return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }
 
+duckdb::shared_ptr<irs::analysis::TokenizerPool> TokenizerCatalogEntry::Bind(
+  duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
+  return _tokenizer->Bind(context, input, ParentCatalog().GetName(),
+                          ParentSchemaName());
+}
+
 duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
   auto info = duckdb::make_uniq<duckdb::CreateTokenizerInfo>();
   info->SetQualifiedName(GetQualifiedName(name));

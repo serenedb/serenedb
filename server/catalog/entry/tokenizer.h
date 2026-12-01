@@ -92,10 +92,7 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
   const TokenizerRef& GetTokenizer() const noexcept { return _tokenizer; }
 
   duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
-    duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
-    return _tokenizer->Bind(context, input, ParentCatalog().GetName(),
-                            ParentSchemaName());
-  }
+    duckdb::ClientContext& context, const duckdb::LogicalType& input) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _tokenizer->Config();

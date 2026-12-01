@@ -55,3 +55,42 @@ query
 SELECT body FROM vcsvl_stale_idx WHERE body @@ 'pudge';
 ----
 body
+
+statement ok
+COPY (SELECT string_agg(
+    CASE WHEN i % 5 = 0 THEN i || ',"pudge ' || i || E',\r\nline",' || i
+         WHEN i % 7 = 0 THEN i || ',pudge ' || repeat('x', 9000) || ',' || i
+         ELSE i || ',pudge,' || i END, E'\r\n' ORDER BY i) || E'\r' AS body
+      FROM range(1, 301) t(i))
+TO '${__TEST_DIR__}/vcsvl_crlf.csv' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+CREATE VIEW vcsvl_crlf AS SELECT * FROM read_csv('${__TEST_DIR__}/vcsvl_crlf.csv', header = false, names = ['id', 'body', 'n'], delim = ',', quote = '"', new_line = '\r\n');
+
+statement ok
+CREATE INDEX vcsvl_crlf_idx ON vcsvl_crlf USING inverted(id, body vcsvl_en);
+
+query
+SELECT count(*), sum(hash(id::text || '|' || body || '|' || n::text)) = (SELECT sum(hash(id::text || '|' || body || '|' || n::text)) FROM vcsvl_crlf)
+FROM vcsvl_crlf_idx WHERE body @@ 'pudge';
+----
+count	?column?
+300	t
+
+statement ok
+COPY (SELECT string_agg(CASE WHEN i % 3 = 0 THEN i || ',pudge' ELSE i || ',pudge,' || i END, E'\n' ORDER BY i) AS body
+      FROM range(1, 301) t(i))
+TO '${__TEST_DIR__}/vcsvl_short.csv' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+CREATE VIEW vcsvl_short AS SELECT * FROM read_csv('${__TEST_DIR__}/vcsvl_short.csv', header = false, names = ['id', 'body', 'n'], null_padding = true);
+
+statement ok
+CREATE INDEX vcsvl_short_idx ON vcsvl_short USING inverted(id, body vcsvl_en);
+
+query
+SELECT count(*), count(n), sum(hash(id::text || '|' || body || '|' || coalesce(n::text, '-'))) = (SELECT sum(hash(id::text || '|' || body || '|' || coalesce(n::text, '-'))) FROM vcsvl_short)
+FROM vcsvl_short_idx WHERE body @@ 'pudge';
+----
+count	count	?column?
+300	200	t

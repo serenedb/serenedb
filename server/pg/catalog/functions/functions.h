@@ -31,6 +31,7 @@
 #include <duckdb/main/extension/extension_loader.hpp>
 #include <duckdb/parser/parsed_expression.hpp>
 #include <duckdb/planner/planner_extension.hpp>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,10 +63,25 @@ void RegisterScalar(duckdb::ExtensionLoader& loader, std::string_view schema,
                     std::string_view name, duckdb::FunctionStability stability,
                     duckdb::init_local_state_t init,
                     std::span<const duckdb::ScalarFunction> functions);
+inline void RegisterScalar(
+  duckdb::ExtensionLoader& loader, std::string_view schema,
+  std::string_view name, duckdb::FunctionStability stability,
+  duckdb::init_local_state_t init,
+  std::initializer_list<duckdb::ScalarFunction> functions) {
+  RegisterScalar(loader, schema, name, stability, init,
+                 std::span<const duckdb::ScalarFunction>{functions});
+}
 void ExtendScalar(duckdb::ExtensionLoader& loader, std::string_view name,
                   duckdb::FunctionStability stability,
                   duckdb::init_local_state_t init,
                   std::span<const duckdb::ScalarFunction> functions);
+inline void ExtendScalar(
+  duckdb::ExtensionLoader& loader, std::string_view name,
+  duckdb::FunctionStability stability, duckdb::init_local_state_t init,
+  std::initializer_list<duckdb::ScalarFunction> functions) {
+  ExtendScalar(loader, name, stability, init,
+               std::span<const duckdb::ScalarFunction>{functions});
+}
 void RegisterTable(duckdb::ExtensionLoader& loader, std::string_view schema,
                    duckdb::TableFunction function);
 

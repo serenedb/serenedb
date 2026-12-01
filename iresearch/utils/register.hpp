@@ -159,7 +159,8 @@ class GenericRegister : public Singleton<RegisterType> {
   mutable absl::Mutex _mutex{absl::kConstInit};
   irs::containers::NodeHashMap<key_type, entry_type, hash_type, pred_type>
     _reg_map;
-  std::vector<std::unique_ptr<void, std::function<void(void*)>>> _so_handles;
+  [[maybe_unused]] std::vector<
+    std::unique_ptr<void, std::function<void(void*)>>> _so_handles;
 };
 
 // A generic_registrar capable of storing an associated tag for each entry

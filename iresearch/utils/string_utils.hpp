@@ -54,7 +54,8 @@ IRS_FORCE_INLINE void StrResizeAmortized(Str& str, size_t len) {
 
 template<typename Str>
 IRS_FORCE_INLINE void StrAppend(Str& str, size_t len) {
-  str.__append_default_init(len);
+  str.resize_and_overwrite(str.size() + len,
+                           [](auto*, size_t size) { return size; });
 }
 
 }  // namespace irs::utils

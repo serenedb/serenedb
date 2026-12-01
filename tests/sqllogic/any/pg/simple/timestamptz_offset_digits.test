@@ -1,0 +1,44 @@
+statement ok
+SET TIME ZONE 'UTC';
+
+
+query
+SELECT '2024-01-02 10:11:12 +5'::timestamptz::text AS plus5, '2024-01-02 10:11:12 -3'::timestamptz::text AS minus3,
+       '2024-01-02 10:11:12 +5:30'::timestamptz::text AS plus5_30;
+----
+plus5	minus3	plus5_30
+2024-01-02 05:11:12+00	2024-01-02 13:11:12+00	2024-01-02 04:41:12+00
+
+
+query
+SELECT '2024-01-02 10:11:12+5'::timestamptz::text AS joined, '2024-01-02 10:11:12 +05'::timestamptz::text AS two_digits;
+----
+joined	two_digits
+2024-01-02 05:11:12+00	2024-01-02 05:11:12+00
+
+
+query
+SELECT '2024-01-02 10:11:12+530'::timestamptz::text AS hmm, '2024-01-02 10:11:12 -330'::timestamptz::text AS minus_hmm,
+       '2024-01-02 10:11:12 +5:30:15'::timestamptz::text AS seconds;
+----
+hmm	minus_hmm	seconds
+2024-01-02 04:41:12+00	2024-01-02 13:41:12+00	2024-01-02 04:40:57+00
+
+
+query
+SELECT '10:11:12+5'::timetz::text AS joined, '10:11:12 -3:30'::timetz::text AS minutes, '10:11:12+530'::timetz::text AS hmm;
+----
+joined	minutes	hmm
+10:11:12+05	10:11:12-03:30	10:11:12+05:30
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:11:12 +05301'::timestamptz;
+
+
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:11:12+05 xx'::timetz;
+
+
+statement ok
+RESET TimeZone;

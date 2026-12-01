@@ -243,7 +243,7 @@ class PathHierarchyTokenizerImpl final
     public PathHierarchyTokenizer {
  public:
   explicit PathHierarchyTokenizerImpl(Options&& options) noexcept
-    : TypedTokenizer<PathHierarchyTokenizerImpl>{TraitsFor(options)},
+    : TypedTokenizer<PathHierarchyTokenizerImpl>{ResolveTraits(options)},
       PathHierarchyTokenizer(std::move(options)) {}
 
   template<TokenLayout Layout>

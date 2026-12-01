@@ -36,7 +36,7 @@ class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
                                   public TextTokenizer {
  public:
   explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : TypedTokenizer<UnicodeAnalyzerImpl>{TraitsFor(opts)},
+    : TypedTokenizer<UnicodeAnalyzerImpl>{ResolveTraits(opts)},
       _convert{opts.convert},
       _accept{opts.accept} {}
 

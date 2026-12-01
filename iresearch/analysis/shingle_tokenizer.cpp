@@ -37,7 +37,7 @@ Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
   return std::make_unique<ShingleTokenizer>(std::move(base), options);
 }
 
-TokenTraits ShingleTokenizer::TraitsFor(const Options& options) {
+TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
   return TraitsOver(options.base_analyzer ? TraitsOf(*options.base_analyzer)
                                           : KeywordTokenizer::kTraits,
                     options);

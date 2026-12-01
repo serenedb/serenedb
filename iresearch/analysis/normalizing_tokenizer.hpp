@@ -63,7 +63,7 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     return "normalize_tokens";
   }
 
-  static TokenTraits TraitsFor(const Options& opts);
+  static TokenTraits ResolveTraits(const Options& opts);
 
   explicit NormalizingTokenizer(Options options,
                                 duckdb::SharedObjectCache& cache);

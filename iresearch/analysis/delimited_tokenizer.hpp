@@ -49,8 +49,8 @@ class DelimitedTokenizer final : public TypedTokenizer<DelimitedTokenizer>,
   static constexpr TokenTraits kTraits{.offsets = true, .keeps_ascii = true};
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId TermTypeFor(const Options& options,
-                                           const duckdb::LogicalType& input) {
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input) {
     const auto term_type = TextOrBytes(type_name(), input);
     return options.delimiter.empty() ? duckdb::LogicalTypeId::BLOB : term_type;
   }

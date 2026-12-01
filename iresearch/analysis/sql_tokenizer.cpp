@@ -432,7 +432,7 @@ const duckdb::Expression& BoundSqlExpression::Get(duckdb::ClientContext& ctx,
 }
 
 SqlTokenizer::SqlTokenizer(const Options& options, const MakeContext& ctx)
-  : Tokenizer{TraitsFor(options)},
+  : Tokenizer{ResolveTraits(options)},
     _expression{options.bound},
     _input{ctx.input} {
   SDB_ASSERT(_expression);

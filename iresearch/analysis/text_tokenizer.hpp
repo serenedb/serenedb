@@ -51,7 +51,7 @@ class TextTokenizer : private util::Noncopyable {
     Case convert = Case::Lower;
   };
 
-  static TokenTraits TraitsFor(const Options& opts) noexcept {
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
     return {.offsets = true,
             .stable = opts.convert == Case::None,
             .keeps_ascii = true};

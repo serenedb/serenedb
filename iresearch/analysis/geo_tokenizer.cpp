@@ -182,7 +182,7 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoPointTokenizer::TermTypeFor(
+duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
   const Options& /*options*/, const duckdb::LogicalType& input) {
   if (input.id() != duckdb::LogicalTypeId::VARCHAR) {
     THROW_SQL_ERROR(
@@ -314,7 +314,7 @@ irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
     opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-duckdb::LogicalTypeId GeoJsonTokenizer::TermTypeFor(
+duckdb::LogicalTypeId GeoJsonTokenizer::ResolveTermType(
   const Options& options, const duckdb::LogicalType& input) {
   switch (input.id()) {
     case duckdb::LogicalTypeId::VARCHAR:
@@ -337,7 +337,7 @@ duckdb::LogicalTypeId GeoJsonTokenizer::TermTypeFor(
 }
 
 GeoJsonTokenizer::GeoJsonTokenizer(const Options& options, bool wkb)
-  : TypedTokenizer{TraitsFor(options)},
+  : TypedTokenizer{ResolveTraits(options)},
     GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb},
     _type{options.type},
     _coding{options.coding} {

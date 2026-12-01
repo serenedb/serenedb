@@ -486,7 +486,7 @@ Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
   return std::make_unique<PipelineTokenizer>(std::move(stages));
 }
 
-TokenTraits PipelineTokenizer::TraitsFor(const Options& options) {
+TokenTraits PipelineTokenizer::ResolveTraits(const Options& options) {
   if (options.children.empty()) {
     return {};
   }

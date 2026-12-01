@@ -407,7 +407,7 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
           .tokenizer_column = field.tokenizer_column};
 }
 
-duckdb::LogicalTypeId InvertedIndexConfig::TermType(
+duckdb::LogicalTypeId InvertedIndexConfig::ResolveTermType(
   irs::field_id field_id, duckdb::LogicalTypeId values) const {
   const auto it = _tokenizers.find(field_id);
   SDB_ASSERT(it != _tokenizers.end());

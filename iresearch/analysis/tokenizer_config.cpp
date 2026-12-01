@@ -59,11 +59,11 @@ duckdb::LogicalTypeId ResolveTermType(const Options& /*options*/,
 
 template<typename Options>
   requires requires(const Options& options, const duckdb::LogicalType& input) {
-    Options::Owner::TermTypeFor(options, input);
+    Options::Owner::ResolveTermType(options, input);
   }
 duckdb::LogicalTypeId ResolveTermType(const Options& options,
                                       const duckdb::LogicalType& input) {
-  return Options::Owner::TermTypeFor(options, input);
+  return Options::Owner::ResolveTermType(options, input);
 }
 
 template<typename Options>

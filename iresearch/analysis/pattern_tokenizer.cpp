@@ -259,7 +259,7 @@ bool MatchesAnyByte(re2::Regexp& re) {
 
 }  // namespace
 
-duckdb::LogicalTypeId PatternTokenizer::TermTypeFor(
+duckdb::LogicalTypeId PatternTokenizer::ResolveTermType(
   const Options& options, const duckdb::LogicalType& input) {
   const auto type = TextOrBytes(type_name(), input);
   if (!absl::StrContains(options.pattern, "\\C")) {

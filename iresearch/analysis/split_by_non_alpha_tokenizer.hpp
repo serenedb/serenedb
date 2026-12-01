@@ -47,7 +47,7 @@ class SplitByNonAlphaTokenizer final
     Chars chars{Chars::Ascii};
   };
 
-  static TokenTraits TraitsFor(const Options& opts) noexcept {
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
     return {.offsets = true,
             .stable = opts.case_convert == Case::None,
             .keeps_ascii = true};
@@ -55,7 +55,7 @@ class SplitByNonAlphaTokenizer final
   static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit SplitByNonAlphaTokenizer(Options opts) noexcept
-    : TypedTokenizer{TraitsFor(opts)}, _options{opts} {}
+    : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;

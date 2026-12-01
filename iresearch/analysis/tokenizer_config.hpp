@@ -102,10 +102,10 @@ TokenTraits ResolveTraits(const Options& /*options*/) {
 
 template<typename Options>
   requires requires(const Options& options) {
-    Options::Owner::TraitsFor(options);
+    Options::Owner::ResolveTraits(options);
   }
 TokenTraits ResolveTraits(const Options& options) {
-  return Options::Owner::TraitsFor(options);
+  return Options::Owner::ResolveTraits(options);
 }
 
 inline TokenTraits TraitsOf(const TokenizerOptions& bound) {

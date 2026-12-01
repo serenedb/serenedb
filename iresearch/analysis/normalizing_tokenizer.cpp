@@ -136,7 +136,7 @@ NormalizingTokenizer::CasePath NormalizingTokenizer::PathFor(
   return CasePath::Icu;
 }
 
-TokenTraits NormalizingTokenizer::TraitsFor(const Options& opts) {
+TokenTraits NormalizingTokenizer::ResolveTraits(const Options& opts) {
   return {
     .unique = true,
     .offsets = true,
@@ -146,7 +146,7 @@ TokenTraits NormalizingTokenizer::TraitsFor(const Options& opts) {
 
 NormalizingTokenizer::NormalizingTokenizer(Options options,
                                            duckdb::SharedObjectCache& cache)
-  : TypedTokenizer{TraitsFor(options)},
+  : TypedTokenizer{ResolveTraits(options)},
     _options{std::move(options)},
     _transform{MakeTransformOptions(_options), cache} {
   _case_path = PathFor(_options);

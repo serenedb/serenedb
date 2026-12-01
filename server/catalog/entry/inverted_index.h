@@ -215,8 +215,8 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   using FieldTokenizers =
     irs::containers::FlatHashMap<irs::field_id, FieldTokenizer>;
   const FieldTokenizers& Tokenizers() const noexcept { return _tokenizers; }
-  duckdb::LogicalTypeId TermType(irs::field_id field_id,
-                                 duckdb::LogicalTypeId values) const;
+  duckdb::LogicalTypeId ResolveTermType(irs::field_id field_id,
+                                        duckdb::LogicalTypeId values) const;
 
   const std::vector<InvertedIndexKey> keys;
   const InvertedIndexFields fields;

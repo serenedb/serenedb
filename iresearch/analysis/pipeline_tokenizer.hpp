@@ -48,7 +48,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
-  static TokenTraits TraitsFor(const Options& options);
+  static TokenTraits ResolveTraits(const Options& options);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 

@@ -46,6 +46,10 @@ irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
   const duckdb::LogicalType& input);
 
+duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::Tokenizer& dictionary, const duckdb::LogicalType& input);
+
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const catalog::Tokenizer& dictionary);

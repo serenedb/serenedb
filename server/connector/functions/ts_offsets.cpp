@@ -51,6 +51,7 @@
 #include "catalog/catalog.h"
 #include "connector/common.h"
 #include "connector/functions/search.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/highlight/highlight_types.h"
 #include "connector/highlight/memory_index.h"
 #include "connector/offsets_collector.hpp"
@@ -381,12 +382,10 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
       ERR_MSG("ts_offsets(): text search dictionary not found: ", dict_name));
   }
 
-  if (irs::analysis::RunsSql(dict->Config())) {
-    input.GetBoundFunction().SetFallible();
-  }
   auto bind = duckdb::make_uniq<OffsetsBindData>();
   bind->dict_tokenizer =
-    dict->GetTokenizer()->Bind(context, duckdb::LogicalType::VARCHAR);
+    BindDictionaryForCall(context, input.GetBoundFunction(),
+                          *dict->GetTokenizer(), duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
     context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;

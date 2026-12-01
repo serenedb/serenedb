@@ -424,14 +424,9 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
   }
 
   std::optional<int64_t> arg_slop;
-  const auto& names = func.Function().GetNamedArguments();
-  for (size_t i = 0; i < names.size(); ++i) {
-    if (names[i] != "slop") {
-      continue;
-    }
+  if (const auto* named = NamedArgument(func, "slop")) {
     int64_t slop_raw = 0;
-    GetIntArg(*func.GetChildren()[PositionalArgumentCount(func) + i], slop_raw,
-              {"ts_phrase slop", kSyntaxHint});
+    GetIntArg(*named, slop_raw, {"ts_phrase slop", kSyntaxHint});
     if (slop_raw < 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("ts_phrase slop must be >= 0, got ", slop_raw),
@@ -806,8 +801,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
             ctx.levenshtein_max_terms));
       } break;
       case TSQueryOp::Phrase: {
-        if (absl::c_any_of(f->Function().GetNamedArguments(),
-                           [](const auto& name) { return name == "slop"; })) {
+        if (NamedArgument(*f, "slop")) {
           reject_slop();
         }
         AppendPhraseArgs(options, ctx, column_info, *f, gap, kSyntaxHint);

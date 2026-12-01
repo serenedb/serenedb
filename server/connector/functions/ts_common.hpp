@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/planner/column_binding_map.hpp>
@@ -174,6 +175,18 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 inline size_t PositionalArgumentCount(
   const duckdb::BoundFunctionExpression& call) {
   return call.GetChildren().size() - call.Function().GetNamedArguments().size();
+}
+
+inline const duckdb::Expression* NamedArgument(
+  const duckdb::BoundFunctionExpression& call, std::string_view name) {
+  const auto& names = call.Function().GetNamedArguments();
+  const auto it = absl::c_find(names, name);
+  if (it == names.end()) {
+    return nullptr;
+  }
+  return call
+    .GetChildren()[PositionalArgumentCount(call) + (it - names.begin())]
+    .get();
 }
 
 inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(

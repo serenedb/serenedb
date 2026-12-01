@@ -748,15 +748,8 @@ bool IsGeoAnalyzer(const irs::analysis::TokenizerOptions& bound) {
            bound.config);
 }
 
-bool IsGeoSourceAnalyzer(const irs::analysis::BoundTokenizerOptions& bound) {
-  if (std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
-        bound.config)) {
-    return true;
-  }
-  const auto* geojson =
-    std::get_if<irs::analysis::GeoJsonTokenizer::Options>(&bound.config);
-  return geojson &&
-         geojson->coding == irs::analysis::GeoJsonTokenizer::Coding::Source;
+bool IsGeoSourceAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return IsGeoAnalyzer(bound) && !irs::analysis::TraitsOf(bound).store;
 }
 
 using FieldIdSource = absl::FunctionRef<irs::field_id()>;

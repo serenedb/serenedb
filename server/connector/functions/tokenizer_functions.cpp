@@ -148,13 +148,18 @@ bool TakesLambda(const pg::OptionGroup& group) {
   });
 }
 
+const pg::OptionGroup* FindTemplate(std::string_view name) {
+  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
+    if (IsUserTemplate(group) && ConstructorName(group) == name) {
+      return &group;
+    }
+  }
+  return nullptr;
+}
+
 const pg::OptionGroup& FindConstructorGroup(std::string_view name) {
-  const auto* group =
-    absl::c_find_if(pg::tokenizer_options::kTokenizerSubgroups,
-                    [&](const pg::OptionGroup& group) {
-                      return ConstructorName(group) == name;
-                    });
-  SDB_ASSERT(group != std::end(pg::tokenizer_options::kTokenizerSubgroups));
+  const auto* group = FindTemplate(name);
+  SDB_ASSERT(group);
   return *group;
 }
 
@@ -393,12 +398,6 @@ pg::Options ToOptions(std::vector<GivenOption> given) {
   return options;
 }
 
-const duckdb::LogicalType& ValueInput(const duckdb::LogicalType& value) {
-  return value.id() == duckdb::LogicalTypeId::LIST
-           ? duckdb::ListType::GetChildType(value)
-           : value;
-}
-
 template<duckdb::idx_t ValueArg>
 duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
   duckdb::BoundScalarFunction& fn,
@@ -481,7 +480,8 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
             : std::string{},
     given, false);
   auto pool = BindPool(
-    context, fn, ValueInput(fn.GetArguments()[0]), definition, false, [&] {
+    context, fn, irs::analysis::ElementType(fn.GetArguments()[0]), definition,
+    false, [&] {
       const auto operation = absl::StrCat(name, "()");
       pg::TokenizerOptionsList children;
       if (wrapper) {
@@ -631,18 +631,15 @@ bool IsPipe(const duckdb::ParsedExpression& expr) {
          fn.FunctionName().GetIdentifierName() == "|";
 }
 
-const pg::OptionGroup* FindTemplate(std::string_view name) {
-  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
-    if (IsUserTemplate(group) && ConstructorName(group) == name) {
-      return &group;
-    }
-  }
-  return nullptr;
-}
-
 const pg::OptionGroup* AsTemplateCall(const duckdb::ParsedExpression& expr) {
   const auto* fn = AsCall(expr);
   return fn && IsPlainCall(*fn) ? FindTemplate(LowerName(*fn)) : nullptr;
+}
+
+const duckdb::FunctionExpression* AsListLiteral(
+  const duckdb::ParsedExpression& expr) {
+  const auto* fn = AsCall(expr);
+  return fn && IsPlainCall(*fn) && LowerName(*fn) == kListValue ? fn : nullptr;
 }
 
 void RejectNestedAnalyzers(const duckdb::ParsedExpression& expr) {
@@ -997,12 +994,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
 duckdb::LogicalType ApplyValueType(duckdb::ClientContext& context,
                                    const duckdb::LogicalType& value) {
   constexpr std::string_view kOperation = "ts_lexize()";
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(value, kOperation);
-    return value;
-  }
-  if (value.IsJSONType()) {
-    return value;
+  if (value.id() == duckdb::LogicalTypeId::GEOMETRY || value.IsJSONType()) {
+    return GeoValueType(kOperation, value);
   }
   return TextValueType(context, kOperation, value);
 }
@@ -1015,9 +1008,9 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   fn.GetArguments()[1] =
     ApplyValueType(context, input.GetArguments()[1]->GetReturnType());
   const bool binds_sql = irs::analysis::RunsSql(value.options);
-  auto pool =
-    BindPool(context, fn, ValueInput(fn.GetArguments()[1]), value.definition,
-             binds_sql, [&] { return std::move(value.options); });
+  auto pool = BindPool(
+    context, fn, irs::analysis::ElementType(fn.GetArguments()[1]),
+    value.definition, binds_sql, [&] { return std::move(value.options); });
   return ApplyPool<1>(fn, std::move(pool), binds_sql, false);
 }
 
@@ -1210,6 +1203,12 @@ std::string SuggestionHint(std::span<const std::string_view> known,
     ERR_HINT(name, "(split_text(...), ...)"));
 }
 
+[[noreturn]] void ThrowTooManyPositional(std::string_view name, size_t most) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG(name, "() takes at most ", most, " positional arguments"));
+}
+
 void ThrowUnmatchedCall(
   duckdb::optional_ptr<duckdb::ClientContext> context,
   const duckdb::FunctionSet<duckdb::ScalarFunction>& set,
@@ -1238,9 +1237,7 @@ void ThrowUnmatchedCall(
       std::max(most, function->GetSignature().GetPositionalParameterCount());
   }
   if (arguments.size() > most) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(name, "() takes at most ", most, " positional arguments"));
+    ThrowTooManyPositional(name, most);
   }
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
   if (wrapper && arguments.empty()) {
@@ -1396,8 +1393,7 @@ void PrepareStage(duckdb::unique_ptr<duckdb::ParsedExpression>& expr) {
                "dictionary name; wrap anything else in a lambda, as in "
                "(lambda x: x || '!')"));
   }
-  const auto* call = AsCall(*expr);
-  if (call && IsPlainCall(*call) && LowerName(*call) == kListValue) {
+  if (AsListLiteral(*expr)) {
     auto& args = expr->Cast<duckdb::FunctionExpression>().GetArgumentsMutable();
     if (args.empty() ||
         !absl::c_all_of(args, [](const duckdb::FunctionArgument& arg) {
@@ -1455,12 +1451,11 @@ void CheckOptionValue(std::string_view name,
       ERR_MSG(name, "(): argument \"", spelled, "\" is not a constant"),
       ERR_HINT("quote string values: '", spelled, "'"));
   }
-  const auto* call = AsCall(value);
+  const auto* list = AsListLiteral(value);
   if (IsPipe(value) || AsTemplateCall(value) ||
       value.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA ||
-      (call && IsPlainCall(*call) && LowerName(*call) == kListValue &&
-       !call->GetArguments().empty() &&
-       absl::c_all_of(call->GetArguments(),
+      (list && !list->GetArguments().empty() &&
+       absl::c_all_of(list->GetArguments(),
                       [](const duckdb::FunctionArgument& arg) {
                         return IsStage(arg.GetExpression());
                       }))) {
@@ -1471,19 +1466,8 @@ void CheckOptionValue(std::string_view name,
 }
 
 void PrepareTemplateCall(duckdb::FunctionExpression& function) {
-  if (function.IsOperator() || !function.GetQualifiedName().Schema().empty()) {
-    return;
-  }
-  const auto lowered =
-    absl::AsciiStrToLower(function.FunctionName().GetIdentifierName());
-  const auto* group =
-    absl::c_find_if(pg::tokenizer_options::kTokenizerSubgroups,
-                    [&](const pg::OptionGroup& candidate) {
-                      return (candidate.kind == pg::TemplateKind::Tokenizer ||
-                              candidate.kind == pg::TemplateKind::Wrapper) &&
-                             ConstructorName(candidate) == lowered;
-                    });
-  if (group == std::end(pg::tokenizer_options::kTokenizerSubgroups)) {
+  const auto* group = AsTemplateCall(function);
+  if (!group || group->kind == pg::TemplateKind::Composite) {
     return;
   }
   const auto name = ConstructorName(*group);
@@ -1529,9 +1513,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
       }
     }
     if (position == flat.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG(name, "() takes at most ", flat.size(),
-                              " positional arguments"));
+      ThrowTooManyPositional(name, flat.size());
     }
     give(flat[position].name);
     CheckOptionValue(name, value);
@@ -1641,15 +1623,23 @@ irs::analysis::BoundTokenizerOptions BindOptions(
   return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  const catalog::Tokenizer& dictionary) {
+  const catalog::Tokenizer& dictionary, const duckdb::LogicalType& input) {
   if (irs::analysis::RunsSql(dictionary.Config())) {
     fn.SetFallible();
   }
+  return dictionary.Bind(context, input);
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::Tokenizer& dictionary) {
   return ApplyPool<1>(
-    fn, dictionary.Bind(context, ValueInput(fn.GetArguments()[1])), true,
-    false);
+    fn,
+    BindDictionaryForCall(context, fn, dictionary,
+                          irs::analysis::ElementType(fn.GetArguments()[1])),
+    true, false);
 }
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {

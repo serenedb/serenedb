@@ -33,6 +33,9 @@
 #ifdef __AVX2__
 #include <immintrin.h>
 #endif
+#if defined(__aarch64__)
+#include <arm_sve.h>
+#endif
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
@@ -272,6 +275,18 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
 #endif
   return static_cast<uint32_t>(std::popcount(mask));
 }
+
+#if defined(__aarch64__)
+template<typename T, typename V>
+IRS_TARGET_SVE IRS_FORCE_INLINE uint64_t CompressStore(T* IRS_RESTRICT out,
+                                                       V lanes,
+                                                       svbool_t keep) noexcept {
+  static_assert(sizeof(T) == sizeof(uint32_t));
+  const uint64_t kept = svcntp_b32(svptrue_b32(), keep);
+  svst1(svwhilelt_b32(uint64_t{0}, kept), out, svcompact(keep, lanes));
+  return kept;
+}
+#endif
 
 inline constexpr uint32_t kSparseWordBits = 8;
 inline constexpr uint32_t kUnrolledBits = 4;

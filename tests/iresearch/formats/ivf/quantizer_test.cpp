@@ -3520,6 +3520,36 @@ TEST(quantizer_kernel_test, bit_kernels_match_a_bit_by_bit_sum) {
   }
 }
 
+TEST(quantizer_kernel_test, byte_dots_add_every_product) {
+  std::mt19937 rng{107};
+  std::uniform_int_distribution<int> byte{0, 255};
+  for (uint32_t d = 0; d <= 200; ++d) {
+    std::vector<uint8_t> a(d);
+    std::vector<uint8_t> b(d);
+    std::vector<int8_t> q(d);
+    for (uint32_t i = 0; i < d; ++i) {
+      a[i] = static_cast<uint8_t>(byte(rng));
+      b[i] = static_cast<uint8_t>(byte(rng));
+      q[i] = static_cast<int8_t>(byte(rng) - 128);
+    }
+    if (d != 0) {
+      a[0] = 255;
+      b[0] = 255;
+      q[0] = -128;
+    }
+    int32_t mixed = 0;
+    int32_t pair = 0;
+    for (uint32_t i = 0; i < d; ++i) {
+      mixed += int32_t{a[i]} * q[i];
+      pair += int32_t{a[i]} * b[i];
+    }
+    EXPECT_EQ(quantizers::ByteDot(a.data(), q.data(), d), mixed) << d;
+    EXPECT_EQ(quantizers::ByteDotPortable(a.data(), q.data(), d), mixed) << d;
+    EXPECT_EQ(quantizers::ByteDot(a.data(), b.data(), d), pair) << d;
+    EXPECT_EQ(quantizers::ByteDotPortable(a.data(), b.data(), d), pair) << d;
+  }
+}
+
 TEST(quantizer_kernel_test, fwht_matches_the_scalar_butterflies) {
   std::mt19937 rng{103};
   std::normal_distribution<float> nd{0.f, 1.f};

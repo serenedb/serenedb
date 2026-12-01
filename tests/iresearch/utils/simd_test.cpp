@@ -111,6 +111,7 @@ TEST(simd_test, baseline_level_turns_off_every_runtime_extension) {
   EXPECT_FALSE(features.avx512_vpopcntdq);
   EXPECT_FALSE(features.avx512_vnni);
   EXPECT_FALSE(features.dotprod);
+  EXPECT_FALSE(features.i8mm);
   EXPECT_FALSE(features.sve);
   EXPECT_FALSE(features.sve2);
   EXPECT_EQ(features.sve_bytes, 0);

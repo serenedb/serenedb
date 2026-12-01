@@ -56,6 +56,7 @@ CpuFeatures DetectCpuFeatures() noexcept {
     features.avx512 && __builtin_cpu_supports("avx512vnni");
 #elif defined(__aarch64__) && defined(__linux__)
   features.dotprod = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+  features.i8mm = (getauxval(AT_HWCAP2) & HWCAP2_I8MM) != 0;
   features.sve = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
   features.sve2 = features.sve && (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
   if (features.sve) {

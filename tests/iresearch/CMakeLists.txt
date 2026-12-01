@@ -169,6 +169,7 @@ add_executable(
     search/raw_tf_test.cpp
     search/regexp_filter_test.cpp
     search/score_constant_test.cpp
+    search/score_filter_test.cpp
     search/score_prune_norm_merge_test.cpp
     search/score_prune_scoring_test.cpp
     search/score_prune_test.cpp

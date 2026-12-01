@@ -254,3 +254,31 @@ statement error
 COPY huge_dst FROM '${__TEST_DIR__}/copy_text_huge_bad.txt' (FORMAT text);
 ----
 db error: ERROR: COPY FROM: invalid input for column 2
+
+
+statement ok
+CREATE TABLE lsrc (id INT, s TEXT);
+
+
+statement count 4
+INSERT INTO lsrc VALUES
+  (1, '|' || repeat('a', 40) || chr(9) || repeat('b', 40) || chr(13) || 'cd'),
+  (2, repeat('c', 33) || chr(7) || chr(14) || chr(8) || repeat('d', 40) || chr(92) || 'eee'),
+  (3, repeat('f', 32) || chr(10) || chr(11) || chr(12) || repeat('g', 40)),
+  (4, repeat('h', 10) || chr(92) || repeat('i', 40));
+
+
+statement count 4
+COPY (SELECT * FROM lsrc ORDER BY id) TO '${__TEST_DIR__}/copy_text_long.txt' (FORMAT text, DELIMITER '|');
+
+
+query
+SELECT replace(replace(line, chr(7), '<7>'), chr(14), '<14>') AS line
+FROM (SELECT unnest(string_to_array(rtrim(content, chr(10)), chr(10))) AS line
+      FROM read_text('${__TEST_DIR__}/copy_text_long.txt')) lines;
+----
+line
+1|\\|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\rcd
+2|ccccccccccccccccccccccccccccccccc<7><14>\\bdddddddddddddddddddddddddddddddddddddddd\\\\eee
+3|ffffffffffffffffffffffffffffffff\\n\\v\\fgggggggggggggggggggggggggggggggggggggggg
+4|hhhhhhhhhh\\\\iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii

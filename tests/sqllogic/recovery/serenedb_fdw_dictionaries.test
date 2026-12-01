@@ -1,0 +1,141 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE DATABASE sfdc_shop;
+
+
+statement ok
+CREATE TYPE sfdc_shop.public.feel AS ENUM ('ok', 'happy');
+
+
+statement ok
+USE sfdc_shop;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY feel_dict AS (lambda x: (x::feel)::TEXT);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY feel_words AS split_text() | feel_dict;
+
+
+statement ok
+CREATE TABLE docs(id INTEGER PRIMARY KEY, w VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted (id, w feel_words);
+
+
+statement ok
+INSERT INTO docs VALUES (1, 'ok'), (2, 'happy ok');
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE TYPE public.feel AS ENUM ('sad');
+
+
+statement ok
+CREATE TABLE public.sfdc_notes (id INTEGER PRIMARY KEY, w VARCHAR);
+
+
+connection holder
+query
+SELECT pg_backup_start('sfdc') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfdc_copy && mkdir -p $__TEST_DIR__/sfdc_copy && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfdc_copy/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+statement ok
+DROP DATABASE sfdc_shop;
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/sfdc_copy' AS sfdc_snap (TYPE serenedb, READ_ONLY, DATABASE 'sfdc_shop');
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY sfdc_snap.public.feel_more AS split_text();
+----
+db error: ERROR: Cannot execute statement of type "CREATE" on database "sfdc_snap" which is attached in read-only mode!
+
+
+query
+SELECT ts_lexize('sfdc_snap.public.feel_dict', 'ok') AS feel, ts_lexize('sfdc_snap.public.feel_words', 'happy ok') AS words;
+----
+feel	words
+{ok}	{happy,ok}
+
+
+query
+SELECT id FROM sfdc_snap.public.docs_idx WHERE w @@ 'ok' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+USE sfdc_snap;
+
+
+query
+SELECT ts_lexize(split_text() | 'feel_dict', 'happy ok') AS words;
+----
+words
+{happy,ok}
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement error
+CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w sfdc_snap.public.feel_dict);
+----
+db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+
+
+statement ok
+SET search_path TO public, sfdc_snap.public;
+
+
+statement error
+SELECT ts_lexize(split_text() | 'feel_dict', 'ok');
+----
+db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY public.sfdc_wrap AS split_text() | feel_dict;
+----
+db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DETACH sfdc_snap;
+
+
+statement ok
+DROP TABLE public.sfdc_notes;
+
+
+statement ok
+DROP TYPE public.feel;

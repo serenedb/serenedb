@@ -5,11 +5,11 @@ DROP TABLE IF EXISTS etp_votes;
 
 
 statement ok
-DROP ROLE IF EXISTS etp_vedernikoff;
+DROP ROLE IF EXISTS etmp_vedernikoff;
 
 
 statement ok
-CREATE ROLE etp_vedernikoff LOGIN PASSWORD 'etp_pw';
+CREATE ROLE etmp_vedernikoff LOGIN PASSWORD 'etp_pw';
 
 
 statement ok
@@ -21,10 +21,10 @@ INSERT INTO etp_votes VALUES ('pudge'), ('pudge'), ('clickclack');
 
 
 statement ok
-GRANT SELECT ON etp_votes TO etp_vedernikoff;
+GRANT SELECT ON etp_votes TO etmp_vedernikoff;
 
 
-connection c_etp user=etp_vedernikoff password=etp_pw
+connection c_etp user=etmp_vedernikoff password=etp_pw
 query
 SELECT * FROM (PIVOT etp_votes ON choice USING count(*));
 ----
@@ -36,7 +36,7 @@ statement ok
 REVOKE TEMPORARY ON DATABASE ${__DATABASE__} FROM PUBLIC;
 
 
-connection c_etp2 user=etp_vedernikoff password=etp_pw
+connection c_etp2 user=etmp_vedernikoff password=etp_pw
 statement error
 CREATE TEMP TABLE etp_scratch (a integer);
 ----
@@ -44,21 +44,21 @@ db error: ERROR: permission denied to create temporary tables in database "<slt:
 
 
 statement ok
-GRANT TEMPORARY ON DATABASE ${__DATABASE__} TO etp_vedernikoff;
+GRANT TEMPORARY ON DATABASE ${__DATABASE__} TO etmp_vedernikoff;
 
 
-connection c_etp2 user=etp_vedernikoff password=etp_pw
+connection c_etp2 user=etmp_vedernikoff password=etp_pw
 statement ok
 CREATE TEMP TABLE etp_scratch (a integer);
 
 
-connection c_etp2 user=etp_vedernikoff password=etp_pw
+connection c_etp2 user=etmp_vedernikoff password=etp_pw
 statement ok
 DROP TABLE etp_scratch;
 
 
 statement ok
-REVOKE TEMPORARY ON DATABASE ${__DATABASE__} FROM etp_vedernikoff;
+REVOKE TEMPORARY ON DATABASE ${__DATABASE__} FROM etmp_vedernikoff;
 
 
 statement ok
@@ -70,4 +70,4 @@ DROP TABLE etp_votes;
 
 
 statement ok
-DROP ROLE etp_vedernikoff;
+DROP ROLE etmp_vedernikoff;

@@ -28,15 +28,15 @@ DROP FUNCTION IF EXISTS edo_note();
 
 
 statement ok
-DROP ROLE IF EXISTS edo_vedernikoff;
+DROP ROLE IF EXISTS edot_vedernikoff;
 
 
 statement ok
-CREATE ROLE edo_vedernikoff LOGIN PASSWORD 'edo_pw';
+CREATE ROLE edot_vedernikoff LOGIN PASSWORD 'edo_pw';
 
 
 statement ok
-GRANT CREATE ON SCHEMA public TO edo_vedernikoff;
+GRANT CREATE ON SCHEMA public TO edot_vedernikoff;
 
 
 statement ok
@@ -44,7 +44,7 @@ CREATE SCHEMA edo_s;
 
 
 statement ok
-GRANT CREATE ON SCHEMA edo_s TO edo_vedernikoff;
+GRANT CREATE ON SCHEMA edo_s TO edot_vedernikoff;
 
 
 statement ok
@@ -78,35 +78,35 @@ statement ok
 CREATE TRIGGER edo_theirs_trg AFTER INSERT ON edo_theirs REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO edo_theirs_log SELECT a FROM new_rows;
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 CREATE TABLE edo_mine (a integer);
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 CREATE TABLE edo_mine_log (a integer);
 
 
 onlyif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 CREATE TRIGGER edo_mine_trg AFTER INSERT ON edo_mine REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION edo_note();
 
 
 skipif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 CREATE TRIGGER edo_mine_trg AFTER INSERT ON edo_mine REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO edo_mine_log SELECT a FROM new_rows;
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 DROP TRIGGER edo_mine_trg ON edo_mine;
 
 
 onlyif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 DROP TRIGGER edo_theirs_trg ON edo_theirs;
 ----
@@ -114,7 +114,7 @@ db error: ERROR: must be owner of relation edo_theirs
 
 
 skipif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 DROP TRIGGER edo_theirs_trg ON edo_theirs;
 ----
@@ -122,7 +122,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 
 onlyif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 DROP INDEX edo_theirs_idx;
 ----
@@ -130,7 +130,7 @@ db error: ERROR: must be owner of index edo_theirs_idx
 
 
 skipif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 DROP INDEX edo_theirs_idx;
 ----
@@ -138,7 +138,7 @@ db error: ERROR: Index with name edo_theirs_idx does not exist!<slt:ignore>
 
 
 onlyif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 CREATE INDEX edo_more_idx ON edo_theirs (a);
 ----
@@ -146,7 +146,7 @@ db error: ERROR: must be owner of table edo_theirs
 
 
 skipif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 CREATE INDEX edo_more_idx ON edo_theirs (a);
 ----
@@ -154,7 +154,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 
 onlyif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 COMMENT ON TABLE edo_theirs IS 'mine now';
 ----
@@ -162,26 +162,26 @@ db error: ERROR: must be owner of table edo_theirs
 
 
 skipif postgres
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 COMMENT ON TABLE edo_theirs IS 'mine now';
 ----
 db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 ALTER FUNCTION public.edo_tf RENAME TO edo_tf_mine;
 ----
 db error: ERROR: must be owner of function edo_tf
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement ok
 CREATE TABLE edo_s.edo_inner (a integer);
 
 
-connection c_edo user=edo_vedernikoff password=edo_pw
+connection c_edo user=edot_vedernikoff password=edo_pw
 statement error
 DROP TABLE edo_s.edo_inner;
 ----
@@ -225,8 +225,8 @@ DROP SCHEMA edo_s CASCADE;
 
 
 statement ok
-REVOKE CREATE ON SCHEMA public FROM edo_vedernikoff;
+REVOKE CREATE ON SCHEMA public FROM edot_vedernikoff;
 
 
 statement ok
-DROP ROLE edo_vedernikoff;
+DROP ROLE edot_vedernikoff;

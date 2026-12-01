@@ -1034,7 +1034,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
       .nullable =
         absl::c_any_of(std::span{formats.data(), width},
                        [](const duckdb::UnifiedVectorFormat& argument) {
-                         return !argument.validity.AllValid();
+                         return argument.validity.CanHaveNull();
                        }),
     };
     const auto count = args.size();

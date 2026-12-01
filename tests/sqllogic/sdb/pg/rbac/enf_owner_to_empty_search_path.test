@@ -41,8 +41,10 @@ statement ok
 SET search_path = '';
 
 
-statement error (?i).*(does not exist|must be owner of table repro_owner_ie_secret).*
+statement error
 DROP TABLE repro_owner_ie_secret;
+----
+db error: ERROR: Table with name repro_owner_ie_secret does not exist!<slt:ignore>
 
 
 statement ok

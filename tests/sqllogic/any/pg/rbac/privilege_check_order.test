@@ -26,19 +26,52 @@ statement ok
 GRANT SELECT (a) ON pco_t TO pco_user;
 
 
+onlyif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error (column "pco_missing" does not exist|Referenced column "pco_missing" not found)
+statement error
 SELECT b, pco_missing FROM pco_t;
+----
+db error: ERROR: column "pco_missing" does not exist
 
 
+skipif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error (column "pco_missing" of relation "pco_t" does not exist|Referenced update column pco_missing not found)
+statement error
+SELECT b, pco_missing FROM pco_t;
+----
+db error: ERROR: Referenced column "pco_missing" not found in FROM clause!<slt:ignore>
+
+
+onlyif postgres
+connection c_pco user=pco_user password=pco_pw
+statement error
 UPDATE pco_t SET pco_missing = 1;
+----
+db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
 
 
+skipif postgres
 connection c_pco user=pco_user password=pco_pw
-statement error (column "pco_missing" of relation "pco_t" does not exist|does not have a column with name "pco_missing")
+statement error
+UPDATE pco_t SET pco_missing = 1;
+----
+db error: ERROR: Referenced update column pco_missing not found in table!<slt:ignore>
+
+
+onlyif postgres
+connection c_pco user=pco_user password=pco_pw
+statement error
 INSERT INTO pco_t (pco_missing) VALUES (1);
+----
+db error: ERROR: column "pco_missing" of relation "pco_t" does not exist
+
+
+skipif postgres
+connection c_pco user=pco_user password=pco_pw
+statement error
+INSERT INTO pco_t (pco_missing) VALUES (1);
+----
+db error: ERROR: Table "pco_t" does not have a column with name "pco_missing"<slt:ignore>
 
 
 connection c_pco user=pco_user password=pco_pw

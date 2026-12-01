@@ -174,6 +174,8 @@ class Log {
   static std::string ChunkName(uint64_t number);
   static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
                                       const std::string& snapshot);
+  static bool HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
+                        const std::string& snapshot);
   static std::vector<uint64_t> ReadSegments(duckdb::FileSystem& fs,
                                             const std::string& snapshot);
   static void Read(duckdb::FileSystem& fs, const std::string& dir,

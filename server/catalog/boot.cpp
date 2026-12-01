@@ -83,7 +83,9 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
   auto owner = UniqueId::FromBytes(
     irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
   if (!owner) {
-    SDB_FATAL(STARTUP, "'", path, "' is damaged");
+    SDB_FATAL(STARTUP, "'", path,
+              "' is damaged: it must hold the last 16 bytes of the ",
+              kOwnerFile, " file of a WAL directory, the id of that directory");
   }
   return owner;
 }
@@ -303,13 +305,39 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
   }
   const auto owner = ReadServerOwner(fs, layout);
   if (!owner) {
+    const auto owner_path = fs.JoinPath(layout.directory, kOwnerFile);
     if (!restore && stored && !stored->clean) {
       SDB_FATAL(STARTUP, "the server directory '", layout.directory,
                 "' has no ", kOwnerFile,
                 ", and its snapshot needs the WAL directory that wrote it: "
-                "give ",
-                kOwnerFile,
-                " the id of that WAL directory and start the server with it");
+                "write the last 16 bytes of the ",
+                kOwnerFile, " file of that WAL directory to '", owner_path,
+                "' and start the server with that WAL directory");
+    }
+    if (!restore && stored) {
+      if (opened.wal_id.Hex() == start.abandon_wal) {
+        SDB_WARN(STARTUP, "starting '", layout.directory,
+                 "' from its snapshot: the WAL directory ", opened.wal_id.Hex(),
+                 " is cleared, with any commits it holds past the snapshot");
+      } else {
+        bool past = false;
+        try {
+          past = Log::HoldsPast(fs, layout.wal, layout.SnapshotPath());
+        } catch (const std::exception& e) {
+          SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+        }
+        if (past) {
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and the WAL directory '",
+                    layout.wal,
+                    "' holds commits past its snapshot: when they are this "
+                    "server's, write the last 16 bytes of '",
+                    fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+                    "' and start again; to drop them, start with "
+                    "--abandon_wal=",
+                    opened.wal_id.Hex());
+        }
+      }
     }
     opened.owner = OwnerStart::kTaken;
     if (!restore) {
@@ -515,7 +543,14 @@ void InitCatalog(const CatalogStart& start) {
     }
   });
   for (const auto& location : locations) {
-    if (clean && duckdb::Path::IsRemote(location)) {
+    const bool remote = duckdb::Path::IsRemote(location);
+    if (clean && remote) {
+      continue;
+    }
+    if (!remote && !fs.DirectoryExists(location)) {
+      SDB_WARN(STARTUP, "the tablespace location '", location,
+               "' does not exist and holds no table or index: create it or "
+               "drop its tablespace");
       continue;
     }
     try {

@@ -3,13 +3,16 @@
 The snapshot and the segments live in the bucket; the WAL and the temporary
 files stay on a local disk. `OWNER` in the bucket names the WAL directory that
 owns the server until a handover stop removes it, so a server starts from
-another WAL directory only after such a stop. The WAL and temporary
-directories keep an `OWNER` of their own, locked while the server runs; the
-copies of evicted segment blocks stay in the temporary directory for the next
-start of the same server, and its spill files go at every start. The
+another WAL directory only after such a stop, and a start without `OWNER`
+refuses a WAL directory that holds commits past the snapshot. The WAL and
+temporary directories keep an `OWNER` of their own, locked while the server
+runs; the copies of evicted segment blocks stay in the temporary directory for
+the next start of the same server, and its spill files go at every start. The
 server signs its requests with the credentials of the AWS default chain, which
-it fetches again before they expire. A backup copies its snapshot inside the
-store, and a copy of the prefix with its label restores in another prefix.
+it fetches again before they expire; a failed fetch is tried again 10 seconds
+after it ends, and the instance metadata service is asked again after it gave
+none. A backup copies its snapshot inside the store, and a copy of the prefix
+with its label restores in another prefix.
 """
 
 from __future__ import annotations
@@ -231,6 +234,43 @@ def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
         try:
             assert again.wait_ready(), again.output()
             assert _count(again) == 1000
+        finally:
+            assert again.stop() == 0, again.output()
+
+
+@pytest.mark.faults
+def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"untidy-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("CREATE TABLE dropped (a INT)")
+                conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
+                conn.execute("VACUUM (FLUSH_ALL)")
+                conn.execute("CHECKPOINT")
+                conn.execute("SET sdb_faults = 'storage_removal_fails'")
+                conn.execute("DROP TABLE dropped")
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            code = first.stop()
+        assert code != 0, first.output()
+        assert "the stop did not hand the server over" in first.output()
+        _, first_wal = _wal_owner(tmp_path / "a")
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+
+        again = _Server(url, tmp_path / "a", env, "--require_existing")
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == 1
         finally:
             assert again.stop() == 0, again.output()
 
@@ -461,6 +501,79 @@ def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(
             assert again.stop() == 0, again.output()
 
 
+@pytest.mark.faults
+@pytest.mark.parametrize("keep", [True, False])
+def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
+        tmp_path: Path, keep: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"past-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            assert first.stop() == 0, first.output()
+
+        second = _Server(url, tmp_path / "b", env, "--require_existing")
+        try:
+            assert second.wait_ready(), second.output()
+            with second.connect() as conn:
+                conn.execute("INSERT INTO t VALUES (2)")
+                conn.execute("CREATE TABLE u (a INT)")
+        finally:
+            assert second.stop() == 0, second.output()
+        _, second_wal = _wal_owner(tmp_path / "b")
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
+        wal = tmp_path / "b" / "wal"
+        before = {path.name: path.read_bytes() for path in wal.iterdir()}
+        fake.delete("bucket", f"{prefix}/OWNER")
+
+        refused = _Server(url, tmp_path / "b", env, "--require_existing")
+        try:
+            assert not refused.wait_ready(), refused.output()
+        finally:
+            assert refused.stop() != 0, refused.output()
+        assert f"the WAL directory '{wal}' holds commits past its snapshot" in \
+            refused.output()
+        assert f"--abandon_wal={second_wal.hex()}" in refused.output()
+        assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
+        assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
+
+        if keep:
+            fake.replace("bucket", f"{prefix}/OWNER", second_wal.hex().encode())
+            damaged = _Server(url, tmp_path / "b", env, "--require_existing")
+            try:
+                assert not damaged.wait_ready(), damaged.output()
+            finally:
+                assert damaged.stop() != 0, damaged.output()
+            assert "is damaged: it must hold the last 16 bytes of the OWNER " \
+                "file of a WAL directory" in damaged.output()
+            fake.replace("bucket", f"{prefix}/OWNER",
+                         (wal / "OWNER").read_bytes()[-16:])
+            args = ["--require_existing"]
+        else:
+            args = ["--require_existing", f"--abandon_wal={second_wal.hex()}"]
+        again = _Server(url, tmp_path / "b", env, *args)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == (2 if keep else 1)
+            with again.connect() as conn:
+                assert conn.execute(
+                    "SELECT count(*) FROM information_schema.tables "
+                    "WHERE table_name = 'u'").fetchone()[0] == (1 if keep else 0)
+        finally:
+            assert again.stop() == 0, again.output()
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
+        assert ("is cleared, with any commits it holds past the snapshot" in
+                again.output()) != keep
+
+
 @pytest.mark.parametrize("with_owner", [True, False])
 def test_a_backup_on_an_object_store_restores_in_another_prefix(
         tmp_path: Path, with_owner: bool) -> None:
@@ -523,18 +636,37 @@ def test_an_object_store_server_directory_needs_local_directories(
         result.stdout + result.stderr, result
 
 
+_IMDS_TOKEN = "imds-token"
+_IMDS_ROLES = "/latest/meta-data/iam/security-credentials/"
+
+
 class _Credentials(http.server.BaseHTTPRequestHandler):
+    def _reply(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_PUT(self) -> None:
+        owner = self.server.owner
+        with owner.lock:
+            owner.requests.append(
+                ("PUT", self.path,
+                 self.headers.get("X-aws-ec2-metadata-token-ttl-seconds")))
+            status = owner.status
+        self._reply(status, _IMDS_TOKEN.encode() if status == 200 else b"")
+
     def do_GET(self) -> None:
         owner = self.server.owner
         with owner.lock:
             owner.authorizations.append(self.headers.get("Authorization"))
+            owner.requests.append(
+                ("GET", self.path, self.headers.get("X-aws-ec2-metadata-token")))
             status = owner.status
+            delay = owner.delay
             body = json.dumps(owner.answer).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        time.sleep(delay)
+        self._reply(status, b"role\n" if self.path == _IMDS_ROLES else body)
 
     def log_message(self, *args: object) -> None:
         pass
@@ -544,8 +676,10 @@ class _CredentialsEndpoint:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.authorizations: list[str | None] = []
+        self.requests: list[tuple[str, str, str | None]] = []
         self.answer: dict[str, str] = {}
         self.status = 200
+        self.delay = 0.0
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
                                                       _Credentials)
         self.server.owner = self
@@ -554,8 +688,12 @@ class _CredentialsEndpoint:
         self.thread.start()
 
     @property
+    def base(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.server.server_address[1]}/creds"
+        return f"{self.base}/creds"
 
     def serve(self, token: str, lifetime: datetime.timedelta) -> None:
         expiration = datetime.datetime.now(datetime.UTC) + lifetime
@@ -629,3 +767,79 @@ def test_container_credentials_are_fetched_again_before_they_expire(
     finally:
         endpoint.close()
     assert set(endpoint.authorizations) == {"pod-token"}
+
+
+def _write(conn: psycopg.Connection, key: str) -> None:
+    conn.execute(f"COPY (SELECT 1 AS a) TO 's3://bucket/{key}' (FORMAT csv)")
+
+
+def test_a_failed_credentials_fetch_is_tried_again_after_it_ends(
+        tmp_path: Path) -> None:
+    endpoint = _CredentialsEndpoint()
+    try:
+        with FakeS3() as fake:
+            fake.session_tokens = {"first"}
+            env = _environment(fake, {
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI": endpoint.url,
+            })
+            server = _Server(str(tmp_path / "data"), tmp_path / "a", env)
+            try:
+                assert server.wait_ready(), server.output()
+                with server.connect() as conn:
+                    endpoint.serve("first",
+                                   datetime.timedelta(minutes=5, seconds=3))
+                    _write(conn, "0.csv")
+                    time.sleep(4)
+                    endpoint.status = 500
+                    endpoint.delay = 5
+                    fetched = len(endpoint.requests)
+                    began = time.monotonic()
+                    _write(conn, "1.csv")
+                    assert len(endpoint.requests) == fetched + 1
+                    written = 2
+                    while time.monotonic() < began + 13:
+                        _write(conn, f"{written}.csv")
+                        written += 1
+                        time.sleep(0.2)
+                    assert len(endpoint.requests) == fetched + 1
+            finally:
+                assert server.stop() == 0, server.output()
+    finally:
+        endpoint.close()
+
+
+def test_the_instance_metadata_service_is_asked_again_after_it_failed(
+        tmp_path: Path) -> None:
+    endpoint = _CredentialsEndpoint()
+    endpoint.status = 500
+    endpoint.serve("instance", datetime.timedelta(hours=1))
+    try:
+        with FakeS3() as fake:
+            fake.session_tokens = {"instance"}
+            env = _environment(fake, {
+                "AWS_EC2_METADATA_SERVICE_ENDPOINT": f"{endpoint.base}/",
+            })
+            del env["AWS_EC2_METADATA_DISABLED"]
+            server = _Server(str(tmp_path / "data"), tmp_path / "a", env)
+            try:
+                assert server.wait_ready(), server.output()
+                with server.connect() as conn:
+                    with pytest.raises(psycopg.Error, match="ExpiredToken"):
+                        _write(conn, "unsigned.csv")
+                    failed = time.monotonic()
+                    endpoint.status = 200
+                    with pytest.raises(psycopg.Error, match="ExpiredToken"):
+                        _write(conn, "waiting.csv")
+                    time.sleep(max(0.0, failed + 11 - time.monotonic()))
+                    _write(conn, "signed.csv")
+            finally:
+                assert server.stop() == 0, server.output()
+            assert fake.keys("bucket") == ["signed.csv"]
+    finally:
+        endpoint.close()
+    assert endpoint.requests == [
+        ("PUT", "/latest/api/token", "21600"),
+        ("PUT", "/latest/api/token", "21600"),
+        ("GET", _IMDS_ROLES, _IMDS_TOKEN),
+        ("GET", f"{_IMDS_ROLES}role", _IMDS_TOKEN),
+    ]

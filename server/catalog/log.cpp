@@ -546,6 +546,14 @@ std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
   return Head{.identity = IdentityOf(header), .clean = header.clean != 0};
 }
 
+bool Log::HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
+                    const std::string& snapshot) {
+  const auto scanned = ScanLog(
+    fs, dir, snapshot, [](std::span<uint8_t>, duckdb::StorageVersion) {},
+    [](Lsn, Lsn, std::span<uint8_t>, duckdb::StorageVersion) {});
+  return scanned.end != scanned.covered;
+}
+
 std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
                                         const std::string& snapshot) {
   const auto file = fs.OpenFile(snapshot, duckdb::FileFlags::FILE_FLAGS_READ);

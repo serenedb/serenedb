@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -171,6 +172,30 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
+
+
+def test_a_missing_location_of_an_empty_tablespace_only_warns(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+    shutil.rmtree(location)
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            conn.execute("DROP TABLESPACE idx")
+    finally:
+        again.stop()
+    assert (f"the tablespace location '{location}' does not exist and holds "
+            "no table or index" in again.output()), again.output()
+    assert not location.exists()
 
 
 def _files(conn: psycopg.Connection, names: list[str]) -> int:

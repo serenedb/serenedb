@@ -392,10 +392,7 @@ IndexTokenizers::IndexTokenizers(
 
 ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
   SDB_ASSERT(_config);
-  const auto& fields = _config->Tokenizers();
-  const auto it = fields.find(field_id);
-  SDB_ASSERT(it != fields.end());
-  const auto& field = it->second;
+  const auto& field = _config->TokenizerOf(field_id);
   if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{
               std::make_unique<irs::KeywordTokenizer>().release(),
@@ -407,12 +404,17 @@ ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
           .tokenizer_column = field.tokenizer_column};
 }
 
-duckdb::LogicalTypeId InvertedIndexConfig::ResolveTermType(
-  irs::field_id field_id, duckdb::LogicalTypeId values) const {
+const InvertedIndexConfig::FieldTokenizer& InvertedIndexConfig::TokenizerOf(
+  irs::field_id field_id) const {
   const auto it = _tokenizers.find(field_id);
   SDB_ASSERT(it != _tokenizers.end());
-  return it->second.tokenizer ? it->second.tokenizer->Config().term_type
-                              : values;
+  return it->second;
+}
+
+duckdb::LogicalTypeId InvertedIndexConfig::ResolveTermType(
+  irs::field_id field_id, duckdb::LogicalTypeId values) const {
+  const auto& field = TokenizerOf(field_id);
+  return field.tokenizer ? field.tokenizer->Config().term_type : values;
 }
 
 InvertedIndexConfig::InvertedIndexConfig(

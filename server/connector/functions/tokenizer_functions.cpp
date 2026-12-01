@@ -1223,14 +1223,10 @@ void ThrowUnmatchedCall(
   const auto& group = FindConstructorGroup(set.name.GetIdentifierName());
   const auto name = ConstructorName(group);
   const auto flat = group.FlatOptions();
-  const auto find = [&](std::string_view option) {
-    return absl::c_find_if(
-      flat, [&](const pg::OptionInfo& info) { return info.name == option; });
-  };
   for (const auto& [argument, type] : named_arguments) {
     const auto option = absl::AsciiStrToLower(argument.GetIdentifierName());
     const bool parameter =
-      find(option) != flat.end() ||
+      absl::c_find(flat, option) != flat.end() ||
       absl::c_any_of(set.functions, [&](const auto& function) {
         return function->GetSignature()
           .GetParameterIndexByName(argument)
@@ -1255,7 +1251,8 @@ void ThrowUnmatchedCall(
     ThrowNeedsAnalyzer(name);
   }
   for (const auto& [argument, type] : named_arguments) {
-    const auto info = find(absl::AsciiStrToLower(argument.GetIdentifierName()));
+    const auto info =
+      absl::c_find(flat, absl::AsciiStrToLower(argument.GetIdentifierName()));
     if (info == flat.end()) {
       continue;
     }
@@ -1513,10 +1510,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
     if (arg.HasName()) {
       const auto option =
         absl::AsciiStrToLower(arg.GetName().GetIdentifierName());
-      const auto info =
-        absl::c_find_if(flat, [&](const pg::OptionInfo& candidate) {
-          return candidate.name == option;
-        });
+      const auto info = absl::c_find(flat, option);
       if (info == flat.end()) {
         ThrowUnknownOption(*group, option);
       }

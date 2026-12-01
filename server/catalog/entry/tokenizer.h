@@ -38,9 +38,6 @@ namespace sdb::catalog {
 
 std::string PackTokenizerOptions(const irs::analysis::TokenizerOptions& config);
 
-std::string PackTokenizerOptions(
-  const irs::analysis::BoundTokenizerOptions& config);
-
 irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
                                                        std::string_view bytes);
 

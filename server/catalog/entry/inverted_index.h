@@ -212,9 +212,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };
-  using FieldTokenizers =
-    irs::containers::FlatHashMap<irs::field_id, FieldTokenizer>;
-  const FieldTokenizers& Tokenizers() const noexcept { return _tokenizers; }
+  const FieldTokenizer& TokenizerOf(irs::field_id field_id) const;
   duckdb::LogicalTypeId ResolveTermType(irs::field_id field_id,
                                         duckdb::LogicalTypeId values) const;
 
@@ -245,7 +243,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   bool _stores_expressions = false;
-  FieldTokenizers _tokenizers;
+  irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;
 };
 
 inline const duckdb::Value* FindOption(

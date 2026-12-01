@@ -39,11 +39,6 @@ std::string PackTokenizerOptions(
   return persistence::Pack(config);
 }
 
-std::string PackTokenizerOptions(
-  const irs::analysis::BoundTokenizerOptions& config) {
-  return persistence::Pack(config);
-}
-
 irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
                                                        std::string_view bytes) {
   return persistence::Unpack<irs::analysis::TokenizerOptions>(
@@ -51,7 +46,7 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 }
 
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
-  return absl::StrCat(std::string_view{"\0", 1}, PackTokenizerOptions(bound));
+  return absl::StrCat(std::string_view{"\0", 1}, persistence::Pack(bound));
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(

@@ -1,0 +1,22 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_shape_kw AS encode_geojson() | keyword();
+
+statement ok
+CREATE TABLE geo_shapes (pk INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+
+statement ok
+INSERT INTO geo_shapes VALUES (1, 'POINT(37.6 55.7)'), (2, 'POINT(0 0)');
+
+statement ok
+CREATE INDEX geo_shapes_idx ON geo_shapes USING inverted(pk, geo geo_shape_kw);
+
+statement ok
+VACUUM (FLUSH_TABLE) geo_shapes;
+
+query
+SELECT pk FROM geo_shapes_idx
+WHERE ST_Intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84'))
+ORDER BY pk;
+----
+pk
+1

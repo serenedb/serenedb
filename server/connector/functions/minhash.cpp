@@ -26,7 +26,6 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/function/function_set.hpp>
 #include <duckdb/function/scalar_function.hpp>
@@ -67,8 +66,7 @@ duckdb::unique_ptr<duckdb::FunctionData> MinHashBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("minhash: num_hashes must be a constant"));
   }
-  const auto value = duckdb::ExpressionExecutor::EvaluateScalar(
-    input.GetClientContext(), *args[1]);
+  const auto value = input.GetConstant(1);
   if (value.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("minhash: num_hashes must not be NULL"));

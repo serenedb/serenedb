@@ -56,19 +56,18 @@ void AddChatOptions(duckdb::FunctionSignature& signature) {
   AddOption(signature, "max_tokens", duckdb::LogicalType::INTEGER);
 }
 
-ChatConfig BindChat(duckdb::ClientContext& context, std::string_view fn,
-                    std::span<duckdb::unique_ptr<duckdb::Expression>> options,
-                    double default_temperature, EndpointRef& endpoint) {
+ChatConfig BindChat(const duckdb::BindFunctionInput& input, std::string_view fn,
+                    duckdb::idx_t options, double default_temperature,
+                    EndpointRef& endpoint) {
   endpoint = {
     .fn = std::string{fn},
     .api = &kChatApi,
-    .secret_name = FoldString(context, *options[1], fn, "secret_name"),
-    .model = FoldString(context, *options[0], fn, "model"),
+    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
+    .model = FoldString(input, options, fn, "model"),
   };
-  const auto temperature =
-    FoldArgument(context, *options[2], fn, "temperature");
-  const auto max_tokens = FoldArgument(context, *options[3], fn, "max_tokens");
-  LoadEndpoint(context, endpoint);
+  const auto temperature = FoldArgument(input, options + 2, fn, "temperature");
+  const auto max_tokens = FoldArgument(input, options + 3, fn, "max_tokens");
+  LoadEndpoint(input.GetClientContext(), endpoint);
   ChatConfig chat{
     .temperature =
       temperature ? temperature->GetValue<double>() : default_temperature,

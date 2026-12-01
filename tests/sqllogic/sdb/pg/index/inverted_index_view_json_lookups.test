@@ -99,5 +99,24 @@ statement ok
 DROP VIEW vjlk;
 
 
+# A value outside the index that does not convert fails the lookup as it fails a scan, instead of reading as NULL.
+statement ok
+COPY (SELECT ('{"id": 1, "name": "red fox", "qty": 5}' || chr(10) || '{"id": 2, "name": "red fox", "qty": "abc"}' || chr(10) || '{"id": 3, "name": "blue cat", "qty": 7}' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/vjlk_bad.json' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW vjlk_bad AS SELECT * FROM read_json('${__TEST_DIR__}/vjlk_bad.json', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'qty': 'INTEGER'});
+
+statement ok
+CREATE INDEX vjlk_bad_idx ON vjlk_bad USING inverted (name vjlk_en) INCLUDE (id);
+
+statement error Failed to cast value to numerical: "abc"
+SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('fox') ORDER BY id;
+
+
+statement ok
+DROP VIEW vjlk_bad;
+
+
 statement ok
 DROP TEXT SEARCH DICTIONARY vjlk_en;

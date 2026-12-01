@@ -199,3 +199,100 @@ DROP TEXT SEARCH DICTIONARY public.tn_deep
 
 statement ok
 DROP SCHEMA ${__DATABASE__}.tn_nest_${__DATABASE__} CASCADE
+
+
+# A dictionary binds the types its stages name in its own database, whichever
+# database the session that uses it first, or indexes with it, is in, and a
+# dictionary created from another database keeps the database of the type its
+# creator named.
+
+statement ok
+CREATE DATABASE tn_other_${__DATABASE__}
+
+
+statement ok
+CREATE TYPE public.tn_feel AS ENUM ('happy', 'sad')
+
+
+statement ok
+CREATE TYPE tn_other_${__DATABASE__}.public.tn_feel AS ENUM ('ok', 'happy')
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_feel_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+CREATE TABLE public.tn_feelings (id INTEGER PRIMARY KEY, w VARCHAR)
+
+
+statement ok
+USE tn_other_${__DATABASE__}
+
+
+query
+SELECT ts_lexize('${__DATABASE__}.public.tn_feel_dict', 'happy') AS feel;
+----
+feel
+{happy}
+
+
+statement ok
+CREATE INDEX tn_feelings_idx ON ${__DATABASE__}.public.tn_feelings USING inverted (id, w tn_feel_dict)
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ${__DATABASE__}.public.tn_far_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+query
+SELECT ts_lexize('tn_feel_dict', 'sad') AS feel;
+----
+feel
+{sad}
+
+
+query
+SELECT ts_lexize('tn_far_dict', 'ok') AS far;
+----
+far
+{ok}
+
+
+statement ok
+INSERT INTO tn_feelings VALUES (1, 'sad')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tn_feelings
+
+
+query
+SELECT id FROM tn_feelings_idx WHERE w @@ 'sad' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+DROP TABLE tn_feelings CASCADE
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_far_dict
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_feel_dict
+
+
+statement ok
+DROP TYPE public.tn_feel
+
+
+statement ok
+DROP DATABASE tn_other_${__DATABASE__}

@@ -76,28 +76,16 @@ class CopyBatchBuilder {
   std::unique_ptr<CopyBatch> Take();
 
  private:
-  enum class Field : uint8_t {
-    Count,
-    Length,
-    Data,
-  };
-
   bool Full() const noexcept { return _batch && _batch->bytes >= _target; }
   CopyBatch& Current();
   bool FeedBinary(std::string_view bytes, bool stable);
-  bool Gather(std::string_view bytes, size_t& pos, size_t need);
+  void EndAt(std::string_view bytes, size_t pos, BinaryStop stop);
 
   const CopyBatchFormat _format;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
   std::string _partial;
-  std::array<char, 4> _scratch{};
-  size_t _have = 0;
-  size_t _skip = 0;
-  size_t _field = 0;
-  size_t _fields = 0;
   size_t _expected_fields = 0;
-  Field _state = Field::Count;
   bool _open = false;
   bool _ended = false;
 };

@@ -152,132 +152,67 @@ bool CopyBatchBuilder::Feed(std::string_view bytes, bool stable) {
   return AddRows(bytes, stable);
 }
 
-bool CopyBatchBuilder::Gather(std::string_view bytes, size_t& pos,
-                              size_t need) {
-  const auto take = std::min(need - _have, bytes.size() - pos);
-  std::memcpy(_scratch.data() + _have, bytes.data() + pos, take);
-  _have += take;
-  pos += take;
-  return _have == need;
+void CopyBatchBuilder::EndAt(std::string_view bytes, size_t pos,
+                             BinaryStop stop) {
+  switch (stop) {
+    case BinaryStop::Trailer:
+      if (pos + sizeof(int16_t) != bytes.size()) {
+        ThrowCopyFormat("received copy data after EOF marker");
+      }
+      _partial.clear();
+      _open = false;
+      _ended = true;
+      return;
+    case BinaryStop::NegativeCount:
+      ThrowBinaryFieldCount(
+        static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos)),
+        _expected_fields);
+    case BinaryStop::NegativeLength:
+      ThrowCopyFormat("invalid field size");
+    case BinaryStop::Row:
+    case BinaryStop::More:
+    case BinaryStop::Width:
+      return;
+  }
 }
 
 bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
-  size_t pos = 0;
   if (_ended) {
     if (!bytes.empty()) {
       ThrowCopyFormat("received copy data after EOF marker");
     }
     return false;
   }
-  constexpr size_t kNone = std::string_view::npos;
-  size_t row_begin = _open ? kNone : pos;
-  size_t run_begin = kNone;
-  size_t run_end = kNone;
-  const auto complete = [&] {
-    if (row_begin == kNone) {
-      _partial.append(bytes.data(), pos);
-      Current().AddOwned(std::exchange(_partial, {}));
-    } else {
-      if (run_begin == kNone) {
-        run_begin = row_begin;
-      }
-      run_end = pos;
+  size_t pos = 0;
+  if (_open) {
+    const size_t had = _partial.size();
+    _partial.append(bytes);
+    size_t end = 0;
+    const auto stop = StepBinaryRow(_partial, end, {});
+    if (stop == BinaryStop::More) {
+      return false;
     }
+    if (stop != BinaryStop::Row) {
+      EndAt(_partial, 0, stop);
+      return false;
+    }
+    pos = end - had;
+    _partial.resize(end);
+    Current().AddOwned(std::exchange(_partial, {}));
     _open = false;
-    row_begin = pos;
-  };
-  while (pos < bytes.size()) {
-    if (!_open) {
-      const auto from = pos;
-      WalkBinaryRows(bytes, pos, bytes.size());
-      if (pos != from) {
-        if (run_begin == kNone) {
-          run_begin = from;
-        }
-        run_end = pos;
-        row_begin = pos;
-        continue;
-      }
-      _open = true;
-      _state = Field::Count;
-      _have = 0;
-      row_begin = pos;
-    }
-    switch (_state) {
-      case Field::Count: {
-        if (!Gather(bytes, pos, sizeof(int16_t))) {
-          break;
-        }
-        const auto fields =
-          static_cast<int16_t>(absl::big_endian::Load16(_scratch.data()));
-        if (fields == kPgCopyTrailer) {
-          if (pos != bytes.size()) {
-            ThrowCopyFormat("received copy data after EOF marker");
-          }
-          _partial.clear();
-          _open = false;
-          _ended = true;
-          return run_begin != kNone &&
-                 AddRows(bytes.substr(run_begin, run_end - run_begin), stable);
-        }
-        if (fields < 0) {
-          ThrowBinaryFieldCount(fields, _expected_fields);
-        }
-        _fields = static_cast<size_t>(fields);
-        _field = 0;
-        _have = 0;
-        _state = Field::Length;
-        if (_fields == 0) {
-          complete();
-        }
-        break;
-      }
-      case Field::Length: {
-        if (!Gather(bytes, pos, sizeof(int32_t))) {
-          break;
-        }
-        const auto length =
-          static_cast<int32_t>(absl::big_endian::Load32(_scratch.data()));
-        _have = 0;
-        if (length == kPgCopyNull || length == 0) {
-          if (++_field == _fields) {
-            complete();
-          }
-          break;
-        }
-        if (length < 0) {
-          ThrowCopyFormat("invalid field size");
-        }
-        _skip = static_cast<size_t>(length);
-        _state = Field::Data;
-        break;
-      }
-      case Field::Data: {
-        const auto take = std::min(_skip, bytes.size() - pos);
-        _skip -= take;
-        pos += take;
-        if (_skip != 0) {
-          break;
-        }
-        _state = Field::Length;
-        if (++_field == _fields) {
-          complete();
-        }
-        break;
-      }
-    }
   }
+  const size_t from = pos;
+  const auto stop = WalkBinaryRows(bytes, pos, bytes.size());
   const bool viewed =
-    run_begin != kNone &&
-    AddRows(bytes.substr(run_begin, run_end - run_begin), stable);
-  if (!_open) {
+    pos != from && AddRows(bytes.substr(from, pos - from), stable);
+  if (stop == BinaryStop::More) {
+    if (pos != bytes.size()) {
+      _open = true;
+      _partial.assign(bytes.substr(pos));
+    }
     return viewed;
   }
-  if (row_begin == kNone) {
-    _partial.append(bytes);
-  } else {
-    _partial.assign(bytes.substr(row_begin));
-  }
+  EndAt(bytes, pos, stop);
   return viewed;
 }
 
@@ -285,8 +220,12 @@ void CopyBatchBuilder::Finish() {
   if (_format != CopyBatchFormat::Binary || !_open) {
     return;
   }
-  if (_state != Field::Count && _fields != _expected_fields) {
-    ThrowBinaryFieldCount(static_cast<int16_t>(_fields), _expected_fields);
+  if (_partial.size() >= sizeof(int16_t)) {
+    const auto fields =
+      static_cast<int16_t>(absl::big_endian::Load16(_partial.data()));
+    if (static_cast<size_t>(fields) != _expected_fields) {
+      ThrowBinaryFieldCount(fields, _expected_fields);
+    }
   }
   ThrowCopyFormat("unexpected EOF in COPY data");
 }

@@ -255,35 +255,37 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       duckdb::DataTable::VerifyRowConstraint(context.client, _table,
                                              *constraint, row);
     }
-    const auto reader = gstate.sdb_txn->SearchTxn()
-                          .PinnedVersion(context.client, *gstate.table.store)
-                          .Segments();
-    const auto positions =
-      chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
-    auto& order = lstate.segment_rows.order;
-    order.clear();
-    for (duckdb::idx_t i = 0; i < num_rows; ++i) {
-      order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
-                         static_cast<duckdb::sel_t>(i));
-    }
-    absl::c_sort(order);
-    if (!lstate.patches) {
-      std::vector<search::SegmentPatchBuilder::Column> columns;
-      columns.reserve(gstate.patched.size());
-      for (const auto& column : gstate.patched) {
-        columns.push_back({.field = column.field, .type = column.type});
+    if (!gstate.patched.empty()) {
+      const auto reader = gstate.sdb_txn->SearchTxn()
+                            .PinnedVersion(context.client, *gstate.table.store)
+                            .Segments();
+      const auto positions =
+        chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
+      auto& order = lstate.segment_rows.order;
+      order.clear();
+      for (duckdb::idx_t i = 0; i < num_rows; ++i) {
+        order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
+                           static_cast<duckdb::sel_t>(i));
       }
-      lstate.patches.emplace(std::move(columns));
-    }
-    search::ForEachSegmentRows(
-      reader, lstate.segment_rows,
-      [&](uint64_t segment, std::span<const uint64_t> rows,
-          const duckdb::SelectionVector& sel) {
-        lstate.patches->Add(segment, rows, [&](size_t c) {
-          return duckdb::Vector{chunk.data[gstate.patched[c].input], sel,
-                                rows.size()};
+      absl::c_sort(order);
+      if (!lstate.patches) {
+        std::vector<search::SegmentPatchBuilder::Column> columns;
+        columns.reserve(gstate.patched.size());
+        for (const auto& column : gstate.patched) {
+          columns.push_back({.field = column.field, .type = column.type});
+        }
+        lstate.patches.emplace(std::move(columns));
+      }
+      search::ForEachSegmentRows(
+        reader, lstate.segment_rows,
+        [&](uint64_t segment, std::span<const uint64_t> rows,
+            const duckdb::SelectionVector& sel) {
+          lstate.patches->Add(segment, rows, [&](size_t c) {
+            return duckdb::Vector{chunk.data[gstate.patched[c].input], sel,
+                                  rows.size()};
+          });
         });
-      });
+    }
     if (lstate.returned) {
       duckdb::DataChunk new_row;
       new_row.InitializeEmpty(gstate.table.types);

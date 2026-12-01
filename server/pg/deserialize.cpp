@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -1453,6 +1454,8 @@ bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
     return false;
   }
   VectorSink sink{child, index};
+  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
+  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
   return fn(ctx, body, sink);
 }
 

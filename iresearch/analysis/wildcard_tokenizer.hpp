@@ -54,6 +54,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
+  static duckdb::LogicalTypeId ResolvePatternTermType(
+    const Options& options, duckdb::LogicalTypeId input);
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_wildcard_ngrams";

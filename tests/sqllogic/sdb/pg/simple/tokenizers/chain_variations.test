@@ -212,24 +212,17 @@ statement error pipeline: stage 0 produces a per-document store blob
 CREATE TEXT SEARCH DICTIONARY wildcard_then_filter AS generate_wildcard_ngrams(split_text_csv(' '), 3) | remove_stopwords(['quick']);
 
 statement error
-CREATE TEXT SEARCH DICTIONARY wildcard_then_keyword_norm AS generate_wildcard_ngrams(keyword(), 3) | keyword() WITH (frequency, norm);
-----
-db error: ERROR: the 'norm' feature cannot be combined with an analyzer that stores a per-document blob
-HINT: norm and the stored blob share one synthetic column; drop the 'norm' feature.
-
-
-statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_then_identity_norm AS generate_wildcard_ngrams(keyword(), 3) | (lambda x: x) WITH (frequency, norm);
 ----
-db error: ERROR: the 'norm' feature cannot be combined with an analyzer that stores a per-document blob
-HINT: norm and the stored blob share one synthetic column; drop the 'norm' feature.
+db error: ERROR: Unsupported index features are specified: norm
+HINT: generate_wildcard_ngrams supports frequency, position.
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY geo_then_identity_norm AS encode_geojson(coding := 's2point') | (lambda x: x) WITH (frequency, norm);
 ----
-db error: ERROR: the 'norm' feature cannot be combined with an analyzer that stores a per-document blob
-HINT: norm and the stored blob share one synthetic column; drop the 'norm' feature.
+db error: ERROR: Unsupported index features are specified: frequency, norm
+HINT: encode_geojson supports no index features.
 
 
 statement ok

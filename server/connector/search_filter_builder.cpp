@@ -393,13 +393,8 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
 }
 
 bool TermsAreBytes(const SearchColumnInfo& info) {
-  const auto& analyzer = *info.tokenizer.analyzer;
-  if (analyzer.type() == irs::Type<irs::analysis::WildcardTokenizer>::id()) {
-    return irs::utils::downCast<irs::analysis::WildcardTokenizer>(analyzer)
-      .BinaryTerms();
-  }
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
-  return (pool ? pool->Config().term_type
+  return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
                : ElementType(info.logical_type).id()) ==
          duckdb::LogicalTypeId::BLOB;
 }

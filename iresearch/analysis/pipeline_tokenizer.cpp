@@ -513,13 +513,23 @@ TokenizerOptions PipelineTokenizer::Bind(Options def,
     }
     auto bound = BindConfig(std::move(*child), stage_input, ctx);
     stage_input = duckdb::LogicalType{bound.term_type};
-    if (!out.children.empty() && TraitsOf(bound).keyword) {
-      continue;
-    }
-    out.children.emplace_back(
-      std::make_unique<TokenizerOptions>(std::move(bound)));
+    AppendStage(out.children,
+                std::make_unique<TokenizerOptions>(std::move(bound)));
+  }
+  if (out.children.size() == 1) {
+    return std::move(*out.children.front());
   }
   return {.config = std::move(out), .term_type = stage_input.id()};
+}
+
+void PipelineTokenizer::AppendStage(
+  std::vector<std::unique_ptr<TokenizerOptions>>& stages,
+  std::unique_ptr<TokenizerOptions> stage) {
+  SDB_ASSERT(stage);
+  if (!stages.empty() && TraitsOf(*stage).keyword) {
+    return;
+  }
+  stages.push_back(std::move(stage));
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,

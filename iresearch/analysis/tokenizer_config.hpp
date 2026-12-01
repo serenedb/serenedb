@@ -113,6 +113,27 @@ inline TokenTraits TraitsOf(const TokenizerOptions& bound) {
                     bound.config);
 }
 
+template<typename Options>
+duckdb::LogicalTypeId ResolvePatternTermType(const Options& /*options*/,
+                                             const TokenizerOptions& bound) {
+  return bound.term_type;
+}
+
+template<typename Options>
+  requires requires(const Options& options, duckdb::LogicalTypeId input) {
+    Options::Owner::ResolvePatternTermType(options, input);
+  }
+duckdb::LogicalTypeId ResolvePatternTermType(const Options& options,
+                                             const TokenizerOptions& bound) {
+  return Options::Owner::ResolvePatternTermType(options, bound.input);
+}
+
+inline duckdb::LogicalTypeId PatternTermTypeOf(const TokenizerOptions& bound) {
+  return std::visit(
+    [&](const auto& options) { return ResolvePatternTermType(options, bound); },
+    bound.config);
+}
+
 TokenizerOptions Clone(const TokenizerOptions& cfg);
 
 BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);

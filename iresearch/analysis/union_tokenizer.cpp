@@ -54,8 +54,7 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
     }
-    child = std::make_unique<TokenizerOptions>(
-      BindConfig(std::move(*child), input, ctx));
+    BindChild(child, input, ctx);
     if (term_type != child->term_type) {
       term_type = duckdb::LogicalTypeId::BLOB;
     }
@@ -65,13 +64,8 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
 
 Tokenizer::ptr UnionTokenizer::Make(const Options& options,
                                     const MakeContext& ctx) {
-  std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(options.children.size());
-  for (const auto& child : options.children) {
-    SDB_ASSERT(child);
-    live_children.push_back(CreateTokenizer(*child, ctx.cache));
-  }
-  return std::make_unique<UnionTokenizer>(std::move(live_children));
+  return std::make_unique<UnionTokenizer>(
+    CreateTokenizers(options.children, ctx.cache));
 }
 
 struct UnionTokenizer::SubSink {

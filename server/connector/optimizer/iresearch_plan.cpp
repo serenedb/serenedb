@@ -52,6 +52,7 @@
 #include <duckdb/planner/operator/logical_order.hpp>
 #include <duckdb/planner/operator/logical_projection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
@@ -72,7 +73,6 @@
 
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
-#include "connector/common.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_offsets.h"
@@ -455,7 +455,7 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
   const bool array = type.id() == duckdb::LogicalTypeId::ARRAY;
   const bool floats =
     (array || type.id() == duckdb::LogicalTypeId::LIST) &&
-    connector::ElementType(type).id() == duckdb::LogicalTypeId::FLOAT;
+    irs::analysis::ElementType(type).id() == duckdb::LogicalTypeId::FLOAT;
   duckdb::optional<duckdb::Value> casted;
   if (!floats) {
     casted = folded.DefaultTryCastAs(

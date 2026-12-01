@@ -30,6 +30,7 @@
 #include <memory>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/analysis/scan_sink.hpp"
@@ -271,6 +272,17 @@ class TypedTokenizer : public Tokenizer {
   using Tokenizer::Fill;
   using Tokenizer::FillTokens;
   using Tokenizer::Tokenizer;
+
+  template<typename Self = Impl>
+  static ptr Make(const typename Self::Options& options,
+                  const MakeContext& ctx) {
+    if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
+                                          const MakeContext&>) {
+      return std::make_unique<Self>(options, ctx);
+    } else {
+      return std::make_unique<Self>(options);
+    }
+  }
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Impl>::id();

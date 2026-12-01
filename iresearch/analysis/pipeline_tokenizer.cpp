@@ -61,11 +61,12 @@ constexpr TokenTraits Chain(TokenTraits chain,
   return chain;
 }
 
-TokenTraits ChainTraits(std::span<const Tokenizer::ptr> stages) {
+template<typename Stages, typename TraitsOfStage>
+TokenTraits ChainTraits(const Stages& stages, TraitsOfStage traits_of) {
   SDB_ASSERT(!stages.empty());
-  auto traits = stages.front()->Traits();
-  for (const auto& stage : stages.subspan(1)) {
-    traits = Chain(traits, stage->Traits());
+  auto traits = traits_of(stages.front());
+  for (const auto& stage : std::span{stages}.subspan(1)) {
+    traits = Chain(traits, traits_of(stage));
   }
   return traits;
 }
@@ -73,7 +74,8 @@ TokenTraits ChainTraits(std::span<const Tokenizer::ptr> stages) {
 }  // namespace
 
 PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
-  : Tokenizer{ChainTraits(options)} {
+  : Tokenizer{ChainTraits(
+      options, [](const Tokenizer::ptr& stage) { return stage->Traits(); })} {
   // One visit per stage: validate it against what the stage before it
   // produces and classify it into the segment being built.
   SDB_ASSERT(options.size() > 1);
@@ -469,14 +471,7 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
 
 Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
-  std::vector<Tokenizer::ptr> stages;
-  stages.reserve(options.children.size());
-  for (const auto& child : options.children) {
-    SDB_ASSERT(child);
-    auto tokenizer = CreateTokenizer(*child, ctx.cache);
-    SDB_ENSURE(tokenizer);
-    stages.emplace_back(std::move(tokenizer));
-  }
+  auto stages = CreateTokenizers(options.children, ctx.cache);
   if (stages.empty()) {
     return std::make_unique<EmptyTokenizer>();
   }
@@ -490,11 +485,8 @@ TokenTraits PipelineTokenizer::ResolveTraits(const Options& options) {
   if (options.children.empty()) {
     return {};
   }
-  auto traits = TraitsOf(*options.children.front());
-  for (const auto& child : std::span{options.children}.subspan(1)) {
-    traits = Chain(traits, TraitsOf(*child));
-  }
-  return traits;
+  return ChainTraits(options.children,
+                     [](const auto& child) { return TraitsOf(*child); });
 }
 
 TokenizerOptions PipelineTokenizer::Bind(Options def,

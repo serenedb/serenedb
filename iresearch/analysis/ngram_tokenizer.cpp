@@ -58,11 +58,6 @@ NGramTokenizer::NGramTokenizer(Options options)
   _kernel = KernelFor(_options);
 }
 
-Tokenizer::ptr NGramTokenizer::Make(const Options& opts,
-                                    const MakeContext& /*ctx*/) {
-  return std::make_unique<NGramTokenizer>(opts);
-}
-
 std::tuple<bool, NGramTokenizer::Kernel, bool> NGramTokenizer::PrepareBatch(
   BlockTraits traits) const {
   return {PlainFill(_options), _kernel,

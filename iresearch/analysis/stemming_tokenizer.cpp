@@ -40,11 +40,6 @@ StemmingTokenizer::StemmingTokenizer(const Options& options)
   _stemmer = make_stemmer_ptr(language.c_str(), nullptr);
 }
 
-Tokenizer::ptr StemmingTokenizer::Make(const Options& opts,
-                                       const MakeContext& /*ctx*/) {
-  return std::make_unique<StemmingTokenizer>(opts);
-}
-
 template<TokenLayout Layout, typename Sink>
 IRS_FORCE_INLINE void EmitStem(const duckdb::string_t& stem, Sink& sink) {
   if (stem.IsInlined()) [[likely]] {

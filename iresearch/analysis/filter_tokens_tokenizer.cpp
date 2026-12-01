@@ -33,11 +33,6 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr FilterTokensTokenizer::Make(const Options& options,
-                                           const MakeContext& ctx) {
-  return std::make_unique<FilterTokensTokenizer>(options, ctx);
-}
-
 TokenizerOptions FilterTokensTokenizer::Bind(Options def,
                                              const duckdb::LogicalType& input,
                                              BindContext& ctx) {

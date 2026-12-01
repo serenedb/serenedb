@@ -28,6 +28,7 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -818,7 +819,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
   }
 
   if (is_list_or_array) {
-    const auto child_kind = term_dict::IndexedKind(ElementType(type));
+    const auto child_kind =
+      term_dict::IndexedKind(irs::analysis::ElementType(type));
     const duckdb::idx_t array_size =
       (kind == duckdb::LogicalTypeId::ARRAY ? duckdb::ArrayType::GetSize(type)
                                             : 0);

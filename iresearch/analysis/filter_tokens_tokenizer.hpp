@@ -47,7 +47,6 @@ class FilterTokensTokenizer final
   };
   static constexpr TokenTraits kTraits{
     .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
-  static ptr Make(const Options& options, const MakeContext& ctx);
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
 

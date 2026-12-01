@@ -36,7 +36,6 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
   };
 
   static constexpr TokenTraits kTraits{.offsets = true};
-  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "strip_html";

@@ -43,7 +43,6 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   };
 
   static constexpr TokenTraits kTraits{};
-  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit SparseNGramTokenizer(Options options);
 

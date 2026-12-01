@@ -39,6 +39,7 @@
 #include <duckdb/planner/expression/bound_operator_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -388,14 +389,15 @@ NullMarker NullMarkerOf(const SearchColumnInfo& info) {
 
 duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
-  return duckdb::LogicalType{pool ? pool->Config().input
-                                  : ElementType(info.logical_type).id()};
+  return duckdb::LogicalType{
+    pool ? pool->Config().input
+         : irs::analysis::ElementType(info.logical_type).id()};
 }
 
 bool TermsAreBytes(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
-               : ElementType(info.logical_type).id()) ==
+               : irs::analysis::ElementType(info.logical_type).id()) ==
          duckdb::LogicalTypeId::BLOB;
 }
 
@@ -2605,7 +2607,7 @@ const SearchColumnInfo* LookupColumnRef(
   if (!info) {
     return nullptr;
   }
-  info->logical_type = ElementType(info->logical_type);
+  info->logical_type = irs::analysis::ElementType(info->logical_type);
   return &ctx.column_cache.emplace(ref.Binding(), std::move(info.value()))
             .first->second;
 }
@@ -2766,12 +2768,12 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     return nullptr;
   }
 
-  info->logical_type = ElementType(info->logical_type);
+  info->logical_type = irs::analysis::ElementType(info->logical_type);
 
   if (matched_unwrapped && unwrapped.override_type) {
     auto cast_type = *unwrapped.override_type;
     if (info->layout == irs::DictLayout::JsonList) {
-      cast_type = ElementType(cast_type);
+      cast_type = irs::analysis::ElementType(cast_type);
     }
     if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
       if (cast_type != info->logical_type) {

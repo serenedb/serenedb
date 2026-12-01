@@ -86,9 +86,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
-    for (auto& link : _links) {
-      link->writer.Discard();
-    }
+    DiscardLinks();
   }
 
   size_t MemoryUsage() const noexcept final {

@@ -22,7 +22,6 @@
 
 #include <absl/strings/ascii.h>
 #include <re2/regexp.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <span>
@@ -31,6 +30,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
+#include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::analysis::delim {
@@ -43,9 +43,7 @@ bool AppendLiteral(std::span<const re2::Rune> runes, bool fold_case,
                       absl::ascii_isalpha(static_cast<unsigned char>(rune)))) {
       return false;
     }
-    char buf[re2::UTFmax];
-    literal.append(reinterpret_cast<const byte_type*>(buf),
-                   re2::runetochar(buf, &rune));
+    AppendRune(literal, rune, false);
   }
   return true;
 }
@@ -99,9 +97,7 @@ PatternFinder SplitOnRunes(re2::CharClass& cc) {
       return {};
     }
     for (auto r = range.lo; r <= range.hi; ++r) {
-      char buf[re2::UTFmax];
-      delimiters.emplace_back(reinterpret_cast<const byte_type*>(buf),
-                              re2::runetochar(buf, &r));
+      AppendRune(delimiters.emplace_back(), r, false);
     }
   }
   if (delimiters.empty()) {

@@ -47,6 +47,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -178,15 +179,9 @@ duckdb::unique_ptr<duckdb::Expression> AsTokens(
   const auto id = type.id();
   const bool list =
     id == duckdb::LogicalTypeId::LIST || id == duckdb::LogicalTypeId::ARRAY;
-  const auto element = id == duckdb::LogicalTypeId::LIST
-                         ? duckdb::ListType::GetChildType(type).id()
-                       : id == duckdb::LogicalTypeId::ARRAY
-                         ? duckdb::ArrayType::GetChildType(type).id()
-                         : id;
-  const duckdb::LogicalType term{element == duckdb::LogicalTypeId::BLOB
-                                   ? duckdb::LogicalTypeId::BLOB
-                                   : duckdb::LogicalTypeId::VARCHAR};
-  if (id != duckdb::LogicalTypeId::ARRAY && element == term.id()) {
+  const auto term = ResolveTokenType(type);
+  if (id != duckdb::LogicalTypeId::ARRAY &&
+      ElementType(type).id() == term.id()) {
     return bound;
   }
   return duckdb::BoundCastExpression::AddCastToType(
@@ -375,6 +370,22 @@ struct SqlCall {
   Node root;
 };
 
+namespace {
+
+std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
+                                  BoundSqlExpression& expression,
+                                  std::string_view owner,
+                                  const duckdb::LogicalType& input) {
+  const auto& expr = expression.Get(ctx, owner);
+  try {
+    return std::make_unique<SqlCall>(ctx, expr, input);
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(owner, e);
+  }
+}
+
+}  // namespace
+
 BoundSql BindSql(BindContext& ctx, std::string_view owner,
                  std::string_view text, const duckdb::LogicalType& input,
                  absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
@@ -453,20 +464,13 @@ TokenizerOptions SqlTokenizer::Bind(Options def,
     return AsTokens(ctx.client, std::move(expr));
   });
   def.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
-  const auto term_type = def.list
-                           ? duckdb::ListType::GetChildType(bound.type).id()
-                           : bound.type.id();
+  const auto term_type = ElementType(bound.type).id();
   def.bound = std::move(bound.expression);
   return {.config = std::move(def), .term_type = term_type};
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {
-  const auto& expr = _expression->Get(ctx, type_name());
-  try {
-    _call = std::make_unique<SqlCall>(ctx, expr, _input);
-  } catch (const std::exception& e) {
-    irs::pg::ThrowWithContext(type_name(), e);
-  }
+  _call = BindCall(ctx, *_expression, type_name(), _input);
 }
 
 void SqlTokenizer::Unbind() noexcept { _call.reset(); }
@@ -545,12 +549,7 @@ SqlPredicate::SqlPredicate(std::string_view owner,
 SqlPredicate::~SqlPredicate() = default;
 
 void SqlPredicate::Bind(duckdb::ClientContext& ctx) {
-  const auto& expr = _expression->Get(ctx, _owner);
-  try {
-    _call = std::make_unique<SqlCall>(ctx, expr, _input);
-  } catch (const std::exception& e) {
-    irs::pg::ThrowWithContext(_owner, e);
-  }
+  _call = BindCall(ctx, *_expression, _owner, _input);
 }
 
 void SqlPredicate::Unbind() noexcept { _call.reset(); }

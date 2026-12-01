@@ -21,9 +21,11 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "classification_tokenizer.hpp"
 #include "collation_tokenizer.hpp"
@@ -153,8 +155,34 @@ inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
     bound.config);
 }
 
+inline Tokenizer::ptr CreateTokenizer(
+  const std::unique_ptr<TokenizerOptions>& bound,
+  duckdb::SharedObjectCache& cache) {
+  return bound ? CreateTokenizer(*bound, cache) : nullptr;
+}
+
+inline std::vector<Tokenizer::ptr> CreateTokenizers(
+  std::span<const std::unique_ptr<TokenizerOptions>> children,
+  duckdb::SharedObjectCache& cache) {
+  std::vector<Tokenizer::ptr> tokenizers;
+  tokenizers.reserve(children.size());
+  for (const auto& child : children) {
+    SDB_ASSERT(child);
+    auto tokenizer = CreateTokenizer(*child, cache);
+    SDB_ENSURE(tokenizer);
+    tokenizers.push_back(std::move(tokenizer));
+  }
+  return tokenizers;
+}
+
 BoundTokenizerOptions BindConfig(TokenizerOptions definition,
                                  const duckdb::LogicalType& input,
                                  BindContext& ctx);
+
+inline void BindChild(std::unique_ptr<TokenizerOptions>& child,
+                      const duckdb::LogicalType& input, BindContext& ctx) {
+  child = std::make_unique<TokenizerOptions>(
+    BindConfig(std::move(*child), input, ctx));
+}
 
 }  // namespace irs::analysis

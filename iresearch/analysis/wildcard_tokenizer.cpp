@@ -36,12 +36,9 @@ Tokenizer::ptr WildcardTokenizer::Make(const Options& options,
                                        const MakeContext& ctx) {
   const bool binary_terms =
     ResolvePatternTermType(options, ctx.input) == duckdb::LogicalTypeId::BLOB;
-  Tokenizer::ptr base;
-  if (options.base_analyzer) {
-    base = CreateTokenizer(*options.base_analyzer, ctx.cache);
-  }
-  return std::make_unique<WildcardTokenizer>(std::move(base),
-                                             options.ngram_size, binary_terms);
+  return std::make_unique<WildcardTokenizer>(
+    CreateTokenizer(options.base_analyzer, ctx.cache), options.ngram_size,
+    binary_terms);
 }
 
 duckdb::LogicalTypeId WildcardTokenizer::ResolvePatternTermType(
@@ -54,8 +51,7 @@ TokenizerOptions WildcardTokenizer::Bind(Options def,
                                          BindContext& ctx) {
   TextOrBytes(type_name(), input);
   if (def.base_analyzer) {
-    def.base_analyzer = std::make_unique<TokenizerOptions>(
-      BindConfig(std::move(*def.base_analyzer), input, ctx));
+    BindChild(def.base_analyzer, input, ctx);
   }
   return {.config = std::move(def), .term_type = duckdb::LogicalTypeId::BLOB};
 }

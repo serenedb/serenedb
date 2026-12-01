@@ -52,7 +52,6 @@ class SplitByNonAlphaTokenizer final
             .stable = opts.case_convert == Case::None,
             .keeps_ascii = true};
   }
-  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit SplitByNonAlphaTokenizer(Options opts) noexcept
     : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}

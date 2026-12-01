@@ -30,11 +30,8 @@ namespace irs::analysis {
 
 Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
                                       const MakeContext& ctx) {
-  Tokenizer::ptr base;
-  if (options.base_analyzer) {
-    base = CreateTokenizer(*options.base_analyzer, ctx.cache);
-  }
-  return std::make_unique<ShingleTokenizer>(std::move(base), options);
+  return std::make_unique<ShingleTokenizer>(
+    CreateTokenizer(options.base_analyzer, ctx.cache), options);
 }
 
 TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
@@ -50,8 +47,7 @@ TokenizerOptions ShingleTokenizer::Bind(Options def,
     return {.config = std::move(def),
             .term_type = TextOrBytes(type_name(), input)};
   }
-  def.base_analyzer = std::make_unique<TokenizerOptions>(
-    BindConfig(std::move(*def.base_analyzer), input, ctx));
+  BindChild(def.base_analyzer, input, ctx);
   const auto term_type = def.base_analyzer->term_type;
   return {.config = std::move(def), .term_type = term_type};
 }

@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <span>
@@ -35,16 +34,5 @@ namespace sdb::connector {
 // Measured empirically: below 4 MiB per worker, a worker's own insert state (a
 // search segment, a DuckDB batch) costs more than parallel parsing saves.
 inline constexpr size_t kInsertBytesPerWorker = 4 << 20;
-
-inline const duckdb::LogicalType& ElementType(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::LIST:
-      return duckdb::ListType::GetChildType(type);
-    case duckdb::LogicalTypeId::ARRAY:
-      return duckdb::ArrayType::GetChildType(type);
-    default:
-      return type;
-  }
-}
 
 }  // namespace sdb::connector

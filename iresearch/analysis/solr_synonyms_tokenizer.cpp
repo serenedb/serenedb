@@ -21,10 +21,8 @@
 #include "solr_synonyms_tokenizer.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/common/crypto/md5.hpp>
 #include <string_view>
 #include <utility>
 
@@ -135,15 +133,7 @@ SolrSynonymsTokenizer::MakeState(std::string text) {
 
 Tokenizer::ptr SolrSynonymsTokenizer::Make(const Options& opts,
                                            const MakeContext& ctx) {
-  duckdb::MD5Context digest;
-  digest.Add(opts.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  const auto key =
-    absl::StrCat(State::ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-  auto state = ctx.cache.GetOrBuild<State>(
-    key, [&] { return MakeState(opts.synonyms_text); });
-  return std::make_unique<SolrSynonymsTokenizer>(std::move(state));
+  return MakeSynonyms<SolrSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

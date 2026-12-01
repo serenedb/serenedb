@@ -65,7 +65,6 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   static constexpr std::string_view type_name() noexcept {
     return "generate_ngrams";
   }
-  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit NGramTokenizer(Options options);
 

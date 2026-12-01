@@ -122,11 +122,6 @@ const FillHashesFn kFillHashes = ResolveFillHashes();
 
 }  // namespace
 
-Tokenizer::ptr SparseNGramTokenizer::Make(const Options& opts,
-                                          const MakeContext& /*ctx*/) {
-  return std::make_unique<SparseNGramTokenizer>(opts);
-}
-
 SparseNGramTokenizer::SparseNGramTokenizer(Options options)
   : TypedTokenizer{kTraits}, _options(options) {
   _options.max_ngram_length = std::max<size_t>(_options.max_ngram_length, 3);

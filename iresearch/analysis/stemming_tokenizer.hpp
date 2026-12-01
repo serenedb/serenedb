@@ -48,7 +48,6 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
     .offsets = true,
     .keeps_ascii = true,
   };
-  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "stem_words";

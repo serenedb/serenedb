@@ -46,6 +46,7 @@
 #include "iresearch/search/filters/regexp_filter.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
+#include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -745,8 +746,8 @@ struct ParserContext {
     if (similarity <= 0.F) {
       return 0;
     }
-    const auto length = static_cast<float>(
-      Bytes() ? value.size() : irs::utf8_utils::Length(value));
+    const auto length =
+      static_cast<float>(irs::LevenshteinAcceptor::Length(value, Bytes()));
     return std::min(static_cast<int>((1.F - similarity) * length), kMaxEdits);
   }
 

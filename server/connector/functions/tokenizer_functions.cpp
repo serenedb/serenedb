@@ -60,6 +60,7 @@
 #include <duckdb/planner/expression/bound_lambda_expression.hpp>
 #include <duckdb/planner/expression_binder/constant_binder.hpp>
 #include <iresearch/analysis/sql_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -294,7 +295,7 @@ duckdb::LogicalType TextValueType(duckdb::ClientContext& context,
       return duckdb::LogicalType::VARCHAR;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::ARRAY:
-      switch (ElementType(value).id()) {
+      switch (irs::analysis::ElementType(value).id()) {
         case duckdb::LogicalTypeId::BLOB:
           return duckdb::LogicalType::LIST(duckdb::LogicalType::BLOB);
         case duckdb::LogicalTypeId::VARCHAR:
@@ -1020,12 +1021,6 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   return ApplyPool<1>(fn, std::move(pool), binds_sql, false);
 }
 
-duckdb::LogicalType ResolveTokenType(const duckdb::LogicalType& tokens) {
-  return ElementType(tokens).id() == duckdb::LogicalTypeId::BLOB
-           ? duckdb::LogicalType::BLOB
-           : duckdb::LogicalType::VARCHAR;
-}
-
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   const duckdb::vector<duckdb::LogicalType>& function_child_types,
@@ -1036,14 +1031,14 @@ duckdb::LogicalType BindTokenLambda(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("the lambda of a token filter takes exactly one parameter"));
   }
-  return ResolveTokenType(function_child_types[0]);
+  return irs::analysis::ResolveTokenType(function_child_types[0]);
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& tokens = input.GetArguments()[0]->GetReturnType();
-  const auto element = ElementType(tokens).id();
+  const auto element = irs::analysis::ElementType(tokens).id();
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB &&
       element != duckdb::LogicalTypeId::SQLNULL) {
@@ -1052,7 +1047,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
       ERR_MSG(fn.GetName().GetIdentifierName(), "(): takes text or bytes, not ",
               tokens.ToString()));
   }
-  auto list = duckdb::LogicalType::LIST(ResolveTokenType(tokens));
+  auto list =
+    duckdb::LogicalType::LIST(irs::analysis::ResolveTokenType(tokens));
   fn.GetArguments()[0] = list;
   fn.SetReturnType(std::move(list));
   return nullptr;

@@ -42,6 +42,7 @@
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/types.hpp>
@@ -61,7 +62,6 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
-#include "connector/common.h"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
 #include "connector/term_dict.h"
@@ -888,7 +888,7 @@ void ValidateColumn(std::string_view column_name,
     }
     return;
   }
-  const auto& element = ElementType(col_type);
+  const auto& element = irs::analysis::ElementType(col_type);
   if (element.id() != duckdb::LogicalTypeId::VARCHAR &&
       element.id() != duckdb::LogicalTypeId::BLOB) {
     THROW_SQL_ERROR(
@@ -901,7 +901,7 @@ void ValidateColumn(std::string_view column_name,
 }
 
 duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
-  const auto& element = ElementType(type);
+  const auto& element = irs::analysis::ElementType(type);
   return element.IsJSONType() ? duckdb::LogicalType::VARCHAR : element;
 }
 
@@ -970,7 +970,7 @@ void ValidateInvertedIndexKey(std::string_view label,
 bool TermDictIndexable(const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
   if (type.id() == LIST || type.id() == ARRAY) {
-    const auto child = ElementType(type).id();
+    const auto child = irs::analysis::ElementType(type).id();
     return child != GEOMETRY && term_dict::IsIndexable(child);
   }
   return type.id() != GEOMETRY && term_dict::IsIndexable(type);

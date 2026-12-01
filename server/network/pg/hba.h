@@ -245,10 +245,10 @@ std::optional<ParseError> SetHbaFromText(std::string_view text);
 // without sharing the ParseError type across a header seam.
 std::optional<std::string> SetHbaFromTextString(std::string_view text);
 
-// Set the path of the HBA config file (default <datadir>/pg_hba.conf). The
-// server resolves this from the data directory and calls this once at startup,
-// before the listeners accept, so the module owns file I/O without reaching the
-// data-directory singleton.
+// Set the path of the HBA config file (default <server directory>/pg_hba.conf).
+// The server resolves this from the server directory and calls this once at
+// startup, before the listeners accept, so the module owns file I/O without
+// reaching the storage layer.
 void SetHbaConfig(std::string path);
 
 // The configured HBA file path (empty if never set). Backs pg_hba_file_rules'

@@ -27,6 +27,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <duckdb_versions/storage_version.hpp>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,8 @@ struct SegmentFiles {
 
   uint64_t columns = 0;
   uint64_t index = 0;
+  duckdb::StorageVersion columns_version = duckdb::StorageVersion::INVALID;
+  duckdb::StorageVersion index_version = duckdb::StorageVersion::INVALID;
   uint8_t kinds = 0;
   SegmentFileSizes sizes;
 };

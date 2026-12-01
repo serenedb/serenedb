@@ -603,6 +603,7 @@ class S3Fixture(_DockerFixture):
             S3_TEST_SERVER_AVAILABLE="1", AWS_DEFAULT_REGION="eu-west-1",
             AWS_ACCESS_KEY_ID="minio_duckdb_user", AWS_SECRET_ACCESS_KEY="minio_duckdb_user_password",
             DUCKDB_S3_ENDPOINT="duckdb-minio.com:9000", DUCKDB_S3_USE_SSL="false",
+            SDB_S3_ENDPOINT="duckdb-minio.com:9000", SDB_S3_USE_SSL="false",
             S3_ATTACH_DB="s3://test-bucket/presigned/attach.db")
 
 

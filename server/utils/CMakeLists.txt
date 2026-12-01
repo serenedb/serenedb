@@ -84,6 +84,7 @@ add_library(
     signals.cpp
     stack_trace.cpp
     striped_counters.cpp
+    unique_id.cpp
 )
 add_dependencies(serene serene_build_commit)
 

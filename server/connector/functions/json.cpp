@@ -330,7 +330,7 @@ decltype(auto) ReadJson(JsonParser& parser, std::string_view json,
 
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
-  duckdb::JSONTreeParser parser{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  duckdb::JSONTreeParser parser{duckdb::JSON_TYPE_READ_FLAGS};
   duckdb::JSONParseError error;
   duckdb::UnifiedVectorFormat input;
   args.data[0].ToUnifiedFormat(input);

@@ -207,13 +207,8 @@ i	value
 6	NaN
 
 
-statement error
-SELECT jsonin('[1,]');
+query
+SELECT jsonin('[1,]') AS a, jsonin('[NaN]') AS b;
 ----
-db error: ERROR: Invalid input syntax for type json: [1,]
-
-
-statement error
-SELECT jsonin('[NaN]');
-----
-db error: ERROR: Invalid input syntax for type json: [NaN]
+a	b
+[1,]	[NaN]

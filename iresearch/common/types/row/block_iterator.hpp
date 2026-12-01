@@ -329,7 +329,8 @@ public:
 	}
 
 	reference operator[](const difference_type &n) const {
-		return state->template GetValueAtIndex<T>(static_cast<idx_t>(n));
+		return state->template GetValueAtIndex<T>(state->GetIndex(block_or_chunk_idx, tuple_idx) +
+		                                          static_cast<idx_t>(n));
 	}
 
 	//! Difference between iterators

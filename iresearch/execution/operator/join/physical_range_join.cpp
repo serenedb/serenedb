@@ -472,8 +472,7 @@ static void TemplatedSliceSortedPayload(DataChunk &chunk, const SortedRun &sorte
 	{
 		auto writer = FlatVector::Writer<SORT_KEY *>(sort_key_pointers, result_size);
 		for (idx_t i = 0; i < result_size; ++i) {
-			const auto idx = state.GetIndex(chunk_idx, result[i]);
-			writer.WriteValue(&itr[idx]);
+			writer.WriteValue(&itr[result[i]]);
 		}
 	}
 

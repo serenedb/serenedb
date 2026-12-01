@@ -49,8 +49,6 @@ struct ServerDirectory {
 
   bool InMemory() const noexcept { return directory.empty(); }
   bool Remote() const;
-  bool WalHasOwner() const;
-  bool TempHasOwner() const;
   std::string SnapshotPath() const;
   std::string StoreDir() const;
   std::string BackupsDir() const;

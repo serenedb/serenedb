@@ -186,6 +186,10 @@ class FakeS3(FakeStore):
         with self.lock:
             self.objects[(bucket, key)] = _Object(data)
 
+    def delete(self, bucket: str, key: str) -> None:
+        with self.lock:
+            del self.objects[(bucket, key)]
+
     def stall(self, kind: str, key: str) -> None:
         self.stalled.clear()
         self.release.clear()

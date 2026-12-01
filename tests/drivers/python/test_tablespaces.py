@@ -5,6 +5,7 @@ Azure container, reached with the secret whose scope covers the location.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
 import socket
 import subprocess
@@ -132,6 +133,42 @@ def test_moved_data_directory_keeps_its_indexes(tmp_path: Path) -> None:
     try:
         assert again.wait_ready(), again.output()
         assert _matches(again) == [1]
+    finally:
+        again.stop()
+
+
+def _locked(path: Path) -> bool:
+    with path.open("rb") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(file, fcntl.LOCK_UN)
+        return False
+
+
+def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    owner = location / "OWNER"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _create_tablespace(server, str(location))
+        assert _locked(owner)
+    finally:
+        server.stop()
+    assert not _locked(owner)
+
+    copy = tmp_path / "copy"
+    subprocess.run(["cp", "-a", str(datadir), str(copy)], check=True)
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        assert _locked(owner)
+        refused = _refused(copy)
+        assert f"tablespace location \"\"{location}\"\"" in refused, refused
+        assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
 

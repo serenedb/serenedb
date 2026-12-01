@@ -265,10 +265,10 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
     backup::Restore(layout, *restore);
     restore.reset();
   }
-  std::optional<Log::Identity> stored;
+  std::optional<Log::Head> stored;
   try {
-    stored = restore ? restore->identity
-                     : Log::ReadIdentity(fs, layout.SnapshotPath());
+    stored = restore ? Log::Head{.identity = restore->identity}
+                     : Log::ReadHead(fs, layout.SnapshotPath());
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
   }
@@ -286,7 +286,7 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
     }
     opened.wal = WalStart::kEmpty;
   }
-  opened.identity = opened.created ? NewIdentity() : *stored;
+  opened.identity = opened.created ? NewIdentity() : stored->identity;
   try {
     if (start.wal_owner) {
       opened.wal_id =
@@ -294,9 +294,6 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
     }
     if (start.temp_owner) {
       ClaimTemp(*start.temp_owner, layout, opened.identity.server_id);
-    } else if (!layout.temp.empty()) {
-      duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
-        irs::DuckDBEngine::Instance().instance(), layout.temp, true);
     }
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
@@ -306,8 +303,18 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
   }
   const auto owner = ReadServerOwner(fs, layout);
   if (!owner) {
+    if (!restore && stored && !stored->clean) {
+      SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                "' has no ", kOwnerFile,
+                ", and its snapshot needs the WAL directory that wrote it: "
+                "give ",
+                kOwnerFile,
+                " the id of that WAL directory and start the server with it");
+    }
     opened.owner = OwnerStart::kTaken;
-    opened.wal = WalStart::kEmpty;
+    if (!restore) {
+      opened.wal = WalStart::kEmpty;
+    }
   } else if (*owner != opened.wal_id) {
     if (!restore && owner->Hex() != start.abandon_wal) {
       SDB_FATAL(STARTUP, "the server directory '", layout.directory,
@@ -379,15 +386,6 @@ std::string ServerDirectory::DefaultTemp(std::string_view directory) {
 
 bool ServerDirectory::Remote() const {
   return !InMemory() && duckdb::Path::IsRemote(directory);
-}
-
-bool ServerDirectory::WalHasOwner() const {
-  return !InMemory() && (Remote() || wal != DefaultWal(directory));
-}
-
-bool ServerDirectory::TempHasOwner() const {
-  return !InMemory() && !temp.empty() &&
-         (Remote() || temp != DefaultTemp(directory));
 }
 
 std::string ServerDirectory::SnapshotPath() const {
@@ -505,30 +503,34 @@ void InitCatalog(const CatalogStart& start) {
     OpenStorages(db->GetCatalog().Cast<SereneDBCatalog>(), stores);
   }
   RequirePresent(stores);
-  std::vector<StoreListing> listings;
-  if (!clean) {
-    std::vector<std::string> directories;
-    std::vector<std::string> locations;
-    context.RunFunctionInTransaction([&] {
-      for (auto& tablespace :
-           cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
-        directories.push_back(StoreDirOf(tablespace));
-        if (tablespace != layout.directory) {
-          locations.push_back(std::move(tablespace));
-        }
-      }
-    });
-    for (const auto& location : locations) {
-      try {
-        ClaimLocation(location);
-      } catch (const std::exception& e) {
-        SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  std::vector<std::string> directories;
+  std::vector<std::string> locations;
+  context.RunFunctionInTransaction([&] {
+    for (auto& tablespace :
+         cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
+      directories.push_back(StoreDirOf(tablespace));
+      if (tablespace != layout.directory) {
+        locations.push_back(std::move(tablespace));
       }
     }
+  });
+  for (const auto& location : locations) {
+    if (clean && duckdb::Path::IsRemote(location)) {
+      continue;
+    }
+    try {
+      ClaimLocation(location);
+    } catch (const std::exception& e) {
+      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    }
+  }
+  const bool sweep = !clean || !Pins::Get().Empty();
+  std::vector<StoreListing> listings;
+  if (sweep) {
     listings = ListStores(std::move(directories));
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
-  const bool removed = clean || RemoveOrphans(listings, stores);
+  const bool removed = !sweep || RemoveOrphans(listings, stores);
   EndStorageWork(removed && recovered);
   std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
   for (const auto& db : attached) {

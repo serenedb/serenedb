@@ -63,7 +63,7 @@ DETAIL:  Its OWNER file names the server 019adf3b6c5e4f0a2b1c3d4e5f607182.
 HINT:  Use another location, or remove this one once no server uses it.
 ```
 
-`DROP TABLESPACE` removes `OWNER` once the index files of the objects dropped from the tablespace are gone, which frees the location for any server. A server that restarts after a crash writes `OWNER` again for every tablespace it has, and does not start when another server owns one of their locations.
+`DROP TABLESPACE` removes `OWNER` once the index files of the objects dropped from the tablespace are gone, which frees the location for any server. At every start a server checks `OWNER` in the location of each of its tablespaces on a local disk and locks it, and after a crash also in the locations on an object store. It writes `OWNER` again where it is missing, and does not start when another server owns one of those locations or holds its lock.
 
 A `memory://` location is refused, since files there are lost when the server stops:
 

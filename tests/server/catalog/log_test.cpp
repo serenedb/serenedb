@@ -35,6 +35,7 @@
 #include <iterator>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -484,18 +485,34 @@ TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
 TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
   const Log::Identity identity{.server_id = UniqueId::New(), .mock_nonce = {7}};
   const auto path = SnapshotPath().string();
-  EXPECT_FALSE(Log::ReadIdentity(*_fs, path));
+  EXPECT_FALSE(Log::ReadHead(*_fs, path));
   {
     auto log = Open();
     EXPECT_FALSE(_replayed.identity);
     log->SetIdentity(identity);
     Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    EXPECT_FALSE(log->SnapshotClean());
   }
-  EXPECT_EQ(Log::ReadIdentity(*_fs, path), identity);
-  Open();
+  const auto head = Log::ReadHead(*_fs, path);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->identity, identity);
+  EXPECT_FALSE(head->clean);
+  {
+    auto log = Open();
+    EXPECT_EQ(_replayed.identity, identity);
+    EXPECT_FALSE(log->SnapshotClean());
+    log->SetIdentity(identity);
+    Snapshot(*log, log->End(), true);
+    EXPECT_TRUE(log->SnapshotClean());
+  }
+  const auto clean = Log::ReadHead(*_fs, path);
+  ASSERT_TRUE(clean);
+  EXPECT_EQ(clean->identity, identity);
+  EXPECT_TRUE(clean->clean);
+  EXPECT_TRUE(Open()->SnapshotClean());
   EXPECT_EQ(_replayed.identity, identity);
   std::filesystem::resize_file(SnapshotPath(), 4);
-  EXPECT_THROW(Log::ReadIdentity(*_fs, path), irs::SqlException);
+  EXPECT_THROW(Log::ReadHead(*_fs, path), irs::SqlException);
 }
 
 TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
@@ -668,6 +685,40 @@ TEST_F(LogTest, AFoldedTailReachesTheNextSnapshot) {
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+}
+
+TEST_F(LogTest, AFailedSnapshotLeavesTheTailToTheNextOne) {
+  const auto replacing =
+    std::filesystem::path{absl::StrCat(SnapshotPath().string(), ".tmp")};
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    const auto end = log->Append(Bytes(Payload('B')));
+    std::filesystem::create_directory(replacing);
+    EXPECT_ANY_THROW(Snapshot(*log, end));
+    EXPECT_EQ(log->TailBytes(), kPayload);
+    std::filesystem::remove(replacing);
+    Snapshot(*log, end);
+    EXPECT_EQ(log->TailBytes(), 0);
+    log->DropCovered();
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+}
+
+TEST_F(LogTest, AFailedFoldLeavesTheTail) {
+  auto log = Open();
+  const auto end = log->Append(Bytes(Payload('A')));
+  const auto refuse = [](std::span<const std::span<uint8_t>>)
+    -> std::vector<std::vector<uint8_t>> {
+    throw std::runtime_error{"compaction failed"};
+  };
+  EXPECT_THROW(
+    log->FoldTail(
+      end, [](std::span<uint8_t> payload) { return payload; }, refuse),
+    std::runtime_error);
+  EXPECT_EQ(log->TailBytes(), kPayload);
+  EXPECT_EQ(log->HistoryBytes(), 0);
 }
 
 TEST_F(LogTest, AFoldAfterASnapshotTookTheTailCompactsNothing) {

@@ -126,6 +126,11 @@ bool Pins::Contains(std::string_view name) const {
   return _pins.contains(name);
 }
 
+bool Pins::Empty() const {
+  absl::ReaderMutexLock lock{&_mutex};
+  return _pins.empty();
+}
+
 std::vector<std::string> Pins::Names() const {
   std::vector<std::string> names;
   {

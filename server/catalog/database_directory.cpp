@@ -252,11 +252,9 @@ void ClaimLocation(const std::string& location) {
   const auto self = Owner();
   if (!fs.FileExists(owner)) {
     irs::WriteWhole(fs, owner, self, true);
-    return;
-  }
-  const auto named =
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
-  if (named != self) {
+  } else if (const auto named =
+               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+             named != self) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
       ERR_MSG("tablespace location \"", location,

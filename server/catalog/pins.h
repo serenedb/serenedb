@@ -52,6 +52,7 @@ class Pins final {
                   std::span<const std::string> files);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;
+  bool Empty() const;
   std::vector<std::string> Names() const;
 
  private:

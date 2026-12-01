@@ -167,6 +167,43 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
 
 
 @pytest.mark.faults
+def test_an_idle_server_hands_over_without_a_new_snapshot(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"idle-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            assert first.stop() == 0, first.output()
+        snapshot = fake.objects[("bucket", f"{prefix}/snapshot")]
+
+        idle = _Server(url, tmp_path / "b", env, "--require_existing")
+        try:
+            assert idle.wait_ready(), idle.output()
+            with idle.connect() as conn:
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            assert idle.stop() == 0, idle.output()
+        assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
+        assert fake.objects[("bucket", f"{prefix}/snapshot")] is snapshot
+
+        third = _Server(url, tmp_path / "c", env, "--require_existing")
+        try:
+            assert third.wait_ready(), third.output()
+            assert _count(third) == 1
+        finally:
+            assert third.stop() == 0, third.output()
+
+
+@pytest.mark.faults
 def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
         tmp_path: Path) -> None:
     with FakeS3() as fake:
@@ -384,8 +421,49 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
         assert fetched < stored / 2, (fetched, stored)
 
 
-def test_a_backup_on_an_object_store_restores_in_another_prefix(
+def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(
         tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"no-owner-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute("CHECKPOINT")
+                conn.execute("INSERT INTO t VALUES (2)")
+        finally:
+            assert first.stop() == 0, first.output()
+        owner = fake.objects[("bucket", f"{prefix}/OWNER")].data
+        wal = sorted(path.name for path in (tmp_path / "a" / "wal").iterdir())
+        fake.delete("bucket", f"{prefix}/OWNER")
+
+        refused = _Server(url, tmp_path / "a", env)
+        try:
+            assert not refused.wait_ready(), refused.output()
+        finally:
+            assert refused.stop() != 0, refused.output()
+        assert "has no OWNER, and its snapshot needs the WAL directory" in \
+            refused.output()
+        assert sorted(path.name
+                      for path in (tmp_path / "a" / "wal").iterdir()) == wal
+
+        fake.replace("bucket", f"{prefix}/OWNER", owner)
+        again = _Server(url, tmp_path / "a", env, "--require_existing")
+        try:
+            assert again.wait_ready(), again.output()
+            assert _count(again) == 2
+        finally:
+            assert again.stop() == 0, again.output()
+
+
+@pytest.mark.parametrize("with_owner", [True, False])
+def test_a_backup_on_an_object_store_restores_in_another_prefix(
+        tmp_path: Path, with_owner: bool) -> None:
     with FakeS3() as fake:
         source_prefix = f"source-{tmp_path.name}"
         copy_prefix = f"copy-{tmp_path.name}"
@@ -408,6 +486,8 @@ def test_a_backup_on_an_object_store_restores_in_another_prefix(
                     conn.execute("VACUUM (FLUSH_ALL)")
                     conn.execute("CHECKPOINT")
                 for key in fake.keys("bucket", f"{source_prefix}/"):
+                    if not with_owner and key.endswith("/OWNER"):
+                        continue
                     fake.replace("bucket", copy_prefix + key[len(source_prefix):],
                                  fake.objects[("bucket", key)].data)
                 (label,) = backup.execute(
@@ -448,8 +528,9 @@ class _Credentials(http.server.BaseHTTPRequestHandler):
         owner = self.server.owner
         with owner.lock:
             owner.authorizations.append(self.headers.get("Authorization"))
+            status = owner.status
             body = json.dumps(owner.answer).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -464,6 +545,7 @@ class _CredentialsEndpoint:
         self.lock = threading.Lock()
         self.authorizations: list[str | None] = []
         self.answer: dict[str, str] = {}
+        self.status = 200
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
                                                       _Credentials)
         self.server.owner = self
@@ -488,6 +570,28 @@ class _CredentialsEndpoint:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+
+
+def test_a_refused_credentials_request_hides_the_query_of_its_url(
+        tmp_path: Path) -> None:
+    endpoint = _CredentialsEndpoint()
+    endpoint.status = 500
+    try:
+        with FakeS3() as fake:
+            env = _environment(fake, {
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI":
+                    f"{endpoint.url}?token=hidden-secret",
+            })
+            server = _Server(f"s3://bucket/hidden-{tmp_path.name}",
+                             tmp_path / "a", env)
+            try:
+                assert not server.wait_ready(), server.output()
+            finally:
+                assert server.stop() != 0, server.output()
+            assert f"GET {endpoint.url}: HTTP 500" in server.output()
+            assert "hidden-secret" not in server.output()
+    finally:
+        endpoint.close()
 
 
 def test_container_credentials_are_fetched_again_before_they_expire(

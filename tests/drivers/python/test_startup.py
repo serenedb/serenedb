@@ -181,6 +181,37 @@ def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
         first.stop()
 
 
+@pytest.mark.parametrize("flag,name", [("wal_directory", "wal"),
+                                       ("temp_directory", "temp")])
+def test_a_directory_of_a_running_server_is_refused(
+        tmp_path: Path, flag: str, name: str) -> None:
+    first_dir = tmp_path / "first"
+    first = _Server(first_dir)
+    try:
+        assert first.wait_ready(), first.output()
+        with psycopg.connect(host="127.0.0.1", port=first.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+        directory = first_dir / name
+        files = sorted(path.name for path in directory.iterdir())
+        second = _Server(tmp_path / "second", args=(f"--{flag}={directory}",))
+        try:
+            assert second.proc.wait(timeout=60) != 0, second.output()
+            output = second.output()
+            assert str(directory) in output, output
+            assert "is in use by another running server" in output, output
+        finally:
+            second.stop()
+        assert sorted(path.name for path in directory.iterdir()) == files
+        with psycopg.connect(host="127.0.0.1", port=first.port,
+                             user="postgres", dbname="postgres") as conn:
+            assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 1
+    finally:
+        first.stop()
+
+
 SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"

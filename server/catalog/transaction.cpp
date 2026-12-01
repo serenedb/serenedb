@@ -846,6 +846,12 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
     return std::nullopt;
   }
   absl::MutexLock round{&_truncate_mutex};
+  {
+    absl::MutexLock sequence{&_sequence_mutex};
+    if (_log->SnapshotClean() && _log->End() == _opened_end) {
+      return Checkpoint{.covered = _opened_end, .unchanged = true};
+    }
+  }
   std::vector<search::TableSnapshot> tables;
   return Capture(tables, false, nullptr);
 }
@@ -853,6 +859,12 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
 bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
   absl::MutexLock round{&_truncate_mutex};
   const bool clean = tidy && _log->End() == final.covered;
+  if (final.unchanged) {
+    if (clean) {
+      _log->Clear();
+    }
+    return clean;
+  }
   _log->WriteSnapshot(final.covered, final.oids, final.segments, final.records,
                       &CatalogPart, &CompactHistory, clean);
   if (clean) {

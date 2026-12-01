@@ -52,7 +52,9 @@ std::vector<std::vector<uint8_t>> Keep(
 
 TEST(PinsTest, ASegmentIsHeldWhileAPinListsIt) {
   Pins pins;
+  EXPECT_TRUE(pins.Empty());
   pins.Add("a", Segments{1, 2});
+  EXPECT_FALSE(pins.Empty());
   pins.Add("b", Segments{2, 3});
   EXPECT_TRUE(pins.Holds(1));
   EXPECT_TRUE(pins.Holds(2));

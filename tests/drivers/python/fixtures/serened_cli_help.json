@@ -199,7 +199,7 @@
           "flag": "--max_temp_directory_size",
           "type": "",
           "defaultValue": "",
-          "description": "The most disk space the temporary directory may take, such as 100GiB; its copies of evicted blocks take half of it at most. Empty is 90% of the disk space available where it lies.",
+          "description": "The most disk space the temporary directory may take, such as 100GiB; queries that spill remove copies of evicted blocks to make room. Empty is 90% of the disk space available where it lies.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"

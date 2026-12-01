@@ -163,12 +163,17 @@ class Log {
     Identity identity;
   };
 
+  struct Head {
+    Identity identity;
+    bool clean = false;
+  };
+
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
   static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
   static std::string ChunkName(uint64_t number);
-  static std::optional<Identity> ReadIdentity(duckdb::FileSystem& fs,
-                                              const std::string& snapshot);
+  static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
+                                      const std::string& snapshot);
   static std::vector<uint64_t> ReadSegments(duckdb::FileSystem& fs,
                                             const std::string& snapshot);
   static void Read(duckdb::FileSystem& fs, const std::string& dir,
@@ -197,6 +202,9 @@ class Log {
   void Pin(const std::string& to);
   void Clear();
   uint64_t SnapshotOids() const noexcept { return _snapshot_oids; }
+  bool SnapshotClean() const noexcept {
+    return _snapshot_clean.load(std::memory_order_relaxed);
+  }
 
   static constexpr uint64_t kTailBytes = uint64_t{16} << 20;
 
@@ -259,6 +267,8 @@ class Log {
     std::vector<uint8_t> bytes;
   };
 
+  using Tail = absl::btree_map<Lsn, TailPart>;
+
   static constexpr uint64_t kWrittenRing = uint64_t{1} << 16;
 
   std::string ChunkPath(uint64_t number) const;
@@ -271,7 +281,8 @@ class Log {
   void AdvanceWritten() noexcept;
   void SyncTo(Lsn target);
   void AddTail(Lsn begin, Lsn end, std::vector<uint8_t> bytes);
-  std::vector<std::vector<uint8_t>> TakeTail(Lsn bound);
+  Tail TakeTail(Lsn bound);
+  void ReturnTail(Tail parts);
 
   duckdb::FileSystem& _fs;
   std::string _dir;
@@ -301,10 +312,11 @@ class Log {
   std::atomic<uint64_t> _snapshot_bytes{0};
   std::atomic<uint64_t> _history_bytes{0};
   uint64_t _snapshot_oids = 0;
+  std::atomic<bool> _snapshot_clean{false};
   absl::Mutex _files_mutex;
   std::vector<std::vector<uint8_t>> _history ABSL_GUARDED_BY(_files_mutex);
   absl::Mutex _tail_mutex;
-  absl::btree_map<Lsn, TailPart> _tail ABSL_GUARDED_BY(_tail_mutex);
+  Tail _tail ABSL_GUARDED_BY(_tail_mutex);
   std::atomic<uint64_t> _tail_bytes{0};
 };
 

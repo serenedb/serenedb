@@ -236,6 +236,7 @@ class Transactions final {
     uint64_t oids = 0;
     std::vector<uint64_t> segments;
     std::vector<RecordBuffer> records;
+    bool unchanged = false;
   };
 
   std::optional<Checkpoint> CaptureFinalCheckpoint();

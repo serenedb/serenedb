@@ -40,6 +40,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -532,16 +533,17 @@ std::string Log::ChunkName(uint64_t number) {
   return absl::StrFormat("%016x", number);
 }
 
-std::optional<Log::Identity> Log::ReadIdentity(duckdb::FileSystem& fs,
-                                               const std::string& snapshot) {
+std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
+                                       const std::string& snapshot) {
   const auto file =
     fs.OpenFile(snapshot, duckdb::FileFlags::FILE_FLAGS_READ |
                             duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
   if (!file) {
     return std::nullopt;
   }
-  return IdentityOf(CheckHeader(
-    snapshot, ReadRecordAt(*file, snapshot, 0, file->GetFileSize())));
+  const auto header = CheckHeader(
+    snapshot, ReadRecordAt(*file, snapshot, 0, file->GetFileSize()));
+  return Head{.identity = IdentityOf(header), .clean = header.clean != 0};
 }
 
 std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
@@ -692,6 +694,7 @@ Log::Replayed Log::Replay(Apply apply, CatalogPart part) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
   _snapshot_oids = scanned.oids;
+  _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
   _covered.store(scanned.covered, std::memory_order_release);
   _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
@@ -947,19 +950,31 @@ void Log::AddTail(Lsn begin, Lsn end, std::vector<uint8_t> bytes) {
   _tail_bytes.fetch_add(size, std::memory_order_relaxed);
 }
 
-std::vector<std::vector<uint8_t>> Log::TakeTail(Lsn bound) {
-  std::vector<std::vector<uint8_t>> taken;
+Log::Tail Log::TakeTail(Lsn bound) {
   uint64_t bytes = 0;
   absl::MutexLock tail{&_tail_mutex};
   auto it = _tail.begin();
   for (; it != _tail.end() && it->second.end <= bound; ++it) {
     bytes += it->second.bytes.size();
-    taken.push_back(std::move(it->second.bytes));
   }
   SDB_ASSERT(it == _tail.end() || it->first >= bound);
+  Tail taken{std::make_move_iterator(_tail.begin()),
+             std::make_move_iterator(it)};
   _tail.erase(_tail.begin(), it);
   _tail_bytes.fetch_sub(bytes, std::memory_order_relaxed);
   return taken;
+}
+
+void Log::ReturnTail(Tail parts) {
+  uint64_t bytes = 0;
+  for (const auto& [begin, part] : parts) {
+    bytes += part.bytes.size();
+  }
+  {
+    absl::MutexLock tail{&_tail_mutex};
+    _tail.merge(parts);
+  }
+  _tail_bytes.fetch_add(bytes, std::memory_order_relaxed);
 }
 
 void Log::FoldTail(Lsn bound, CatalogPart part, Compact compact) {
@@ -969,15 +984,18 @@ void Log::FoldTail(Lsn bound, CatalogPart part, Compact compact) {
   if (folded.empty()) {
     return;
   }
+  absl::Cleanup keep = [&] { ReturnTail(std::move(folded)); };
   std::vector<std::span<uint8_t>> parts;
   parts.reserve(_history.size() + folded.size());
   for (auto& payload : _history) {
     parts.push_back(part(payload));
   }
-  for (auto& catalog : folded) {
-    parts.emplace_back(catalog);
+  for (auto& [begin, catalog] : folded) {
+    parts.emplace_back(catalog.bytes);
   }
-  _history = compact(parts);
+  auto history = compact(parts);
+  std::move(keep).Cancel();
+  _history = std::move(history);
   _history_bytes.store(TotalBytes(_history), std::memory_order_relaxed);
 }
 
@@ -1003,13 +1021,14 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
     }
   }
   auto logged = TakeTail(covered);
+  absl::Cleanup keep = [&] { ReturnTail(std::move(logged)); };
   std::vector<std::span<uint8_t>> parts;
   parts.reserve(_history.size() + logged.size());
   for (auto& payload : _history) {
     parts.push_back(part(payload));
   }
-  for (auto& catalog : logged) {
-    parts.emplace_back(catalog);
+  for (auto& [begin, catalog] : logged) {
+    parts.emplace_back(catalog.bytes);
   }
   auto history = compact(parts);
   const auto index = SegmentsRecord(segments);
@@ -1029,10 +1048,12 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
       size = out.Finish();
     },
     true);
+  std::move(keep).Cancel();
   _history_bytes.store(TotalBytes(history), std::memory_order_relaxed);
   _history = std::move(history);
   _snapshot_bytes.store(size, std::memory_order_relaxed);
   _covered_number.store(header.number, std::memory_order_relaxed);
+  _snapshot_clean.store(clean, std::memory_order_relaxed);
   _covered.store(covered, std::memory_order_release);
 }
 

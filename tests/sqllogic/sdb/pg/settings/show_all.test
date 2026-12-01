@@ -122,7 +122,7 @@ external_file_cache_min_memory	<slt:ignore>	The memory that external file cache 
 external_file_cache_remote_max_block_size	4194304	Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.
 external_file_cache_remote_min_block_size	131072	Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.
 external_file_cache_spill	on	Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.
-external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default half of max_temp_directory_size; 0 drops evicted blocks instead.
+external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.
 external_threads	0	The number of external threads that work on the database's tasks.
 extra_float_digits	1	Sets the number of digits displayed for floating-point values.
 extra_http_headers	{}	Extra HTTP headers added to every request
@@ -474,7 +474,7 @@ external_file_cache_min_memory	<slt:ignore>	The memory that external file cache 
 external_file_cache_remote_max_block_size	4194304	Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.
 external_file_cache_remote_min_block_size	131072	Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.
 external_file_cache_spill	on	Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.
-external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default half of max_temp_directory_size; 0 drops evicted blocks instead.
+external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.
 external_threads	0	The number of external threads that work on the database's tasks.
 extra_float_digits	1	Sets the number of digits displayed for floating-point values.
 extra_http_headers	{}	Extra HTTP headers added to every request

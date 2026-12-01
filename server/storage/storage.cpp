@@ -64,7 +64,8 @@ ABSL_FLAG(std::string, temp_directory, "",
 
 ABSL_FLAG(std::string, max_temp_directory_size, "",
           "The most disk space the temporary directory may take, such as "
-          "100GiB; its copies of evicted blocks take half of it at most. Empty "
+          "100GiB; queries that spill remove copies of evicted blocks to make "
+          "room. Empty "
           "is 90% of the disk space available where it lies.");
 
 ABSL_FLAG(bool, require_existing, false,
@@ -203,12 +204,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
       SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
     }
   };
-  if (layout.WalHasOwner()) {
-    _wal_owner = lock_owner(layout.wal);
-  } else {
-    create(layout.wal);
-  }
-  if (layout.TempHasOwner()) {
+  _wal_owner = lock_owner(layout.wal);
+  if (!layout.temp.empty()) {
     _temp_owner = lock_owner(layout.temp);
   }
 }

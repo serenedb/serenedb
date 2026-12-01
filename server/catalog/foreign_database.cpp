@@ -36,6 +36,7 @@
 #include <utility>
 
 #include "backup/pg_control.h"
+#include "backup/restore.h"
 #include "catalog/boot.h"
 #include "catalog/database_directory.h"
 #include "catalog/log.h"
@@ -56,7 +57,7 @@ std::string DatabaseName(const duckdb::AttachOptions& options) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
         ERR_MSG("invalid option \"", key, "\""),
-        ERR_HINT("A SereneDB data directory takes the options path and ",
+        ERR_HINT("A SereneDB server directory takes the options path and ",
                  kDatabaseOption, "."));
     }
     name = value.ToString();
@@ -86,17 +87,24 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
   const auto root = std::filesystem::canonical(info.path, ec).string();
   if (ec) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                    ERR_MSG("could not open data directory \"", info.path,
+                    ERR_MSG("could not open server directory \"", info.path,
                             "\": ", ec.message()));
   }
   auto& fs = duckdb::FileSystem::GetFileSystem(context);
-  const DataDirectory layout{root};
+  const ServerDirectory layout{.directory = root,
+                               .wal = ServerDirectory::DefaultWal(root)};
   auto lock = FileLock::Take(fs.JoinPath(root, backup::kPgVersionFile),
                              FileLock::Mode::Shared);
-  if (!fs.DirectoryExists(layout.LogDir()) || absl::IsNotFound(lock.status())) {
+  auto snapshot = layout.SnapshotPath();
+  auto wal = layout.wal;
+  if (auto copy = backup::FindBackupCopy(fs, layout)) {
+    snapshot = std::move(copy->pin);
+    wal.clear();
+  }
+  if (!fs.FileExists(snapshot) || absl::IsNotFound(lock.status())) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FILE),
-      ERR_MSG("\"", info.path, "\" is not a SereneDB data directory"));
+      ERR_MSG("\"", info.path, "\" is not a SereneDB server directory"));
   }
   if (!lock.ok()) {
     THROW_SQL_ERROR(
@@ -105,21 +113,16 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
       ERR_MSG("could not attach \"", info.path,
               "\": ", lock.status().message()));
   }
-  if (Log::IsEarlierFormat(fs, layout.LogDir())) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("\"", info.path,
-              "\" was written with an earlier layout of the data directory, "
-              "which this build cannot read"));
-  }
   ForeignLog foreign{
-    .dir = layout.LogDir(),
+    .dir = std::move(wal),
+    .snapshot = std::move(snapshot),
     .lock = std::move(*lock),
   };
   LoggedDatabases databases;
-  Log::Read(fs, foreign.dir, [&](std::span<uint8_t> payload) {
-    ReadDatabases(context, CatalogPart(payload), databases);
-  });
+  Log::Read(fs, foreign.dir, foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+              ReadDatabases(context, CatalogPart(payload), databases);
+            });
   const auto it = absl::c_find_if(databases, [&](const auto& database) {
     return database.second.GetIdentifierName() == name;
   });
@@ -141,8 +144,9 @@ void ReplayForeignDatabase(duckdb::ClientContext& context,
     return id == foreign.database ? &catalog : nullptr;
   };
   Log::Read(duckdb::FileSystem::GetFileSystem(context), foreign.dir,
-            [&](std::span<uint8_t> payload) {
-              ReplayRecord(context, target, payload);
+            foreign.snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              ReplayRecord(context, target, payload, version);
             });
   const auto transaction = catalog.GetCatalogTransaction(context);
   const auto recover = [&](search::Store& store,

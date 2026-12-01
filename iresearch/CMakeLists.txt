@@ -81,7 +81,6 @@ target_link_libraries(
         boost_boost
         simdjson
         simdutf
-        sse2neon
         pcg
         re2
         roaring::roaring

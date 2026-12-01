@@ -101,8 +101,10 @@ std::shared_ptr<const Segment> OpenWritten(
     SDB_ASSERT((written & mask) == 0);
     if (keep_columns) {
       files.columns = base.columns;
+      files.columns_version = base.columns_version;
     } else {
       files.index = base.index;
+      files.index_version = base.index_version;
     }
     files.kinds |= base.kinds & mask;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {

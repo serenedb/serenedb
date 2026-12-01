@@ -926,18 +926,6 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       }
       continue;
     }
-    if (group_is_union && !ctx.negated &&
-        child->GetExpressionClass() ==
-          duckdb::ExpressionClass::BOUND_CONSTANT) {
-      const auto& val =
-        child->Cast<duckdb::BoundConstantExpression>().GetValue();
-      if (!val.IsNull() && val.GetValue<bool>()) {
-        AddFilter<irs::All>(group);
-      } else {
-        AddFilter<irs::Empty>(group);
-      }
-      continue;
-    }
     if (auto s = FromExpression(group, sub_ctx, *child); !s.ok()) {
       return s;
     }
@@ -2274,10 +2262,13 @@ bool TryDispatchSqlMergeCast(BoolTarget filter, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
+  const auto& child = duckdb::BoundCastExpression::Child(cast_expr);
   auto scope = BuildSqlModifierScope(
-    ctx, duckdb::BoundCastExpression::Child(cast_expr), "::merge",
+    ctx, child, "::merge",
     "merge is only meaningful on an inverted-index boolean group.");
-  ApplyMerge(*scope, *merge);
+  if (child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    ApplyMerge(*scope, *merge);
+  }
   CloseScope(filter, std::move(scope));
   return true;
 }
@@ -2569,12 +2560,17 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
     case duckdb::ExpressionClass::BOUND_FUNCTION:
       return FromFunctionExpression(
         filter, ctx, expr.Cast<duckdb::BoundFunctionExpression>());
-    case duckdb::ExpressionClass::BOUND_CONSTANT:
-      if (expr.Cast<duckdb::BoundConstantExpression>().GetValue().IsNull()) {
+    case duckdb::ExpressionClass::BOUND_CONSTANT: {
+      const auto value =
+        expr.Cast<duckdb::BoundConstantExpression>().GetValue().DefaultCastAs(
+          duckdb::LogicalType::BOOLEAN);
+      if (value.IsNull() || duckdb::BooleanValue::Get(value) == ctx.negated) {
         AddFilter<irs::Empty>(filter);
-        return absl::OkStatus();
+      } else {
+        AddFilter<irs::All>(filter);
       }
-      [[fallthrough]];
+      return absl::OkStatus();
+    }
     default:
       return absl::UnimplementedError(
         absl::StrCat("Unsupported expression class: ",
@@ -3547,6 +3543,24 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
   SDB_UNREACHABLE();
 }
 
+namespace {
+
+absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& conjunct) {
+  if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
+    return FromExpression(filter, ctx, conjunct);
+  }
+  auto scope = OpenScope();
+  if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
+    return s;
+  }
+  ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());
+  CloseScope(filter, std::move(scope));
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
   std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
@@ -3575,8 +3589,7 @@ absl::Status MakeSearchFilter(
   for (const auto& expr : conjuncts) {
     SDB_ASSERT(expr);
 
-    if (auto s = FromExpression({&root, irs::Occur::Must}, ctx, *expr);
-        !s.ok()) {
+    if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr); !s.ok()) {
       return s;
     }
   }

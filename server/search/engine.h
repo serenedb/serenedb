@@ -31,8 +31,6 @@
 #include <memory>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "utils/drain_gate.h"
-
 namespace sdb {
 
 class Runtime;
@@ -117,14 +115,10 @@ class SearchEngine final {
     return std::max(0, MaxConcurrentCompactions() - cur);
   }
 
-  bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
-  utils::DrainGate& Maintenance() noexcept { return _maintenance; }
-
  private:
   Runtime& _runtime;
   irs::Workers _build_workers;
   irs::Workers _manual_workers;
-  utils::DrainGate _maintenance;
   std::atomic<int> _running_compactions{0};
   // Live loop futures plus one baseline token held for the engine's lifetime:
   // loops come and go with CREATE/DROP, and a transient zero would complete the
@@ -133,18 +127,6 @@ class SearchEngine final {
 };
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
-
-inline bool IsBackupActive() noexcept {
-  return GetSearchEngine().IsBackupActive();
-}
-
-inline utils::DrainGate::Pass ClaimMaintenance() noexcept {
-  return GetSearchEngine().Maintenance().TryEnter();
-}
-
-inline absl::Status BackupInProgressError() {
-  return absl::UnavailableError("a backup is in progress");
-}
 
 class [[nodiscard]] ManualCompactionSlot {
  public:

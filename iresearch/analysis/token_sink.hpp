@@ -51,12 +51,9 @@ template<bool ToLower>
 IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermViewAscii(
   duckdb::string_t view) noexcept {
   SDB_ASSERT(view.GetSize() <= duckdb::string_t::INLINE_LENGTH);
-  using Block = uint8_t __attribute__((vector_size(sizeof(duckdb::string_t))));
-  constexpr uint8_t kLo = ToLower ? 'A' : 'a';
-  constexpr uint8_t kHi = ToLower ? 'Z' : 'z';
-  auto b = std::bit_cast<Block>(view);
-  b ^= std::bit_cast<Block>((b >= kLo) & (b <= kHi)) & uint8_t{0x20};
-  return std::bit_cast<duckdb::string_t>(b);
+  return std::bit_cast<duckdb::string_t>(
+    analysis::casing::CaseConvertAscii<ToLower>(
+      std::bit_cast<simd::U8x16>(view)));
 }
 
 template<typename T>

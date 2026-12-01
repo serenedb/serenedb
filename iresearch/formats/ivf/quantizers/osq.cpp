@@ -202,37 +202,19 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
           .sum = static_cast<float>(sum)};
 }
 
-#ifdef __AVX2__
-int32_t OsqHorizontalSum(__m256i acc) noexcept {
-  const __m128i h = _mm_add_epi32(_mm256_castsi256_si128(acc),
-                                  _mm256_extracti128_si256(acc, 1));
-  const __m128i h2 = _mm_add_epi32(h, _mm_shuffle_epi32(h, 0x4E));
-  return _mm_cvtsi128_si32(_mm_add_epi32(h2, _mm_shuffle_epi32(h2, 0xB1)));
-}
-#endif
-
-int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
-                     const int8_t* qhi) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqNibbleDotOf(const uint8_t* code, uint32_t half,
+                                        const int8_t* qlo,
+                                        const int8_t* qhi) noexcept {
+  simd::I32x8 acc{};
   uint32_t j = 0;
-#ifdef __AVX2__
-  const __m256i mask = _mm256_set1_epi8(0x0F);
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   for (; j + 32 <= half; j += 32) {
-    const __m256i v =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(code + j));
-    const __m256i lo = _mm256_and_si256(v, mask);
-    const __m256i hi = _mm256_and_si256(_mm256_srli_epi16(v, 4), mask);
-    const __m256i plo = _mm256_maddubs_epi16(
-      lo, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qlo + j)));
-    const __m256i phi = _mm256_maddubs_epi16(
-      hi, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qhi + j)));
-    acc = _mm256_add_epi32(acc,
-                           _mm256_madd_epi16(_mm256_add_epi16(plo, phi), ones));
+    const auto v = simd::Load<simd::U8x32>(code + j);
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      Dots::template MulAdd<32>({}, v & 0x0F, simd::Load<simd::I8x32>(qlo + j)),
+      v >> 4, simd::Load<simd::I8x32>(qhi + j)));
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; j < half; ++j) {
     sum += int32_t{static_cast<uint8_t>(code[j] & 0x0F)} * qlo[j] +
            int32_t{static_cast<uint8_t>(code[j] >> 4)} * qhi[j];
@@ -240,37 +222,64 @@ int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
   return sum;
 }
 
-int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q,
-                   bool wide) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqByteDotOf(const uint8_t* code, uint32_t d,
+                                      const int8_t* q, bool wide) noexcept {
+  simd::I32x8 acc{};
   uint32_t i = 0;
-#ifdef __AVX2__
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   if (wide) {
     for (; i + 16 <= d; i += 16) {
-      const __m256i x = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(code + i)));
-      const __m256i y = _mm256_cvtepi8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(q + i)));
-      acc = _mm256_add_epi32(acc, _mm256_madd_epi16(x, y));
+      acc = simd::DotI16<16>(
+        acc,
+        __builtin_convertvector(simd::Load<simd::U8x16>(code + i),
+                                simd::I16x16),
+        __builtin_convertvector(simd::Load<simd::I8x16>(q + i), simd::I16x16));
     }
   } else {
     for (; i + 32 <= d; i += 32) {
-      const __m256i x =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(code + i));
-      const __m256i y =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + i));
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(_mm256_maddubs_epi16(x, y), ones));
+      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+        {}, simd::Load<simd::U8x32>(code + i), simd::Load<simd::I8x32>(q + i)));
     }
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
     sum += int32_t{code[i]} * q[i];
   }
   return sum;
+}
+
+#ifdef IRS_DOTPROD_DISPATCH
+IRS_TARGET_DOTPROD int32_t OsqNibbleDotDotprod(const uint8_t* code,
+                                               uint32_t half, const int8_t* qlo,
+                                               const int8_t* qhi) noexcept {
+  return OsqNibbleDotOf<simd::QuadDots>(code, half, qlo, qhi);
+}
+
+IRS_TARGET_DOTPROD int32_t OsqByteDotDotprod(const uint8_t* code, uint32_t d,
+                                             const int8_t* q,
+                                             bool wide) noexcept {
+  return OsqByteDotOf<simd::QuadDots>(code, d, q, wide);
+}
+#endif
+
+int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
+                     const int8_t* qhi) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return OsqNibbleDotDotprod(code, half, qlo, qhi);
+  }
+#endif
+  return OsqNibbleDotOf<simd::Dots>(code, half, qlo, qhi);
+}
+
+int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q,
+                   bool wide) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (!wide && HasDotprod()) {
+    return OsqByteDotDotprod(code, d, q, wide);
+  }
+#endif
+  return OsqByteDotOf<simd::Dots>(code, d, q, wide);
 }
 
 uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
@@ -291,29 +300,20 @@ uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
   return count;
 }
 
-int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
-                      uint32_t half) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqNibblePairOf(const uint8_t* a, const uint8_t* b,
+                                         uint32_t half) noexcept {
+  simd::I32x8 acc{};
   uint32_t j = 0;
-#ifdef __AVX2__
-  const __m256i mask = _mm256_set1_epi8(0x0F);
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   for (; j + 32 <= half; j += 32) {
-    const __m256i va =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + j));
-    const __m256i vb =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + j));
-    const __m256i plo = _mm256_maddubs_epi16(_mm256_and_si256(va, mask),
-                                             _mm256_and_si256(vb, mask));
-    const __m256i phi =
-      _mm256_maddubs_epi16(_mm256_and_si256(_mm256_srli_epi16(va, 4), mask),
-                           _mm256_and_si256(_mm256_srli_epi16(vb, 4), mask));
-    acc = _mm256_add_epi32(acc,
-                           _mm256_madd_epi16(_mm256_add_epi16(plo, phi), ones));
+    const auto va = simd::Load<simd::U8x32>(a + j);
+    const auto vb = simd::Load<simd::U8x32>(b + j);
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      Dots::template MulAdd<32>({}, va & 0x0F,
+                                std::bit_cast<simd::I8x32>(vb & 0x0F)),
+      va >> 4, std::bit_cast<simd::I8x32>(vb >> 4)));
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; j < half; ++j) {
     sum += int32_t{static_cast<uint8_t>(a[j] & 0x0F)} * (b[j] & 0x0F) +
            int32_t{static_cast<uint8_t>(a[j] >> 4)} * (b[j] >> 4);
@@ -321,37 +321,63 @@ int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
   return sum;
 }
 
-int32_t OsqBytePair(const uint8_t* a, const uint8_t* b, uint32_t d,
-                    bool wide) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqBytePairOf(const uint8_t* a, const uint8_t* b,
+                                       uint32_t d, bool wide) noexcept {
+  simd::I32x8 acc{};
   uint32_t i = 0;
-#ifdef __AVX2__
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   if (wide) {
     for (; i + 16 <= d; i += 16) {
-      const __m256i x = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i)));
-      const __m256i y = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i)));
-      acc = _mm256_add_epi32(acc, _mm256_madd_epi16(x, y));
+      acc = simd::DotI16<16>(
+        acc,
+        __builtin_convertvector(simd::Load<simd::U8x16>(a + i), simd::I16x16),
+        __builtin_convertvector(simd::Load<simd::U8x16>(b + i), simd::I16x16));
     }
   } else {
     for (; i + 32 <= d; i += 32) {
-      const __m256i x =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-      const __m256i y =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(_mm256_maddubs_epi16(x, y), ones));
+      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+        {}, simd::Load<simd::U8x32>(a + i), simd::Load<simd::I8x32>(b + i)));
     }
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
     sum += int32_t{a[i]} * b[i];
   }
   return sum;
+}
+
+#ifdef IRS_DOTPROD_DISPATCH
+IRS_TARGET_DOTPROD int32_t OsqNibblePairDotprod(const uint8_t* a,
+                                                const uint8_t* b,
+                                                uint32_t half) noexcept {
+  return OsqNibblePairOf<simd::QuadDots>(a, b, half);
+}
+
+IRS_TARGET_DOTPROD int32_t OsqBytePairDotprod(const uint8_t* a,
+                                              const uint8_t* b, uint32_t d,
+                                              bool wide) noexcept {
+  return OsqBytePairOf<simd::QuadDots>(a, b, d, wide);
+}
+#endif
+
+int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
+                      uint32_t half) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return OsqNibblePairDotprod(a, b, half);
+  }
+#endif
+  return OsqNibblePairOf<simd::Dots>(a, b, half);
+}
+
+int32_t OsqBytePair(const uint8_t* a, const uint8_t* b, uint32_t d,
+                    bool wide) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (!wide && HasDotprod()) {
+    return OsqBytePairDotprod(a, b, d, wide);
+  }
+#endif
+  return OsqBytePairOf<simd::Dots>(a, b, d, wide);
 }
 
 int32_t OsqPairDot(const OsqLayout& lay, const uint8_t* a,

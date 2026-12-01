@@ -22,10 +22,6 @@
 
 #include <absl/base/internal/endian.h>
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -35,6 +31,7 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::block_codec {
 
@@ -43,10 +40,12 @@ inline constexpr uint32_t kLanes = 8;
 inline constexpr uint32_t kBlock = kRows * kLanes;
 inline constexpr uint32_t kMaxWidth = 31;
 
-using U32x8 = uint32_t __attribute__((vector_size(32)));
-using I32x8 = int32_t __attribute__((vector_size(32)));
-using U64x4 = uint64_t __attribute__((vector_size(32)));
-using U32x4 = uint32_t __attribute__((vector_size(16)));
+using simd::I32x8;
+using simd::U32x16;
+using simd::U32x8;
+using simd::U64x4;
+using simd::U8x16;
+using simd::U8x32;
 
 static_assert(std::endian::native == std::endian::little,
               "vector loads and stores read the on-disk words natively");
@@ -60,22 +59,6 @@ consteval uint32_t LowMask() {
 IRS_FORCE_INLINE constexpr uint32_t PackedSize(uint32_t len,
                                                uint32_t bits) noexcept {
   return (len * bits + 7) / 8;
-}
-
-template<typename Vector>
-IRS_FORCE_INLINE Vector Opaque(Vector v) noexcept {
-#if defined(__x86_64__)
-  asm("" : "+x"(v));
-#elif defined(__aarch64__)
-  struct Halves {
-    U32x4 lo;
-    U32x4 hi;
-  };
-  auto halves = std::bit_cast<Halves>(v);
-  asm("" : "+w"(halves.lo), "+w"(halves.hi));
-  v = std::bit_cast<Vector>(halves);
-#endif
-  return v;
 }
 
 template<uint32_t B, bool Mask, uint32_t S>
@@ -181,9 +164,6 @@ IRS_FORCE_INLINE uint32_t ExtractGroup(const byte_type* in) noexcept {
          LowMask<B>();
 }
 
-using U8x16 = uint8_t __attribute__((vector_size(16)));
-using U8x32 = uint8_t __attribute__((vector_size(32)));
-
 inline constexpr uint32_t kMaxGroupBits = 25;
 
 template<uint32_t B>
@@ -271,9 +251,7 @@ inline constexpr U32x8 kSteps = {1, 2, 3, 4, 5, 6, 7, 8};
 
 inline IRS_FORCE_INLINE U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
 #ifdef __AVX2__
-  const U32x8 index = Opaque(U32x8{} + lane);
-  return std::bit_cast<U32x8>(_mm256_permutevar8x32_epi32(
-    std::bit_cast<__m256i>(v), std::bit_cast<__m256i>(index)));
+  return simd::Permute(v, Opaque(U32x8{} + lane));
 #else
   return U32x8{} + v[lane];
 #endif
@@ -397,8 +375,6 @@ IRS_FORCE_INLINE void UnpackVerticalDelta(const byte_type* IRS_RESTRICT in,
     carry += BroadcastLast(v);
   });
 }
-
-using U32x16 = uint32_t __attribute__((vector_size(64)));
 
 inline IRS_FORCE_INLINE void ScanRow16(U32x16& v, U32x16& carry,
                                        doc_id_t* out) noexcept {

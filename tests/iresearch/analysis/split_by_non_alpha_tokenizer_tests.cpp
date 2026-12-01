@@ -177,13 +177,7 @@ Runs AlnumRunsWithProgress(std::string_view v, size_t stop_at,
   return out;
 }
 
-bool HasWideKernels() {
-#if defined(__x86_64__)
-  return irs::analysis::classify::HasAvx512Bw();
-#else
-  return false;
-#endif
-}
+bool HasWideKernels() { return irs::HasAvx512(); }
 
 struct Tok {
   std::string term;

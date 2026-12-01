@@ -38,9 +38,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/operator/add.hpp>
 #include <duckdb/common/operator/string_cast.hpp>
@@ -60,6 +57,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/simd.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <span>
@@ -140,36 +138,24 @@ IRS_FORCE_INLINE size_t NextEscape(const char* p, size_t from, size_t n,
                                    bool escape_quote, bool escape_backslash,
                                    bool copy_text, char copy_delim) {
   size_t i = from;
-#ifdef __AVX2__
-  if (i + 32 <= n) {
-    const __m256i vq = _mm256_set1_epi8('"');
-    const __m256i vb = _mm256_set1_epi8('\\');
-    const __m256i v8 = _mm256_set1_epi8(8);
-    const __m256i v5 = _mm256_set1_epi8(5);
-    const __m256i vd = _mm256_set1_epi8(copy_delim);
-    do {
-      const __m256i v =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
-      __m256i m = _mm256_setzero_si256();
-      if (escape_quote) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vq));
-      }
-      if (escape_backslash) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vb));
-      }
-      if (copy_text) {
-        const __m256i lo = _mm256_sub_epi8(v, v8);
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(_mm256_max_epu8(lo, v5), v5));
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vd));
-      }
-      const auto bits = static_cast<uint32_t>(_mm256_movemask_epi8(m));
-      if (bits != 0) {
-        return i + static_cast<size_t>(std::countr_zero(bits));
-      }
-      i += 32;
-    } while (i + 32 <= n);
+  const auto delim = static_cast<uint8_t>(copy_delim);
+  for (; i + 32 <= n; i += 32) {
+    const auto v = irs::simd::Load<irs::simd::U8x32>(p + i);
+    irs::simd::I8x32 m{};
+    if (escape_quote) {
+      m |= v == uint8_t{'"'};
+    }
+    if (escape_backslash) {
+      m |= v == uint8_t{'\\'};
+    }
+    if (copy_text) {
+      m |= (v - uint8_t{8}) <= uint8_t{5};
+      m |= v == delim;
+    }
+    if (const uint32_t bits = irs::simd::MoveMask(m); bits != 0) {
+      return i + static_cast<size_t>(std::countr_zero(bits));
+    }
   }
-#endif
   for (; i < n; ++i) {
     const auto c = static_cast<unsigned char>(p[i]);
     if ((escape_quote && c == '"') || (escape_backslash && c == '\\') ||

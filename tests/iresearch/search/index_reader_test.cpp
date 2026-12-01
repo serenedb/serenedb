@@ -189,7 +189,7 @@ TEST(segment_test, reads_footers_at_recorded_sizes) {
   auto longer = files;
   ++longer.sizes[irs::KindIndex(irs::kColFile)].file;
   const auto size_error = CorruptionOf(dir, segment, longer);
-  EXPECT_NE(std::string::npos, size_error.find("but the log recorded it as"))
+  EXPECT_NE(std::string::npos, size_error.find("but the WAL recorded it as"))
     << size_error;
 
   auto shorter_footer = files;

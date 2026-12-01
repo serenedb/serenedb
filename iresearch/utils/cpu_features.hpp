@@ -20,9 +20,72 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 
+#if defined(__x86_64__)
+#define IRS_AVX512_FEATURES \
+  "bmi,bmi2,lzcnt,popcnt,avx512f,avx512cd,avx512vl,avx512bw,avx512dq"
+#define IRS_TARGET_AVX512 __attribute__((target(IRS_AVX512_FEATURES)))
+#define IRS_TARGET_AVX512_VBMI2 \
+  __attribute__((target(IRS_AVX512_FEATURES ",avx512vbmi,avx512vbmi2")))
+#define IRS_TARGET_AVX512_VPOPCNTDQ \
+  __attribute__((target(IRS_AVX512_FEATURES ",avx512vpopcntdq")))
+#define IRS_TARGET_AVX512_VNNI \
+  __attribute__((target(IRS_AVX512_FEATURES ",avx512vnni")))
+#else
+#define IRS_TARGET_AVX512
+#define IRS_TARGET_AVX512_VBMI2
+#define IRS_TARGET_AVX512_VPOPCNTDQ
+#define IRS_TARGET_AVX512_VNNI
+#endif
+
+#if defined(__aarch64__)
+#define IRS_TARGET_DOTPROD __attribute__((target("dotprod")))
+#if !defined(__ARM_FEATURE_DOTPROD)
+#define IRS_DOTPROD_DISPATCH 1
+#endif
+#else
+#define IRS_TARGET_DOTPROD
+#endif
+
 namespace irs {
+
+struct CpuFeatures {
+  bool avx512 = false;
+  bool avx512_vbmi2 = false;
+  bool avx512_vpopcntdq = false;
+  bool avx512_vnni = false;
+  bool dotprod = false;
+  bool sve = false;
+  bool sve2 = false;
+  uint32_t sve_bytes = 0;
+};
+
+CpuFeatures DetectCpuFeatures() noexcept;
+
+inline const CpuFeatures& GetCpuFeatures() noexcept {
+  static const CpuFeatures kFeatures = DetectCpuFeatures();
+  return kFeatures;
+}
+
+inline bool HasAvx512() noexcept { return GetCpuFeatures().avx512; }
+
+inline bool HasAvx512Vbmi2() noexcept { return GetCpuFeatures().avx512_vbmi2; }
+
+inline bool HasAvx512Vpopcntdq() noexcept {
+  return GetCpuFeatures().avx512_vpopcntdq;
+}
+
+inline bool HasAvx512Vnni() noexcept { return GetCpuFeatures().avx512_vnni; }
+
+inline bool HasDotprod() noexcept { return GetCpuFeatures().dotprod; }
+
+inline bool HasSve() noexcept { return GetCpuFeatures().sve; }
+
+inline bool HasSve2() noexcept { return GetCpuFeatures().sve2; }
+
+inline uint32_t SveBytes() noexcept { return GetCpuFeatures().sve_bytes; }
 
 void CheckCpuFeatures(std::string_view program);
 

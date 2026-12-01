@@ -322,12 +322,18 @@ CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
 db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
+statement error
+CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_dict)
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+
+
 statement ok
 RESET search_path
 
 
 # An index of the other database takes that database's dictionary and binds its
-# types there; an index of this one is refused it.
+# types there.
 
 statement ok
 CREATE TABLE tn_other_${__DATABASE__}.public.tn_other_feelings (id INTEGER PRIMARY KEY, w VARCHAR)
@@ -350,12 +356,6 @@ SELECT id FROM tn_other_${__DATABASE__}.public.tn_other_feelings_idx WHERE w @@ 
 ----
 id
 1
-
-
-statement error
-CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_${__DATABASE__}.public.tn_other_dict)
-----
-db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
 # A stage name resolves in the current database, so a dictionary of the other

@@ -103,12 +103,6 @@ statement ok
 USE ${__DATABASE__};
 
 
-statement error
-CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w sfdc_snap.public.feel_dict);
-----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
-
-
 statement ok
 SET search_path TO public, sfdc_snap.public;
 
@@ -121,6 +115,12 @@ db error: ERROR: cross-database references are not implemented: "sfdc_snap.publi
 
 statement error
 CREATE TEXT SEARCH DICTIONARY public.sfdc_wrap AS split_text() | feel_dict;
+----
+db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+
+
+statement error
+CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w feel_dict);
 ----
 db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
 

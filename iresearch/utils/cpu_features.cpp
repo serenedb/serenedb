@@ -64,6 +64,10 @@ CpuFeatures DetectCpuFeatures() noexcept {
       vl > 0 ? static_cast<uint32_t>(vl & PR_SVE_VL_LEN_MASK) : 0;
   }
 #endif
+  if (const char* level = std::getenv("IRS_SIMD_LEVEL");
+      level != nullptr && std::string_view{level} == "baseline") {
+    return {};
+  }
   return features;
 }
 

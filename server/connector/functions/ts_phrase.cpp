@@ -853,7 +853,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                        "for a run of words."));
           }
           for (const auto& term : tokens.terms()) {
-            terms_opts.terms.emplace(irs::AsBytesView(term));
+            terms_opts.terms.emplace(term.AsBytesView());
           }
         }
         if (terms_opts.terms.empty()) {

@@ -123,7 +123,7 @@ class ThrowOnMarker final : public tests::MockTokenizer<ThrowOnMarker> {
   template<irs::TokenLayout Layout>
   bool DoFill(const duckdb::string_t& raw, irs::TokenSink& sink) {
     sink.Emit<Layout>(raw);
-    if (std::string_view{raw.GetData(), raw.GetSize()} == "THROW") {
+    if (raw.AsView() == "THROW") {
       throw std::runtime_error{"stage failed"};
     }
     return true;

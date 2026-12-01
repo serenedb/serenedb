@@ -866,7 +866,7 @@ bool CastTokenizerList(duckdb::Vector& source, duckdb::Vector& result,
         const auto idx = elements.sel->get_index(entry.offset + k);
         absl::StrAppend(&definition, k == 0 ? "" : ", ",
                         elements.validity.RowIsValid(idx)
-                          ? AsView(members[idx])
+                          ? members[idx].AsView()
                           : std::string_view{"NULL"});
       }
       definition.push_back(']');

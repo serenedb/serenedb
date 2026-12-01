@@ -1,0 +1,89 @@
+statement ok
+DROP DATABASE IF EXISTS ehda_vault;
+
+
+statement ok
+DROP ROLE IF EXISTS ehda_probe;
+
+
+statement ok
+CREATE ROLE ehda_probe LOGIN PASSWORD 'ehda_pw';
+
+
+statement ok
+CREATE DATABASE ehda_vault;
+
+
+statement ok
+REVOKE CONNECT ON DATABASE ehda_vault FROM PUBLIC;
+
+
+statement ok
+CREATE TABLE ehda_vault_oid AS SELECT oid::bigint AS o FROM pg_database WHERE datname = 'ehda_vault';
+
+
+statement ok
+GRANT SELECT ON ehda_vault_oid TO ehda_probe;
+
+
+connection c_vault database=ehda_vault
+statement ok
+SELECT 1;
+
+
+query
+SELECT count(*) > 0 AS listed FROM sdb_progress WHERE datname = 'ehda_vault' AND datid = (SELECT o FROM ehda_vault_oid);
+----
+listed
+t
+
+
+query
+SELECT pg_stat_get_db_numbackends(o::oid) > 0 AS backends, (SELECT count(*) FROM pg_tablespace_databases(1663) AS t(d) WHERE d = o) AS placed FROM ehda_vault_oid;
+----
+backends	placed
+t	1
+
+
+connection c_ehda user=ehda_probe password=ehda_pw
+query
+SELECT count(*) AS n FROM sdb_progress WHERE datname = 'ehda_vault' OR datid = (SELECT o FROM ehda_vault_oid);
+----
+n
+0
+
+
+connection c_ehda user=ehda_probe password=ehda_pw
+query
+SELECT count(*) AS n FROM pg_stat_activity WHERE datid = (SELECT o FROM ehda_vault_oid);
+----
+n
+0
+
+
+connection c_ehda user=ehda_probe password=ehda_pw
+query
+SELECT pg_stat_get_db_numbackends(o::oid) AS backends, pg_stat_get_db_sessions(o::oid) AS sessions, (SELECT count(*) FROM pg_tablespace_databases(1663) AS t(d) WHERE d = o) AS placed FROM ehda_vault_oid;
+----
+backends	sessions	placed
+0	0	0
+
+
+connection default
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity WHERE datname = 'ehda_vault' AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ehda_vault;
+
+
+statement ok
+DROP TABLE ehda_vault_oid;
+
+
+statement ok
+DROP ROLE ehda_probe;

@@ -161,6 +161,97 @@ args	executes
 701	f
 
 
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP FUNCTION eho.ov;
+----
+db error: ERROR: function name "ov" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP FUNCTION eho.ov CASCADE;
+----
+db error: ERROR: function name "ov" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+DROP ROUTINE eho.ov;
+----
+db error: ERROR: routine name "ov" is not unique
+HINT: Specify the argument list to select the routine unambiguously.
+
+
+query
+SELECT count(*) AS n FROM pg_proc WHERE proname = 'ov' AND pronamespace = 'eho'::regnamespace;
+----
+n
+3
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+SELECT eho.ov(1.5::double);
+----
+db error: ERROR: permission denied for function ov
+
+
+statement ok
+CREATE TABLE eho.audit (who text, what text);
+
+
+statement ok
+GRANT INSERT ON eho.audit TO eho_probe;
+
+
+statement ok
+CREATE TABLE eho.orders (v int);
+
+
+statement ok
+GRANT INSERT ON eho.orders TO eho_probe;
+
+
+statement ok
+CREATE FUNCTION eho.tag(a int) RETURNS text LANGUAGE sql AS $$ SELECT 'owner-tag' $$;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION eho.tag(int) FROM PUBLIC;
+
+
+statement ok
+CREATE FUNCTION eho.tag(a bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'planted' $$;
+
+
+statement ok
+CREATE TRIGGER eho_orders_audit AFTER INSERT ON eho.orders FOR EACH ROW INSERT INTO eho.audit VALUES (current_user, eho.tag(NEW.v));
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+SELECT eho.tag(2);
+----
+db error: ERROR: permission denied for function tag
+
+
+connection c_eho user=eho_probe password=eho_pw
+statement error
+INSERT INTO eho.orders VALUES (2);
+----
+db error: ERROR: permission denied for function tag
+
+
+query
+SELECT count(*) AS n FROM eho.audit;
+----
+n
+0
+
+
 statement ok
 DROP SCHEMA eho CASCADE;
 

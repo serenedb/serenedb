@@ -31,6 +31,7 @@
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/dependency_manager.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
@@ -426,33 +427,53 @@ void LiveTuplesFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     [&](int64_t oid) { return LiveTuples(session, oid); });
 }
 
-void NumBackendsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+bool DatabaseShown(duckdb::ExpressionState& state, int64_t oid) {
+  auto& context = state.GetContext();
+  const auto database =
+    FindDatabaseById(context, static_cast<duckdb::idx_t>(oid));
+  return database &&
+         duckdb::CatalogEntryRetriever{context, duckdb::Role(state)}.Shows(
+           *database);
+}
+
+void NumBackendsFunction(duckdb::DataChunk& args,
+                         duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   const auto sessions = ProgressRegistry::Instance().GetSnapshots();
   duckdb::UnaryExecutor::Execute<int64_t, int32_t>(
-    args.data[0], result, args.size(), [&](int64_t oid) {
+    args.data[0], result, args.size(), [&](int64_t oid) -> int32_t {
+      if (!DatabaseShown(state, oid)) {
+        return 0;
+      }
       return static_cast<int32_t>(absl::c_count_if(
         sessions, [&](const auto& session) { return session.datid == oid; }));
     });
 }
 
 template<int64_t DatabaseStats::* kCounter>
-void DatabaseCounterFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void DatabaseCounterFunction(duckdb::DataChunk& args,
+                             duckdb::ExpressionState& state,
                              duckdb::Vector& result) {
   const auto& registry = ProgressRegistry::Instance();
   duckdb::UnaryExecutor::Execute<int64_t, int64_t>(
-    args.data[0], result, args.size(),
-    [&](int64_t oid) { return registry.GetDatabaseStats(oid).*kCounter; });
+    args.data[0], result, args.size(), [&](int64_t oid) -> int64_t {
+      return DatabaseShown(state, oid)
+               ? registry.GetDatabaseStats(oid).*kCounter
+               : 0;
+    });
 }
 
 template<int64_t DatabaseStats::* kMicros>
-void DatabaseMillisFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void DatabaseMillisFunction(duckdb::DataChunk& args,
+                            duckdb::ExpressionState& state,
                             duckdb::Vector& result) {
   const auto& registry = ProgressRegistry::Instance();
   duckdb::UnaryExecutor::Execute<int64_t, double>(
-    args.data[0], result, args.size(), [&](int64_t oid) {
-      return static_cast<double>(registry.GetDatabaseStats(oid).*kMicros) /
-             1000.0;
+    args.data[0], result, args.size(), [&](int64_t oid) -> double {
+      return DatabaseShown(state, oid)
+               ? static_cast<double>(registry.GetDatabaseStats(oid).*kMicros) /
+                   1000.0
+               : 0.0;
     });
 }
 
@@ -1013,6 +1034,7 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
   const auto oids = input.data[0].Values<int64_t>();
   auto& cluster = catalog::ClusterOf(context);
   const auto transaction = cluster.GetCatalogTransaction(context);
+  const duckdb::CatalogEntryRetriever retriever{context};
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
     const auto oid = oids[row];
     if (!oid.IsValid()) {
@@ -1034,9 +1056,10 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
                            : dependent.ParentCatalog().GetAttached().oid);
         });
       for (const auto& database : Databases(context)) {
-        if (placed.contains(database.get().oid) ||
-            database.get().Cast<duckdb::DatabaseEntry>().Tablespace() ==
-              tablespace->oid) {
+        if ((placed.contains(database.get().oid) ||
+             database.get().Cast<duckdb::DatabaseEntry>().Tablespace() ==
+               tablespace->oid) &&
+            retriever.Shows(database.get())) {
           rows.emplace_back(static_cast<int64_t>(database.get().oid));
         }
       }

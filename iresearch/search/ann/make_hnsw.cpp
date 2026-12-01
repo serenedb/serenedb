@@ -40,7 +40,7 @@ namespace {
 class HnswHits : public Root {
  public:
   HnswHits(memory::ArenaVector<ScoreDoc>&& hits,
-           memory::ArenaVector<score_t>&& spreads, const SubReader& segment,
+           memory::ArenaVector<score_t>&& spreads, const SegmentView& segment,
            ColumnArgsFetcher& fetcher, irs::detail::TableFilter* table,
            const irs::detail::ScoreArgs& args)
     : _hits{std::move(hits)},

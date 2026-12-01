@@ -768,9 +768,8 @@ void DateTruncInZoneFunction(duckdb::DataChunk& args,
       if (!instant.IsFinite()) {
         return instant;
       }
-      const auto truncate =
-        duckdb::ICUDateFunc::TruncationFactory(duckdb::GetDatePartSpecifier(
-          std::string_view{part.GetData(), part.GetSize()}));
+      const auto truncate = duckdb::ICUDateFunc::TruncationFactory(
+        duckdb::GetDatePartSpecifier(part.AsView()));
       zones.SetTimeZone(calendar.GetCalendar(), name);
       auto micros =
         duckdb::ICUDateFunc::SetTime(calendar.GetCalendar(), instant);

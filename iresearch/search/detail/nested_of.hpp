@@ -27,7 +27,7 @@
 #include <utility>
 #include <variant>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/nested_slots.hpp"
 #include "iresearch/search/queries/nested_query.hpp"
@@ -35,7 +35,7 @@
 namespace irs::detail {
 
 template<bool None, typename Visitor>
-auto ResolveRule(PlanMemory& memory, const SubReader& segment,
+auto ResolveRule(PlanMemory& memory, const SegmentView& segment,
                  const ByNestedOptions::MatchType& match, Visitor&& visitor) {
   return std::visit(
     absl::Overload{[&](Match v) {
@@ -58,7 +58,7 @@ auto ResolveRule(PlanMemory& memory, const SubReader& segment,
                      auto pred = v(memory, segment);
                      if (!pred) {
                        return visitor(
-                         PredRule{SubReader::empty().docs_iterator(memory)});
+                         PredRule{SegmentView::Empty().DocsIterator(memory)});
                      }
                      return visitor(PredRule{std::move(pred)});
                    }},
@@ -69,7 +69,7 @@ inline lead::Node::ptr ChildDocs(PlanMemory& memory,
                                  const ByNestedQuery& query) {
   auto child = query.Child().PlanLead({.memory = memory});
   if (!child && QueryBuilder::IsEmpty(query.Child())) {
-    return SubReader::empty().docs_iterator(memory);
+    return SegmentView::Empty().DocsIterator(memory);
   }
   return child;
 }

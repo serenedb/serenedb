@@ -34,12 +34,12 @@ template<typename Input>
 class TermCountsOf : public TermCounts {
  public:
   TermCountsOf(PlanMemory& memory, detail::LazyBitset& set,
-               const duckdb::InputFile& doc, IndexFeatures layout, bool bounds)
+               const duckdb::InputFile* doc, IndexFeatures layout, bool bounds)
     : _scratch{memory.Scratch()},
       _set{set},
       _probes{memory.Scratch()},
       _reader{doc},
-      _doc{&doc},
+      _doc{doc},
       _layout{layout},
       _bounds{bounds} {}
 
@@ -62,7 +62,7 @@ class TermCountsOf : public TermCounts {
       return doc >= min && doc < max && _set.Contains(doc);
     }
     if (ordinal == kNoOrdinal) {
-      detail::PostingProbe<Input> posting{term, *_doc, _layout, _bounds};
+      detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
     if (_probes.size() <= ordinal) {
@@ -72,7 +72,7 @@ class TermCountsOf : public TermCounts {
     if (!slot) {
       slot = Probe{
         std::construct_at(_scratch.Allocate<detail::PostingProbe<Input>>(1),
-                          term, *_doc, _layout, _bounds)};
+                          term, _doc, _layout, _bounds)};
     }
     return Scan(*slot, min, max);
   }
@@ -82,7 +82,7 @@ class TermCountsOf : public TermCounts {
     if (term.docs_count == 1) {
       return _set.Contains(doc_limits::min() + term.doc_delta);
     }
-    detail::PostingProbe<Input> posting{term, *_doc, _layout, _bounds};
+    detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
     auto doc = doc_limits::min();
     for (;;) {
       doc = posting.Probe(doc);

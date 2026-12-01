@@ -37,20 +37,20 @@ namespace irs::probe {
 
 Node::ptr MakePostingDocs(PlanMemory& memory,
                           const detail::PostingClause& posting,
-                          const SubReader& segment);
+                          const SegmentView& segment);
 
-Node::ptr MakeAllDocs(PlanMemory& memory, const SubReader& segment);
-Node::ptr MakeLiveDocs(PlanMemory& memory, const SubReader& segment);
+Node::ptr MakeAllDocs(PlanMemory& memory, const SegmentView& segment);
+Node::ptr MakeLiveDocs(PlanMemory& memory, const SegmentView& segment);
 
 Node::ptr MakePostingScored(PlanMemory& memory,
                             const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe);
 
-Node::ptr MakeAllScored(PlanMemory& memory, const SubReader& segment,
+Node::ptr MakeAllScored(PlanMemory& memory, const SegmentView& segment,
                         score_t score);
 
-inline auto ScoredClauseOf(const SubReader& segment,
+inline auto ScoredClauseOf(const SegmentView& segment,
                            const detail::ScoredCtx& ctx,
                            const detail::ScoreRecipe& recipe) {
   return [&](const detail::PostingClause& posting, const QueryBuilder* child,
@@ -66,7 +66,7 @@ template<typename Scoring>
 struct OptionalMaker {
   static Node::ptr Make(std::span<const detail::PostingClause> should,
                         std::span<const QueryBuilder::ptr> should_filters,
-                        uint32_t min_match, const SubReader& segment,
+                        uint32_t min_match, const SegmentView& segment,
                         uint64_t interrogations, const Scoring& scoring,
                         const detail::ScoredCtx& ctx, score_t absorbed);
 };
@@ -74,7 +74,7 @@ struct OptionalMaker {
 template<typename Scoring>
 Node::ptr MakeOptional(std::span<const detail::PostingClause> should,
                        std::span<const QueryBuilder::ptr> should_filters,
-                       uint32_t min_match, const SubReader& segment,
+                       uint32_t min_match, const SegmentView& segment,
                        uint64_t interrogations, const Scoring& scoring,
                        const detail::ScoredCtx& ctx, score_t absorbed) {
   return OptionalMaker<Scoring>::Make(should, should_filters, min_match,

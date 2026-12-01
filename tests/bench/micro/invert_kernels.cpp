@@ -1274,9 +1274,9 @@ void BM_FieldsMapFlatDeque(benchmark::State& state) {
   std::deque<FieldInverter> fields;
   absl::flat_hash_map<field_id, FieldInverter*> map;
   for (size_t i = 0; i < nfields; ++i) {
-    auto& f = fields.emplace_back(static_cast<field_id>(i), arena, term_ids,
-                                  TestAlloc(), kTermsFeatures, nullptr,
-                                  nullptr);
+    auto& f =
+      fields.emplace_back(static_cast<field_id>(i), arena, term_ids,
+                          TestAlloc(), kTermsFeatures, nullptr, nullptr);
     map.emplace(static_cast<field_id>(i), &f);
   }
   for (auto _ : state) {

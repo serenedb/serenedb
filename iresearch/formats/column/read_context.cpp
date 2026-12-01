@@ -33,7 +33,7 @@
 #include <duckdb/storage/storage_info.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -77,7 +77,7 @@ ReadContext::ReadContext(duckdb::DatabaseInstance& db, TrackedAllocator<> alloc)
     _alloc{alloc},
     _cache{&db.GetObjectCache()} {}
 
-ReadContext::ReadContext(const ColReader& reader, TrackedAllocator<> alloc,
+ReadContext::ReadContext(const SegmentColumns& reader, TrackedAllocator<> alloc,
                          bool random_access)
   : ReadContext{reader.Database(), alloc} {
   ResetFile(reader.File());
@@ -93,7 +93,7 @@ ReadContext::ReadContext(duckdb::DatabaseInstance& db,
 
 ReadContext::~ReadContext() = default;
 
-void ReadContext::Reset(const ColReader& reader) {
+void ReadContext::Reset(const SegmentColumns& reader) {
   SDB_ASSERT(_db == &reader.Database(),
              "ReadContext::Reset: Database mismatch");
   ResetFile(reader.File());

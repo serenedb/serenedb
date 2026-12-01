@@ -221,7 +221,7 @@ Upstream gates tests that need a service or a credential behind `require-env`. `
 
 | Suite | What runs | Variables |
 |---|---|---|
-| httpfs | SeaweedFS as `duckdb-minio.com:9000` with upstream's identities, buckets `test-bucket` (versioned), `test-bucket-2`, `test-bucket-public`, the presigned files ([provision_s3.py](provision_s3.py); the TPC-H files and `attach.db` come from this build's `unittest`) | `S3_TEST_SERVER_AVAILABLE`, `DUCKDB_S3_*`, `AWS_*`, `S3_*_PRESIGNED_URL`, `S3_ATTACH_DB` |
+| httpfs | SeaweedFS as `duckdb-minio.com:9000` with upstream's identities, buckets `test-bucket` (versioned), `test-bucket-2`, `test-bucket-public`, the presigned files ([provision_s3.py](provision_s3.py); the TPC-H files and `attach.db` come from this build's `unittest`) | `S3_TEST_SERVER_AVAILABLE`, `DUCKDB_S3_*` (the test files' parameters), `SDB_S3_*` (the server's defaults), `AWS_*`, `S3_*_PRESIGNED_URL`, `S3_ATTACH_DB` |
 | httpfs | `python3 -m http.server` on a scratch directory | `PYTHON_HTTP_SERVER_URL`, `PYTHON_HTTP_SERVER_DIR` |
 | httpfs, core | the checked-in `data/secrets` with the owner-only permissions DuckDB requires | `TEST_PERSISTENT_SECRETS_AVAILABLE` |
 | azure | Azurite on `127.0.0.1:10000` with upstream's containers and `data/` ([provision_azurite.py](provision_azurite.py)) | `AZURE_STORAGE_CONNECTION_STRING`, `AZ_*` |

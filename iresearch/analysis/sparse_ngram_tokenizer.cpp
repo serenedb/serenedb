@@ -56,8 +56,8 @@ IRS_FORCE_INLINE uint64_t FillHashesScalar(const char* data, size_t count,
 }
 
 #if defined(__x86_64__)
-__attribute__((target("avx512f,avx512dq"))) uint64_t
-FillHashesAvx512(const char* data, size_t count, uint32_t* out) {
+IRS_TARGET_AVX512 uint64_t FillHashesAvx512(const char* data, size_t count,
+                                            uint32_t* out) {
   return FillHashesScalar(data, count, out);
 }
 #endif
@@ -111,7 +111,7 @@ using FillHashesFn = uint64_t (*)(const char*, size_t, uint32_t*);
 
 FillHashesFn ResolveFillHashes() {
 #if defined(__x86_64__)
-  if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq")) {
+  if (HasAvx512()) {
     return FillHashesAvx512;
   }
 #endif

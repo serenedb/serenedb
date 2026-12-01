@@ -20,7 +20,7 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/plain_scored.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -36,7 +36,7 @@ namespace irs::probe {
 
 Node::ptr MakePostingDocs(PlanMemory& memory,
                           const detail::PostingClause& posting,
-                          const SubReader&) {
+                          const SegmentView&) {
   return ResolvePostingDocs<Node::ptr>(
     posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
       return memory.Make<Impl<Leaf>>(std::forward<decltype(args)>(args)...);
@@ -47,7 +47,7 @@ namespace {
 
 Node::ptr MakeSinglePostingScored(PlanMemory& memory,
                                   const detail::PostingClause& posting,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count == 1);
@@ -66,7 +66,7 @@ Node::ptr MakeSinglePostingScored(PlanMemory& memory,
 
 Node::ptr MakePostingScored(PlanMemory& memory,
                             const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
@@ -86,15 +86,14 @@ Node::ptr MakePostingScored(PlanMemory& memory,
         });
     }
   }
-  return Resolve(*detail::DocOf(own), [&]<typename Input> -> Node::ptr {
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     if (!scores) {
       using Leaf = detail::PlainProbeScored<Input>;
-      return memory.Make<Impl<Leaf>>(meta, *detail::DocOf(own),
-                                     detail::LayoutOf(own),
-                                     detail::BoundsOf(own));
+      return memory.Make<Impl<Leaf>>(
+        meta, detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
     }
     using Leaf = detail::PostingProbeScored<Input>;
-    return memory.Make<Impl<Leaf>>(meta, *detail::DocOf(own), segment, own,
+    return memory.Make<Impl<Leaf>>(meta, detail::DocOf(own), segment, own,
                                    recipe.Args(posting.stats, posting.boost));
   });
 }

@@ -163,27 +163,6 @@ struct CompoundSort final : irs::ScorerBase<CompoundSort, void> {
   mutable size_t current = 0;
 };
 
-struct SegmentReaderMock final : irs::SubReader {
-  explicit SegmentReaderMock(uint64_t docs_count) noexcept {
-    _meta.docs_count = docs_count;
-    _meta.live_docs_count = docs_count;
-  }
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-  irs::lead::Node::ptr docs_iterator(irs::PlanMemory&) const final {
-    return {};
-  }
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-  irs::NormReader::ptr norms(irs::PlanMemory&, irs::field_id) const final {
-    return nullptr;
-  }
-  irs::SegmentInfo _meta;
-};
-
 class DocList {
  public:
   using DocidsT = std::vector<irs::doc_id_t>;
@@ -255,7 +234,7 @@ class LeadDocs : public irs::lead::Node {
 
 class LeadScored : public irs::lead::Node {
  public:
-  LeadScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  LeadScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
              const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -285,7 +264,7 @@ class LeadScored : public irs::lead::Node {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -303,7 +282,7 @@ class ProbeDocs : public irs::probe::Node {
 
 class ProbeScored : public irs::probe::Node {
  public:
-  ProbeScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  ProbeScored(DocList::DocidsT docs, const irs::SegmentView& segment,
               const irs::detail::ScoredCtx& ctx, irs::score_t boost,
               const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -331,7 +310,7 @@ class ProbeScored : public irs::probe::Node {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -368,7 +347,7 @@ class FillDocs : public irs::fill::Node {
 
 class FillScored : public irs::fill::Node {
  public:
-  FillScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  FillScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
              const irs::byte_type* stats, irs::ScoreMergeType merge) noexcept
     : _list{std::move(docs)},
@@ -413,7 +392,7 @@ class FillScored : public irs::fill::Node {
   irs::detail::Scratch _own{};
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -448,7 +427,7 @@ class DocsRoot : public irs::docs::Root {
 
 class ScoredRoot : public irs::hits::Root {
  public:
-  ScoredRoot(DocList::DocidsT docs, const irs::SubReader& segment,
+  ScoredRoot(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::hits::Context& ctx, irs::score_t boost,
              const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -480,7 +459,7 @@ class ScoredRoot : public irs::hits::Root {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::hits::Context _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -488,11 +467,11 @@ class ScoredRoot : public irs::hits::Root {
 
 struct Boosted : public irs::FilterWithType<Boosted> {
   struct Prepared : irs::QueryBuilder {
-    Prepared(const irs::SubReader& segment, DocList::DocidsT docs,
+    Prepared(const irs::SegmentView& segment, DocList::DocidsT docs,
              irs::score_t boost)
       : QueryBuilder{segment,
                      static_cast<uint32_t>(
-                       std::min<uint64_t>(docs.size(), segment.docs_count())),
+                       std::min<uint64_t>(docs.size(), segment.Docs())),
                      irs::QueryKind::Other},
         docs{std::move(docs)},
         _boost{boost} {}
@@ -559,7 +538,8 @@ struct Boosted : public irs::FilterWithType<Boosted> {
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
     auto query =
       ctx.memory.Make<Boosted::Prepared>(segment, docs, ctx.boost * GetBoost());
     query->SetStats(ctx.Record());
@@ -589,7 +569,8 @@ struct SeekDoc {
 
 struct Unestimated : public irs::FilterWithType<Unestimated> {
   struct Prepared : public irs::QueryBuilder {
-    explicit Prepared(const irs::SubReader& segment) : QueryBuilder{segment} {}
+    explicit Prepared(const irs::SegmentView& segment)
+      : QueryBuilder{segment} {}
 
     void Visit(irs::PreparedStateVisitor&, irs::score_t) const final {}
 
@@ -634,7 +615,8 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
     return ctx.memory.Make<Unestimated::Prepared>(segment);
   }
 
@@ -645,11 +627,11 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
 
 struct Estimated : public irs::FilterWithType<Estimated> {
   struct Prepared : public irs::QueryBuilder {
-    Prepared(const irs::SubReader& segment, uint32_t est, uint32_t est_min,
+    Prepared(const irs::SegmentView& segment, uint32_t est, uint32_t est_min,
              bool* evaluated)
       : QueryBuilder{
           segment,
-          static_cast<uint32_t>(std::min<uint64_t>(est, segment.docs_count())),
+          static_cast<uint32_t>(std::min<uint64_t>(est, segment.Docs())),
           irs::QueryKind::Other} {
       _estimate_min = std::min(est_min, _estimate_max);
       *evaluated = true;
@@ -698,7 +680,8 @@ struct Estimated : public irs::FilterWithType<Estimated> {
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
     return ctx.memory.Make<Estimated::Prepared>(segment, est, est_min,
                                                 &evaluated);
   }
@@ -784,7 +767,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -838,7 +821,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -904,7 +887,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -967,7 +950,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -992,7 +975,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1018,7 +1001,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1047,7 +1030,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1076,7 +1059,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1102,7 +1085,7 @@ TEST(boolean_query_boost, and_filter) {
   // unboosted root & several unboosted subqueries
   {
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, 0.f);
@@ -1131,7 +1114,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Should, {1}, value);
@@ -1157,7 +1140,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1184,7 +1167,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1220,7 +1203,7 @@ TEST(boolean_query_boost, or_filter) {
   // unboosted root & several unboosted subqueries
   {
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Should, {1}, 0.f);
@@ -1258,7 +1241,7 @@ TEST(boolean_query_estimation, or_filter) {
     add(100);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader, nullptr};
 
     for (auto* est_query : estimated) {
@@ -1277,7 +1260,7 @@ TEST(boolean_query_estimation, or_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
     ASSERT_EQ(1000, prep.Estimate(0));
   }
@@ -1301,7 +1284,7 @@ TEST(boolean_query_estimation, or_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1350,7 +1333,7 @@ TEST(boolean_query_estimation, or_filter) {
 
     auto optimized = tests::Optimized(std::move(root), sort);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{*optimized, segment_reader, sort};
 
     ASSERT_EQ(1000, prep.Estimate(0));
@@ -1384,7 +1367,7 @@ TEST(boolean_query_estimation, and_filter) {
     add(1);
     add(100);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1402,7 +1385,7 @@ TEST(boolean_query_estimation, and_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     ASSERT_EQ(1000, prep.Estimate(0));
@@ -1426,7 +1409,7 @@ TEST(boolean_query_estimation, and_filter) {
     add(100);
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1457,7 +1440,7 @@ TEST(boolean_query_estimation, and_filter) {
     AddChild<detail::Estimated>(root, irs::Occur::MustNot).est = 0;
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     auto optimized = tests::Optimized(std::move(root));
     tests::PreparedFilter prep{*optimized, segment_reader};
 
@@ -1477,7 +1460,7 @@ TEST(boolean_query_estimation, and_filter) {
 }
 
 TEST(boolean_query_estimation, bounds_and_matches) {
-  detail::SegmentReaderMock segment_reader{1000};
+  tests::EmptySegment segment_reader{1000};
   const auto add = [](irs::BooleanFilter& root, irs::Occur occur,
                       uint32_t est) {
     auto& node = AddChild<detail::Estimated>(root, occur);
@@ -1552,7 +1535,7 @@ TEST(boolean_query_estimation, bounds_and_matches) {
 }
 
 TEST(boolean_disjunction, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<std::vector<irs::doc_id_t>>> cases{
     {{1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}},
@@ -1579,7 +1562,7 @@ TEST(boolean_disjunction, next) {
 }
 
 TEST(boolean_disjunction, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   {
     const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
@@ -1649,7 +1632,7 @@ TEST(boolean_disjunction, seek) {
 }
 
 TEST(boolean_disjunction, seek_next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}, {1, 5, 6, 12, 29}};
@@ -1675,7 +1658,7 @@ TEST(boolean_disjunction, scored) {
   const irs::score_t value = 5;
 
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Should, {1, 2, 5, 7, 9, 11, 45}, value);
@@ -1700,7 +1683,7 @@ TEST(boolean_disjunction, scored) {
 }
 
 TEST(boolean_min_match, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45},
@@ -1721,7 +1704,7 @@ TEST(boolean_min_match, next) {
 }
 
 TEST(boolean_min_match, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}, {1, 5, 6, 12, 29}};
@@ -1748,7 +1731,7 @@ TEST(boolean_min_match, seek) {
 }
 
 TEST(boolean_min_match, threshold_above_clause_count) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5}, {1, 5}};
 
@@ -1768,7 +1751,7 @@ TEST(boolean_min_match, threshold_above_clause_count) {
 }
 
 TEST(boolean_conjunction, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<std::vector<irs::doc_id_t>>> cases{
     {{1, 5, 6},
@@ -1797,7 +1780,7 @@ TEST(boolean_conjunction, next) {
 }
 
 TEST(boolean_conjunction, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29, 45}, {1, 5, 6, 12, 29, 45}};
@@ -1823,7 +1806,7 @@ TEST(boolean_conjunction, seek) {
 }
 
 TEST(boolean_conjunction, seek_next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                      {1, 5, 6, 9, 12, 29, 45}};
@@ -1844,7 +1827,7 @@ TEST(boolean_conjunction, scored) {
   const irs::score_t value = 5;
 
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1, 2, 5, 7}, value);
@@ -1868,7 +1851,7 @@ TEST(boolean_conjunction, scored) {
 
 TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const auto check = [&](
                        const irs::BooleanFilter& root,
@@ -1927,7 +1910,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
 
 TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1, 5, 7, 9}, 2);
@@ -1967,7 +1950,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
 }
 
 TEST(boolean_exclusion, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   struct Case {
     std::vector<irs::doc_id_t> included;
@@ -1998,7 +1981,7 @@ TEST(boolean_exclusion, next) {
 }
 
 TEST(boolean_exclusion, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   // 2, 7, 9, 11, 45
   const std::vector<irs::doc_id_t> included{1, 2, 5, 7, 9, 11, 29, 45};
@@ -2364,9 +2347,9 @@ TEST(BooleanFilter_test, optimize_all_filters) {
 
     tests::sort::Boost sort{};
     tests::PreparedFilter prepared{*tests::Optimized(std::move(root), &sort),
-                                   irs::SubReader::empty(), &sort};
+                                   irs::SegmentView::Empty(), &sort};
     const irs::All all;
-    tests::PreparedFilter all_prepared{all, irs::SubReader::empty()};
+    tests::PreparedFilter all_prepared{all, irs::SegmentView::Empty()};
     ASSERT_EQ(typeid(all_prepared.Query(0)), typeid(prepared.Query(0)));
     ASSERT_EQ(5.f, prepared.Query(0)->Boost());
   }
@@ -2376,9 +2359,9 @@ TEST(BooleanFilter_test, optimize_all_filters) {
     AddChild<irs::All>(root, irs::Occur::Must).SetBoost(5.f);
 
     tests::PreparedFilter prepared{*tests::Optimized(std::move(root)),
-                                   irs::SubReader::empty()};
+                                   irs::SegmentView::Empty()};
     const irs::All all;
-    tests::PreparedFilter all_prepared{all, irs::SubReader::empty()};
+    tests::PreparedFilter all_prepared{all, irs::SegmentView::Empty()};
     ASSERT_EQ(typeid(all_prepared.Query(0)), typeid(prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -2429,7 +2412,7 @@ TEST(BooleanFilter_test, optimize_all_filters) {
 
 TEST(BooleanFilter_test, not_boosted) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1}, 5.f);
@@ -2465,7 +2448,7 @@ TEST(BooleanFilter_test, optimize_all_unscored) {
   irs::Filter::ptr filter = std::move(root);
   irs::Optimize(filter);
 
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
   tests::PreparedFilter prep{*filter, segment};
 
   prep.Execute(0);
@@ -2485,7 +2468,7 @@ TEST(BooleanFilter_test, optimize_all_scored) {
   AddChild<irs::Empty>(*root, irs::Occur::Should);
   AsDisjunction(*root);
   tests::sort::Boost sort{};
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
   tests::PreparedFilter prep{*root, segment, &sort};
 
   irs::ColumnArgsFetcher fetcher;
@@ -2504,7 +2487,7 @@ TEST(BooleanFilter_test, optimize_only_all_boosted) {
 
   irs::Filter::ptr f = std::move(root);
   irs::Optimize(f, {.scored = true});
-  tests::PreparedFilter prep{*f, irs::SubReader::empty(), &sort};
+  tests::PreparedFilter prep{*f, irs::SegmentView::Empty(), &sort};
 
   irs::ColumnArgsFetcher fetcher;
   prep.ExecuteScored(0, fetcher);
@@ -2521,7 +2504,7 @@ TEST(BooleanFilter_test, optimize_only_all_boosted) {
 
 TEST(BooleanFilter_test, boosted_not) {
   tests::sort::Boost sort{};
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
 
   auto root = std::make_unique<irs::BooleanFilter>();
   {
@@ -4330,29 +4313,26 @@ TEST_P(BooleanFilterTestCase, or_sequential_multiple_segments) {
     auto writer = open_writer();
 
     ASSERT_TRUE(
-      Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));  // A
+      Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));  // A
     ASSERT_TRUE(
-      Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));  // B
+      Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));  // B
     ASSERT_TRUE(
-      Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));  // C
+      Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));  // C
     ASSERT_TRUE(
-      Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));  // D
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));  // D
+    dir().Commit(writer);
     ASSERT_TRUE(
-      Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));  // E
+      Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));  // E
     ASSERT_TRUE(
-      Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));  // F
+      Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));  // F
     ASSERT_TRUE(
-      Insert(*writer, doc7->indexed.begin(), doc7->indexed.end()));  // G
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc7->indexed.begin(), doc7->indexed.end()));  // G
+    dir().Commit(writer);
     ASSERT_TRUE(
-      Insert(*writer, doc8->indexed.begin(), doc8->indexed.end()));  // H
+      Insert(writer, doc8->indexed.begin(), doc8->indexed.end()));  // H
     ASSERT_TRUE(
-      Insert(*writer, doc9->indexed.begin(), doc9->indexed.end()));  // I
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc9->indexed.begin(), doc9->indexed.end()));  // I
+    dir().Commit(writer);
   }
 
   auto rdr = open_reader();
@@ -4641,7 +4621,7 @@ TEST_P(BooleanFilterTestCase, and_schemas) {
     gens.emplace_back(new tests::JsonDocGenerator(
       resource("NorthwndEdges.json"), &tests::GenericJsonFieldFactory));
 
-    add_segments(*writer, gens);
+    add_segments(writer, gens);
   }
 
   auto rdr = open_reader();
@@ -5833,7 +5813,7 @@ TEST_P(BooleanFilterTestCase, nested_or_dissolves_unless_scored_merge_differs) {
 namespace {
 
 std::vector<irs::doc_id_t> CollectDocs(const irs::Filter& filter,
-                                       const irs::IndexReader& index,
+                                       std::span<const irs::SegmentView> index,
                                        const irs::Scorer* scorer) {
   PreparedFilter prepared{filter, index, scorer};
   irs::ColumnArgsFetcher fetcher;

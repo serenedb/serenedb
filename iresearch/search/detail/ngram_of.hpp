@@ -24,7 +24,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/detail/make_query.hpp"
@@ -44,19 +44,19 @@ Result Build(PlanMemory& memory, NGramKind<M>,
   const auto& h = state.handles;
   const std::span metas{state.metas.data(), state.metas.size()};
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
-    return Resolve(*h.doc, [&]<typename Input> {
+    return Resolve(h.doc, [&]<typename Input> {
       using Leaf = PostingPos<Input, Bounds>;
       return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(
         metas.size(), [&]<size_t N> {
           if constexpr (M == NGramMatch::All) {
             return f.template operator()<NGramAllSlots<Leaf, N, Scored>>(
-              memory, metas, *h.doc, h.Layout(), *h.pos, h.pay,
+              memory, metas, h.doc, h.Layout(), *h.pos, h.pay,
               query.TotalTerms());
           } else {
             return f.template operator()<NGramSlots<Leaf, Scored, false, N>>(
               memory, metas.size(),
               [&](Leaf& leaf, size_t i) {
-                leaf.Prepare(metas[i], *h.doc, h.Layout(), *h.pos, h.pay);
+                leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
               },
               static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
           }

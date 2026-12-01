@@ -30,14 +30,13 @@
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>
-#include <yaclib/async/make.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
@@ -186,6 +185,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                      });
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());
+  }
+  if (valid_rows.empty()) {
+    return result;
   }
 
   if (sample_train && train_seen != 0) {
@@ -370,10 +372,7 @@ void IvfTermReader::Finish(duckdb::WriteStream& out) {
   _qw->Finish(out);
 }
 
-yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
-                                  const AnnBuildEnv* /*env*/) {
-  SDB_ASSERT(_idx != nullptr,
-             "IvfWriter::Compute: SetIdxWriter must be called first");
+void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(_alloc, _info.quant, d,
                                 EffectiveQuantMetric(_info.metric),
@@ -382,30 +381,29 @@ yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   IvfBuilder builder{_info, _alloc};
   auto built = builder.Compute(col, ctx, qw.get());
   if (built.empty) {
-    co_return {};
+    return;
   }
   _result = Result{.qw = std::move(qw), .data = std::move(built)};
   _built = true;
-  co_return {};
 }
 
-void IvfWriter::Flush() {
+void IvfWriter::Flush(IndexWriter& index) {
   if (!_built) {
     return;
   }
-  auto& out = _idx->BlocksOut();
+  auto& out = index.BlocksOut();
   const auto tree_span = _result.data.centroids.Serialize(out);
   const uint64_t stats_offset = out.Position();
   _result.qw->Serialize(out);
-  _idx->AddIvf(_info.index_id, IvfCentroidMeta{
-                                 .tree_offset = tree_span.offset,
-                                 .stats_offset = stats_offset,
-                                 .root_byte_size = tree_span.root_byte_size,
+  index.AddIvf(_info.index_id, term_dict::IvfHead{
+                                 .tree = tree_span.offset,
+                                 .stats = stats_offset,
+                                 .root_size = tree_span.root_byte_size,
                                });
 }
 
-const BasicTermReader* IvfWriter::ClusterReader(ReadContext& ctx,
-                                                const ColReader& col_reader) {
+const BasicTermReader* IvfWriter::ClusterReader(
+  ReadContext& ctx, const SegmentColumns& col_reader) {
   if (!_built) {
     return nullptr;
   }
@@ -420,7 +418,7 @@ const BasicTermReader* IvfWriter::ClusterReader(ReadContext& ctx,
 }
 
 IvfWriter::IvfWriter(AnnInfo info, TrackedAllocator<> alloc)
-  : AnnWriter{alloc},
+  : _alloc{alloc},
     _info{std::move(info)},
     _result{.qw = nullptr, .data = BuiltIvf{alloc}} {}
 

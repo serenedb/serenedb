@@ -30,11 +30,11 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
@@ -45,7 +45,7 @@
 #include "connector/common.h"
 #include "connector/search_sink_writer.hpp"
 #include "gtest/gtest.h"
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 
 namespace {
 
@@ -96,9 +96,9 @@ std::unique_ptr<DocCursor> Docs(irs::TermPostings::ptr postings) {
   return std::make_unique<DocCursor>(std::move(postings), nullptr);
 }
 
-std::unique_ptr<DocCursor> MaskPostings(const irs::SubReader& segment,
+std::unique_ptr<DocCursor> MaskPostings(const irs::SegmentView& segment,
                                         irs::TermPostings::ptr postings) {
-  return std::make_unique<DocCursor>(std::move(postings), segment.docs_mask());
+  return std::make_unique<DocCursor>(std::move(postings), segment.Deleted());
 }
 
 constexpr irs::field_id kPKFieldId = connector::kGeneratedPKId;
@@ -190,15 +190,8 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
             .features = irs::IndexFeatures::None};
   }
 
-  void SetUp() final {
-    _data_writer = ::tests::IndexWriter::Make(_dir, ::tests::kOmCreate, {});
-  }
-
-  void TearDown() final { _data_writer.reset(); }
-
  protected:
   ::tests::IndexDir _dir{TestDb(), "memory://sink_writer"};
-  ::tests::IndexWriter::ptr _data_writer;
 };
 
 TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
@@ -242,11 +235,11 @@ TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
-  auto trx = _data_writer->GetBatch();
+  auto trx = _dir.Session();
   const std::vector<connector::ColumnId> col_id{
     connector::ColumnId{1}, connector::ColumnId{2}, connector::ColumnId{3},
     connector::ColumnId{4}, connector::ColumnId{5}};
-  DuckDBSearchSinkInsertWriter sink{trx.Native(), AnalyzerProvider, col_id};
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id};
 
   // Indexed term values per row (per column).
   const std::vector<std::string_view> string_values{
@@ -326,13 +319,12 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
                       vec, 2);
   }
   sink.Finish();
-  ASSERT_TRUE(trx.Commit());
-  _data_writer->RefreshCommit();
+  _dir.Commit(trx);
 
-  auto validate_row = [](const irs::SubReader& segment, int64_t pk,
+  auto validate_row = [](const irs::SegmentView& segment, int64_t pk,
                          int32_t col1, std::string_view col2, bool col3,
                          float col4, int64_t col5) {
-    const auto* cs_reader = segment.GetColReader();
+    const auto* cs_reader = &segment.Base().Columns();
     ASSERT_NE(nullptr, cs_reader);
     const auto* pk_column = cs_reader->Column(kPKFieldId);
     ASSERT_NE(nullptr, pk_column);
@@ -346,17 +338,17 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
       return duckdb::FlatVector::GetData<int64_t>(out)[0];
     };
     constexpr auto kNumeric = irs::NumericLayout::kNumbers;
-    auto int32_terms = segment.field(connector::ColumnId{1}, kNumeric);
+    auto int32_terms = segment.Field(connector::ColumnId{1}, kNumeric);
     ASSERT_NE(nullptr, int32_terms);
-    auto varchar_terms = segment.field(connector::ColumnId{2});
+    auto varchar_terms = segment.Field(connector::ColumnId{2});
     ASSERT_NE(nullptr, varchar_terms);
     auto bool_terms =
-      segment.field(connector::ColumnId{3},
+      segment.Field(connector::ColumnId{3},
                     col3 ? irs::BoolLayout::kTrue : irs::BoolLayout::kFalse);
     ASSERT_NE(nullptr, bool_terms);
-    auto real_terms = segment.field(connector::ColumnId{4}, kNumeric);
+    auto real_terms = segment.Field(connector::ColumnId{4}, kNumeric);
     ASSERT_NE(nullptr, real_terms);
-    auto big_terms = segment.field(connector::ColumnId{5}, kNumeric);
+    auto big_terms = segment.Field(connector::ColumnId{5}, kNumeric);
     ASSERT_NE(nullptr, big_terms);
 
     irs::byte_type num_buf[irs::numeric_utils::kNumericTermMaxSize];
@@ -403,10 +395,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     ASSERT_FALSE(!irs::doc_limits::eof(big_postings->Next()));
   };
   {
-    auto reader = ::tests::OpenReader(_dir, {});
+    auto reader = _dir.Read();
     ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(4, reader.docs_count());
-    ASSERT_EQ(4, reader.live_docs_count());
+    ASSERT_EQ(4, reader.Docs());
+    ASSERT_EQ(4, reader.LiveDocs());
 
     validate_row(reader[0], 1, int_values[0], string_values[0], bool_values[0],
                  float_values[0], bigint_values[0]);
@@ -419,22 +411,19 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
   }
 
   {
-    const auto snapshot = _data_writer->GetSnapshot();
+    const auto snapshot = _dir.Read();
     ASSERT_EQ(1, snapshot.size());
     irs::DocRemovalBuilder removal;
     removal.Add(0, 2);
     removal.Add(0, 4);
-    auto delete_trx = _data_writer->GetBatch();
-    delete_trx.Remove(std::move(removal).Finish(snapshot));
-    ASSERT_TRUE(delete_trx.Commit());
+    _dir.Remove(*std::move(removal).Finish(snapshot));
   }
-  _data_writer->RefreshCommit();
 
   {
-    auto reader = ::tests::OpenReader(_dir, {});
+    auto reader = _dir.Read();
     ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(4, reader.docs_count());
-    ASSERT_EQ(2, reader.live_docs_count());
+    ASSERT_EQ(4, reader.Docs());
+    ASSERT_EQ(2, reader.LiveDocs());
 
     validate_row(reader[0], 1, int_values[0], string_values[0], bool_values[0],
                  float_values[0], bigint_values[0]);
@@ -444,7 +433,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
-  auto trx = _data_writer->GetBatch();
+  auto trx = _dir.Session();
 
   const std::vector<connector::ColumnId> col_id{connector::ColumnId{1},
                                                 connector::ColumnId{2}};
@@ -466,7 +455,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     return nullptr;
   };
 
-  DuckDBSearchSinkInsertWriter sink{trx.Native(), AnalyzerProvider, col_id,
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, col_id,
                                     std::move(entry_provider)};
   auto pk_vec =
     MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4});
@@ -487,15 +476,14 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
                       vec, 4);
   }
   sink.Finish();
-  ASSERT_TRUE(trx.Commit());
-  _data_writer->RefreshCommit();
+  _dir.Commit(trx);
 
-  auto reader = ::tests::OpenReader(_dir, {});
+  auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(4, reader.docs_count());
-  ASSERT_EQ(4, reader.live_docs_count());
+  ASSERT_EQ(4, reader.Docs());
+  ASSERT_EQ(4, reader.LiveDocs());
   auto& segment = reader[0];
-  const auto* cs_reader = segment.GetColReader();
+  const auto* cs_reader = &segment.Base().Columns();
   ASSERT_NE(nullptr, cs_reader);
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
@@ -518,15 +506,15 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     }
     return irs::doc_limits::invalid();
   };
-  auto varchar_terms = segment.field(connector::ColumnId{1});
+  auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
   constexpr auto kNull = irs::StringLayout::kNulls;
-  auto varchar_nulls = segment.field(connector::ColumnId{1}, kNull);
+  auto varchar_nulls = segment.Field(connector::ColumnId{1}, kNull);
   ASSERT_NE(nullptr, varchar_nulls);
-  auto unknown_terms = segment.field(connector::ColumnId{2}, kNull);
+  auto unknown_terms = segment.Field(connector::ColumnId{2}, kNull);
   ASSERT_NE(nullptr, unknown_terms);
   // SQLNULL kind: no value terms, only the SQL NULL slot.
-  ASSERT_EQ(nullptr, segment.field(connector::ColumnId{2}));
+  ASSERT_EQ(nullptr, segment.Field(connector::ColumnId{2}));
 
   // Row 1   foo, NULL
   {
@@ -629,7 +617,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
-  auto trx = _data_writer->GetBatch();
+  auto trx = _dir.Session();
 
   const connector::ColumnId col_id{1};
   catalog::InvertedIndexField list_entry;
@@ -637,7 +625,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
     [&](irs::field_id id) -> const catalog::InvertedIndexField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx.Native(), AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -656,20 +644,19 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
                                       {null_element, null_element}));
   sink.SwitchColumn(ColumnDescriptor{col_id, type}, vec, 4);
   sink.Finish();
-  ASSERT_TRUE(trx.Commit());
-  _data_writer->RefreshCommit();
+  _dir.Commit(trx);
 
-  auto reader = ::tests::OpenReader(_dir, {});
+  auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  const auto* pk_column = segment.GetColReader()->Column(kPKFieldId);
+  const auto* pk_column = segment.Base().Columns().Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::LocalBudget pk_budget;
-  irs::ReadContext pk_ctx{*segment.GetColReader(),
+  irs::ReadContext pk_ctx{segment.Base().Columns(),
                           irs::TrackedAllocator<>{pk_budget}};
   const auto pks_of = [&](irs::DictRef member, std::string_view term) {
     std::vector<int64_t> pks;
-    const auto* dict = segment.field(col_id, member);
+    const auto* dict = segment.Field(col_id, member);
     if (!dict) {
       return pks;
     }
@@ -691,7 +678,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
     return pks;
   };
   EXPECT_EQ(irs::DictLayout::StringList,
-            segment.fields(col_id).front()->meta().dict.layout);
+            segment.Fields(col_id).front()->meta().dict.layout);
   EXPECT_EQ((std::vector<int64_t>{1}),
             pks_of(irs::StringListLayout::kStrings, "a"));
   EXPECT_EQ((std::vector<int64_t>{3}),
@@ -703,7 +690,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
-  auto trx = _data_writer->GetBatch();
+  auto trx = _dir.Session();
 
   const connector::ColumnId col_id{1};
   catalog::InvertedIndexField list_entry;
@@ -712,7 +699,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
     [&](irs::field_id id) -> const catalog::InvertedIndexField* {
     return id == col_id ? &list_entry : nullptr;
   };
-  DuckDBSearchSinkInsertWriter sink{trx.Native(), AnalyzerProvider,
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
                                     std::vector<connector::ColumnId>{col_id},
                                     std::move(entry_provider)};
   auto pk_vec =
@@ -734,20 +721,19 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
                                              element(R"("a")")}));
   sink.SwitchColumn(ColumnDescriptor{col_id, type}, vec, 4);
   sink.Finish();
-  ASSERT_TRUE(trx.Commit());
-  _data_writer->RefreshCommit();
+  _dir.Commit(trx);
 
-  auto reader = ::tests::OpenReader(_dir, {});
+  auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  const auto* pk_column = segment.GetColReader()->Column(kPKFieldId);
+  const auto* pk_column = segment.Base().Columns().Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::LocalBudget pk_budget;
-  irs::ReadContext pk_ctx{*segment.GetColReader(),
+  irs::ReadContext pk_ctx{segment.Base().Columns(),
                           irs::TrackedAllocator<>{pk_budget}};
   const auto pks_of = [&](irs::DictRef member, irs::bytes_view term) {
     std::vector<int64_t> pks;
-    const auto* dict = segment.field(col_id, member);
+    const auto* dict = segment.Field(col_id, member);
     if (!dict) {
       return pks;
     }
@@ -775,7 +761,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
     return irs::numeric_utils::EncodeNumericTerm(buf, value);
   };
   EXPECT_EQ(irs::DictLayout::JsonList,
-            segment.fields(col_id).front()->meta().dict.layout);
+            segment.Fields(col_id).front()->meta().dict.layout);
   EXPECT_EQ((std::vector<int64_t>{1, 4}),
             pks_of(irs::JsonListLayout::kStrings, text("a")));
   EXPECT_EQ((std::vector<int64_t>{3}),
@@ -797,9 +783,9 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
 // term dict (the old test used the legacy 2-slice prefix encoding to assert
 // the same thing; under the Vector-native API the bytes just go through).
 TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
-  auto trx = _data_writer->GetBatch();
+  auto trx = _dir.Session();
   const connector::ColumnId col_id{1};
-  DuckDBSearchSinkInsertWriter sink{trx.Native(), AnalyzerProvider, {col_id}};
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider, {col_id}};
 
   auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1});
   sink.Init(1, &pk_vec);
@@ -809,14 +795,13 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   sink.SwitchColumn(ColumnDescriptor{col_id, duckdb::LogicalType::VARCHAR}, vec,
                     1);
   sink.Finish();
-  ASSERT_TRUE(trx.Commit());
-  _data_writer->RefreshCommit();
-  auto reader = ::tests::OpenReader(_dir, {});
+  _dir.Commit(trx);
+  auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(1, reader.docs_count());
-  ASSERT_EQ(1, reader.live_docs_count());
+  ASSERT_EQ(1, reader.Docs());
+  ASSERT_EQ(1, reader.LiveDocs());
   auto& segment = reader[0];
-  const auto* cs_reader = segment.GetColReader();
+  const auto* cs_reader = &segment.Base().Columns();
   ASSERT_NE(nullptr, cs_reader);
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
@@ -830,7 +815,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
 
-  auto varchar_terms = segment.field(connector::ColumnId{1});
+  auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
   auto varchar_terms_itr = varchar_terms->iterator();
   ASSERT_NE(nullptr, varchar_terms_itr);

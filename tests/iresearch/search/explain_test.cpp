@@ -106,7 +106,8 @@ class UndescribedFilter final : public irs::Filter {
     : _inner{std::move(inner)} {}
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
     return _inner->PrepareSegment(segment, ctx);
   }
 
@@ -159,8 +160,7 @@ class ExplainTest : public IndexTestBase {
           {"a quick red fox and a quick brown fox", "speed"},
         },
       };
-    auto writer = open_writer(tests::kOmCreate, irs::IndexWriterOptions{});
-    ASSERT_NE(nullptr, writer);
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     for (const auto& segment : segments) {
       for (const auto& [body, tag] : segment) {
         tests::Document doc;
@@ -172,9 +172,9 @@ class ExplainTest : public IndexTestBase {
         keyword->id = kTagId;
         doc.insert(keyword, true, false);
         ASSERT_TRUE(
-          tests::Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
+          tests::Insert(writer, doc.indexed.begin(), doc.indexed.end()));
       }
-      writer->RefreshCommit();
+      dir().Commit(writer);
     }
   }
 
@@ -230,7 +230,7 @@ class ExplainTest : public IndexTestBase {
 
  private:
   struct ExplainRun {
-    irs::CompositeReader index;
+    tests::Reader index;
     std::optional<tests::PreparedFilter> prepared;
     irs::explain::StatsIndex stats;
     std::vector<std::unique_ptr<irs::explain::Explainer>> plans;

@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fill_posting_scored.hpp"
@@ -32,7 +32,7 @@
 
 namespace irs::fill {
 
-Node::ptr MakeAllScored(PlanMemory& memory, const SubReader& segment,
+Node::ptr MakeAllScored(PlanMemory& memory, const SegmentView& segment,
                         ScoreMergeType merge, score_t score) {
   return memory.Make<Impl<ConstantScored<AllDocs>>>(merge, score, segment);
 }

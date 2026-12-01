@@ -30,12 +30,11 @@
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -44,6 +43,8 @@
 #include "test_alloc.hpp"
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 enum class Codec {
   BitpackingFor,
@@ -100,41 +101,41 @@ duckdb::LogicalType TypeOf(Codec c) {
   }
 }
 
-irs::codecs::CodecType CompressionOf(Codec c) {
+duckdb::CompressionType CompressionOf(Codec c) {
   switch (c) {
     case Codec::BitpackingFor:
     case Codec::BitpackingDeltaFor:
     case Codec::BitpackingConstantDelta:
     case Codec::NullsSparse:
     case Codec::NullsDense:
-      return irs::codecs::CodecType::Bitpacking;
+      return COMPRESSION_BITPACKING;
     case Codec::Rle:
-      return irs::codecs::CodecType::Rle;
+      return COMPRESSION_RLE;
     case Codec::Alp:
-      return irs::codecs::CodecType::Alp;
+      return COMPRESSION_ALP;
     case Codec::AlpRd:
-      return irs::codecs::CodecType::Alprd;
+      return COMPRESSION_ALPRD;
     case Codec::DictFsst:
-      return irs::codecs::CodecType::DictFsst;
+      return COMPRESSION_DICT_FSST;
     case Codec::Zstd:
-      return irs::codecs::CodecType::Zstd;
+      return COMPRESSION_ZSTD;
     case Codec::Lz4:
-      return irs::codecs::CodecType::Lz4;
+      return COMPRESSION_LZ4;
     case Codec::Zxc:
-      return irs::codecs::CodecType::Zxc;
+      return COMPRESSION_ZXC;
     case Codec::Fsst:
-      return irs::codecs::CodecType::Fsst;
+      return COMPRESSION_FSST;
     case Codec::DictLz4:
-      return irs::codecs::CodecType::DictLz4;
+      return COMPRESSION_DICT_LZ4;
     case Codec::DictZstd:
-      return irs::codecs::CodecType::DictZstd;
+      return COMPRESSION_DICT_ZSTD;
     case Codec::AutoText:
-      return irs::codecs::CodecType::Auto;
+      return COMPRESSION_AUTO;
     case Codec::Uncompressed:
     case Codec::kCount:
-      return irs::codecs::CodecType::Uncompressed;
+      return COMPRESSION_UNCOMPRESSED;
   }
-  return irs::codecs::CodecType::Auto;
+  return COMPRESSION_AUTO;
 }
 
 uint64_t Mix(uint64_t x) {
@@ -257,7 +258,7 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -274,6 +275,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
@@ -292,9 +294,10 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::ColReader>(
-    CsDb(), fs, root, kSeg, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -302,12 +305,14 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   }
   std::string codecs;
   for (const auto& block : seg->col->DataBlocks()) {
-    absl::StrAppend(&codecs, magic_enum::enum_name(block.codec->type), " ");
+    absl::StrAppend(&codecs, duckdb::CompressionTypeToString(block.codec->type),
+                    " ");
   }
   if (const auto* validity = seg->col->Validity()) {
     codecs += "| validity ";
     for (const auto& block : validity->DataBlocks()) {
-      absl::StrAppend(&codecs, magic_enum::enum_name(block.codec->type), " ");
+      absl::StrAppend(&codecs,
+                      duckdb::CompressionTypeToString(block.codec->type), " ");
     }
   }
   std::fprintf(stderr, "codec %d: %s\n", static_cast<int>(codec),

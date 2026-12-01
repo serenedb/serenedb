@@ -29,7 +29,7 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -137,7 +137,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(FieldReader& owner, const FieldHead& head,
+TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
                                bytes_view prefix, const Separators& separators,
                                duckdb::ReadStream& in,
                                std::span<const TermReaderImpl> levels)
@@ -145,8 +145,8 @@ TermReaderImpl::TermReaderImpl(FieldReader& owner, const FieldHead& head,
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head,      prefix, BlocksOf(owner.Store(), head),
-           separators, in,    owner.Allocator()},
+    _index{head,       prefix, BlocksOf(owner.Store(), head),
+           separators, in,     owner.Allocator()},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;

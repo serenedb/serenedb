@@ -55,6 +55,8 @@
 namespace irs {
 namespace {
 
+using enum duckdb::CompressionType;
+
 uint64_t AlignedPosition(duckdb::WriteStream& out) {
   constexpr duckdb::data_t kZeros[8]{};
   if (const auto misalign = out.Position() % sizeof(kZeros); misalign != 0) {
@@ -147,10 +149,10 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-codecs::CodecType ForcedBySetting(const duckdb::DBConfig& config) {
-  const auto type = codecs::FindCodec(
-    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config));
-  return type == codecs::kNoCodec ? codecs::CodecType::Auto : type;
+duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+  const auto type =
+    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
+  return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
 }
 
 struct SharedBlock {
@@ -203,7 +205,8 @@ void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
   }
 }
 
-codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
+duckdb::CompressionType CodesCodec(const ListParts& parts,
+                                   uint64_t rows) noexcept {
   uint64_t runs = 0;
   uint64_t run = 0;
   uint64_t longest_run = 0;
@@ -233,7 +236,7 @@ codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
   const uint64_t bitpacked = rows * width;
   const uint64_t run_bits = runs * (width + run_width);
   if (run_bits < bitpacked) {
-    return codecs::CodecType::Rle;
+    return COMPRESSION_RLE;
   }
   const uint64_t step_width =
     parts.codes.size() < 2
@@ -241,12 +244,11 @@ codecs::CodecType CodesCodec(const ListParts& parts, uint64_t rows) noexcept {
       : duckdb::BitpackingPrimitives::MinimumBitWidth<uint64_t>(
           static_cast<uint64_t>(largest_step) -
           static_cast<uint64_t>(least_step));
-  return step_width < width ? codecs::CodecType::Delta
-                            : codecs::CodecType::Bitpacking;
+  return step_width < width ? COMPRESSION_COL_DELTA : COMPRESSION_BITPACKING;
 }
 
 bool SelfContained(const ColumnBlockMeta& block) noexcept {
-  return block.codec->type != codecs::CodecType::Uncompressed ||
+  return block.codec->type != COMPRESSION_UNCOMPRESSED ||
          block.statistics.GetType().InternalType() !=
            duckdb::PhysicalType::VARCHAR;
 }
@@ -261,12 +263,13 @@ bool CopyableWithoutNulls(const ColumnReader& column) {
 }
 
 bool EmptyValidity(const ColumnBlockMeta& block) noexcept {
-  return block.byte_size == 0 && block.codec->type == codecs::CodecType::Empty;
+  return block.byte_size == 0 && block.codec->type == COMPRESSION_EMPTY;
 }
 
-bool InCodec(codecs::CodecType forced, const ColumnBlockMeta& block) noexcept {
-  return forced == codecs::CodecType::Auto || block.codec->type == forced ||
-         block.codec->type == codecs::CodecType::Constant;
+bool InCodec(duckdb::CompressionType forced,
+             const ColumnBlockMeta& block) noexcept {
+  return forced == COMPRESSION_AUTO || block.codec->type == forced ||
+         block.codec->type == COMPRESSION_CONSTANT;
 }
 
 void RestartLists(ColumnWriteState& state) noexcept {
@@ -281,7 +284,7 @@ void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
   m.tuple_count = rows;
-  m.codec = codecs::GetCodec(codecs::CodecType::Empty, type.InternalType());
+  m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));
 }
 
@@ -302,14 +305,9 @@ TrackedAllocator<> ColumnWriter::SealAllocator() const noexcept {
   return _owner->Allocator();
 }
 
-codecs::CodecType ColumnWriter::SealMethod() const {
-  return _options.compression == codecs::CodecType::Auto
-           ? ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()))
-           : _options.compression;
-}
-
 bool ColumnWriter::Compress(const duckdb::LogicalType& type,
-                            const WriteRows& rows, codecs::CodecType method,
+                            const WriteRows& rows,
+                            duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
                             std::vector<ColumnBlockMeta>& sink) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
@@ -347,12 +345,11 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .disabled = _disabled,
     .rows = rows,
   };
-  codecs::Compress(Enabled(method, type) ? method : codecs::CodecType::Auto,
-                   data);
+  codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
 }
 
-bool ColumnWriter::Enabled(codecs::CodecType method,
+bool ColumnWriter::Enabled(duckdb::CompressionType method,
                            const duckdb::LogicalType& type) const noexcept {
   return !_disabled.test(std::to_underlying(method)) &&
          codecs::Writes(method, type.InternalType());
@@ -461,13 +458,14 @@ void ColumnWriter::SealListParts(const duckdb::LogicalType& type,
                    reinterpret_cast<duckdb::data_ptr_t>(parts.ends.data()),
                    parts.ends.size()},
     parts.ends.size()};
-  CompressPlain(duckdb::LogicalType::UBIGINT, codecs::CodecType::Delta,
+  CompressPlain(duckdb::LogicalType::UBIGINT, COMPRESSION_COL_DELTA,
                 {{&end_chunk, parts.ends.empty() ? 0U : 1U}, parts.ends.size()},
                 ends.data);
 }
 
 void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
-                                 codecs::CodecType codec, const WriteRows& rows,
+                                 duckdb::CompressionType codec,
+                                 const WriteRows& rows,
                                  std::vector<ColumnBlockMeta>& sink) {
   codecs::ColumnTuning tuning;
   Compress(type, rows, Enabled(_global_method, type) ? _global_method : codec,
@@ -808,34 +806,40 @@ bool ColumnWriter::LayoutMatches(const ColumnReader& column) const noexcept {
          column.CompressionLevel() == _options.codec_params.compression_level;
 }
 
-codecs::CodecType ColumnWriter::ForcedCodec(
-  duckdb::PhysicalType physical) const {
+duckdb::CompressionType ColumnWriter::ForcedCodec() const {
   auto forced = _options.compression;
-  if (forced == codecs::CodecType::Auto) {
+  if (forced == COMPRESSION_AUTO) {
     forced = ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()));
   }
-  if (forced == codecs::CodecType::Auto) {
+  if (forced == COMPRESSION_AUTO) {
     return forced;
   }
+  const auto physical =
+    _type.id() == duckdb::LogicalTypeId::ARRAY
+      ? duckdb::ArrayType::GetChildType(_type).InternalType()
+      : _type.InternalType();
   if (physical == duckdb::PhysicalType::VARCHAR &&
-      forced != codecs::CodecType::Uncompressed) {
-    return codecs::IsText(forced) ? forced : codecs::CodecType::Auto;
+      forced != COMPRESSION_UNCOMPRESSED) {
+    return codecs::IsText(forced) ? forced : COMPRESSION_AUTO;
   }
-  return codecs::GetCodec(forced, physical) ? forced : codecs::CodecType::Auto;
+  return codecs::GetCodec(forced, physical) ? forced : COMPRESSION_AUTO;
 }
 
-bool ColumnWriter::CopyableFrom(const ColumnReader& column) const {
-  if (!LayoutMatches(column) || column.RowCount() < _options.row_group_size) {
-    return false;
+ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
+  if (!_scan || row < _column->GatherCursor(*_scan)) {
+    _scan.emplace(_column->InitScan(*_ctx));
   }
-  const auto forced = ForcedCodec(_type.InternalType());
-  if (!absl::c_all_of(column.DataBlocks(), [&](const ColumnBlockMeta& block) {
-        return SelfContained(block) && InCodec(forced, block);
-      })) {
-    return false;
+  if (const uint64_t cur = _column->GatherCursor(*_scan); row > cur) {
+    _column->Skip(*_scan, static_cast<duckdb::idx_t>(row - cur));
   }
-  const auto* validity = column.Validity();
-  return !validity || absl::c_all_of(validity->DataBlocks(), SelfContained);
+  return *_scan;
+}
+
+duckdb::Vector& ColumnSource::Batch() {
+  if (!_batch) {
+    _batch.emplace(_column->Type());
+  }
+  return _batch->Reset();
 }
 
 void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
@@ -862,26 +866,6 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     WriteBytes(source, block.file_offset, block.byte_size, out);
   }
   sink.push_back(std::move(m));
-}
-
-bool ColumnWriter::CopyBlocks(const ColumnReader& column, ReadContext& source,
-                              absl::FunctionRef<bool()> progress) {
-  SDB_ASSERT(CopyableFrom(column));
-  SealRowGroup();
-  _shared_source = nullptr;
-  const auto blocks = column.DataBlocks();
-  BlockReadAhead ahead{source, blocks};
-  for (size_t b = 0; b != blocks.size(); ++b) {
-    if (!progress()) {
-      return false;
-    }
-    ahead.At(b);
-    CopyBlock(blocks[b], source, _meta.data);
-  }
-  CopyValidity(column, source, 0, column.RowCount());
-  _row_start += column.RowCount();
-  OpenRowGroup();
-  return true;
 }
 
 bool ColumnWriter::ValidityCopyable(const ColumnReader& column, uint64_t first,
@@ -936,32 +920,36 @@ void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
   }
 }
 
-void ColumnWriter::DecodeRows(const ColumnReader& column, ReadContext& source,
-                              uint64_t first, uint64_t count) {
-  auto state = column.InitScan(source);
-  if (first != 0) {
-    column.Skip(state, first);
-  }
-  ColumnReader::VectorScratch scratch{column.Type()};
+bool ColumnWriter::DecodeRows(ColumnSource& from, uint64_t first,
+                              uint64_t count,
+                              absl::FunctionRef<bool()> progress) {
+  const auto& column = from.Column();
+  auto& state = from.ScanAt(first);
   for (uint64_t done = 0; done < count;) {
+    if (!progress()) {
+      return false;
+    }
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(count - done, STANDARD_VECTOR_SIZE));
-    auto& batch = scratch.Reset();
+    auto& batch = from.Batch();
     column.Scan(state, batch, take);
     Append(batch, take);
     done += take;
   }
+  return true;
 }
 
-void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
-                            ReadContext& source, uint64_t first,
-                            uint64_t count) {
+bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
+                            uint64_t first, uint64_t count,
+                            absl::FunctionRef<bool()> progress) {
+  const auto& column = from.Column();
+  auto& source = from.Context();
   SDB_ASSERT(_row_start + _staged_rows <= start_row);
   SDB_ASSERT(first + count <= column.RowCount());
   PadNullsTo(start_row);
   _shared_source = nullptr;
   if (count == 0) {
-    return;
+    return true;
   }
 
   const auto* elements =
@@ -977,14 +965,17 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
   const auto blocks = data.DataBlocks();
   if (!layout_matches || _options.distinct != DistinctStats::None ||
       blocks.empty()) {
-    DecodeRows(column, source, first, count);
-    return;
+    return DecodeRows(from, first, count, progress);
   }
 
   const uint64_t row_width = elements ? duckdb::ArrayType::GetSize(_type) : 1;
-  const auto forced = ForcedCodec(data.Type().InternalType());
-  const auto compatible = [forced](const ColumnBlockMeta& block) {
-    return SelfContained(block) && InCodec(forced, block);
+  const auto forced = ForcedCodec();
+  const auto copyable = [&](size_t block) {
+    const auto block_first = data.DataBlockFirstRow(block);
+    return SelfContained(blocks[block]) && InCodec(forced, blocks[block]) &&
+           (elements ||
+            ValidityCopyable(column, block_first,
+                             block_first + blocks[block].tuple_count));
   };
   const auto end = first + count;
   const auto first_value = first * row_width;
@@ -998,15 +989,15 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
       break;
     }
     if (block_first < first_value || block_end > end_value ||
-        !compatible(blocks[block]) ||
-        (elements ? block_first % row_width != 0
-                  : !ValidityCopyable(column, block_first, block_end))) {
+        block_first % row_width != 0 || !copyable(block)) {
       continue;
     }
 
-    const auto copy_first = elements ? block_first / row_width : block_first;
+    const auto copy_first = block_first / row_width;
     if (written < copy_first) {
-      DecodeRows(column, source, written, copy_first - written);
+      if (!DecodeRows(from, written, copy_first - written, progress)) {
+        return false;
+      }
       written = copy_first;
     }
     const auto limit =
@@ -1015,48 +1006,48 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
       continue;
     }
 
-    auto copy_end = block_end;
-    auto stop = next;
-    if (elements) {
-      if (copy_end % row_width != 0) {
-        copy_end = block_first;
+    auto copy_end = block_end % row_width == 0 ? block_end : block_first;
+    auto stop = copy_end == block_end ? next : block;
+    for (auto i = next; i < blocks.size(); ++i) {
+      const auto value_end = data.DataBlockFirstRow(i) + blocks[i].tuple_count;
+      if (value_end > limit || !copyable(i)) {
+        break;
       }
-      for (auto i = next; i < blocks.size(); ++i) {
-        const auto value_end =
-          data.DataBlockFirstRow(i) + blocks[i].tuple_count;
-        if (value_end > limit || !compatible(blocks[i])) {
-          break;
-        }
-        if (value_end % row_width == 0) {
-          copy_end = value_end;
-          stop = i + 1;
-        }
+      if (value_end % row_width == 0) {
+        copy_end = value_end;
+        stop = i + 1;
       }
-      if (copy_end == block_first) {
-        continue;
-      }
+    }
+    if (copy_end == block_first) {
+      continue;
     }
 
     SealRowGroup();
-    const auto copy_end_row = elements ? copy_end / row_width : copy_end;
+    const auto copy_end_row = copy_end / row_width;
     const auto rows = copy_end_row - copy_first;
+    auto* sink = &_meta.data;
     if (elements) {
       _meta.children.resize(1);
       auto& child = _meta.children.front();
       child.id = _id;
       child.type = elements->Type();
-      const auto copied = blocks.subspan(block, stop - block);
-      BlockReadAhead ahead{source, copied};
-      for (size_t i = 0; i < copied.size(); ++i) {
-        ahead.At(i);
-        CopyBlock(copied[i], source, child.data);
+      sink = &child.data;
+    }
+    const auto copied = blocks.subspan(block, stop - block);
+    BlockReadAhead ahead{source, copied};
+    for (size_t i = 0; i < copied.size(); ++i) {
+      if (!progress()) {
+        return false;
       }
+      ahead.At(i);
+      CopyBlock(copied[i], source, *sink);
+    }
+    if (elements) {
       if (!_options.skip_validity) {
         EmitEmptyValidity(rows, _meta.validity);
       }
-      EmitEmptyValidity(rows * row_width, child.validity);
+      EmitEmptyValidity(rows * row_width, _meta.children.front().validity);
     } else {
-      CopyBlock(blocks[block], source, _meta.data);
       CopyValidity(column, source, copy_first, copy_end_row);
     }
     _row_start += rows;
@@ -1064,9 +1055,7 @@ void ColumnWriter::CopyRows(uint64_t start_row, const ColumnReader& column,
     written = copy_end_row;
     next = stop;
   }
-  if (written < end) {
-    DecodeRows(column, source, written, end - written);
-  }
+  return written >= end || DecodeRows(from, written, end - written, progress);
 }
 
 void ColumnWriter::SealStaged(const WriteRows& rows) {
@@ -1088,14 +1077,12 @@ void ColumnWriter::SealRowGroup() {
   }
   const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
   _global_method = ForcedBySetting(config);
-  _method = _options.compression == codecs::CodecType::Auto
-              ? _global_method
-              : _options.compression;
+  _method = _options.compression == COMPRESSION_AUTO ? _global_method
+                                                     : _options.compression;
   _disabled.reset();
   for (const auto disabled : config.GetDisabledCompressionMethods()) {
-    if (const auto type = codecs::FindCodec(disabled);
-        type != codecs::kNoCodec) {
-      _disabled.set(std::to_underlying(type));
+    if (codecs::IsCodec(disabled)) {
+      _disabled.set(std::to_underlying(disabled));
     }
   }
   if (!_deferred) {

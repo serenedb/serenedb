@@ -34,13 +34,15 @@
 #include <span>
 #include <vector>
 
-#ifdef __AVX2__
+#if defined(__x86_64__)
 #include <immintrin.h>
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::quantizers {
 
@@ -65,31 +67,29 @@ inline uint32_t RotatedDim(uint32_t d) noexcept {
 
 // In-place Fast Walsh-Hadamard transform; len must be a power of two.
 inline void Fwht(float* a, uint32_t len) noexcept {
-#ifdef __AVX2__
   if (len >= 8) {
     for (uint32_t i = 0; i < len; i += 8) {
-      __m256 v = _mm256_loadu_ps(a + i);
-      __m256 s = _mm256_permute_ps(v, 0xB1);
-      v = _mm256_blend_ps(_mm256_add_ps(v, s), _mm256_sub_ps(s, v), 0xAA);
-      s = _mm256_permute_ps(v, 0x4E);
-      v = _mm256_blend_ps(_mm256_add_ps(v, s), _mm256_sub_ps(s, v), 0xCC);
-      s = _mm256_permute2f128_ps(v, v, 0x01);
-      v = _mm256_blend_ps(_mm256_add_ps(v, s), _mm256_sub_ps(s, v), 0xF0);
-      _mm256_storeu_ps(a + i, v);
+      auto v = simd::Load<simd::F32x8>(a + i);
+      auto s = __builtin_shufflevector(v, v, 1, 0, 3, 2, 5, 4, 7, 6);
+      v = __builtin_shufflevector(v + s, s - v, 0, 9, 2, 11, 4, 13, 6, 15);
+      s = __builtin_shufflevector(v, v, 2, 3, 0, 1, 6, 7, 4, 5);
+      v = __builtin_shufflevector(v + s, s - v, 0, 1, 10, 11, 4, 5, 14, 15);
+      s = __builtin_shufflevector(v, v, 4, 5, 6, 7, 0, 1, 2, 3);
+      v = __builtin_shufflevector(v + s, s - v, 0, 1, 2, 3, 12, 13, 14, 15);
+      simd::Store(a + i, v);
     }
     for (uint32_t h = 8; h < len; h <<= 1) {
       for (uint32_t i = 0; i < len; i += h << 1) {
         for (uint32_t j = i; j < i + h; j += 8) {
-          const __m256 x = _mm256_loadu_ps(a + j);
-          const __m256 y = _mm256_loadu_ps(a + j + h);
-          _mm256_storeu_ps(a + j, _mm256_add_ps(x, y));
-          _mm256_storeu_ps(a + j + h, _mm256_sub_ps(x, y));
+          const auto x = simd::Load<simd::F32x8>(a + j);
+          const auto y = simd::Load<simd::F32x8>(a + j + h);
+          simd::Store(a + j, x + y);
+          simd::Store(a + j + h, x - y);
         }
       }
     }
     return;
   }
-#endif
   for (uint32_t h = 1; h < len; h <<= 1) {
     for (uint32_t i = 0; i < len; i += (h << 1)) {
       for (uint32_t j = i; j < i + h; ++j) {
@@ -268,23 +268,9 @@ void ScoreGatheredRows(const byte_type* base, uint32_t record_size,
   }
 }
 
-#if defined(__x86_64__) && defined(__AVX2__)
-inline bool HasAvx512Vnni() noexcept {
-  static const bool kHas = __builtin_cpu_supports("avx512f") &&
-                           __builtin_cpu_supports("avx512bw") &&
-                           __builtin_cpu_supports("avx512vnni");
-  return kHas;
-}
-
-inline bool HasAvx512Popcount() noexcept {
-  static const bool kHas = __builtin_cpu_supports("avx512f") &&
-                           __builtin_cpu_supports("avx512bw") &&
-                           __builtin_cpu_supports("avx512vpopcntdq");
-  return kHas;
-}
-
-__attribute__((target("avx512f,avx512bw,avx512vpopcntdq"))) inline uint32_t
-BqXorPopcount512(const uint8_t* a, const uint8_t* b, uint32_t bytes) noexcept {
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VPOPCNTDQ inline uint32_t BqXorPopcount512(
+  const uint8_t* a, const uint8_t* b, uint32_t bytes) noexcept {
   __m512i acc = _mm512_setzero_si512();
   for (uint32_t p = 0; p < bytes; p += 64) {
     const __mmask64 live =
@@ -296,8 +282,9 @@ BqXorPopcount512(const uint8_t* a, const uint8_t* b, uint32_t bytes) noexcept {
   return static_cast<uint32_t>(_mm512_reduce_add_epi64(acc));
 }
 
-__attribute__((target("avx512f,avx512bw,avx512vnni"))) inline int32_t
-BitPlaneSum512(const uint8_t* bits, uint32_t bytes, const int8_t* q) noexcept {
+IRS_TARGET_AVX512_VNNI inline int32_t BitPlaneSum512(const uint8_t* bits,
+                                                     uint32_t bytes,
+                                                     const int8_t* q) noexcept {
   const __m512i ones = _mm512_set1_epi8(1);
   std::array<__m512i, 4> acc{};
   uint32_t p = 0;
@@ -321,8 +308,8 @@ BitPlaneSum512(const uint8_t* bits, uint32_t bytes, const int8_t* q) noexcept {
 
 inline uint32_t BqXorPopcount(const uint8_t* a, const uint8_t* b,
                               uint32_t bytes) noexcept {
-#if defined(__x86_64__) && defined(__AVX2__)
-  if (HasAvx512Popcount()) {
+#if defined(__x86_64__)
+  if (HasAvx512Vpopcntdq()) {
     return BqXorPopcount512(a, b, bytes);
   }
 #endif
@@ -342,64 +329,42 @@ inline uint32_t BqXorPopcount(const uint8_t* a, const uint8_t* b,
   return count;
 }
 
-#ifdef __AVX2__
-inline int32_t BitPlaneSum(const uint8_t* bits, uint32_t bytes,
-                           const int8_t* q) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512Vnni()) {
-    return BitPlaneSum512(bits, bytes, q);
-  }
-#endif
-  const __m256i replicate =
-    _mm256_setr_epi8(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2,
-                     2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3);
-  const __m256i select =
-    _mm256_set1_epi64x(static_cast<int64_t>(0x8040201008040201ULL));
-  const __m256i one8 = _mm256_set1_epi8(1);
-  const __m256i ones = _mm256_set1_epi16(1);
-  const __m256i four = _mm256_set1_epi8(4);
-  const std::array<__m256i, 4> spread{
-    replicate, _mm256_add_epi8(replicate, four),
-    _mm256_add_epi8(replicate, _mm256_add_epi8(four, four)),
-    _mm256_add_epi8(replicate,
-                    _mm256_add_epi8(four, _mm256_add_epi8(four, four)))};
-  __m256i acc = _mm256_setzero_si256();
+template<typename Dots>
+IRS_FORCE_INLINE int32_t BitPlaneSumOf(const uint8_t* bits, uint32_t bytes,
+                                       const int8_t* q) noexcept {
+  constexpr simd::U8x32 kReplicate = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+                                      1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2,
+                                      2, 2, 3, 3, 3, 3, 3, 3, 3, 3};
+  constexpr auto kSelect =
+    std::bit_cast<simd::U8x32>(simd::U64x4{} + uint64_t{0x8040201008040201ULL});
+  const auto set = [](simd::U8x16 table, simd::U8x32 index) IRS_FORCE_INLINE {
+    return __builtin_elementwise_min(simd::Lookup16(table, index) & kSelect,
+                                     simd::U8x32{} + 1);
+  };
+  simd::I32x8 acc{};
   uint32_t p = 0;
   const uint32_t whole = bytes & ~15U;
   while (p < whole) {
     const uint32_t end = std::min(whole, p + 256);
-    __m256i acc16 = _mm256_setzero_si256();
+    typename Dots::template Sums<32> sums{};
     for (; p < end; p += 16) {
-      const __m256i v = _mm256_broadcastsi128_si256(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(bits + p)));
-      for (size_t g = 0; g < spread.size(); ++g) {
-        const __m256i set = _mm256_min_epu8(
-          _mm256_and_si256(_mm256_shuffle_epi8(v, spread[g]), select), one8);
-        const __m256i qv = _mm256_loadu_si256(
-          reinterpret_cast<const __m256i*>(q + (size_t{p} + 4 * g) * 8));
-        acc16 = _mm256_add_epi16(acc16, _mm256_maddubs_epi16(set, qv));
+      const auto v = simd::Load<simd::U8x16>(bits + p);
+      for (uint8_t g = 0; g != 4; ++g) {
+        sums = Dots::template MulAdd<32>(
+          sums, set(v, kReplicate + static_cast<uint8_t>(4 * g)),
+          simd::Load<simd::I8x32>(q + (size_t{p} + 4 * g) * 8));
       }
     }
-    acc = _mm256_add_epi32(acc, _mm256_madd_epi16(acc16, ones));
+    acc += Dots::template Widen<32>(sums);
   }
   for (; p + 4 <= bytes; p += 4) {
     uint32_t word = 0;
     std::memcpy(&word, bits + p, sizeof(word));
-    const __m256i set = _mm256_min_epu8(
-      _mm256_and_si256(_mm256_shuffle_epi8(
-                         _mm256_set1_epi32(static_cast<int>(word)), replicate),
-                       select),
-      one8);
-    const __m256i qv =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + size_t{p} * 8));
-    acc = _mm256_add_epi32(
-      acc, _mm256_madd_epi16(_mm256_maddubs_epi16(set, qv), ones));
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      {}, set(std::bit_cast<simd::U8x16>(simd::U32x4{} + word), kReplicate),
+      simd::Load<simd::I8x32>(q + size_t{p} * 8)));
   }
-  const __m128i h = _mm_add_epi32(_mm256_castsi256_si128(acc),
-                                  _mm256_extracti128_si256(acc, 1));
-  const __m128i h2 = _mm_add_epi32(h, _mm_shuffle_epi32(h, 0x4E));
-  int32_t sum =
-    _mm_cvtsi128_si32(_mm_add_epi32(h2, _mm_shuffle_epi32(h2, 0xB1)));
+  int32_t sum = simd::ReduceAdd(acc);
   for (; p < bytes; ++p) {
     for (uint32_t t = 0; t < 8; ++t) {
       if (((bits[p] >> t) & 1U) != 0) {
@@ -409,22 +374,28 @@ inline int32_t BitPlaneSum(const uint8_t* bits, uint32_t bytes,
   }
   return sum;
 }
-#endif
 
-#ifndef __AVX2__
-inline int32_t BitPlaneSum(const uint8_t* bits, uint32_t bytes,
-                           const int8_t* q) noexcept {
-  int32_t sum = 0;
-  for (uint32_t p = 0; p < bytes; ++p) {
-    for (uint32_t t = 0; t < 8; ++t) {
-      if (((bits[p] >> t) & 1U) != 0) {
-        sum += q[size_t{p} * 8 + t];
-      }
-    }
-  }
-  return sum;
+#ifdef IRS_DOTPROD_DISPATCH
+IRS_TARGET_DOTPROD inline int32_t BitPlaneSumDotprod(const uint8_t* bits,
+                                                     uint32_t bytes,
+                                                     const int8_t* q) noexcept {
+  return BitPlaneSumOf<simd::QuadDots>(bits, bytes, q);
 }
 #endif
+
+inline int32_t BitPlaneSum(const uint8_t* bits, uint32_t bytes,
+                           const int8_t* q) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512Vnni()) {
+    return BitPlaneSum512(bits, bytes, q);
+  }
+#elif defined(IRS_DOTPROD_DISPATCH)
+  if (HasDotprod()) {
+    return BitPlaneSumDotprod(bits, bytes, q);
+  }
+#endif
+  return BitPlaneSumOf<simd::Dots>(bits, bytes, q);
+}
 
 template<typename Row>
 void PackFastScanRows(Row row, size_t count, size_t code_off, size_t nsq,

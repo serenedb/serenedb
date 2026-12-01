@@ -31,7 +31,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/all_terms_visitor.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
@@ -66,7 +66,7 @@ struct AggregatedStatsVisitor : util::Noncopyable {
                          const byte_type* stats) noexcept
     : state{state}, collector{collector}, thread{thread}, stats{stats} {}
 
-  void operator()(const SubReader&, const TermReader& field, uint32_t) const {
+  void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);
   }
 
@@ -161,7 +161,7 @@ class LevenshteinIterator : public WrappedTermIterator {
 };
 
 template<typename Visitor>
-void VisitImpl(const SubReader& segment, const TermReader& reader,
+void VisitImpl(const SegmentView& segment, const TermReader& reader,
                const LevenshteinAutomatonOptions& options, Visitor&& visitor) {
   SDB_ASSERT(options.parametric);
   LevenshteinIterator it(reader, options);
@@ -231,7 +231,7 @@ void WalkTopTerms(const TermReader& reader,
 }
 
 template<typename Selector>
-void SelectTopTerms(const SubReader& segment, const TermReader& reader,
+void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
                     const LevenshteinAutomatonOptions& options, size_t limit,
                     AggregatedStatsVisitor& aggregate_stats) {
   Selector selector{limit};
@@ -310,10 +310,10 @@ uint32_t Utf8TargetSize(bytes_view prefix, bytes_view term, bool bytes) {
 }
 
 QueryBuilder::ptr PrepareLevenshteinSegment(
-  const SubReader& segment, const PrepareContext& ctx, irs::field_id field,
+  const SegmentView& segment, const PrepareContext& ctx, irs::field_id field,
   DictRef dict, const LevenshteinAutomatonOptions& options, size_t terms_limit,
   score_t boost) {
-  const auto* reader = segment.field(field, dict);
+  const auto* reader = segment.Field(field, dict);
   if (!reader) {
     return QueryBuilder::Empty();
   }
@@ -367,14 +367,14 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
 
 }  // namespace
 
-QueryBuilder::ptr ByEditDistance::PrepareSegment(const SubReader&,
+QueryBuilder::ptr ByEditDistance::PrepareSegment(const SegmentView&,
                                                  const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByEditDistance must be lowered by the optimizer before prepare"));
 }
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx, irs::field_id id,
+  const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
   DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost) {
   SDB_ASSERT(options.parametric);
   return PrepareLevenshteinSegment(segment, ctx, id, dict, options,
@@ -384,17 +384,17 @@ QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
 field_visitor LevenshteinAutomatonFilter::visitor(
   const LevenshteinAutomatonOptions& options) {
   if (!options.parametric) {
-    return [](const SubReader&, const TermReader&, FilterVisitor&) {};
+    return [](const SegmentView&, const TermReader&, FilterVisitor&) {};
   }
 
-  return [options](const SubReader& segment, const TermReader& field,
+  return [options](const SegmentView& segment, const TermReader& field,
                    FilterVisitor& visitor) {
     return VisitImpl(segment, field, options, visitor);
   };
 }
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   return PrepareSegment(segment, ctx, field_id(), dict(), options(),
                         GetBoost());
 }

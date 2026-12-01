@@ -50,9 +50,9 @@
 #include <cstring>
 #include <duckdb/common/types.hpp>
 #include <duckdb/main/database.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <string>
@@ -238,7 +238,8 @@ TEST_P(Columnstore2TestCase, empty_column) {
 
   // (e) Fresh-reader probes on the empty columns return null for any doc.
   for (irs::field_id empty_id : {0, 2}) {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(empty_id), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(empty_id),
+                                          TestAlloc()};
     for (irs::doc_id_t doc :
          {irs::doc_limits::min(), static_cast<irs::doc_id_t>(10), kDoc,
           static_cast<irs::doc_id_t>(kDoc + 1)}) {
@@ -283,7 +284,8 @@ TEST_P(Columnstore2TestCase, empty_columns) {
 
   // (b) Fresh-reader probes on every column return null for any doc.
   for (irs::field_id id : {0, 1}) {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(id), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(id),
+                                          TestAlloc()};
     for (irs::doc_id_t doc :
          {irs::doc_limits::min(), static_cast<irs::doc_id_t>(10),
           static_cast<irs::doc_id_t>(100), static_cast<irs::doc_id_t>(1000)}) {
@@ -710,7 +712,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   {
     auto reader = irs::tests::MakeCsReader(_dir, kSegment);
     ASSERT_NE(reader, nullptr);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; doc += 100) {
       if (is_present(doc)) {
         assert_payload(doc, pr.FetchDoc(doc));
@@ -735,7 +738,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   {
     auto reader = irs::tests::MakeCsReader(_dir, kSegment);
     ASSERT_NE(reader, nullptr);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = kMax; doc > irs::doc_limits::min(); doc -= 333) {
       if (is_present(doc)) {
         assert_payload(doc, pr.FetchDoc(doc));
@@ -746,7 +750,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   {
     auto reader = irs::tests::MakeCsReader(_dir, kSegment);
     ASSERT_NE(reader, nullptr);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     assert_payload(irs::doc_limits::min(), pr.FetchDoc(irs::doc_limits::min()));
     EXPECT_TRUE(pr.IsNullDoc(static_cast<irs::doc_id_t>(kMax + 1)));
   }
@@ -754,7 +759,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   {
     auto reader = irs::tests::MakeCsReader(_dir, kSegment);
     ASSERT_NE(reader, nullptr);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     for (uint32_t rg = 1; rg < kMax / kRgSize; rg += 3) {
       const auto base = static_cast<irs::doc_id_t>(rg * kRgSize);
       for (int off = -1; off <= 1; ++off) {
@@ -769,7 +775,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   {
     auto reader = irs::tests::MakeCsReader(_dir, kSegment);
     ASSERT_NE(reader, nullptr);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     constexpr irs::doc_id_t kStart = 4444;
     for (irs::doc_id_t doc = kStart; doc <= kStart + 5; ++doc) {
       if (is_present(doc)) {
@@ -777,7 +784,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
       }
     }
     // Backwards: fresh reader at a doc earlier than kStart.
-    irs::ColumnReader::BlobPointReader backward{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader backward{*reader, *reader->Column(0),
+                                                TestAlloc()};
     constexpr irs::doc_id_t kEarly = 137;
     auto target =
       is_present(kEarly) ? kEarly : static_cast<irs::doc_id_t>(kEarly + 1);
@@ -2156,8 +2164,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
 
   // (b) Stateful walk on both columns interleaved.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
@@ -2188,8 +2198,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
     for (irs::doc_id_t off = 0; off * kStep <= kMax; ++off) {
       const auto doc = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
                                                   (off * kStep) % kMax);
-      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                            TestAlloc()};
+      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                            TestAlloc()};
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
     }
@@ -2197,8 +2209,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
 
   // (e) Boundary docs on both columns.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(irs::doc_limits::min(), pa.FetchDoc(irs::doc_limits::min()));
     assert_b(irs::doc_limits::min(), pb.FetchDoc(irs::doc_limits::min()));
     assert_a(kMax, pa.FetchDoc(kMax));
@@ -2212,8 +2226,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
   // (f) Row-group transitions: explicitly probe doc=511/512/513 and
   //     doc=1023/1024/1025 -- the legacy "multi-block" boundaries.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (irs::doc_id_t base : {static_cast<irs::doc_id_t>(kRgSize),
                                static_cast<irs::doc_id_t>(2 * kRgSize)}) {
       for (int off = -1; off <= 1; ++off) {
@@ -2229,8 +2245,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
   // (g) Seek + iterate K..K+5 on both columns -- K=510 puts the run across
   //     the first rg boundary.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     constexpr irs::doc_id_t kStart = 510;
     for (irs::doc_id_t doc = kStart; doc <= kStart + 5; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
@@ -2240,12 +2258,16 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
 
   // (h) Seek backwards via fresh readers per column.
   {
-    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(kMax, fa.FetchDoc(kMax));
     assert_b(kMax, fb.FetchDoc(kMax));
-    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(static_cast<irs::doc_id_t>(123), ba.FetchDoc(123));
     assert_b(static_cast<irs::doc_id_t>(123), bb.FetchDoc(123));
   }
@@ -2298,8 +2320,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
 
   // (a) Stateful walk on both columns.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
@@ -2326,8 +2350,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
   // (c) Fresh point reader per column at an interior doc.
   {
     constexpr irs::doc_id_t kProbe = 777;
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(kProbe, pa.FetchDoc(kProbe));
     assert_b(kProbe, pb.FetchDoc(kProbe));
   }
@@ -2338,8 +2364,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
     for (irs::doc_id_t off = 0; off * kStep <= kMax; ++off) {
       const auto doc = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
                                                   (off * kStep) % kMax);
-      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                            TestAlloc()};
+      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                            TestAlloc()};
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
     }
@@ -2347,8 +2375,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
 
   // (e) Boundary docs.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(irs::doc_limits::min(), pa.FetchDoc(irs::doc_limits::min()));
     assert_b(irs::doc_limits::min(), pb.FetchDoc(irs::doc_limits::min()));
     assert_a(kMax, pa.FetchDoc(kMax));
@@ -2359,8 +2389,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
 
   // (f) Row-group transitions: doc=511/512/513 and 1023/1024/1025.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (irs::doc_id_t base : {static_cast<irs::doc_id_t>(kRgSize),
                                static_cast<irs::doc_id_t>(2 * kRgSize)}) {
       for (int off = -1; off <= 1; ++off) {
@@ -2375,8 +2407,10 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
 
   // (g) Seek + iterate K..K+5 across the first rg boundary.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     constexpr irs::doc_id_t kStart = 510;
     for (irs::doc_id_t doc = kStart; doc <= kStart + 5; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
@@ -2386,12 +2420,16 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
 
   // (h) Seek backwards via fresh readers per column.
   {
-    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(kMax, fa.FetchDoc(kMax));
     assert_b(kMax, fb.FetchDoc(kMax));
-    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(static_cast<irs::doc_id_t>(123), ba.FetchDoc(123));
     assert_b(static_cast<irs::doc_id_t>(123), bb.FetchDoc(123));
   }
@@ -2449,8 +2487,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
 
   // (b) Stateful walk on both columns interleaved.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
@@ -2478,8 +2518,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
   {
     constexpr irs::doc_id_t kProbe = 14774;
     static_assert(kProbe <= kMax);
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(kProbe, pa.FetchDoc(kProbe));
     assert_b(kProbe, pb.FetchDoc(kProbe));
   }
@@ -2490,8 +2532,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
     for (irs::doc_id_t off = 0; off * kStep <= kMax; ++off) {
       const auto doc = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
                                                   (off * kStep) % kMax);
-      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+      irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                            TestAlloc()};
+      irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                            TestAlloc()};
       assert_a(doc, pa.FetchDoc(doc));
       assert_b(doc, pb.FetchDoc(doc));
     }
@@ -2499,8 +2543,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
 
   // (f) Boundary docs.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(irs::doc_limits::min(), pa.FetchDoc(irs::doc_limits::min()));
     assert_b(irs::doc_limits::min(), pb.FetchDoc(irs::doc_limits::min()));
     assert_a(kMax, pa.FetchDoc(kMax));
@@ -2511,8 +2557,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
 
   // (g) Row-group transitions: probe near every rg boundary in both cols.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     for (uint32_t rg = 1; rg < kMax / kRgSize; rg += 2) {
       const auto base = static_cast<irs::doc_id_t>(rg * kRgSize);
       for (int off = -1; off <= 1; ++off) {
@@ -2525,8 +2573,10 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
 
   // (h) Seek + iterate K..K+5 on both columns.
   {
-    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader pb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     constexpr irs::doc_id_t kStart = 9999;
     for (irs::doc_id_t doc = kStart; doc <= kStart + 5; ++doc) {
       assert_a(doc, pa.FetchDoc(doc));
@@ -2536,12 +2586,16 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
 
   // (i) Seek backwards via fresh readers per column.
   {
-    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader fa{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader fb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(kMax, fa.FetchDoc(kMax));
     assert_b(kMax, fb.FetchDoc(kMax));
-    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0), TestAlloc()};
-    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader ba{*reader, *reader->Column(0),
+                                          TestAlloc()};
+    irs::ColumnReader::BlobPointReader bb{*reader, *reader->Column(1),
+                                          TestAlloc()};
     assert_a(static_cast<irs::doc_id_t>(234), ba.FetchDoc(234));
     assert_b(static_cast<irs::doc_id_t>(234), bb.FetchDoc(234));
   }
@@ -2589,7 +2643,8 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
 
   // (b) Stateful walk on the populated column.
   {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       assert_payload(doc, pr.FetchDoc(doc));
     }
@@ -2621,7 +2676,8 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
   {
     constexpr irs::doc_id_t kProbe = 7774;
     static_assert(kProbe <= kMax);
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     assert_payload(kProbe, pr.FetchDoc(kProbe));
   }
 
@@ -2631,27 +2687,31 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
     for (irs::doc_id_t off = 0; off * kStep <= kMax; ++off) {
       const auto doc = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
                                                   (off * kStep) % kMax);
-      irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+      irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                            TestAlloc()};
       assert_payload(doc, pr.FetchDoc(doc));
     }
   }
 
   // (f) Boundary docs.
   {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     assert_payload(irs::doc_limits::min(), pr.FetchDoc(irs::doc_limits::min()));
     assert_payload(kMax, pr.FetchDoc(kMax));
     EXPECT_TRUE(pr.IsNullDoc(static_cast<irs::doc_id_t>(kMax + 1)));
     EXPECT_TRUE(pr.IsNullDoc(static_cast<irs::doc_id_t>(kMax + 100)));
     // Empty column: every doc lookup should be null.
-    irs::ColumnReader::BlobPointReader pe{*reader, *reader->Column(1), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pe{*reader, *reader->Column(1),
+                                          TestAlloc()};
     EXPECT_TRUE(pe.IsNullDoc(irs::doc_limits::min()));
     EXPECT_TRUE(pe.IsNullDoc(static_cast<irs::doc_id_t>(1)));
   }
 
   // (g) Row-group transitions on the populated column.
   {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     for (uint32_t rg = 1; rg < kMax / kRgSize; rg += 2) {
       const auto base = static_cast<irs::doc_id_t>(rg * kRgSize);
       for (int off = -1; off <= 1; ++off) {
@@ -2663,7 +2723,8 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
 
   // (h) Seek + iterate K..K+5 on the populated column.
   {
-    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader pr{*reader, *reader->Column(0),
+                                          TestAlloc()};
     constexpr irs::doc_id_t kStart = 3333;
     for (irs::doc_id_t doc = kStart; doc <= kStart + 5; ++doc) {
       assert_payload(doc, pr.FetchDoc(doc));
@@ -2672,9 +2733,11 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
 
   // (i) Seek backwards via a fresh reader.
   {
-    irs::ColumnReader::BlobPointReader forward{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader forward{*reader, *reader->Column(0),
+                                               TestAlloc()};
     assert_payload(kMax, forward.FetchDoc(kMax));
-    irs::ColumnReader::BlobPointReader backward{*reader, *reader->Column(0), TestAlloc()};
+    irs::ColumnReader::BlobPointReader backward{*reader, *reader->Column(0),
+                                                TestAlloc()};
     assert_payload(static_cast<irs::doc_id_t>(234), backward.FetchDoc(234));
   }
 }

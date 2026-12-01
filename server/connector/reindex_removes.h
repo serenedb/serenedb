@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
@@ -30,6 +29,7 @@
 #include <vector>
 
 #include "connector/file_manifest.h"
+#include "search/store_version.h"
 
 namespace sdb::connector {
 
@@ -42,7 +42,7 @@ struct RemovedRows {
 };
 
 irs::DocRemovalBuilder ResolveRemoves(
-  irs::TrackedAllocator<> account, const irs::CompositeReader& snapshot,
+  irs::TrackedAllocator<> account, const search::StoreVersion& snapshot,
   std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
   std::span<const std::pair<uint64_t, int64_t>> eq_rows);

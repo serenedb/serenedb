@@ -154,9 +154,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_basic) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test basic top-k retrieval with All filter
   {
@@ -192,9 +192,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_larger_k) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test with k larger than matching documents
   {
@@ -225,7 +225,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_empty_results) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
 
   // Test with non-matching filter
   {
@@ -254,9 +254,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_filter) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test with All filter
   {
@@ -287,11 +287,10 @@ TEST_P(DocCollectorTestCase, test_execute_topk_multi_segment) {
     {
       gen.reset();
       while ((doc = gen.next())) {
-        ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+        ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
     // Add second segment (odd docs)
@@ -299,22 +298,21 @@ TEST_P(DocCollectorTestCase, test_execute_topk_multi_segment) {
       gen.reset();
       gen.next();  // skip 1 doc
       while ((doc = gen.next())) {
-        ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+        ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
   }
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(2, reader.size());
 
   size_t total_docs = 0;
   for (auto& segment : reader) {
-    total_docs += segment.docs_count();
+    total_docs += segment.Docs();
   }
 
   // Test across multiple segments
@@ -346,7 +344,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_term_filter) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
 
   // Test with term filter
   {
@@ -375,30 +373,30 @@ TEST_P(DocCollectorTestCase, test_execute_topk_skips_deleted) {
                                 WrapFactory);
     const Document* doc;
     while ((doc = gen.next())) {
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   size_t before = 0;
   {
-    auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+    auto reader = dir().Read();
     for (auto& segment : reader) {
-      before += segment.docs_count();
+      before += segment.Docs();
     }
   }
   ASSERT_GT(before, 3);
 
   constexpr std::string_view kRemoved[]{"A", "B", "C"};
   for (const auto name : kRemoved) {
-    tests::Remove(*writer, RemoveByName(name));
+    tests::Remove(dir(), RemoveByName(name));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   size_t live = 0;
   for (auto& segment : reader) {
-    live += segment.live_docs_count();
+    live += segment.LiveDocs();
   }
   ASSERT_EQ(before - std::size(kRemoved), live);
 
@@ -412,7 +410,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_skips_deleted) {
 
   ASSERT_EQ(live, count);
   for (size_t i = 0; i != std::min(count, k); ++i) {
-    const auto* masked = reader[results[i].segment_idx].docs_mask();
+    const auto* masked = reader[results[i].segment_idx].Deleted();
     ASSERT_FALSE(masked && masked->Contains(results[i].doc))
       << "deleted doc " << results[i].doc << " reached the top-k";
   }
@@ -425,22 +423,22 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
                                 WrapFactory);
     const Document* doc;
     while ((doc = gen.next())) {
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   constexpr std::string_view kRemoved[]{"A", "C", "D", "Q"};
   for (const auto name : kRemoved) {
-    tests::Remove(*writer, RemoveByName(name));
+    tests::Remove(dir(), RemoveByName(name));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   irs::All filter;
   size_t walked = 0;
   for (auto& segment : reader) {
-    ASSERT_LT(segment.live_docs_count(), segment.docs_count());
+    ASSERT_LT(segment.LiveDocs(), segment.Docs());
     irs::QueryMemory query_memory;
     irs::PlanMemory plan_memory;
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
@@ -449,7 +447,7 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
     ASSERT_NE(nullptr, lead);
 
     std::vector<irs::doc_id_t> expected;
-    auto live = segment.docs_iterator(plan_memory);
+    auto live = segment.DocsIterator(plan_memory);
     for (auto doc = live->Next(); !irs::doc_limits::eof(doc);
          doc = live->Next()) {
       expected.push_back(doc);
@@ -460,7 +458,7 @@ TEST_P(DocCollectorTestCase, test_lead_all_walks_live_docs) {
       actual.push_back(doc);
     }
     ASSERT_EQ(expected, actual);
-    ASSERT_EQ(segment.live_docs_count(), actual.size());
+    ASSERT_EQ(segment.LiveDocs(), actual.size());
     walked += actual.size();
   }
   ASSERT_GT(walked, 0);
@@ -473,9 +471,9 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
                                 WrapFactory);
     const Document* doc;
     while ((doc = gen.next())) {
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   auto by_name = [](std::string_view name) {
@@ -487,11 +485,11 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
 
   constexpr std::string_view kRemoved[]{"A", "C", "D", "Q"};
   for (const auto name : kRemoved) {
-    tests::Remove(*writer, RemoveByName(name));
+    tests::Remove(dir(), RemoveByName(name));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   const std::vector<std::vector<std::string_view>> excluded{
     {"B"}, {"B", "E"}, {"A", "B"}};
   for (const auto& names : excluded) {
@@ -502,7 +500,7 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
     }
     size_t counted = 0;
     for (auto& segment : reader) {
-      ASSERT_LT(segment.live_docs_count(), segment.docs_count());
+      ASSERT_LT(segment.LiveDocs(), segment.Docs());
       irs::QueryMemory query_memory;
       irs::PlanMemory plan_memory;
       auto query =
@@ -527,7 +525,7 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
       static_cast<size_t>(absl::c_count_if(names, [&](auto name) {
         return !absl::c_linear_search(kRemoved, name);
       }));
-    ASSERT_EQ(reader.live_docs_count() - live_excluded, counted);
+    ASSERT_EQ(reader.LiveDocs() - live_excluded, counted);
   }
 }
 
@@ -538,22 +536,22 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
                                 WrapFactory);
     const Document* doc;
     while ((doc = gen.next())) {
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   constexpr std::string_view kRemoved[]{"A", "C", "D", "Q"};
   for (const auto name : kRemoved) {
-    tests::Remove(*writer, RemoveByName(name));
+    tests::Remove(dir(), RemoveByName(name));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   irs::All filter;
   size_t counted = 0;
   for (auto& segment : reader) {
-    ASSERT_LT(segment.live_docs_count(), segment.docs_count());
+    ASSERT_LT(segment.LiveDocs(), segment.Docs());
     irs::QueryMemory query_memory;
     irs::PlanMemory plan_memory;
     auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
@@ -561,7 +559,7 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
 
     auto count = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, count);
-    ASSERT_EQ(segment.live_docs_count(),
+    ASSERT_EQ(segment.LiveDocs(),
               count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
 
     auto split = query->PlanCount({.memory = plan_memory, .partial = true});
@@ -573,10 +571,10 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
       total += split->Run(kBounds[i - 1], kBounds[i]);
     }
     total += split->Finish();
-    ASSERT_EQ(segment.live_docs_count(), total);
+    ASSERT_EQ(segment.LiveDocs(), total);
     counted += total;
   }
-  ASSERT_EQ(reader.live_docs_count(), counted);
+  ASSERT_EQ(reader.LiveDocs(), counted);
 }
 
 TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
@@ -590,12 +588,12 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
     doc.insert(field);
     for (size_t i = 0; i != kDocs; ++i) {
       field->value(i == kSingle ? "b" : i % 10 == 0 || i % 10 == 3 ? "c" : "a");
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
 
@@ -649,7 +647,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_disjunction) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
 
   // Test with disjunction filter (OR)
   {
@@ -689,9 +687,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_k_equals_one) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test with k=1
   {
@@ -724,9 +722,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_verifies_top_docs) {
 
   DocIdScorer scorer;
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test that top-k returns the highest scoring documents
   {
@@ -766,9 +764,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_similar_scores) {
   // This creates many documents with identical scores
   DocIdScorer scorer{3};
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test top-k with many duplicate scores
   {
@@ -830,9 +828,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_all_same_score) {
   // Use DocIdScorer with divisor 1, so all scores are 0
   DocIdScorer scorer{1};
 
-  auto reader = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *reader.begin();
-  auto total_docs = segment.docs_count();
+  auto total_docs = segment.Docs();
 
   // Test top-k when all documents have identical score
   {

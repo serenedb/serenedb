@@ -32,10 +32,10 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -49,8 +49,8 @@
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "postings_cursor.hpp"
-#include "test_index_writer.hpp"
 #include "tests_shared.hpp"
 
 namespace tests {
@@ -283,7 +283,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
   uint32_t prev_pos = 0;
   uint32_t last_offs_end = 0;
   for (size_t i = 0; i < terms.size(); ++i) {
-    tests::Term& trm = field.insert(irs::AsBytesView(terms[i]));
+    tests::Term& trm = field.insert(terms[i].AsBytesView());
 
     if (trm.postings.empty() ||
         std::prev(std::end(trm.postings))->id() != doc_id) {
@@ -527,21 +527,18 @@ void AssertDocs(irs::IndexFeatures features,
 }
 
 irs::lead::Node::ptr MakeLeadDocs(irs::PlanMemory& memory,
-                                  const irs::SubReader& segment,
+                                  const irs::SegmentView& segment,
                                   const irs::TermReader& actual_terms,
                                   const irs::PostingMeta& actual_cookie) {
   const irs::detail::PostingClause posting{
     .state = irs::TermState{&actual_terms, actual_cookie}};
-  if (irs::detail::DocOf(actual_terms) == nullptr) {
-    return {};
-  }
   return irs::lead::MakePostingDocs(memory, posting, segment);
 }
 
 // A `lead::Node` answers documents and nothing else, so the frequencies and
 // positions the postings above carry are not asked of it -- what a seeking
 // plan owes is that it lands on the same documents a full walk does.
-void AssertSeek(const irs::SubReader& segment,
+void AssertSeek(const irs::SegmentView& segment,
                 const irs::TermIterator& expected_term,
                 const irs::TermReader& actual_terms,
                 const irs::PostingMeta& actual_cookie,
@@ -601,7 +598,8 @@ irs::SeekTermIterator::ptr ActualTerms(const irs::TermReader& actual_field,
   return acceptor ? actual_field.iterator(*acceptor) : actual_field.iterator();
 }
 
-void AssertTermsNext(const irs::SubReader& segment, const Field& expected_field,
+void AssertTermsNext(const irs::SegmentView& segment,
+                     const Field& expected_field,
                      const irs::TermReader& actual_field,
                      irs::IndexFeatures features,
                      const irs::RegexpAcceptor* acceptor) {
@@ -745,7 +743,7 @@ void AssertTermsSeek(const Field& expected_field,
   }
 }
 
-void AssertIndex(const irs::IndexReader& actual_index,
+void AssertIndex(std::span<const irs::SegmentView> actual_index,
                  const index_t& expected_index, irs::IndexFeatures features,
                  size_t skip, const irs::RegexpAcceptor* acceptor) {
   ASSERT_EQ(expected_index.size(), actual_index.size());
@@ -761,13 +759,10 @@ void AssertIndex(const irs::IndexReader& actual_index,
 
     const tests::IndexSegment& expected_segment = expected_index[i];
 
-    ASSERT_EQ(1, actual_segment.size());
-    ASSERT_EQ(&actual_segment, &*actual_segment.begin());
-
     auto& expected_fields = expected_segment.fields();
     auto expected_field = expected_fields.begin();
 
-    auto actual_field_ids = actual_segment.field_ids();
+    auto actual_field_ids = actual_segment.FieldIds();
     size_t field_index = 0;
     auto actual_id_it = actual_field_ids.begin();
     for (; actual_id_it != actual_field_ids.end();
@@ -777,7 +772,7 @@ void AssertIndex(const irs::IndexReader& actual_index,
       ASSERT_EQ(expected_field->second.id, *actual_id_it);
 
       const auto* actual_terms =
-        actual_segment.field(*actual_id_it, expected_field->second.dict);
+        actual_segment.Field(*actual_id_it, expected_field->second.dict);
       ASSERT_NE(nullptr, actual_terms);
       ASSERT_EQ(expected_field->second.id, actual_terms->meta().id);
       ASSERT_EQ(expected_field->second.index_features,
@@ -831,8 +826,7 @@ void AssertIndex(const irs::IndexReader& actual_index,
 void AssertIndex(const IndexDir& dir, const index_t& expected_index,
                  irs::IndexFeatures features, size_t skip,
                  const irs::RegexpAcceptor* acceptor) {
-  AssertIndex(OpenReader(dir, ::irs::tests::DefaultReaderOptions()),
-              expected_index, features, skip, acceptor);
+  AssertIndex(dir.Read(), expected_index, features, skip, acceptor);
 }
 
 }  // namespace tests

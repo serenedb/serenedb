@@ -56,17 +56,16 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                      const Separators& separators, duckdb::ReadStream& in,
                      TrackedAllocator<> alloc)
-  : DictIndex{head,
-              prefix,
-              blocks,
-              alloc,
-              blocks == 1
-                ? Root{alloc}
-                : Root{Slice(separators, head.first_block, blocks - 1), in,
-                       alloc},
-              blocks != 1 && GatesTerms(head.member, head.width)
-                ? PrefixTrie{in, alloc}
-                : PrefixTrie{alloc}} {
+  : DictIndex{
+      head,
+      prefix,
+      blocks,
+      alloc,
+      blocks == 1
+        ? Root{alloc}
+        : Root{Slice(separators, head.first_block, blocks - 1), in, alloc},
+      blocks != 1 && GatesTerms(head.member, head.width) ? PrefixTrie{in, alloc}
+                                                         : PrefixTrie{alloc}} {
   if (blocks == 1 || !_gated) {
     return;
   }

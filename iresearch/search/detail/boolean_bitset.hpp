@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -45,7 +45,7 @@ inline bool ClauseTerms(const QueryBuilder& child, Clauses& terms) {
   const auto& state = irs::utils::downCast<MultiTermQuery>(child).State();
   SDB_ASSERT(!state.Empty());
   const auto* const field = state.Reader();
-  if (field == nullptr || DocOf(*field) == nullptr) {
+  if (!field) {
     return false;
   }
   terms.reserve(state.TermsSize());
@@ -77,23 +77,20 @@ bool CollectConjunctionBuckets(std::span<const Term> terms,
 template<typename Result, typename P = NoPins, typename Term>
 Result MakeConjunctionBitset(PlanMemory& memory, std::span<const Term> terms,
                              std::span<const QueryBuilder::ptr> filters,
-                             const TermReader* field, const SubReader& segment,
-                             TableFilter* table) {
+                             const TermReader* field,
+                             const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const auto* const doc = SegmentDoc(segment);
-  if (doc == nullptr) {
-    return {};
-  }
   BitsetBuckets buckets{memory};
   if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
     return {};
   }
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
-  if (!TakeConjunctionFold(buckets, *doc, docs_count,
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  if (!TakeConjunctionFold(buckets, doc, docs_count,
                            HeadEstimate(terms, filters))) {
     return {};
   }
-  return MakeBitsetNode<Result, P>(memory, std::move(buckets), *doc, docs_count,
+  return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc, docs_count,
                                    table);
 }
 
@@ -140,7 +137,7 @@ inline bool PlanExcludeFills(PlanMemory& memory, const ExcludeFills& fills,
 inline bool TakeExclusionFold(const BitsetBuckets& buckets,
                               const ExcludeFills& fills, const FoldEmit& emit,
                               const ExcludeCosts<PostingClause>& exclusion,
-                              const duckdb::InputFile& doc, doc_id_t docs_count,
+                              const duckdb::InputFile* doc, doc_id_t docs_count,
                               uint64_t candidates) noexcept {
   if (fills.children.empty() && buckets.masked == nullptr &&
       !buckets.NeedsSet() && !buckets.DenseLead(docs_count)) {
@@ -167,9 +164,9 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
           (emit.docs ? DocsEmitCost(docs, words) : 0.0);
   double walk =
     static_cast<double>(WalkConjunctionCost(buckets.must, 0, candidates)) +
-    exclusion.Sparse(emit.sparse_lead, true);
+    exclusion.Sparse(emit.sparse_lead);
   if (single) {
-    walk = std::min(walk, exclusion.WindowLead(docs, emit.docs, true, true));
+    walk = std::min(walk, exclusion.WindowLead(docs, emit.docs, true));
   }
   size_t terms = buckets.must_not.size();
   for (const auto& clause : buckets.must) {
@@ -180,9 +177,9 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
 
 template<typename Result, typename P = NoPins>
 Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
-                         const SubReader& segment, TableFilter* table,
+                         const SegmentView& segment, TableFilter* table,
                          doc_id_t span) {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if (span < docs_count) {
     return {};
   }
@@ -193,15 +190,14 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
       return {};
     }
     const auto* const doc = DocOf(FieldOf(groups.should.front(), nullptr));
-    if (doc == nullptr ||
-        !TakeBitset<Result>(groups.should, *doc, docs_count)) {
+    if (!TakeBitset<Result>(groups.should, doc, docs_count)) {
       return {};
     }
     auto buckets = DisjunctionBuckets(memory, groups.should, nullptr);
     if (groups.should_fills != nullptr) {
       buckets.fills = std::move(*groups.should_fills);
     }
-    return MakeBitsetNode<Result, P>(memory, std::move(buckets), *doc,
+    return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc,
                                      docs_count, table);
   }
   if (!groups.should.empty() || !groups.should_filters.empty()) {
@@ -210,20 +206,17 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
   SDB_ASSERT(groups.must.size() + groups.must_filters.size() > 1 ||
              !groups.must_not.empty() || !groups.must_not_filters.empty());
   const auto* const doc = SegmentDoc(segment);
-  if (doc == nullptr) {
-    return {};
-  }
   BitsetBuckets buckets{memory};
   if (!CollectConjunctionBuckets(groups.must, groups.must_filters, nullptr,
                                  buckets)) {
     return {};
   }
   if (groups.must_not.empty() && groups.must_not_filters.empty()) {
-    if (!TakeConjunctionFold(buckets, *doc, docs_count,
+    if (!TakeConjunctionFold(buckets, doc, docs_count,
                              HeadEstimate(groups.must, groups.must_filters))) {
       return {};
     }
-    return MakeBitsetNode<Result, P>(memory, std::move(buckets), *doc,
+    return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc,
                                      docs_count, table);
   }
   const auto candidates =
@@ -239,12 +232,12 @@ Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
   const ExcludeCosts<PostingClause> exclusion{
     groups.must_not, groups.must_not_filters, candidates, candidates,
     docs_count,      ExcludeUse::PerDoc};
-  if (!TakeExclusionFold(buckets, fills, kFoldEmit<Result>, exclusion, *doc,
+  if (!TakeExclusionFold(buckets, fills, kFoldEmit<Result>, exclusion, doc,
                          docs_count, candidates) ||
       !PlanExcludeFills(memory, fills, buckets)) {
     return {};
   }
-  return MakeBitsetNode<Result, P>(memory, std::move(buckets), *doc, docs_count,
+  return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc, docs_count,
                                    table);
 }
 

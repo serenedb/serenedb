@@ -85,9 +85,7 @@ inline size_t EntryCount(const SegmentEntries& rows) noexcept {
 inline uint32_t CommonPrefix(const duckdb::string_t& a,
                              const duckdb::string_t& b) noexcept {
   return static_cast<uint32_t>(
-    absl::FindLongestCommonPrefix({a.GetData(), a.GetSize()},
-                                  {b.GetData(), b.GetSize()})
-      .size());
+    absl::FindLongestCommonPrefix(a.AsView(), b.AsView()).size());
 }
 
 struct EncodedFrames {
@@ -118,7 +116,8 @@ inline duckdb::string_t EntryOf(const Profile& p, size_t i) noexcept {
 
 void CompressCodes(
   TrackedAllocator<> alloc, std::span<uint32_t> codes, double& ratio,
-  absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write);
+  absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
+    write);
 
 void SortEntries(std::span<const duckdb::string_t> entries,
                  SortScratch& scratch);
@@ -188,8 +187,9 @@ class SegmentRows {
     append(value, static_cast<uint32_t>(EntryCount()) - 1);
   }
 
-  void Assemble(const EncodedFrames& frames, CodecType codes_codec,
-                std::string_view codes, bool sorted, Segment& out);
+  void Assemble(const EncodedFrames& frames,
+                duckdb::CompressionType codes_codec, std::string_view codes,
+                bool sorted, Segment& out);
 
   void Finish(const EncodedFrames& frames, Shape shape, Segment& out);
 

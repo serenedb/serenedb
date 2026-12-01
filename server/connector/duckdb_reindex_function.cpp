@@ -275,7 +275,7 @@ class PassConnection {
       writes.RegisterIndex(store, *target.index);
       irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
       auto removed = ResolveRemoves(irs::TrackedAllocator<>{session},
-                                    writes.PinnedReader(context, *store),
+                                    writes.PinnedVersion(context, *store),
                                     std::move(files), std::move(masks), rows);
       if (!removed.Empty()) {
         SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
@@ -896,7 +896,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
                           const ReindexTarget& target,
                           const std::shared_ptr<search::Store>& storage) {
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
-  const auto state = storage->GetTable().State();
+  const auto state = storage->State();
   const auto& manifest = state->manifest;
   std::optional<Source> src;
   if (manifest) {
@@ -907,8 +907,7 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
-  if (manifest->version && manifest->entries.empty() &&
-      storage->GetTable().Reader(*state).live_docs_count() > 0) {
+  if (manifest->version && manifest->entries.empty() && state->LiveDocs() > 0) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }

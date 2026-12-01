@@ -152,7 +152,7 @@ struct ParserContext {
           several.Add(std::move(stacked), irs::Occur::Should);
         }
         for (size_t k = i; k < end; ++k) {
-          AddTermTo(*node, irs::Occur::Should, irs::AsBytesView(tokens[k]));
+          AddTermTo(*node, irs::Occur::Should, tokens[k].AsBytesView());
         }
         if (node != &several) {
           SetThreshold(*node, 1);
@@ -166,7 +166,7 @@ struct ParserContext {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     f.mutable_options()->term =
-      tokens.empty() ? irs::bytes_view{text} : irs::AsBytesView(tokens.front());
+      tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
     return f;
   }
 
@@ -312,18 +312,18 @@ struct ParserContext {
     }
     const auto pos = value_tokens->pos();
     for (size_t i = 0; i < tokens.size();) {
-      const auto term = irs::AsBytesView(tokens[i]);
+      const auto term = tokens[i].AsBytesView();
       size_t end = i + 1;
       bool same = true;
       for (; end < tokens.size() && pos[end] == pos[i]; ++end) {
-        same = same && irs::AsBytesView(tokens[end]) == term;
+        same = same && tokens[end].AsBytesView() == term;
       }
       if (same) {
         Emplace<irs::ByTermOptions>().term = term;
       } else {
         auto& set = Emplace<irs::TermSetOptions>().terms;
         for (size_t k = i; k < end; ++k) {
-          set.emplace(irs::AsBytesView(tokens[k]));
+          set.emplace(tokens[k].AsBytesView());
         }
       }
       if (end < tokens.size()) {
@@ -652,13 +652,13 @@ struct ParserContext {
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
     return tokens.empty() ? irs::bstring{}
-                          : irs::bstring{irs::AsBytesView(tokens.front())};
+                          : irs::bstring{tokens.front().AsBytesView()};
   }
 
   irs::bstring Normalize(std::string_view word) {
     auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.size() == 1 ? irs::bstring{irs::AsBytesView(tokens.front())}
+    return tokens.size() == 1 ? irs::bstring{tokens.front().AsBytesView()}
                               : text;
   }
 

@@ -30,7 +30,7 @@
 
 namespace sdb::connector {
 
-void ColFilterVerify::Begin(const irs::SubReader& seg,
+void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states) {
@@ -51,16 +51,14 @@ void ColFilterVerify::Begin(const irs::SubReader& seg,
     _ctx.reset();
     return;
   }
-  const auto* col_reader = seg.GetColReader();
-  SDB_ENSURE(col_reader != nullptr,
-             "`.col` table filter requires a columnstore segment");
+  const auto& columns = seg.Base().Columns();
   if (_ctx) {
-    _ctx->Reset(*col_reader);
+    _ctx->Reset(columns);
   } else {
     const auto alloc = states.Allocator();
-    _ctx = irs::MakeTrackedUnique<irs::ReadContext>(alloc, *col_reader, alloc);
+    _ctx = irs::MakeTrackedUnique<irs::ReadContext>(alloc, columns, alloc);
   }
-  _chain.Bind(*col_reader, *_ctx, active, context, states);
+  _chain.Bind(seg, *_ctx, active, context, states);
   _chain.FinishBind();
 }
 
@@ -108,7 +106,7 @@ double ColFilterVerify::Share() const {
 }
 
 void ClassifySegmentColFilters(
-  const irs::SubReader& seg, ScanGlobalState& g,
+  const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
   bool prepare_leaves) {
@@ -117,7 +115,6 @@ void ClassifySegmentColFilters(
   if (filters.empty()) {
     return;
   }
-  const auto* col_reader = seg.GetColReader();
   for (const auto& cf : filters) {
     irs::ColFilterSpec spec{
       .field = cf.field,
@@ -140,8 +137,7 @@ void ClassifySegmentColFilters(
       out.active.push_back(spec);
       continue;
     }
-    const auto* column =
-      col_reader != nullptr ? col_reader->Column(spec.field) : nullptr;
+    const auto* column = seg.Column(spec.field);
     if (spec.row_gather) {
       if (column == nullptr) {
         out.segment_dead = true;
@@ -197,7 +193,7 @@ void ClassifySegmentColFilters(
   }
 }
 
-bool UsesColumnForms(const ScanGlobalState& g, const irs::SubReader& seg) {
+bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
          RowsOnlySegment(seg);
 }
@@ -206,7 +202,7 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   if (classified_seg == seg) {
     return;
   }
-  const auto& segment = (*g.reader)[seg];
+  const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
                             true);
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
@@ -225,13 +221,13 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
-                                      const irs::SubReader& seg,
+                                      const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
   verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states);
   return verify.Empty() ? nullptr : &verify;
 }
 
-irs::detail::TableFilter* BeginColumnVerify(const irs::SubReader& seg,
+irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
                                             ScanGlobalState& g,
                                             AnnLocalState& l) {
   if (g.dual_filters.empty()) {

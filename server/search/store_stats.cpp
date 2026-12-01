@@ -20,17 +20,17 @@
 
 #include "search/store_stats.h"
 
-#include <iresearch/index/composite_reader.hpp>
+#include "search/store_version.h"
 
 namespace sdb::search {
 
-StoreStats StoreStats::FromReader(const irs::CompositeReader& reader) {
+StoreStats StoreStats::FromVersion(const StoreVersion& version) {
   StoreStats stats;
-  stats.numSegments = reader.size();
-  stats.numDocs = reader.docs_count();
-  stats.numLiveDocs = reader.live_docs_count();
-  for (const auto& segment : reader) {
-    stats.indexSize += segment.Meta().byte_size;
+  stats.numSegments = version.Segments().size();
+  stats.numDocs = version.Docs();
+  stats.numLiveDocs = version.LiveDocs();
+  for (const auto& segment : version.Segments()) {
+    stats.indexSize += segment.Base().Bytes();
   }
   return stats;
 }

@@ -788,7 +788,7 @@ class TrialSizes final : public State {
       rows.coded = true;
       double ratio = 0;
       CompressCodes(rows.codes.get_allocator(), rows.locals, ratio,
-                    [&](CodecType, std::string_view bytes) {
+                    [&](duckdb::CompressionType, std::string_view bytes) {
                       rows.codes_bytes = bytes.size();
                     });
     }

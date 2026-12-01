@@ -96,7 +96,7 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
     auto& group = groups.emplace_back();
     group.reserve(end - i);
     for (size_t k = i; k < end; ++k) {
-      group.emplace_back(irs::AsBytesView(terms[k]));
+      group.emplace_back(terms[k].AsBytesView());
     }
     std::sort(group.begin(), group.end());
     group.erase(std::unique(group.begin(), group.end()), group.end());

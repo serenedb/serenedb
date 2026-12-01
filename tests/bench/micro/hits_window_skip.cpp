@@ -26,9 +26,9 @@
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/stats_arena.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -45,7 +45,7 @@
 #include <string>
 #include <string_view>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -93,7 +93,7 @@ std::string MakeBody(size_t i) {
 
 struct Index {
   std::filesystem::path path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 std::map<size_t, Index>& Indexes() {
@@ -116,23 +116,23 @@ const Index& IndexOf(size_t docs) {
   const auto root = index.path.string();
   tests::IndexDir dir{*db, fs, root};
 
-  irs::IndexWriterOptions opts;
-  opts.column_options = [](irs::field_id) -> irs::ColumnOptions { return {}; };
-  opts.norm_column_id = [](irs::field_id id) { return id + kNormBase; };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
+  tests::IndexOptions opts;
+  opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; },
+                        DEFAULT_ROW_GROUP_SIZE, {},
+                        [](irs::field_id id) { return id + kNormBase; });
+  auto writer = dir.Session(std::move(opts));
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     BodyField field;
     for (size_t i = 0; i != docs; ++i) {
       field.value = MakeBody(i);
       auto doc = trx.Insert();
       tests::InsertField(doc, field);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
-  index.reader = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  dir.Commit(writer);
+  index.reader = dir.Read();
   return index;
 }
 
@@ -168,7 +168,7 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   irs::SlackBuf<irs::doc_id_t, kCapacity, irs::doc_limits::kDocsSlack> docs;
   irs::SlackBuf<irs::score_t, kCapacity, irs::doc_limits::kScoresSlack> scores;
   const auto end =
-    irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.docs_count());
+    irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
   uint64_t hits = 0;
   for (auto _ : state) {
     plan_memory.Rewind();
@@ -186,7 +186,7 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
     }
   }
   state.SetItemsProcessed(state.iterations() *
-                          static_cast<int64_t>(segment.docs_count()));
+                          static_cast<int64_t>(segment.Docs()));
   state.counters["hits"] = benchmark::Counter(
     static_cast<double>(hits) / static_cast<double>(state.iterations()));
 }

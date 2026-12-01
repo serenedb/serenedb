@@ -33,8 +33,9 @@ namespace irs::detail::builder {
 template<typename Family, typename P, typename Ctx>
 Result<Family> MakeScoredNegation(
   std::span<const PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  ScoreMergeType merge, score_t absorbed, const Ctx& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, ScoreMergeType merge, score_t absorbed,
+  const Ctx& ctx) {
   auto& memory = Family::MemoryOf(ctx);
   return BuildNegationWindow<Result<Family>, P>(
     memory, excludes, exclude_filters, segment,

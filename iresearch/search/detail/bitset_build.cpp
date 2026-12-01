@@ -23,7 +23,7 @@
 namespace irs::detail {
 
 void ReadBuckets(PlanMemory& memory, BitsetBuckets& buckets,
-                 const duckdb::InputFile& doc, doc_id_t docs_count,
+                 const duckdb::InputFile* doc, doc_id_t docs_count,
                  BitsetStorage& bits) {
   auto* const words = bits.Words();
   const auto seed = buckets.Seed(docs_count);

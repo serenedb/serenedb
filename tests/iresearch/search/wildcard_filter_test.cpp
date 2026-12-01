@@ -136,7 +136,7 @@ TEST(by_wildcard_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*q, irs::SubReader::empty(), nullptr};
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -439,7 +439,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   ASSERT_EQ(1, index.size());
   auto& segment = index[0];
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
 
   {

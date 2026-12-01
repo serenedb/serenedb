@@ -40,7 +40,7 @@ namespace {
 
 class HnswHits : public Root {
  public:
-  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SegmentView& segment,
            ColumnArgsFetcher& fetcher, const irs::detail::ScoreArgs& args)
     : _hits{std::move(hits)}, _fetcher{fetcher} {
     _score = irs::detail::PrepareBlockScorer(

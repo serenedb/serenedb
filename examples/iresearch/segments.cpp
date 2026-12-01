@@ -22,63 +22,124 @@
 
 #include <absl/algorithm/container.h>
 
+#include <duckdb/common/file_system.hpp>
+#include <functional>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/store/storage.hpp>
-#include <memory>
+#include <iresearch/utils/tracked.hpp>
+#include <string>
 #include <utility>
 
 namespace examples {
 
-void Segments::Add(std::span<const irs::IndexWriter::FlushedSegment> flushed) {
-  for (const auto& segment : flushed) {
-    _segments.push_back(segment.reader);
+Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
+  : _directory{std::make_shared<const irs::SegmentDirectory>(
+      db, duckdb::FileSystem::GetFileSystem(db), std::string{root},
+      std::make_shared<irs::ReleasedSegments>(),
+      std::make_shared<irs::HnswBases>(), false)},
+    _fields{std::make_shared<const irs::FunctionFieldOptions>(
+      irs::ColumnOptionsProvider{},
+      [next = std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
+        return next->fetch_add(1, std::memory_order_relaxed);
+      },
+      DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
+    _ids{std::make_unique<std::atomic_uint64_t>(0)} {}
+
+irs::SegmentSession Segments::Session() const {
+  irs::SegmentSession session{_directory, {}, *_ids, {}};
+  session.SetFieldOptions(_fields);
+  return session;
+}
+
+void Segments::Add(std::span<const irs::WrittenSegment> segments) {
+  for (const auto& segment : segments) {
+    if (segment.segment) {
+      _segments.push_back(segment);
+    }
   }
+  Rebuild();
 }
 
 void Segments::Remove(const irs::DocRemoval& removal) {
   for (const auto& group : removal.groups) {
-    const auto name = irs::FileName(group.segment);
-    const auto it = absl::c_find_if(_segments, [&](const auto& reader) {
-      return reader->Meta().name == name;
-    });
+    const auto it =
+      absl::c_find_if(_segments, [&](const irs::WrittenSegment& segment) {
+        return segment.segment->Id() == group.segment;
+      });
     if (it == _segments.end()) {
       continue;
     }
-    irs::DocumentMaskBuilder docs{group.docs};
-    if (const auto* removed = (*it)->docs_mask()) {
-      docs.Merge(*removed);
+    irs::DocumentMaskBuilder deleted{group.docs};
+    if (it->deleted) {
+      deleted.Merge(*it->deleted);
     }
-    *it = (*it)->WithDocsMask(
-      std::make_shared<const irs::DocumentMask>(std::move(docs).Finish()));
+    if (deleted.Count() >= it->segment->Docs()) {
+      _segments.erase(it);
+      continue;
+    }
+    it->deleted =
+      std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
   }
+  Rebuild();
 }
 
-bool Segments::Replace(const irs::IndexWriter::Merged& merged) {
-  if (!merged.reader) {
-    return false;
+size_t Segments::Merge(const irs::CompactionPolicy& policy) {
+  irs::Compaction candidates;
+  policy(candidates, _views, {});
+  if (candidates.empty()) {
+    return 0;
   }
-  for (const auto* candidate : merged.claim.candidates) {
-    std::erase_if(_segments, [&](const auto& reader) {
-      return reader->Meta().name == candidate->Meta().name;
-    });
+  std::vector<irs::SegmentView> sources;
+  std::vector<size_t> merged;
+  sources.reserve(candidates.size());
+  merged.reserve(candidates.size());
+  for (const auto* candidate : candidates) {
+    sources.push_back(*candidate);
+    merged.push_back(static_cast<size_t>(candidate - _views.data()));
   }
-  _segments.push_back(merged.reader);
-  if (_released) {
-    irs::RemoveReleased(_fs, _root, *_released);
+  irs::LocalBudget budget;
+  irs::MergeWriter merger{_directory,
+                          {.field_options = _fields.get()},
+                          irs::TrackedAllocator<>{budget}};
+  merger.Reset(sources);
+  auto segment = merger.Flush(irs::NextSegmentId(*_ids));
+  absl::c_sort(merged, std::greater<>{});
+  for (const auto index : merged) {
+    _segments.erase(_segments.begin() + static_cast<ptrdiff_t>(index));
   }
-  return true;
+  if (segment.segment) {
+    _segments.push_back(std::move(segment));
+  }
+  Rebuild();
+  irs::RemoveReleased(_directory->Fs(), _directory->Root(),
+                      *_directory->Released());
+  return candidates.size();
 }
 
-irs::CompositeReader Segments::Reader() const {
-  std::vector<irs::SegmentReader> readers;
-  readers.reserve(_segments.size());
+uint64_t Segments::Docs() const noexcept {
+  uint64_t docs = 0;
+  for (const auto& view : _views) {
+    docs += view.Docs();
+  }
+  return docs;
+}
+
+uint64_t Segments::LiveDocs() const noexcept {
+  uint64_t docs = 0;
+  for (const auto& view : _views) {
+    docs += view.LiveDocs();
+  }
+  return docs;
+}
+
+void Segments::Rebuild() {
+  _views.clear();
+  _views.reserve(_segments.size());
   for (const auto& segment : _segments) {
-    readers.emplace_back(segment);
+    _views.push_back(segment.View());
   }
-  return {std::move(readers), true};
 }
 
 }  // namespace examples

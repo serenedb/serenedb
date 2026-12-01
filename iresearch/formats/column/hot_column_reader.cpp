@@ -389,8 +389,9 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
-    const auto* codec = codecs::GetCodec(codecs::CodecType::Uncompressed,
-                                         column.type.InternalType());
+    const auto* codec =
+      codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
+                       column.type.InternalType());
     SDB_ASSERT(codec);
     blocks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {

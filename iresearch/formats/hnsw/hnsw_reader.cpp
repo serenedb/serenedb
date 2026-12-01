@@ -29,7 +29,7 @@
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/memory.hpp"
@@ -50,7 +50,7 @@ std::vector<float> NormalizedQuery(std::span<const float> query,
 
 }  // namespace
 
-std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
+std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
   _load.Call([&] {
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
@@ -73,8 +73,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
           in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
                       out.size() * sizeof(float));
         });
-      data->rotation =
-        _bases ? _bases->Share(_field, std::move(rotation)) : rotation;
+      data->rotation = _bases.Share(_field, std::move(rotation));
     };
     if (_meta.header.quant == VectorQuantization::None) {
       read_floats(data->vectors,
@@ -100,8 +99,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
       }
       if (_meta.header.rotated) {
         read_rotation();
-        data->byte_rotation = _bases ? _bases->Bytes(data->rotation)
-                                     : MakeByteBasis(*data->rotation);
+        data->byte_rotation = _bases.Bytes(data->rotation);
         read_floats(data->tails, static_cast<size_t>(_meta.header.rows) *
                                    HnswCodeTails(_meta.header.d));
       }
@@ -111,7 +109,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
   return _data;
 }
 
-QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareKnn(const SegmentView& segment,
                                         const PrepareContext& ctx,
                                         const VectorFilterOptions& opts,
                                         uint32_t /*effort*/,
@@ -121,7 +119,7 @@ QueryBuilder::ptr HnswIndex::PrepareKnn(const SubReader& segment,
                        {.ef = std::max(opts.ef_search, opts.min_ef)}, cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareRange(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const VectorFilterOptions& opts,
                                           float radius, bool inclusive,
@@ -134,13 +132,13 @@ QueryBuilder::ptr HnswIndex::PrepareRange(const SubReader& segment,
                        cache);
 }
 
-QueryBuilder::ptr HnswIndex::PrepareSearch(const SubReader& segment,
+QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const VectorFilterOptions& opts,
                                            HnswSearchLimits limits,
                                            AnnQueryCache* cache) const {
   SDB_ASSERT(opts.query.size() == _meta.header.d);
-  if (Empty()) {
+  if (_meta.header.rows == 0) {
     return QueryBuilder::Empty();
   }
   auto data = Load(ctx.parallel);
@@ -168,7 +166,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SubReader& segment,
 AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
                                       std::span<const float> query,
                                       VectorMetric metric) const {
-  if (Empty() || query.size() != _meta.header.d ||
+  if (_meta.header.rows == 0 || query.size() != _meta.header.d ||
       (metric == VectorMetric::Cosine) !=
         (_meta.header.metric == VectorMetric::Cosine)) {
     return {};

@@ -47,14 +47,14 @@ namespace irs::detail {
 
 inline LeadNode::ptr LeadOf(PlanMemory& memory, const PostingClause& posting,
                             const QueryBuilder* child,
-                            const SubReader& segment) {
+                            const SegmentView& segment) {
   return child == nullptr ? lead::MakePostingDocs(memory, posting, segment)
                           : child->PlanLead({.memory = memory});
 }
 
 inline ProbeNode::ptr ProbeOf(PlanMemory& memory, const PostingClause& posting,
                               const QueryBuilder* child,
-                              const SubReader& segment,
+                              const SegmentView& segment,
                               uint64_t interrogations) {
   return child == nullptr
            ? probe::MakePostingDocs(memory, posting, segment)
@@ -63,14 +63,14 @@ inline ProbeNode::ptr ProbeOf(PlanMemory& memory, const PostingClause& posting,
 
 inline FillNode::ptr FillOf(PlanMemory& memory, const PostingClause& posting,
                             const QueryBuilder* child,
-                            const SubReader& segment) {
+                            const SegmentView& segment) {
   return child == nullptr
            ? fill::MakePostingDocs(memory, posting, segment)
            : child->PlanFill({.memory = memory}, ScoreMergeType::Noop);
 }
 
 inline auto ProbeClauseOf(PlanMemory& memory,
-                          const SubReader& segment) noexcept {
+                          const SegmentView& segment) noexcept {
   return [&memory, &segment](const PostingClause& posting,
                              const QueryBuilder* child, uint64_t reach) {
     return ProbeOf(memory, posting, child, segment, reach);
@@ -86,7 +86,7 @@ inline auto PlanLeadDocs(PlanMemory& memory) noexcept {
 template<typename Term>
 bool CollectFills(PlanMemory& memory, std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
-                  const TermReader* field, const SubReader& segment,
+                  const TermReader* field, const SegmentView& segment,
                   memory::ArenaVector<FillNode::ptr>& nodes) {
   nodes.reserve(nodes.size() + terms.size() + filters.size());
   const auto take = [&](FillNode::ptr node) {
@@ -109,8 +109,8 @@ bool CollectFills(PlanMemory& memory, std::span<const Term> terms,
 template<typename Term>
 uint64_t IncludeCandidates(std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
-                           const SubReader& segment) noexcept {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+                           const SegmentView& segment) noexcept {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   uint64_t candidates = docs_count;
   if (!terms.empty()) {
     candidates =
@@ -162,7 +162,7 @@ bool WindowTerms(std::span<const Term> terms,
     return false;
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
 }  // namespace irs::detail

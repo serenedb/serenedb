@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/boolean_bitset.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
@@ -59,7 +59,7 @@ template<typename Family>
 using Result = typename Family::Result;
 
 template<typename Family, typename Ctx>
-ScoreRecipe RecipeOf(const SubReader& segment, const Ctx& ctx) noexcept {
+ScoreRecipe RecipeOf(const SegmentView& segment, const Ctx& ctx) noexcept {
   return {.memory = &Family::MemoryOf(ctx),
           .segment = &segment,
           .fetcher = Family::Scoring(ctx).fetcher};
@@ -75,9 +75,9 @@ consteval bool LazyGroups() {
 }
 
 template<typename Family, typename P = NoPins, typename Ctx>
-Result<Family> MakeBitset(const BooleanGroups& groups, const SubReader& segment,
-                          const Ctx& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+Result<Family> MakeBitset(const BooleanGroups& groups,
+                          const SegmentView& segment, const Ctx& ctx) {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   return MakeBooleanBitset<Result<Family>, P>(
     Family::MemoryOf(ctx), groups, segment, Family::BitsetTable(ctx),
     Family::BitsetSpan(ctx, docs_count));
@@ -86,7 +86,7 @@ Result<Family> MakeBitset(const BooleanGroups& groups, const SubReader& segment,
 template<typename Family, typename Excludes, typename P = NoPins,
          typename ExcludesArgs, typename Ctx>
 Result<Family> MakeWindowOfTerms(std::span<const PostingClause> terms,
-                                 const duckdb::InputFile& doc, bool batches,
+                                 const duckdb::InputFile* doc, bool batches,
                                  ExcludesArgs&& excludes, const Ctx& ctx) {
   SDB_ASSERT(terms.size() >= 2);
   return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
@@ -115,7 +115,7 @@ Result<Family> MakeWindowOfTerms(std::span<const PostingClause> terms,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
                                             const TermReader* field,
-                                            const duckdb::InputFile& doc,
+                                            const duckdb::InputFile* doc,
                                             const Ctx& ctx) {
   SDB_ASSERT(terms.size() > 1);
   return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
@@ -149,7 +149,7 @@ inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
                                               const TermReader* field,
-                                              const duckdb::InputFile& doc,
+                                              const duckdb::InputFile* doc,
                                               doc_id_t docs_count,
                                               const Ctx& ctx) {
   if (!DisjointDisjunctionIsCheaper(terms.size(), SumDocs(terms), docs_count)) {
@@ -171,7 +171,7 @@ Result<Family> MakeDisjointDisjunctionOfTerms(std::span<const Term> terms,
 template<typename Family, typename P = NoPins, typename Term, typename Ctx>
 Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
                                       const TermReader* field,
-                                      const duckdb::InputFile& doc,
+                                      const duckdb::InputFile* doc,
                                       doc_id_t docs_count, const Ctx& ctx) {
   SDB_ASSERT(terms.size() > 1);
   if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
@@ -191,7 +191,7 @@ Result<Family> MakeDisjunctionOfTerms(std::span<const Term> terms,
 template<typename Family, typename Ctx>
 Result<Family> MakeWindowOfNodes(std::span<const PostingClause> terms,
                                  std::span<const QueryBuilder::ptr> filters,
-                                 const SubReader& segment, const Ctx& ctx) {
+                                 const SegmentView& segment, const Ctx& ctx) {
   auto& memory = Family::MemoryOf(ctx);
   memory::ArenaVector<FillNode::ptr> nodes{memory.Scratch()};
   nodes.reserve(terms.size() + filters.size());
@@ -236,7 +236,7 @@ FillNode::ptr PlanFillOf(const QueryBuilder& child, const Ctx& ctx,
 }
 
 template<typename Family, typename Ctx>
-TermScoring ScoringOf(const SubReader& segment, const Ctx& ctx,
+TermScoring ScoringOf(const SegmentView& segment, const Ctx& ctx,
                       ScoreMergeType merge, Terms uniformity = Terms::Mixed) {
   return {.scorer = nullptr,
           .boost = kNoBoost,
@@ -276,7 +276,7 @@ inline constexpr uint64_t kMaskWordsPerLeadDoc = 2;
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
                                     std::span<const PostingClause> should,
-                                    const SubReader& segment,
+                                    const SegmentView& segment,
                                     const Scoring& scoring, const Ctx& ctx,
                                     score_t absorbed) {
   if (must.size() != 1 || should.empty()) {
@@ -287,12 +287,12 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
     return {};
   }
   const uint64_t lead_docs = CookieOf(lead).docs_count;
-  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < segment.docs_count()) {
+  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < segment.Docs()) {
     return {};
   }
   const auto* const doc = DocOf(FieldOf(lead, nullptr));
   const uint64_t windows = std::min<uint64_t>(
-    lead_docs, (segment.docs_count() + kWindowDocs - 1) / kWindowDocs);
+    lead_docs, (segment.Docs() + kWindowDocs - 1) / kWindowDocs);
   uint64_t scanned = windows * kWindowWords * kWindowPasses;
   uint64_t probed = 0;
   for (const auto& term : should) {
@@ -306,7 +306,7 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
   if (scanned >= probed) {
     return {};
   }
-  return Resolve<P>(*doc, [&]<typename Input> -> Result<Family> {
+  return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
     const auto make = [&]<ScoreMergeType M> -> Result<Family> {
       using Leaf = PostingFillScored<Input, M>;
       const auto clause =
@@ -316,12 +316,12 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
         Leaf, utils::Empty, OrGroup<fill::SetLeaves<Leaf>>, utils::Empty>(
         ctx, scoring.merge, ScoreOf(scoring, absorbed),
         std::forward_as_tuple(
-          clause.state.cookie, *doc, BoundsOf(*clause.state.reader),
+          clause.state.cookie, doc, BoundsOf(*clause.state.reader),
           *scoring.recipe.segment, *clause.state.reader, args),
         std::forward_as_tuple(),
         std::forward_as_tuple(Family::MemoryOf(ctx), should.size(),
                               [&](Leaf& leaf, size_t i) {
-                                PrepareScored(leaf, should[i], nullptr, *doc,
+                                PrepareScored(leaf, should[i], nullptr, doc,
                                               scoring);
                               }),
         std::forward_as_tuple());
@@ -337,8 +337,9 @@ inline constexpr bool kWindowBatches =
 template<typename Family, typename P = NoPins, typename Ctx>
 Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
                                      std::span<const QueryBuilder::ptr> filters,
-                                     const SubReader& segment, const Ctx& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+                                     const SegmentView& segment,
+                                     const Ctx& ctx) {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (Family::kWindowNodes) {
     if (!filters.empty()) {
       if (HeadEstimate(terms, filters) <
@@ -357,14 +358,14 @@ Result<Family> MakeWindowConjunction(std::span<const PostingClause> terms,
     return {};
   }
   return MakeWindowOfTerms<Family, utils::Empty, P>(
-    terms, *doc, !DenseConjunction(terms, docs_count), std::forward_as_tuple(),
+    terms, doc, !DenseConjunction(terms, docs_count), std::forward_as_tuple(),
     ctx);
 }
 
 template<typename Result, typename P = NoPins, typename Term, typename Make>
 Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
-                           const SubReader& segment, Make&& make) {
+                           const SegmentView& segment, Make&& make) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   using Excludes = fill::FilledAndNot<fill::SetLeaves<fill::Erased>>;
   const auto split = SplitMask(filters);
@@ -401,8 +402,8 @@ Result BuildNegationWindow(PlanMemory& memory, std::span<const Term> terms,
 template<typename Family, typename Ctx>
 Result<Family> MakeWindowNegation(
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Ctx& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Ctx& ctx) {
   return BuildNegationWindow<Result<Family>>(
     Family::MemoryOf(ctx), exclude_terms, exclude_filters, segment,
     [&]<typename Lead, typename Excludes>(auto&& lead,
@@ -420,35 +421,32 @@ Result<Family> MakeWindowExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters,
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Ctx& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   auto& memory = Family::MemoryOf(ctx);
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if (terms.size() + filters.size() == 1) {
     if (HeadIsTerm(terms, filters)) {
       const ExcludeCosts<PostingClause> costs{
         exclude_terms, exclude_filters, candidates,
         candidates,    docs_count,      ExcludeUse::PerDoc};
-      if (!costs.TakesWindowLead(
-            SegmentDoc(segment) != nullptr, Family::kWindowLeadDrains,
-            Family::kSparseLeadCost, Family::kWindowLeadRefills, candidates)) {
+      if (!costs.TakesWindowLead(Family::kWindowLeadDrains,
+                                 Family::kSparseLeadCost,
+                                 Family::kWindowLeadRefills, candidates)) {
         return {};
       }
       const auto& own = FieldOf(terms.front(), nullptr);
       const auto* const doc = DocOf(own);
-      if (doc == nullptr) {
-        return {};
-      }
       const auto& front = CookieOf(terms.front());
-      return Resolve<P>(*doc, [&]<typename Input> -> Result<Family> {
+      return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
         return BuildWindowExcludes<Result<Family>, P>(
           memory, exclude_terms, exclude_filters, nullptr, segment, candidates,
           [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
             return Family::template MakeWindow<PostingFill<Input>, utils::Empty,
                                                utils::Empty, Excludes>(
               ctx, ScoreMergeType::Noop, utils::Empty{},
-              std::forward_as_tuple(front, *doc, LayoutOf(own),
+              std::forward_as_tuple(front, doc, LayoutOf(own),
                                     front.docs_count != 1 && BoundsOf(own),
                                     front.docs_count != 1 && FreqOf(own)),
               std::forward_as_tuple(), std::forward_as_tuple(),
@@ -483,7 +481,7 @@ Result<Family> MakeWindowExclusion(
     memory, exclude_terms, exclude_filters, nullptr, segment, candidates,
     [&]<typename Excludes>(auto&& excludes) -> Result<Family> {
       return MakeWindowOfTerms<Family, Excludes, P>(
-        terms, *doc, !DenseConjunction(terms, docs_count),
+        terms, doc, !DenseConjunction(terms, docs_count),
         std::forward<decltype(excludes)>(excludes), ctx);
     });
 }
@@ -521,7 +519,7 @@ Result<Family> MakeWindowThreshold(std::span<const PostingClause> terms,
   if (min_match > kBitplaneMaxMatch && rest.empty() &&
       scoring.uniformity != Terms::Mixed) {
     auto counted = ResolveCountLeaves<Result<Family>, P>(
-      *doc, scoring, [&]<typename Leaf, typename Plain> -> Result<Family> {
+      doc, scoring, [&]<typename Leaf, typename Plain> -> Result<Family> {
         return BuildWindowTerms<Result<Family>, Leaf, Plain>(
           memory, terms, nullptr, doc, scoring,
           [&]<typename Set>(auto&&... args) -> Result<Family> {
@@ -545,7 +543,7 @@ template<typename Family, typename P = NoPins, typename Scoring, typename Make,
          typename Ctx>
 Result<Family> BuildSparseConjunction(
   std::span<const PostingClause> terms,
-  std::span<const QueryBuilder::ptr> filters, const SubReader& segment,
+  std::span<const QueryBuilder::ptr> filters, const SegmentView& segment,
   const Ctx& ctx, const Scoring& scoring, Make&& make) {
   auto& memory = Family::MemoryOf(ctx);
   if constexpr (kScores<Scoring>) {
@@ -569,7 +567,7 @@ template<typename Family, typename P = NoPins, typename Scoring, typename Score,
          typename Ctx>
 Result<Family> MakeSparseConjunction(std::span<const PostingClause> terms,
                                      std::span<const QueryBuilder::ptr> filters,
-                                     const SubReader& segment, const Ctx& ctx,
+                                     const SegmentView& segment, const Ctx& ctx,
                                      const Scoring& scoring, Score score) {
   return BuildSparseConjunction<Family, P>(
     terms, filters, segment, ctx, scoring,
@@ -586,8 +584,9 @@ Result<Family> MakeSparseConjunction(std::span<const PostingClause> terms,
 template<typename Family, typename P = NoPins, typename Score, typename Ctx>
 Result<Family> MakeSparseExclusionOf(
   LeadNode::ptr include, std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Ctx& ctx, ScoreMergeType merge, Score score) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx,
+  ScoreMergeType merge, Score score) {
   SDB_ASSERT(include);
   return BuildExcludeSide<Result<Family>, P>(
     Family::MemoryOf(ctx), exclude_terms, exclude_filters, nullptr, segment,
@@ -603,8 +602,8 @@ Result<Family> MakeSparseExclusionOf(
 template<typename Family, typename Ctx>
 Result<Family> MakeSparseNegation(
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Ctx& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   if (OnlyMask(exclude_terms, exclude_filters)) {
     return MakeWindowNegation<Family>(exclude_terms, exclude_filters, segment,
                                       ctx);
@@ -642,8 +641,8 @@ Result<Family> MakeSparseExclusion(
   std::span<const PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters,
   std::span<const PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Ctx& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, uint64_t candidates, const Ctx& ctx) {
   SDB_ASSERT(!terms.empty() || !filters.empty());
   auto& memory = Family::MemoryOf(ctx);
   if (terms.size() + filters.size() > 1) {
@@ -680,7 +679,7 @@ Result<Family> MakeSparseExclusion(
   }
   const auto& own = *terms.front().state.reader;
   const auto& meta = terms.front().state.cookie;
-  return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result<Family> {
+  return Resolve<P>(DocOf(own), [&]<typename Input> -> Result<Family> {
     using Include = PostingLead<Input>;
     return BuildExcludeSideOf<Result<Family>, Input, P>(
       memory, exclude_terms, exclude_filters, nullptr, segment, candidates,
@@ -688,8 +687,7 @@ Result<Family> MakeSparseExclusion(
         return Family::template MakeSparse<Include, utils::Empty, utils::Empty,
                                            Exclude>(
           ctx, ScoreMergeType::Noop, utils::Empty{},
-          std::forward_as_tuple(meta, *DocOf(own), LayoutOf(own),
-                                BoundsOf(own)),
+          std::forward_as_tuple(meta, DocOf(own), LayoutOf(own), BoundsOf(own)),
           std::forward_as_tuple(), std::forward_as_tuple(),
           std::forward<decltype(exclude)>(exclude));
       });
@@ -701,8 +699,9 @@ template<typename Family, typename P = NoPins, typename Term, typename Scoring,
 Result<Family> MakeDisjunction(std::span<const Term> terms,
                                std::span<const QueryBuilder::ptr> filters,
                                const TermReader* field,
-                               const SubReader& segment, const Scoring& scoring,
-                               const Ctx& ctx, score_t absorbed) {
+                               const SegmentView& segment,
+                               const Scoring& scoring, const Ctx& ctx,
+                               score_t absorbed) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const duckdb::InputFile* doc = nullptr;
   memory::ArenaVector<FillNode::ptr> rest{Family::MemoryOf(ctx).Scratch()};
@@ -715,8 +714,7 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
   if constexpr (!kScores<Scoring>) {
     if (filters.empty()) {
       if (auto merged = MakeDisjointDisjunctionOfTerms<Family, P>(
-            terms, field, *doc, static_cast<doc_id_t>(segment.docs_count()),
-            ctx)) {
+            terms, field, doc, static_cast<doc_id_t>(segment.Docs()), ctx)) {
         return merged;
       }
     }
@@ -733,7 +731,7 @@ Result<Family> MakeDisjunction(std::span<const Term> terms,
 template<typename Family, typename P = NoPins, typename Scoring, typename Ctx>
 Result<Family> MakeThreshold(std::span<const PostingClause> terms,
                              std::span<const QueryBuilder::ptr> filters,
-                             const SubReader& segment, uint32_t min_match,
+                             const SegmentView& segment, uint32_t min_match,
                              const Scoring& scoring, const Ctx& ctx,
                              score_t absorbed) {
   SDB_ASSERT(min_match > 1);

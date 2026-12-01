@@ -18,23 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/index/column_info.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <random>
-#include <span>
 #include <string>
 
-#include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
 #include "index_dir.hpp"
 #include "tests_param.hpp"
 #include "tests_shared.hpp"
@@ -65,35 +62,31 @@ constexpr irs::field_id kMarkId = tests::FieldIdFor("budget_mark");
 constexpr irs::field_id kVec = tests::FieldIdFor("budget_vector");
 constexpr size_t kTermDocs = 50000;
 
-void Mark(const irs::IndexWriter::Document& doc, size_t i) {
+void Mark(const irs::SegmentWriter::Batch& doc, size_t i) {
   tests::StringField mark{"budget_mark", i % 3 == 0 ? "drop" : "keep"};
   mark.id = kMarkId;
   ASSERT_TRUE(tests::InsertFields(doc, &mark, &mark + 1));
 }
 
-void InsertMarkedTerms(tests::IndexWriter::Transaction& trx, size_t first,
+void InsertMarkedTerms(irs::SegmentSession& session, size_t first,
                        size_t count) {
   for (size_t i = first; i < first + count; ++i) {
     const auto value = absl::StrCat("term", i);
     tests::StringField field{"budget_terms", value, irs::IndexFeatures::Norm};
     field.id = kTermFieldId;
-    auto doc = trx.Insert();
+    auto doc = session.Insert();
     ASSERT_TRUE(tests::InsertFields(doc, &field, &field + 1));
     Mark(doc, i);
   }
 }
 
-void InsertVectors(tests::IndexWriter::Transaction& trx, size_t rows,
-                   uint32_t d, bool marked = false) {
+void InsertVectors(irs::SegmentSession& session, size_t rows, uint32_t d) {
   const auto type = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
   std::mt19937 rng{7};
   std::uniform_real_distribution<float> dist{-1.f, 1.f};
   for (size_t i = 0; i < rows; ++i) {
-    auto doc = trx.Insert();
-    if (marked) {
-      Mark(doc, i);
-    }
-    auto& cw = doc.GetColWriter()->OpenColumn(kVec, type);
+    auto doc = session.Insert();
+    auto& cw = doc.Columns()->OpenColumn(kVec, type);
     duckdb::Vector v{type, 1};
     auto& child = duckdb::ArrayVector::GetChildMutable(v);
     auto* data = duckdb::FlatVector::GetDataMutable<float>(child);
@@ -108,24 +101,20 @@ void InsertVectors(tests::IndexWriter::Transaction& trx, size_t rows,
   }
 }
 
-irs::IndexWriterOptions WithAnn(irs::AnnInfo ann) {
-  auto opts = irs::tests::DefaultWriterOptions();
-  opts.anns[ann.column_id].push_back(ann.index_id);
-  opts.column_options = [ann = std::move(ann)](irs::field_id id) {
-    irs::ColumnOptions col;
-    if (id == ann.index_id) {
-      col.ann_info = ann;
-    }
-    return col;
-  };
+tests::IndexOptions WithAnn(irs::AnnInfo ann) {
+  irs::AnnFieldsByColumn anns;
+  anns[ann.column_id].push_back(ann.index_id);
+  tests::IndexOptions opts;
+  opts.fields = tests::FieldOptions(
+    [ann = std::move(ann)](irs::field_id id) {
+      irs::ColumnOptions col;
+      if (id == ann.index_id) {
+        col.ann_info = ann;
+      }
+      return col;
+    },
+    DEFAULT_ROW_GROUP_SIZE, std::move(anns));
   return opts;
-}
-
-tests::IndexWriter::ptr MakeWriter(
-  const tests::IndexDir& dir,
-  irs::IndexWriterOptions options = tests::CsDefaultWriterOptions()) {
-  return tests::IndexWriter::Make(
-    dir, tests::kOmCreate, tests::EnsureNormColumnId(std::move(options)));
 }
 
 struct VectorCase {
@@ -161,16 +150,15 @@ irs::AnnInfo AnnInfoOf(const VectorCase& c) {
 
 TEST_P(VectorFlushBudgetTest, BuildWorkersGiveTheirMemoryBack) {
   const auto [kind, quant, d, rows] = GetParam();
-  const auto dir = tests::LocalDirectory(this);
   const auto base = TrackedMemory();
   {
-    auto writer = MakeWriter(*dir, WithAnn(AnnInfoOf(GetParam())));
-    auto trx = writer->GetBatch(/*exclusive=*/true);
-    InsertVectors(trx, rows, d);
-    const auto flushed = trx.FlushAndFsync();
-    ASSERT_EQ(1, flushed.size());
-    EXPECT_EQ(rows, flushed.front().meta.docs_count);
-    EXPECT_TRUE(trx.Commit());
+    const auto dir = tests::LocalDirectory(this);
+    auto session = dir->Session(WithAnn(AnnInfoOf(GetParam())));
+    InsertVectors(session, rows, d);
+    dir->Commit(session);
+    const auto reader = dir->Read();
+    ASSERT_EQ(1, reader.size());
+    EXPECT_EQ(rows, reader.Docs());
   }
   EXPECT_EQ(base, TrackedMemory());
 }
@@ -205,12 +193,10 @@ constexpr size_t kMergeSegments = 3;
 
 TEST(MergeBudgetTest, CompactionWithoutHeadroomFailsAndKeepsItsSegments) {
   const tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  auto writer = MakeWriter(dir);
   for (size_t s = 0; s < kMergeSegments; ++s) {
-    auto trx = writer->GetBatch();
-    InsertMarkedTerms(trx, s * kTermDocs, kTermDocs);
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(writer->RefreshCommit());
+    auto session = dir.Session();
+    InsertMarkedTerms(session, s * kTermDocs, kTermDocs);
+    dir.Commit(session);
   }
   const auto files = [&] {
     auto names = dir.Files();
@@ -222,18 +208,16 @@ TEST(MergeBudgetTest, CompactionWithoutHeadroomFailsAndKeepsItsSegments) {
   const auto before = files();
   {
     NoMemoryHeadroom limit;
-    EXPECT_THROW(writer->Compact(policy), duckdb::OutOfMemoryException);
+    EXPECT_THROW(dir.Merge(policy), duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(before, files());
-  EXPECT_EQ(kMergeSegments, writer->GetSnapshot().size());
-  EXPECT_EQ(kMergeSegments * kTermDocs,
-            writer->GetSnapshot().live_docs_count());
+  EXPECT_EQ(kMergeSegments, dir.Read().size());
+  EXPECT_EQ(kMergeSegments * kTermDocs, dir.Read().LiveDocs());
 
-  EXPECT_TRUE(writer->Compact(policy));
-  ASSERT_TRUE(writer->RefreshCommit());
-  const auto merged = writer->GetSnapshot();
+  EXPECT_NE(0, dir.Merge(policy));
+  const auto merged = dir.Read();
   EXPECT_EQ(1, merged.size());
-  EXPECT_EQ(kMergeSegments * kTermDocs, merged.live_docs_count());
+  EXPECT_EQ(kMergeSegments * kTermDocs, merged.LiveDocs());
 }
 
 }  // namespace

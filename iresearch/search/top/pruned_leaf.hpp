@@ -33,7 +33,7 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/landings.hpp"
@@ -126,8 +126,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   inline static NoBoundSource gNoBoundSource;
 
  public:
-  bool PrepareCommon(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                     IndexFeatures layout, const SubReader& segment,
+  bool PrepareCommon(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                     IndexFeatures layout, const SegmentView& segment,
                      const TermReader& field, const detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count != 0);
     SDB_ASSERT(args.scorer != nullptr);
@@ -167,7 +167,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     }
 
     _in =
-      OpenDocInput<InputType>(meta, doc_in, duckdb::ReadAheadSteps::SKIPPING);
+      OpenDocInput<InputType>(meta, *doc_in, duckdb::ReadAheadSteps::SKIPPING);
     auto& in = In();
     *(std::end(_docs) - 1) = doc_limits::invalid();
     _left_in_list = meta.docs_count;
@@ -376,8 +376,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   IRS_FORCE_INLINE const doc_id_t* FirstNotBelow(const doc_id_t* begin,
                                                  doc_id_t max) const noexcept {
-    return LeafLowerBound<doc_limits::kBlockSize>(std::cbegin(_docs), _len,
-                                                  begin, max);
+    return LeafLowerBound<doc_limits::kBlockSize>(std::cend(_docs) - _len,
+                                                  std::cend(_docs), begin, max);
   }
 
   void ReadLeaf(doc_id_t prev) {
@@ -539,10 +539,9 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
                                                i, end, hits, index);
       if (hits != 0) {
         DecodeLazyFreqs();
-        for (; hits != 0; hits &= hits - 1) {
-          const auto j = static_cast<uint32_t>(std::countr_zero(hits));
+        ForEachSetBit(hits, [&](uint32_t j) IRS_FORCE_INLINE {
           visit(j, _freqs.data[index[j]]);
-        }
+        });
       }
       return end;
     });

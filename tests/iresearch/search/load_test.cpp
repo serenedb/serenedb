@@ -311,7 +311,7 @@ size_t CompareEmitDocs(tests::LeadCursor& reference_iter, irs::docs::Root& root,
 struct IteratorFactory {
   std::string name;
   std::function<irs::QueryBuilder::ptr(irs::QueryMemory&,
-                                       const irs::SubReader&)>
+                                       const irs::SegmentView&)>
     prepare;
 };
 
@@ -321,7 +321,7 @@ IteratorFactory QueryIterator(bench::Executor& executor,
     .name = std::string{query},
     .prepare =
       [&executor, query = std::string{query}](irs::QueryMemory& memory,
-                                              const irs::SubReader& segment) {
+                                              const irs::SegmentView& segment) {
         auto filter = executor.ParseFilter(query, false);
         SDB_ASSERT(filter);
         return filter->PrepareSegment(segment, {.memory = memory});
@@ -330,7 +330,7 @@ IteratorFactory QueryIterator(bench::Executor& executor,
 }
 
 template<typename Body>
-void ForEachCombination(const irs::CompositeReader& reader,
+void ForEachCombination(const tests::Reader& reader,
                         const std::vector<IteratorFactory>& factories,
                         std::span<const irs::doc_id_t> window_sizes,
                         Body&& body) {
@@ -338,7 +338,7 @@ void ForEachCombination(const irs::CompositeReader& reader,
   for (const auto& segment : reader) {
     SCOPED_TRACE(testing::Message() << "segment=" << segment_idx);
     const auto max_doc =
-      static_cast<irs::doc_id_t>(segment.docs_count() + irs::doc_limits::min());
+      static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
     for (const auto& factory : factories) {
       SCOPED_TRACE(testing::Message() << "query=\"" << factory.name << "\"");
@@ -352,7 +352,7 @@ void ForEachCombination(const irs::CompositeReader& reader,
   }
 }
 
-void TestAdvanceVsFillBlock(const irs::CompositeReader& reader,
+void TestAdvanceVsFillBlock(const tests::Reader& reader,
                             const std::vector<IteratorFactory>& factories,
                             std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -385,7 +385,7 @@ void TestAdvanceVsFillBlock(const irs::CompositeReader& reader,
     });
 }
 
-void TestAdvanceVsEmitDocs(const irs::CompositeReader& reader,
+void TestAdvanceVsEmitDocs(const tests::Reader& reader,
                            const std::vector<IteratorFactory>& factories,
                            std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -406,9 +406,8 @@ void TestAdvanceVsEmitDocs(const irs::CompositeReader& reader,
 
       const auto capacity = std::max<uint32_t>(
         static_cast<uint32_t>(window_size), irs::doc_limits::kMinCapacity);
-      auto total =
-        CompareEmitDocs(reference_iter, *emit, capacity,
-                        static_cast<irs::doc_id_t>(segment.docs_count()));
+      auto total = CompareEmitDocs(reference_iter, *emit, capacity,
+                                   static_cast<irs::doc_id_t>(segment.Docs()));
 
       EXPECT_GT(total, 0u) << "query should have matches";
       EXPECT_EQ(total,
@@ -417,7 +416,7 @@ void TestAdvanceVsEmitDocs(const irs::CompositeReader& reader,
     });
 }
 
-void TestSeekVsFillBlock(const irs::CompositeReader& reader,
+void TestSeekVsFillBlock(const tests::Reader& reader,
                          const std::vector<IteratorFactory>& factories,
                          std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(reader, factories, window_sizes,
@@ -440,7 +439,7 @@ void TestSeekVsFillBlock(const irs::CompositeReader& reader,
                      });
 }
 
-void TestInterleavedSeekFillBlock(const irs::CompositeReader& reader,
+void TestInterleavedSeekFillBlock(const tests::Reader& reader,
                                   const std::vector<IteratorFactory>& factories,
                                   std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -467,7 +466,7 @@ void TestInterleavedSeekFillBlock(const irs::CompositeReader& reader,
     });
 }
 
-void TestAdvanceSkipFillBlock(const irs::CompositeReader& reader,
+void TestAdvanceSkipFillBlock(const tests::Reader& reader,
                               const std::vector<IteratorFactory>& factories,
                               std::span<const irs::doc_id_t> window_sizes,
                               std::span<const size_t> skip_counts) {
@@ -498,7 +497,7 @@ void TestAdvanceSkipFillBlock(const irs::CompositeReader& reader,
     });
 }
 
-void TestSeekSkipFillBlock(const irs::CompositeReader& reader,
+void TestSeekSkipFillBlock(const tests::Reader& reader,
                            const std::vector<IteratorFactory>& factories,
                            std::span<const irs::doc_id_t> window_sizes,
                            std::span<const irs::doc_id_t> skip_deltas) {
@@ -659,12 +658,12 @@ struct StoredIdBatchHandler : bench::IBatchHandler {
   irs::tests::StringField bucket{.field_name = "bucket", .id = kBucketId};
 
   void operator()(const bench::Batch& batch,
-                  irs::IndexWriter::Transaction& ctx) override {
+                  irs::SegmentSession& ctx) override {
     for (const auto& item : batch.Docs()) {
       doc.Fill(item);
       auto trx = ctx.Insert();
       ::tests::InsertField(trx, doc.fields[0]);
-      irs::tests::StoreFieldAt(*trx.GetColWriter(), kIdId, trx.DocId(),
+      irs::tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(),
                                doc.fields[0]);
       ::tests::InsertField(trx, doc.fields[1]);
       if (gBucketField) {
@@ -700,8 +699,8 @@ void BuildIndex(const std::string& corpus_path,
   });
 }
 
-std::vector<std::string> BuildDocIdMap(const irs::CompositeReader& reader) {
-  std::vector<std::string> id_map(reader.docs_count());
+std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
+  std::vector<std::string> id_map(reader.Docs());
   uint64_t base = 0;
   for (auto& segment : reader) {
     const auto* column = segment.Column(kIdId);
@@ -711,14 +710,14 @@ std::vector<std::string> BuildDocIdMap(const irs::CompositeReader& reader) {
     }
 
     irs::tests::VisitBlobColumn(
-      *segment.GetColReader(), *column,
+      segment.Base().Columns(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc - irs::doc_limits::min();
         EXPECT_LT(idx, id_map.size()) << "doc_id out of range";
         id_map[idx] = irs::ToString<std::string>(payload.data());
         return true;
       });
-    base += segment.docs_count();
+    base += segment.Docs();
   }
   return id_map;
 }
@@ -786,7 +785,7 @@ double gWarmupSeconds = 60.0;
 
 template<typename Segment>
 uint64_t MaskBytes(const Segment& segment) {
-  const auto* mask = segment.docs_mask();
+  const auto* mask = segment.Deleted();
   if (mask == nullptr) {
     return 0;
   }
@@ -893,7 +892,7 @@ void DeleteBuckets(bench::IndexBuilder& builder, size_t from, size_t to) {
   const auto reader = builder.GetReader();
   irs::DocRemovalBuilder removal;
   for (uint32_t index = 0; index != reader.size(); ++index) {
-    const auto* field = reader[index].field(kBucketId);
+    const auto* field = reader[index].Field(kBucketId);
     if (!field) {
       continue;
     }
@@ -952,7 +951,7 @@ struct ScoredPrepare {
   std::vector<irs::QueryBuilder::ptr> queries;
 
   ScoredPrepare(bench::Executor& executor, std::string_view query,
-                const irs::Scorer& scorer, const irs::CompositeReader& reader)
+                const irs::Scorer& scorer, const tests::Reader& reader)
     : filter{executor.ParseFilter(query, true)} {
     SDB_ASSERT(filter);
     collector.emplace(*filter, scorer, stats, 1);
@@ -975,7 +974,7 @@ std::vector<irs::doc_id_t> WindowBounds(irs::doc_id_t max_doc,
   return bounds;
 }
 
-void TestCountRangeMatchesWhole(const irs::CompositeReader& reader,
+void TestCountRangeMatchesWhole(const tests::Reader& reader,
                                 const std::vector<IteratorFactory>& factories,
                                 std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -1002,7 +1001,7 @@ void TestCountRangeMatchesWhole(const irs::CompositeReader& reader,
     });
 }
 
-void TestDocsRangeMatchesWhole(const irs::CompositeReader& reader,
+void TestDocsRangeMatchesWhole(const tests::Reader& reader,
                                const std::vector<IteratorFactory>& factories,
                                std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -1041,7 +1040,7 @@ void TestDocsRangeMatchesWhole(const irs::CompositeReader& reader,
     });
 }
 
-void TestHitsRangeMatchesWhole(const irs::CompositeReader& reader,
+void TestHitsRangeMatchesWhole(const tests::Reader& reader,
                                const std::vector<IteratorFactory>& factories,
                                std::span<const irs::doc_id_t> window_sizes,
                                bench::Executor& executor,
@@ -1057,8 +1056,8 @@ void TestHitsRangeMatchesWhole(const irs::CompositeReader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc = static_cast<irs::doc_id_t>(segment.docs_count() +
-                                                      irs::doc_limits::min());
+      const auto max_doc =
+        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
       const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
                         irs::doc_limits::kScoresSlack;
 
@@ -1111,7 +1110,7 @@ void TestHitsRangeMatchesWhole(const irs::CompositeReader& reader,
   }
 }
 
-void TestTopRangeMatchesWhole(const irs::CompositeReader& reader,
+void TestTopRangeMatchesWhole(const tests::Reader& reader,
                               const std::vector<IteratorFactory>& factories,
                               std::span<const irs::doc_id_t> window_sizes,
                               bench::Executor& executor,
@@ -1136,8 +1135,8 @@ void TestTopRangeMatchesWhole(const irs::CompositeReader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc = static_cast<irs::doc_id_t>(segment.docs_count() +
-                                                      irs::doc_limits::min());
+      const auto max_doc =
+        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
       irs::PlanMemory plan_memory;
       irs::ColumnArgsFetcher whole_fetcher;
@@ -1529,8 +1528,8 @@ TEST_F(LoadTest, DeleteRatioLatency) {
     uint64_t live = 0;
     uint64_t mask_bytes = 0;
     for (const auto& segment : reader) {
-      docs += segment.docs_count();
-      live += segment.live_docs_count();
+      docs += segment.Docs();
+      live += segment.LiveDocs();
       mask_bytes += MaskBytes(segment);
     }
     ASSERT_GT(docs, 0);
@@ -1583,9 +1582,9 @@ TEST_F(LoadTest, DeleteRatioLatency) {
 // scored. Documents must be requested in ascending order per segment.
 class TermScoreOracle {
  public:
-  TermScoreOracle(const irs::IndexReader& reader, const irs::Scorer& scorer,
-                  std::span<const std::string> terms, size_t segment_idx,
-                  const irs::SubReader& /*segment*/) {
+  TermScoreOracle(std::span<const irs::SegmentView> reader,
+                  const irs::Scorer& scorer, std::span<const std::string> terms,
+                  size_t segment_idx, const irs::SegmentView& /*segment*/) {
     _terms.reserve(terms.size());
     for (const auto& term : terms) {
       auto& t = _terms.emplace_back();

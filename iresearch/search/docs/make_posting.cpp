@@ -28,7 +28,7 @@
 namespace irs::docs {
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SubReader&, const Context& ctx,
+                              const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
@@ -36,8 +36,8 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
     return ctx.memory.Make<SinglePosting>(doc_limits::min() + meta.doc_delta);
   }
   const auto& own = *posting.state.reader;
-  const auto& in = *detail::DocOf(own);
-  return Resolve(in, [&]<typename Input> -> Root::ptr {
+  const auto* const in = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Root::ptr {
     auto root = ctx.memory.Make<Posting<Input>>();
     root->Prepare(meta, in, detail::LayoutOf(own), detail::BoundsOf(own),
                   detail::FreqOf(own));

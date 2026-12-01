@@ -59,8 +59,6 @@ namespace sdb::pg {
 namespace geo {
 namespace {
 
-using connector::AsView;
-
 struct Point {
   double x;
   double y;
@@ -2434,7 +2432,7 @@ bool TextToGeometric(duckdb::Vector& source, duckdb::Vector& result,
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto text = texts[row];
     if (text.IsValid()) {
-      auto error = ParseGeometric(K, AsView(text.GetValue()), result, row);
+      auto error = ParseGeometric(K, text.GetValue().AsView(), result, row);
       if (!error) {
         continue;
       }

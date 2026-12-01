@@ -797,14 +797,10 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   }
 
   void Train(const float* vecs, size_t n) final {
-    TrainParallel(vecs, n, [&](size_t tasks, TrainTask task) {
-      for (size_t t = 0; t < tasks; ++t) {
-        task(t, _alloc);
-      }
-    });
+    TrainParallel(vecs, n, Serial);
   }
 
-  void TrainParallel(const float* vecs, size_t n, TrainFanout fanout) final {
+  void TrainParallel(const float* vecs, size_t n, Parallel parallel) final {
     if (n == 0) {
       return;
     }
@@ -826,7 +822,9 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     const size_t dsub = _pq.dsub;
     _errors.assign(_pq.M, 0.f);
     _centroids.resize(_pq.d * ksub);
-    fanout(_pq.M, [&](size_t m, TrackedAllocator<> alloc) {
+    parallel(_pq.M, [&](size_t m) {
+      LocalBudget budget{_alloc};
+      const TrackedAllocator<> alloc{budget};
       TrackedVector<float> sub(n * dsub, alloc);
       for (size_t i = 0; i < n; ++i) {
         std::copy_n(vecs + i * _d + m * dsub, dsub, sub.data() + i * dsub);
@@ -1382,43 +1380,37 @@ class ProductQuantizer8Reader : public QuantizerReader {
     }
   }
 
-#ifdef __AVX2__
   float GatherPairs(const uint8_t* code) const noexcept {
-    const auto* table = reinterpret_cast<const int*>(_cur->HalfCentroids());
+    const auto* table =
+      reinterpret_cast<const uint32_t*>(_cur->HalfCentroids());
     const float* q = _cur->Query();
-    const __m256i step = _mm256_set1_epi32(static_cast<int>(8 * kPq8Ksub));
-    __m256i base =
-      _mm256_mullo_epi32(_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7),
-                         _mm256_set1_epi32(static_cast<int>(kPq8Ksub)));
-    __m256 acc0 = _mm256_setzero_ps();
-    __m256 acc1 = _mm256_setzero_ps();
+    constexpr auto kKsub = static_cast<int32_t>(kPq8Ksub);
+    simd::I32x8 base = simd::I32x8{0, 1, 2, 3, 4, 5, 6, 7} * kKsub;
+    simd::F32x8 acc0{};
+    simd::F32x8 acc1{};
     size_t j = 0;
     for (; j + 8 <= _m; j += 8) {
-      const __m256i idx = _mm256_add_epi32(
-        base, _mm256_cvtepu8_epi32(
-                _mm_loadl_epi64(reinterpret_cast<const __m128i*>(code + j))));
-      const __m256i g = _mm256_i32gather_epi32(table, idx, 4);
-      const __m256 lo = _mm256_cvtph_ps(_mm256_castsi256_si128(g));
-      const __m256 hi = _mm256_cvtph_ps(_mm256_extracti128_si256(g, 1));
-      const __m256 q0 = _mm256_loadu_ps(q + 2 * j);
-      const __m256 q1 = _mm256_loadu_ps(q + 2 * j + 8);
+      const auto g = simd::Gather(
+        table, base + __builtin_convertvector(simd::Load<simd::U8x8>(code + j),
+                                              simd::I32x8));
+      const auto pairs =
+        simd::Halves(std::bit_cast<simd::Vec<_Float16, 16>>(g));
+      const auto lo = __builtin_convertvector(pairs[0], simd::F32x8);
+      const auto hi = __builtin_convertvector(pairs[1], simd::F32x8);
+      const auto q0 = simd::Load<simd::F32x8>(q + 2 * j);
+      const auto q1 = simd::Load<simd::F32x8>(q + 2 * j + 8);
       if constexpr (M == VectorMetric::L2Sqr) {
-        const __m256 d0 = _mm256_sub_ps(q0, lo);
-        const __m256 d1 = _mm256_sub_ps(q1, hi);
-        acc0 = _mm256_fmadd_ps(d0, d0, acc0);
-        acc1 = _mm256_fmadd_ps(d1, d1, acc1);
+        const auto d0 = q0 - lo;
+        const auto d1 = q1 - hi;
+        acc0 = acc0 + d0 * d0;
+        acc1 = acc1 + d1 * d1;
       } else {
-        acc0 = _mm256_fmadd_ps(q0, lo, acc0);
-        acc1 = _mm256_fmadd_ps(q1, hi, acc1);
+        acc0 = acc0 + q0 * lo;
+        acc1 = acc1 + q1 * hi;
       }
-      base = _mm256_add_epi32(base, step);
+      base += 8 * kKsub;
     }
-    const __m256 v = _mm256_add_ps(acc0, acc1);
-    __m128 h =
-      _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
-    h = _mm_add_ps(h, _mm_movehl_ps(h, h));
-    h = _mm_add_ss(h, _mm_movehdup_ps(h));
-    float s = _mm_cvtss_f32(h);
+    float s = simd::ReduceAdd(acc0 + acc1);
     const uint16_t* half = _cur->HalfCentroids();
     for (; j < _m; ++j) {
       s += SubspaceScore<2>(q + 2 * j,
@@ -1430,7 +1422,6 @@ class ProductQuantizer8Reader : public QuantizerReader {
       return s;
     }
   }
-#endif
 
   template<size_t Dsub>
   void ScoreGrouped(const byte_type* base, uint32_t record_size,

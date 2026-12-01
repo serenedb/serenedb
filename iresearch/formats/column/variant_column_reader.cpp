@@ -225,9 +225,8 @@ void VariantColumnReader::ReconstructVariantRun(
   if (!rg_meta.shredded) {
     rg_meta.unshredded->ScanCount(*vstate.unshredded, result, run, out_off);
   } else {
-    auto& intermediate =
-      ResetScratch(vstate.intermediate, rg_meta.intermediate_type,
-                   s.ctx->Allocator());
+    auto& intermediate = ResetScratch(
+      vstate.intermediate, rg_meta.intermediate_type, s.ctx->Allocator());
     auto& entries = duckdb::StructVector::GetEntries(intermediate);
     rg_meta.unshredded->ScanCount(*vstate.unshredded, entries[0], run, 0);
     rg_meta.shredded->ScanCount(*vstate.shredded, entries[1], run, 0);

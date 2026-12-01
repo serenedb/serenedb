@@ -26,14 +26,13 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/formats/reader_state.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -100,15 +99,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
     // read postings
     {
-      irs::SegmentMeta meta;
-      meta.name = "segment_name";
-
-      const irs::ReaderState state{
-        .db = dir->Db(),
-        .fs = dir->Fs(),
-        .root = dir->Root(),
-        .meta = meta,
-      };
+      const auto postings = tests::OpenPostings(*dir, "segment_name");
 
       const auto in_file =
         dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -118,7 +109,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
       // prepare reader
       irs::PostingsReader reader;
-      reader.prepare(state, field.index_features);
+      reader.Open(postings);
 
       auto records = tests::ReadRecords(in);
       const auto* begin = records.data.get();
@@ -330,15 +321,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // read postings
   {
-    irs::SegmentMeta meta;
-    meta.name = "segment_name";
-
-    const irs::ReaderState state{
-      .db = dir().Db(),
-      .fs = dir().Fs(),
-      .root = dir().Root(),
-      .meta = meta,
-    };
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
     const auto in_file =
       dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -347,7 +330,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state, field.index_features);
+    reader.Open(postings);
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -464,15 +447,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
   // read postings
   {
-    irs::SegmentMeta meta;
-    meta.name = "segment_name";
-
-    const irs::ReaderState state{
-      .db = dir().Db(),
-      .fs = dir().Fs(),
-      .root = dir().Root(),
-      .meta = meta,
-    };
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
     const auto in_file =
       dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -481,7 +456,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state, field.index_features);
+    reader.Open(postings);
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -770,29 +745,19 @@ TEST_P(Format10TestCase, ires336) {
   field_meta.id = kFieldId;
   {
     tests::MockTermReader term_reader{trms, field_meta};
-    irs::IdxWriter idx{dir->Tracker(segment_name), TestAlloc()};
+    irs::IndexWriter idx{dir->Tracker(segment_name), TestAlloc()};
     irs::term_dict::FieldWriter fw{/*compaction=*/true, TestAlloc()};
-    fw.SetIdxWriter(idx);
+    flush_state.index = &idx;
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
   }
 
-  irs::SegmentMeta meta;
-  meta.name = segment_name;
+  const auto index = dir->OpenIndex(segment_name);
 
-  irs::IdxReader idx_reader{dir->Fs(), dir->Root(), segment_name, true,
-                            nullptr};
-  irs::term_dict::FieldReader fr_obj;
-  auto* fr = &fr_obj;
-  fr->prepare(irs::ReaderState{.db = dir->Db(),
-                               .fs = dir->Fs(),
-                               .root = dir->Root(),
-                               .meta = meta,
-                               .idx = &idx_reader});
+  const auto fields = index->Fields(field_meta.id);
 
-  const auto fields = fr->fields(field_meta.id);
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
@@ -990,15 +955,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
 
       // read postings and test reset
       {
-        irs::SegmentMeta meta;
-        meta.name = "segment_name";
-
-        const irs::ReaderState state{
-          .db = dir->Db(),
-          .fs = dir->Fs(),
-          .root = dir->Root(),
-          .meta = meta,
-        };
+        const auto postings = tests::OpenPostings(*dir, "segment_name");
 
         const auto in_file =
           dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
@@ -1007,7 +964,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
         const auto tmp = irs::ReadString<std::string>(in);
 
         irs::PostingsReader reader;
-        reader.prepare(state, field.index_features);
+        reader.Open(postings);
 
         auto records = tests::ReadRecords(in);
         const auto* begin = records.data.get();
@@ -1105,45 +1062,6 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
     test_reset(docs, kPos);
     test_reset(docs, kOffs);
   }
-}
-
-TEST_P(Format10TestCase, postings_reject_unknown_footer_field) {
-  auto dir = get_directory(*this);
-  irs::SegmentMeta meta;
-
-  const auto prepare = [&](std::string_view name, bool unknown_field) {
-    meta.name = name;
-    {
-      auto out = dir->Create(absl::StrCat(name, ".doc"));
-      EXPECT_NE(nullptr, out);
-      if (unknown_field) {
-        irs::format_utils::WriteFooter(
-          *out, TestAlloc(), [](duckdb::BinarySerializer& footer) {
-            footer.WriteProperty<uint32_t>(0, "layout", 1);
-          });
-      } else {
-        irs::format_utils::WriteFooter(*out);
-      }
-      out->Close();
-    }
-    std::string message;
-    try {
-      irs::PostingsReader reader;
-      reader.prepare(
-        irs::ReaderState{
-          .db = dir->Db(), .fs = dir->Fs(), .root = dir->Root(), .meta = meta},
-        irs::IndexFeatures::None);
-    } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
-      message = e.what();
-    }
-    return message;
-  };
-
-  EXPECT_EQ("", prepare("known", false));
-  const auto message = prepare("unknown", true);
-  EXPECT_NE(std::string::npos, message.find("written by a newer release"))
-    << message;
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

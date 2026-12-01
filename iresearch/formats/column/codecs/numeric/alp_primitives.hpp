@@ -36,7 +36,7 @@
 
 namespace irs::codecs {
 
-template<CodecType kCodec, auto kAnalyze, auto kCompress>
+template<duckdb::CompressionType kCodec, auto kAnalyze, auto kCompress>
 struct Sampled {
   static double Analyze(ColumnDataCheckpointData& data, double) {
     if (data.rows.count == 0) {
@@ -49,13 +49,13 @@ struct Sampled {
     if (data.rows.count == 0) {
       return false;
     }
-    data.tuning.hints[std::to_underlying(kCodec)].score =
+    data.tuning.hints[CodecIndex(kCodec)].score =
       ScoreOfBytes(kCompress(codec, data), data);
     return true;
   }
 };
 
-template<CodecType kCodec, auto kAnalyze, auto kCompress>
+template<duckdb::CompressionType kCodec, auto kAnalyze, auto kCompress>
 inline constexpr CompressionFunction kSampled{
   .analyze = Sampled<kCodec, kAnalyze, kCompress>::Analyze,
   .compress = Sampled<kCodec, kAnalyze, kCompress>::Compress,

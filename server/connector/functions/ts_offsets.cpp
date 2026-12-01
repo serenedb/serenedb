@@ -104,7 +104,7 @@ class SortingOffsetTokenizer final
       if (ends[l] != ends[r]) {
         return ends[l] < ends[r];
       }
-      return irs::AsBytesView(terms[l]) < irs::AsBytesView(terms[r]);
+      return terms[l].AsBytesView() < terms[r].AsBytesView();
     });
     for (const auto i : _order) {
       sink.Emit<Layout>(raw, terms[i].GetData(),
@@ -247,11 +247,12 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
   });
 
+  const auto view = segment.View();
   irs::QueryMemory query_memory{account};
   auto& leaves = local_state.leaves;
   absl::Cleanup clear_leaves = [&] { leaves.clear(); };
   irs::PreparePositiveLeaves(
-    *bind.filter, *segment, {.memory = query_memory, .needs_terms = true},
+    *bind.filter, view, {.memory = query_memory, .needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
   FieldEntry entry{
     .id = field.Id(),

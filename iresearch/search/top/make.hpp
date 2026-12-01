@@ -87,16 +87,16 @@ Root::ptr MakeTokenPhrasePruned(const TokenPhraseQuery& query,
                                 const Context& ctx);
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx);
+                            const SegmentView& segment, const Context& ctx);
 Root::ptr MakePrunedPosting(
   const irs::detail::PostingClause& posting,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx);
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx);
 
 Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            std::span<const irs::detail::PostingClause> optional,
-                           const SubReader& segment, const Context& ctx,
+                           const SegmentView& segment, const Context& ctx,
                            ScoreMergeType merge);
 
 template<typename P>
@@ -106,7 +106,7 @@ struct PrunedConjunctionMaker {
                         irs::detail::Terms uniformity,
                         std::span<const irs::detail::PostingClause> excludes,
                         std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SubReader& segment, const Context& ctx,
+                        const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge);
 };
 
@@ -116,7 +116,7 @@ struct NestedPrunedConjunctionMaker {
                         std::span<const QueryBuilder::ptr> filters,
                         std::span<const irs::detail::PostingClause> excludes,
                         std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SubReader& segment, const Context& ctx,
+                        const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge);
 };
 
@@ -128,7 +128,7 @@ struct PrunedDisjunctionMaker {
                         const Scorer* scorer, score_t boost,
                         std::span<const irs::detail::PostingClause> excludes,
                         std::span<const QueryBuilder::ptr> exclude_filters,
-                        const SubReader& segment, const Context& ctx,
+                        const SegmentView& segment, const Context& ctx,
                         ScoreMergeType merge, uint32_t min_match = 1);
 };
 

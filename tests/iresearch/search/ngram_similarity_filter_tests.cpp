@@ -151,7 +151,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_ngrams_allow_gaps) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   const Docs expected{1};
   CheckQuery(MakeFilter(kFieldFieldId, {"1", "2"}, 1.f), expected, Costs{1},
@@ -170,7 +170,7 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
   auto& segment = rdr[0];
 
@@ -251,7 +251,7 @@ TEST_P(NGramSimilarityFilterTestCase, scored_one_ngram_present) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {"1", "9"}, 0.5f);
 
@@ -282,7 +282,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
@@ -325,7 +325,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
@@ -368,7 +368,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
@@ -411,7 +411,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {"1", "1"}, 0.5f);
 
@@ -455,7 +455,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "1"}, 0.5f);
@@ -497,7 +497,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {"1", "1"}, 1.0f);
 
@@ -540,7 +540,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4"}, 0.5f);
@@ -583,7 +583,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "5", "6", "2"}, 0.5f);
@@ -628,7 +628,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"1", "2", "3", "4", "5", "1"}, 0.5f);
@@ -669,7 +669,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(kFieldFieldId, {""}, 0.5f);
 
@@ -717,7 +717,7 @@ TEST_P(NGramSimilarityFilterTestCase, no_match_case) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"ee", "we", "qq", "rr", "ff", "never_match"}, 0.1f);
@@ -740,7 +740,7 @@ TEST_P(NGramSimilarityFilterTestCase, no_serial_match_case) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"ee", "ss", "pa", "rr"}, 0.5f);
@@ -762,7 +762,7 @@ TEST_P(NGramSimilarityFilterTestCase, one_match_case) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"ee", "ss", "qq", "rr", "ff", "never_match"}, 0.1f);
@@ -795,7 +795,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.5f);
@@ -827,7 +827,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -859,7 +859,7 @@ TEST_P(NGramSimilarityFilterTestCase, not_miss_match_for_tail) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.33f);
@@ -891,7 +891,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId, {"at", "never_match", "la", "as", "ll"}, 0.333f);
@@ -924,7 +924,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle2_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter =
     MakeFilter(kFieldFieldId,
@@ -958,7 +958,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_middle3_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId,
@@ -1022,7 +1022,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_last_scored_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"at", "tl", "la", "as", "ll", "never_match"}, 0.5f);
@@ -1079,7 +1079,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1131,7 +1131,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_frequency_test) {
 
 TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     tests::JsonDocGenerator gen(resource("ngram_similarity.json"),
                                 &tests::NormalizedStringJsonFieldFactory);
@@ -1139,7 +1139,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1153,7 +1153,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_norm_test) {
 
 TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     tests::JsonDocGenerator gen(resource("ngram_similarity.json"),
                                 &tests::NormalizedStringJsonFieldFactory);
@@ -1161,7 +1161,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::Scorer::ptr scorers[] = {
     std::make_unique<irs::TFIDF>(false),
@@ -1193,7 +1193,7 @@ TEST_P(NGramSimilarityFilterTestCase, all_match_ngram_score_test) {
 
 TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     tests::JsonDocGenerator gen(resource("ngram_similarity.json"),
                                 &tests::NormalizedStringJsonFieldFactory);
@@ -1201,7 +1201,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1215,7 +1215,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_tfidf_test) {
 
 TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     tests::JsonDocGenerator gen(resource("ngram_similarity.json"),
                                 &tests::NormalizedStringJsonFieldFactory);
@@ -1223,7 +1223,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1237,7 +1237,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm25_test) {
 
 TEST_P(NGramSimilarityFilterTestCase, missed_first_bm15_test) {
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     tests::JsonDocGenerator gen(resource("ngram_similarity.json"),
                                 &tests::NormalizedStringJsonFieldFactory);
@@ -1245,7 +1245,7 @@ TEST_P(NGramSimilarityFilterTestCase, missed_first_bm15_test) {
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1264,7 +1264,7 @@ TEST_P(NGramSimilarityFilterTestCase, seek_next) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);
@@ -1303,7 +1303,7 @@ TEST_P(NGramSimilarityFilterTestCase, seek) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByNGramSimilarity filter = MakeFilter(
     kFieldFieldId, {"never_match", "at", "tl", "la", "as", "ll"}, 0.5f);

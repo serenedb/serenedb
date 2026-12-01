@@ -90,7 +90,7 @@ class Values final : public State {
       if (value.IsInlined()) {
         return absl::HashOf(std::bit_cast<std::array<uint64_t, 2>>(value));
       }
-      return absl::HashOf(std::string_view{value.GetData(), value.GetSize()});
+      return absl::HashOf(value.AsView());
     }
 
     size_t operator()(uint32_t code) const noexcept {

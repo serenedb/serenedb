@@ -33,10 +33,9 @@ bool HasTerms(const FieldInverter* field) noexcept {
 
 }  // namespace
 
-void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
-                           std::span<const BasicTermReader* const> extra) {
+void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
   IndexFeatures index_features{IndexFeatures::None};
-  uint64_t keyed_dicts = extra.size();
+  uint64_t keyed_dicts = 0;
 
   TrackedVector<const FieldsMap::value_type*> sorted{state.alloc};
   sorted.reserve(_fields_map.size());
@@ -60,20 +59,12 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       sorted.push_back(&item);
     }
   }
-  for (const auto* reader : extra) {
-    index_features |= reader->properties().index_features;
-  }
   state.index_features = index_features;
 
   absl::c_sort(sorted, [](const FieldsMap::value_type* lhs,
                           const FieldsMap::value_type* rhs) noexcept {
     return lhs->first < rhs->first;
   });
-
-  SDB_ASSERT(absl::c_is_sorted(
-    extra, [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
-      return lhs->id() < rhs->id();
-    }));
 
   auto allocator = DuckAllocator(state.alloc);
   InverterMemory mem{allocator};
@@ -82,15 +73,9 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
   ColumnarTermReader terms;
 
   fw.prepare(state, keyed_dicts);
-  size_t ei = 0;
   for (const auto* item : sorted) {
     const auto id = item->first;
     const auto& entry = item->second;
-    for (; ei < extra.size() && extra[ei]->id() < id; ++ei) {
-      fw.write(StringLayout::kStrings, *extra[ei]);
-    }
-    const bool has_extra = ei < extra.size() && extra[ei]->id() == id;
-    SDB_ASSERT(!has_extra || entry.layout == DictLayout::String);
     for (const auto member : LayoutMembers(entry.layout)) {
       const DictRef dict{.layout = entry.layout, .member = member};
       if (!IsTermMember(member)) {
@@ -100,20 +85,14 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
         }
         continue;
       }
-      const auto* field = _terms[entry.terms + TermIndex(member)].field;
-      if (has_extra && dict == StringLayout::kStrings) {
-        SDB_ASSERT(!HasTerms(field));
-        fw.write(dict, *extra[ei++]);
-      } else if (HasTerms(field)) {
+      if (const auto* field = _terms[entry.terms + TermIndex(member)].field;
+          HasTerms(field)) {
         scattered.Reset(*field);
         SDB_ASSERT(scattered.TermCount() != 0);
         terms.Reset(scattered);
         fw.write(dict, terms);
       }
     }
-  }
-  for (; ei < extra.size(); ++ei) {
-    fw.write(StringLayout::kStrings, *extra[ei]);
   }
   fw.end();
 }

@@ -33,6 +33,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -51,11 +52,6 @@ struct PayloadBlockSetting {
   }
 };
 
-using TrainTask =
-  absl::FunctionRef<void(size_t task, TrackedAllocator<> alloc)>;
-
-using TrainFanout = absl::FunctionRef<void(size_t tasks, TrainTask task)>;
-
 class QuantizerWriter {
  public:
   static constexpr size_t kTrainStreaming = std::numeric_limits<size_t>::max();
@@ -67,7 +63,7 @@ class QuantizerWriter {
   virtual void Train(const float* vecs, size_t n) = 0;
 
   virtual void TrainParallel(const float* vecs, size_t n,
-                             TrainFanout /*fanout*/) {
+                             Parallel /*parallel*/) {
     Train(vecs, n);
   }
 

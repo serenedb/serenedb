@@ -59,21 +59,21 @@ using namespace tests;
   tests::FieldIdFor("prefix");
 
 auto StoreSeq() {
-  return [](irs::IndexWriter::Document& doc, const tests::Document& src) {
+  return [](irs::SegmentWriter::Batch& doc, const tests::Document& src) {
     const auto* seq =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kSeq));
     if (seq) {
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kSeq, doc.DocId(), *seq);
+      irs::tests::StoreFieldAt(*doc.Columns(), kSeq, doc.DocId(), *seq);
     }
   };
 }
 
 auto StoreName() {
-  return [](irs::IndexWriter::Document& doc, const tests::Document& src) {
+  return [](irs::SegmentWriter::Batch& doc, const tests::Document& src) {
     const auto* name =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
     if (name) {
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(), *name);
+      irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
     }
   };
 }
@@ -133,13 +133,12 @@ void Bm25TestCase::TestQueryNorms() {
         }
       });
 
-    add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreSeq());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
   }
 
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B(), true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *(reader.begin());
   const auto* column = segment.Column(kSeq);
   ASSERT_NE(nullptr, column);
@@ -316,8 +315,7 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 analyzed_json_field_factory);
-    add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   auto impl = irs::BM25::Make(irs::BM25::Options{.k1 = 0.f});
@@ -325,7 +323,7 @@ TEST_P(Bm25TestCase, test_bm1_idf_only) {
   ASSERT_TRUE(dynamic_cast<irs::BM25&>(*impl).IsBM1());
   ASSERT_EQ(irs::IndexFeatures::None, impl->GetIndexFeatures());
 
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   auto collect = [&](const irs::Filter& filter) {
@@ -447,14 +445,13 @@ TEST_P(Bm25TestCase, test_phrase) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 analyzed_json_field_factory);
-    add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   auto impl = irs::BM25::Make(irs::BM25::Options{.b = 0.0f});
 
   // read segment
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
   auto& segment = *(index.begin());
 
@@ -581,13 +578,12 @@ TEST_P(Bm25TestCase, test_query) {
           doc.insert(std::move(field), false, true);
         }
       });
-    add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreSeq());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
   }
 
   irs::BM25 scorer{irs::BM25::K(), irs::BM25::B(), true};
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *(reader.begin());
   const auto* column = segment.Column(kSeq);
   ASSERT_NE(nullptr, column);
@@ -650,8 +646,7 @@ TEST_P(Bm25TestCase, test_query) {
           doc.insert(std::move(field), false, true);
         }
       });
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     auto store_seq = StoreSeq();
     const Document* doc;
 
@@ -659,18 +654,16 @@ TEST_P(Bm25TestCase, test_query) {
     {
       gen.reset();
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
     // add second segment (odd 'seq')
@@ -678,21 +671,19 @@ TEST_P(Bm25TestCase, test_query) {
       gen.reset();
       gen.next();  // skip 1 doc
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     irs::ByTerm filter;
     *filter.mutable_field_id() = kField;
     filter.mutable_options()->term =
@@ -758,8 +749,7 @@ TEST_P(Bm25TestCase, test_query) {
           doc.insert(std::move(field), false, true);
         }
       });
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     auto store_seq = StoreSeq();
     const Document* doc;
 
@@ -767,18 +757,16 @@ TEST_P(Bm25TestCase, test_query) {
     {
       gen.reset();
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
     // add second segment (odd 'seq')
@@ -786,21 +774,19 @@ TEST_P(Bm25TestCase, test_query) {
       gen.reset();
       gen.next();  // skip 1 doc
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     irs::BooleanFilter filter;
     // doc 0, 2, 5
     filter.Add(
@@ -879,8 +865,7 @@ TEST_P(Bm25TestCase, test_query) {
           doc.insert(std::move(field), false, true);
         }
       });
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
     auto store_seq = StoreSeq();
     const Document* doc;
 
@@ -888,18 +873,16 @@ TEST_P(Bm25TestCase, test_query) {
     {
       gen.reset();
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
     // add second segment (odd 'seq')
@@ -907,21 +890,19 @@ TEST_P(Bm25TestCase, test_query) {
       gen.reset();
       gen.next();  // skip 1 doc
       while ((doc = gen.next())) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         {
           auto d = ctx.Insert();
           ASSERT_TRUE(
             tests::InsertFields(d, doc->indexed.begin(), doc->indexed.end()));
           store_seq(d, *doc);
         }
-        ctx.Commit();
         gen.next();  // skip 1 doc
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     irs::ByPrefix filter;
     *filter.mutable_field_id() = kPrefix;
     filter.SetScorer(&scorer);
@@ -1308,11 +1289,10 @@ TEST_P(Bm25TestCase, test_order) {
           doc.insert(std::move(field), false, true);
         }
       });
-    add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreSeq());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreSeq());
   }
 
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   auto& segment = *(reader.begin());
 
   irs::ByTerm query;

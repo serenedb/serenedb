@@ -25,7 +25,7 @@
 #include <utility>
 
 #include "iresearch/formats/posting/block_index.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -34,7 +34,7 @@ namespace irs::top {
 
 class PhraseBound {
  public:
-  PhraseBound(const SubReader& segment, const TermReader& field,
+  PhraseBound(const SegmentView& segment, const TermReader& field,
               const irs::detail::ScoreArgs& args, bool stored)
     : _stored{stored} {
     SDB_ASSERT(args.scorer != nullptr);

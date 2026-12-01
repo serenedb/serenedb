@@ -20,10 +20,6 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -38,6 +34,7 @@
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -75,20 +72,14 @@ IRS_NO_INLINE inline void PatchNormEscapes(const NormRegion& region,
                                            uint32_t* IRS_RESTRICT values,
                                            size_t n) {
   size_t i = 0;
-#ifdef __AVX2__
-  const __m256i limit =
-    _mm256_set1_epi32(static_cast<int>(region.first_code - 1));
+  const auto limit = static_cast<int32_t>(region.first_code - 1);
   for (; i + 8 <= n; i += 8) {
-    auto m = static_cast<uint32_t>(
-      _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i)),
-        limit))));
-    for (; m != 0; m &= m - 1) {
-      const auto j = i + static_cast<size_t>(std::countr_zero(m));
-      values[j] = region.Exception(docs[j], values[j]);
-    }
+    ForEachSetBit(simd::MoveMask(simd::Load<simd::I32x8>(values + i) > limit),
+                  [&](uint32_t bit) IRS_FORCE_INLINE {
+                    values[i + bit] =
+                      region.Exception(docs[i + bit], values[i + bit]);
+                  });
   }
-#endif
   for (; i != n; ++i) {
     if (values[i] >= region.first_code) {
       values[i] = region.Exception(docs[i], values[i]);

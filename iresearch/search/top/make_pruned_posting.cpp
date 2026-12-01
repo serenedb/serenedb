@@ -23,7 +23,7 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -37,8 +37,8 @@ namespace irs::top {
 Root::ptr MakePrunedPosting(
   const irs::detail::PostingClause& posting,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx) {
   SDB_ASSERT(posting.state.reader != nullptr);
   if (posting.stats.stats == nullptr) {
     return {};
@@ -57,9 +57,9 @@ Root::ptr MakePrunedPosting(
   SDB_IF_FAILURE("irs::PruningIterator") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto& doc = *irs::detail::DocOf(own);
+  const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(ctx.memory, &ctx.fetcher);
-  return Resolve(doc, [&]<typename Input> -> Root::ptr {
+  return Resolve(irs::detail::DocOf(own), [&]<typename Input> -> Root::ptr {
     if (excludes.empty() && exclude_filters.empty()) {
       return MakeShape<PrunedPosting, Input, utils::Empty>(
         ctx, std::forward_as_tuple(), meta, doc, irs::detail::LayoutOf(own),
@@ -77,7 +77,7 @@ Root::ptr MakePrunedPosting(
 }
 
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx) {
+                            const SegmentView& segment, const Context& ctx) {
   return MakePrunedPosting(posting, {}, {}, segment, ctx);
 }
 

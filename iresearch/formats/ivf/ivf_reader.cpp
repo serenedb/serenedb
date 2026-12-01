@@ -107,20 +107,19 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
     duckdb::ArrayVector::GetChildMutable(out));
 }
 
-QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
-                                       const PrepareContext& ctx,
-                                       const VectorFilterOptions& opts,
-                                       uint32_t effort,
-                                       AnnQueryCache* /*cache*/) const {
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort) {
   VectorState state{ctx.memory.Arena()};
   QueryBuilder::ptr inner;
   const auto nprobe =
-    effort != 0
-      ? effort
-      : IvfAutoNprobe(segment.docs_count(), opts.posting_size, opts.top_k,
-                      _tree.Levels() == 1 ? _tree.RootSize() : 0);
-  if (!PrepareVectorState(_tree, _file, segment, ctx, opts, nprobe, state,
-                          inner, CodebookUse::Search,
+    effort != 0 ? effort
+                : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
+                                tree.Levels() == 1 ? tree.RootSize() : 0);
+  if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
+                          opts, nprobe, state, inner, CodebookUse::Search,
                           IvfSearchBeam(nprobe, opts.min_search_fanout,
                                         opts.max_search_fanout))) {
     return QueryBuilder::Empty();
@@ -137,17 +136,16 @@ QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
   return query;
 }
 
-QueryBuilder::ptr IvfIndex::PrepareRange(const SubReader& segment,
-                                         const PrepareContext& ctx,
-                                         const VectorFilterOptions& opts,
-                                         float radius, bool inclusive,
-                                         uint32_t /*effort*/,
-                                         AnnQueryCache* /*cache*/) const {
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive) {
   VectorState state{ctx.memory.Arena()};
   QueryBuilder::ptr inner;
-  if (!PrepareVectorState(_tree, _file, segment, ctx, opts,
-                          std::numeric_limits<uint32_t>::max(), state, inner,
-                          CodebookUse::Range)) {
+  if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
+                          opts, std::numeric_limits<uint32_t>::max(), state,
+                          inner, CodebookUse::Range)) {
     return QueryBuilder::Empty();
   }
 

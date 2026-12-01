@@ -32,12 +32,12 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -114,7 +114,7 @@ inline bool MayHaveNullRows(const ColumnReader& column) {
 
 struct RawRecipe {
   const ColumnReader* column = nullptr;
-  const ColReader* reader = nullptr;
+  const SegmentColumns* reader = nullptr;
   std::span<const float> query;
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
@@ -124,7 +124,7 @@ struct RawRecipe {
 class RawVectorReader {
  public:
   RawVectorReader(const ColumnReader& vector_column,
-                  const ColReader& col_reader, uint32_t d,
+                  const SegmentColumns& col_reader, uint32_t d,
                   TrackedAllocator<> alloc)
     : _read_ctx{col_reader, alloc, true},
       _vreader{vector_column, _read_ctx},
@@ -202,7 +202,8 @@ class RawVectorReader {
     const auto& m = blocks[w.block];
     const uint64_t span = static_cast<uint64_t>(_d) * sizeof(float);
     SDB_ASSERT(elem >= w.begin && elem < w.end);
-    if (m.codec->type != codecs::CodecType::Uncompressed || elem + _d > w.end) {
+    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
+        elem + _d > w.end) {
       return nullptr;
     }
     const uint64_t off = m.file_offset + (elem - w.begin) * sizeof(float);
@@ -242,7 +243,7 @@ class RawVectorReader {
     }
     const auto& m = blocks[w.block];
     SDB_ASSERT(elem >= w.begin && elem < w.end && count != 0);
-    if (m.codec->type != codecs::CodecType::Uncompressed) {
+    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
       return;
     }
     const uint64_t end =
@@ -266,7 +267,7 @@ class RawVectorReader {
     const auto& blocks = child->DataBlocks();
     const auto& meta = blocks[window.block];
     SDB_ASSERT(elem >= window.begin && elem < window.end);
-    if (meta.codec->type == codecs::CodecType::Uncompressed) {
+    if (meta.codec->type == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
       const uint64_t want = elem + static_cast<uint64_t>(count) * _d;
       uint64_t end = window.end;
       for (auto w = window; end < want;) {
@@ -275,7 +276,8 @@ class RawVectorReader {
           break;
         }
         const auto& m = blocks[next.block];
-        if (m.codec->type != codecs::CodecType::Uncompressed ||
+        if (m.codec->type !=
+              duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
             m.file_offset !=
               meta.file_offset + (next.begin - window.begin) * sizeof(float)) {
           break;
@@ -344,7 +346,7 @@ class VectorCluster {
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
   VectorCluster(PlanMemory& memory, const PostingMeta& meta,
-                const duckdb::InputFile& doc_in,
+                const duckdb::InputFile* doc_in,
                 QuantizerReader::ptr&& quantizer, VectorBlockReader&& payload,
                 uint32_t lane)
     : _quantizer{std::move(quantizer)},

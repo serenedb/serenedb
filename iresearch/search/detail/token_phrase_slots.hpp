@@ -29,10 +29,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/token_phrase.hpp"
@@ -54,9 +54,9 @@ class AnchorFreqs : public memory::Managed, public memory::ArenaOnly {
 template<typename Input>
 class AnchorFreqsOf : public AnchorFreqs {
  public:
-  AnchorFreqsOf(const PostingMeta& meta, const SubReader& segment,
+  AnchorFreqsOf(const PostingMeta& meta, const SegmentView& segment,
                 const TermReader& field)
-    : _posting{meta, *DocOf(field), segment, field, ScoreArgs{}} {}
+    : _posting{meta, DocOf(field), segment, field, ScoreArgs{}} {}
 
   uint32_t At(doc_id_t doc) final {
     return _posting.Probe(doc) == doc ? _posting.Freq() : 0;
@@ -73,7 +73,7 @@ inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
     return nullptr;
   }
   const auto& field = query.Reader();
-  return Resolve(*DocOf(field), [&]<typename Input> -> AnchorFreqs::ptr {
+  return Resolve(DocOf(field), [&]<typename Input> -> AnchorFreqs::ptr {
     return memory.Make<AnchorFreqs, AnchorFreqsOf<Input>>(
       *meta, query.Segment(), field);
   });
@@ -83,7 +83,7 @@ class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count,
              TrackedAllocator<> alloc)
-    : _col_reader{query.Segment().GetColReader()},
+    : _col_reader{&query.Segment().Base().Columns()},
       _ctx{*_col_reader, alloc},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
@@ -118,7 +118,7 @@ class PhraseRows {
   }
 
  private:
-  const ColReader* _col_reader;
+  const SegmentColumns* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;

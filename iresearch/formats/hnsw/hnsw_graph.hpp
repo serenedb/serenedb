@@ -39,7 +39,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/idx_footer.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -382,12 +382,12 @@ class HnswGraph {
 
   void Serialize(duckdb::WriteStream& out) const;
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
-                                  ParallelFor parallel) const;
+                                  Parallel parallel) const;
   static HnswGraph Deserialize(duckdb::InputFileReader& in,
                                TrackedAllocator<> alloc);
   static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
                                      const HnswGraphFrames& frames,
-                                     ParallelFor parallel,
+                                     Parallel parallel,
                                      TrackedAllocator<> alloc);
 
  private:
@@ -472,7 +472,7 @@ class HnswGraphWriter {
 
   void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
-                                  ParallelFor parallel) const {
+                                  Parallel parallel) const {
     return _graph.SerializePacked(out, parallel);
   }
 

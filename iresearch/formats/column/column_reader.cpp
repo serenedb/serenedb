@@ -49,9 +49,9 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
@@ -67,6 +67,7 @@ namespace {
 
 using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
+using enum duckdb::CompressionType;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
 constexpr size_t kBlocksAhead = 32;
@@ -83,19 +84,19 @@ struct GatherBands {
   uint32_t native;
 };
 
-GatherBands BandsFor(codecs::CodecType codec,
+GatherBands BandsFor(duckdb::CompressionType codec,
                      const duckdb::LogicalType& type) noexcept {
   const bool text = type.InternalType() == duckdb::PhysicalType::VARCHAR;
   if (!text && codecs::IsNumeric(codec)) {
     return {10, 200};
   }
   switch (codec) {
-    case codecs::CodecType::Constant:
+    case COMPRESSION_CONSTANT:
       return {0, 1000};
-    case codecs::CodecType::Lz4:
+    case COMPRESSION_LZ4:
       return {0, 1000};
-    case codecs::CodecType::Alp:
-    case codecs::CodecType::Alprd:
+    case COMPRESSION_ALP:
+    case COMPRESSION_ALPRD:
       return {10, 90};
     default:
       return text ? GatherBands{10, 1000} : GatherBands{10, 0};
@@ -342,9 +343,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
     .shared_size = m.shared_size,
   });
   if (m.byte_size == 0) {
-    if (codec.type != codecs::CodecType::Constant &&
-        codec.type != codecs::CodecType::Empty) [[unlikely]] {
-      codecs::ThrowCorrupted(magic_enum::enum_name(codec.type),
+    if (codec.type != COMPRESSION_CONSTANT && codec.type != COMPRESSION_EMPTY)
+      [[unlikely]] {
+      codecs::ThrowCorrupted(duckdb::CompressionTypeToString(codec.type),
                              "segment has no bytes");
     }
     return segment;
@@ -1080,7 +1081,7 @@ bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,
   SDB_ASSERT(!s.child_states.empty());
   const auto w = _validity->Locate(anchor, s.child_states[0].window);
   return anchor + span <= w.end &&
-         _validity->_segments[w.block].codec->type == codecs::CodecType::Empty;
+         _validity->_segments[w.block].codec->type == COMPRESSION_EMPTY;
 }
 
 void ColumnReader::SkipRows(ScanState& s, duckdb::idx_t count) const {
@@ -1847,7 +1848,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
   std::unique_ptr<ColumnReader> validity;
   if ((fieldless && !meta.validity.empty()) ||
       absl::c_any_of(meta.validity, [](const ColumnBlockMeta& m) {
-        return m.codec->type != codecs::CodecType::Empty;
+        return m.codec->type != COMPRESSION_EMPTY;
       })) {
     validity.reset(new ColumnReader{
       meta.id,

@@ -66,6 +66,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text {
@@ -304,10 +305,10 @@ class FilterVerdicts {
  private:
   static constexpr size_t kBitEntries = 64;
 
-  using U32x8 = uint32_t __attribute__((vector_size(32)));
-  using I32x8 = int32_t __attribute__((vector_size(32)));
-  using U8x8 = uint8_t __attribute__((vector_size(8)));
-  using Bools8 = bool __attribute__((ext_vector_type(8)));
+  using U32x8 = simd::U32x8;
+  using I32x8 = simd::I32x8;
+  using U8x8 = simd::U8x8;
+  using Bools8 = simd::Bools<8>;
 
   struct InRange {
     uint32_t lo;
@@ -550,7 +551,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     return static_cast<uint32_t>(PartitionIndex(
       1, entries.header.entry_count,
-      [&](size_t e) { return before(View(entries.values[e])); }));
+      [&](size_t e) { return before(entries.values[e].AsView()); }));
   }
 
   uint32_t Lower(std::string_view key) {

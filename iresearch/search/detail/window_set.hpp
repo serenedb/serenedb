@@ -70,7 +70,7 @@ auto ScoreOf(const Scoring& scoring, score_t absorbed) noexcept {
 }
 
 template<typename Result, typename P = NoPins, typename Scoring, typename Make>
-Result ResolveCountLeaves(const duckdb::InputFile& doc, const Scoring& scoring,
+Result ResolveCountLeaves(const duckdb::InputFile* doc, const Scoring& scoring,
                           Make&& make) {
   if constexpr (kScores<Scoring>) {
     return ResolveCountScored<Result, P>(
@@ -104,8 +104,7 @@ size_t ScoredCount(std::span<const Term> terms, const Scorer* scorer) noexcept {
 inline bool ScoresPerDocTerm(const PostingClause& posting) noexcept {
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  return posting.state.cookie.docs_count != 1 &&
-         posting.stats.stats != nullptr && DocOf(own) != nullptr &&
+  return posting.state.cookie.docs_count != 1 && posting.stats.stats &&
          FreqOf(own) && ScoresPerDoc(posting.stats.scorer);
 }
 
@@ -116,9 +115,6 @@ bool CollectDense(std::span<const Term> terms,
                   memory::ArenaVector<FillNode::ptr>& rest, PlanChild&& plan) {
   if (!terms.empty()) {
     doc = DocOf(FieldOf(terms.front(), field));
-    if (doc == nullptr) {
-      return false;
-    }
   }
   rest.reserve(filters.size());
   for (const auto& child : filters) {
@@ -136,7 +132,7 @@ bool CollectDense(std::span<const Term> terms,
 
 template<typename Plain, typename Term>
 void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
-                  const duckdb::InputFile& doc) {
+                  const duckdb::InputFile* doc) {
   const auto& own = FieldOf(term, field);
   const auto& meta = CookieOf(term);
   leaf.Prepare(meta, doc, LayoutOf(own), meta.docs_count != 1 && BoundsOf(own),
@@ -145,7 +141,7 @@ void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
 
 template<typename Leaf, typename Term>
 void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
-                   const duckdb::InputFile& doc, const TermScoring& scoring) {
+                   const duckdb::InputFile* doc, const TermScoring& scoring) {
   const auto clause = ClauseOf(term, field, scoring.scorer, scoring.boost);
   SDB_ASSERT(clause.state.reader != nullptr);
   const auto& meta = clause.state.cookie;
@@ -161,7 +157,7 @@ Result BuildWindowTerms(PlanMemory& memory, std::span<const Term> terms,
                         const TermReader* field, const duckdb::InputFile* input,
                         const Scoring& scoring, Make&& make) {
   SDB_ASSERT(!terms.empty());
-  const auto& doc = *input;
+  const auto* doc = input;
   const auto plain = [&](Plain& leaf, size_t i) {
     PreparePlain(leaf, terms[i], field, doc);
   };
@@ -212,7 +208,7 @@ Result BuildWindowMix(PlanMemory& memory, std::span<const Term> terms,
     return BuildWindowTerms<Result, Leaf, Plain>(memory, terms, field, input,
                                                  scoring, make);
   }
-  const auto& doc = *input;
+  const auto* doc = input;
   const auto count = terms.size();
   return make.template operator()<fill::SetLeaves<fill::Erased>>(
     memory, count + rest.size(), [&](fill::Erased& leaf, size_t i) {
@@ -243,8 +239,7 @@ fill::Node::ptr ScoredTermOf(PlanMemory& memory, const PostingClause& term,
                              const ScoreRecipe& recipe, ScoreMergeType merge) {
   SDB_ASSERT(term.state.reader != nullptr);
   const auto& own = *term.state.reader;
-  SDB_ASSERT(DocOf(own) != nullptr);
-  const auto& doc = *DocOf(own);
+  const auto* const doc = DocOf(own);
   const auto& meta = term.state.cookie;
   const auto bounds = meta.docs_count != 1 && BoundsOf(own);
   if (term.stats.stats == nullptr) {
@@ -276,7 +271,7 @@ Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
       });
   }
   if constexpr (!kScores<Scoring>) {
-    return Resolve<P>(*doc, [&]<typename Input> -> Result {
+    return Resolve<P>(doc, [&]<typename Input> -> Result {
       using Leaf = PostingFill<Input>;
       return BuildWindowMix<Result, Leaf, Leaf>(memory, terms, field, doc, rest,
                                                 scoring, make);
@@ -284,7 +279,7 @@ Result BuildWindowSet(PlanMemory& memory, std::span<const Term> terms,
   } else {
     if (scoring.uniformity != Terms::Mixed) {
       return ResolveFillScored<Result, P>(
-        *doc, scoring.uniformity >= Terms::Scored, scoring.merge,
+        doc, scoring.uniformity >= Terms::Scored, scoring.merge,
         [&]<typename Leaf, typename Plain> -> Result {
           return BuildWindowMix<Result, Leaf, Plain>(memory, terms, field, doc,
                                                      rest, scoring, make);

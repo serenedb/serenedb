@@ -201,21 +201,20 @@ void LMIndexTest::BuildFixture() {
   tests::Document doc3;
   doc3.insert(make_body(std::string{"dog rabbit fox"}), true, false);
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(tests::Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-  ASSERT_TRUE(tests::Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-  writer->RefreshCommit();
+  ASSERT_TRUE(tests::Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+  ASSERT_TRUE(tests::Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+  dir().Commit(writer);
 }
 
 namespace {
 
 // Helper: run a filter with the given scorer and return {doc_id -> score}.
-std::map<irs::doc_id_t, irs::score_t> RunQuery(irs::IndexReader& index,
-                                               irs::Scorer& scorer) {
+std::map<irs::doc_id_t, irs::score_t> RunQuery(
+  std::span<const irs::SegmentView> index, irs::Scorer& scorer) {
   irs::ByTerm filter;
   *filter.mutable_field_id() = kBodyFieldId;
   filter.mutable_options()->term =
@@ -244,7 +243,7 @@ TEST_P(LMIndexTest, jm_scores_positive_and_ordered) {
   BuildFixture();
 
   auto impl = std::make_unique<irs::LMJelinekMercer>(0.1f);
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   auto seen = RunQuery(index, *impl);
@@ -269,7 +268,7 @@ TEST_P(LMIndexTest, dirichlet_scores_nonnegative) {
 
   // Small mu for sharper separation on this toy corpus.
   auto impl = std::make_unique<irs::LMDirichlet>(10.f);
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   auto seen = RunQuery(index, *impl);

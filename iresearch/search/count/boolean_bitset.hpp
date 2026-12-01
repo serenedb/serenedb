@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::count {
@@ -38,11 +39,11 @@ template<typename Table>
 class BooleanBitset : public Root {
  public:
   BooleanBitset(PlanMemory& memory, detail::BitsetBuckets&& buckets,
-                const duckdb::InputFile& doc, doc_id_t docs_count, Table table)
+                const duckdb::InputFile* doc, doc_id_t docs_count, Table table)
     : _memory{memory},
       _buckets{std::move(buckets)},
       _set{memory.Scratch(), docs_count},
-      _doc{&doc},
+      _doc{doc},
       _docs_count{docs_count},
       _table{table} {}
 
@@ -50,7 +51,7 @@ class BooleanBitset : public Root {
     constexpr auto kMin = detail::BitsetStorage::kMin;
     constexpr auto kBits = detail::BitsetStorage::kBits;
     if (!_built) {
-      detail::FillBitset(_memory, _set, _buckets, *_doc, _docs_count);
+      detail::FillBitset(_memory, _set, _buckets, _doc, _docs_count);
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;
@@ -64,9 +65,8 @@ class BooleanBitset : public Root {
       auto* const words = _set.Words();
       const auto first = static_cast<uint32_t>(lo / kBits);
       const auto last = static_cast<uint32_t>((hi - 1) / kBits);
-      const auto head = ~uint64_t{0} << (lo % kBits);
-      const auto tail =
-        hi % kBits != 0 ? (uint64_t{1} << (hi % kBits)) - 1 : ~uint64_t{0};
+      const auto head = HeadMask(lo);
+      const auto tail = TailMask(hi);
       if (first == last) {
         uint64_t edge = words[first] & head & tail;
         return _table.Count(kMin + first * kBits, &edge, 1);
@@ -80,7 +80,7 @@ class BooleanBitset : public Root {
       edge = words[last] & tail;
       return total + _table.Count(kMin + last * kBits, &edge, 1);
     } else {
-      return detail::CountBitRange(_set.Words(), lo, hi);
+      return CountBitRange(_set.Words(), lo, hi);
     }
   }
 
@@ -108,7 +108,7 @@ template<>
 struct BitsetNode<count::Root::ptr> {
   template<typename P>
   static count::Root::ptr Make(PlanMemory& memory, BitsetBuckets&& buckets,
-                               const duckdb::InputFile& doc,
+                               const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {
     if (table != nullptr) {
       return memory.Make<count::BooleanBitset<TableFilter*>>(

@@ -211,6 +211,20 @@ void SegmentMemoryMax(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
+constexpr uint64_t kMaxStackTraceTimeout = 10000;
+
+void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
+                       duckdb::Value& value) {
+  RejectZero<"sdb_stack_trace_timeout">(context, scope, value);
+  if (value.GetValue<uint64_t>() > kMaxStackTraceTimeout) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"sdb_stack_trace_timeout\": \"",
+              value.ToString(), "\": it must be at most ",
+              kMaxStackTraceTimeout));
+  }
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
@@ -1118,9 +1132,9 @@ constexpr std::pair<std::string_view, VariableDescription>
       kMaxWalSizeSetting,
       {
         LogicalTypeId::VARCHAR,
-        "Size of the write-ahead log written since the last log snapshot at "
-        "which the server writes a new snapshot and removes the log files it "
-        "covers, such as '1GB' or '64MB'. Bounds the log on disk and the part "
+        "Size of the write-ahead log (WAL) written since the last snapshot at "
+        "which the server writes a new snapshot and removes the WAL files it "
+        "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
         "of it a restart replays. Default '1GB'. Server-global.",
         [] { return duckdb::Value{"1GB"}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
@@ -1160,6 +1174,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_stack_trace_timeout",
+      {
+        LogicalTypeId::UINTEGER,
+        "How long sdb_stack_trace() waits for each thread to report its "
+        "stack, in milliseconds, from 1 to 10000; a thread that does not "
+        "report in time is returned with no frames. Default: 100.",
+        [] { return duckdb::Value::UINTEGER(100); },
+        StackTraceTimeout,
       },
     },
     {

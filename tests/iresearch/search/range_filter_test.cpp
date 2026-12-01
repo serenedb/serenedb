@@ -1162,7 +1162,7 @@ TEST(by_range_test, boost) {
       irs::ViewCast<irs::byte_type>(std::string_view("max_term"));
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1184,7 +1184,7 @@ TEST(by_range_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1213,7 +1213,7 @@ TEST_P(RangeFilterTestCase, by_range_order_multi_segment_field_stats) {
   uint64_t expected_docs_with_field = 0;
   for (const auto& segment : rdr) {
     if (const auto* field =
-          segment.field(kValueFieldId, irs::NumericLayout::kNumbers)) {
+          segment.Field(kValueFieldId, irs::NumericLayout::kNumbers)) {
       expected_docs_with_field += field->docs_count();
     }
   }
@@ -1317,7 +1317,7 @@ TEST_P(RangeFilterTestCase, visit) {
   auto& segment = index[0];
 
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
   irs::ByRangeOptions options;
   options.range = range;

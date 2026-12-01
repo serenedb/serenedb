@@ -24,14 +24,14 @@
 
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/memory.hpp"
 
 namespace irs {
 
-TermQuery::TermQuery(const SubReader& segment, const TermReader* reader,
+TermQuery::TermQuery(const SegmentView& segment, const TermReader* reader,
                      const PostingMeta& cookie, score_t boost,
                      detail::StatsRecord stats, bool range_posting)
   : QueryBuilderImpl{segment, cookie.docs_count, QueryKind::Term},
@@ -48,7 +48,7 @@ void TermQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
   visitor.Visit(_state, boost * _boost);
 }
 
-QueryBuilder::ptr MakeTermQuery(QueryMemory& memory, const SubReader& segment,
+QueryBuilder::ptr MakeTermQuery(QueryMemory& memory, const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
                                 detail::StatsRecord stats, bool range_posting) {

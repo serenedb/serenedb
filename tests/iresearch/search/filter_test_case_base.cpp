@@ -30,7 +30,7 @@
 namespace tests {
 
 PreparedFilter::PreparedFilter(const irs::Filter& filter,
-                               const irs::IndexReader& index,
+                               std::span<const irs::SegmentView> index,
                                const irs::Scorer* scorer,
                                const irs::AttributeProvider* ctx,
                                CollectMode mode)
@@ -82,7 +82,7 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
 }
 
 void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
-                                        const irs::IndexReader& rdr,
+                                        std::span<const irs::SegmentView> rdr,
                                         Docs& result, Costs& result_costs,
                                         std::string_view source_location) {
   SCOPED_TRACE(source_location);
@@ -125,7 +125,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
 }
 
 void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
-                                        const irs::IndexReader& rdr,
+                                        std::span<const irs::SegmentView> rdr,
                                         ScoredDocs& result, Costs& result_costs,
                                         std::string_view source_location) {
   SCOPED_TRACE(source_location);
@@ -196,7 +196,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
 void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
                                     const Docs& expected,
                                     const Costs& expected_costs,
-                                    const irs::IndexReader& index,
+                                    std::span<const irs::SegmentView> index,
                                     std::string_view source_location) {
   SCOPED_TRACE(source_location);
   Docs result;
@@ -210,7 +210,7 @@ void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
 void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
                                     std::span<const irs::Scorer::ptr> order,
                                     const std::vector<Tests>& tests,
-                                    const irs::IndexReader& rdr,
+                                    std::span<const irs::SegmentView> rdr,
                                     std::string_view source_location) {
   SCOPED_TRACE(source_location);
   auto* scorer = order.empty() ? nullptr : order.front().get();
@@ -280,7 +280,7 @@ void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
 void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
                                     std::span<const irs::Scorer::ptr> order,
                                     const ScoredDocs& expected,
-                                    const irs::IndexReader& index,
+                                    std::span<const irs::SegmentView> index,
                                     std::string_view source_location) {
   SCOPED_TRACE(source_location);
   ScoredDocs result;
@@ -293,7 +293,7 @@ void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
 
 void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
                                     const Docs& expected,
-                                    const irs::IndexReader& index,
+                                    std::span<const irs::SegmentView> index,
                                     std::string_view source_location) {
   SCOPED_TRACE(source_location);
   Docs result;
@@ -305,7 +305,7 @@ void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
 
 void FilterTestCaseBase::MakeResult(const irs::Filter& filter,
                                     std::span<const irs::Scorer::ptr> order,
-                                    const irs::IndexReader& rdr,
+                                    std::span<const irs::SegmentView> rdr,
                                     std::vector<irs::doc_id_t>& result,
                                     bool score_must_be_present, bool reverse) {
   auto* scorer = order.empty() ? nullptr : order.front().get();
@@ -370,7 +370,7 @@ void FilterTestCaseBase::MakeResult(const irs::Filter& filter,
 void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
                                     std::span<const irs::Scorer::ptr> order,
                                     const std::vector<irs::doc_id_t>& expected,
-                                    const irs::IndexReader& rdr,
+                                    std::span<const irs::SegmentView> rdr,
                                     bool score_must_be_present, bool reverse) {
   std::vector<irs::doc_id_t> result;
   MakeResult(filter, order, rdr, result, score_must_be_present, reverse);

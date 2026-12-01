@@ -37,7 +37,9 @@
 namespace irs::codecs {
 namespace {
 
-bool CompressAs(CodecType type, ColumnDataCheckpointData& data) {
+using enum duckdb::CompressionType;
+
+bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
   const auto* codec = GetCodec(type, data.type.InternalType());
   return codec && CompressAs(*codec, data);
 }
@@ -58,19 +60,19 @@ duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
 }
 
 void CompressUncompressed(ColumnDataCheckpointData& data) {
-  SDB_ENSURE(CompressAs(CodecType::Uncompressed, data),
+  SDB_ENSURE(CompressAs(COMPRESSION_UNCOMPRESSED, data),
              "column writer: no codec writes the physical type ",
              duckdb::TypeIdToString(data.type.InternalType()));
 }
 
-void Compress(CodecType method, ColumnDataCheckpointData& data) {
-  if (CompressAs(CodecType::Empty, data) ||
-      (!data.disabled.test(std::to_underlying(CodecType::Constant)) &&
-       CompressAs(CodecType::Constant, data))) {
+void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data) {
+  if (CompressAs(COMPRESSION_EMPTY, data) ||
+      (!data.disabled.test(std::to_underlying(COMPRESSION_CONSTANT)) &&
+       CompressAs(COMPRESSION_CONSTANT, data))) {
     return;
   }
   ++data.tuning.row_group;
-  if (method == CodecType::Auto) {
+  if (method == COMPRESSION_AUTO) {
     CompressAuto(data);
   } else if (!CompressAs(method, data)) {
     CompressUncompressed(data);

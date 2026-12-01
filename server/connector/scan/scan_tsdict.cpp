@@ -23,7 +23,7 @@
 #include <array>
 #include <duckdb/common/types/string_heap.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/term_counts.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/detail/resolve.hpp>
@@ -59,7 +59,7 @@ struct TsDictLocalState final : public ScanLocalState {
   CountMode count_mode = CountMode::Meta;
   const irs::QueryBuilder* where_query = nullptr;
 
-  void StartSegment(const irs::SubReader& seg, uint32_t seg_idx,
+  void StartSegment(const irs::SegmentView& seg, uint32_t seg_idx,
                     ScanGlobalState& g);
   duckdb::idx_t EmitChunk(duckdb::DataChunk& output,
                           duckdb::idx_t output_start);
@@ -88,7 +88,7 @@ struct TsDictLocalState final : public ScanLocalState {
   uint32_t NullDocs(const irs::TermReader& reader, bool count_all);
   void BindTermCounts(const irs::TermReader& reader);
 
-  const irs::SubReader* _seg = nullptr;
+  const irs::SegmentView* _seg = nullptr;
   const irs::TermReader* _reader = nullptr;
   ColFilterVerify _col_verify;
   irs::QueryMemory _query_memory;
@@ -227,8 +227,8 @@ struct TsDictEmitter {
 
 }  // namespace
 
-void TsDictLocalState::StartSegment(const irs::SubReader& seg, uint32_t seg_idx,
-                                    ScanGlobalState& g) {
+void TsDictLocalState::StartSegment(const irs::SegmentView& seg,
+                                    uint32_t seg_idx, ScanGlobalState& g) {
   _seg = &seg;
   ReleasePlans();
   _all_query = {};
@@ -241,8 +241,8 @@ void TsDictLocalState::StartSegment(const irs::SubReader& seg, uint32_t seg_idx,
     return;
   }
   _col_verify.Begin(seg, seg_cls.active, *g.client_context, filter_states);
-  count_mode = seg.live_docs_count() != seg.docs_count() ? CountMode::Masked
-                                                         : CountMode::Meta;
+  count_mode =
+    seg.LiveDocs() != seg.Docs() ? CountMode::Masked : CountMode::Meta;
   where_query = nullptr;
   _next_field = fields.empty() ? nullptr : fields.data();
   if (g.filter) {
@@ -292,7 +292,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
     if (auto* folded = node->Folded()) {
       _live.emplace(std::move(*folded), irs::MakeGenericDocsMask(*_seg));
     } else {
-      _live.emplace(plan_memory, std::move(node), _seg->Meta().docs_count,
+      _live.emplace(plan_memory, std::move(node), _seg->Docs(),
                     irs::MakeGenericDocsMask(*_seg));
     }
   }
@@ -310,8 +310,8 @@ uint32_t TsDictLocalState::WalkLive(const irs::TermReader& reader,
   auto& live = Live();
   uint32_t total = 0;
   irs::SlackBuf<irs::doc_id_t, kPlanBatch, irs::doc_limits::kDocsSlack> docs;
-  const auto stop = std::min<irs::doc_id_t>(
-    _range.end, irs::doc_limits::min() + _seg->Meta().docs_count);
+  const auto stop =
+    std::min<irs::doc_id_t>(_range.end, irs::doc_limits::min() + _seg->Docs());
   for (auto at = _range.begin; at < stop;) {
     const auto upto = static_cast<irs::doc_id_t>(
       std::min<uint64_t>(uint64_t{at} + kPlanBatch, stop));
@@ -382,7 +382,7 @@ void TsDictLocalState::StartUnit(ScanGlobalState& g) {
   if (resume) {
     _next_field = _segment_live && !fields.empty() ? fields.data() : nullptr;
   } else {
-    StartSegment((*g.reader)[unit.seg], unit.seg, g);
+    StartSegment(g.reader[unit.seg], unit.seg, g);
     _bound_seg = unit.seg;
   }
   _bound_end = _range.end;
@@ -426,8 +426,10 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
       const auto* nulls =
         known
           ? nullptr
-          : _seg->field(_field->field_id, {.layout = _field->layout,
-                                           .member = irs::DictMember::Nulls});
+          : _seg->Field(_field->field_id, {
+                                            .layout = _field->layout,
+                                            .member = irs::DictMember::Nulls,
+                                          });
       if (nulls) {
         slot->Nulls().fetch_add(NullDocs(*nulls, count_all),
                                 std::memory_order_relaxed);
@@ -546,7 +548,7 @@ bool TsDictLocalState::NextField() {
     _term_ordinal = 0;
     _counts = nullptr;
     _reader = nullptr;
-    if (const auto* reader = _seg->field(
+    if (const auto* reader = _seg->Field(
           field.field_id,
           {.layout = field.layout, .member = irs::DictMember::Strings});
         reader && reader->size() != 0) {
@@ -650,7 +652,7 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
 duckdb::idx_t TsDictLocalState::AppendNullRow(duckdb::DataChunk& output,
                                               const TsDictField& field,
                                               duckdb::idx_t row) {
-  const auto* reader = _seg->field(
+  const auto* reader = _seg->Field(
     field.field_id, {.layout = field.layout, .member = irs::DictMember::Nulls});
   if (!reader) {
     return 0;
@@ -700,18 +702,16 @@ duckdb::idx_t TsDictLocalState::EmitChunk(duckdb::DataChunk& output,
 
 void BuildTsDictCounts(ScanGlobalState& g) {
   const auto& reqs = g.Bind().ts_dict.requests;
-  const auto& reader = *g.reader;
+  const auto& reader = g.reader;
   g.ts_dict_counts.resize(reader.size());
   for (const auto seg : g.segment_order) {
-    const auto& work = g.Segment(seg);
-    if (work.claim.load(std::memory_order_relaxed) != SegmentWork::kSplit ||
-        work.LiveCount() == 0) {
+    if (!g.segments[seg].split) {
       continue;
     }
     auto& per_field = g.ts_dict_counts[seg];
     per_field.reserve(reqs.size());
     for (size_t i = 0; i != reqs.size(); ++i) {
-      const auto* terms = reader[seg].field(
+      const auto* terms = reader[seg].Field(
         reqs[i].field_id,
         {.layout = reqs[i].layout, .member = irs::DictMember::Strings});
       per_field.emplace_back(irs::TrackedAllocator<>{g.shared_budget})

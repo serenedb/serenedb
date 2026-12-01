@@ -167,10 +167,9 @@ void WithHnswDist(PlanMemory& memory, const HnswData& data,
 
 memory::ArenaVector<ScoreDoc> CollectHits(MemoryArena& arena,
                                           std::span<const HnswCandidate> found,
-                                          const SubReader& segment) {
-  const auto* mask = segment.docs_mask();
-  const auto end =
-    doc_limits::min() + static_cast<doc_id_t>(segment.docs_count());
+                                          const SegmentView& segment) {
+  const auto* mask = segment.Deleted();
+  const auto end = doc_limits::min() + static_cast<doc_id_t>(segment.Docs());
   memory::ArenaVector<ScoreDoc> hits{arena};
   hits.reserve(found.size());
   for (const auto& c : found) {
@@ -189,7 +188,7 @@ memory::ArenaVector<ScoreDoc> CollectHits(MemoryArena& arena,
 
 memory::ArenaVector<ScoreDoc> CollectHits(
   MemoryArena& arena, std::span<const HnswCandidate> found,
-  const SubReader& segment, std::span<const score_t> spreads,
+  const SegmentView& segment, std::span<const score_t> spreads,
   memory::ArenaVector<score_t>& spread_out) {
   SDB_ASSERT(spreads.size() == found.size());
   memory::ArenaVector<uint32_t> order(found.size(), arena);
@@ -197,9 +196,8 @@ memory::ArenaVector<ScoreDoc> CollectHits(
   absl::c_sort(order, [&](uint32_t l, uint32_t r) {
     return found[l].node < found[r].node;
   });
-  const auto* mask = segment.docs_mask();
-  const auto end =
-    doc_limits::min() + static_cast<doc_id_t>(segment.docs_count());
+  const auto* mask = segment.Deleted();
+  const auto end = doc_limits::min() + static_cast<doc_id_t>(segment.Docs());
   memory::ArenaVector<ScoreDoc> hits{arena};
   hits.reserve(found.size());
   spread_out.clear();
@@ -598,22 +596,22 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
 
 }  // namespace
 
-HnswQuery::HnswQuery(QueryMemory& memory, const SubReader& segment,
+HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
                      std::shared_ptr<const HnswData> data,
                      const VectorFilterOptions& opts, uint32_t record_size,
                      HnswSearchLimits limits, score_t boost,
                      QueryBuilder::ptr&& inner, QueryBuilder::ptr&& index_part,
                      AnnQueryCache* cache)
-  : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.docs_count()),
+  : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
     _data{std::move(data)},
     _cache{cache},
     _inner{std::move(inner)},
     _index_part{std::move(index_part)},
-    _index_part_postings{opts.index_part && _index_part
-                           ? FoldPostings(*_index_part, static_cast<doc_id_t>(
-                                                          segment.docs_count()))
-                           : segment.docs_count() - segment.live_docs_count()},
+    _index_part_postings{
+      opts.index_part && _index_part
+        ? FoldPostings(*_index_part, static_cast<doc_id_t>(segment.Docs()))
+        : segment.Docs() - segment.LiveDocs()},
     _exact{segment.Column(opts.column_id)},
     _query{memory.Arena(), opts.query.size(),
            [&](float& slot, size_t i) noexcept { slot = opts.query[i]; }},
@@ -661,9 +659,8 @@ void HnswQuery::RunRadius(PlanMemory& memory, Dist& dist,
                                   scratch);
       return;
     }
-    auto set =
-      detail::MakeDocSet(memory, _inner.get(),
-                         static_cast<doc_id_t>(_segment.docs_count()), table);
+    auto set = detail::MakeDocSet(
+      memory, _inner.get(), static_cast<doc_id_t>(_segment.Docs()), table);
     HnswSearchRadius<Inclusive>(_data->graph, dist, _threshold, _max_results,
                                 scratch, AdmitIn(set));
   });
@@ -677,7 +674,7 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
   SDB_ASSERT(_ef != 0 && (_inner || table));
   SDB_ASSERT(!columns || _inner);
   const auto& graph = _data->graph;
-  const auto docs_count = static_cast<doc_id_t>(_segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
   const auto record = HnswCandidateBytes(_record_size, _d, _data->stats.get());
   const QueryBuilder* inner = _inner.get();
   auto* const index_table = table;
@@ -796,7 +793,7 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
 
 bool HnswQuery::ScansByColumn() const {
   if (_ef == 0 || !_exact || !_data->rotation || !_inner ||
-      _inner->Kind() == QueryKind::Boolean || !_segment.GetColReader()) {
+      _inner->Kind() == QueryKind::Boolean) {
     return false;
   }
   const auto matches = _inner->EstimateMax();
@@ -817,8 +814,8 @@ bool HnswQuery::ScansByColumn() const {
 
 void HnswQuery::ScanColumn(PlanMemory& memory, HnswSearchScratch& s) const {
   SDB_ASSERT(_inner);
-  const auto docs_count = static_cast<doc_id_t>(_segment.docs_count());
-  detail::RawVectorReader reader{*_exact, *_segment.GetColReader(), _d,
+  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  detail::RawVectorReader reader{*_exact, _segment.Base().Columns(), _d,
                                  memory.Allocator()};
   reader.SetQuery(_query, _metric);
   memory::ArenaVector<doc_id_t> docs{memory.Scratch()};

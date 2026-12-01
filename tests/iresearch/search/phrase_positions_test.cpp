@@ -28,9 +28,9 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -208,7 +208,7 @@ struct ScaleScore : public irs::ScorerBase<ScaleScore, tests::sort::StatsT> {
 
 template<typename ScorerT>
 std::vector<irs::score_t> Scores(const irs::Filter& filter,
-                                 const irs::IndexReader& reader) {
+                                 std::span<const irs::SegmentView> reader) {
   ScorerT scorer;
   tests::PreparedFilter prepared{filter, reader, &scorer};
   std::vector<irs::score_t> out;
@@ -262,24 +262,20 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
     field.tokenizer = &explicit_positions;
     if (dense) {
       field.tokenizer = &whitespace;
     }
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     {
       auto inserted = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(inserted, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Read();
 
   irs::ByPhrase filter;
   *filter.mutable_field_id() = kField;
@@ -395,19 +391,16 @@ std::vector<ReferenceSlot> Adjacent(std::string_view text) {
 class PhraseIndex : public tests::FamilyIndex {
  public:
   explicit PhraseIndex(std::span<const std::string> values) {
-    auto writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{});
     WhitespaceTokenizer whitespace;
     Field field{.tokenizer = &whitespace};
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (const auto& value : values) {
       field.value = value;
       auto doc = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(doc, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
   }
 };
@@ -619,7 +612,7 @@ TEST(PhrasePositionsTest, interval_phrase_scale_agrees_with_reference) {
 }
 
 TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
-  if (!TestEnv::ArmFaultPoint("IndexWriter::CompactOutOfMemory")) {
+  if (!TestEnv::ArmFaultPoint("Segment::CompactOutOfMemory")) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
@@ -635,24 +628,20 @@ TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
   const tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                             TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = dir.Session(tests::IndexOptions{});
     Field field{.tokenizer = &whitespace, .value = text};
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     {
       auto inserted = ctx.Insert();
       ASSERT_TRUE(tests::InsertField(inserted, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
   TestEnv::ClearFaultPoints();
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
-  const auto handles = reader[0].field(kField)->Handles();
-  ASSERT_FALSE(handles.doc->IsMapped());
+  const auto handles = reader[0].Field(kField)->Handles();
+  ASSERT_EQ(nullptr, handles.doc);
   ASSERT_FALSE(handles.pos->IsMapped());
   ASSERT_LT(4 * duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE,
             handles.pos->GetSize());

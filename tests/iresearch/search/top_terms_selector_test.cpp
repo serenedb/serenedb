@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/detail/top_terms_selector.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -32,6 +32,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/memory.hpp>
 
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -99,31 +100,6 @@ class TestSeekTermIterator : public irs::SeekTermIterator {
   IteratorType _cookie_ptr;
 };
 
-struct SubReader final : irs::SubReader {
-  explicit SubReader(size_t num_docs) {
-    info.docs_count = num_docs;
-    info.live_docs_count = num_docs;
-  }
-
-  const irs::SegmentInfo& Meta() const final { return info; }
-
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-
-  irs::lead::Node::ptr docs_iterator(irs::PlanMemory& memory) const final {
-    return irs::SubReader::empty().docs_iterator(memory);
-  }
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-  irs::NormReader::ptr norms(irs::PlanMemory&, irs::field_id) const final {
-    return nullptr;
-  }
-
-  irs::SegmentInfo info;
-};
-
 struct State {
   struct SegmentState {
     const irs::TermReader* field;
@@ -131,11 +107,11 @@ struct State {
     std::vector<const std::pair<std::string_view, TestPostingMeta>*> cookies;
   };
 
-  std::map<const irs::SubReader*, SegmentState> segments;
+  std::map<const irs::SegmentView*, SegmentState> segments;
 };
 
 struct StateVisitor {
-  void operator()(const irs::SubReader& segment, const irs::TermReader& field,
+  void operator()(const irs::SegmentView& segment, const irs::TermReader& field,
                   uint32_t docs) const {
     auto it = expected_state.segments.find(&segment);
     ASSERT_NE(it, expected_state.segments.end());
@@ -171,7 +147,7 @@ TEST(TopTermsSelector_test, test_top_k) {
   irs::EmptyTermReader term_reader0(42);
   EXPECT_FALSE(term_reader0.CoverRange(
     {}, {}, [](irs::bytes_view, const irs::PostingMeta&) { return true; }));
-  SubReader segment0(100);
+  tests::EmptySegment segment0(100);
   const std::pair<std::string_view, TestPostingMeta> term_s0[]{
     {"A", {3, 3}}, {"C", {15, 15}}, {"E", {2, 2}}, {"G", {5, 5}}, {"I", {1, 1}},
   };
@@ -187,7 +163,7 @@ TEST(TopTermsSelector_test, test_top_k) {
 
   // segment 1
   irs::EmptyTermReader term_reader1(42);
-  SubReader segment1(100);
+  tests::EmptySegment segment1(100);
   const std::pair<std::string_view, TestPostingMeta> term_s1[]{
     {"B", {3, 3}}, {"D", {5, 5}}, {"F", {2, 2}}, {"H", {15, 15}}, {"J", {5, 5}},
   };
@@ -231,7 +207,7 @@ TEST(TopTermsSelector_test, test_top_0) {
 
   // segment 0
   irs::EmptyTermReader term_reader0(42);
-  SubReader segment0(100);
+  tests::EmptySegment segment0(100);
   const std::pair<std::string_view, TestPostingMeta> term_s0[]{
     {"A", {3, 3}}, {"C", {15, 15}}, {"E", {2, 2}}, {"G", {5, 5}}, {"I", {1, 1}},
   };
@@ -247,7 +223,7 @@ TEST(TopTermsSelector_test, test_top_0) {
 
   // segment 1
   irs::EmptyTermReader term_reader1(42);
-  SubReader segment1(100);
+  tests::EmptySegment segment1(100);
   const std::pair<std::string_view, TestPostingMeta> term_s1[]{
     {"B", {3, 3}}, {"D", {5, 5}}, {"F", {2, 2}}, {"H", {15, 15}}, {"J", {5, 5}},
   };

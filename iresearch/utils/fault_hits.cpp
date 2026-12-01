@@ -21,19 +21,20 @@
 #include "iresearch/utils/fault_hits.hpp"
 
 #include <absl/base/no_destructor.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/strings/numbers.h>
 #include <absl/synchronization/mutex.h>
 
 #include <duckdb/common/fault_points.hpp>
 #include <string>
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
 namespace irs {
 namespace {
 
 struct Hits {
   absl::Mutex mutex;
-  absl::flat_hash_map<std::string, uint64_t> left ABSL_GUARDED_BY(mutex);
+  containers::FlatHashMap<std::string, uint64_t> left ABSL_GUARDED_BY(mutex);
 };
 
 Hits& GetHits() {

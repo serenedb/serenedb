@@ -15,6 +15,7 @@ target_sources(
         levenshtein_utils.cpp
         log.cpp
         log_flags.cpp
+        parallel_for.cpp
         pg/error_mapping.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp

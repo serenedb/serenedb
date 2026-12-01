@@ -38,14 +38,14 @@ namespace irs::lead {
 
 Node::ptr MakePostingDocs(PlanMemory& memory,
                           const detail::PostingClause& posting,
-                          const SubReader& segment);
+                          const SegmentView& segment);
 Node::ptr MakePostingScored(PlanMemory& memory,
                             const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe);
 
-Node::ptr MakeAllDocs(PlanMemory& memory, const SubReader& segment);
-Node::ptr MakeAllScored(PlanMemory& memory, const SubReader& segment,
+Node::ptr MakeAllDocs(PlanMemory& memory, const SegmentView& segment);
+Node::ptr MakeAllScored(PlanMemory& memory, const SegmentView& segment,
                         score_t score);
 
 }  // namespace irs::lead

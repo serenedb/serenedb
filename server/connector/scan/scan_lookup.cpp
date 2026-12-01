@@ -44,8 +44,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
-  state->reader = state->view.reader;
-  state->total_segments = state->reader->size();
+  state->reader = state->view.version->Segments();
+  state->total_segments = state->reader.size();
   state->workers = duckdb::TaskScheduler::QueryThreads(context);
   ClassifyColumnstoreProjections(*state, bind);
   BuildFetchedCopy(*state);

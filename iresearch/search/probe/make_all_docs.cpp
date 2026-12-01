@@ -21,7 +21,7 @@
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/impl.hpp"
@@ -29,11 +29,11 @@
 
 namespace irs::probe {
 
-Node::ptr MakeAllDocs(PlanMemory& memory, const SubReader& segment) {
+Node::ptr MakeAllDocs(PlanMemory& memory, const SegmentView& segment) {
   return memory.Make<Impl<AllDocs>>(segment);
 }
 
-Node::ptr MakeLiveDocs(PlanMemory& memory, const SubReader& segment) {
+Node::ptr MakeLiveDocs(PlanMemory& memory, const SegmentView& segment) {
   return ResolveDocsMask(segment,
                          [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
                            return memory.Make<Impl<detail::LiveDocs<Mask>>>(

@@ -29,27 +29,27 @@
 #include <duckdb.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <iresearch/formats/ann_build_env.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <numeric>
 #include <random>
 #include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
-#include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
@@ -61,22 +61,24 @@ namespace {
 inline constexpr irs::field_id kVec = 1;
 inline constexpr uint32_t kDim = 8;
 
-void SetAnn(irs::IndexWriterOptions& opts, irs::AnnInfo ann) {
-  opts.anns[ann.column_id].push_back(ann.index_id);
-  opts.column_options = [ann = std::move(ann)](irs::field_id id) {
-    irs::ColumnOptions col;
-    if (id == ann.index_id) {
-      col.ann_info = ann;
-    }
-    return col;
-  };
+void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
+  irs::AnnFieldsByColumn anns;
+  anns[ann.column_id].push_back(ann.index_id);
+  opts.fields = tests::FieldOptions(
+    [ann = std::move(ann)](irs::field_id id) {
+      irs::ColumnOptions col;
+      if (id == ann.index_id) {
+        col.ann_info = ann;
+      }
+      return col;
+    },
+    DEFAULT_ROW_GROUP_SIZE, std::move(anns));
 }
 
-irs::IndexWriterOptions MakeWriterOptions(irs::VectorMetric metric,
-                                          irs::VectorQuantization quant,
-                                          uint32_t nb_bits = 0,
-                                          uint32_t d = kDim) {
-  auto opts = irs::tests::DefaultWriterOptions();
+tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,
+                                      irs::VectorQuantization quant,
+                                      uint32_t nb_bits = 0, uint32_t d = kDim) {
+  tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
                  .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
@@ -138,24 +140,19 @@ void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
             /*count=*/1);
 }
 
-irs::CompositeReader BuildIndex(const tests::IndexDir& dir,
-                                const std::vector<std::vector<float>>& vecs,
-                                irs::VectorMetric metric,
-                                irs::VectorQuantization quant,
-                                uint32_t nb_bits = 0) {
-  auto writer = tests::IndexWriter::Make(
-    dir, tests::kOmCreate, MakeWriterOptions(metric, quant, nb_bits));
-  EXPECT_NE(nullptr, writer);
-  {
-    auto trx = writer->GetBatch();
-    for (const auto& vec : vecs) {
-      auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vec);
-    }
-    trx.Commit();
+tests::Reader BuildIndex(const tests::IndexDir& dir,
+                         const std::vector<std::vector<float>>& vecs,
+                         irs::VectorMetric metric,
+                         irs::VectorQuantization quant, uint32_t nb_bits = 0) {
+  dir.Clear();
+  const auto options = MakeWriterOptions(metric, quant, nb_bits);
+  auto writer = dir.Session(options);
+  for (const auto& vec : vecs) {
+    auto doc = writer.Insert();
+    WriteVectorAt(*doc.Columns(), doc.DocId(), vec);
   }
-  writer->RefreshCommit();
-  return writer->GetSnapshot();
+  dir.Commit(writer);
+  return dir.Read();
 }
 
 irs::ByVectorSimilarity MakeKnnFilter(const std::vector<float>& query,
@@ -198,7 +195,7 @@ std::vector<irs::doc_id_t> BruteForceTopK(
   return out;
 }
 
-std::vector<irs::doc_id_t> RunKnn(const irs::CompositeReader& reader,
+std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
                                   irs::ByVectorSimilarity& filter,
                                   size_t k = 128) {
   irs::VectorSimilarityScorer scorer;
@@ -276,7 +273,7 @@ class HnswIndexTest : public ::testing::TestWithParam<HnswParam> {
   irs::VectorQuantization Quant() const { return std::get<1>(GetParam()).kind; }
   uint32_t NbBits() const { return std::get<1>(GetParam()).nb_bits; }
 
-  irs::IndexWriterOptions WriterOptions() const {
+  tests::IndexOptions WriterOptions() const {
     return MakeWriterOptions(Metric(), Quant(), NbBits());
   }
 
@@ -300,14 +297,12 @@ TEST_P(HnswIndexTest, RecallAgainstBruteForce) {
                       TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
   ASSERT_EQ(1U, reader.size());
-  ASSERT_EQ(kRows, reader.docs_count());
+  ASSERT_EQ(kRows, reader.Docs());
 
-  const auto* ann = (reader)[0].Ann(kVec);
-  ASSERT_NE(nullptr, ann);
-  ASSERT_EQ(irs::AnnKind::Hnsw, ann->Kind());
-  ASSERT_EQ(kDim, ann->Dim());
-  ASSERT_FALSE(ann->Empty());
-  ASSERT_TRUE(ann->SupportsFilter());
+  const auto* hnsw = (reader)[0].Hnsw(kVec);
+  ASSERT_NE(nullptr, hnsw);
+  ASSERT_EQ(kDim, hnsw->Header().d);
+  ASSERT_EQ(kRows, hnsw->Header().rows);
 
   size_t total_hits = 0;
   size_t matched = 0;
@@ -339,7 +334,7 @@ TEST_P(HnswIndexTest, RecallAcrossManyRowBatches) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, metric, Quant(), NbBits());
-  ASSERT_EQ(kRows, reader.docs_count());
+  ASSERT_EQ(kRows, reader.Docs());
 
   size_t total_hits = 0;
   size_t matched = 0;
@@ -374,26 +369,23 @@ TEST_P(HnswIndexTest, MergeReusesDonorGraph) {
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, WriterOptions());
-  ASSERT_NE(nullptr, writer);
+  const auto options = WriterOptions();
+  auto writer = dir.Session(options);
   for (const size_t bound : {kBig, kBig + kSmall}) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (size_t i = bound == kBig ? 0 : kBig; i < bound; ++i) {
       auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vecs[i]);
+      WriteVectorAt(*doc.Columns(), doc.DocId(), vecs[i]);
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  ASSERT_EQ(2U, writer->GetSnapshot().size());
+  ASSERT_EQ(2U, dir.Read().size());
 
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  auto merged = writer->GetSnapshot();
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            options);
+  auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
-  ASSERT_EQ(kBig + kSmall, merged.docs_count());
+  ASSERT_EQ(kBig + kSmall, merged.Docs());
 
   tests::IndexDir fresh_dir{irs::DuckDBEngine::Instance().instance(),
                             TestEnv::MemoryRoot()};
@@ -435,21 +427,19 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, WriterOptions());
-  ASSERT_NE(nullptr, writer);
+  const auto options = WriterOptions();
+  auto writer = dir.Session(options);
   const auto write_part = [&](size_t part) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (size_t i = 0; i < kNulls; ++i) {
       auto doc = trx.Insert();
-      WriteNullAt(*doc.GetColWriter(), doc.DocId(), 50.f);
+      WriteNullAt(*doc.Columns(), doc.DocId(), 50.f);
     }
     for (size_t i = part * kRows; i < (part + 1) * kRows; ++i) {
       auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vecs[i]);
+      WriteVectorAt(*doc.Columns(), doc.DocId(), vecs[i]);
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   };
   std::vector<irs::doc_id_t> docs(vecs.size());
   for (size_t i = 0; i < vecs.size(); ++i) {
@@ -458,7 +448,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   }
 
   const auto queries = MakeVectors(20, 43);
-  const auto check = [&](const irs::CompositeReader& reader, size_t count,
+  const auto check = [&](const tests::Reader& reader, size_t count,
                          std::string_view stage) {
     const std::span<const std::vector<float>> rows{vecs.data(), count};
     const std::span<const irs::doc_id_t> want_docs{docs.data(), count};
@@ -486,15 +476,14 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   };
 
   write_part(0);
-  auto flushed = writer->GetSnapshot();
+  auto flushed = dir.Read();
   ASSERT_EQ(1U, flushed.size());
   check(flushed, kRows, "flush");
 
   write_part(1);
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  auto merged = writer->GetSnapshot();
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            options);
+  auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
   check(merged, vecs.size(), "merge");
 }
@@ -515,26 +504,23 @@ TEST_P(HnswIndexTest, MergeOfManySourcesMatchesRebuild) {
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, WriterOptions());
-  ASSERT_NE(nullptr, writer);
+  const auto options = WriterOptions();
+  auto writer = dir.Session(options);
   for (size_t seg = 0; seg < kSegments; ++seg) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (size_t i = seg * kPerSegment; i < (seg + 1) * kPerSegment; ++i) {
       auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vecs[i]);
+      WriteVectorAt(*doc.Columns(), doc.DocId(), vecs[i]);
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  ASSERT_EQ(kSegments, writer->GetSnapshot().size());
+  ASSERT_EQ(kSegments, dir.Read().size());
 
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  auto merged = writer->GetSnapshot();
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            options);
+  auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
-  ASSERT_EQ(kRows, merged.docs_count());
+  ASSERT_EQ(kRows, merged.Docs());
 
   tests::IndexDir fresh_dir{irs::DuckDBEngine::Instance().instance(),
                             TestEnv::MemoryRoot()};
@@ -577,7 +563,8 @@ TEST_P(HnswIndexTest, SerializedGraphSurvivesReopen) {
   auto filter = MakeKnnFilter(vecs[0], metric, Quant(), 64);
   const auto first = RunKnn(reader, filter);
   ASSERT_FALSE(first.empty());
-  auto reopened = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reopened_dir = dir.Reopen();
+  auto reopened = reopened_dir.Read();
   auto filter2 = MakeKnnFilter(vecs[0], metric, Quant(), 64);
   const auto second = RunKnn(reopened, filter2);
   EXPECT_EQ(first, second);
@@ -607,17 +594,17 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
                       TestEnv::MemoryRoot()};
   auto reader = BuildIndex(dir, vecs, Metric(), Quant(), NbBits());
   const auto& segment = (reader)[0];
-  const auto& built =
-    static_cast<const irs::HnswIndex&>(*segment.Ann(kVec)).Header();
+  const auto& built = segment.Hnsw(kVec)->Header();
 
-  const auto name = irs::FileName(segment.Meta().name, irs::kIdxFormatExt);
+  const auto name =
+    irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt);
+  ASSERT_EQ(1U, reader.size());
+  const auto sizes =
+    segment.Base().Files().sizes[irs::KindIndex(irs::kIdxFile)];
   auto bytes = dir.ReadWhole(name);
-  duckdb::MemoryReader trailer{irs::bytes_view{bytes}.substr(
-    bytes.size() - irs::format_utils::kTrailerLen)};
-  trailer.Read<uint32_t>();
-  const auto footer_len = trailer.Read<uint32_t>();
+  ASSERT_EQ(sizes.file, bytes.size());
   absl::c_fill_n(bytes,
-                 bytes.size() - irs::format_utils::kTrailerLen - footer_len,
+                 bytes.size() - irs::format_utils::kFooterCrcLen - sizes.footer,
                  irs::byte_type{0});
   tests::IndexDir zeroed{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
@@ -626,10 +613,12 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
     out->WriteData(bytes.data(), bytes.size());
     out->Close();
   }
-  const irs::IdxReader idx{zeroed.Fs(), zeroed.Root(), segment.Meta().name,
-                           true, nullptr};
-  const auto& header =
-    static_cast<const irs::HnswIndex&>(*idx.Ann(kVec)).Header();
+  irs::SegmentFileSizes files{};
+  files[irs::KindIndex(irs::kIdxFile)] = sizes;
+  const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
+                              zeroed.Root(), irs::FileName(segment.Id()),
+                              files,         zeroed.Directory()->Hnsw()};
+  const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
   EXPECT_EQ(Quant(), header.quant);
@@ -654,14 +643,22 @@ void ThreadsFor(size_t count, absl::FunctionRef<void(size_t)> body) {
 }
 
 struct WideGraph {
-  irs::CompositeReader reader;
+  tests::Reader reader;
   uint64_t idx_bytes = 0;
 };
 
+irs::Workers TestWorkers() {
+  return {
+    .scheduler = duckdb::TaskScheduler::GetScheduler(
+      irs::DuckDBEngine::Instance().instance()),
+    .width = 4,
+  };
+}
+
 WideGraph BuildWideGraph(const tests::IndexDir& dir,
                          const std::vector<std::vector<float>>& vecs,
-                         const irs::AnnBuildEnv& env) {
-  auto opts = irs::tests::DefaultWriterOptions();
+                         const irs::Workers& workers) {
+  tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
                  .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
@@ -672,24 +669,22 @@ WideGraph BuildWideGraph(const tests::IndexDir& dir,
                  .m = 2048,
                  .ef_construction = 2048,
                });
-  opts.ann_env = &env;
-  auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate, opts);
-  EXPECT_NE(nullptr, writer);
+  opts.workers = &workers;
+  auto writer = dir.Session(opts);
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& vec : vecs) {
       auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vec);
+      WriteVectorAt(*doc.Columns(), doc.DocId(), vec);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
-  WideGraph built{.reader = writer->GetSnapshot()};
-  built.idx_bytes =
-    dir
-      .Open(irs::FileName(built.reader[0].Meta().name, irs::kIdxFormatExt),
-            duckdb::MappedFileAccess::NORMAL)
-      ->GetSize();
+  dir.Commit(writer);
+  WideGraph built{.reader = dir.Read()};
+  built.idx_bytes = dir
+                      .Open(irs::FileName(irs::FileName(built.reader[0].Id()),
+                                          irs::kIdxFormatExt),
+                            duckdb::MappedFileAccess::NORMAL)
+                      ->GetSize();
   return built;
 }
 
@@ -698,33 +693,19 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
     GTEST_SKIP() << "this build has no fault injection";
   }
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto pool = yaclib::MakeFairThreadPool(4);
-  absl::Cleanup stop = [&] {
-    pool->SoftStop();
-    pool->Wait();
-  };
-  std::atomic<uint32_t> held{0};
-  const auto acquire = [&](uint32_t want, uint32_t) {
-    held.fetch_add(want);
-    return want;
-  };
-  const auto release = [&](uint32_t n) { held.fetch_sub(n); };
-  const irs::AnnBuildEnv env{
-    .executor = *pool, .acquire = acquire, .release = release};
+  const auto workers = TestWorkers();
   const auto vecs = MakeVectors(2000, 29);
   const tests::IndexDir raw_dir{irs::DuckDBEngine::Instance().instance(),
                                 TestEnv::MemoryRoot()};
-  const auto raw = BuildWideGraph(raw_dir, vecs, env);
+  const auto raw = BuildWideGraph(raw_dir, vecs, workers);
   duckdb::FaultPoints::Disarm(kRawGraph);
   const tests::IndexDir packed_dir{irs::DuckDBEngine::Instance().instance(),
                                    TestEnv::MemoryRoot()};
-  const auto packed = BuildWideGraph(packed_dir, vecs, env);
+  const auto packed = BuildWideGraph(packed_dir, vecs, workers);
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
-  EXPECT_EQ(held.load(), 0U);
 
-  const auto load = [](const irs::CompositeReader& reader) {
-    return static_cast<const irs::HnswIndex&>(*reader[0].Ann(kVec))
-      .Load(ThreadsFor);
+  const auto load = [](const tests::Reader& reader) {
+    return reader[0].Hnsw(kVec)->Load(ThreadsFor);
   };
   const auto from_raw = load(raw.reader);
   ASSERT_GT(raw.idx_bytes, 2 * irs::compression::kFrameBytes);
@@ -776,9 +757,9 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
     };
     duckdb::InputFileReader in{
       std::span<const duckdb::data_t>{bytes.data(), bytes.size()}};
-    ASSERT_SQL_ERROR(irs::HnswGraph::DeserializePacked(
-                       in, frames, irs::SerialFor, TestAlloc()),
-                     ERRCODE_DATA_CORRUPTED);
+    ASSERT_SQL_ERROR(
+      irs::HnswGraph::DeserializePacked(in, frames, irs::Serial, TestAlloc()),
+      ERRCODE_DATA_CORRUPTED);
   }
 }
 
@@ -786,9 +767,10 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   constexpr std::string_view kSegment = "corrupted";
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
+  irs::FileSizes sizes;
   {
     auto out = dir.Create(irs::FileName(kSegment, irs::kIdxFormatExt));
-    irs::format_utils::WriteFooter(
+    sizes.footer = irs::format_utils::WriteFooter(
       *out, TestAlloc(), [](duckdb::BinarySerializer& footer) {
         footer.WriteList(
           irs::kIdxFieldHnsw, "hnsw", 1,
@@ -823,11 +805,14 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
             });
           });
       });
+    sizes.file = out->Position();
     out->Close();
   }
-  ASSERT_SQL_ERROR(
-    (irs::IdxReader{dir.Fs(), dir.Root(), kSegment, true, nullptr}),
-    ERRCODE_DATA_CORRUPTED);
+  irs::SegmentFileSizes files{};
+  files[irs::KindIndex(irs::kIdxFile)] = sizes;
+  ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
+                                      files, dir.Directory()->Hnsw()}),
+                   ERRCODE_DATA_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -990,25 +975,21 @@ std::vector<std::vector<float>> MakeDecayingVectors(size_t n, uint32_t seed,
   return out;
 }
 
-std::vector<irs::HnswBases::Basis> SegmentBases(
-  const irs::CompositeReader& reader) {
+std::vector<irs::HnswBases::Basis> SegmentBases(const tests::Reader& reader) {
   std::vector<irs::HnswBases::Basis> out;
   for (const auto& segment : reader) {
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    out.push_back(ann->Load(irs::SerialFor)->rotation);
+    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial)->rotation);
   }
   return out;
 }
 
-void AppendBatch(tests::IndexWriter& writer,
+void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
                  std::span<const std::vector<float>> vecs) {
-  auto trx = writer.GetBatch();
   for (const auto& vec : vecs) {
-    auto doc = trx.Insert();
-    WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vec);
+    auto doc = writer.Insert();
+    WriteVectorAt(*doc.Columns(), doc.DocId(), vec);
   }
-  trx.Commit();
-  writer.RefreshCommit();
+  dir.Commit(writer);
 }
 
 irs::HnswBases::Basis TestBasis(std::span<const float> values) {
@@ -1165,22 +1146,21 @@ TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     {
-      auto writer = tests::IndexWriter::Make(
-        dir, tests::kOmCreate,
-        MakeWriterOptions(metric, irs::VectorQuantization::None, 0, kD));
-      ASSERT_NE(nullptr, writer);
-      AppendBatch(*writer, all.subspan(0, kBatch));
-      AppendBatch(*writer, all.subspan(kBatch, kBatch));
-      const auto flushed = SegmentBases(writer->GetSnapshot());
+      const auto options =
+        MakeWriterOptions(metric, irs::VectorQuantization::None, 0, kD);
+      auto writer = dir.Session(options);
+      AppendBatch(dir, writer, all.subspan(0, kBatch));
+      AppendBatch(dir, writer, all.subspan(kBatch, kBatch));
+      const auto flushed = SegmentBases(dir.Read());
       ASSERT_EQ(2U, flushed.size());
       ASSERT_NE(nullptr, flushed[0]);
       ASSERT_EQ(size_t{kD} * kD, flushed[0]->size());
       EXPECT_EQ(flushed[0], flushed[1]);
 
-      ASSERT_TRUE(writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-      writer->RefreshCommit();
-      const auto merged = writer->GetSnapshot();
+      dir.Merge(
+        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+        options);
+      const auto merged = dir.Read();
       ASSERT_EQ(1U, merged.size());
       EXPECT_EQ(flushed[0], SegmentBases(merged)[0]);
 
@@ -1198,15 +1178,15 @@ TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {
       EXPECT_GE(static_cast<double>(hits) / static_cast<double>(total), 0.95)
         << "metric " << static_cast<int>(metric);
     }
-    auto writer = tests::IndexWriter::Make(
-      dir, tests::kOmAppend,
+    const auto reopened = dir.Reopen();
+    auto writer = reopened.Session(
       MakeWriterOptions(metric, irs::VectorQuantization::None, 0, kD));
-    ASSERT_NE(nullptr, writer);
-    const auto loaded = SegmentBases(writer->GetSnapshot());
+    const auto loaded = SegmentBases(reopened.Read());
     ASSERT_EQ(1U, loaded.size());
     ASSERT_NE(nullptr, loaded[0]);
-    AppendBatch(*writer, all.subspan(2 * kBatch, kBatch));
-    const auto appended = SegmentBases(writer->GetSnapshot());
+    AppendBatch(reopened, writer, all.subspan(2 * kBatch, kBatch));
+    const auto appended = SegmentBases(reopened.Read());
+
     ASSERT_EQ(2U, appended.size());
     EXPECT_EQ(loaded[0], appended[0]);
     EXPECT_EQ(loaded[0], appended[1]);
@@ -1220,22 +1200,19 @@ TEST(HnswPanoramaBasisTest, AMergeOfUnrotatedSegmentsTrainsABasis) {
   const std::span all{vecs};
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer = tests::IndexWriter::Make(
-    dir, tests::kOmCreate,
-    MakeWriterOptions(irs::VectorMetric::L2Sqr, irs::VectorQuantization::None,
-                      0, kD));
-  ASSERT_NE(nullptr, writer);
-  AppendBatch(*writer, all.subspan(0, kBatch));
-  AppendBatch(*writer, all.subspan(kBatch, kBatch));
-  const auto flushed = SegmentBases(writer->GetSnapshot());
+  const auto options = MakeWriterOptions(irs::VectorMetric::L2Sqr,
+                                         irs::VectorQuantization::None, 0, kD);
+  auto writer = dir.Session(options);
+  AppendBatch(dir, writer, all.subspan(0, kBatch));
+  AppendBatch(dir, writer, all.subspan(kBatch, kBatch));
+  const auto flushed = SegmentBases(dir.Read());
   ASSERT_EQ(2U, flushed.size());
   EXPECT_EQ(nullptr, flushed[0]);
   EXPECT_EQ(nullptr, flushed[1]);
 
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  const auto merged = SegmentBases(writer->GetSnapshot());
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            options);
+  const auto merged = SegmentBases(dir.Read());
   ASSERT_EQ(1U, merged.size());
   ASSERT_NE(nullptr, merged[0]);
   EXPECT_EQ(size_t{kD} * kD, merged[0]->size());
@@ -1251,25 +1228,22 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   const std::span all{vecs};
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer = tests::IndexWriter::Make(
-    dir, tests::kOmCreate, MakeWriterOptions(kMetric, kQuant, 0, kD));
-  ASSERT_NE(nullptr, writer);
-  AppendBatch(*writer, all.subspan(0, kBatch));
-  AppendBatch(*writer, all.subspan(kBatch, kBatch));
-  const auto flushed = SegmentBases(writer->GetSnapshot());
+  const auto options = MakeWriterOptions(kMetric, kQuant, 0, kD);
+  auto writer = dir.Session(options);
+  AppendBatch(dir, writer, all.subspan(0, kBatch));
+  AppendBatch(dir, writer, all.subspan(kBatch, kBatch));
+  const auto flushed = SegmentBases(dir.Read());
   ASSERT_EQ(2U, flushed.size());
   ASSERT_NE(nullptr, flushed[0]);
   EXPECT_EQ(flushed[0], flushed[1]);
-  for (const auto& segment : writer->GetSnapshot()) {
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    EXPECT_EQ(ann->Load(irs::SerialFor)->tails.size(),
+  for (const auto& segment : dir.Read()) {
+    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial)->tails.size(),
               size_t{kBatch} * irs::HnswCodeTails(kD));
   }
 
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  const auto merged = writer->GetSnapshot();
+  dir.Merge(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()),
+            options);
+  const auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
   EXPECT_EQ(flushed[0], SegmentBases(merged)[0]);
 
@@ -1764,28 +1738,14 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
 class HnswBuildWorkersTest
   : public ::testing::TestWithParam<irs::AnnInfo::Quantizer> {};
 
-TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
+TEST_P(HnswBuildWorkersTest, ParallelBuildFindsTheNearestRows) {
   constexpr size_t kRows = 6000;
   constexpr size_t kK = 10;
   const auto quant = GetParam();
   const auto vecs = MakeVectors(kRows, 11);
+  const auto workers = TestWorkers();
 
-  auto pool = yaclib::MakeFairThreadPool(4);
-  std::atomic<uint32_t> held{0};
-  std::atomic<uint32_t> top_ups{0};
-  const auto acquire = [&](uint32_t want, uint32_t have) -> uint32_t {
-    const uint32_t grant = have == 0 ? 1U : std::min(want, 3U);
-    if (have != 0 && grant != 0) {
-      top_ups.fetch_add(1);
-    }
-    held.fetch_add(grant);
-    return grant;
-  };
-  const auto release = [&](uint32_t n) { held.fetch_sub(n); };
-  const irs::AnnBuildEnv env{
-    .executor = *pool, .acquire = acquire, .release = release};
-
-  auto opts = irs::tests::DefaultWriterOptions();
+  tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
                  .kind = irs::AnnKind::Hnsw,
                  .index_id = kVec,
@@ -1796,26 +1756,21 @@ TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
                  .m = 8,
                  .ef_construction = 64,
                });
-  opts.ann_env = &env;
+  opts.workers = &workers;
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
+  auto writer = dir.Session(std::move(opts));
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& vec : vecs) {
       auto doc = trx.Insert();
-      WriteVectorAt(*doc.GetColWriter(), doc.DocId(), vec);
+      WriteVectorAt(*doc.Columns(), doc.DocId(), vec);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
-  const auto reader = writer->GetSnapshot();
-  ASSERT_EQ(kRows, reader.docs_count());
-  EXPECT_GT(top_ups.load(), 0U);
-  EXPECT_EQ(held.load(), 0U);
+  dir.Commit(writer);
+  const auto reader = dir.Read();
+  ASSERT_EQ(kRows, reader.Docs());
 
   size_t total_hits = 0;
   size_t matched = 0;
@@ -1830,8 +1785,6 @@ TEST_P(HnswBuildWorkersTest, BuildTakesWorkersAsTheyFreeUp) {
   }
   EXPECT_GE(static_cast<double>(matched) / static_cast<double>(total_hits),
             0.95);
-  pool->SoftStop();
-  pool->Wait();
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -1845,7 +1798,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
   constexpr size_t kRows = 3000;
   const auto vecs = MakeVectors(kRows, 17, kD);
   const auto link_quality = [&](irs::AnnInfo::Quantizer quant) {
-    auto opts = irs::tests::DefaultWriterOptions();
+    tests::IndexOptions opts;
     SetAnn(opts, irs::AnnInfo{
                    .kind = irs::AnnKind::Hnsw,
                    .index_id = kVec,
@@ -1858,15 +1811,12 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
                  });
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    auto writer =
-      tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
-    EXPECT_NE(nullptr, writer);
-    AppendBatch(*writer, vecs);
-    const auto reader = writer->GetSnapshot();
+    auto writer = dir.Session(std::move(opts));
+    AppendBatch(dir, writer, vecs);
+    const auto reader = dir.Read();
     EXPECT_EQ(1U, reader.size());
     const auto& segment = (reader)[0];
-    const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
-    const auto data = ann->Load(irs::SerialFor);
+    const auto data = segment.Hnsw(kVec)->Load(irs::Serial);
     const auto& graph = data->graph;
     size_t links = 0;
     size_t near = 0;

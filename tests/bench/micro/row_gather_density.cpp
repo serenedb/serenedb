@@ -30,12 +30,11 @@
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -140,7 +139,7 @@ std::string Key(uint64_t i) {
 
 struct Column {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   const irs::ColumnReader* col = nullptr;
   uint64_t windows = 0;
@@ -163,6 +162,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
@@ -182,10 +182,12 @@ std::unique_ptr<Column> Build(const Shape& shape) {
       cw.Append(pos, v, kWindow);
     }
     writer.Commit(c->windows * kWindow);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
   con.Query("SET force_compression = 'auto'");
-  c->reader = std::make_unique<irs::ColReader>(
-    CsDb(), c->fs, kRoot, kSegName, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  c->reader =
+    std::make_unique<irs::SegmentColumns>(CsDb(), c->fs, kRoot, kSegName, sizes,
+                                          duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);
@@ -193,10 +195,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   c->ctx = std::make_unique<irs::ReadContext>(*c->reader, TestAlloc());
   const auto blocks = c->col->DataBlocks();
-  std::fprintf(
-    stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n", shape.name,
-    shape.codec, static_cast<unsigned long long>(c->windows * kWindow),
-    blocks.size(), magic_enum::enum_name(blocks[0].codec->type).data());
+  std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
+               shape.name, shape.codec,
+               static_cast<unsigned long long>(c->windows * kWindow),
+               blocks.size(),
+               duckdb::CompressionTypeToString(blocks[0].codec->type).data());
   return c;
 }
 

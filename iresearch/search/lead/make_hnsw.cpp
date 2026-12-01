@@ -37,7 +37,7 @@ namespace {
 
 class HnswHits : public Node {
  public:
-  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(memory::ArenaVector<ScoreDoc>&& hits, const SegmentView& segment,
            const detail::ScoreArgs& args)
     : _hits{std::move(hits)} {
     _score = detail::PrepareBlockScorer(args, segment, detail::NoField(),

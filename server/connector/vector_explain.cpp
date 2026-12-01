@@ -114,16 +114,16 @@ void AddSearchParameters(const VectorScorerOptions& vs,
   }
 }
 
-irs::detail::RawRecipe StoredVectors(const irs::SubReader& segment,
+irs::detail::RawRecipe StoredVectors(const irs::SegmentView& segment,
                                      const VectorScorerOptions& vs) {
   const irs::detail::RawRecipe recipe{
     .column = segment.Column(vs.field_id),
-    .reader = segment.GetColReader(),
+    .reader = &segment.Base().Columns(),
     .query = vs.query_vector,
     .d = vs.dims,
     .metric = vs.metric,
   };
-  SDB_ASSERT(recipe.column && recipe.reader);
+  SDB_ASSERT(recipe.column);
   return recipe;
 }
 
@@ -167,7 +167,7 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
 }
 
 DistanceExplainer::DistanceExplainer(irs::TrackedAllocator<> account,
-                                     const irs::SubReader& segment,
+                                     const irs::SegmentView& segment,
                                      const VectorScorerOptions& vs,
                                      std::string_view column)
   : _budget{account},
@@ -176,7 +176,7 @@ DistanceExplainer::DistanceExplainer(irs::TrackedAllocator<> account,
     _reader{StoredVectors(segment, vs), irs::TrackedAllocator<>{_budget}} {
   const auto& stored = *segment.Column(vs.field_id);
   if (irs::detail::MayHaveNullRows(stored)) {
-    _validity.emplace(*segment.GetColReader(), stored,
+    _validity.emplace(segment.Base().Columns(), stored,
                       irs::TrackedAllocator<>{_budget});
   }
 }

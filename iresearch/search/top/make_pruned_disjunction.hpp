@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
@@ -46,13 +46,12 @@ template<bool kExcludes, typename Leaf, typename P = NoPins, typename Init>
 Root::ptr MakeDisjunctionOf(
   Init& init, size_t size, uint64_t postings,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx) {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx) {
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if constexpr (kExcludes) {
     if (!excludes.empty() || !exclude_filters.empty()) {
-      const auto candidates =
-        std::min<uint64_t>(postings, segment.docs_count());
+      const auto candidates = std::min<uint64_t>(postings, segment.Docs());
       return irs::detail::BuildBlockExcludes<Root::ptr, P>(
         ctx.memory, excludes, exclude_filters, nullptr, segment, candidates,
         candidates, [&]<typename Exclude>(auto&& negated) -> Root::ptr {
@@ -76,8 +75,9 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   std::span<const Term> terms, std::span<const QueryBuilder::ptr> filters,
   irs::detail::Terms uniformity, const TermReader* field, const Scorer* scorer,
   score_t boost, std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx, ScoreMergeType merge, uint32_t min_match) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx, ScoreMergeType merge,
+  uint32_t min_match) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   SDB_ASSERT(min_match != 0);
   SDB_ASSERT(kExcludes || (excludes.empty() && exclude_filters.empty()));
@@ -104,11 +104,11 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
       const auto* const doc = irs::detail::DocOf(own);
-      members.push_back(
-        Resolve<P>(*doc, [&]<typename Input> -> UnionMember::ptr {
+      members.push_back(Resolve<P>(
+        irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
           return ctx.memory.Make<TermUnionMember<Input>>(
-            posting.state.cookie, *doc, irs::detail::LayoutOf(own), segment,
-            own, posting.Args(ctx.memory, &ctx.fetcher));
+            posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
+            posting.Args(ctx.memory, &ctx.fetcher));
         }));
       costs.push_back(posting.state.cookie.docs_count);
       postings += costs.back();
@@ -129,16 +129,16 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
     return MakeDisjunctionOf<kExcludes, ErasedUnionLeaf, P>(
       init, members.size(), postings, excludes, exclude_filters, segment, ctx);
   }
-  const auto* const doc =
-    irs::detail::DocOf(irs::detail::FieldOf(terms.front(), field));
-  return Resolve<P>(*doc, [&]<typename Input> -> Root::ptr {
+  const auto& lead = irs::detail::FieldOf(terms.front(), field);
+  const auto* const doc = irs::detail::DocOf(lead);
+  return Resolve<P>(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedDisj<Input>;
     const auto init = [&](Leaf& leaf, size_t i) {
       const auto posting =
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, *doc, irs::detail::LayoutOf(own),
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(ctx.memory, &ctx.fetcher));
       return posting.state.cookie.docs_count;
     };

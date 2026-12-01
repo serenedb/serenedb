@@ -28,9 +28,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -48,10 +48,9 @@ class Vector;
 
 namespace irs {
 
-class ColReader;
 class ColumnReader;
 class ReadContext;
-class IdxWriter;
+class IndexWriter;
 class IvfTermIterator;
 
 using ClusterCentroids =
@@ -133,25 +132,18 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   mutable std::unique_ptr<IvfTermIterator> _it;
 };
 
-class IvfWriter final : public AnnWriter {
+class IvfWriter final {
  public:
   IvfWriter(AnnInfo info, TrackedAllocator<> alloc);
 
-  ~IvfWriter() final;
+  ~IvfWriter();
 
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
+  void Compute(const ColumnReader& col, ReadContext& ctx);
 
-  bool Empty() const noexcept final { return !_built; }
-
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
-
-  void Flush() final;
-
-  VectorMetric Metric() const noexcept { return _info.metric; }
+  void Flush(IndexWriter& index);
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const ColReader& col_reader) final;
+                                       const SegmentColumns& col_reader);
 
  private:
   struct Result {
@@ -159,6 +151,7 @@ class IvfWriter final : public AnnWriter {
     BuiltIvf data;
   };
 
+  TrackedAllocator<> _alloc;
   AnnInfo _info;
   Result _result;
   bool _built = false;

@@ -45,7 +45,7 @@ struct ClusterFeed {
   bool has_centroids;
 
   using Args =
-    std::tuple<PlanMemory&, const PostingMeta&, const duckdb::InputFile&,
+    std::tuple<PlanMemory&, const PostingMeta&, const duckdb::InputFile*,
                QuantizerReader::ptr, VectorBlockReader, uint32_t>;
 
   Args operator()(size_t c) const {
@@ -58,7 +58,7 @@ struct ClusterFeed {
     pay.Reset(state->pay_starts[c]);
     return Args{*memory,
                 state->cookies[c],
-                *detail::DocOf(*state->reader),
+                detail::DocOf(*state->reader),
                 std::move(quantizer),
                 std::move(pay),
                 state->pay_lanes[c]};
@@ -83,7 +83,6 @@ auto ResolveClusters(PlanMemory& memory, const Query& query, Emit&& emit) {
   const auto& state = query.State();
   SDB_ASSERT(state.reader != nullptr);
   SDB_ASSERT(state.payload);
-  SDB_ASSERT(detail::DocOf(*state.reader) != nullptr);
   SDB_ASSERT(!state.cookies.empty());
 
   const ClusterFeed feed{.memory = &memory,
@@ -92,7 +91,7 @@ auto ResolveClusters(PlanMemory& memory, const Query& query, Emit&& emit) {
                                           state.cookies.size() * state.d};
   const auto count = state.cookies.size();
 
-  return Resolve(*detail::DocOf(*state.reader), [&]<typename InputType>() {
+  return Resolve(detail::DocOf(*state.reader), [&]<typename InputType>() {
     return emit.template operator()<VectorCluster<InputType, Gate>>(count,
                                                                     feed);
   });

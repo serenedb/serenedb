@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/lead/impl.hpp"
@@ -27,7 +27,7 @@
 
 namespace irs::lead {
 
-Node::ptr MakeAllScored(PlanMemory& memory, const SubReader& segment,
+Node::ptr MakeAllScored(PlanMemory& memory, const SegmentView& segment,
                         score_t score) {
   using Node = ConstantScored<AllDocs>;
   return memory.Make<Impl<Node>>(memory, score, segment);

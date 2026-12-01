@@ -37,7 +37,7 @@
 namespace irs {
 
 class NGramSimilarityQuery;
-struct SubReader;
+class SegmentView;
 struct TermReader;
 
 }  // namespace irs

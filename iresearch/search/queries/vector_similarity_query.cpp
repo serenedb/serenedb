@@ -22,21 +22,17 @@
 
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-void RerankExactDistances(PlanMemory& memory, const SubReader& segment,
+void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
-  const auto* col_reader = segment.GetColReader();
-  if (!col_reader) {
-    return;
-  }
-  detail::RawVectorReader reader{vector_column, *col_reader, d,
+  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d,
                                  memory.Allocator()};
   reader.SetQuery(query, metric);
   memory::ArenaVector<doc_id_t> docs(hits.size(), memory.Scratch());

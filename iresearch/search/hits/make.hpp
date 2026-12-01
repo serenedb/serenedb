@@ -24,7 +24,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/index_meta.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/detail/window_set.hpp"

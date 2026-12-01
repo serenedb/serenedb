@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -145,7 +145,7 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const DocsContext& ctx,
+                            const SegmentView& segment, const DocsContext& ctx,
                             ScoreMergeType) {
     return posting.state.cookie.docs_count == 1
              ? MakeSinglePostingDocs(ctx.memory, posting)
@@ -153,24 +153,24 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const ScoredContext& ctx,
-                            ScoreMergeType merge) {
+                            const SegmentView& segment,
+                            const ScoredContext& ctx, ScoreMergeType merge) {
     return posting.state.cookie.docs_count == 1
              ? MakeSinglePostingScored(posting, segment, ctx.scored, merge)
              : MakePostingScored(posting, segment, ctx.scored, merge);
   }
 
-  static Result MakeAll(const SubReader& segment, const DocsContext& ctx,
+  static Result MakeAll(const SegmentView& segment, const DocsContext& ctx,
                         ScoreMergeType, score_t) {
     return MakeAllDocs(ctx.memory, segment);
   }
 
-  static Result MakeAll(const SubReader& segment, const ScoredContext& ctx,
+  static Result MakeAll(const SegmentView& segment, const ScoredContext& ctx,
                         ScoreMergeType merge, score_t absorbed) {
     return MakeAllScored(MemoryOf(ctx), segment, merge, absorbed);
   }
 
-  static Result MakeLiveDocs(PlanMemory& memory, const SubReader& segment);
+  static Result MakeLiveDocs(PlanMemory& memory, const SegmentView& segment);
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;

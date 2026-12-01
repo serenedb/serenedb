@@ -32,16 +32,15 @@
 #include <duckdb/common/query_context.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <memory>
 #include <string>
@@ -211,7 +210,7 @@ struct Seg {
   explicit Seg(Shape shape) : root{SegPath(shape).string()} {}
 
   std::string root;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -238,7 +237,7 @@ void PrintHash(Shape shape, const Seg& seg) {
   }
   const auto file = irs::ReadWhole<irs::bstring>(
     duckdb::QueryContext{}, duckdb::FileSystem::GetFileSystem(CsDb()),
-    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg)));
+    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
   HashBlocks(*seg.col, file, hash);
   std::fprintf(stderr, "hash shape%d %016llx\n", static_cast<int>(shape),
@@ -253,7 +252,7 @@ void PrintSegmentInfo(const Seg& seg, const irs::ColumnReader& col,
   irs::BlockWindow window{};
   uint64_t row = 0;
   for (const auto& block : col.DataBlocks()) {
-    std::string key{magic_enum::enum_name(block.codec->type)};
+    std::string key{duckdb::CompressionTypeToString(block.codec->type)};
     if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
       window = col.Locate(row, window);
       auto segment = col.OpenSegment(window.block, ctx);
@@ -291,8 +290,10 @@ const Seg& GetSeg(Shape shape) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   irs::FileTracker tracker{fs, slot->root, kSeg};
   Write(tracker, GetData(shape));
-  slot->reader = std::make_unique<irs::ColReader>(
-    CsDb(), fs, slot->root, kSeg, true, duckdb::MappedFileAccess::RANDOM);
+  slot->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), fs, slot->root, kSeg,
+    tracker.Files()[irs::KindIndex(irs::kColFile)],
+    duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");

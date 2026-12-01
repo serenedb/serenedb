@@ -44,6 +44,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   using Base::_last;
   using Base::_left_in_leaf;
   using Base::_left_in_list;
+  using Base::_len;
   using Base::_provider;
   using Base::_score;
   using Base::_threshold;
@@ -68,17 +69,16 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   PrunedPosting(PrunedPosting&&) = delete;
   PrunedPosting& operator=(PrunedPosting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
       _doc = doc_limits::min() + meta.doc_delta;
     }
-    _least_score =
-      irs::detail::DensePosting(meta.docs_count, segment.docs_count())
-        ? std::numeric_limits<score_t>::max()
-        : BoundScore({.freq = 1, .norm = 1});
+    _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
+                     ? std::numeric_limits<score_t>::max()
+                     : BoundScore({.freq = 1, .norm = 1});
     if (_walk.Armed()) {
       _most_freq = _walk.Index().Root().freq;
     }
@@ -185,15 +185,12 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       auto* first = end - _left_in_leaf;
       auto* stop = end;
       if (*first < min) [[unlikely]] {
-        do {
-          ++first;
-        } while (first != stop && *first < min);
+        first = ScanNotBelow(first, stop, min);
       }
       const bool straddles = _last >= max;
       if (straddles) [[unlikely]] {
-        while (stop != first && stop[-1] >= max) {
-          --stop;
-        }
+        stop =
+          LeafLowerBound<doc_limits::kBlockSize>(end - _len, end, first, max);
       }
       _left_in_leaf = static_cast<uint32_t>(end - stop);
       if (stop != first) {

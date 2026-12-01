@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 
@@ -34,7 +34,7 @@ namespace irs {
 
 class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
  public:
-  TokenPhraseQuery(const SubReader& segment, const TermReader& reader,
+  TokenPhraseQuery(const SegmentView& segment, const TermReader& reader,
                    QueryBuilder::ptr&& approx,
                    ByPhraseOptions::TokenizerFactory tokenizer,
                    const ColumnReader& column, const ByPhraseOptions& phrase,

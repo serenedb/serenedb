@@ -38,7 +38,7 @@ class AllTermsVisitor : public FilterVisitor, util::Noncopyable {
                   uint32_t thread, const byte_type* stats) noexcept
     : _state{state}, _collector{collector}, _stats{stats}, _thread{thread} {}
 
-  void Prepare(const SubReader&, const TermReader& field,
+  void Prepare(const SegmentView&, const TermReader& field,
                TermIterator& terms) noexcept final {
     _state.Prepare(&field);
 

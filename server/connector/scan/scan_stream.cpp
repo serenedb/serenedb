@@ -20,15 +20,15 @@
 
 #include <algorithm>
 #include <duckdb/common/fault_points.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/hits/make.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
+#include "connector/column_id.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "connector/search_pk_lookup.h"
 
 namespace sdb::connector {
 namespace {
@@ -40,7 +40,7 @@ bool Resumes(const ScanGlobalState& g, const StreamLocalState& l) noexcept {
 
 void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
   const auto seg_idx = l.unit.seg;
-  const auto& seg = (*g.reader)[seg_idx];
+  const auto& seg = g.reader[seg_idx];
   const bool resume = Resumes(g, l);
   const auto rows = g.RowsOf(l.unit);
   l.next_row = rows.begin;
@@ -48,14 +48,14 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
   l.unit_done = false;
   l.started = true;
   if (!resume) {
-    if (g.needs_lookup && !SegmentPkColumn(*g.reader, seg_idx).second) {
+    if (g.needs_lookup && !seg.Column(kGeneratedPKId)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("inverted-index segment has no stored PK column but the "
                 "query needs to map hits back to source rows"));
     }
     SDB_ASSERT(l.hit_batcher->Empty());
-    l.hit_batcher->BeginSegment(seg_idx, seg.GetColReader(), g.client_context,
+    l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
                                 &l.filter_states, l.seg_cls.active);
   } else if (!g.remote) {
     l.unit_done = !l.root;
@@ -111,7 +111,7 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
   auto* docs = batcher.WindowHead();
   auto* scores = l.scored ? batcher.ScoreHead() : nullptr;
   duckdb::idx_t kept = 0;
-  const auto& segment = (*g.reader)[l.unit.seg];
+  const auto& segment = g.reader[l.unit.seg];
   uint64_t row = 0;
   auto position = g.segments[l.unit.seg].first_row;
   for (duckdb::idx_t i = 0; i != n; ++i) {

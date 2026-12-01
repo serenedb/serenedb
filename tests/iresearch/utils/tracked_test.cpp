@@ -44,8 +44,9 @@
 #include <iresearch/formats/column/codecs/text/fsst.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/ann/shared_floor.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/compiled_phrase.hpp>
@@ -67,7 +68,6 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
-#include "index/test_index_writer.hpp"
 #include "index_dir.hpp"
 #include "tests_shared.hpp"
 
@@ -76,27 +76,20 @@ namespace {
 constexpr size_t kMiB = size_t{1} << 20;
 constexpr irs::field_id kName = 1;
 
-irs::CompositeReader BuildTermIndex(const tests::IndexDir& dir,
-                                    irs::doc_id_t n) {
-  auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-  EXPECT_NE(nullptr, writer);
-  {
-    auto trx = writer->GetBatch();
-    for (irs::doc_id_t i = 0; i < n; ++i) {
-      const duckdb::string_t value{i % 3 == 0 ? "b" : "a", 1};
-      auto doc = trx.Insert();
-      const auto d = doc.DocId();
-      EXPECT_TRUE(doc.WithField(
-        kName, irs::StringLayout::kStrings, irs::IndexFeatures::Freq,
-        [&](irs::FieldInverter& field) {
-          return field.InvertKeywords([&](auto&& emit) { emit(value, d); });
-        }));
-    }
-    trx.Commit();
+tests::Reader BuildTermIndex(const tests::IndexDir& dir, irs::doc_id_t n) {
+  auto session = dir.Session();
+  for (irs::doc_id_t i = 0; i < n; ++i) {
+    const duckdb::string_t value{i % 3 == 0 ? "b" : "a", 1};
+    auto doc = session.Insert();
+    const auto d = doc.DocId();
+    EXPECT_TRUE(doc.WithField(
+      kName, irs::StringLayout::kStrings, irs::IndexFeatures::Freq,
+      [&](irs::FieldInverter& field) {
+        return field.InvertKeywords([&](auto&& emit) { emit(value, d); });
+      }));
   }
-  writer->RefreshCommit();
-  return writer->GetSnapshot();
+  dir.Commit(session);
+  return dir.Read();
 }
 
 struct Counted : irs::memory::Managed {
@@ -137,11 +130,11 @@ TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
   if constexpr (irs::kArenaRewindFrees) {
     GTEST_SKIP();
   }
+  const auto& segment = irs::SegmentView::Empty();
   const auto base = TrackedMemory();
   {
     irs::QueryMemory query_memory;
     irs::PlanMemory plan_memory;
-    const auto& segment = irs::SubReader::empty();
     const auto build = [&] {
       irs::QueryBuilder::ptr query =
         query_memory.Make<irs::AllQuery>(segment, 1.f);

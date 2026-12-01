@@ -119,32 +119,50 @@ class SeekPostingsImpl : public SeekPostings {
   Leaf _leaf;
 };
 
+inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
+                                        std::string_view segment) {
+  const auto& files = dir.Tracker(segment).Files();
+  const auto open = [&](uint8_t kind) {
+    return files[irs::KindIndex(kind)].file == 0
+             ? nullptr
+             : dir.Open(irs::FileName(segment, kind),
+                        duckdb::MappedFileAccess::RANDOM);
+  };
+  return {
+    .doc = open(irs::kDocFile),
+    .pos = open(irs::kPosFile),
+    .pay = open(irs::kPayFile),
+  };
+}
+
 inline SeekPostings::ptr MakeSeekPostings(irs::PlanMemory& memory,
                                           const irs::PostingMeta& meta,
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,
                                           bool has_score_bounds) {
-  return irs::Resolve(*handles.doc, [&]<typename Input> -> SeekPostings::ptr {
-    if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
-      return memory
-        .Make<SeekPostings, SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
-          meta, *handles.doc, layout, has_score_bounds);
-    }
-    return irs::Resolve<irs::detail::BoundsAxis>(
-      has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
-        if (irs::IndexFeatures::None != (required & irs::IndexFeatures::Offs)) {
+  return irs::Resolve<irs::InputAxis>(
+    handles.doc, [&]<typename Input> -> SeekPostings::ptr {
+      if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
+        return memory.Make<SeekPostings,
+                           SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
+          meta, handles.doc, layout, has_score_bounds);
+      }
+      return irs::Resolve<irs::detail::BoundsAxis>(
+        has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
+          if (irs::IndexFeatures::None !=
+              (required & irs::IndexFeatures::Offs)) {
+            return memory.Make<
+              SeekPostings,
+              SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
+              meta, handles.doc, layout, *handles.pos, handles.pay);
+          }
           return memory.Make<
             SeekPostings,
-            SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
-            meta, *handles.doc, layout, *handles.pos, handles.pay);
-        }
-        return memory.Make<
-          SeekPostings,
-          SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
-          meta, *handles.doc, layout, *handles.pos, handles.pay);
-      });
-  });
+            SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
+            meta, handles.doc, layout, *handles.pos, handles.pay);
+        });
+    });
 }
 
 // Materialized rows over a classic mock TermIterator's postings; batch

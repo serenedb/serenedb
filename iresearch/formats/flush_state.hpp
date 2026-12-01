@@ -23,25 +23,27 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 
+#include "iresearch/formats/basic_term_reader.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/index/index_reader_options.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-struct NormProvider;
+class IndexWriter;
 
 struct FlushState {
   FileTracker& tracker;
-  // In-flight norm reader source (SegmentWriter during initial flush,
-  // null during merge). Posting writers consult it to read per-doc norms
-  // for score bounds while the segment is still being written.
-  const NormProvider* norms{};
+  const SegmentNorms* norms{};
   ScorerPtr scorer = nullptr;
   const size_t doc_count;
   IndexFeatures index_features{IndexFeatures::None};
+  IndexWriter* index = nullptr;
+  std::span<const BasicTermReader* const> clusters;
   TrackedAllocator<> alloc;
 };
 

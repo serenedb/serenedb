@@ -90,7 +90,7 @@ irs::TermClause Term(irs::field_id field, int64_t value) {
 
 class CountSingleValuedTest : public tests::IndexTestBase {
  protected:
-  void Build(tests::IndexWriter& writer) {
+  void Build(irs::SegmentSession& writer) {
     for (doc_id_t row = 0; row != kRows; ++row) {
       tests::Document doc;
       const auto add = [&](irs::field_id id, std::string_view name,
@@ -110,12 +110,12 @@ class CountSingleValuedTest : public tests::IndexTestBase {
       }
       ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
     }
-    writer.RefreshCommit();
+    dir().Commit(writer);
     _live.assign(kRows, true);
   }
 
-  void Remove(tests::IndexWriter& writer, int64_t lo, int64_t hi) {
-    const auto snapshot = writer.GetSnapshot();
+  void Remove(irs::SegmentSession& writer, int64_t lo, int64_t hi) {
+    const auto snapshot = dir().Read();
     const auto removal = Range(kUnique, lo, hi);
     tests::PreparedFilter prepared{*removal, snapshot};
     irs::DocRemovalBuilder builder;
@@ -125,8 +125,8 @@ class CountSingleValuedTest : public tests::IndexTestBase {
         builder.Add(i, docs->Value());
       }
     }
-    tests::Remove(writer, std::move(builder).Finish(snapshot));
-    writer.RefreshCommit();
+    dir().Remove(*std::move(builder).Finish(snapshot));
+    dir().Commit(writer);
     for (auto row = lo; row <= hi; ++row) {
       _live[row] = false;
     }
@@ -187,7 +187,7 @@ class CountSingleValuedTest : public tests::IndexTestBase {
     tests::PreparedFilter prepared{filter, reader};
     uint64_t actual = 0;
     for (size_t i = 0; i != reader.size(); ++i) {
-      const auto* mask = reader[i].docs_mask();
+      const auto* mask = reader[i].Deleted();
       auto docs = prepared.Execute(i);
       while (!irs::doc_limits::eof(docs->Next())) {
         actual += !mask || !mask->Contains(docs->Value());
@@ -201,7 +201,7 @@ class CountSingleValuedTest : public tests::IndexTestBase {
 
 TEST_P(CountSingleValuedTest, ranges_count_from_term_statistics) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   constexpr std::pair<int64_t, int64_t> kRanges[]{
     {0, 0},    {5, 5},       {0, 63},           {100, 4100},
     {0, 9000}, {4500, 9000}, {-5, kValues * 2}, {9500, 9600},
@@ -220,7 +220,7 @@ TEST_P(CountSingleValuedTest, ranges_count_from_term_statistics) {
 
 TEST_P(CountSingleValuedTest, prepared_queries_keep_disjoint_clauses) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   irs::BooleanFilter filter;
   for (const auto value : {1, 2, 3}) {
     filter.Add(Term(kSingle, value), irs::Occur::Should);
@@ -243,7 +243,7 @@ TEST_P(CountSingleValuedTest, prepared_queries_keep_disjoint_clauses) {
 
 TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   {
     SCOPED_TRACE("distinct terms");
     constexpr int64_t kIn[]{1, 2, 3, 5, 17, 77, 123, 4000, 8888, 9000};
@@ -296,7 +296,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
 
 TEST_P(CountSingleValuedTest, conjunctions_of_different_terms_are_empty) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   {
     irs::BooleanFilter filter;
     filter.Add(Term(kSingle, 5), irs::Occur::Must);
@@ -320,7 +320,7 @@ TEST_P(CountSingleValuedTest, conjunctions_of_different_terms_are_empty) {
 
 TEST_P(CountSingleValuedTest, negations_subtract_term_statistics) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   {
     SCOPED_TRACE("sparse range");
     irs::BooleanFilter filter;
@@ -354,8 +354,8 @@ TEST_P(CountSingleValuedTest, negations_subtract_term_statistics) {
 
 TEST_P(CountSingleValuedTest, deleted_documents_are_counted_out) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
-  Remove(*writer, 1000, 2999);
+  Build(writer);
+  Remove(writer, 1000, 2999);
   CheckCount(*Range(kSingle, 100, 4100), SingleIn(100, 4100));
   irs::BooleanFilter filter;
   for (const auto value : {1, 2, 3, 5, 17}) {
@@ -371,7 +371,7 @@ TEST_P(CountSingleValuedTest, deleted_documents_are_counted_out) {
 
 TEST_P(CountSingleValuedTest, dense_ranges_visit_the_documents_they_match) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   constexpr std::pair<int64_t, int64_t> kRanges[]{
     {10, 8990}, {0, 9000}, {-5, kValues * 2}, {4500, 9000}, {100, 120}};
   const auto check = [&] {
@@ -382,13 +382,13 @@ TEST_P(CountSingleValuedTest, dense_ranges_visit_the_documents_they_match) {
     }
   };
   check();
-  Remove(*writer, 1000, 2999);
+  Remove(writer, 1000, 2999);
   check();
 }
 
 TEST_P(CountSingleValuedTest, dense_ranges_estimate_their_exact_count) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   constexpr std::pair<int64_t, int64_t> kRanges[]{{10, 8990}, {3000, 9000}};
@@ -409,7 +409,7 @@ TEST_P(CountSingleValuedTest, dense_ranges_estimate_their_exact_count) {
 TEST_P(CountSingleValuedTest,
        ranges_run_as_their_complement_past_three_fifths) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   constexpr struct {
@@ -435,7 +435,7 @@ TEST_P(CountSingleValuedTest,
 
 TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
   auto writer = open_writer(tests::kOmCreate);
-  Build(*writer);
+  Build(writer);
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   constexpr struct {

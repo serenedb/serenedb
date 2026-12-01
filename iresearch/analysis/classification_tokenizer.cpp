@@ -61,7 +61,7 @@ ClassificationTokenizer::ClassificationTokenizer(const Options& options,
 
 template<TokenLayout Layout>
 bool ClassificationTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  fast_text::TextBuf text{std::string_view{raw.GetData(), raw.GetSize()}};
+  fast_text::TextBuf text{raw.AsView()};
   std::istream ss{&text};
   _predictions.clear();
   _model->predictLine(ss, _predictions, _top_k, static_cast<float>(_threshold));

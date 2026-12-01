@@ -65,8 +65,7 @@ bool StemmingTokenizer::DoFill(const duckdb::string_t& raw, Sink& sink) {
     sink.template Emit<Layout>(raw);
     return true;
   }
-  const auto stemmed =
-    dict::StemUncached(_stemmer.get(), {raw.GetData(), raw.GetSize()});
+  const auto stemmed = dict::StemUncached(_stemmer.get(), raw.AsView());
   if (!stemmed) {
     sink.template Emit<Layout>(raw);
     return true;

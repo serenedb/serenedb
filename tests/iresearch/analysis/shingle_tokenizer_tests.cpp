@@ -210,7 +210,7 @@ std::vector<TermInc> EmitWithInc(irs::analysis::Tokenizer& analyzer,
   std::vector<TermInc> out;
   uint32_t prev = 0;
   for (size_t i = 0; i < terms.size(); ++i) {
-    out.emplace_back(ToString(irs::AsBytesView(terms[i])), pos[i] - prev);
+    out.emplace_back(ToString(terms[i].AsBytesView()), pos[i] - prev);
     prev = pos[i];
   }
   return out;
@@ -226,8 +226,8 @@ std::vector<TermOffs> EmitWithOffs(irs::analysis::Tokenizer& analyzer,
   const auto terms = tokens.terms();
   std::vector<TermOffs> out;
   for (size_t i = 0; i != terms.size(); ++i) {
-    out.emplace_back(ToString(irs::AsBytesView(terms[i])),
-                     tokens.offs_start()[i], tokens.offs_end()[i]);
+    out.emplace_back(ToString(terms[i].AsBytesView()), tokens.offs_start()[i],
+                     tokens.offs_end()[i]);
   }
   return out;
 }

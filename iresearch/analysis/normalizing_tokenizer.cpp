@@ -194,7 +194,7 @@ Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
 template<TokenLayout Layout, typename Sink>
 bool NormalizingTokenizer::UnicodeEmit(const duckdb::string_t& raw,
                                        Sink& sink) {
-  const std::string_view input{raw.GetData(), raw.GetSize()};
+  const auto input = raw.AsView();
   sink.template EmitGrowable<Layout>(
     input.size(), [&](ArenaTerm& term) IRS_FORCE_INLINE {
       TermOutput output{term};
@@ -249,7 +249,7 @@ bool NormalizingTokenizer::DecomposedEmit(const duckdb::string_t& raw,
                                           Sink& sink) {
   constexpr auto kForm =
     F == NormForm::Nfkd ? sz_normal_form_nfkd_k : sz_normal_form_nfd_k;
-  std::string_view bytes{raw.GetData(), raw.GetSize()};
+  auto bytes = raw.AsView();
   if constexpr (C != Case::None) {
     ComposeInto<kForm>(bytes, _decompose_buf);
     bytes = _decompose_buf;

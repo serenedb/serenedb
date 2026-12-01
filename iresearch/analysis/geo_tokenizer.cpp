@@ -219,7 +219,7 @@ bool GeoPointTokenizer::resetWKB(duckdb::string_t wkb) {
     return true;
   }
   irs::geo::ShapeContainer shape;
-  if (!irs::geo::ParseShapeWKB({wkb.GetData(), wkb.GetSize()}, shape)) {
+  if (!irs::geo::ParseShapeWKB(wkb.AsView(), shape)) {
     return false;
   }
   if (shape.type() != irs::geo::ShapeContainer::Type::S2Point) {
@@ -372,7 +372,7 @@ bool GeoJsonTokenizer::resetWKB(duckdb::string_t wkb) {
     RestagePoint(_centroid);
     return true;
   }
-  if (!irs::geo::ParseShapeWKB({wkb.GetData(), wkb.GetSize()}, _shape)) {
+  if (!irs::geo::ParseShapeWKB(wkb.AsView(), _shape)) {
     return false;
   }
   if (_type == Type::Point &&

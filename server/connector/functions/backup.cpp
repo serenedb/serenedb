@@ -67,8 +67,7 @@ void PgBackupStartFunction(duckdb::DataChunk& args,
     }
     const auto& text = label.GetValue();
     out.WriteValue(backup::BackupSession::Instance().Begin(
-      context, {&conn, conn.GetBackendPid()},
-      std::string_view{text.GetData(), text.GetSize()}, conn.Progress()));
+      context, {&conn, conn.GetBackendPid()}, text.AsView(), conn.Progress()));
   }
 }
 

@@ -254,7 +254,7 @@ template<bool Reverse, bool SingleChar, bool NoReplacement>
 template<TokenLayout Layout>
 bool PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>::DoFill(
   duckdb::string_t raw, TokenSink& sink) {
-  const std::string_view value{raw.GetData(), raw.GetSize()};
+  const auto value = raw.AsView();
   if (value.empty()) {
     return true;
   }

@@ -948,8 +948,7 @@ void FillDeserializeContext(duckdb::ClientContext& client,
   context.client = &client;
   context.xml_option.reset();
   duckdb::Value value;
-  if (!client.TryGetCurrentSetting(duckdb::NoCheck, "TimeZone", value) ||
-      value.IsNull()) {
+  if (!client.TryGetCurrentSetting("TimeZone", value) || value.IsNull()) {
     context.session_calendar.reset();
     return;
   }

@@ -176,8 +176,7 @@ void BindOptions(duckdb::ClientContext& context, WithOptions& options,
       value = connector::ValidateSetting(context, name,
                                          constant->GetLiteral().ToValue());
     } else if (session_defaults) {
-      context.TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{name},
-                                   value);
+      context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
     } else {
       value = BuiltinSetting(*context.db, name);
     }
@@ -260,8 +259,7 @@ void ResetOptions(duckdb::ClientContext& context, WithOptions& options,
     if (const auto it = info.values.find(name); it != info.values.end()) {
       value = it->second;
     } else {
-      context.TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{name},
-                                   value);
+      context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
       info.values.emplace(name, value);
     }
     options[name] = OptionConstant(value);

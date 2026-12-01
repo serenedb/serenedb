@@ -846,10 +846,10 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
       return std::nullopt;
     }
     if (ic_catalog->attach_options.max_table_staleness_micros.IsValid()) {
-      auto schema = ic_catalog->GetSchema(
-        duckdb::NoCheck, ic_catalog->GetCatalogTransaction(context),
-        duckdb::Identifier{fp->catalog_ref->schema},
-        duckdb::OnEntryNotFound::RETURN_NULL);
+      auto schema =
+        ic_catalog->GetSchema(ic_catalog->GetCatalogTransaction(context),
+                              duckdb::Identifier{fp->catalog_ref->schema},
+                              duckdb::OnEntryNotFound::RETURN_NULL);
       if (!schema) {
         return std::nullopt;
       }

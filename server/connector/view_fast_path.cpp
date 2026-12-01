@@ -550,7 +550,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   }
   auto& entry =
     duckdb::Catalog::GetEntry(
-      duckdb::NoCheck, context, duckdb::CatalogType::TABLE_ENTRY,
+      context, duckdb::CatalogType::TABLE_ENTRY,
       duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
                             duckdb::Identifier{fp.catalog_ref->schema},
                             duckdb::Identifier{fp.catalog_ref->table}))

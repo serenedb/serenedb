@@ -145,8 +145,7 @@ const std::vector<BuiltinCollation>& Collations() {
     std::vector<const duckdb::CollateCatalogEntry*> entries;
     auto& system = duckdb::Catalog::GetSystemCatalog(db);
     system
-      .GetSchema(duckdb::NoCheck,
-                 duckdb::CatalogTransaction::GetSystemTransaction(db),
+      .GetSchema(duckdb::CatalogTransaction::GetSystemTransaction(db),
                  *system.GetDefaultSchema())
       .Scan(duckdb::CatalogType::COLLATION_ENTRY,
             [&](duckdb::CatalogEntry& entry) {

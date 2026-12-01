@@ -279,7 +279,7 @@ clickhouse::Client &ClickHouseConnection::GetClient() {
 clickhouse::Query ClickHouseConnection::MakeQuery(duckdb::ClientContext &context, const string &sql) {
 	clickhouse::Query query(sql);
 	Value timeout_val;
-	if (context.TryGetCurrentSetting(NoCheck, "ch_statement_timeout_millis", timeout_val) && !timeout_val.IsNull()) {
+	if (context.TryGetCurrentSetting("ch_statement_timeout_millis", timeout_val) && !timeout_val.IsNull()) {
 		auto ms = timeout_val.GetValue<uint64_t>();
 		if (ms > 0) {
 			// ClickHouse's max_execution_time is in (fractional) seconds; a per-query

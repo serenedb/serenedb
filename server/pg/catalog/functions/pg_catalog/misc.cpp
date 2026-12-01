@@ -692,8 +692,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                                            &caller);
     }
     duckdb::Value current;
-    const bool ok =
-      context.TryGetCurrentSetting(duckdb::NoCheck, setting, current);
+    const bool ok = context.TryGetCurrentSetting(setting, current);
     SDB_ASSERT(ok);
     return duckdb::Settings::FormatDisplayValue(context, current).ToString();
   };
@@ -1008,9 +1007,8 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto name = names[row];
     duckdb::Value value;
-    if (!name.IsValid() ||
-        !context.TryGetCurrentSetting(
-          duckdb::NoCheck, Identifier{name.GetValue().AsView()}, value)) {
+    if (!name.IsValid() || !context.TryGetCurrentSetting(
+                             Identifier{name.GetValue().AsView()}, value)) {
       writer.WriteNull();
       continue;
     }

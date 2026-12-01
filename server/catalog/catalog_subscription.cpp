@@ -470,7 +470,7 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
                 *row[1], "\" in different publications"));
     }
     auto table = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-      duckdb::NoCheck, context,
+      context,
       duckdb::QualifiedName::FromCatalogSchema(
         database, {duckdb::Identifier{*row[0]}}, duckdb::Identifier{*row[1]}),
       duckdb::OnEntryNotFound::RETURN_NULL);

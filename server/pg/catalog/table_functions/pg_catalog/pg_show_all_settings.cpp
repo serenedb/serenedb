@@ -117,8 +117,7 @@ struct Setting {
       auto& value = current.emplace();
       if (option && option->get_setting) {
         value = option->get_setting(context);
-      } else if (auto lookup =
-                   context.TryGetCurrentSetting(duckdb::NoCheck, name, value)) {
+      } else if (auto lookup = context.TryGetCurrentSetting(name, value)) {
         session = lookup.GetScope() == duckdb::SettingScope::LOCAL;
       }
     }

@@ -873,8 +873,7 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
 uint64_t SearchBackfillGroupBytes(duckdb::ClientContext& context) {
   duckdb::Value group_bytes;
   if (context.TryGetCurrentSetting(
-        duckdb::NoCheck, duckdb::Identifier{kSearchBackfillGroupBytesSetting},
-        group_bytes) &&
+        duckdb::Identifier{kSearchBackfillGroupBytesSetting}, group_bytes) &&
       !group_bytes.IsNull()) {
     return group_bytes.GetValue<uint64_t>();
   }

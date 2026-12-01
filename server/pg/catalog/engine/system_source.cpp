@@ -403,8 +403,7 @@ void SystemScan::VisitKey(
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> SystemScan::FindSchema(
   std::string_view name, SystemSchemas system) const {
-  auto schema = _database.GetSchema(duckdb::NoCheck, Transaction(),
-                                    duckdb::Identifier{name},
+  auto schema = _database.GetSchema(Transaction(), duckdb::Identifier{name},
                                     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!schema ||
       (schema->internal && (system == SystemSchemas::Skip ||

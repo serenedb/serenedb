@@ -96,8 +96,7 @@ duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
   duckdb::ClientContext& context) {
   auto& db_catalog = duckdb::Catalog::GetCatalog(
     context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  return db_catalog.GetSchema(duckdb::NoCheck, context,
-                              duckdb::Identifier{kEsSchema},
+  return db_catalog.GetSchema(context, duckdb::Identifier{kEsSchema},
                               duckdb::OnEntryNotFound::RETURN_NULL);
 }
 

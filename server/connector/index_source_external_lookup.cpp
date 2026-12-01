@@ -73,7 +73,7 @@ ExternalLookupIndexSource::ExternalLookupIndexSource(
   const auto& ref = *_fast_path.catalog_ref;
 
   auto& entry = duckdb::Catalog::GetEntry(
-                  duckdb::NoCheck, context, duckdb::CatalogType::TABLE_ENTRY,
+                  context, duckdb::CatalogType::TABLE_ENTRY,
                   duckdb::QualifiedName(duckdb::Identifier(ref.catalog),
                                         duckdb::Identifier(ref.schema),
                                         duckdb::Identifier(ref.table)))

@@ -58,7 +58,7 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 
 	Value binary_setting;
 	bool binary_as_blob =
-	    context.TryGetCurrentSetting(NoCheck, "ch_binary_as_blob", binary_setting) && BooleanValue::Get(binary_setting);
+	    context.TryGetCurrentSetting("ch_binary_as_blob", binary_setting) && BooleanValue::Get(binary_setting);
 	try {
 		if (!bind_data->catalog_alias.empty()) {
 			// The describe result is cached in the catalog (same trust model as its

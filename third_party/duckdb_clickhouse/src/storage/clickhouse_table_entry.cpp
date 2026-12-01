@@ -127,7 +127,7 @@ TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, uniq
 	// every filter in the local plan (nothing lands in table_filters), the escape
 	// hatch when a pushed rendering misbehaves.
 	Value filter_pushdown;
-	if (context.TryGetCurrentSetting(NoCheck, "ch_experimental_filter_pushdown", filter_pushdown)) {
+	if (context.TryGetCurrentSetting("ch_experimental_filter_pushdown", filter_pushdown)) {
 		function.filter_pushdown = BooleanValue::Get(filter_pushdown);
 	}
 	return function;

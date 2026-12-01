@@ -282,12 +282,12 @@ std::optional<RelationAccess> RelationByOid(
       {*relation}, &SystemPermissions(relation->system->SuperuserOnly())};
   }
   if (relation->view) {
-    auto schema = session.database
-                    ? session.database->GetSchema(
-                        duckdb::NoCheck, *session.transaction,
-                        duckdb::Identifier{relation->view->schema},
-                        duckdb::OnEntryNotFound::RETURN_NULL)
-                    : nullptr;
+    auto schema =
+      session.database
+        ? session.database->GetSchema(
+            *session.transaction, duckdb::Identifier{relation->view->schema},
+            duckdb::OnEntryNotFound::RETURN_NULL)
+        : nullptr;
     const auto entry = schema
                          ? FindMember(*session.transaction, *schema,
                                       duckdb::CatalogType::VIEW_ENTRY,

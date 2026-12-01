@@ -231,7 +231,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();
-    bound_where = where_binder.Bind(where_copy);
+    bound_where = where_binder.BindKey(where_copy);
   }
 
   const auto top = plan->GetColumnBindings();

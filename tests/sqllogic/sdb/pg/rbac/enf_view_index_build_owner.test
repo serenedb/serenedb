@@ -76,6 +76,14 @@ CREATE VIEW evi_s.plain AS SELECT id, body FROM evi_s.src;
 
 
 connection c_evi user=evi_owner password=evi_pw
+statement error
+CREATE INDEX evi_plain_mine ON evi_s.plain USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0) WHERE body = current_user;
+----
+db error: ERROR: Index keys cannot contain expressions with side effects. Function "current_user" is not immutable.
+
+
+connection c_evi user=evi_owner password=evi_pw
 statement ok
 CREATE INDEX evi_plain_idx ON evi_s.plain USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);

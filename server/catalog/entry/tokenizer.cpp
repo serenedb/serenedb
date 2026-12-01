@@ -79,16 +79,18 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
-  duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
+  duckdb::ClientContext& context, const duckdb::LogicalType& input,
+  const duckdb::Identifier& catalog, const duckdb::Identifier& schema) const {
   {
     const absl::ReaderMutexLock lock{&_mutex};
     if (const auto it = _by_input.find(input.id()); it != _by_input.end()) {
       return it->second;
     }
   }
-  auto pool = PoolOf(
-    duckdb::DatabaseInstance::GetDatabase(context),
-    connector::BindOptions(context, irs::analysis::Clone(_config), input));
+  auto pool =
+    PoolOf(duckdb::DatabaseInstance::GetDatabase(context),
+           connector::BindOptions(context, irs::analysis::Clone(_config), input,
+                                  catalog, schema));
   const absl::MutexLock lock{&_mutex};
   return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }

@@ -880,13 +880,16 @@ void CheckWithClause(const duckdb::named_parameter_map_t& with) {
 }
 
 irs::analysis::BoundTokenizerOptions BindAnyInput(
-  duckdb::ClientContext& context, const irs::analysis::TokenizerOptions& cfg) {
+  duckdb::ClientContext& context, const irs::analysis::TokenizerOptions& cfg,
+  const duckdb::SchemaCatalogEntry& schema) {
   std::exception_ptr text_refusal;
   for (const auto& input : {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
                             duckdb::LogicalType{duckdb::LogicalType::BLOB},
                             duckdb::LogicalType::GEOMETRY()}) {
     try {
-      return connector::BindOptions(context, irs::analysis::Clone(cfg), input);
+      return connector::BindOptions(context, irs::analysis::Clone(cfg), input,
+                                    schema.ParentCatalog().GetName(),
+                                    schema.name);
     } catch (const irs::SqlException&) {
       if (!text_refusal) {
         text_refusal = std::current_exception();
@@ -908,13 +911,15 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
 }
 
 void CompileTokenizer(duckdb::ClientContext& context,
+                      const duckdb::SchemaCatalogEntry& schema,
                       duckdb::CreateTokenizerInfo& info) {
   CheckWithClause(info.options);
   auto [cfg, definition] = connector::CompileTokenizerDefinition(
-    context, info.definition, std::move(info.parsed_definition));
+    context, schema.ParentCatalog().GetName(), info.definition,
+    std::move(info.parsed_definition));
   auto features = ParseFeatures(info.options, TypeNameOf(cfg));
 
-  const auto bound = BindAnyInput(context, cfg);
+  const auto bound = BindAnyInput(context, cfg, schema);
   auto test_analyzer = irs::analysis::CreateTokenizer(
     bound,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());

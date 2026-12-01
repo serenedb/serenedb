@@ -59,7 +59,8 @@ class Tokenizer final {
     : _config{std::move(config)}, _features{features} {}
 
   duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
-    duckdb::ClientContext& context, const duckdb::LogicalType& input) const;
+    duckdb::ClientContext& context, const duckdb::LogicalType& input,
+    const duckdb::Identifier& catalog, const duckdb::Identifier& schema) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
@@ -89,6 +90,12 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
                         duckdb::CreateTokenizerInfo& info);
 
   const TokenizerRef& GetTokenizer() const noexcept { return _tokenizer; }
+
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+    duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
+    return _tokenizer->Bind(context, input, ParentCatalog().GetName(),
+                            ParentSchemaName());
+  }
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _tokenizer->Config();

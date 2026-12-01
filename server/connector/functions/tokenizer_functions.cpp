@@ -21,6 +21,7 @@
 #include "connector/functions/tokenizer_functions.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -43,6 +44,7 @@
 #include <duckdb/function/function_set.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/client_context_state.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/expression/cast_expression.hpp>
@@ -702,6 +704,18 @@ bool RenameParameter(duckdb::unique_ptr<duckdb::ParsedExpression>& expr,
   return used;
 }
 
+struct DictionaryHome final : duckdb::ClientContextState {
+  explicit DictionaryHome(duckdb::Identifier catalog)
+    : catalog{std::move(catalog)} {}
+
+  duckdb::Identifier catalog;
+};
+
+const std::string& DictionaryHomeKey() {
+  static const std::string kKey{"sdb_dictionary_home"};
+  return kKey;
+}
+
 void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
   for (auto& child : type.GetChildren()) {
     if (child->GetExpressionClass() == duckdb::ExpressionClass::TYPE) {
@@ -719,8 +733,11 @@ void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
   }
   auto name =
     entry->Cast<duckdb::StandardEntry>().GetQualifiedName(entry->name);
+  const auto home =
+    context.registered_state->Get<DictionaryHome>(DictionaryHomeKey());
   if (entry->ParentCatalog().GetName() ==
-        duckdb::DatabaseManager::GetDefaultDatabase(context) &&
+        (home ? home->catalog
+              : duckdb::DatabaseManager::GetDefaultDatabase(context)) &&
       entry->ParentSchemaPath().size() == 1) {
     name.StripCatalog();
   }
@@ -1601,12 +1618,18 @@ const duckdb::LogicalType& TokenizerType() {
 }
 
 CompiledTokenizer CompileTokenizerDefinition(
-  duckdb::ClientContext& context, std::string_view definition,
+  duckdb::ClientContext& context, const duckdb::Identifier& catalog,
+  std::string_view definition,
   duckdb::unique_ptr<duckdb::ParsedExpression> parsed) {
   if (!parsed) {
     parsed =
       duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
   }
+  context.registered_state->Insert(
+    DictionaryHomeKey(), duckdb::make_shared_ptr<DictionaryHome>(catalog));
+  absl::Cleanup forget = [&] {
+    context.registered_state->Remove(DictionaryHomeKey());
+  };
   auto value = BindTokenizer(context, nullptr, std::move(parsed),
                              "CREATE TEXT SEARCH DICTIONARY");
   return {.options = std::move(value.options),
@@ -1615,17 +1638,21 @@ CompiledTokenizer CompileTokenizerDefinition(
 
 irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
-  const duckdb::LogicalType& input) {
+  const duckdb::LogicalType& input, duckdb::Identifier catalog,
+  duckdb::Identifier schema) {
   irs::analysis::BindContext bind_ctx{
     .client = context,
     .row_alone = ComputedFromRowAlone,
+    .catalog = std::move(catalog),
+    .schema = std::move(schema),
   };
   return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  const catalog::Tokenizer& dictionary, const duckdb::LogicalType& input) {
+  const catalog::TokenizerCatalogEntry& dictionary,
+  const duckdb::LogicalType& input) {
   if (irs::analysis::RunsSql(dictionary.Config())) {
     fn.SetFallible();
   }
@@ -1634,7 +1661,7 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
 
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  const catalog::Tokenizer& dictionary) {
+  const catalog::TokenizerCatalogEntry& dictionary) {
   return ApplyPool<1>(
     fn,
     BindDictionaryForCall(context, fn, dictionary,

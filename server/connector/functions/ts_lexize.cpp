@@ -229,7 +229,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
     }
-    return BindDictionaryLexize(context, fn, *entry->GetTokenizer());
+    return BindDictionaryLexize(context, fn, *entry);
   }
   if (!input.TryGetConstant(0)) {
     fn.SetFallible();

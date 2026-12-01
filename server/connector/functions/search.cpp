@@ -328,8 +328,8 @@ catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
   if (!dict) {
     return {};
   }
-  return irs::analysis::TokenizerPool::Acquire(
-    dict->GetTokenizer()->Bind(context, input), context);
+  return irs::analysis::TokenizerPool::Acquire(dict->Bind(context, input),
+                                               context);
 }
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(

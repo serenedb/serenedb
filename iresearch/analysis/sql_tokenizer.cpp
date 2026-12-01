@@ -138,11 +138,16 @@ void VerifyFunctionsExist(duckdb::ClientContext& ctx, std::string_view owner,
 }
 
 duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
-  duckdb::ClientContext& ctx, std::string_view owner,
+  BindContext& bind_ctx, std::string_view owner,
   const duckdb::ParsedExpression& parsed, const duckdb::LogicalType& input) {
+  auto& ctx = bind_ctx.client;
   VerifyFunctionsExist(ctx, owner, parsed);
   auto expr = parsed.Copy();
   auto binder = duckdb::Binder::CreateBinder(ctx);
+  if (!bind_ctx.catalog.empty()) {
+    binder->SetSearchPath(duckdb::Catalog::GetCatalog(ctx, bind_ctx.catalog),
+                          bind_ctx.schema);
+  }
   duckdb::ColumnList columns;
   columns.AddColumn(
     duckdb::ColumnDefinition{duckdb::Identifier{kInputColumn}, input});
@@ -394,7 +399,7 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   const auto parsed = ParseInputExpression(owner, text);
   duckdb::unique_ptr<duckdb::Expression> bound;
   RunInTransaction(ctx.client, [&] {
-    bound = shape(BindInputExpression(ctx.client, owner, *parsed, input));
+    bound = shape(BindInputExpression(ctx, owner, *parsed, input));
   });
   if (!ctx.row_alone(*bound)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),

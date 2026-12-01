@@ -1043,7 +1043,7 @@ void ApplyOpclassToEntry(
   ValidateColumn(label, value_type, dict->Config());
   duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
   try {
-    tokenizer = dict->GetTokenizer()->Bind(context, ColumnInput(value_type));
+    tokenizer = dict->Bind(context, ColumnInput(value_type));
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
   }

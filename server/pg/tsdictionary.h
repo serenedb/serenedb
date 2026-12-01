@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <memory>
@@ -30,6 +31,7 @@
 namespace sdb::pg {
 
 void CompileTokenizer(duckdb::ClientContext& context,
+                      const duckdb::SchemaCatalogEntry& schema,
                       duckdb::CreateTokenizerInfo& info);
 
 using TokenizerOptionsList =

@@ -383,9 +383,8 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   }
 
   auto bind = duckdb::make_uniq<OffsetsBindData>();
-  bind->dict_tokenizer =
-    BindDictionaryForCall(context, input.GetBoundFunction(),
-                          *dict->GetTokenizer(), duckdb::LogicalType::VARCHAR);
+  bind->dict_tokenizer = BindDictionaryForCall(
+    context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
     context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;

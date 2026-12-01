@@ -140,6 +140,8 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
 struct BindContext {
   duckdb::ClientContext& client;
   absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
+  duckdb::Identifier catalog;
+  duckdb::Identifier schema;
 };
 
 struct MakeContext {

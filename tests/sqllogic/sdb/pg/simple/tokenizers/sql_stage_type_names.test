@@ -326,6 +326,51 @@ statement ok
 RESET search_path
 
 
+# An index of the other database takes that database's dictionary and binds its
+# types there; an index of this one is refused it.
+
+statement ok
+CREATE TABLE tn_other_${__DATABASE__}.public.tn_other_feelings (id INTEGER PRIMARY KEY, w VARCHAR)
+
+
+statement ok
+CREATE INDEX tn_other_feelings_idx ON tn_other_${__DATABASE__}.public.tn_other_feelings USING inverted (id, w tn_other_dict)
+
+
+statement ok
+INSERT INTO tn_other_${__DATABASE__}.public.tn_other_feelings VALUES (1, 'ok')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tn_other_${__DATABASE__}.public.tn_other_feelings
+
+
+query
+SELECT id FROM tn_other_${__DATABASE__}.public.tn_other_feelings_idx WHERE w @@ 'ok' ORDER BY id;
+----
+id
+1
+
+
+statement error
+CREATE INDEX tn_cross_idx ON public.tn_feelings USING inverted (id, w tn_other_${__DATABASE__}.public.tn_other_dict)
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
+
+
+# A stage name resolves in the current database, so a dictionary of the other
+# database that names one of its dictionaries as a stage is created from there.
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap2 AS split_text() | tn_other_dict
+----
+db error: ERROR: text search dictionary "tn_other_dict" does not exist
+
+
+statement ok
+DROP TABLE tn_other_${__DATABASE__}.public.tn_other_feelings CASCADE
+
+
 statement ok
 DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap
 

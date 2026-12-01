@@ -35,67 +35,133 @@ constexpr size_t kWindow = kTrieMaxSpan + 1;
 
 }  // namespace
 
-PrefixTrie::PrefixTrie(const TrieShape& shape) {
-  const auto nodes = static_cast<uint32_t>(shape.flags.size());
-  SDB_ASSERT(nodes != 0 && shape.labels.size() == nodes &&
-             shape.depths.size() == nodes &&
-             shape.first.size() == size_t{nodes} + 1);
+PrefixTrie::PrefixTrie(const TrieShape& shape)
+  : PrefixTrie{shape, DeferredBuild{}} {
+  Fill fill;
+  uint64_t budget = kUnlimitedSteps;
+  Build(shape, fill, budget);
+}
+
+PrefixTrie::PrefixTrie(const TrieShape& shape, DeferredBuild)
+  : _chain{shape.chain}, _nodes{static_cast<uint32_t>(shape.flags.size())} {
+  SDB_ASSERT(_nodes != 0 && shape.labels.size() == _nodes &&
+             shape.depths.size() == _nodes &&
+             shape.first.size() == size_t{_nodes} + 1);
+}
+
+bool PrefixTrie::Build(const TrieShape& shape, Fill& fill, uint64_t& budget) {
+  const uint32_t nodes = _nodes;
   const auto flags = shape.flags;
   const auto labels = shape.labels;
   const auto depths = shape.depths;
   const auto first = shape.first;
-  _chain.assign(shape.chain);
-
-  uint32_t dense = 0;
-  while (dense != nodes) {
-    uint32_t level_end = dense;
-    uint64_t children = 0;
-    while (level_end != nodes && depths[level_end] == depths[dense]) {
-      children += first[level_end + 1] - first[level_end];
-      ++level_end;
-    }
-    if (children < uint64_t{kDenseFanout} * (level_end - dense)) {
-      break;
-    }
-    dense = level_end;
-  }
-
-  _nodes = nodes;
-  _dense = dense;
-  _dense_words.assign(4 * size_t{dense}, 0);
-  _dense_first.resize(dense);
-  for (uint32_t node = 0; node != dense; ++node) {
-    _dense_first[node] = first[node];
-    auto* words = _dense_words.data() + 4 * size_t{node};
-    for (auto child = first[node]; child != first[node + 1]; ++child) {
-      words[labels[child] / 64] |= uint64_t{1} << (labels[child] % 64);
-    }
-  }
-  const uint32_t sparse = nodes - dense;
-  _labels.assign(labels.data() + dense, sparse);
-  _inner.assign((size_t{sparse} + 63) / 64, 0);
-  _inner_rank.resize(_inner.size());
-  for (uint32_t at = 0; at != sparse; ++at) {
-    const uint32_t node = dense + at;
-    if (first[node + 1] != first[node]) {
-      _inner[at / 64] |= uint64_t{1} << (at % 64);
-      _first.push_back(first[node]);
-    }
-  }
-  _first.push_back(nodes);
-  uint32_t rank = 0;
-  for (size_t word = 0; word != _inner.size(); ++word) {
-    _inner_rank[word] = rank;
-    rank += static_cast<uint32_t>(std::popcount(_inner[word]));
-  }
-  _terminal.assign((size_t{nodes} + _chain.size() + 63) / 64, 0);
-  _open.assign(_terminal.size(), 0);
-  for (uint32_t node = 0; node != nodes; ++node) {
-    if ((flags[node] & kTrieTerminal) != 0) {
-      _terminal[node / 64] |= uint64_t{1} << (node % 64);
-    }
-    if ((flags[node] & kTrieOpen) != 0) {
-      _open[node / 64] |= uint64_t{1} << (node % 64);
+  for (;;) {
+    switch (fill.phase) {
+      case 0:
+        while (fill.dense != nodes) {
+          if (!fill.scanning) {
+            fill.level_end = fill.dense;
+            fill.children = 0;
+            fill.scanning = true;
+          }
+          while (fill.level_end != nodes &&
+                 depths[fill.level_end] == depths[fill.dense]) {
+            if (budget == 0) {
+              return false;
+            }
+            --budget;
+            fill.children += first[fill.level_end + 1] - first[fill.level_end];
+            ++fill.level_end;
+          }
+          fill.scanning = false;
+          if (fill.children <
+              uint64_t{kDenseFanout} * (fill.level_end - fill.dense)) {
+            break;
+          }
+          fill.dense = fill.level_end;
+        }
+        _dense = fill.dense;
+        _dense_words.assign(4 * size_t{_dense}, 0);
+        _dense_first.resize(_dense);
+        fill.node = 0;
+        fill.phase = 1;
+        continue;
+      case 1: {
+        size_t node = fill.node;
+        const bool done = StepRange(node, _dense, budget, [&](size_t at) {
+          _dense_first[at] = first[at];
+          auto* words = _dense_words.data() + 4 * at;
+          for (auto child = first[at]; child != first[at + 1]; ++child) {
+            words[labels[child] / 64] |= uint64_t{1} << (labels[child] % 64);
+          }
+        });
+        fill.node = static_cast<uint32_t>(node);
+        if (!done) {
+          return false;
+        }
+        const uint32_t sparse = nodes - _dense;
+        _labels.assign(labels.data() + _dense, sparse);
+        _inner.assign((size_t{sparse} + 63) / 64, 0);
+        _inner_rank.resize(_inner.size());
+        fill.node = 0;
+        fill.phase = 2;
+        continue;
+      }
+      case 2: {
+        size_t at = fill.node;
+        const bool done = StepRange(at, nodes - _dense, budget, [&](size_t i) {
+          const size_t node = _dense + i;
+          if (first[node + 1] != first[node]) {
+            _inner[i / 64] |= uint64_t{1} << (i % 64);
+            _first.push_back(first[node]);
+          }
+        });
+        fill.node = static_cast<uint32_t>(at);
+        if (!done) {
+          return false;
+        }
+        _first.push_back(nodes);
+        fill.node = 0;
+        fill.children = 0;
+        fill.phase = 3;
+        continue;
+      }
+      case 3: {
+        size_t word = fill.node;
+        const bool done =
+          StepRange(word, _inner.size(), budget, [&](size_t i) {
+            _inner_rank[i] = static_cast<uint32_t>(fill.children);
+            fill.children += static_cast<uint32_t>(std::popcount(_inner[i]));
+          });
+        fill.node = static_cast<uint32_t>(word);
+        if (!done) {
+          return false;
+        }
+        _terminal.assign((size_t{nodes} + _chain.size() + 63) / 64, 0);
+        _open.assign(_terminal.size(), 0);
+        fill.node = 0;
+        fill.phase = 4;
+        continue;
+      }
+      case 4: {
+        size_t node = fill.node;
+        const bool done = StepRange(node, nodes, budget, [&](size_t i) {
+          if ((flags[i] & kTrieTerminal) != 0) {
+            _terminal[i / 64] |= uint64_t{1} << (i % 64);
+          }
+          if ((flags[i] & kTrieOpen) != 0) {
+            _open[i / 64] |= uint64_t{1} << (i % 64);
+          }
+        });
+        fill.node = static_cast<uint32_t>(node);
+        if (!done) {
+          return false;
+        }
+        fill.phase = 5;
+        continue;
+      }
+      default:
+        return true;
     }
   }
 }
@@ -114,18 +180,24 @@ PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
   ReadArray(in, _open);
 }
 
+void PrefixTrie::Spans(ByteSpans& out) const {
+  out.Value<uint32_t>(_nodes);
+  out.Value<uint32_t>(_dense);
+  out.Array(_dense_words);
+  out.Array(_dense_first);
+  out.Array(_chain);
+  out.Array(_labels);
+  out.Array(_inner);
+  out.Array(_inner_rank);
+  out.Array(_first);
+  out.Array(_terminal);
+  out.Array(_open);
+}
+
 void PrefixTrie::Write(duckdb::WriteStream& out) const {
-  out.Write<uint32_t>(_nodes);
-  out.Write<uint32_t>(_dense);
-  WriteArray(out, _dense_words);
-  WriteArray(out, _dense_first);
-  WriteArray(out, _chain);
-  WriteArray(out, _labels);
-  WriteArray(out, _inner);
-  WriteArray(out, _inner_rank);
-  WriteArray(out, _first);
-  WriteArray(out, _terminal);
-  WriteArray(out, _open);
+  ByteSpans spans;
+  Spans(spans);
+  spans.WriteAll(out);
 }
 
 uint32_t PrefixTrieBuilder::AppendChild(uint32_t parent, byte_type label) {
@@ -230,69 +302,118 @@ void PrefixTrieBuilder::Add(bytes_view term) {
 }
 
 PrefixTrie PrefixTrieBuilder::Finish() {
-  if (_nodes.empty()) {
-    return {};
-  }
-  const auto chain = bytes_view{_first}.substr(0, _origin);
-  uint32_t root = 0;
-  for (const auto label : chain) {
-    root = _nodes[root].first;
-    SDB_ASSERT(root != kNoNode && _nodes[root].label == label &&
-               _nodes[root].next == kNoNode);
-  }
-  const auto inner = [&](const Node& node) {
-    const size_t depth = node.depth - chain.size();
-    return node.first != kNoNode &&
-           (depth < kTrieFull ||
-            (node.count > kTrieSpan && depth < kTrieDepth));
+  uint64_t budget = kUnlimitedSteps;
+  FinishStep(budget);
+  return TakeTrie();
+}
+
+bool PrefixTrieBuilder::Inner(const Node& node) const noexcept {
+  const size_t depth = node.depth - std::min(_origin, _first.size());
+  return node.first != kNoNode &&
+         (depth < kTrieFull || (node.count > kTrieSpan && depth < kTrieDepth));
+}
+
+TrieShape PrefixTrieBuilder::Shape() const noexcept {
+  return {
+    .chain = bytes_view{_first}.substr(0, _origin),
+    .flags = _finish.flags,
+    .labels = _finish.labels,
+    .depths = _finish.depths,
+    .first = _finish.first,
   };
-  std::vector<uint32_t> queue{root};
-  queue.reserve(_nodes.size());
-  for (size_t at = 0; at != queue.size(); ++at) {
-    const auto& node = _nodes[queue[at]];
-    if (inner(node)) {
-      for (auto child = node.first; child != kNoNode;
-           child = _nodes[child].next) {
-        queue.push_back(child);
+}
+
+bool PrefixTrieBuilder::FinishStep(uint64_t& budget) {
+  auto& f = _finish;
+  for (;;) {
+    switch (f.phase) {
+      case 0: {
+        if (_nodes.empty()) {
+          f.trie = {};
+          f.phase = 4;
+          continue;
+        }
+        uint32_t root = 0;
+        for (const auto label : bytes_view{_first}.substr(0, _origin)) {
+          root = _nodes[root].first;
+          SDB_ASSERT(root != kNoNode && _nodes[root].label == label &&
+                     _nodes[root].next == kNoNode);
+        }
+        f.queue.assign(1, root);
+        f.queue.reserve(_nodes.size());
+        f.at = 0;
+        f.phase = 1;
+        continue;
+      }
+      case 1: {
+        for (; f.at != f.queue.size(); ++f.at) {
+          if (budget == 0) {
+            return false;
+          }
+          --budget;
+          const auto& node = _nodes[f.queue[f.at]];
+          if (Inner(node)) {
+            for (auto child = node.first; child != kNoNode;
+                 child = _nodes[child].next) {
+              f.queue.push_back(child);
+            }
+          }
+        }
+        const size_t count = f.queue.size();
+        f.flags.assign(count, 0);
+        f.labels.assign(count, 0);
+        f.depths.assign(count, 0);
+        f.first.assign(count + 1, 0);
+        f.next = 1;
+        f.at = 0;
+        f.phase = 2;
+        continue;
+      }
+      case 2: {
+        const size_t count = f.queue.size();
+        if (!StepRange(f.at, count, budget, [&](size_t at) {
+              const auto& node = _nodes[f.queue[at]];
+              f.first[at] = f.next;
+              uint32_t children = 0;
+              if (Inner(node)) {
+                for (auto child = node.first; child != kNoNode;
+                     child = _nodes[child].next) {
+                  f.labels[f.next + children] = _nodes[child].label;
+                  f.depths[f.next + children] = f.depths[at] + 1;
+                  ++children;
+                }
+              }
+              byte_type flag = node.terminal ? kTrieTerminal : 0;
+              if (children == 0 && node.count > (node.terminal ? 1U : 0U)) {
+                flag |= kTrieOpen;
+              }
+              f.flags[at] = flag;
+              f.next += children;
+            })) {
+          return false;
+        }
+        f.first[count] = f.next;
+        SDB_ASSERT(f.next == count);
+        f.trie = PrefixTrie{Shape(), DeferredBuild{}};
+        f.fill = {};
+        f.phase = 3;
+        continue;
+      }
+      case 3:
+        if (!f.trie.Build(Shape(), f.fill, budget)) {
+          return false;
+        }
+        f.phase = 4;
+        continue;
+      default: {
+        auto trie = std::move(f.trie);
+        Reset();
+        _finish.trie = std::move(trie);
+        _finish.phase = 4;
+        return true;
       }
     }
   }
-  const size_t count = queue.size();
-  std::vector<byte_type> flags(count);
-  std::vector<byte_type> labels(count);
-  std::vector<uint32_t> depths(count);
-  std::vector<uint32_t> first(count + 1);
-  uint32_t next = 1;
-  for (size_t at = 0; at != count; ++at) {
-    const auto& node = _nodes[queue[at]];
-    first[at] = next;
-    uint32_t children = 0;
-    if (inner(node)) {
-      for (auto child = node.first; child != kNoNode;
-           child = _nodes[child].next) {
-        labels[next + children] = _nodes[child].label;
-        depths[next + children] = depths[at] + 1;
-        ++children;
-      }
-    }
-    byte_type flag = node.terminal ? kTrieTerminal : 0;
-    if (children == 0 && node.count > (node.terminal ? 1U : 0U)) {
-      flag |= kTrieOpen;
-    }
-    flags[at] = flag;
-    next += children;
-  }
-  first[count] = next;
-  SDB_ASSERT(next == count);
-  PrefixTrie trie{TrieShape{
-    .chain = chain,
-    .flags = flags,
-    .labels = labels,
-    .depths = depths,
-    .first = first,
-  }};
-  Reset();
-  return trie;
 }
 
 void PrefixTrieBuilder::Reset() noexcept {
@@ -302,6 +423,7 @@ void PrefixTrieBuilder::Reset() noexcept {
   _first.clear();
   _origin = 0;
   _added = 0;
+  _finish = {};
 }
 
 }  // namespace irs::term_dict

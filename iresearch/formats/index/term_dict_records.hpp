@@ -45,6 +45,12 @@ inline constexpr byte_type kRunSingles = 1;
 inline constexpr byte_type kRunMultis = 2;
 inline constexpr byte_type kRunKinds = kRunSingles | kRunMultis;
 
+struct OffsetShift {
+  uint64_t doc = 0;
+  uint64_t pos = 0;
+  uint64_t pay = 0;
+};
+
 constexpr uint32_t PositionValues(IndexFeatures features) noexcept {
   return IsSubsetOf(IndexFeatures::Offs, features) ? 2 : 1;
 }
@@ -307,6 +313,7 @@ class RecordRun {
   Stats Stage(const PostingMeta& meta) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingMeta& meta, const Stats& staged);
+  void Rebase(const OffsetShift& shift) noexcept;
   void Write(duckdb::WriteStream& out) const;
 
  private:
@@ -387,6 +394,14 @@ class BlockRecords {
     _runs.front().Clear();
     _closed = 0;
     _bytes = 0;
+  }
+
+  void Rebase(const OffsetShift& shift) noexcept {
+    _bytes = 0;
+    for (size_t i = 0; i != _closed; ++i) {
+      _runs[i].Rebase(shift);
+      _bytes += _runs[i].Bytes();
+    }
   }
 
   uint64_t Bytes() const noexcept { return _bytes; }

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -30,10 +32,12 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/index/term_dict_assembler.hpp"
 #include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/index/term_dict_part.hpp"
 #include "iresearch/formats/index/term_dict_ranges.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
@@ -66,9 +70,14 @@ class FieldWriter final : public FieldSink {
 
   void Start(DictRef dict, const BasicTermReader& reader);
   void StartSlot(field_id id, DictRef dict, TermPostings& docs);
+  void StartSplit(DictRef dict, const BasicTermReader& reader,
+                  const DictFsst& fsst, const SplitDocs& docs);
+  void StartAppend(DictPart& part);
+  void StartEndSplit();
   void StartEnd();
   bool Step(uint64_t budget);
 
+  uint32_t OrdinalWidth() const noexcept { return _ordinal_bytes; }
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
@@ -77,13 +86,28 @@ class FieldWriter final : public FieldSink {
     Terms,
     Levels,
     Slot,
+    Append,
+    SplitEnd,
+    Sections,
     Indexes,
   };
 
+  enum class Job : uint8_t {
+    Terms,
+    Slot,
+    Split,
+    Append,
+    EndSplit,
+  };
+
   struct Queued {
+    Job job = Job::Terms;
     DictRef dict;
     const BasicTermReader* reader = nullptr;
     TermPostings* slot = nullptr;
+    DictPart* part = nullptr;
+    const DictFsst* fsst = nullptr;
+    const SplitDocs* docs = nullptr;
     field_id id = field_limits::invalid();
   };
 
@@ -99,11 +123,18 @@ class FieldWriter final : public FieldSink {
   void BeginLevel();
   bool StepLevels(uint64_t& budget);
   bool StepSlot(uint64_t& budget);
+  void BeginSplit(DictRef dict, const BasicTermReader& reader,
+                  const DictFsst& fsst, const SplitDocs& docs);
+  void BeginAppend(DictPart& part);
+  bool StepAppend(uint64_t& budget);
+  bool StepSplitEnd(uint64_t& budget);
+  void WriteSplitBlock(DictPart::Block& block);
+  void EndSplit();
+  bool StepSections(uint64_t& budget);
   void BeginIndexes();
   bool StepIndexes(uint64_t& budget);
   void EndIndexes();
-  void WriteIndex(FieldHead& head);
-  void Consume(bytes_view term, const PostingMeta& meta);
+  void AddTerm(bytes_view term, const PostingMeta& meta);
   void Begin(field_id id, DictRef dict) noexcept;
   void BeginSlot(field_id id, DictRef dict);
   void EndSlot(field_id id, const PostingMeta& meta);
@@ -114,7 +145,8 @@ class FieldWriter final : public FieldSink {
   bool Append(bytes_view term, const PostingMeta& meta);
   void Cut();
   duckdb::WriteStream& Out();
-  void WriteBlock(uint64_t size);
+  void WriteBlock(uint64_t size,
+                  absl::FunctionRef<void(duckdb::WriteStream&)> serialize);
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
                 uint64_t docs_sum);
   void EndKeyed(FieldHead& head);
@@ -124,13 +156,7 @@ class FieldWriter final : public FieldSink {
   struct TermsJob {
     const BasicTermReader* reader = nullptr;
     FieldProperties props;
-    TermOnlyIterator::ptr terms;
-    TermPostings::ptr postings;
-    PostingMeta meta;
-    DocTee tee;
-    uint64_t total_freq = 0;
-    uint64_t docs_sum = 0;
-    bool freq_exists = false;
+    TermCursor cursor;
   };
 
   struct LevelsJob {
@@ -144,10 +170,37 @@ class FieldWriter final : public FieldSink {
     field_id id = field_limits::invalid();
   };
 
+  struct SplitJob {
+    const DictFsst* fsst = nullptr;
+    const SplitDocs* docs = nullptr;
+    FieldProperties props;
+    field_id id = field_limits::invalid();
+    uint64_t doc_count = 0;
+    uint64_t terms = 0;
+    uint64_t total_freq = 0;
+    uint64_t docs_sum = 0;
+    bool has_score_bounds = false;
+    bool fsst_used = false;
+    bstring ordinal;
+    bstring min;
+    PostingMeta single;
+    std::vector<DictPart::Block> pending;
+    uint32_t last_entry = 0;
+    DictPart* part = nullptr;
+    OffsetShift shift;
+    size_t stream = 0;
+    uint64_t copied = 0;
+    size_t block = 0;
+    size_t word = 0;
+    bstring copy;
+  };
+
   struct IndexesJob {
+    std::unique_ptr<DictIndexJob> job;
     bstring prefix;
     uint64_t blocks_end = 0;
     uint64_t separators_size = 0;
+    uint64_t at = 0;
     size_t head = 0;
     size_t level = 0;
     size_t gated = 0;
@@ -158,13 +211,14 @@ class FieldWriter final : public FieldSink {
   size_t _queued = 0;
   Phase _phase = Phase::Idle;
   bool _ending = false;
+  bool _index_pending = false;
   TermsJob _job;
   LevelsJob _levels;
   SlotJob _slot;
+  SplitJob _split;
   IndexesJob _indexes;
   PostingsWriter _pw;
-  BlockEncoder _encoder;
-  BlockRecords _records;
+  BlockAssembler _assembler;
   RangeWriter _ranges;
   std::vector<SpanningBlock> _spans;
   std::vector<FieldHead> _heads;

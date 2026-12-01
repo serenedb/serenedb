@@ -253,6 +253,31 @@ void RecordRun::Commit(const PostingMeta& meta, const Stats& staged) {
   _stats = s;
 }
 
+void RecordRun::Rebase(const OffsetShift& shift) noexcept {
+  auto& s = _stats;
+  if (s.multis != 0) {
+    s.starts.min += shift.doc;
+    s.starts.max += shift.doc;
+    for (auto& start : _starts) {
+      start += shift.doc;
+    }
+  }
+  if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+    if (s.count != 0) {
+      s.pos_start += shift.pos;
+      if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+        s.pay_start += shift.pay;
+      }
+    }
+  } else if (IsSubsetOf(IndexFeatures::Vec, _features) && s.count != 0) {
+    s.vec_starts.min += shift.pay;
+    s.vec_starts.max += shift.pay;
+    for (auto& start : _vec_starts) {
+      start += shift.pay;
+    }
+  }
+}
+
 uint64_t RecordRun::SparseBytes(const SparseStats& stats,
                                 uint32_t values) const noexcept {
   uint64_t size = VSize(stats.count);

@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <duckdb/common/serializer/read_stream.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <string>
@@ -59,10 +60,13 @@ struct DictSections {
 class DictIndex {
  public:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            const Separators& separators, DictSections sections);
+            Root root, DictSections sections,
+            std::vector<uint32_t> link_nodes,
+            std::vector<uint8_t> link_depths);
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
             const Separators& separators, duckdb::ReadStream& in);
 
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   uint32_t Blocks() const noexcept { return _blocks; }
@@ -167,6 +171,7 @@ class DictIndexBuilder {
     _seen.clear();
     _terms = 0;
     _gated = gated;
+    _finish = {};
   }
 
   template<typename TermAt>
@@ -189,14 +194,57 @@ class DictIndexBuilder {
   bool Gated() const noexcept { return _gated; }
 
   DictSections Finish();
+  bool FinishStep(uint64_t& budget);
+  DictSections TakeSections() noexcept;
 
  private:
-  void FinishMasks(DictSections& sections) const;
+  struct FinishState {
+    uint32_t phase = 0;
+    size_t block = 0;
+    std::array<uint64_t, 256> present{};
+    DictSections sections;
+  };
 
   PrefixTrieBuilder _trie;
   std::vector<ByteSet> _seen;
+  FinishState _finish;
   uint64_t _terms = 0;
   bool _gated = false;
+};
+
+class DictIndexJob {
+ public:
+  DictIndexJob(const FieldHead& head, bytes_view prefix, uint32_t blocks,
+               const Separators& separators, DictSections sections);
+
+  bool Step(duckdb::WriteStream& out, uint64_t& budget);
+
+ private:
+  enum class Phase : uint8_t {
+    Root,
+    Links,
+    Write,
+  };
+
+  bytes_view BlockPrefix(uint32_t block) const noexcept;
+
+  const FieldHead& _head;
+  bstring _prefix;
+  bstring _min_key;
+  bstring _max_key;
+  SeparatorsView _separators;
+  DictSections _sections;
+  RootBuilder _root;
+  std::vector<uint32_t> _link_nodes;
+  std::vector<uint8_t> _link_depths;
+  std::vector<uint32_t> _path;
+  bstring _previous;
+  std::optional<DictIndex> _index;
+  ByteSpans _spans;
+  size_t _block = 0;
+  uint32_t _blocks;
+  Phase _phase = Phase::Root;
+  bool _gated;
 };
 
 }  // namespace irs::term_dict

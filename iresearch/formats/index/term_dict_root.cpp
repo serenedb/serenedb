@@ -188,37 +188,65 @@ EytzingerRoot::Node* EytzingerRoot::Place() {
 }
 
 EytzingerRoot::EytzingerRoot(SeparatorsView separators)
+  : EytzingerRoot{separators, DeferredBuild{}} {
+  Fill fill;
+  uint64_t budget = kUnlimitedSteps;
+  Build(fill, budget);
+}
+
+EytzingerRoot::EytzingerRoot(SeparatorsView separators, DeferredBuild)
   : SeparatorRoot{separators},
     _prefix{SharedPrefix(_separators)},
     _count{SeparatorCount(_separators)} {
+  Place();
+}
+
+bool EytzingerRoot::Build(Fill& fill, uint64_t& budget) {
   const size_t count = _count;
-  auto* nodes = Place();
-  size_t next = 0;
-  const auto fill = [&](this auto& self,
-                        size_t k) -> std::pair<size_t, size_t> {
-    if (k > count) {
-      return {next, next};
+  auto* nodes = _storage.data() + (_nodes - _storage.data());
+  while (!fill.ranked) {
+    while (fill.cur <= count) {
+      fill.stack.push_back(fill.cur);
+      fill.cur *= 2;
     }
-    const auto left = self(2 * k);
-    const size_t rank = next++;
-    const auto right = self(2 * k + 1);
-    const size_t lo = left.first;
-    const size_t hi = right.second;
+    if (fill.stack.empty()) {
+      SDB_ASSERT(fill.next == count);
+      fill.ranked = true;
+      break;
+    }
+    if (budget == 0) {
+      return false;
+    }
+    --budget;
+    const size_t k = fill.stack.back();
+    fill.stack.pop_back();
+    nodes[k].rank = static_cast<uint32_t>(fill.next++);
+    fill.cur = 2 * k + 1;
+  }
+  return StepRange(fill.k, count + 1, budget, [&](size_t k) {
+    size_t left = k;
+    while (2 * left <= count) {
+      left *= 2;
+    }
+    size_t right = k;
+    while (2 * right + 1 <= count) {
+      right = 2 * right + 1;
+    }
+    const size_t lo = nodes[left].rank;
+    const size_t hi = size_t{nodes[right].rank} + 1;
     size_t skip = _prefix.size();
     if (lo != 0 && hi != count) {
       skip = CommonPrefixLength(SeparatorAt(_separators, lo - 1),
                                 SeparatorAt(_separators, hi));
     }
     skip = std::min<size_t>(skip, std::numeric_limits<uint32_t>::max());
+    const size_t rank = nodes[k].rank;
     nodes[k] = Node{
       .head = HeadAt(SeparatorAt(_separators, rank), skip),
       .skip = static_cast<uint32_t>(skip),
       .rank = static_cast<uint32_t>(rank),
     };
-    return {lo, hi};
-  };
-  fill(1);
-  SDB_ASSERT(next == count);
+  });
 }
 
 EytzingerRoot::EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in)
@@ -229,10 +257,15 @@ EytzingerRoot::EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in)
               (_count + 1) * sizeof(Node));
 }
 
+void EytzingerRoot::Spans(ByteSpans& out) const {
+  out.Value<uint32_t>(static_cast<uint32_t>(_prefix.size()));
+  out.View(_nodes, (_count + 1) * sizeof(Node));
+}
+
 void EytzingerRoot::Write(duckdb::WriteStream& out) const {
-  out.Write<uint32_t>(static_cast<uint32_t>(_prefix.size()));
-  out.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(_nodes),
-                (_count + 1) * sizeof(Node));
+  ByteSpans spans;
+  Spans(spans);
+  spans.WriteAll(out);
 }
 
 IRS_FORCE_INLINE bool EytzingerRoot::NotAfter(const Node& node,
@@ -285,6 +318,13 @@ std::vector<size_t> TreeRoot::LevelSizes(size_t count) {
 }
 
 TreeRoot::TreeRoot(SeparatorsView separators)
+  : TreeRoot{separators, DeferredBuild{}} {
+  Fill fill;
+  uint64_t budget = kUnlimitedSteps;
+  Build(fill, budget);
+}
+
+TreeRoot::TreeRoot(SeparatorsView separators, DeferredBuild)
   : SeparatorRoot{separators},
     _prefix{SharedPrefix(_separators)},
     _count{SeparatorCount(_separators)} {
@@ -301,17 +341,33 @@ TreeRoot::TreeRoot(SeparatorsView separators)
   for (auto& node : _nodes) {
     std::fill_n(node.heads, kFanout, kMaxHead);
   }
-  auto* heads = reinterpret_cast<uint64_t*>(_nodes.data() + _leaves);
-  for (size_t i = 0; i != _count; ++i) {
-    heads[i] = HeadAt(SeparatorAt(_separators, i), _prefix.size());
+}
+
+bool TreeRoot::Build(Fill& fill, uint64_t& budget) {
+  if (!fill.heads) {
+    auto* heads = reinterpret_cast<uint64_t*>(_nodes.data() + _leaves);
+    if (!StepRange(fill.i, _count, budget, [&](size_t i) {
+          heads[i] = HeadAt(SeparatorAt(_separators, i), _prefix.size());
+        })) {
+      return false;
+    }
+    fill.heads = true;
+    fill.level = _levels.size() - 1;
+    fill.child = 0;
   }
-  for (size_t level = height - 1; level != 0; --level) {
-    const size_t children = sizes[height - 1 - level];
-    for (size_t child = 0; child != children; ++child) {
-      _nodes[_levels[level - 1] + child / kFanout].heads[child % kFanout] =
-        _nodes[_levels[level] + child].heads[0];
+  const size_t total = _nodes.size() - 1;
+  for (; fill.level != 0; --fill.level, fill.child = 0) {
+    const size_t level = fill.level;
+    const size_t end =
+      level + 1 != _levels.size() ? _levels[level + 1] : total;
+    if (!StepRange(fill.child, end - _levels[level], budget, [&](size_t child) {
+          _nodes[_levels[level - 1] + child / kFanout].heads[child % kFanout] =
+            _nodes[_levels[level] + child].heads[0];
+        })) {
+      return false;
     }
   }
+  return true;
 }
 
 TreeRoot::TreeRoot(SeparatorsView separators, duckdb::ReadStream& in)
@@ -324,10 +380,16 @@ TreeRoot::TreeRoot(SeparatorsView separators, duckdb::ReadStream& in)
   _leaves = _levels.back();
 }
 
+void TreeRoot::Spans(ByteSpans& out) const {
+  out.Value<uint32_t>(static_cast<uint32_t>(_prefix.size()));
+  out.Array(_nodes);
+  out.Array(_levels);
+}
+
 void TreeRoot::Write(duckdb::WriteStream& out) const {
-  out.Write<uint32_t>(static_cast<uint32_t>(_prefix.size()));
-  WriteArray(out, _nodes);
-  WriteArray(out, _levels);
+  ByteSpans spans;
+  Spans(spans);
+  spans.WriteAll(out);
 }
 
 TreeRoot::Located TreeRoot::Locate(bytes_view key) const noexcept {
@@ -511,7 +573,13 @@ ArtRoot::ArtRoot(SeparatorsView separators, duckdb::ReadStream& in)
   ReadArray(in, _words);
 }
 
-void ArtRoot::Write(duckdb::WriteStream& out) const { WriteArray(out, _words); }
+void ArtRoot::Spans(ByteSpans& out) const { out.Array(_words); }
+
+void ArtRoot::Write(duckdb::WriteStream& out) const {
+  ByteSpans spans;
+  Spans(spans);
+  spans.WriteAll(out);
+}
 
 IRS_FORCE_INLINE size_t ArtRoot::Leaf(const uint64_t* child, size_t depth,
                                       bytes_view key) const noexcept {
@@ -599,29 +667,10 @@ size_t ArtRoot::Find(Probe probe) const noexcept {
 }
 
 Root::Root(SeparatorsView separators, bool fixed) {
-  const size_t count = SeparatorCount(separators);
-  if (fixed) {
-    if (ArtRoot art{separators};
-        2 * art.Visits() <= TreeRoot::Height(count) * count) {
-      _root.emplace<ArtRoot>(std::move(art));
-      return;
-    }
-  }
-  size_t ties = 0;
-  if (count > 1) {
-    const size_t skip = SharedPrefix(separators).size();
-    uint64_t last = HeadAt(SeparatorAt(separators, 0), skip);
-    for (size_t i = 1; i != count; ++i) {
-      const uint64_t head = HeadAt(SeparatorAt(separators, i), skip);
-      ties += head == last ? 1 : 0;
-      last = head;
-    }
-  }
-  if (2 * ties > count) {
-    _root.emplace<EytzingerRoot>(separators);
-  } else {
-    _root.emplace<TreeRoot>(separators);
-  }
+  RootBuilder builder{separators, fixed};
+  uint64_t budget = kUnlimitedSteps;
+  builder.Step(budget);
+  *this = builder.Take();
 }
 
 Root::Root(SeparatorsView separators, duckdb::ReadStream& in) {
@@ -638,9 +687,70 @@ Root::Root(SeparatorsView separators, duckdb::ReadStream& in) {
   }
 }
 
+void Root::Spans(ByteSpans& out) const {
+  out.Value<uint8_t>(static_cast<uint8_t>(_root.index()));
+  std::visit([&](const auto& root) { root.Spans(out); }, _root);
+}
+
 void Root::Write(duckdb::WriteStream& out) const {
-  out.Write<uint8_t>(static_cast<uint8_t>(_root.index()));
-  std::visit([&](const auto& root) { root.Write(out); }, _root);
+  ByteSpans spans;
+  Spans(spans);
+  spans.WriteAll(out);
+}
+
+bool RootBuilder::Step(uint64_t& budget) {
+  const size_t count = SeparatorCount(_separators);
+  for (;;) {
+    switch (_phase) {
+      case Phase::Pick:
+        if (_fixed) {
+          if (ArtRoot art{_separators};
+              2 * art.Visits() <= TreeRoot::Height(count) * count) {
+            _root = Root{std::move(art)};
+            _phase = Phase::Done;
+            continue;
+          }
+        }
+        if (count > 1) {
+          _skip = SharedPrefix(_separators).size();
+          _last = HeadAt(SeparatorAt(_separators, 0), _skip);
+        }
+        _phase = Phase::Ties;
+        continue;
+      case Phase::Ties:
+        if (count > 1 && !StepRange(_i, count, budget, [&](size_t i) {
+              const uint64_t head = HeadAt(SeparatorAt(_separators, i), _skip);
+              _ties += head == _last ? 1 : 0;
+              _last = head;
+            })) {
+          return false;
+        }
+        if (2 * _ties > count) {
+          _eytzinger = EytzingerRoot{_separators, DeferredBuild{}};
+          _phase = Phase::Eytzinger;
+        } else {
+          _tree = TreeRoot{_separators, DeferredBuild{}};
+          _phase = Phase::Tree;
+        }
+        continue;
+      case Phase::Tree:
+        if (!_tree.Build(_tree_fill, budget)) {
+          return false;
+        }
+        _root = Root{std::move(_tree)};
+        _phase = Phase::Done;
+        continue;
+      case Phase::Eytzinger:
+        if (!_eytzinger.Build(_eytzinger_fill, budget)) {
+          return false;
+        }
+        _root = Root{std::move(_eytzinger)};
+        _phase = Phase::Done;
+        continue;
+      case Phase::Done:
+        return true;
+    }
+  }
 }
 
 }  // namespace irs::term_dict

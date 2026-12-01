@@ -33,6 +33,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
@@ -104,12 +105,23 @@ class EytzingerRoot : public SeparatorRoot {
     uint32_t rank;
   };
 
+  struct Fill {
+    std::vector<size_t> stack;
+    size_t cur = 1;
+    size_t next = 0;
+    size_t k = 1;
+    bool ranked = false;
+  };
+
   EytzingerRoot() = default;
   explicit EytzingerRoot(SeparatorsView separators);
+  EytzingerRoot(SeparatorsView separators, DeferredBuild);
   EytzingerRoot(SeparatorsView separators, duckdb::ReadStream& in);
   EytzingerRoot(EytzingerRoot&&) noexcept = default;
   EytzingerRoot& operator=(EytzingerRoot&&) noexcept = default;
 
+  bool Build(Fill& fill, uint64_t& budget);
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   using SeparatorRoot::NotAfter;
@@ -133,10 +145,20 @@ class EytzingerRoot : public SeparatorRoot {
 
 class TreeRoot : public SeparatorRoot {
  public:
+  struct Fill {
+    size_t i = 0;
+    size_t level = 0;
+    size_t child = 0;
+    bool heads = false;
+  };
+
   TreeRoot() = default;
   explicit TreeRoot(SeparatorsView separators);
+  TreeRoot(SeparatorsView separators, DeferredBuild);
   TreeRoot(SeparatorsView separators, duckdb::ReadStream& in);
 
+  bool Build(Fill& fill, uint64_t& budget);
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   static size_t Height(size_t count) { return LevelSizes(count).size(); }
@@ -183,6 +205,7 @@ class ArtRoot : public SeparatorRoot {
   explicit ArtRoot(SeparatorsView separators);
   ArtRoot(SeparatorsView separators, duckdb::ReadStream& in);
 
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   size_t Find(Probe key) const noexcept;
@@ -217,7 +240,11 @@ class Root {
   Root() = default;
   Root(SeparatorsView separators, bool fixed);
   Root(SeparatorsView separators, duckdb::ReadStream& in);
+  explicit Root(TreeRoot root) noexcept : _root{std::move(root)} {}
+  explicit Root(EytzingerRoot root) noexcept : _root{std::move(root)} {}
+  explicit Root(ArtRoot root) noexcept : _root{std::move(root)} {}
 
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   size_t Blocks() const noexcept {
@@ -241,6 +268,37 @@ class Root {
 
  private:
   std::variant<TreeRoot, EytzingerRoot, ArtRoot> _root;
+};
+
+class RootBuilder {
+ public:
+  RootBuilder(SeparatorsView separators, bool fixed)
+    : _separators{separators}, _fixed{fixed} {}
+
+  bool Step(uint64_t& budget);
+  Root Take() noexcept { return std::move(_root); }
+
+ private:
+  enum class Phase : uint8_t {
+    Pick,
+    Ties,
+    Tree,
+    Eytzinger,
+    Done,
+  };
+
+  SeparatorsView _separators;
+  Root _root;
+  TreeRoot _tree;
+  EytzingerRoot _eytzinger;
+  TreeRoot::Fill _tree_fill;
+  EytzingerRoot::Fill _eytzinger_fill;
+  size_t _i = 1;
+  size_t _ties = 0;
+  size_t _skip = 0;
+  uint64_t _last = 0;
+  Phase _phase = Phase::Pick;
+  bool _fixed;
 };
 
 }  // namespace irs::term_dict

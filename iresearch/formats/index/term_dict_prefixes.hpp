@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -103,10 +104,22 @@ class PrefixTrie {
     uint32_t _node = kNoNode;
   };
 
+  struct Fill {
+    uint32_t phase = 0;
+    uint32_t node = 0;
+    uint32_t dense = 0;
+    uint32_t level_end = 0;
+    uint64_t children = 0;
+    bool scanning = false;
+  };
+
   PrefixTrie() = default;
   explicit PrefixTrie(const TrieShape& shape);
+  PrefixTrie(const TrieShape& shape, DeferredBuild);
   explicit PrefixTrie(duckdb::ReadStream& in);
 
+  bool Build(const TrieShape& shape, Fill& fill, uint64_t& budget);
+  void Spans(ByteSpans& out) const;
   void Write(duckdb::WriteStream& out) const;
 
   bool Empty() const noexcept { return _nodes == 0; }
@@ -228,6 +241,12 @@ class PrefixTrieBuilder {
   void Add(bytes_view term);
   void SetSpan(uint32_t span) noexcept { _span = span; }
   PrefixTrie Finish();
+  bool FinishStep(uint64_t& budget);
+  PrefixTrie TakeTrie() noexcept {
+    auto trie = std::move(_finish.trie);
+    _finish = {};
+    return trie;
+  }
   void Reset() noexcept;
 
  private:
@@ -249,9 +268,26 @@ class PrefixTrieBuilder {
     return node.expanded || node.depth < _origin + kTrieFull;
   }
 
+  struct FinishState {
+    uint32_t phase = 0;
+    std::vector<uint32_t> queue;
+    size_t at = 0;
+    std::vector<byte_type> flags;
+    std::vector<byte_type> labels;
+    std::vector<uint32_t> depths;
+    std::vector<uint32_t> first;
+    uint32_t next = 1;
+    PrefixTrie::Fill fill;
+    PrefixTrie trie;
+  };
+
+  bool Inner(const Node& node) const noexcept;
+  TrieShape Shape() const noexcept;
+
   std::vector<Node> _nodes;
   std::vector<uint32_t> _open;
   std::vector<bstring> _window;
+  FinishState _finish;
   bstring _first;
   size_t _origin = 0;
   size_t _added = 0;

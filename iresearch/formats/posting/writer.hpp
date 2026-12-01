@@ -172,6 +172,12 @@ struct DocTee {
 
 inline constexpr uint64_t kNoBudget = std::numeric_limits<uint64_t>::max();
 
+struct PostingsBases {
+  uint64_t doc = 0;
+  uint64_t pos = 0;
+  uint64_t pay = 0;
+};
+
 class PostingsWriter final {
  public:
   static constexpr std::string_view kDocExt = "doc";
@@ -223,7 +229,41 @@ class PostingsWriter final {
             .docs_count = static_cast<doc_id_t>(count)};
   }
 
+  void SealGroups();
   void End();
+
+  PostingsBases Bases() const noexcept {
+    return {
+      .doc = _doc_out.Position(),
+      .pos = _pos_out.Position(),
+      .pay = _pay_out.Position(),
+    };
+  }
+
+  duckdb::WriteStream& Output(uint8_t kind) {
+    SDB_ASSERT(kind == kDocFile || kind == kPosFile || kind == kPayFile);
+    return kind == kDocFile   ? _doc_out.Get()
+           : kind == kPosFile ? _pos_out.Get()
+                              : _pay_out.Get();
+  }
+
+  struct DocWords {
+    size_t first = 0;
+    size_t end = 0;
+  };
+
+  DocWords Words() const noexcept {
+    return {.first = _docs_first_word, .end = _docs_end_word};
+  }
+
+  void FoldDocs(bitset& into, size_t first_word, size_t end_word) const {
+    into.UnionWords(_docs, first_word, end_word);
+  }
+
+  void ReleaseDocs() noexcept {
+    _docs = {};
+    ForgetDocs();
+  }
 
   PostingsInputs TakeInputs() noexcept { return std::move(_inputs); }
 
@@ -741,7 +781,7 @@ inline duckdb::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
   return out.Close();
 }
 
-inline void PostingsWriter::End() {
+inline void PostingsWriter::SealGroups() {
   if (_pos.size != 0) {
     FlushTailPos();
   }
@@ -754,6 +794,10 @@ inline void PostingsWriter::End() {
   if (!_pay_group.Empty()) {
     _pay_group.Flush(_pay_out.Get());
   }
+}
+
+inline void PostingsWriter::End() {
+  SealGroups();
   _inputs.doc = CloseOutput(_doc_out);
   _inputs.pos = CloseOutput(_pos_out);
   _inputs.pay = CloseOutput(_pay_out);

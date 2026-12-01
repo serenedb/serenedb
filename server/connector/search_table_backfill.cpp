@@ -95,6 +95,22 @@ struct ColumnPlan {
   std::vector<ColumnId> carried;
 };
 
+std::vector<irs::field_id> StoredColumns(
+  const catalog::InvertedIndexConfig& config) {
+  std::vector<irs::field_id> columns;
+  for (const auto& [id, field] : config.fields) {
+    if (field.IsStored()) {
+      columns.push_back(id);
+    }
+    if (field.HasTextDictionary() &&
+        irs::field_limits::valid(field.synthetic_column) &&
+        !field.features.HasFeatures(irs::IndexFeatures::Norm)) {
+      columns.push_back(field.synthetic_column);
+    }
+  }
+  return columns;
+}
+
 ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
                        const catalog::InvertedIndexConfig& config,
                        const SearchBackfillTarget& target,
@@ -121,6 +137,13 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
     for (const auto column : config.table_columns) {
       if (!absl::c_linear_search(target.column_ids, column) &&
           !absl::c_linear_search(target.added_ids, column)) {
+        plan.carried.push_back(column);
+      }
+    }
+  }
+  if (kept == irs::SegmentPart::Index) {
+    for (const auto column : StoredColumns(config)) {
+      if (!absl::c_linear_search(config.table_columns, column)) {
         plan.carried.push_back(column);
       }
     }
@@ -392,22 +415,6 @@ std::vector<irs::field_id> DistinctColumns(
     }
   }
   return distinct;
-}
-
-std::vector<irs::field_id> StoredColumns(
-  const catalog::InvertedIndexConfig& config) {
-  std::vector<irs::field_id> columns;
-  for (const auto& [id, field] : config.fields) {
-    if (field.IsStored()) {
-      columns.push_back(id);
-    }
-    if (field.HasTextDictionary() &&
-        irs::field_limits::valid(field.synthetic_column) &&
-        !field.features.HasFeatures(irs::IndexFeatures::Norm)) {
-      columns.push_back(field.synthetic_column);
-    }
-  }
-  return columns;
 }
 
 bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {

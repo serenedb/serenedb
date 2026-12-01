@@ -87,6 +87,10 @@ struct RowSource {
   duckdb::DataChunk added;
   duckdb::DataChunk written;
   duckdb::DataChunk run;
+  duckdb::SelectionVector evaluated{STANDARD_VECTOR_SIZE +
+                                    irs::doc_limits::kDocsSlack};
+  duckdb::DataChunk evaluated_rows;
+  duckdb::DataChunk evaluated_added;
 };
 
 struct ColumnPlan {
@@ -181,6 +185,7 @@ void InitRowSource(duckdb::ClientContext& context,
   }
   source.write_ids.insert(source.write_ids.end(), target.added_ids.begin(),
                           target.added_ids.end());
+  source.evaluated_rows.InitializeEmpty(types);
   source.executor.emplace(context);
   duckdb::vector<duckdb::LogicalType> added_types;
   for (const auto& added : target.added) {
@@ -197,6 +202,7 @@ void InitRowSource(duckdb::ClientContext& context,
     types.push_back(expression->GetReturnType());
   }
   source.added.Initialize(allocator, added_types);
+  source.evaluated_added.Initialize(allocator, added_types);
   source.written.InitializeEmpty(types);
 }
 
@@ -217,12 +223,34 @@ void CopyLiveRows(irs::SegmentSession& trx, const irs::SegmentView& from,
   }
 }
 
-duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
+duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk,
+                             duckdb::idx_t evaluated) {
   if (!source.executor) {
     return chunk;
   }
   source.added.Reset();
-  source.executor->Execute(chunk, source.added);
+  if (evaluated == chunk.size()) {
+    source.executor->Execute(chunk, source.added);
+  } else {
+    source.evaluated_rows.Slice(chunk, source.evaluated, evaluated);
+    source.evaluated_added.Reset();
+    source.executor->Execute(source.evaluated_rows, source.evaluated_added);
+    for (duckdb::idx_t i = 0; i < source.added.ColumnCount(); ++i) {
+      auto& to = source.added.data[i];
+      duckdb::FlatVector::ValidityMutable(to).SetAllInvalid(chunk.size());
+      for (duckdb::idx_t k = 0; k < evaluated;) {
+        auto j = k + 1;
+        while (j < evaluated && source.evaluated.get_index(j) ==
+                                  source.evaluated.get_index(j - 1) + 1) {
+          ++j;
+        }
+        duckdb::VectorOperations::Copy(source.evaluated_added.data[i], to, j, k,
+                                       source.evaluated.get_index(k));
+        k = j;
+      }
+    }
+    source.added.SetCardinality(chunk.size());
+  }
   const auto read = chunk.ColumnCount();
   for (duckdb::idx_t i = 0; i < read; ++i) {
     source.written.data[i].Reference(chunk.data[i]);
@@ -241,15 +269,35 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
                      const irs::SegmentView& sub, uint64_t begin, uint64_t end,
                      RowSource& source, SearchSinkInsertBaseImpl& sink,
                      const SearchBackfillTarget& target,
-                     irs::SegmentSession* trx = nullptr, bool index = true) {
+                     irs::SegmentSession* trx = nullptr, bool index = true,
+                     const irs::DocumentMask* deleted = nullptr) {
+  std::optional<irs::DocsMask<irs::MaskKind::Mixed>> mask;
+  if (deleted && source.executor) {
+    mask.emplace(irs::MakeGenericDocsMask(deleted));
+  }
   uint64_t fed = 0;
   ScanLiveRows(
     context, sub, begin, end, source.projections, source.filter_states,
     source.live, source.chunk,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
-      WriteChunkToSearchSink(sink, Rewritten(source, chunk), source.write_ids,
-                             target.table_id, context, source.copied, index);
+      const auto first =
+        static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
+      duckdb::idx_t evaluated = chunk.size();
+      if (mask && live.empty()) {
+        evaluated = mask->FillLive(first, static_cast<uint32_t>(chunk.size()),
+                                   source.evaluated.data());
+      } else if (mask) {
+        evaluated = 0;
+        for (duckdb::idx_t i = 0; i < live.size(); ++i) {
+          if (!mask->Test(first + live[i])) {
+            source.evaluated.set_index(evaluated++, i);
+          }
+        }
+      }
+      WriteChunkToSearchSink(sink, Rewritten(source, chunk, evaluated),
+                             source.write_ids, target.table_id, context,
+                             source.copied, index);
       if (!source.copied.empty()) {
         SDB_ASSERT(trx);
         CopyLiveRows(*trx, sub, source.copied, row, chunk.size(), live);
@@ -307,6 +355,7 @@ struct Member {
 
   const irs::SegmentView* segment = nullptr;
   const search::StoreEntry* entry = nullptr;
+  const irs::DocumentMask* hidden = nullptr;
   bool keep = false;
   uint64_t kept = 1;
   uint64_t full = 1;
@@ -439,6 +488,7 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
 struct Piece {
   const irs::SegmentView* segment = nullptr;
   const search::StoreEntry* entry = nullptr;
+  const irs::DocumentMask* hidden = nullptr;
   uint64_t begin = 0;
   uint64_t end = 0;
 };
@@ -615,6 +665,7 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
         out[slice].pieces.push_back({
           .segment = member.segment,
           .entry = member.entry,
+          .hidden = member.hidden,
           .begin = row,
           .end = end,
         });
@@ -643,13 +694,14 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
     if (next < work.pieces.size()) {
       const auto& piece = work.pieces[next++];
       fed = FeedSegment(context, *piece.segment, piece.begin, piece.end,
-                        slice.source, *slice.sink, target, &slice.trx);
+                        slice.source, *slice.sink, target, &slice.trx, true,
+                        piece.hidden);
     } else if (const auto k = next - work.pieces.size(); k < work.kept.size()) {
       ++next;
       if (k == 0) {
         slice.rewritten = slice.trx.Flush(false).size();
       }
-      fed = Rebuild(*work.kept[k].segment);
+      fed = Rebuild(work.kept[k]);
     } else {
       SDB_WAIT_ON_FAILURE("pause_search_backfill_fed");
       // On the worker, like SereneDBSearchInsert::Combine: serialising this
@@ -670,7 +722,8 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
 
   std::string TaskType() const final { return "SearchBackfillSlice"; }
 
-  uint64_t Rebuild(const irs::SegmentView& sub) {
+  uint64_t Rebuild(const Member& member) {
+    const auto& sub = *member.segment;
     slice.trx.Keep(sub.Base(), kept);
     if (kept == irs::SegmentPart::Columns) {
       return FeedInPlace(context, sub, slice.kept_source, *slice.sink, target,
@@ -679,7 +732,7 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
     const irs::SegmentView all{sub.Base(), nullptr, sub.Patches(),
                                sub.FirstRow()};
     FeedSegment(context, all, 0, all.Docs(), slice.kept_source, *slice.sink,
-                target, &slice.trx, false);
+                target, &slice.trx, false, member.hidden);
     return sub.LiveDocs();
   }
 
@@ -917,6 +970,17 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
            shard.LastWrite() > transaction.Snapshot();
   };
   const bool adopt = !target.added.empty() || !newer();
+  irs::containers::FlatHashMap<uint64_t,
+                               std::shared_ptr<const irs::DocumentMask>>
+    hidden;
+  if (!target.added.empty()) {
+    const auto visible = transaction.SearchTxn().LatestView(context, shard);
+    for (const auto& entry : visible.Version().entries) {
+      if (entry->deleted) {
+        hidden.try_emplace(entry->Id(), entry->deleted);
+      }
+    }
+  }
   KeepPlan keep{
     .part = target.added.empty() ? irs::SegmentPart::Columns
                                  : irs::SegmentPart::Index,
@@ -948,9 +1012,12 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       }
       live += sub.LiveDocs();
       if (unlimited || bytes < target.group_bytes) {
+        const auto masked = hidden.find(sub.Id());
         group.push_back({
           .segment = &sub,
           .entry = reader->entries[i].get(),
+          .hidden =
+            masked != hidden.end() ? masked->second.get() : sub.Deleted(),
           .keep = Keeps(keep, sub),
         });
         bytes += sub.Base().Bytes();

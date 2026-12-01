@@ -22,11 +22,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <re2/re2.h>
 #include <re2/regexp.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <memory>
@@ -34,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/analysis/text/delim/pattern.hpp"
 #include "iresearch/analysis/text/delim/split.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -118,137 +117,6 @@ class PatternRegexTokenizer final
 
 namespace {
 
-re2::RE2::Options RegexOptions(int group) {
-  re2::RE2::Options options;
-  options.set_log_errors(false);
-  options.set_never_capture(group <= 0);
-  options.set_thread_safe(false);
-  return options;
-}
-
-bool AppendLiteral(std::span<const re2::Rune> runes, bool fold_case,
-                   bstring& literal) {
-  for (const auto rune : runes) {
-    if (fold_case && (rune >= 128 ||
-                      absl::ascii_isalpha(static_cast<unsigned char>(rune)))) {
-      return false;
-    }
-    char buf[re2::UTFmax];
-    literal.append(reinterpret_cast<const byte_type*>(buf),
-                   re2::runetochar(buf, &rune));
-  }
-  return true;
-}
-
-bool AppendLiteralOf(re2::Regexp& re, bool fold_case, bstring& literal) {
-  const bool fold =
-    fold_case || (re.parse_flags() & re2::Regexp::FoldCase) != 0;
-  if (re.op() == re2::kRegexpLiteral) {
-    const re2::Rune rune = re.rune();
-    return AppendLiteral({&rune, 1}, fold, literal);
-  }
-  if (re.op() == re2::kRegexpLiteralString) {
-    return AppendLiteral({re.runes(), static_cast<size_t>(re.nrunes())}, fold,
-                         literal);
-  }
-  return false;
-}
-
-delim::PatternFinder SplitOnLiteral(std::span<const re2::Rune> runes,
-                                    bool fold_case) {
-  bstring literal;
-  literal.reserve(runes.size() * utf8_utils::kMaxCharSize);
-  if (!AppendLiteral(runes, fold_case, literal)) {
-    return {};
-  }
-  return delim::FinderFor<delim::PatternFinder>(std::move(literal));
-}
-
-delim::PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
-  std::vector<bstring> delimiters;
-  delimiters.reserve(static_cast<size_t>(re.nsub()));
-  for (int i = 0; i < re.nsub(); ++i) {
-    bstring literal;
-    if (!AppendLiteralOf(*re.sub()[i], fold_case, literal) || literal.empty()) {
-      return {};
-    }
-    delimiters.push_back(std::move(literal));
-  }
-  return delim::FinderFor<delim::PatternFinder>(std::move(delimiters));
-}
-
-inline constexpr int kMaxClassRunes = 8;
-
-delim::PatternFinder SplitOnRunes(re2::CharClass& cc) {
-  if (cc.size() > kMaxClassRunes) {
-    return {};
-  }
-  std::vector<bstring> delimiters;
-  delimiters.reserve(static_cast<size_t>(cc.size()));
-  for (const auto& range : cc) {
-    if (range.lo <= 0xDFFF && range.hi >= 0xD800) {
-      return {};
-    }
-    for (auto r = range.lo; r <= range.hi; ++r) {
-      char buf[re2::UTFmax];
-      delimiters.emplace_back(reinterpret_cast<const byte_type*>(buf),
-                              re2::runetochar(buf, &r));
-    }
-  }
-  if (delimiters.empty()) {
-    return {};
-  }
-  return delim::FinderFor<delim::PatternFinder>(std::move(delimiters));
-}
-
-delim::PatternFinder DetectSplit(const re2::RE2& pattern, int group) {
-  if (group > 0) {
-    return {};
-  }
-  auto* re = pattern.Regexp();
-  bool plus = false;
-  bool greedy = true;
-  for (; re->op() == re2::kRegexpPlus; re = re->sub()[0]) {
-    plus = true;
-    greedy = greedy && (re->parse_flags() & re2::Regexp::NonGreedy) == 0;
-  }
-  const bool fold_case = (re->parse_flags() & re2::Regexp::FoldCase) != 0;
-  if (group < 0 && re->op() == re2::kRegexpLiteral) {
-    const re2::Rune rune = re->rune();
-    return SplitOnLiteral({&rune, 1}, fold_case);
-  }
-  if (group < 0 && re->op() == re2::kRegexpLiteralString) {
-    return SplitOnLiteral({re->runes(), static_cast<size_t>(re->nrunes())},
-                          fold_case);
-  }
-  if (group < 0 && re->op() == re2::kRegexpAlternate) {
-    return SplitOnAlternation(*re, fold_case);
-  }
-  if (re->op() != re2::kRegexpCharClass || (group == 0 && !(plus && greedy))) {
-    return {};
-  }
-  auto* cc = re->cc();
-  if (cc->empty()) {
-    return {};
-  }
-  const auto last = *(cc->end() - 1);
-  if (last.hi >= 128 && (last.lo > 128 || last.hi != re2::Runemax)) {
-    return group < 0 ? SplitOnRunes(*cc) : delim::PatternFinder{};
-  }
-  ByteSet set;
-  for (const auto& range : *cc) {
-    for (auto r = range.lo; r <= std::min(range.hi, re2::Rune{0xFF}); ++r) {
-      set.Add(static_cast<byte_type>(r));
-    }
-  }
-  if (group == 0) {
-    for (auto& word : set.words) {
-      word = ~word;
-    }
-  }
-  return delim::FinderFor(set);
-}
-
 bool MatchesAnyByte(re2::Regexp& re) {
   if (re.op() == re2::kRegexpAnyByte) {
     return true;
@@ -266,24 +134,16 @@ duckdb::LogicalTypeId PatternTokenizer::ResolveTermType(
     return type;
   }
   re2::RegexpStatus status;
-  auto* regexp = re2::Regexp::Parse(options.pattern,
-                                    static_cast<re2::Regexp::ParseFlags>(
-                                      RegexOptions(options.group).ParseFlags()),
-                                    &status);
+  auto* regexp =
+    re2::Regexp::Parse(options.pattern,
+                       static_cast<re2::Regexp::ParseFlags>(
+                         delim::RegexOptions(options.group).ParseFlags()),
+                       &status);
   if (!regexp) {
     return type;
   }
   absl::Cleanup release = [regexp] { regexp->Decref(); };
   return MatchesAnyByte(*regexp) ? duckdb::LogicalTypeId::BLOB : type;
-}
-
-delim::PatternFinder PatternTokenizer::Detect(std::string_view pattern,
-                                              int group) {
-  const re2::RE2 regex{pattern, RegexOptions(group)};
-  if (!regex.ok()) {
-    return {};
-  }
-  return DetectSplit(regex, group);
 }
 
 Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
@@ -293,7 +153,7 @@ Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
                     ERR_MSG("split_by_pattern: empty pattern"));
   }
   auto regex =
-    std::make_unique<re2::RE2>(opts.pattern, RegexOptions(opts.group));
+    std::make_unique<re2::RE2>(opts.pattern, delim::RegexOptions(opts.group));
   if (!regex->ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
                     ERR_MSG("split_by_pattern: invalid regular expression: ",
@@ -307,7 +167,7 @@ Tokenizer::ptr PatternTokenizer::Make(const Options& opts,
               " out of range, pattern has ", num_groups, " capturing groups"));
   }
   if (auto split =
-        delim::Make<PatternTokenizer>(DetectSplit(*regex, opts.group))) {
+        delim::Make<PatternTokenizer>(delim::FinderFor(*regex, opts.group))) {
     return split;
   }
   return std::make_unique<PatternRegexTokenizer>(std::move(regex), opts.group);

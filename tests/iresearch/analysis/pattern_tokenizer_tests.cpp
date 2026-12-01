@@ -20,6 +20,7 @@
 
 #include <array>
 #include <iresearch/analysis/pattern_tokenizer.hpp>
+#include <iresearch/analysis/text/delim/pattern.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <string>
 #include <string_view>
@@ -585,8 +586,8 @@ using Regex = std::monostate;
 
 template<typename Finder>
 bool Detects(std::string_view pattern, int group = -1) {
-  return std::holds_alternative<Finder>(
-    irs::analysis::PatternTokenizer::Detect(pattern, group));
+  const re2::RE2 regex{pattern, delim::RegexOptions(group)};
+  return std::holds_alternative<Finder>(delim::FinderFor(regex, group));
 }
 
 std::vector<tests::AnalyzerToken> PatternAnalyzeWith(std::string_view pattern,

@@ -21,12 +21,13 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <util/utf.h>
+
 #include <iresearch/analysis/normalizing_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/utils/utf8_utils.hpp>
 #include <random>
 #include <text_casing.hpp>
 #include <text_normalizer.hpp>
@@ -257,7 +258,7 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
     irs::ValueTokens tokens;
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());
-    ASSERT_EQ(expected[0], irs::AsBytesView(tokens.terms()[0]));
+    ASSERT_EQ(expected[0], tokens.terms()[0].AsBytesView());
   }
 
   {
@@ -567,10 +568,9 @@ namespace {
 
 std::string EncodeCps(const std::vector<uint32_t>& cps) {
   std::string out;
-  irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-  for (const auto cp : cps) {
-    out.append(reinterpret_cast<const char*>(buf),
-               irs::utf8_utils::FromChar32(cp, buf));
+  char buf[re2::UTFmax];
+  for (const re2::Rune cp : cps) {
+    out.append(buf, re2::runetochar(buf, &cp));
   }
   return out;
 }

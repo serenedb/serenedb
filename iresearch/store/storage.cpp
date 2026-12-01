@@ -25,17 +25,15 @@
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/open_file_info.hpp>
+#include <duckdb/common/path.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <exception>
 #include <iterator>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -85,11 +83,6 @@ bool ReleasedSegments::Empty() const {
   return _segments.empty();
 }
 
-bool ReleasedSegments::Closed() const {
-  absl::MutexLock lock{&_mutex};
-  return _closed;
-}
-
 void ReleasedSegments::Close() {
   absl::MutexLock lock{&_mutex};
   _closed = true;
@@ -114,141 +107,28 @@ void ReleasedSegments::OnRelease(Released released) {
   _released = std::move(shared);
 }
 
-SharedSegment::SharedSegment(duckdb::FileSystem& fs, std::string_view root,
-                             std::string_view name, uint8_t kinds,
-                             std::shared_ptr<SegmentRegistry> registry,
-                             std::shared_ptr<const void> owner)
-  : _fs{fs},
-    _root{root},
-    _name{name},
-    _registry{std::move(registry)},
-    _owner{std::move(owner)},
-    _kinds{kinds} {}
-
-SharedSegment::~SharedSegment() {
-  if (!_registry) {
-    return;
-  }
-  {
-    absl::MutexLock lock{&_attach_mutex};
-    _attached.reset();
-  }
-  _registry->Release(*this, _keep.load(std::memory_order_relaxed) ? 0 : _kinds);
-}
-
-void SharedSegment::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root, SegmentFiles(_name, std::exchange(_kinds, 0)));
-}
-
-std::shared_ptr<const void> SharedSegment::Attach(Make make) {
-  absl::MutexLock lock{&_attach_mutex};
-  if (!_attached) {
-    _attached = make();
-  }
-  return _attached;
-}
-
-std::shared_ptr<SharedSegment> SegmentRegistry::Acquire(
-  std::string_view name, uint8_t kinds, std::shared_ptr<const void> owner) {
-  absl::MutexLock lock{&_mutex};
-  auto& live = _live[name];
-  if (auto segment = live.weak.lock()) {
-    return segment;
-  }
-  std::erase_if(_segments, [&](const ReleasedSegment& released) {
-    return released.name == name;
-  });
-  auto segment = std::make_shared<SharedSegment>(
-    _fs, _root, name, kinds, shared_from_this(), std::move(owner));
-  live = {.segment = segment.get(), .weak = segment};
-  return segment;
-}
-
-void SegmentRegistry::Release(const SharedSegment& segment,
-                              uint8_t kinds) noexcept {
-  std::shared_ptr<const Released> released;
-  {
-    absl::MutexLock lock{&_mutex};
-    const auto it = _live.find(segment.Name());
-    if (it == _live.end() || it->second.segment != &segment) {
-      return;
-    }
-    _live.erase(it);
-    if (kinds == 0) {
-      return;
-    }
-    _segments.emplace_back(std::string{segment.Name()}, kinds);
-    released = _released;
-  }
-  if (released) {
-    (*released)();
-  }
-}
-
-std::vector<ReleasedSegment> SegmentRegistry::Take() {
-  absl::MutexLock lock{&_mutex};
-  return std::exchange(_segments, {});
-}
-
-void SegmentRegistry::Return(std::vector<ReleasedSegment> segments) {
-  absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
-}
-
-bool SegmentRegistry::Empty() const {
-  absl::MutexLock lock{&_mutex};
-  return _segments.empty();
-}
-
-void SegmentRegistry::OnRelease(Released released) {
-  auto shared = std::make_shared<const Released>(std::move(released));
-  absl::MutexLock lock{&_mutex};
-  _released = std::move(shared);
-}
-
 FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
                          std::string_view name, uint8_t kinds,
                          std::shared_ptr<ReleasedSegments> released)
-  : FileTracker{
-      std::make_shared<SharedSegment>(fs, root, name, kinds, nullptr, nullptr),
-      std::move(released)} {}
-
-FileTracker::FileTracker(std::shared_ptr<SharedSegment> segment,
-                         std::shared_ptr<ReleasedSegments> released)
-  : _segment{std::move(segment)}, _released{std::move(released)} {
+  : _fs{fs},
+    _root{root},
+    _name{name},
+    _released{std::move(released)},
+    _kinds{kinds} {
   if (_released) {
     _released->Acquire();
   }
 }
 
 FileTracker::~FileTracker() {
-  if (!_released) {
-    return;
+  if (_released) {
+    _released->Release(std::move(_name), _kinds);
   }
-  if (!_segment->Registered()) {
-    _released->Release(std::string{_segment->Name()}, _segment->Kinds());
-    return;
-  }
-  if (_released->Closed()) {
-    _segment->Keep();
-  }
-  _segment.reset();
-  _released->Release({}, 0);
 }
 
-std::shared_ptr<FileTracker> MakeFileTracker(
-  const std::shared_ptr<SegmentRegistry>& registry,
-  std::shared_ptr<ReleasedSegments> released, duckdb::FileSystem& fs,
-  std::string_view root, std::string_view name, uint8_t kinds,
-  std::shared_ptr<const void> owner) {
-  if (!registry) {
-    return std::make_shared<FileTracker>(fs, root, name, kinds,
-                                         std::move(released));
-  }
-  SDB_ASSERT(registry->Root() == root);
-  return std::make_shared<FileTracker>(
-    registry->Acquire(name, kinds, std::move(owner)), std::move(released));
+void FileTracker::Remove() noexcept {
+  RemoveIndexFiles(_fs, _root,
+                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -265,15 +145,30 @@ duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  const auto target = durable ? absl::StrCat(path, ".tmp") : path;
-  fs.TryRemoveFile(target);
+  WriteWhole(
+    fs, path,
+    [&](duckdb::FileHandle& handle) {
+      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                   content.size(), 0);
+    },
+    durable);
+}
+
+void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
+                absl::FunctionRef<void(duckdb::FileHandle&)> write,
+                bool durable) {
+  const bool remote = duckdb::Path::IsRemote(path);
+  durable = durable && !remote;
+  const auto target = durable ? absl::StrCat(path, kReplacingSuffix) : path;
+  if (!remote) {
+    fs.TryRemoveFile(target);
+  }
   {
     const auto handle =
       fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |
                             duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
                             duckdb::FileFlags::FILE_FLAGS_PRIVATE);
-    handle->Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                  content.size(), 0);
+    write(*handle);
     if (durable) {
       handle->Sync();
     }
@@ -293,22 +188,6 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
-}
-
-void ForEach(duckdb::DatabaseInstance& db, bool remote, size_t count,
-             absl::FunctionRef<void(size_t)> visit) {
-  if (count < 2 || !remote) {
-    for (size_t i = 0; i != count; ++i) {
-      visit(i);
-    }
-    return;
-  }
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db),
-                                duckdb::TaskSchedulerType::ASYNC};
-  for (size_t i = 0; i != count; ++i) {
-    executor.ScheduleTask([visit, i] { visit(i); }, "StorageForEach");
-  }
-  executor.WorkOnTasks();
 }
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
@@ -336,7 +215,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    for (auto& name : SegmentFiles(segment.name, segment.kinds)) {
+    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
       names.push_back(std::move(name));
     }
   }

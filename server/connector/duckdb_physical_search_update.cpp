@@ -35,6 +35,7 @@
 #include <duckdb/storage/data_table.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,7 +47,6 @@
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/search_sink_rows.h"
-#include "search/parallel.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -80,8 +80,8 @@ struct SearchUpdateGlobalState final : duckdb::GlobalSinkState {
 struct SearchUpdateLocalState final : duckdb::LocalSinkState {
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
-  search::UnitRows unit_rows;
-  std::optional<search::UnitPatchBuilder> patches;
+  search::SegmentRows segment_rows;
+  std::optional<search::SegmentPatchBuilder> patches;
   duckdb::idx_t update_count = 0;
   std::optional<duckdb::ColumnDataCollection> returned;
   duckdb::DataChunk combined;
@@ -188,7 +188,7 @@ SereneDBSearchUpdate::GetGlobalSinkState(duckdb::ClientContext& context) const {
   state->rowid = {input_types.size() - 1, input_types.back()};
   if (_row_id_handling != duckdb::RowIdHandling::ASSUME_UNIQUE) {
     state->updated_rows.emplace(
-      transaction.SearchTxn().PinnedReader(context, *target.store));
+      transaction.SearchTxn().PinnedVersion(context, *target.store).Segments());
   }
 
   state->sdb_txn = &transaction;
@@ -255,11 +255,12 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       duckdb::DataTable::VerifyRowConstraint(context.client, _table,
                                              *constraint, row);
     }
-    const auto& reader = gstate.sdb_txn->SearchTxn().PinnedReader(
-      context.client, *gstate.table.store);
+    const auto reader = gstate.sdb_txn->SearchTxn()
+                          .PinnedVersion(context.client, *gstate.table.store)
+                          .Segments();
     const auto positions =
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
-    auto& order = lstate.unit_rows.order;
+    auto& order = lstate.segment_rows.order;
     order.clear();
     for (duckdb::idx_t i = 0; i < num_rows; ++i) {
       order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(i)),
@@ -267,22 +268,22 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     }
     absl::c_sort(order);
     if (!lstate.patches) {
-      std::vector<search::UnitPatchBuilder::Column> columns;
+      std::vector<search::SegmentPatchBuilder::Column> columns;
       columns.reserve(gstate.patched.size());
       for (const auto& column : gstate.patched) {
         columns.push_back({.field = column.field, .type = column.type});
       }
       lstate.patches.emplace(std::move(columns));
     }
-    search::ForEachUnitRows(reader, lstate.unit_rows,
-                            [&](uint64_t unit, std::span<const uint64_t> rows,
-                                const duckdb::SelectionVector& sel) {
-                              lstate.patches->Add(unit, rows, [&](size_t c) {
-                                return duckdb::Vector{
-                                  chunk.data[gstate.patched[c].input], sel,
-                                  rows.size()};
-                              });
-                            });
+    search::ForEachSegmentRows(
+      reader, lstate.segment_rows,
+      [&](uint64_t segment, std::span<const uint64_t> rows,
+          const duckdb::SelectionVector& sel) {
+        lstate.patches->Add(segment, rows, [&](size_t c) {
+          return duckdb::Vector{chunk.data[gstate.patched[c].input], sel,
+                                rows.size()};
+        });
+      });
     if (lstate.returned) {
       duckdb::DataChunk new_row;
       new_row.InitializeEmpty(gstate.table.types);
@@ -370,11 +371,7 @@ duckdb::SinkFinalizeType SereneDBSearchUpdate::Finalize(
   auto positions =
     !_patch && gstate.updated_rows
       ? std::move(*gstate.updated_rows).Positions()
-      : irs::DocRemovalBuilder::Union(
-          gstate.positions,
-          [&](size_t count, absl::FunctionRef<void(size_t)> body) {
-            search::ParallelFor(context, count, body);
-          });
+      : irs::DocRemovalBuilder::Union(gstate.positions, irs::On(context));
   if (!positions.Empty()) {
     search_txn.AddRemoval(context, gstate.table.store, std::move(positions));
   }

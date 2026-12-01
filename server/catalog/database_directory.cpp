@@ -20,19 +20,22 @@
 
 #include "catalog/database_directory.h"
 
-#include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/functional/any_invocable.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
+#include <duckdb/common/path.hpp>
+#include <duckdb/common/query_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
-#include <iresearch/index/file_names.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -40,24 +43,15 @@
 #include <utility>
 #include <vector>
 
+#include "backup/pg_control.h"
 #include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
+#include "server/utils/unique_id.h"
 
 namespace sdb::catalog {
 namespace {
 
 using Removal = absl::AnyInvocable<bool()>;
-
-struct RemovalGate {
-  std::atomic_bool deferring{false};
-  absl::Mutex mutex;
-  std::vector<Removal> deferred ABSL_GUARDED_BY(mutex);
-};
-
-RemovalGate& Gate() {
-  static RemovalGate gGate;
-  return gGate;
-}
 
 struct StorageWork {
   std::atomic<uint64_t> open{0};
@@ -69,38 +63,70 @@ StorageWork& Work() {
   return gWork;
 }
 
-struct Registries {
+struct Ownership {
   absl::Mutex mutex;
-  absl::flat_hash_map<std::string, std::weak_ptr<irs::SegmentRegistry>> roots
+  irs::containers::FlatHashSet<std::string> released ABSL_GUARDED_BY(mutex);
+  irs::containers::FlatHashMap<std::string, FileLock> locked
     ABSL_GUARDED_BY(mutex);
 };
 
-Registries& GetRegistries() {
-  static Registries gRegistries;
-  return gRegistries;
+Ownership& Owners() {
+  static Ownership gOwners;
+  return gOwners;
 }
 
-void ScheduleRemoval(const std::weak_ptr<irs::SegmentRegistry>& weak,
-                     const std::shared_ptr<std::atomic_bool>& scheduled) {
-  if (scheduled->exchange(true)) {
+std::string Owner() {
+  return backup::PositionSource::Instance().ServerId().Bytes();
+}
+
+std::string OwnerName(std::string_view content) {
+  const auto id = UniqueId::FromBytes(content);
+  return id ? absl::StrCat("the server ", id->Hex()) : "an unreadable owner";
+}
+
+FileLock TakeOwnerLock(const std::string& path, std::string_view what) {
+  auto locked = FileLock::Take(path, FileLock::Mode::Exclusive);
+  if (!locked.ok()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+                    ERR_MSG(what, " is in use by another running server"),
+                    ERR_DETAIL(locked.status().message()));
+  }
+  return std::move(*locked);
+}
+
+std::string_view LocationOf(std::string_view store) {
+  absl::ConsumeSuffix(&store, kStoreDir);
+  absl::ConsumeSuffix(&store, "/");
+  return store;
+}
+
+void ReleaseIfEmpty(std::string_view location) noexcept {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  const auto it = owners.released.find(location);
+  if (it == owners.released.end()) {
     return;
   }
-  BeginStorageWork();
-  RemoveStorage([weak, scheduled] {
-    scheduled->store(false);
-    const auto registry = weak.lock();
-    return !registry || RemoveRegistered(*registry);
-  });
+  try {
+    auto& fs = StorageFileSystem();
+    if (HoldsFiles(fs, StoreDirOf(location))) {
+      return;
+    }
+    const auto owner = fs.JoinPath(*it, kOwnerFile);
+    owners.locked.erase(*it);
+    if (fs.FileExists(owner) &&
+        irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
+          Owner()) {
+      fs.RemoveFile(owner);
+    }
+    owners.released.erase(it);
+  } catch (const std::exception& e) {
+    SDB_WARN(GENERAL, "could not release tablespace location '", location,
+             "': ", duckdb::ErrorData{e}.RawMessage());
+  }
 }
 
 void RunRemoval(Removal&& removal) {
-  if (auto& gate = Gate(); gate.deferring.load()) {
-    absl::MutexLock lock{&gate.mutex};
-    if (gate.deferring.load()) {
-      gate.deferred.push_back(std::move(removal));
-      return;
-    }
-  }
   auto& runtime = Runtime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping()) {
     EndStorageWork(removal());
@@ -132,24 +158,6 @@ bool StorageTidy() noexcept {
   auto& work = Work();
   return work.open.load(std::memory_order_acquire) == 0 &&
          !work.untidy.load(std::memory_order_relaxed);
-}
-
-void DeferRemovals() noexcept {
-  [[maybe_unused]] const bool was_deferring = Gate().deferring.exchange(true);
-  SDB_ASSERT(!was_deferring);
-}
-
-void ResumeRemovals() {
-  std::vector<Removal> deferred;
-  {
-    auto& gate = Gate();
-    absl::MutexLock lock{&gate.mutex};
-    gate.deferring.store(false);
-    deferred.swap(gate.deferred);
-  }
-  for (auto& removal : deferred) {
-    RunRemoval(std::move(removal));
-  }
 }
 
 void CreateDirectory(const std::string& path) {
@@ -212,52 +220,94 @@ const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
   return gIds;
 }
 
-void RemoveStorage(absl::AnyInvocable<bool()> remove_files) {
-  RunRemoval(std::move(remove_files));
+bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
+  bool held = false;
+  if (fs.DirectoryExists(directory)) {
+    fs.ListFiles(directory,
+                 [&](duckdb::OpenFileInfo& info) {
+                   held =
+                     held || (!duckdb::FileSystem::IsDirectory(info) &&
+                              !info.path.empty() && !info.path.ends_with('/'));
+                 },
+                 nullptr, {.strict = true});
+  }
+  return held;
 }
 
-std::shared_ptr<irs::SegmentRegistry> SegmentRegistryOf(std::string_view root) {
-  auto& registries = GetRegistries();
-  absl::MutexLock lock{&registries.mutex};
-  if (auto registry = registries.roots[root].lock()) {
-    return registry;
-  }
-  absl::erase_if(registries.roots,
-                 [](const auto& entry) { return entry.second.expired(); });
-  auto registry =
-    std::make_shared<irs::SegmentRegistry>(StorageFileSystem(), root);
-  registry->OnRelease(
-    [weak = std::weak_ptr{registry},
-     scheduled = std::make_shared<std::atomic_bool>(false)]() noexcept {
-      ScheduleRemoval(weak, scheduled);
-    });
-  registries.roots[root] = registry;
-  return registry;
+void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files) {
+  RunRemoval([store = std::move(store),
+              remove_files = std::move(remove_files)]() mutable {
+    const bool tidy = remove_files();
+    ReleaseIfEmpty(LocationOf(store));
+    return tidy;
+  });
 }
 
-bool RemoveRegistered(irs::SegmentRegistry& registry) {
-  auto segments = registry.Take();
-  if (segments.empty()) {
+void ClaimLocation(const std::string& location) {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  owners.released.erase(location);
+  auto& fs = StorageFileSystem();
+  const auto owner = fs.JoinPath(location, kOwnerFile);
+  const auto self = Owner();
+  if (!fs.FileExists(owner)) {
+    irs::WriteWhole(fs, owner, self, true);
+  } else if (const auto named =
+               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+             named != self) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_MSG("tablespace location \"", location,
+              "\" belongs to another server"),
+      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(named), "."),
+      ERR_HINT(
+        "Use another location, or remove this one once no server uses it."));
+  }
+  if (duckdb::Path::IsRemote(location) || owners.locked.contains(location)) {
+    return;
+  }
+  owners.locked.emplace(
+    location, TakeOwnerLock(
+                owner, absl::StrCat("tablespace location \"", location, "\"")));
+}
+
+LockedOwner LockOwner(const std::string& directory) {
+  auto& fs = StorageFileSystem();
+  auto path = fs.JoinPath(directory, kOwnerFile);
+  fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                      duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
+    ->Close();
+  fs.SyncDirectory(directory);
+  auto lock =
+    TakeOwnerLock(path, absl::StrCat("directory \"", directory, "\""));
+  auto content = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  return {
+    .path = std::move(path),
+    .lock = std::move(lock),
+    .content = std::move(content),
+  };
+}
+
+void WriteOwner(LockedOwner& owner, std::string content) {
+  const auto file = StorageFileSystem().OpenFile(
+    owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+  file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
+  file->Sync();
+  owner.content = std::move(content);
+}
+
+void ReleaseLocation(std::string location) {
+  {
+    auto& owners = Owners();
+    absl::MutexLock lock{&owners.mutex};
+    owners.released.insert(location);
+  }
+  BeginStorageWork();
+  RunRemoval([location = std::move(location)] {
+    ReleaseIfEmpty(location);
     return true;
-  }
-  auto& fs = registry.Fs();
-  const std::string root{registry.Root()};
-  std::vector<std::string> files;
-  for (const auto& segment : segments) {
-    absl::c_move(irs::SegmentFiles(segment.name, segment.kinds),
-                 std::back_inserter(files));
-  }
-  SDB_IF_FAILURE("pause_removal_midway") {
-    fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
-    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
-  }
-  bool removed = true;
-  SDB_IF_FAILURE("storage_removal_fails") { removed = false; }
-  if (removed && irs::RemoveIndexFiles(fs, root, files)) {
-    return true;
-  }
-  registry.Return(std::move(segments));
-  return false;
+  });
 }
 
 }  // namespace sdb::catalog

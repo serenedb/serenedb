@@ -30,6 +30,7 @@
 
 #include <array>
 #include <cmath>
+#include <duckdb/common/stack_depth.hpp>
 #include <duckdb/common/types/variant/variant_builder.hpp>
 #include <duckdb/common/types/variant_iterator.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -334,10 +335,6 @@ bool IsDistance(std::string_view scorer) {
     scorer);
 }
 
-std::string_view View(const duckdb::string_t& text) noexcept {
-  return {text.GetData(), text.GetSize()};
-}
-
 bool Is(const VariantNode& node, VariantLogicalType type) {
   return node.GetTypeId() == type;
 }
@@ -404,7 +401,7 @@ struct Fields {
 Fields FieldsOf(const VariantNode& node) {
   Fields fields;
   for (const auto& entry : node.GetObjectChildren()) {
-    const auto it = absl::c_find(kFieldNames, View(entry.key));
+    const auto it = absl::c_find(kFieldNames, entry.key.AsView());
     if (it == kFieldNames.end()) {
       continue;
     }
@@ -461,7 +458,7 @@ void AppendWords(std::string& text, const VariantNode& array) {
       continue;
     }
     const auto word = element.GetString();
-    absl::StrAppend(&text, first ? "" : " ", View(word));
+    absl::StrAppend(&text, first ? "" : " ", word.AsView());
     first = false;
   }
 }
@@ -476,7 +473,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
     switch (element.GetTypeId()) {
       case VariantLogicalType::VARCHAR: {
         const auto word = element.GetString();
-        text += View(word);
+        text += word.AsView();
       } break;
       case VariantLogicalType::ARRAY:
         text += '(';
@@ -487,7 +484,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
         uint64_t min = 0;
         uint64_t max = 0;
         for (const auto& entry : element.GetObjectChildren()) {
-          const auto key = View(entry.key);
+          const auto key = entry.key.AsView();
           if (key == "min") {
             min = WholeOf(entry.value);
           } else if (key == "max") {
@@ -504,11 +501,11 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
 }
 
 std::string Label(const Fields& node) {
-  const auto column = View(node.column);
+  const auto column = node.column.AsView();
   if (column.empty()) {
     return {};
   }
-  if (const auto term = View(node.term); !term.empty()) {
+  if (const auto term = node.term.AsView(); !term.empty()) {
     return absl::StrCat(column, ":", term);
   }
   std::string text{column};
@@ -529,12 +526,12 @@ std::string Label(const Fields& node) {
 
 std::string_view ClauseKey(const Fields& node) {
   if (Is(node.clauses, VariantLogicalType::ARRAY)) {
-    return View(node.expression);
+    return node.expression.AsView();
   }
   if (node.unscored) {
     return "match";
   }
-  const auto scorer = View(node.scorer);
+  const auto scorer = node.scorer.AsView();
   if (IsDistance(scorer)) {
     return "distance";
   }
@@ -543,7 +540,7 @@ std::string_view ClauseKey(const Fields& node) {
 
 std::string LuceneDescription(const Fields& node, std::string_view key,
                               bool has_details) {
-  const auto expression = View(node.expression);
+  const auto expression = node.expression.AsView();
   if (Is(node.clauses, VariantLogicalType::ARRAY)) {
     return absl::StrCat(expression, " of:");
   }
@@ -551,10 +548,10 @@ std::string LuceneDescription(const Fields& node, std::string_view key,
   if (const auto label = Label(node); !label.empty()) {
     absl::StrAppend(&text, "(", label, ")");
   }
-  if (const auto scorer = View(node.scorer); !scorer.empty()) {
+  if (const auto scorer = node.scorer.AsView(); !scorer.empty()) {
     absl::StrAppend(&text, " [", scorer, "]");
   }
-  if (const auto note = View(node.note); !note.empty()) {
+  if (const auto note = node.note.AsView(); !note.empty()) {
     absl::StrAppend(&text, ", ", note);
   } else if (const auto meaning = MeaningOf(key); !meaning.empty()) {
     absl::StrAppend(&text, ", ", meaning);
@@ -594,6 +591,7 @@ void AppendNumber(Builder& out, const VariantNode& node) {
 }
 
 void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
+  duckdb::StackDepth::Check();
   const bool has_clauses = Is(node.clauses, VariantLogicalType::ARRAY);
   const bool has_parts = Is(node.parts, VariantLogicalType::ARRAY);
   const bool has_inputs = Is(node.inputs, VariantLogicalType::OBJECT);
@@ -628,7 +626,7 @@ void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
   }
   if (has_inputs) {
     for (const auto& entry : node.inputs.GetObjectChildren()) {
-      append(entry.value, View(entry.key));
+      append(entry.value, entry.key.AsView());
     }
   }
   out.append_raw("]}");

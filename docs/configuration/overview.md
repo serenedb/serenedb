@@ -112,6 +112,7 @@ Background maintenance of tables and of inverted indexes on views, and the knobs
 | `sdb_ivf_sample_factor` | Fraction of rows used to train the IVF centroid tree (sample_size = sample_factor * N), captured into the index config at CREATE INDEX. Any value in (0, 1]. Default 0.2. | `DOUBLE` | `SESSION` | `0.2` |
 | `sdb_ivf_search_nprobe` | Number of IVF cluster lists each segment scans per vector-similarity query. Higher values improve recall at the cost of latency. A value is used as written. -1 (the default) lets the engine choose per segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is the segment's rows over the index's posting size, which keeps recall near 0.95 at any LIMIT and segment size. | `INTEGER` | `SESSION` | `-1` |
 | `sdb_levenshtein_max_terms` | The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50. | `INTEGER` | `SESSION` | `50` |
+| `sdb_object_cache_size` | Bytes of memory kept for decompressed column data and other objects that queries reuse, so repeated scans and lookups do not rebuild them. A smaller value saves memory and makes repeated reads slower. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it. | `UBIGINT` | `GLOBAL` | `0` |
 | `sdb_pattern_cache_size` | Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global. | `UBIGINT` | `GLOBAL` | `0` |
 | `search_backfill_group_bytes` | How many bytes of a table's existing segments `CREATE INDEX` and the `ALTER TABLE` forms that rewrite rows rewrite before they swap them in and move on to the next group. A group holds at least one whole segment, and the rewrite needs extra disk of about twice one group, also inside a transaction that stays open after it; a value above the table's size, or 0, rewrites the whole table in one swap. | `UBIGINT` | `SESSION` | `1073741824` |
 | `segment_docs_max` | Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs). | `UINTEGER` | `SESSION` | `0` |
@@ -169,7 +170,7 @@ Durability, the write-ahead log, and how rows are laid out on disk.
 | `disabled_compression_methods` | Disable a specific set of compression methods (comma separated) | `VARCHAR` | `GLOBAL` |  |
 | `enable_optimistic_write` | Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk appends in memory. | `BOOLEAN` | `GLOBAL` | `true` |
 | `fsync_mode` | How to synchronize database file changes to stable storage (`STANDARD`, `NONE` or `FULL`). `NONE` may cause database corruption after an operating system or hardware crash. | `VARCHAR` | `GLOBAL` | `STANDARD` |
-| `max_wal_size` | Size of the write-ahead log written since the last log snapshot at which the server writes a new snapshot and removes the log files it covers, such as '1GB' or '64MB'; a snapshot larger than it raises the threshold to its own size. Bounds the log on disk and the part of it a restart replays. | `VARCHAR` | `GLOBAL` | `1GB` |
+| `max_wal_size` | Size of the write-ahead log (WAL) written since the last snapshot at which the server writes a new snapshot and removes the WAL files it covers, such as '1GB' or '64MB'; a snapshot larger than it raises the threshold to its own size. Bounds the WAL on disk and the part of it a restart replays. | `VARCHAR` | `GLOBAL` | `1GB` |
 | `initial_column_segment_size` | The initial memory (in bytes) reserved for the first transient column segment. Must be a power of two. Subsequent segments double in size until reaching the block size. | `UBIGINT` | `GLOBAL` | `2048` |
 | `row_group_size` | Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880. | `UINTEGER` | `SESSION` | `122880` |
 | `storage_block_prefetch` | In which scenarios to use storage block prefetching | `VARCHAR` | `GLOBAL` | `REMOTE_ONLY` |
@@ -231,7 +232,7 @@ Wire-protocol and session state that PostgreSQL clients read or set.
 | `client_min_messages` | Sets the message levels that are sent to the client. | `VARCHAR` | `SESSION` | `notice` |
 | `current_transaction_invalidation_policy` | Which types of exceptions invalidate the database for the current transaction | `VARCHAR` | `GLOBAL` | `STANDARD_POLICY` |
 | `custom_user_agent` | Metadata from SereneDB callers | `VARCHAR` | `GLOBAL` |  |
-| `data_directory` | Shows the data directory. Read-only. | `VARCHAR` | `SESSION` | The directory the server was started with |
+| `data_directory` | Shows the server directory. Read-only. | `VARCHAR` | `SESSION` | The directory the server was started with |
 | `DateStyle` | Sets the display format for date and time values. | `VARCHAR` | `SESSION` | `ISO, MDY` |
 | `default_table_access_method` | Not used. Added for PostgreSQL compatibility only. Another value is accepted with a warning that it is not enforced. | `VARCHAR` | `SESSION` | `heap` |
 | `default_tablespace` | The [tablespace](../sql/statements/create_tablespace/index.md) tables and inverted indexes on views are created in when `CREATE` names none; empty for the tablespace of their database. Setting it to a tablespace that does not exist is an error. | `VARCHAR` | `SESSION` |  |
@@ -299,7 +300,7 @@ Authentication, authorization and what the server is allowed to reach.
 | `enable_macro_dependencies` | Enable created MACROs to create dependencies on the referenced objects (such as tables) | `BOOLEAN` | `GLOBAL` | `true` |
 | `hba` | Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. A rule that lets the `postgres` superuser in without a password over local and loopback (127.0.0.1, ::1) connections always comes first, so a bad ruleset cannot lock the superuser out; other roles follow the ruleset. An empty value restores the default (SCRAM for every role). Server-global. | `VARCHAR` | `GLOBAL` |  |
 | `scram_iterations` | Sets the iteration count for SCRAM secret generation. | `INTEGER` | `SESSION` | `4096` |
-| `secret_directory` | Not used: persistent secrets are stored in the server's log with the rest of the catalog. | `VARCHAR` | `GLOBAL` | `<datadir>/secrets` |
+| `secret_directory` | Not used: persistent secrets are stored with the rest of the catalog, in the server's snapshot and WAL. | `VARCHAR` | `GLOBAL` | `<temp_directory>/secrets` |
 
 ### Logging, metrics and profiling
 
@@ -322,6 +323,7 @@ What the server records about itself.
 | `profiling_renderer_settings` | A map of settings passed to the renderer of the profiler output (e.g. {'max_extra_lines': 100}) - settings not recognized by the active renderer are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `{}` |
 | `progress_bar_time` | How long (in milliseconds) a query runs before its progress bar is printed. | `BIGINT` | `SESSION` | `2000` |
 | `sdb_job_history_size` | Number of recent job runs, across all jobs, that `sdb_job_runs()` returns; the oldest run is dropped first. 0 keeps none. Default 1024. Server-global. | `UBIGINT` | `GLOBAL` | `1024` |
+| `sdb_stack_trace_timeout` | How long `sdb_stack_trace()` waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100. | `UINTEGER` | `SESSION` | `100` |
 | `tracked_metrics` | A list of metric glob patterns to enable for collection (e.g. ['query.*', 'optimizer.*']). | `VARCHAR[]` | `SESSION` | `[*]` |
 
 ### Files, object stores and caching
@@ -352,7 +354,7 @@ Local paths, remote object stores and the external file cache.
 | `external_file_cache_remote_max_block_size` | Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
 | `external_file_cache_remote_min_block_size` | Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request. | `UBIGINT` | `GLOBAL` | `131072` |
 | `external_file_cache_spill` | Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source. | `BOOLEAN` | `GLOBAL` | `true` |
-| `external_file_cache_spill_size` | The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default half of max_temp_directory_size; 0 drops evicted blocks instead. | `VARCHAR` | `GLOBAL` | half of `max_temp_directory_size` |
+| `external_file_cache_spill_size` | The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead. | `VARCHAR` | `GLOBAL` | half of `max_temp_directory_size` |
 | `extra_http_headers` | Extra HTTP headers added to every request. | `MAP(VARCHAR, VARCHAR)` | `GLOBAL` | `{}` |
 | `file_search_path` | A comma separated list of directories to search for input files | `VARCHAR` | `SESSION` |  |
 | `force_download` | Forces upfront download of file | `BOOLEAN` | `SESSION` | `false` |
@@ -388,7 +390,7 @@ Local paths, remote object stores and the external file cache.
 | `s3_url_style` | S3 URL style | `VARCHAR` | `SESSION` | `vhost` |
 | `s3_use_ssl` | S3 use SSL | `BOOLEAN` | `SESSION` | `true` |
 | `s3_version_id_pinning` | Pin S3 reads to a specific object version for consistency | `BOOLEAN` | `SESSION` | `false` |
-| `temp_directory` | Set the directory to which to write temp files | `VARCHAR` | `GLOBAL` | `<datadir>/tmp` |
+| `temp_directory` | Set the directory to which to write temp files | `VARCHAR` | `GLOBAL` | `<server directory>/temp`, or the `--temp_directory` flag |
 
 ### Database connectors
 
@@ -480,7 +482,7 @@ Not for production. These exist to reproduce and diagnose engine behaviour, and 
 | `enable_view_dependencies` | Enable created VIEWs to create dependencies on the referenced objects (such as tables) | `BOOLEAN` | `GLOBAL` | `true` |
 | `force_column_metadata_reuse` | Deprecated. Force the reuse of column metadata when checkpointing in the older storage versions 6 and 7. Files written so cannot be read by older versions. | `BOOLEAN` | `GLOBAL` | `off` |
 | `force_compression` | Forces the use of one compression method for new data. | `VARCHAR` | `GLOBAL` | `auto` |
-| `force_dict_fsst_mode` | For testing: forces one string compression mode (`DICTIONARY`, `DICT_FSST`, `FSST_ONLY`, `DICT_FSST_PLUS` or `FSST_PLUS`) or way of choosing it (`AUTO`, `AUTO_NATIVE`); `DEFAULT` lets the engine choose. | `VARCHAR` | `GLOBAL` | `DEFAULT` |
+| `force_dict_fsst_mode` | For testing: forces one string compression mode (`DICTIONARY`, `DICT_FSST` or `FSST_ONLY`) or way of choosing it (`AUTO`, `AUTO_NATIVE`); `DEFAULT` lets the engine choose. | `VARCHAR` | `GLOBAL` | `DEFAULT` |
 | `force_download_threshold` | Forces upfront download of files smaller than the given size in bytes | `UBIGINT` | `SESSION` | `0` |
 | `force_mbedtls_unsafe` | Enable mbedtls for encryption (WARNING: unsafe to use) | `BOOLEAN` | `GLOBAL` | `false` |
 | `force_variant_shredding` | Forces the VARIANT shredding that happens at checkpoint to use the provided schema for the shredding. | `VARCHAR` | `GLOBAL` | `INVALID` |

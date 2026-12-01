@@ -59,8 +59,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
 
   PostingPrunedDisj() = default;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
     _masked = false;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
@@ -70,8 +70,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     }
   }
 
-  PostingPrunedDisj(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                    IndexFeatures layout, const SubReader& segment,
+  PostingPrunedDisj(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                    IndexFeatures layout, const SegmentView& segment,
                     const TermReader& field, const detail::ScoreArgs& args) {
     Prepare(meta, doc_in, layout, segment, field, args);
   }

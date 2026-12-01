@@ -50,6 +50,7 @@
 #include <duckdb/storage/table/data_table_info.hpp>
 #include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -89,8 +90,7 @@ std::optional<persistence::InvertedIndexData> Unpack(
   if (it == options.end() || it->second.IsNull()) {
     return std::nullopt;
   }
-  return persistence::Unpack<persistence::InvertedIndexData>(
-    "inverted index", index, duckdb::StringValue::Get(it->second));
+  return UnpackInvertedIndex(index, duckdb::StringValue::Get(it->second));
 }
 
 std::string TopKScorerOption(
@@ -137,6 +137,23 @@ std::shared_ptr<const InvertedIndexConfig> FromPersisted(
        .expressions = std::move(data.unique_key->expressions)});
   }
   return config;
+}
+
+void ClaimFieldOids(const InvertedIndexConfig& config,
+                    duckdb::DatabaseManager& oids) {
+  const auto claim = [&](irs::field_id id) {
+    if (irs::field_limits::valid(id) &&
+        id <= connector::kMaxRealColumnIdValue) {
+      oids.ClaimOid(id);
+    }
+  };
+  for (const auto& key : config.keys) {
+    claim(key.field_id);
+  }
+  for (const auto& [id, field] : config.fields) {
+    claim(id);
+    claim(field.synthetic_column);
+  }
 }
 
 constexpr auto kCreateOnlyOptions = std::to_array({
@@ -228,6 +245,24 @@ InvertedIndexSettings ResolveSettings(
   };
 }
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes) {
+  auto data = persistence::Unpack<persistence::InvertedIndexData>(
+    "inverted index", index, bytes);
+  for (const auto& [_, field] : data.fields) {
+    const auto codec = field.column_options.compression;
+    if (!irs::codecs::IsCodec(codec)) [[unlikely]] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Inverted index \"", index, "\" uses compression ",
+                static_cast<uint32_t>(codec),
+                ", which this release of SereneDB does not have; it was "
+                "written by a newer release"));
+    }
+  }
+  return data;
+}
+
 std::vector<std::string> ParseKeyColumns(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options) {
   auto it = options.find(kKeyColumnsOption);
@@ -251,7 +286,7 @@ std::vector<std::string> ParseKeyColumns(
 
 irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
   irs::field_id id) const {
-  auto declared = duckdb::CompressionType::COMPRESSION_AUTO;
+  DeclaredCodec declared;
   if (const auto it = declared_compression.find(id);
       it != declared_compression.end()) {
     declared = it->second;
@@ -259,7 +294,8 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
   if (const auto* entry = FindEntry(id)) {
     auto options = entry->column_options;
     if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
-      options.compression = declared;
+      options.compression = declared.type;
+      options.compression_level = declared.compression_level;
     }
     return options;
   }
@@ -271,20 +307,16 @@ irs::ColumnOptions InvertedIndexConfig::GetColumnOptions(
       if (!included || !included->IsStored()) {
         continue;
       }
-      distinct = std::max(distinct, included->column_options.distinct);
-      if (declared == duckdb::CompressionType::COMPRESSION_AUTO) {
-        declared = included->column_options.compression;
+      const auto& options = included->column_options;
+      distinct = std::max(distinct, options.distinct);
+      if (options.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
+        declared.type = options.compression;
+        declared.compression_level = options.compression_level;
       }
     }
-    if (declared == duckdb::CompressionType::COMPRESSION_AUTO) {
-      for (const auto ann : AnnFields(id)) {
-        if (const auto compression = FindEntry(ann)->column_options.compression;
-            compression != duckdb::CompressionType::COMPRESSION_AUTO) {
-          declared = compression;
-        }
-      }
-    }
-    return {.compression = declared, .distinct = distinct};
+    return {.compression = declared.type,
+            .distinct = distinct,
+            .compression_level = declared.compression_level};
   }
   // The pk column is written for every row of every segment, so its validity
   // bitmap is always full. So is a sub-field's: it is only written where its
@@ -414,6 +446,7 @@ InvertedIndexConfig::InvertedIndexConfig(
     const auto* entry = FindEntry(key.field_id);
     SDB_ASSERT(entry);
     if (const auto& ann = entry->column_options.ann_info) {
+      SDB_ASSERT(entry->IsStored());
       auto& ids = anns[ann->column_id];
       if (!absl::c_linear_search(ids, ann->index_id)) {
         ids.push_back(ann->index_id);
@@ -594,6 +627,9 @@ InvertedIndexEntry::InvertedIndexEntry(
         Unpack(info.GetIndexName().GetIdentifierName(), info.options)) {
     _config = FromPersisted(std::move(*data), options, parsed_expressions);
     options.erase(kPayloadOption);
+    if (_search_table) {
+      ClaimFieldOids(*_config, catalog.GetDatabase().GetDatabaseManager());
+    }
   }
 }
 
@@ -857,10 +893,9 @@ bool InvertedIndexEntry::ScanColumnSegmentInfo(
   const auto key_column =
     keys.empty() ? duckdb::COLUMN_IDENTIFIER_ROW_ID
                  : table.GetColumns().LogicalToPhysical(keys.front()).index;
-  const auto latest = _storage->GetTable().State();
+  const auto latest = _storage->State();
   result = SearchTableEntry::ColumnSegmentRows(
-    context, latest->reader, table, key_column,
-    state.options.include_segment_info);
+    context, *latest, table, key_column, state.options.include_segment_info);
   return true;
 }
 

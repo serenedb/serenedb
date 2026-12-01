@@ -37,7 +37,9 @@
 #include <duckdb/common/types/time.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/config.hpp>
+#include <duckdb/main/database.hpp>
 #include <duckdb/main/settings.hpp>
+#include <duckdb/storage/object_cache.hpp>
 #include <duckdb/storage/storage_info.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
@@ -208,6 +210,20 @@ void SegmentMemoryMax(duckdb::ClientContext& context, duckdb::SetScope scope,
   }
 }
 
+constexpr uint64_t kMaxStackTraceTimeout = 10000;
+
+void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
+                       duckdb::Value& value) {
+  RejectZero<"sdb_stack_trace_timeout">(context, scope, value);
+  if (value.GetValue<uint64_t>() > kMaxStackTraceTimeout) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"sdb_stack_trace_timeout\": \"",
+              value.ToString(), "\": it must be at most ",
+              kMaxStackTraceTimeout));
+  }
+}
+
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
@@ -329,6 +345,20 @@ void RequireSuperuser(duckdb::ClientContext& ctx, std::string_view name,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                   ERR_MSG("permission denied to set parameter \"", name, "\""),
                   ERR_DETAIL(detail));
+}
+
+void SetObjectCacheSize(duckdb::ClientContext& context,
+                        const duckdb::Value& value) {
+  RequireSuperuser(context, kObjectCacheSizeSetting,
+                   "Only roles with the SUPERUSER attribute may change the "
+                   "size of the server-wide object cache.");
+  auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
+  if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
+    cache.SetMaxMemory(bytes);
+    return;
+  }
+  cache.SetAutomaticMaxMemory(
+    duckdb::DBConfig::GetConfig(context).options.maximum_memory);
 }
 
 template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
@@ -1093,9 +1123,9 @@ constexpr std::pair<std::string_view, VariableDescription>
       kMaxWalSizeSetting,
       {
         LogicalTypeId::VARCHAR,
-        "Size of the write-ahead log written since the last log snapshot at "
-        "which the server writes a new snapshot and removes the log files it "
-        "covers, such as '1GB' or '64MB'. Bounds the log on disk and the part "
+        "Size of the write-ahead log (WAL) written since the last snapshot at "
+        "which the server writes a new snapshot and removes the WAL files it "
+        "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
         "of it a restart replays. Default '1GB'. Server-global.",
         [] { return duckdb::Value{"1GB"}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
@@ -1135,6 +1165,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      "sdb_stack_trace_timeout",
+      {
+        LogicalTypeId::UINTEGER,
+        "How long sdb_stack_trace() waits for each thread to report its "
+        "stack, in milliseconds, from 1 to 10000; a thread that does not "
+        "report in time is returned with no frames. Default: 100.",
+        [] { return duckdb::Value::UINTEGER(100); },
+        StackTraceTimeout,
       },
     },
     {
@@ -1246,6 +1287,23 @@ constexpr std::pair<std::string_view, VariableDescription>
         "whole table). Default 1073741824 (1GB).",
         [] { return duckdb::Value::UBIGINT(uint64_t{1} << 30); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+      },
+    },
+    {
+      kObjectCacheSizeSetting,
+      {
+        LogicalTypeId::UBIGINT,
+        "Bytes the database's object cache may hold: decoded columnstore "
+        "dictionaries, idle tokenizers and other reusable objects, evicted "
+        "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
+        "Default 0. Server-global; only a superuser may change it.",
+        [] { return duckdb::Value::UBIGINT(0); },
+        [](duckdb::ClientContext& context, duckdb::SetScope,
+           duckdb::Value& value) { SetObjectCacheSize(context, value); },
+        [](duckdb::ClientContext& context, duckdb::SetScope) {
+          SetObjectCacheSize(context, duckdb::Value::UBIGINT(0));
+        },
+        duckdb::SetScope::GLOBAL,
       },
     },
     {
@@ -1653,6 +1711,7 @@ constexpr std::pair<std::string_view, VariableDescription>
           "Sets the time zone for displaying and interpreting time stamps.",
         .default_value = [] { return duckdb::Value{"Etc/UTC"}; },
         .set_callback = CheckTimeZone,
+        .rebind = true,
       },
     },
     {

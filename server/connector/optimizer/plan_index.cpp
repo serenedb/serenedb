@@ -21,7 +21,9 @@
 #include "connector/optimizer/plan_index.h"
 
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
+#include <duckdb/planner/operator/logical_cteref.hpp>
 #include <duckdb/planner/operator/logical_join.hpp>
+#include <duckdb/planner/operator/logical_materialized_cte.hpp>
 
 namespace sdb::optimizer {
 namespace {
@@ -210,8 +212,31 @@ ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
 }
 
 ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding) {
-  const auto resolved = Walk(binding).binding;
-  return {Scan(resolved.table_index), resolved};
+  const auto [resolved, computed] = Walk(binding);
+  return {Scan(resolved.table_index), resolved,
+          duckdb::DConstants::INVALID_INDEX, computed};
+}
+
+ScanColumn PlanIndex::ColumnThroughCtes(duckdb::ColumnBinding binding,
+                                        duckdb::idx_t cte_ref) {
+  for (;;) {
+    const auto [resolved, computed] = Walk(binding);
+    const auto ref = _cte_refs.find(resolved.table_index.index);
+    if (ref == _cte_refs.end()) {
+      return {Scan(resolved.table_index), resolved, cte_ref, computed};
+    }
+    if (cte_ref == duckdb::DConstants::INVALID_INDEX) {
+      cte_ref = ref->first;
+    }
+    const auto definition = _cte_definitions.find(ref->second);
+    if (definition == _cte_definitions.end()) {
+      return {nullptr, resolved, cte_ref};
+    }
+    const auto bindings = definition->second->GetColumnBindings();
+    const auto column = resolved.column_index.GetIndex();
+    SDB_ASSERT(column < bindings.size());
+    binding = bindings[column];
+  }
 }
 
 bool PlanIndex::NullPadded(const duckdb::LogicalOperator& op,
@@ -267,12 +292,24 @@ void PlanIndex::Visit(duckdb::LogicalOperator& op, bool padded) {
 }
 
 void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    AddScan(op.Cast<duckdb::LogicalGet>(), padded);
-    return;
-  }
-  if (op.type != duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-    return;
+  switch (op.type) {
+    case duckdb::LogicalOperatorType::LOGICAL_GET:
+      AddScan(op.Cast<duckdb::LogicalGet>(), padded);
+      return;
+    case duckdb::LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      _cte_definitions.try_emplace(
+        op.Cast<duckdb::LogicalMaterializedCTE>().table_index.index,
+        op.children[0].get());
+      return;
+    case duckdb::LogicalOperatorType::LOGICAL_CTE_REF: {
+      const auto& ref = op.Cast<duckdb::LogicalCTERef>();
+      _cte_refs.try_emplace(ref.table_index.index, ref.cte_index.index);
+      return;
+    }
+    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
+      break;
+    default:
+      return;
   }
   auto& projection = op.Cast<duckdb::LogicalProjection>();
   PlannedScan* scan = nullptr;

@@ -279,7 +279,7 @@ std::string NormalizeLocation(std::string_view location) {
   if (result.size() > 1 && result.back() == '/') {
     result.pop_back();
   }
-  if (absl::c_linear_search(parsed.GetPathSegments(), kEngineDir)) {
+  if (absl::c_linear_search(parsed.GetPathSegments(), kStoreDir)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                     ERR_MSG("tablespace location \"", result,
                             "\" is inside the files of a tablespace"));
@@ -287,29 +287,17 @@ std::string NormalizeLocation(std::string_view location) {
   return result;
 }
 
-std::string SystemDirectory(std::string_view location) {
-  return duckdb::FileSystem::JoinPath(
-    location,
-    absl::StrCat(backup::PositionSource::Instance().SystemIdentifier()));
-}
-
-std::string TablespaceDirectory(std::string_view location) {
-  return duckdb::FileSystem::JoinPath(SystemDirectory(location), kEngineDir);
-}
-
 void CreateTablespaceDirectory(const std::string& location) {
   auto& fs = StorageFileSystem();
-  const auto store = StoreDirOf(TablespaceDirectory(location));
-  if (!duckdb::Path::FromString(location).IsRemote()) {
-    fs.CreateDirectoryExtended(
-      store, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
-    return;
-  }
-  for (const auto& level : {location, SystemDirectory(location),
-                            TablespaceDirectory(location), store}) {
-    fs.CreateDirectoryExtended(
-      level, {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
-  }
+  const bool remote = duckdb::Path::FromString(location).IsRemote();
+  fs.CreateDirectoryExtended(
+    location, {.mode = remote ? duckdb::CreateDirectoryMode::SINGLE
+                              : duckdb::CreateDirectoryMode::RECURSIVE,
+               .sync = true});
+  ClaimLocation(location);
+  fs.CreateDirectoryExtended(
+    StoreDirOf(location),
+    {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
 }
 
 class BuiltinTablespaces final : public duckdb::DefaultGenerator {
@@ -354,8 +342,9 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
 
 void ClusterCatalog::Initialize(bool load_builtin) {
   _tablespaces.SetDefaults(
-    duckdb::make_uniq<BuiltinTablespaces>(*this, _layout.engine));
+    duckdb::make_uniq<BuiltinTablespaces>(*this, _layout.directory));
   auto data = duckdb::CatalogTransaction::GetSystemTransaction(GetDatabase());
+  _tablespaces.CreateDefaults(data);
   for (const auto* name : {"information_schema", "pg_catalog"}) {
     duckdb::CreateSchemaInfo info;
     info.SetQualifiedName(
@@ -669,8 +658,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
                             "\" is already used by tablespace \"", user, "\""));
   }
   AssignObjectOid(*this, info);
-  auto entry = duckdb::make_uniq<TablespaceCatalogEntry>(
-    *this, info, TablespaceDirectory(info.location));
+  auto entry =
+    duckdb::make_uniq<TablespaceCatalogEntry>(*this, info, info.location);
   auto& tablespace = *entry;
   if (!_tablespaces.Create(transaction, std::move(entry))) {
     exists();
@@ -732,7 +721,7 @@ TablespaceCatalogEntry& ClusterCatalog::Tablespace(
 std::string ClusterCatalog::TablespaceDirectoryOf(
   duckdb::CatalogTransaction transaction, duckdb::idx_t oid) {
   if (oid == 0 || oid == pg::kPgDefaultTablespace) {
-    return _layout.engine;
+    return _layout.directory;
   }
   return Tablespace(transaction, oid).Directory();
 }
@@ -779,10 +768,9 @@ void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
     }
     case duckdb::CatalogType::TABLESPACE_ENTRY: {
       auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
-      _tablespaces.Create(
-        transaction,
-        duckdb::make_uniq<TablespaceCatalogEntry>(
-          *this, tablespace, TablespaceDirectory(tablespace.location)));
+      _tablespaces.Create(transaction,
+                          duckdb::make_uniq<TablespaceCatalogEntry>(
+                            *this, tablespace, tablespace.location));
       return;
     }
     case duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY:

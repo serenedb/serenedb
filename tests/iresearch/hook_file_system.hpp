@@ -20,10 +20,15 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace tests {
 
@@ -111,6 +116,25 @@ class HookFileSystem : public duckdb::FileSystem {
 
  private:
   duckdb::FileSystem& _inner;
+};
+
+class OpenedFiles final : public HookFileSystem {
+ public:
+  using HookFileSystem::HookFileSystem;
+
+  void OnOpen(std::string_view name) final {
+    absl::MutexLock lock{&_mutex};
+    _opened.emplace(name);
+  }
+
+  std::set<std::string> Take() {
+    absl::MutexLock lock{&_mutex};
+    return std::exchange(_opened, {});
+  }
+
+ private:
+  absl::Mutex _mutex;
+  std::set<std::string> _opened ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace tests

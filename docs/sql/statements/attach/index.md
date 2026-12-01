@@ -29,7 +29,7 @@ The type of an attached database is either given explicitly with the `TYPE` opti
 
 - A **file path** attaches a [DuckDB database file](./duckdb.md).
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](./postgres.md) with `TYPE postgres`.
-- A **data directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
+- A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
 
@@ -111,7 +111,7 @@ Creates the table `default_db.my_schema.tbl`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_031" />
 
-If we create a conflict (i.e., we have both a schema and a catalog with the same name) the system requests that a fully qualified path is used instead:
+If both a schema of the current database and a database have the name, the name is the schema, and the database is reached with a fully qualified path. Creates the table `default_db.db22.tbl2`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_032" />
 

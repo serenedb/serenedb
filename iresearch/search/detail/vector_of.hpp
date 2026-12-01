@@ -44,7 +44,7 @@ struct ClusterFeed {
   bool has_centroids;
 
   using Args =
-    std::tuple<const PostingMeta&, const duckdb::InputFile&,
+    std::tuple<const PostingMeta&, const duckdb::InputFile*,
                std::unique_ptr<QuantizerReader>, VectorBlockReader, uint32_t>;
 
   Args operator()(size_t c) const {
@@ -55,7 +55,7 @@ struct ClusterFeed {
     quantizer->StartCluster(centroid);
     VectorBlockReader pay{*state->payload, quantizer->BlockSetting()};
     pay.Reset(state->pay_starts[c]);
-    return Args{state->cookies[c], *detail::DocOf(*state->reader),
+    return Args{state->cookies[c], detail::DocOf(*state->reader),
                 std::move(quantizer), std::move(pay), state->pay_lanes[c]};
   }
 };
@@ -78,7 +78,6 @@ auto ResolveClusters(const Query& query, Emit&& emit) {
   const auto& state = query.State();
   SDB_ASSERT(state.reader != nullptr);
   SDB_ASSERT(state.payload);
-  SDB_ASSERT(detail::DocOf(*state.reader) != nullptr);
   SDB_ASSERT(!state.cookies.empty());
 
   const ClusterFeed feed{.state = &state,
@@ -86,7 +85,7 @@ auto ResolveClusters(const Query& query, Emit&& emit) {
                                           state.cookies.size() * state.d};
   const auto count = state.cookies.size();
 
-  return Resolve(*detail::DocOf(*state.reader), [&]<typename InputType>() {
+  return Resolve(detail::DocOf(*state.reader), [&]<typename InputType>() {
     return emit.template operator()<VectorCluster<InputType, Gate>>(count,
                                                                     feed);
   });
@@ -107,8 +106,7 @@ auto ResolveVector(const Query& query, score_t edge, probe::Node::ptr inner,
 }
 
 template<typename Query>
-probe::Node::ptr InnerProbe(const Query& query) {
-  const auto* inner = query.Inner();
+probe::Node::ptr InnerProbe(const Query& query, const QueryBuilder* inner) {
   if (inner == nullptr) {
     return {};
   }
@@ -129,7 +127,7 @@ typename Family::Result MakeVectorDocs(const Query& query,
                                        const typename Family::DocsContext& ctx,
                                        score_t edge) {
   using Result = typename Family::Result;
-  auto inner = InnerProbe(query);
+  auto inner = InnerProbe(query, query.Inner());
   if (query.Inner() != nullptr && !inner) {
     return {};
   }
@@ -146,10 +144,11 @@ typename Family::Result MakeVectorDocs(const Query& query,
 
 template<typename Family, typename Gate, typename Query>
 typename Family::Result MakeVectorScored(
-  const Query& query, const typename Family::ScoredContext& ctx, score_t edge) {
+  const Query& query, const typename Family::ScoredContext& ctx, score_t edge,
+  const QueryBuilder* prefilter) {
   using Result = typename Family::Result;
-  auto inner = InnerProbe(query);
-  if (query.Inner() != nullptr && !inner) {
+  auto inner = InnerProbe(query, prefilter);
+  if (prefilter && !inner) {
     return {};
   }
   const auto& scoring = Family::Scoring(ctx);
@@ -170,14 +169,28 @@ typename Family::Result MakeVectorScored(
   });
 }
 
+template<typename Family, typename Gate, typename Query>
+typename Family::Result MakeVectorScored(
+  const Query& query, const typename Family::ScoredContext& ctx, score_t edge) {
+  return MakeVectorScored<Family, Gate>(query, ctx, edge, query.Inner());
+}
+
 inline score_t Unbounded() noexcept {
   return std::numeric_limits<score_t>::lowest();
 }
 
 template<typename Family, typename Ctx>
 typename Family::Result MakeKnnVector(const KnnVectorQuery& query,
+                                      const Ctx& ctx,
+                                      const QueryBuilder* prefilter) {
+  return MakeVectorScored<Family, AcceptAll>(query, ctx, Unbounded(),
+                                             prefilter);
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeKnnVector(const KnnVectorQuery& query,
                                       const Ctx& ctx) {
-  return MakeVectorScored<Family, AcceptAll>(query, ctx, Unbounded());
+  return MakeKnnVector<Family>(query, ctx, query.Inner());
 }
 
 template<typename Family, typename Ctx>

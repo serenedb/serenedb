@@ -36,7 +36,6 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <map>
 #include <span>
@@ -49,6 +48,7 @@
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "text_chain.hpp"
+#include "utils/edit_distance.hpp"
 
 namespace {
 
@@ -124,6 +124,7 @@ TEST(by_edit_distance_test, options) {
   ASSERT_EQ(0, opts.max_terms);
   ASSERT_FALSE(opts.with_transpositions);
   ASSERT_FALSE(opts.starts_with);
+  ASSERT_FALSE(opts.bytes);
   ASSERT_TRUE(opts.term.empty());
 }
 
@@ -152,6 +153,11 @@ TEST(by_edit_distance_test, equal) {
   }
   {
     auto rhs = MakeFilter("field", "bar", 1, 0, true);
+    rhs.mutable_options()->bytes = true;
+    ASSERT_NE(q, rhs);
+  }
+  {
+    auto rhs = MakeFilter("field", "bar", 1, 0, true);
     rhs.mutable_options()->merge = irs::ScoreMergeType::Sum;
     ASSERT_NE(q, rhs);
   }
@@ -170,6 +176,7 @@ TEST(levenshtein_automaton_filter_test, equal) {
     nullptr,
     true,
     false,
+    false,
     irs::ViewCast<irs::byte_type>(std::string_view{"b"}),
     irs::ViewCast<irs::byte_type>(std::string_view{"ar"}),
     0};
@@ -184,6 +191,7 @@ TEST(levenshtein_automaton_filter_test, equal) {
   EXPECT_TRUE(differs([](auto& o) { ++o.no_distance; }));
   EXPECT_TRUE(differs([](auto& o) { o.with_transpositions = false; }));
   EXPECT_TRUE(differs([](auto& o) { o.starts_with = true; }));
+  EXPECT_TRUE(differs([](auto& o) { o.bytes = true; }));
   EXPECT_TRUE(differs([](auto& o) { o.with_ties = true; }));
   EXPECT_TRUE(differs([](auto& o) { o.max_terms = 7; }));
   EXPECT_TRUE(differs([](auto& o) { o.merge = irs::ScoreMergeType::Sum; }));
@@ -270,7 +278,7 @@ TEST(by_edit_distance_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*lowered, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -295,7 +303,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // empty query
   CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
@@ -393,7 +401,7 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // empty query
   CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
@@ -631,7 +639,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
         }
       });
 
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
@@ -639,7 +647,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
   std::array<irs::Scorer::ptr, 1> order{irs::BM25::Make(irs::BM25::Options{})};
   ASSERT_NE(nullptr, order.front());
 
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
   MaxMemoryCounter counter;
@@ -995,11 +1003,11 @@ TEST_P(ByEditDistanceTestCase, visit) {
   }
   const irs::field_id field = kPrefixId;
   // read segment
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
   auto& segment = index[0];
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
 
   {
@@ -1173,7 +1181,7 @@ TEST_P(ByEditDistanceTestCase, fuse_prefix) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   {
     irs::BooleanFilter root;
@@ -1196,7 +1204,7 @@ TEST_P(ByEditDistanceTestCase, blends_document_frequency) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
 
   auto scorer = irs::BM25::Make(irs::BM25::Options{});
@@ -1407,7 +1415,7 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
               ->with_ties = with_ties;
             CheckQuery(*filter, expected, rdr);
 
-            const auto* field = rdr[0].field(kTitleId);
+            const auto* field = rdr[0].Field(kTitleId);
             ASSERT_NE(nullptr, field);
             auto cursor = filter->CompileTermIterator(*field);
             ASSERT_NE(nullptr, cursor);
@@ -1431,7 +1439,7 @@ TEST_P(ByEditDistanceTestCase, max_merge_is_kept_whole_in_a_sum_parent) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   auto scorer = irs::BM25::Make(irs::BM25::Options{});
 
   const auto make = [](irs::ScoreMergeType merge) {

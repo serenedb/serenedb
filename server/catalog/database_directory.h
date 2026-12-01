@@ -24,22 +24,21 @@
 
 #include <atomic>
 #include <duckdb/common/file_system.hpp>
-#include <iresearch/store/storage.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
+#include "server/utils/lockfile.h"
+
 namespace sdb::catalog {
 
-inline constexpr std::string_view kEngineDir = "engine_v1";
-inline constexpr std::string_view kStoreDir = "store";
+inline constexpr std::string_view kStoreDir = "segments";
+inline constexpr std::string_view kOwnerFile = "OWNER";
 
 duckdb::FileSystem& StorageFileSystem();
 void CreateDirectory(const std::string& path);
 void RemoveTreeOrThrow(const std::string& path);
 bool RemoveTree(const std::string& path) noexcept;
-void DeferRemovals() noexcept;
-void ResumeRemovals();
 void BeginStorageWork() noexcept;
 void EndStorageWork(bool tidy) noexcept;
 bool StorageTidy() noexcept;
@@ -48,9 +47,20 @@ uint64_t StorageBytes(const std::string& directory);
 
 std::string StoreDirOf(std::string_view tablespace_directory);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
-void RemoveStorage(absl::AnyInvocable<bool()> remove_files);
-std::shared_ptr<irs::SegmentRegistry> SegmentRegistryOf(std::string_view root);
-bool RemoveRegistered(irs::SegmentRegistry& registry);
+bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
+void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);
+
+void ClaimLocation(const std::string& location);
+void ReleaseLocation(std::string location);
+
+struct LockedOwner {
+  std::string path;
+  FileLock lock;
+  std::string content;
+};
+
+LockedOwner LockOwner(const std::string& directory);
+void WriteOwner(LockedOwner& owner, std::string content);
 
 class DatabaseDirectory final {
  public:

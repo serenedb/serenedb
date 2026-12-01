@@ -25,9 +25,8 @@
 
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/utils/timer_utils.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 
 #include "assert_format.hpp"
 #include "doc_generator.hpp"
@@ -44,13 +43,19 @@ struct TermAttr;
 
 namespace tests {
 
-irs::IndexWriterOptions CsDefaultWriterOptions();
-irs::IndexReaderOptions CsDefaultReaderOptions();
+enum OpenMode : uint8_t {
+  kOmCreate = 1,
+  kOmAppend = 2,
+};
 
-// Fills `norm_column_id` from the shared monotonic allocator when the caller
-// didn't set one -- with a cs writer present, a Norm-featured field requires
-// a norm_column_id callback (FieldsData::emplace asserts it).
-irs::IndexWriterOptions EnsureNormColumnId(irs::IndexWriterOptions opts);
+constexpr OpenMode operator|(OpenMode lhs, OpenMode rhs) noexcept {
+  return static_cast<OpenMode>(static_cast<uint8_t>(lhs) |
+                               static_cast<uint8_t>(rhs));
+}
+
+constexpr OpenMode& operator|=(OpenMode& lhs, OpenMode rhs) noexcept {
+  return lhs = lhs | rhs;
+}
 
 duckdb::FileSystem& DatabaseFileSystem();
 
@@ -98,17 +103,14 @@ struct CallbackFileSystem : HookFileSystem {
 
 typedef std::tuple<tests::DirParam> index_test_context;
 
-void AssertSnapshotEquality(const irs::CompositeReader& lhs,
-                            const irs::CompositeReader& rhs);
-
 // A posting list is written before anything is deleted, so a reader walking
 // one sees documents the segment no longer has. Only a plan knows about the
 // segment's mask, and a test that drives the postings directly builds none.
 inline std::unique_ptr<PostingsCursor> MaskPostings(
-  const irs::SubReader& segment, irs::TermPostings::ptr&& postings,
+  const irs::SegmentView& segment, irs::TermPostings::ptr&& postings,
   irs::IndexFeatures features = irs::IndexFeatures::None) {
   return std::make_unique<PostingsCursor>(std::move(postings), features,
-                                          segment.docs_mask());
+                                          segment.Deleted());
 }
 
 class IndexTestBase : public virtual TestParamBase<index_test_context> {
@@ -125,26 +127,21 @@ class IndexTestBase : public virtual TestParamBase<index_test_context> {
 
   irs::doc_id_t GetPostingsBlockSize() const;
 
-  tests::IndexWriter::ptr open_writer(
-    const IndexDir& dir, tests::OpenMode mode = tests::kOmCreate,
-    irs::IndexWriterOptions options = CsDefaultWriterOptions()) const {
-    return tests::IndexWriter::Make(dir, mode,
-                                    EnsureNormColumnId(std::move(options)));
+  irs::SegmentSession open_writer(const IndexDir& dir,
+                                  OpenMode mode = kOmCreate,
+                                  const IndexOptions& options = {}) const {
+    if (!(mode & kOmAppend)) {
+      dir.Clear();
+    }
+    return dir.Session(options);
   }
 
-  tests::IndexWriter::ptr open_writer(
-    tests::OpenMode mode = tests::kOmCreate,
-    irs::IndexWriterOptions options = CsDefaultWriterOptions()) const {
-    return tests::IndexWriter::Make(*_dir, mode,
-                                    EnsureNormColumnId(std::move(options)));
+  irs::SegmentSession open_writer(OpenMode mode = kOmCreate,
+                                  const IndexOptions& options = {}) const {
+    return open_writer(*_dir, mode, options);
   }
 
-  irs::CompositeReader open_reader(
-    const irs::IndexReaderOptions& options = CsDefaultReaderOptions()) const {
-    return tests::OpenReader(*_dir, options);
-  }
-
-  void AssertSnapshotEquality(const tests::IndexWriter& writer);
+  tests::Reader open_reader() const { return _dir->Read(); }
 
   void assert_index(irs::IndexFeatures features, size_t skip = 0,
                     const irs::RegexpAcceptor* acceptor = nullptr) const {
@@ -163,36 +160,28 @@ class IndexTestBase : public virtual TestParamBase<index_test_context> {
   void TearDown() final {
     _dir = nullptr;
     TestBase::TearDown();
-    irs::timer_utils::InitStats();  // disable profile state tracking
   }
 
   // Called inside the per-doc insert transaction. Tests use it to copy
   // selected source fields into cs columns keyed by a per-file
   // `constexpr irs::field_id` constant (see `tests::StoreFieldAt`).
   using StoreHook =
-    std::function<void(irs::IndexWriter::Document&, const tests::Document&)>;
+    std::function<void(irs::SegmentWriter::Batch&, const tests::Document&)>;
 
-  void write_segment(tests::IndexWriter& writer, tests::IndexSegment& segment,
+  void write_segment(irs::SegmentSession& writer, tests::IndexSegment& segment,
                      tests::DocGeneratorBase& gen, const StoreHook& store = {});
 
-  void write_segment_batched(tests::IndexWriter& writer,
-                             tests::IndexSegment& segment,
-                             tests::DocGeneratorBase& gen, size_t batch_size);
-
-  void add_segment(tests::IndexWriter& writer, tests::DocGeneratorBase& gen,
+  void add_segment(irs::SegmentSession& writer, tests::DocGeneratorBase& gen,
                    const StoreHook& store = {});
 
-  void add_segments(tests::IndexWriter& writer,
+  void add_segments(irs::SegmentSession& writer,
                     std::vector<DocGeneratorBase::ptr>& gens);
 
-  void add_segment(tests::DocGeneratorBase& gen,
-                   tests::OpenMode mode = tests::kOmCreate,
-                   irs::IndexWriterOptions opts = CsDefaultWriterOptions(),
-                   const StoreHook& store = {});
-  void add_segment_batched(
-    tests::DocGeneratorBase& gen, size_t batch_size,
-    tests::OpenMode mode = tests::kOmCreate,
-    irs::IndexWriterOptions opts = CsDefaultWriterOptions());
+  void add_segment(tests::DocGeneratorBase& gen, OpenMode mode = kOmCreate,
+                   const IndexOptions& opts = {}, const StoreHook& store = {});
+  void add_segment_batched(tests::DocGeneratorBase& gen, size_t batch_size,
+                           OpenMode mode = kOmCreate,
+                           const IndexOptions& opts = {});
 
  private:
   index_t _index;

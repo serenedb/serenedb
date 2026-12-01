@@ -33,7 +33,7 @@ namespace irs::term_dict {
 
 class SingleTermReader final : public TermReader {
  public:
-  SingleTermReader(FieldReader& owner, const FieldHead& head);
+  SingleTermReader(SegmentIndex& owner, const FieldHead& head);
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -53,8 +53,8 @@ class SingleTermReader final : public TermReader {
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
     ReadPostingDocs(*this, meta, acceptor);
   }
-  void VisitRange(bytes_view from, bytes_view to,
-                  RangeVisitor visit) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
   PostingsHandles Handles() const noexcept final;
 
@@ -77,7 +77,7 @@ class SingleTermReader final : public TermReader {
   const PostingMeta& SingleMeta() const noexcept { return _single; }
 
  private:
-  const FieldReader* _owner;
+  const SegmentIndex* _owner;
   FieldMeta _meta;
   PostingMeta _single;
   bstring _term;

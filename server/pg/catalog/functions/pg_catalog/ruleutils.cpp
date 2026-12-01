@@ -212,7 +212,12 @@ Definition ViewDefinition(const Session& session, int64_t oid) {
   return absl::StrCat(ViewQuery(session, *view), ";");
 }
 
-Definition RuleDefinition(const Session& session, int64_t oid, bool pretty) {
+Definition RuleDefinition(const Session& session, int64_t rule_oid,
+                          bool pretty) {
+  const auto oid = RuleRelation(session, static_cast<uint64_t>(rule_oid));
+  if (oid == kInvalidOid) {
+    return std::nullopt;
+  }
   std::string relation;
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
@@ -723,8 +728,7 @@ void PgGetViewdefByName(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::VariadicExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                     Pretty...>(
     args, result, [&](duckdb::string_t name, Pretty...) {
-      const auto oid =
-        *RegIn(session, RegKind::Class, connector::AsView(name), nullptr);
+      const auto oid = *RegIn(session, RegKind::Class, name.AsView(), nullptr);
       return Emit(result, ViewDefinition(session, static_cast<int64_t>(oid)));
     });
 }

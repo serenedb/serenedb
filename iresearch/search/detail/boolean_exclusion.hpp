@@ -50,7 +50,7 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
   auto candidates = IncludeCandidates(must, must_filters, segment);
   if (no_must && min_match != 0) {
     candidates = std::min(
-      candidates, LeadCandidates(should, should_filters, segment.docs_count()));
+      candidates, LeadCandidates(should, should_filters, segment.Docs()));
   }
   if constexpr (kScoredPlan<Family, Ctx>) {
     if constexpr (Family::kRoot) {
@@ -64,9 +64,9 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
         ScoresPerDocTerm(must.front())) {
       const auto& posting = must.front();
       const auto& own = *posting.state.reader;
-      const auto& doc = *DocOf(own);
+      const auto* const doc = DocOf(own);
       const auto recipe = RecipeOf<Family>(segment, ctx);
-      return Resolve<P>(doc, [&]<typename Input> -> Result<Family> {
+      return Resolve<P>(DocOf(own), [&]<typename Input> -> Result<Family> {
         return BuildExcludesOf<Result<Family>, Input, P>(
           Family::kRoot ? ExcludeUse::PerBlock : ExcludeUse::PerDoc, excludes,
           exclude_filters, nullptr, segment, candidates, candidates,
@@ -109,11 +109,9 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
     if (min_match == 0) {
       if (no_must) {
         if constexpr (requires {
-                        Family::MakeNegation(excludes, exclude_filters, segment,
-                                             candidates, ctx);
+                        Family::MakeNegation(query, segment, candidates, ctx);
                       }) {
-          return Family::MakeNegation(excludes, exclude_filters, segment,
-                                      candidates, ctx);
+          return Family::MakeNegation(query, segment, candidates, ctx);
         } else {
           return NegationMaker<Family, Ctx>::Make(excludes, exclude_filters,
                                                   segment, candidates, ctx);

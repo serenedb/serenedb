@@ -440,7 +440,7 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t doc_value, duckdb::list_entry_t hits) {
-      const auto doc = AsView(doc_value);
+      const auto doc = doc_value.AsView();
       const HitsView view{hits, child_format, child_data};
       ValidateHits(doc, view);
 

@@ -45,12 +45,12 @@
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/query_result_stream.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <string>
@@ -96,7 +96,7 @@ duckdb::DatabaseInstance& CsDb() {
 
 struct Seg {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
 };
@@ -134,9 +134,10 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   auto seg = std::make_unique<Seg>();
   seg->rows = Rows();
   const auto type = TypeOf(shape);
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{seg->fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker};
+    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < seg->rows) {
@@ -149,9 +150,10 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
       pos += take;
     }
     w.Commit(seg->rows);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::ColReader>(
-    CsDb(), seg->fs, kRoot, kSeg, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), seg->fs, kRoot, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -266,7 +268,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker};
+    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < n) {

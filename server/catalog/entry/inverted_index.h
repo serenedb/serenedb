@@ -158,8 +158,16 @@ void BindInvertedIndexOptions(
 InvertedIndexSettings ResolveSettings(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes);
+
+struct DeclaredCodec {
+  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
+  uint8_t compression_level = 0;
+};
+
 using CompressionByColumn =
-  irs::containers::FlatHashMap<irs::field_id, duckdb::CompressionType>;
+  irs::containers::FlatHashMap<irs::field_id, DeclaredCodec>;
 
 class InvertedIndexConfig final : public irs::IndexFieldOptions {
  public:

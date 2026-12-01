@@ -44,7 +44,7 @@ Passwords are stored as SCRAM-SHA-256 verifiers, never in cleartext. Set one at 
 
 <SqlLogicTest id="security/client_authentication/example_003" />
 
-For containers and provisioning, the `POSTGRES_PASSWORD` environment variable seeds the superuser's password when the data directory is first created:
+For containers and provisioning, the `POSTGRES_PASSWORD` environment variable seeds the superuser's password when the server directory is first created:
 
 ```sh
 POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:7890
@@ -58,7 +58,7 @@ Connect over loopback — `psql -h 127.0.0.1 -U postgres` is always trusted — 
 
 ## The HBA ruleset
 
-The ruleset is a server setting in PostgreSQL's `pg_hba.conf` grammar, managed with SQL. Setting it requires superuser; it is persisted to `<datadir>/pg_hba.conf` and takes effect immediately:
+The ruleset is a server setting in PostgreSQL's `pg_hba.conf` grammar, managed with SQL. Setting it requires superuser; it is persisted to `pg_hba.conf` in the server directory and takes effect immediately:
 
 ```sql
 SET hba = '
@@ -79,6 +79,8 @@ Rules are matched first-to-last against the connection's type (`local` or `host`
 | `password` | Cleartext password exchange (use only over TLS). |
 
 The remaining PostgreSQL methods — `peer`, `ident`, `cert`, `ldap`, `gss` — are accepted by the parser for compatibility but refuse the connection if matched.
+
+The same rules decide a Basic login to the HTTP APIs, such as the [Elasticsearch API](../clients/elasticsearch-api.md#authentication): the request's client address, its role and the listener's database pick the rule, and the password in the `Authorization` header is checked against the role's stored password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, and every other method refuses it with `401`. Basic sends the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
 
 <DocCallout type="attention" title="The superuser cannot be locked out">
 

@@ -29,14 +29,17 @@
 
 #include <atomic>
 #include <chrono>
+#include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -46,8 +49,11 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "runtime/runtime.h"
+#include "search/engine.h"
 #include "search/store.h"
 #include "search/task.h"
+#include "server/utils/lifecycle.h"
 
 namespace sdb::search {
 namespace {
@@ -86,6 +92,67 @@ std::vector<std::shared_ptr<Store>> DurableStores() {
   return tables;
 }
 
+bool Stopping() noexcept {
+  return lifecycle::IsStopping() || Runtime::Get().IsStopping();
+}
+
+void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
+  std::vector<std::shared_ptr<const StoreVersion>> versions;
+  for (const auto& store : stores) {
+    if (auto version = store->PreloadState()) {
+      versions.push_back(std::move(version));
+    }
+  }
+  if (versions.empty()) {
+    return;
+  }
+  Runtime::Get()
+    .Run([versions = std::move(versions)] {
+      const auto begin = std::chrono::steady_clock::now();
+      std::vector<const irs::Segment*> segments;
+      for (const auto& version : versions) {
+        for (const auto& segment : version->Segments()) {
+          segments.push_back(&segment.Base());
+        }
+      }
+      irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+                       2 * segments.size(), [&](size_t i) {
+                         if (Stopping()) {
+                           return;
+                         }
+                         const auto& segment = *segments[i / 2];
+                         try {
+                           if (i % 2 == 0) {
+                             segment.Columns();
+                           } else {
+                             segment.Index();
+                           }
+                         } catch (const std::exception& e) {
+                           SDB_WARN(
+                             SEARCH, "segment ", segment.Id(),
+                             ": opening its files after startup failed: ",
+                             duckdb::ErrorData{e}.RawMessage());
+                         }
+                       });
+      for (const auto& version : versions) {
+        if (Stopping()) {
+          return;
+        }
+        try {
+          version->LoadStats();
+        } catch (const std::exception& e) {
+          SDB_WARN(SEARCH, "loading statistics after startup failed: ",
+                   duckdb::ErrorData{e}.RawMessage());
+        }
+      }
+      SDB_INFO(SEARCH, "opened ", segments.size(), " segment(s) of ",
+               versions.size(), " table(s) after startup in ",
+               absl::FormatDuration(
+                 absl::FromChrono(std::chrono::steady_clock::now() - begin)));
+    })
+    .Detach();
+}
+
 }  // namespace
 
 bool RecoverSearchStorages(
@@ -107,13 +174,9 @@ bool RecoverSearchStorages(
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(db);
   context.RunFunctionInTransaction([&] {
     duckdb::TaskExecutor replays{scheduler};
-    duckdb::TaskExecutor remote_opens{scheduler,
-                                      duckdb::TaskSchedulerType::ASYNC};
     for (auto& table : tables) {
-      table->ScheduleRecovery(context, replays,
-                              table->Remote() ? remote_opens : replays);
+      table->ScheduleRecovery(context, replays);
     }
-    remote_opens.WorkOnTasks();
     replays.WorkOnTasks();
   });
   duckdb::TaskExecutor executor{scheduler};
@@ -128,7 +191,7 @@ bool RecoverSearchStorages(
         if (const auto status = table->CleanupUnsafe().res; !status.ok()) {
           cleaned.store(false, std::memory_order_relaxed);
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
-                   "' after log replay failed: ", status.message());
+                   "' after WAL replay failed: ", status.message());
         }
       }));
   }
@@ -136,10 +199,11 @@ bool RecoverSearchStorages(
   if (!tables.empty()) {
     const auto duration =
       absl::FromChrono(std::chrono::steady_clock::now() - begin);
-    SDB_INFO(SEARCH, "recovery: replayed the log into ",
+    SDB_INFO(SEARCH, "recovery: replayed the WAL into ",
              replayed_tables.load(std::memory_order_relaxed), " of ",
              tables.size(), " table(s) in ", absl::FormatDuration(duration));
   }
+  PreloadLocalSegments(tables);
   return cleaned.load(std::memory_order_relaxed);
 }
 
@@ -172,14 +236,44 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<catalog::RecordBuffer> SnapshotRecords(
-  std::span<const TableSnapshot> tables) {
-  std::vector<catalog::RecordBuffer> records;
-  records.reserve(tables.size());
+std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
+  std::vector<uint64_t> segments;
   for (const auto& [store, state] : tables) {
-    records.push_back(store->SnapshotRecord(*state));
+    for (const auto& entry : state->entries) {
+      if (entry->Piece()) {
+        continue;
+      }
+      const auto& files = entry->segment->Files();
+      if ((files.kinds & irs::kColumnFiles) != 0) {
+        segments.push_back(files.columns);
+      }
+      if ((files.kinds & irs::kIndexFiles) != 0) {
+        segments.push_back(files.index);
+      }
+    }
   }
-  return records;
+  absl::c_sort(segments);
+  segments.erase(std::ranges::unique(segments).begin(), segments.end());
+  return segments;
+}
+
+std::vector<catalog::RecordBuffer> SnapshotRecords(
+  std::span<const TableSnapshot> tables, duckdb::ClientContext* context) {
+  const auto records = [&](irs::Parallel parallel) {
+    std::vector<catalog::RecordBuffer> out;
+    out.reserve(tables.size());
+    for (const auto& [store, state] : tables) {
+      out.push_back(store->SnapshotRecord(*state, parallel));
+    }
+    return out;
+  };
+  if (context) {
+    return records(irs::On(*context));
+  }
+  auto& engine = GetSearchEngine();
+  return records([&engine](size_t count, absl::FunctionRef<void(size_t)> body) {
+    engine.ParallelSnapshot(count, body);
+  });
 }
 
 void StartSearchStorageTasks() {

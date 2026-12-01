@@ -48,9 +48,9 @@ std::string_view Chars(irs::bytes_view term) noexcept {
   return {reinterpret_cast<const char*>(term.data()), term.size()};
 }
 
-const irs::TermReader* KeyField(const irs::SubReader& sub,
+const irs::TermReader* KeyField(const irs::SegmentView& sub,
                                 irs::field_id field) {
-  for (const auto* reader : sub.fields(field)) {
+  for (const auto* reader : sub.Fields(field)) {
     if (reader->meta().dict == connector::kConstraintKeyDict) {
       return reader;
     }
@@ -337,27 +337,35 @@ std::vector<irs::field_id> ConflictArbiters(
 }
 
 void KeyProbe::Add(const Segment& segment) {
-  if (const auto* field = KeyField(*segment.sub, _field)) {
-    _segments.push_back({.unit = segment.unit,
-                         .field = field,
-                         .masks = {.deleted = segment.sub->docs_mask(),
-                                   .removed = segment.removed}});
+  if (const auto* field = KeyField(segment.sub, _field)) {
+    _segments.push_back({
+      .id = segment.id,
+      .field = field,
+      .masks =
+        {
+          .deleted = segment.sub.Deleted(),
+          .removed = segment.removed,
+        },
+    });
   }
 }
 
-void KeyProbe::AddLive(const LiveUnits& live, const LiveUnits* since) {
-  AddLive(live, [&](uint64_t unit) { return since && since->Find(unit); });
+void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
+  AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }
 
-void KeyProbe::AddLive(const LiveUnits& live,
-                       absl::FunctionRef<bool(uint64_t unit)> skip) {
-  for (const auto& unit : live.Units()) {
-    if (skip(unit.unit->id)) {
+void KeyProbe::AddLive(const LiveSegments& live,
+                       absl::FunctionRef<bool(uint64_t id)> skip) {
+  live.State()->OpenIndex();
+  for (const auto& live_segment : live.Segments()) {
+    if (skip(live_segment.segment->Id())) {
       continue;
     }
-    Add(Segment{.unit = unit.unit->id,
-                .sub = unit.unit->reader.get(),
-                .removed = unit.removed});
+    Add(Segment{
+      .id = live_segment.segment->Id(),
+      .sub = *live_segment.segment,
+      .removed = live_segment.removed,
+    });
   }
 }
 
@@ -369,7 +377,7 @@ void KeyProbe::ForEach(std::string_view key,
       if (source.masks.Contains(doc)) {
         return true;
       }
-      more = visit({.unit = source.unit, .doc = doc});
+      more = visit({.segment = source.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -382,7 +390,7 @@ void KeyProbe::ForEach(std::string_view key,
       if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
-      more = visit({.unit = hot.unit, .doc = doc});
+      more = visit({.segment = hot.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -411,7 +419,7 @@ void KeyProbe::ForEachSorted(
             return true;
           }
           found[rest[i]] = true;
-          visit(rest[i], {.unit = source.unit, .doc = doc});
+          visit(rest[i], {.segment = source.id, .doc = doc});
           return false;
         });
       });
@@ -443,7 +451,7 @@ void ForEachSegmentKey(
   std::vector<size_t> heap;
   heap.reserve(segments.size());
   for (const auto& segment : segments) {
-    const auto* reader = KeyField(*segment.sub, field);
+    const auto* reader = KeyField(segment.sub, field);
     if (!reader) {
       continue;
     }
@@ -456,7 +464,7 @@ void ForEachSegmentKey(
         ? terms->next()
         : terms->seek_ge(Bytes(range.from)) != irs::SeekResult::End;
     if (positioned) {
-      const auto* deleted = segment.sub->docs_mask();
+      const auto* deleted = segment.sub.Deleted();
       std::unique_ptr<const irs::DocumentMask> merged;
       if (deleted && segment.removed) {
         irs::DocumentMaskBuilder gone{*deleted};
@@ -515,7 +523,7 @@ uint64_t SegmentKeyCount(std::span<const KeyProbe::Segment> segments,
                          irs::field_id field) {
   uint64_t count = 0;
   for (const auto& segment : segments) {
-    if (const auto* reader = KeyField(*segment.sub, field)) {
+    if (const auto* reader = KeyField(segment.sub, field)) {
       count += reader->size();
     }
   }
@@ -532,7 +540,7 @@ std::vector<std::string> SplitSegmentKeys(
   std::vector<std::string> samples;
   samples.reserve(wanted * 2);
   for (const auto& segment : segments) {
-    const auto* reader = KeyField(*segment.sub, field);
+    const auto* reader = KeyField(segment.sub, field);
     if (!reader || reader->size() == 0) {
       continue;
     }
@@ -548,7 +556,7 @@ std::vector<std::string> SplitSegmentKeys(
     const auto share = std::max<uint64_t>(1, wanted * keys.size() / total);
     const auto stride = std::max<uint64_t>(1, keys.size() / share);
     for (size_t i = 0; i < keys.size(); i += stride) {
-      samples.emplace_back(KeyView(keys[i]));
+      samples.emplace_back(keys[i].AsView());
     }
   }
   absl::c_sort(samples);

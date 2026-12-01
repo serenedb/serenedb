@@ -49,7 +49,7 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
                             const duckdb::SequenceValue& value);
 
 RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::TableDelta& delta);
+                          const search::StoreDelta& delta);
 
 RecordBuffer ShutdownRecord();
 
@@ -65,7 +65,7 @@ using ReplayTarget = absl::FunctionRef<BaseCatalog*(duckdb::idx_t)>;
 BaseCatalog* InstanceCatalog(duckdb::ClientContext& context, duckdb::idx_t id);
 
 bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
-                  std::span<uint8_t> payload);
+                  std::span<uint8_t> payload, duckdb::StorageVersion version);
 
 bool ReplayCatalogPart(duckdb::ClientContext& context, ReplayTarget target,
                        std::span<uint8_t> catalog);

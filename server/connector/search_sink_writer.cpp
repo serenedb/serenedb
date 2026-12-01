@@ -256,7 +256,7 @@ bool SearchSinkInsertBaseImpl::InvertDictionary(
 }
 
 SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
-  irs::IndexWriter::Transaction& trx, TokenizerProvider&& tokenizer_provider,
+  irs::SegmentSession& trx, TokenizerProvider&& tokenizer_provider,
   EntryInfoProvider&& entry_info_provider, catalog::PkColumnKind pk,
   std::vector<IndexedExpression>&& indexed_exprs,
   const catalog::InvertedIndexConfig* config,
@@ -674,7 +674,7 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
           fmt, static_cast<uint32_t>(count),
           [&](uint32_t i, uint32_t idx) {
             const irs::doc_id_t doc = first_doc + i;
-            if (!InvertJsonLeaf(members, w, layout, doc, AsView(data[idx]),
+            if (!InvertJsonLeaf(members, w, layout, doc, data[idx].AsView(),
                                 store_writer) &&
                 store_writer) {
               AppendBlobAt(*store_writer, doc, duckdb::string_t{});
@@ -730,8 +730,8 @@ void SearchSinkInsertBaseImpl::WriteJsonListBatch(duckdb::idx_t count,
             irs::analysis::ForEachValidRow(
               child_fmt, offset, static_cast<uint32_t>(length),
               [&](uint32_t, uint32_t child_idx) {
-                InvertJsonLeaf(members, w, layout, doc, AsView(data[child_idx]),
-                               nullptr);
+                InvertJsonLeaf(members, w, layout, doc,
+                               data[child_idx].AsView(), nullptr);
                 return true;
               },
               [&](uint32_t) {
@@ -757,7 +757,7 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   irs::analysis::ForEachValidRow(
     fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
-      const auto json = AsView(data[idx]);
+      const auto json = data[idx].AsView();
       const auto first = json.find_first_not_of(" \t\n\r");
       if (first != std::string_view::npos &&
           (json[first] == '{' || json[first] == '[') &&
@@ -825,10 +825,10 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
   }
 
   if (is_list_or_array) {
-    const auto child_kind = (kind == duckdb::LogicalTypeId::LIST
+    const auto child_kind =
+      term_dict::IndexedKind(kind == duckdb::LogicalTypeId::LIST
                                ? duckdb::ListType::GetChildType(type)
-                               : duckdb::ArrayType::GetChildType(type))
-                              .id();
+                               : duckdb::ArrayType::GetChildType(type));
     const duckdb::idx_t array_size =
       (kind == duckdb::LogicalTypeId::ARRAY ? duckdb::ArrayType::GetSize(type)
                                             : 0);
@@ -901,8 +901,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       }
       _field.PrepareForNumericValue(irs::NumericLayout::kNumbers);
       append_stored();
-      [[maybe_unused]] const bool matched =
-        term_dict::DispatchNumericKind(kind, [&]<duckdb::LogicalTypeId K>() {
+      [[maybe_unused]] const bool matched = term_dict::DispatchNumericKind(
+        term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId K>() {
           WriteNumericColumn<K>(_field, count);
         });
       SDB_ASSERT(matched);
@@ -958,7 +958,7 @@ void SearchSinkInsertBaseImpl::AppendToColumn(irs::field_id field_id,
 
 irs::ColumnWriter* SearchSinkInsertBaseImpl::EnsureColumnWriter(
   irs::field_id field_id, const duckdb::LogicalType& type) {
-  auto* col_writer = _document ? _document->GetColWriter() : nullptr;
+  auto* col_writer = _document ? _document->Columns() : nullptr;
   if (!col_writer) {
     return nullptr;
   }
@@ -1036,7 +1036,7 @@ void SearchSinkInsertBaseImpl::Field::PrepareForJsonValue(
 }
 
 SearchTableInsertSink MakeSearchTableInsertSink(
-  irs::IndexWriter::Transaction& trx, const search::Store& shard,
+  irs::SegmentSession& trx, const search::Store& shard,
   duckdb::Catalog& catalog, duckdb::ClientContext& context) {
   SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
   auto [config, version] = shard.ConfigToWrite();
@@ -1074,7 +1074,7 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             std::span<const ColumnId> column_ids,
                             duckdb::idx_t table_id,
                             duckdb::ClientContext& context,
-                            std::span<const ColumnId> copied) {
+                            std::span<const ColumnId> copied, bool index) {
   const auto num_rows = chunk.size();
   sink.InitImpl(num_rows);
   for (size_t col = 0; col < column_ids.size(); ++col) {
@@ -1083,9 +1083,16 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
     if (!absl::c_linear_search(copied, column_ids[col])) {
       sink.AppendToColumn(column_ids[col], type, vec, num_rows);
     }
+    if (!index) {
+      continue;
+    }
     for (const auto term_field : sink.TermFieldsForColumn(column_ids[col])) {
       sink.SwitchFieldImpl(term_field, type, vec, num_rows);
     }
+  }
+  if (!index) {
+    sink.FinishImpl();
+    return;
   }
   for (const auto& indexed_expr : sink.IndexedExpressions()) {
     EvaluatedExpression evaluated{*indexed_expr.normalized_expr, chunk,

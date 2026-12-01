@@ -876,7 +876,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
   }
   if (auto entry =
         FindInSchema(session, schema, duckdb::CatalogType::TABLE_ENTRY, name)) {
-    return RowTypeOid(entry->oid);
+    return RowTypeOid(*entry);
   }
   for (size_t strip = 1; strip < name.size() && name[strip - 1] == '_';
        ++strip) {
@@ -886,7 +886,7 @@ uint64_t FindTypeIn(const Session& session, std::string_view schema,
           entry && ArrayTypeName(*session.transaction, *entry) == name) {
         return TypeArrayOid(type == duckdb::CatalogType::TYPE_ENTRY
                               ? entry->oid
-                              : RowTypeOid(entry->oid));
+                              : RowTypeOid(*entry));
       }
     }
   }
@@ -1896,23 +1896,6 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   return RelationVisible(session, object.schema, object.name);
 }
 
-namespace {
-
-duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
-  const Session& session, uint64_t oid) {
-  if (oid & kRowTypeOidBit) {
-    const auto relation = RowTypeOwner(session, oid);
-    return relation ? relation->entry : nullptr;
-  }
-  const auto element = EntryByOid(session, TypeElementOid(oid));
-  if (!element || element->type != duckdb::CatalogType::TYPE_ENTRY) {
-    return nullptr;
-  }
-  return element;
-}
-
-}  // namespace
-
 bool TypeExists(const Session& session, uint64_t oid) {
   return TypeObject(session, oid) || ArrayElementEntry(session, oid);
 }
@@ -1948,7 +1931,7 @@ void ToRegFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int64_t> {
-      const auto oid = RegIn(session, Kind, connector::AsView(text), &error);
+      const auto oid = RegIn(session, Kind, text.AsView(), &error);
       if (!oid) {
         return duckdb::nullopt;
       }
@@ -1964,7 +1947,7 @@ void ToRegtypmodFunction(duckdb::DataChunk& args,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int32_t> {
-      const auto type = ResolveType(session, connector::AsView(text), &error);
+      const auto type = ResolveType(session, text.AsView(), &error);
       if (!type) {
         return duckdb::nullopt;
       }

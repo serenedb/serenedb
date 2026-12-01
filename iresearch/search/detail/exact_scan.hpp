@@ -40,18 +40,22 @@ class ExactScanner {
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
   ExactScanner(const ExactVectorQuery& query, bool admits_missing)
+    : ExactScanner{query, query.Inner(), admits_missing} {}
+
+  ExactScanner(const ExactVectorQuery& query, const QueryBuilder* prefilter,
+               bool admits_missing)
     : _reader{query.Column(), query.Columns(),
               static_cast<uint32_t>(query.Column().ArraySize())},
       _threshold{query.Threshold()},
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
     _reader.SetQuery(query.Query(), query.Metric());
-    const auto rows = static_cast<doc_id_t>(query.Segment().docs_count());
+    const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
     _last = doc_limits::min() + rows;
     _doc = _last;
     _end = _last;
-    if (const auto* inner = query.Inner()) {
-      _matches = docs::MakeRoot(*inner, {});
+    if (prefilter) {
+      _matches = docs::MakeRoot(*prefilter, {});
     }
     if (const auto& column = query.Column(); MayHaveNullRows(column)) {
       _validity.emplace(query.Columns(), column);
@@ -159,8 +163,8 @@ class ExactScanner {
   };
 
   struct Validity {
-    Validity(const ColReader& columns, const ColumnReader& column)
-      : reader{columns, column} {}
+    Validity(const SegmentColumns& columns, const ColumnReader& column)
+      : reader{columns, column, true} {}
 
     ColumnReader::PointReader reader;
     duckdb::Vector scratch{duckdb::LogicalType::BOOLEAN, 1};

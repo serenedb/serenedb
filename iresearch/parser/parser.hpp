@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <util/utf.h>
 
 #include <algorithm>
 #include <optional>
@@ -150,7 +151,7 @@ struct ParserContext {
           several.Add(std::move(stacked), irs::Occur::Should);
         }
         for (size_t k = i; k < end; ++k) {
-          AddTermTo(*node, irs::Occur::Should, irs::AsBytesView(tokens[k]));
+          AddTermTo(*node, irs::Occur::Should, tokens[k].AsBytesView());
         }
         if (node != &several) {
           SetThreshold(*node, 1);
@@ -164,7 +165,7 @@ struct ParserContext {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     f.mutable_options()->term =
-      tokens.empty() ? irs::bytes_view{text} : irs::AsBytesView(tokens.front());
+      tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
     return f;
   }
 
@@ -310,18 +311,18 @@ struct ParserContext {
     }
     const auto pos = value_tokens->pos();
     for (size_t i = 0; i < tokens.size();) {
-      const auto term = irs::AsBytesView(tokens[i]);
+      const auto term = tokens[i].AsBytesView();
       size_t end = i + 1;
       bool same = true;
       for (; end < tokens.size() && pos[end] == pos[i]; ++end) {
-        same = same && irs::AsBytesView(tokens[end]) == term;
+        same = same && tokens[end].AsBytesView() == term;
       }
       if (same) {
         Emplace<irs::ByTermOptions>().term = term;
       } else {
         auto& set = Emplace<irs::TermSetOptions>().terms;
         for (size_t k = i; k < end; ++k) {
-          set.emplace(irs::AsBytesView(tokens[k]));
+          set.emplace(tokens[k].AsBytesView());
         }
       }
       if (end < tokens.size()) {
@@ -354,18 +355,20 @@ struct ParserContext {
   }
 
   irs::ByEditDistanceOptions& AddPhraseFuzzy(std::string_view word,
-                                             int distance) {
+                                             bool has_value, float similarity) {
     auto& part = Emplace<irs::ByEditDistanceOptions>();
     part.term = Analyze(word);
-    part.max_distance = static_cast<uint8_t>(distance);
+    part.max_distance =
+      static_cast<uint8_t>(FuzzyDistance(part.term, has_value, similarity));
     part.max_terms = fuzzy_max_terms;
     part.with_transpositions = true;
     return part;
   }
 
-  void AddPhraseFuzzyPrefix(std::string_view word, int distance) {
+  void AddPhraseFuzzyPrefix(std::string_view word, bool has_value,
+                            float similarity) {
     word.remove_suffix(1);
-    AddPhraseFuzzy(word, distance).starts_with = true;
+    AddPhraseFuzzy(word, has_value, similarity).starts_with = true;
   }
 
   void BeginNGram(float threshold) {
@@ -618,8 +621,10 @@ struct ParserContext {
         continue;
       }
       i += 4;
-      irs::byte_type utf8[irs::utf8_utils::kMaxCharSize];
-      out.append(utf8, irs::utf8_utils::FromChar32(code, utf8));
+      const re2::Rune rune = code;
+      char utf8[re2::UTFmax];
+      out.append(reinterpret_cast<const irs::byte_type*>(utf8),
+                 re2::runetochar(utf8, &rune));
     }
     return out;
   }
@@ -645,13 +650,13 @@ struct ParserContext {
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
     return tokens.empty() ? irs::bstring{}
-                          : irs::bstring{irs::AsBytesView(tokens.front())};
+                          : irs::bstring{tokens.front().AsBytesView()};
   }
 
   irs::bstring Normalize(std::string_view word) {
     auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.size() == 1 ? irs::bstring{irs::AsBytesView(tokens.front())}
+    return tokens.size() == 1 ? irs::bstring{tokens.front().AsBytesView()}
                               : text;
   }
 
@@ -667,9 +672,6 @@ struct ParserContext {
     return part;
   }
 
-  // Lucene's older spelling of an edit distance: a similarity between zero
-  // and one, which it turns into edits by the length of the term.
-  // `FuzzyQuery.floatToEdits`.
   // A term or a phrase may give a boost and a fuzziness in either order, and
   // both orders mean the same thing. Reading the boost first leaves a plain
   // term already built, and a fuzzy term is a different filter -- so the term
@@ -703,8 +705,8 @@ struct ParserContext {
 
   irs::ByEditDistance& FuzzyOf(irs::bstring value, bool has_value,
                                float similarity) {
-    return has_value ? FuzzyFromSimilarity(std::move(value), similarity)
-                     : AddFuzzyTerm(std::move(value), 2);
+    const auto distance = FuzzyDistance(value, has_value, similarity);
+    return AddFuzzyTerm(std::move(value), distance);
   }
 
   irs::ByEditDistance& AddFuzzyPrefix(std::string_view value, bool has_value,
@@ -716,24 +718,23 @@ struct ParserContext {
     return f;
   }
 
-  irs::ByEditDistance& AddFuzzySimilarity(std::string_view value,
-                                          float similarity) {
-    return FuzzyFromSimilarity(Normalize(value), similarity);
-  }
-
-  irs::ByEditDistance& FuzzyFromSimilarity(irs::bstring value,
-                                           float similarity) {
+  // Lucene's older spelling of an edit distance: a similarity between zero
+  // and one, which it turns into edits by the length of the term.
+  // `FuzzyQuery.floatToEdits`.
+  static int FuzzyDistance(irs::bytes_view value, bool has_value,
+                           float similarity) {
     constexpr int kMaxEdits = 2;
-    int distance = 0;
-    if (similarity >= 1.F) {
-      distance = std::min(static_cast<int>(similarity), kMaxEdits);
-    } else if (similarity > 0.F) {
-      const auto length = static_cast<int>(irs::utf8_utils::Length(value));
-      distance = std::min(
-        static_cast<int>((1.F - similarity) * static_cast<float>(length)),
-        kMaxEdits);
+    if (!has_value || similarity >= kMaxEdits) {
+      return kMaxEdits;
     }
-    return AddFuzzyTerm(std::move(value), distance);
+    if (similarity >= 1.F) {
+      return static_cast<int>(similarity);
+    }
+    if (similarity <= 0.F) {
+      return 0;
+    }
+    const auto length = static_cast<float>(irs::utf8_utils::Length(value));
+    return std::min(static_cast<int>((1.F - similarity) * length), kMaxEdits);
   }
 
   irs::ByEditDistance& AddFuzzyTerm(irs::bstring value, int distance) {
@@ -828,8 +829,18 @@ struct ParserContext {
     THROW_SQL_ERROR(ERR_MSG("`", name, "` is not supported"));
   }
 
-  irs::ByEditDistance& AddFuzzy(std::string_view value, int distance) {
-    return AddFuzzyTerm(Normalize(value), distance);
+  irs::ByEditDistance& AddFuzzy(std::string_view value, bool has_value,
+                                float similarity) {
+    return FuzzyOf(Normalize(value), has_value, similarity);
+  }
+
+  irs::ByEditDistance& AddFnFuzzy(std::string_view value, int edits) {
+    constexpr int kMaxEdits = 3;
+    if (edits > kMaxEdits) {
+      THROW_SQL_ERROR(ERR_MSG("`fn:fuzzyTerm` allows at most ", kMaxEdits,
+                              " edits, got ", edits));
+    }
+    return AddFuzzyTerm(Normalize(value), edits);
   }
 };
 

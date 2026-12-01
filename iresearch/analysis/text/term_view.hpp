@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <emmintrin.h>
-#include <tmmintrin.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -33,6 +30,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -52,22 +50,27 @@ IRS_FORCE_INLINE inline uint32_t LoadU32(const char* p) noexcept {
   return w;
 }
 
-IRS_FORCE_INLINE inline __m128i InlineTermRegister(const char* data,
-                                                   uint32_t size) noexcept {
-  const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data));
-  const __m128i lanes =
-    _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-  const __m128i keep =
-    _mm_cmpgt_epi8(_mm_set1_epi8(static_cast<char>(size)), lanes);
-  return _mm_or_si128(_mm_slli_si128(_mm_and_si128(bytes, keep), 4),
-                      _mm_cvtsi32_si128(static_cast<int>(size)));
+IRS_FORCE_INLINE inline simd::U8x16 InlineTermRegister(const char* data,
+                                                       uint32_t size) noexcept {
+  constexpr simd::U8x16 kLanes = {0, 1, 2,  3,  4,  5,  6,  7,
+                                  8, 9, 10, 11, 12, 13, 14, 15};
+  const auto bytes = simd::Load<simd::U8x16>(data);
+  const auto kept =
+    bytes & std::bit_cast<simd::U8x16>(kLanes < static_cast<uint8_t>(size));
+  const auto shifted =
+    __builtin_shufflevector(simd::U8x16{}, kept, 0, 1, 2, 3, 16, 17, 18, 19, 20,
+                            21, 22, 23, 24, 25, 26, 27);
+  return std::bit_cast<simd::U8x16>(std::bit_cast<simd::U32x4>(shifted) |
+                                    simd::U32x4{size, 0, 0, 0});
 }
 
 IRS_FORCE_INLINE inline void StoreHalves(duckdb::string_t* dst,
-                                         __m128i term) noexcept {
-  _mm_storel_epi64(reinterpret_cast<__m128i*>(dst), term);
-  asm("" : "+x"(term));
-  _mm_storeh_pd(reinterpret_cast<double*>(dst) + 1, _mm_castsi128_pd(term));
+                                         simd::U8x16 term) noexcept {
+  auto* to = reinterpret_cast<char*>(dst);
+  const uint64_t lo = std::bit_cast<simd::U64x2>(term)[0];
+  std::memcpy(to, &lo, sizeof lo);
+  const double hi = std::bit_cast<simd::Vec<double, 2>>(Opaque(term))[1];
+  std::memcpy(to + sizeof lo, &hi, sizeof hi);
 }
 
 struct alignas(32) InlineTermPattern {
@@ -140,22 +143,20 @@ IRS_FORCE_INLINE inline void StoreTermView(duckdb::string_t* dst,
   *dst = detail::MakeTermViewScalar(data, size);
 }
 
-IRS_FORCE_INLINE inline __m128i LoadTermBytes(const char* data) noexcept {
-  return _mm_loadu_si128(reinterpret_cast<const __m128i*>(data));
+IRS_FORCE_INLINE inline simd::U8x16 LoadTermBytes(const char* data) noexcept {
+  return simd::Load<simd::U8x16>(data);
 }
 
 IRS_FORCE_INLINE inline void StoreInlineTerm(
-  duckdb::string_t* dst, __m128i bytes,
+  duckdb::string_t* dst, simd::U8x16 bytes,
   const detail::InlineTermPattern& p) noexcept {
-  const auto ctl =
-    _mm_load_si128(reinterpret_cast<const __m128i*>(p.shuffle.data()));
-  const auto lane =
-    _mm_load_si128(reinterpret_cast<const __m128i*>(p.size_lane.data()));
-  detail::StoreHalves(dst, _mm_or_si128(_mm_shuffle_epi8(bytes, ctl), lane));
+  const auto ctl = simd::Load<simd::U8x16>(p.shuffle.data());
+  const auto lane = simd::Load<simd::U8x16>(p.size_lane.data());
+  detail::StoreHalves(dst, simd::Lookup16(bytes, ctl) | lane);
 }
 
 IRS_FORCE_INLINE inline void StoreInlineTerm(duckdb::string_t* dst,
-                                             __m128i bytes,
+                                             simd::U8x16 bytes,
                                              uint32_t size) noexcept {
   SDB_ASSERT(size <= duckdb::string_t::INLINE_LENGTH);
   StoreInlineTerm(dst, bytes, detail::kInlineTermPatterns[size]);
@@ -168,7 +169,7 @@ class PaddedTail {
     std::memcpy(_bytes, _mirror, end - _mirror);
   }
 
-  IRS_FORCE_INLINE __m128i Load(const char* data) const noexcept {
+  IRS_FORCE_INLINE simd::U8x16 Load(const char* data) const noexcept {
     if (_end - data >= static_cast<ptrdiff_t>(kTermViewSlack)) [[likely]] {
       return LoadTermBytes(data);
     }

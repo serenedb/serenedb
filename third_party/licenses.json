@@ -457,13 +457,6 @@
       "paths": ["third_party/libstemmer_c", "third_party/libstemmer_c-cmake"]
     },
     {
-      "name": "sse2neon",
-      "url": "https://github.com/DLTcollab/sse2neon",
-      "license": "MIT",
-      "files": ["third_party/sse2neon/LICENSE"],
-      "paths": ["third_party/sse2neon"]
-    },
-    {
       "name": "StringZilla",
       "url": "https://github.com/ashvardanian/StringZilla",
       "license": "Apache-2.0",

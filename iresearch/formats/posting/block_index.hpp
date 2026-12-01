@@ -34,6 +34,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -60,20 +61,8 @@ template<size_t W>
 IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
                                     uint32_t value) noexcept {
   static_assert(W == 16);
-#ifdef __AVX2__
-  const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(begin));
-  const __m256i t = _mm256_set1_epi16(static_cast<int16_t>(value));
-  const __m256i ge = _mm256_cmpeq_epi16(_mm256_max_epu16(v, t), v);
-  return 16 - static_cast<uint32_t>(std::popcount(
-                static_cast<uint32_t>(_mm256_movemask_epi8(ge)))) /
-                2;
-#else
-  uint32_t count = 0;
-  for (size_t i = 0; i != 16; ++i) {
-    count += static_cast<uint32_t>(begin[i] < value);
-  }
-  return count;
-#endif
+  return simd::CountTrue(simd::Load<simd::Vec<uint16_t, W>>(begin) <
+                         static_cast<uint16_t>(value));
 }
 
 class BlockIndex {

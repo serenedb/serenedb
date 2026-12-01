@@ -28,8 +28,10 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::ann {
 namespace {
@@ -145,31 +147,21 @@ class VectorChain : public Root {
     const auto n = static_cast<uint32_t>(docs.size());
     uint32_t kept = 0;
     uint32_t i = 0;
-#ifdef __AVX2__
-    const auto edge = _mm256_set1_ps(floor);
     for (; i + 8 <= n; i += 8) {
-      const auto score = _mm256_loadu_ps(scores.data() + i);
-      auto spread = _mm256_setzero_ps();
+      const auto score = simd::Load<simd::F32x8>(scores.data() + i);
+      simd::F32x8 spread{};
       if constexpr (Errors) {
-        spread = _mm256_mul_ps(_mm256_set1_ps(_width),
-                               _mm256_loadu_ps(errors.data() + i));
+        spread = simd::Load<simd::F32x8>(errors.data() + i) * _width;
       }
-      const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(
-        _mm256_cmp_ps(_mm256_add_ps(score, spread), edge, _CMP_NLT_UQ)));
+      const uint32_t mask = simd::MoveMask(~(score + spread < floor));
       if (mask == 0) {
         continue;
       }
-      const auto control = LeftPackControl(mask);
-      const auto ids =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs.data() + i));
-      _mm256_storeu_si256(reinterpret_cast<__m256i*>(batch.docs + kept),
-                          _mm256_permutevar8x32_epi32(ids, control));
-      _mm256_storeu_ps(_block + kept, _mm256_permutevar8x32_ps(score, control));
-      _mm256_storeu_ps(batch.spread + kept,
-                       _mm256_permutevar8x32_ps(spread, control));
-      kept += static_cast<uint32_t>(std::popcount(mask));
+      CompressStore(batch.docs + kept, simd::Load<simd::U32x8>(docs.data() + i),
+                    mask);
+      CompressStore(_block + kept, score, mask);
+      kept += CompressStore(batch.spread + kept, spread, mask);
     }
-#endif
     for (; i < n; ++i) {
       score_t spread = 0.f;
       if constexpr (Errors) {

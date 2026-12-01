@@ -33,6 +33,7 @@
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -61,13 +62,10 @@ inline constexpr size_t kCaseBulk = 512;
 template<bool ToLower, size_t Bytes>
 IRS_FORCE_INLINE inline void CaseConvertAsciiLanes(char* dst, const char* src,
                                                    size_t n) noexcept {
-  using Lane = uint8_t __attribute__((vector_size(Bytes)));
   SDB_ASSERT(n >= Bytes);
   const auto convert = [&](size_t at) IRS_FORCE_INLINE {
-    Lane lane;
-    std::memcpy(&lane, src + at, sizeof lane);
-    lane = CaseConvertAscii<ToLower>(lane);
-    std::memcpy(dst + at, &lane, sizeof lane);
+    simd::Store(dst + at, CaseConvertAscii<ToLower>(
+                            simd::Load<simd::Vec<uint8_t, Bytes>>(src + at)));
   };
   size_t at = 0;
   for (; at + Bytes < n; at += Bytes) {

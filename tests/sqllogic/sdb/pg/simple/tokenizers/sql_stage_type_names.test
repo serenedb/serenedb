@@ -278,8 +278,10 @@ id
 1
 
 
-# A dictionary named in a tokenizer value or another dictionary keeps the types
-# of its own database, when the search_path finds it in another one.
+# A dictionary named as a stage of another dictionary or of a tokenizer value is
+# one of the current database, as an index's dictionary is one of its table's
+# database; a dictionary built that way in another database binds its types
+# there wherever it is used.
 
 statement ok
 USE tn_other_${__DATABASE__}
@@ -290,37 +292,42 @@ CREATE TEXT SEARCH DICTIONARY tn_other_dict AS (lambda x: (x::tn_feel)::TEXT)
 
 
 statement ok
+CREATE TEXT SEARCH DICTIONARY tn_other_wrap AS split_text() | tn_other_dict
+
+
+statement ok
 USE ${__DATABASE__}
+
+
+query
+SELECT ts_lexize('tn_other_${__DATABASE__}.public.tn_other_wrap', 'ok') AS feel;
+----
+feel
+{ok}
 
 
 statement ok
 SET search_path TO public, tn_other_${__DATABASE__}.public
 
 
-query
-SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok') AS feel;
+statement error
+SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok');
 ----
-feel
-{ok}
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
-statement ok
+statement error
 CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
+----
+db error: ERROR: cross-database references are not implemented: "<slt:ignore>.public.tn_other_dict"
 
 
 statement ok
 RESET search_path
 
 
-query
-SELECT ts_lexize('tn_wrap', 'ok') AS feel;
-----
-feel
-{ok}
-
-
 statement ok
-DROP TEXT SEARCH DICTIONARY public.tn_wrap
+DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap
 
 
 statement ok

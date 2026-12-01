@@ -24,6 +24,7 @@
 #include <malloc.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdlib>
 #include <duckdb/common/exception.hpp>
@@ -39,8 +40,6 @@
 namespace irs {
 namespace {
 
-constexpr size_t kMaxReserveStep = size_t{8} << 20;
-
 struct BudgetAllocatorData final : duckdb::PrivateAllocatorData {
   explicit BudgetAllocatorData(LocalBudget& budget) noexcept : budget{budget} {}
 
@@ -54,9 +53,8 @@ LocalBudget& BudgetOf(duckdb::PrivateAllocatorData* data) noexcept {
 duckdb::data_ptr_t ChargedAllocate(duckdb::PrivateAllocatorData* data,
                                    duckdb::idx_t size) {
   auto& budget = BudgetOf(data);
-  const auto held = budget.Held();
   budget.Charge(size);
-  absl::Cleanup release = [&] { budget.Refund(size, held); };
+  absl::Cleanup release = [&] { budget.Free(size); };
   auto* p = duckdb::Allocator::DefaultAllocate(data, size);
   if (p) {
     std::move(release).Cancel();
@@ -82,14 +80,32 @@ duckdb::data_ptr_t ChargedReallocate(duckdb::PrivateAllocatorData* data,
     }
     return r;
   }
-  const auto held = budget.Held();
   budget.Charge(size - old_size);
-  absl::Cleanup release = [&] { budget.Refund(size - old_size, held); };
+  absl::Cleanup release = [&] { budget.Free(size - old_size); };
   auto* r = duckdb::Allocator::DefaultReallocate(data, p, old_size, size);
   if (r) {
     std::move(release).Cancel();
   }
   return r;
+}
+
+template<typename Allocate>
+void* Tracked(LocalBudget& budget, size_t size, Allocate&& allocate) noexcept {
+  try {
+    budget.Charge(size);
+    absl::Cleanup release = [&] { budget.Free(size); };
+    void* p = allocate();
+    if (!p) {
+      return nullptr;
+    }
+    absl::Cleanup drop = [&] { std::free(p); };
+    budget.Charge(malloc_usable_size(p) - size);
+    std::move(drop).Cancel();
+    std::move(release).Cancel();
+    return p;
+  } catch (const duckdb::OutOfMemoryException&) {
+    return nullptr;
+  }
 }
 
 }  // namespace
@@ -155,69 +171,15 @@ void LocalBudget::Grow(size_t bytes) {
 }
 
 void LocalBudget::Take(size_t bytes) {
-  if (bytes == 0) {
-    return;
-  }
   _parent->Charge(bytes);
   _held += bytes;
 }
 
-void LocalBudget::Refund(size_t bytes, size_t held) noexcept {
-  Free(bytes);
-  SDB_ASSERT(_used <= held);
-  if (_held > held) {
-    _parent->Free(_held - held);
-    _held = held;
-  }
-}
-
-void LocalBudget::Reserve(size_t bytes) {
-  if (bytes > Available()) {
-    Take(bytes - Available());
-  }
-}
-
-void LocalBudget::Rebind(MemoryBudget& parent) {
-  if (&parent == _parent) {
-    return;
-  }
-  if (_held != 0) {
-    parent.Adopt(_held);
-    _parent->Detach(_held);
-  }
-  _parent = &parent;
-}
-
-void LocalBudget::Return() noexcept {
-  if (_parent == &gRootBudget) {
-    return;
-  }
-  if (_held != 0) {
-    gRootBudget.Attach(_held);
-    _parent->Detach(_held);
-  }
-  _parent = &gRootBudget;
-}
-
 void LocalBudget::Trim() noexcept {
-  if (const auto unused = Available(); unused != 0) {
+  if (const auto spare = Available(); spare != 0) {
+    _parent->Free(spare);
     _held = _used;
-    _parent->Free(unused);
   }
-}
-
-duckdb::TempBufferPoolReservation LocalBudget::Lend(duckdb::MemoryTag tag,
-                                                    size_t bytes) {
-  Reserve(bytes);
-  auto* manager = DuckDBEngine::TrackingBufferManager();
-  SDB_ASSERT(manager);
-  duckdb::TempBufferPoolReservation lent{kMemoryTag, manager->GetBufferPool(),
-                                         0};
-  _held -= bytes;
-  _parent->Detach(bytes);
-  lent.size = bytes;
-  lent.Retag(tag);
-  return lent;
 }
 
 duckdb::Allocator DuckAllocator(TrackedAllocator<> alloc) {
@@ -247,17 +209,15 @@ void FreeReservedMemory(duckdb::MemoryTag tag, size_t size) noexcept {
 }
 
 void* TrackedMalloc(TrackedAllocator<> alloc, size_t size) noexcept {
-  auto* p = std::malloc(size);
-  if (!p) {
-    return nullptr;
-  }
-  try {
-    alloc.Budget().Charge(malloc_usable_size(p));
-  } catch (const duckdb::OutOfMemoryException&) {
-    std::free(p);
-    return nullptr;
-  }
-  return p;
+  return Tracked(alloc.Budget(), size, [&] { return std::malloc(size); });
+}
+
+void* TrackedAlignedMalloc(TrackedAllocator<> alloc, size_t size,
+                           size_t alignment) noexcept {
+  SDB_ASSERT(std::has_single_bit(alignment));
+  const auto bytes = (size + alignment - 1) & ~(alignment - 1);
+  return Tracked(alloc.Budget(), bytes,
+                 [&] { return std::aligned_alloc(alignment, bytes); });
 }
 
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept {

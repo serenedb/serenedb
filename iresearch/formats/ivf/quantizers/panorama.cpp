@@ -60,8 +60,9 @@ faiss::Panorama MakePanorama(uint32_t d, size_t batch_size) {
 
 class PanoramaQuantizerWriter final : public QuantizerWriter {
  public:
-  PanoramaQuantizerWriter(uint32_t d, VectorMetric metric)
-    : _d{d}, _metric{metric} {}
+  PanoramaQuantizerWriter(uint32_t d, VectorMetric metric,
+                          TrackedAllocator<> alloc)
+    : _alloc{alloc}, _d{d}, _metric{metric}, _rotation{alloc} {}
 
   size_t TrainSamples(size_t rows) const noexcept final {
     return PanoramaTrainSamples(_metric, _d, rows);
@@ -71,8 +72,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     if (!PanoramaApplies(_metric, _d) || n < _d) {
       return;
     }
-    _rotation = TrainPcaRotation(vecs, n, _d);
-    SDB_ASSERT(!_rotation.A.empty());
+    _rotation = TrainPcaRotation(_alloc, vecs, n, _d);
+    SDB_ASSERT(!_rotation.empty());
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
@@ -101,8 +102,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     for (size_t off = 0; off < n;) {
       const size_t take = std::min(batch - _pending, n - off);
-      _rotation.apply_noalloc(static_cast<faiss::idx_t>(take), vecs + off * _d,
-                              _stage.data() + _pending * size_t{_d});
+      ApplyRotation(_rotation, _d, vecs + off * _d, take,
+                    _stage.data() + _pending * size_t{_d});
       _pending += take;
       off += take;
       if (_pending == batch) {
@@ -131,7 +132,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       out.Write<uint64_t>(0);
       return;
     }
-    const auto a = FloatSpan(_rotation.A);
+    const auto a = FloatSpan(_rotation);
     out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
     out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
@@ -156,9 +157,10 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                   _codes.size() * sizeof(float));
   }
 
+  TrackedAllocator<> _alloc;
   uint32_t _d;
   VectorMetric _metric;
-  faiss::PCAMatrix _rotation;
+  TrackedVector<float> _rotation;
   std::optional<faiss::Panorama> _pano;
   size_t _pending = 0;
   std::vector<float> _stage;
@@ -374,9 +376,10 @@ std::shared_ptr<const QuantizerStats> MakePanoramaStats(
   return stats;
 }
 
-std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,
-                                                    VectorMetric metric) {
-  return std::make_unique<PanoramaQuantizerWriter>(d, metric);
+TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                     uint32_t d,
+                                                     VectorMetric metric) {
+  return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
 }
 
 size_t PanoramaTrainSamples(VectorMetric metric, uint32_t d,

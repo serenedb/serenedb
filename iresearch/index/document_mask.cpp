@@ -58,7 +58,7 @@ class FrozenBytes {
   }
 
  private:
-  LocalBudget _budget{gRootBudget};
+  LocalBudget _budget;
   TrackedScratchVector<FrozenBlock> _blocks;
 };
 

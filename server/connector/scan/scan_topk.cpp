@@ -33,7 +33,6 @@
 #include "connector/index_source_factory.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -41,7 +40,8 @@ namespace {
 void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
   const auto& unit = l.unit;
   if (!l.collector) {
-    l.collector.emplace(g.topk.global_kth_score, l.hit_slice);
+    l.collector.emplace(g.topk.global_kth_score, l.hit_slice,
+                        l.plan_memory.Allocator());
   }
   auto& collector = *l.collector;
   collector.SetSegment(unit.seg);
@@ -256,12 +256,17 @@ class FetchTask final : public duckdb::BaseExecutorTask {
     : BaseExecutorTask{executor},
       _ctx{ctx},
       _g{g},
-      _budget{ConnectionContext::Get(ctx).Memory()},
+      _budget{g.Account()},
       _fetch{irs::TrackedAllocator<>{_budget}} {
     _fetch.offsets_entries.reserve(offsets.size());
     for (const auto& entry : offsets) {
-      _fetch.offsets_entries.push_back(
-        {.output_idx = entry.output_idx, .id = entry.id, .limit = entry.limit});
+      _fetch.offsets_entries.push_back({
+        .output_idx = entry.output_idx,
+        .id = entry.id,
+        .limit = entry.limit,
+        .state = {.memory = std::make_unique<irs::PlanMemory>(
+                    irs::TrackedAllocator<>{_budget})},
+      });
     }
   }
 

@@ -29,18 +29,6 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::term_dict {
-namespace {
-
-constexpr uint64_t kTermBytes = 64;
-constexpr uint64_t kDocBytes = 1;
-constexpr uint64_t kVecDocBytes = 2 * sizeof(doc_id_t);
-
-uint64_t DictBound(uint64_t terms, uint64_t docs, bool vec) noexcept {
-  return BlockEncoder::Bound() + kTermBytes * terms +
-         (kDocBytes + (vec ? kVecDocBytes : 0)) * docs;
-}
-
-}  // namespace
 
 FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
   : _alloc{alloc},
@@ -61,13 +49,7 @@ bool FieldWriter::OwnsBlock() const noexcept {
          (_first_block != _blocks || _first_entry == 0);
 }
 
-uint64_t FieldWriter::Bound(uint64_t terms, uint64_t docs, bool ranges,
-                            bool vec) noexcept {
-  return DictBound(terms, docs, vec) + (ranges ? RangeWriter::Bound(docs) : 0);
-}
-
-void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts,
-                          uint64_t terms) {
+void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
   SDB_ASSERT(_idx);
   if (keyed_dicts > OrdinalLimit(kMaxOrdinalBytes)) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),

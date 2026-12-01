@@ -57,6 +57,7 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -166,7 +167,7 @@ duckdb::Vector& Scratch(ColumnReader::ScanState& s,
                         const duckdb::LogicalType& type) {
   if (!s.scanned || s.scanned->vector.GetType() != type) {
     s.scanned =
-      std::make_unique<ColumnReader::VectorScratch>(type, s.ctx->Allocator());
+      MakeTrackedUnique<ColumnReader::VectorScratch>(s.ctx->Allocator(), type);
   }
   return s.scanned->Reset();
 }
@@ -178,8 +179,11 @@ struct ListRun {
   uint64_t end = 0;
 };
 
+using ListBits = BasicDynamicBitset<TrackedAllocator<bitset::word_t>>;
+
 struct ListDictionary {
-  explicit ListDictionary(TrackedAllocator<> alloc) : ends{alloc} {}
+  explicit ListDictionary(TrackedAllocator<> alloc)
+    : decoded{alloc}, ranks{alloc}, runs{alloc}, ends{alloc} {}
 
   uint64_t begin = 0;
   uint64_t end = 0;
@@ -190,21 +194,28 @@ struct ListDictionary {
   uint64_t ends_begin = 0;
   uint64_t ends_end = 0;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> lists;
-  bitset decoded;
-  std::vector<uint32_t> ranks;
-  std::vector<ListRun> runs;
+  ListBits decoded;
+  TrackedVector<uint32_t> ranks;
+  TrackedVector<ListRun> runs;
   TrackedScratchVector<uint64_t> ends;
 };
 
 struct ListScanState {
-  explicit ListScanState(TrackedAllocator<> alloc) : dictionary{alloc} {}
+  explicit ListScanState(TrackedAllocator<> alloc)
+    : dictionary{alloc}, picked{alloc} {}
 
-  std::unique_ptr<ColumnReader::VectorScratch> codes;
-  std::unique_ptr<ColumnReader::VectorScratch> ends;
+  TrackedUniquePtr<ColumnReader::VectorScratch> codes;
+  TrackedUniquePtr<ColumnReader::VectorScratch> ends;
   ListDictionary dictionary;
-  std::vector<duckdb::sel_t> picked;
+  TrackedVector<duckdb::sel_t> picked;
   duckdb::SelectionVector sel;
 };
+
+ColumnReader::VectorScratch::VectorScratch(const duckdb::LogicalType& type,
+                                           duckdb::idx_t capacity)
+  : cache{duckdb::BufferAllocator::Get(DuckDBEngine::Instance().instance()),
+          type, capacity},
+    vector{cache} {}
 
 ColumnReader::ScanState::ScanState() = default;
 ColumnReader::ScanState::ScanState(ScanState&&) = default;
@@ -1175,7 +1186,8 @@ class ListColumnReader final : public ColumnReader {
   }
 
   IRS_NO_INLINE static void NewListState(ScanState& s) {
-    s.list = std::make_unique<ListScanState>(s.ctx->Allocator());
+    s.list =
+      MakeTrackedUnique<ListScanState>(s.ctx->Allocator(), s.ctx->Allocator());
   }
 
   static ListScanState& List(ScanState& s) {
@@ -1270,8 +1282,8 @@ class ListColumnReader final : public ColumnReader {
     for (uint64_t pos = 0; pos < d.ends.size();) {
       const auto take =
         std::min<uint64_t>(d.ends.size() - pos, STANDARD_VECTOR_SIZE);
-      auto& chunk = ResetScratch(scratch, duckdb::LogicalType::UBIGINT,
-                                 s.ctx->Allocator());
+      auto& chunk =
+        ResetScratch(scratch, duckdb::LogicalType::UBIGINT, s.ctx->Allocator());
       _children[1]->ScanCount(s.child_states[2], chunk,
                               static_cast<duckdb::idx_t>(take), 0);
       std::copy_n(duckdb::FlatVector::GetData<uint64_t>(chunk), take,
@@ -1358,7 +1370,8 @@ class ListColumnReader final : public ColumnReader {
            });
   }
 
-  static uint64_t NextBit(const bitset& bits, uint64_t pos, bool set) noexcept {
+  static uint64_t NextBit(const ListBits& bits, uint64_t pos,
+                          bool set) noexcept {
     const uint64_t limit = bits.words() * 64;
     if (pos >= limit) {
       return limit;

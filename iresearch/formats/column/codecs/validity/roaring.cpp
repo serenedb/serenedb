@@ -969,7 +969,7 @@ RoaringCompressState::RoaringCompressState(
   : checkpoint_data{checkpoint_data},
     analyze_state{analyze_state},
     metadata_collection{checkpoint_data.alloc},
-    segment{codec, checkpoint_data} {
+    segment{codec, checkpoint_data.type, checkpoint_data.alloc} {
   CreateEmptySegment(*this);
   InitializeContainer(*this);
 }

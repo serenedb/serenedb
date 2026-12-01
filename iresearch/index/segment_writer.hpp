@@ -132,11 +132,6 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   void CopyRows(const ColReader& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
 
-  size_t FlushBound();
-  void AdmitFlush();
-  void BindMemory(MemoryBudget& parent) { _budget.Rebind(parent); }
-  void ReturnMemory() noexcept { _budget.Return(); }
-
   const std::string& name() const noexcept { return _seg_name; }
   size_t buffered_docs() const noexcept { return _docs; }
   bool initialized() const noexcept { return _initialized; }
@@ -241,7 +236,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
       return false;
     }
     if (!_token_sink) {
-      _token_sink = std::make_unique<TokenSink>(Allocator());
+      _token_sink = MakeTrackedUnique<TokenSink>(TrackedAlloc(), Allocator());
     }
     Target target{*this, *slot};
     _token_sink->Discard();
@@ -291,10 +286,8 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   };
 
   void FlushFields(FlushState& state,
-                   std::span<const BasicTermReader* const> extra,
-                   uint64_t extra_terms);
+                   std::span<const BasicTermReader* const> extra);
   void CopyColumns();
-  uint64_t CopiedSealBound();
 
   // Reset body that keeps _field_options; reset() drops them, reset(meta)
   // keeps.
@@ -304,7 +297,7 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
     return TrackedAllocator<>{_budget};
   }
 
-  LocalBudget _budget{gRootBudget};
+  LocalBudget _budget;
   std::shared_ptr<FileTracker> _tracker;
   duckdb::FileSystem& _fs;
   std::string _root;
@@ -314,10 +307,10 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   size_t _docs = 0;
   DocumentMaskBuilder _docs_mask;
   FieldsInverter _fields;
-  std::unique_ptr<TokenSink> _token_sink;
+  TrackedUniquePtr<TokenSink> _token_sink;
   std::string _seg_name;
   std::string _error;
-  std::unique_ptr<term_dict::FieldWriter> _field_writer;
+  TrackedUniquePtr<term_dict::FieldWriter> _field_writer;
   duckdb::DatabaseInstance& _db;
   // Non-owning fallback, owned by the IndexWriter; used when no override is
   // set.
@@ -326,9 +319,9 @@ class SegmentWriter final : public NormProvider, util::Noncopyable {
   HnswBases* _hnsw_bases = nullptr;
   // Owning per-op override; null falls back to _fallback_field_options.
   std::shared_ptr<const IndexFieldOptions> _field_options;
-  std::unique_ptr<ColWriter> _col_writer;
+  TrackedUniquePtr<ColWriter> _col_writer;
   std::vector<field_id> _copied_columns;
-  std::vector<CopiedRows> _copied_rows;
+  TrackedVector<CopiedRows> _copied_rows{TrackedAllocator<>{_budget}};
   doc_id_t _batch_first_doc_id = doc_limits::eof();
   bool _initialized = false;
   bool _valid = true;

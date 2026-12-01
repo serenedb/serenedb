@@ -484,10 +484,6 @@ class HnswGraphWriter {
 
 uint32_t HnswRandomLevel(pcg32& rng, uint32_t m) noexcept;
 
-uint64_t HnswUpperLevelsBound(uint64_t rows, uint32_t m) noexcept;
-
-uint64_t HnswScratchBound(uint64_t rows, uint32_t ef, uint32_t m0) noexcept;
-
 template<VectorMetric M>
 void HnswComputeDistances(const float* q, const float* base, uint32_t d,
                           std::span<const uint32_t> ids,
@@ -716,7 +712,8 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 }
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
-  TrackedHnswScratchVector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
+  TrackedHnswScratchVector<HnswCandidate>& nearest, HnswCandidate cand,
+  uint32_t ef) {
   nearest.push_back(cand);
   std::push_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
   if (nearest.size() > ef) {

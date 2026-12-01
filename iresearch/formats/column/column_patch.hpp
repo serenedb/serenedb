@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <duckdb/common/types/selection_vector.hpp>
@@ -35,6 +36,7 @@
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -48,7 +50,8 @@ class ColumnPatch final {
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
 
-    std::vector<uint16_t> offsets;
+    LocalBudget budget;
+    TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;
     uint64_t bytes = 0;
@@ -62,7 +65,7 @@ class ColumnPatch final {
   };
 
   struct Entries {
-    std::vector<uint64_t> rows;
+    TrackedVector<uint64_t> rows;
     duckdb::Vector values;
   };
 
@@ -73,9 +76,12 @@ class ColumnPatch final {
   static std::shared_ptr<const ColumnPatch> Merge(
     const ColumnPatch* base, const duckdb::LogicalType& type,
     std::span<const uint64_t> rows, const duckdb::Vector& values);
-  static std::shared_ptr<const ColumnPatch> Merge(
-    const ColumnPatch* base, const ColumnPatch& added, uint64_t tick,
-    ParallelFor parallel = SerialFor);
+  static std::shared_ptr<ColumnPatch> Merge(const ColumnPatch* base,
+                                            const ColumnPatch& added,
+                                            uint64_t tick,
+                                            ParallelFor parallel = SerialFor);
+
+  void Stamp(uint64_t tick) noexcept { _max_tick = std::max(_max_tick, tick); }
 
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t Count() const noexcept { return _count; }
@@ -83,7 +89,8 @@ class ColumnPatch final {
   uint64_t MaxTick() const noexcept { return _max_tick; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
-  Entries EntriesSince(const ColumnPatch* since) const;
+  Entries EntriesSince(const ColumnPatch* since,
+                       TrackedAllocator<> alloc) const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;

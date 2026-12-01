@@ -273,7 +273,8 @@ class PassConnection {
         catalog::SessionOf(context, target.index->catalog).SearchTxn();
       const auto& store = target.index->Storage();
       writes.RegisterIndex(store, *target.index);
-      auto removed = ResolveRemoves(ConnectionContext::Get(context).Memory(),
+      irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+      auto removed = ResolveRemoves(irs::TrackedAllocator<>{session},
                                     writes.PinnedReader(context, *store),
                                     std::move(files), std::move(masks), rows);
       if (!removed.Empty()) {
@@ -657,8 +658,7 @@ bool RunEqualityRemoves(
     }
     branches.push_back(duckdb::make_uniq<duckdb::ConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND,
-      BuildEqWhere(context, rows, view_info),
-      BuildFileScope(group.files)));
+      BuildEqWhere(context, rows, view_info), BuildFileScope(group.files)));
   }
   if (branches.empty()) {
     return true;
@@ -728,7 +728,9 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
               const ReindexTarget& target, const Source& src, FileDiff& files,
               Observe& observe, const search::FileManifest& manifest) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
-  auto removed_rows = std::make_shared<RemovedRows>(conn_ctx.Memory());
+  irs::LocalBudget session{conn_ctx.Memory()};
+  auto removed_rows =
+    std::make_shared<RemovedRows>(irs::TrackedAllocator<>{session});
   auto& eq_rows = removed_rows->rows;
   if constexpr (kIceberg) {
     // Kind 3 first: a group with no road demotes its covered files into

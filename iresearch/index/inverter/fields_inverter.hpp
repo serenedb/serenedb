@@ -885,10 +885,7 @@ class FieldsInverter : util::Noncopyable {
   }
 
   void Flush(FieldSink& fw, FlushState& state,
-             std::span<const BasicTermReader* const> extra,
-             uint64_t extra_terms);
-
-  size_t FlushBound(size_t docs, uint64_t extra_terms) const;
+             std::span<const BasicTermReader* const> extra);
 
   size_t MemoryActive() const noexcept {
     return _arena.SizeInBytes() + FieldsMemory();
@@ -923,15 +920,6 @@ class FieldsInverter : util::Noncopyable {
   using FieldsMap =
     irs::containers::TrackedFlatHashMap<field_id, Entry, absl::Hash<field_id>,
                                         std::equal_to<field_id>>;
-
-  struct FlushNeeds {
-    size_t max_terms = 0;
-    size_t terms = 0;
-    size_t blocks = 0;
-    bool ranges = false;
-  };
-
-  FlushNeeds Needs(size_t docs) const;
 
   Entry Find(field_id id, DictLayout layout) {
     const auto [it, emplaced] = _fields_map.try_emplace(id);

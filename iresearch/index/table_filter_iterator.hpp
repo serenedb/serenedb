@@ -105,15 +105,12 @@ struct ColFilterSpec {
 // every use goes through Reset(), so one per filter is enough.
 class ColFilterStateCache {
  public:
-  explicit ColFilterStateCache(MemoryBudget& memory) noexcept
-    : _memory{&memory}, _budget{memory} {}
+  explicit ColFilterStateCache(TrackedAllocator<> account) noexcept
+    : _budget{account} {}
 
-  void Bind(MemoryBudget& memory) {
-    _memory = &memory;
-    _budget.Rebind(memory);
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
   }
-
-  TrackedAllocator<> Allocator() noexcept { return TrackedAllocator<>{_budget}; }
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
@@ -133,7 +130,7 @@ class ColFilterStateCache {
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
     duckdb::unique_ptr<duckdb::TableFilterState> state;
-    std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
+    TrackedUniquePtr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
     std::unique_ptr<QueryMemory> query_memory;
     std::unique_ptr<PlanMemory> plan_memory;
@@ -143,7 +140,6 @@ class ColFilterStateCache {
 
   Entry& Find(const duckdb::TableFilter& filter);
 
-  MemoryBudget* _memory;
   LocalBudget _budget;
   std::vector<Entry> _entries;
 };
@@ -193,8 +189,8 @@ class ColFilterChain {
     // DICTIONARY view over codec-owned buffers), so every use goes through
     // VectorScratch::Reset() -- never reuse it dirty. Cache-owned.
     irs::ColumnReader::VectorScratch* scratch = nullptr;
-    std::unique_ptr<irs::ColumnReader::PointReader> point;
-    std::unique_ptr<irs::ColumnReader::VectorScratch> point_scratch;
+    TrackedUniquePtr<irs::ColumnReader::PointReader> point;
+    TrackedUniquePtr<irs::ColumnReader::VectorScratch> point_scratch;
     duckdb::ExpressionFilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
@@ -339,7 +335,7 @@ class ColFilterChain {
     duckdb::DataChunk* chunk = nullptr;
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
-    std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
+    std::vector<TrackedUniquePtr<irs::ColumnReader::PointReader>> points;
     std::span<ColFilterLeaf> leaves;
   };
 

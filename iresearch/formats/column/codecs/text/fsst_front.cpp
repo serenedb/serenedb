@@ -74,13 +74,10 @@ struct Fsst12 {
     return Exported{alloc};
   }
 
-  static EncoderFootprint Footprint(size_t strings) noexcept {
-    return Fsst12Footprint(strings);
-  }
-
-  static Encoding* Create(size_t n, size_t* lengths,
+  static Encoding* Create(TrackedAllocator<> alloc, size_t n, size_t* lengths,
                           const unsigned char** strings) {
-    return duckdb_fsst12_create(n, lengths, strings, 0);
+    return Created(
+      duckdb_fsst12_create_advanced(n, lengths, strings, TrackedFsst(alloc)));
   }
 
   static void Destroy(Encoding* encoder) noexcept {

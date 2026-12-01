@@ -21,6 +21,6 @@
 #include <iresearch/utils/tracked.hpp>
 
 inline irs::TrackedAllocator<> TestAlloc() {
-  static irs::LocalBudget budget{irs::gRootBudget};
+  static irs::LocalBudget budget;
   return irs::TrackedAllocator<>{budget};
 }

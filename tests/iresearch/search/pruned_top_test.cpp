@@ -30,7 +30,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/page_residency.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
@@ -573,7 +572,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     std::vector<irs::ScoreDoc> hits(k);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
-    irs::LoserScoreCollector collector{threshold, hits};
+    irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
     collector.SetSegment(0);
     if (queries[0] && !irs::QueryBuilder::IsEmpty(*queries[0])) {
       const auto end = irs::doc_limits::min() + _docs;
@@ -883,7 +882,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
-  irs::StatsArena _stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena _stats;
   irs::CompositeReader _reader;
   irs::QueryProfile* _profile = nullptr;
   AlternateRuns* _table = nullptr;

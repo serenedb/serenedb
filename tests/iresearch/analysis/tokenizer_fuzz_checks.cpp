@@ -251,12 +251,14 @@ Result AnalyzeValue(irs::analysis::Tokenizer& tokenizer, std::string_view value,
   Result out;
   const auto handle = Handle(value);
   irs::Resolve(layout, [&]<irs::TokenLayout L>() {
+    irs::LocalBudget budget;
+    const irs::TrackedAllocator<> alloc{budget};
     irs::ValueAnalyzer analyzer;
     auto tokens = [&] {
       if constexpr (L == irs::TokenLayout::Terms) {
-        return irs::ValueTokens<L>{};
+        return irs::ValueTokens<L>{alloc};
       } else {
-        return irs::ValueTokens<L>{tokenizer.Traits()};
+        return irs::ValueTokens<L>{tokenizer.Traits(), alloc};
       }
     }();
     out.ok = analyzer.Analyze(tokenizer, handle, tokens, hint);

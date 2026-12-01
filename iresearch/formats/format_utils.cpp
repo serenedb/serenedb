@@ -77,7 +77,7 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
     read(meta, data_len);
     return;
   }
-  const auto raw = compression::Decompress(packed);
+  auto raw = compression::Decompress(packed);
   duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
   duckdb::BinaryDeserializer deserializer{unpacked};
   deserializer.Begin();
@@ -85,7 +85,8 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
   deserializer.End();
 }
 
-void WriteFooterImpl(duckdb::BufferedFileWriter& out, const FooterWriter* meta) {
+void WriteFooterImpl(duckdb::BufferedFileWriter& out,
+                     const FooterWriter* meta) {
   const uint32_t data_crc32c = out.Checksum();
   const auto begin = out.Position();
   duckdb::BinarySerializer serializer{out};
@@ -193,12 +194,9 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
-                                                       std::string_view name,
-                                                       TrackedAllocator<> alloc) {
+                                                       std::string_view name) {
   auto path = fs.JoinPath(root, name);
   auto writer = fs.OpenFileWriter(path);
-  writer->FundFrom(alloc.Budget().Lend(duckdb::MemoryTag::EXTERNAL_FILE_CACHE,
-                                       kOutputBlockBytes));
   return std::make_unique<duckdb::BufferedFileWriter>(fs, std::move(path),
                                                       std::move(writer));
 }
@@ -206,8 +204,8 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(
   const FlushState& state, std::string_view ext, uint8_t kind) {
   auto& tracker = state.tracker;
-  auto out = OpenOutput(tracker.Fs(), tracker.Root(),
-                        FileName(tracker.Name(), ext), state.alloc);
+  auto out =
+    OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), ext));
   tracker.Add(kind);
   return out;
 }

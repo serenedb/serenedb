@@ -54,11 +54,11 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
   _load.Call([&] {
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
-    auto data = std::make_shared<HnswData>(gRootBudget);
+    auto data = std::make_shared<HnswData>();
     const TrackedAllocator<> alloc{data->budget};
     data->graph = _meta.graph_compression.Packed()
-                    ? HnswGraph::DeserializePacked(
-                        in, _meta.graph_compression, parallel, alloc)
+                    ? HnswGraph::DeserializePacked(in, _meta.graph_compression,
+                                                   parallel, alloc)
                     : HnswGraph::Deserialize(in, alloc);
     const auto read_floats = [&](auto& out, size_t count) {
       out.resize(count);
@@ -68,12 +68,13 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
       }
     };
     const auto read_rotation = [&] {
-      std::vector<float> rotation;
-      read_floats(rotation, size_t{_meta.header.d} * _meta.header.d);
+      auto rotation = MakeBasis(
+        size_t{_meta.header.d} * _meta.header.d, [&](std::span<float> out) {
+          in.ReadOnce(reinterpret_cast<byte_type*>(out.data()),
+                      out.size() * sizeof(float));
+        });
       data->rotation =
-        _bases
-          ? _bases->Share(_field, std::move(rotation))
-          : std::make_shared<const std::vector<float>>(std::move(rotation));
+        _bases ? _bases->Share(_field, std::move(rotation)) : rotation;
     };
     if (_meta.header.quant == VectorQuantization::None) {
       read_floats(data->vectors,
@@ -84,7 +85,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(ParallelFor parallel) const {
       }
     } else {
       data->stats = ReadQuantizerStats(
-        gRootBudget, in, _meta.header.quant, _meta.header.d,
+        alloc, in, _meta.header.quant, _meta.header.d,
         EffectiveQuantMetric(_meta.header.metric), /*row_major=*/true);
       if (!data->stats) {
         return;

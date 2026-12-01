@@ -154,15 +154,14 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   constexpr size_t kTerms = 64;
   constexpr uint32_t kThreads = 2;
   TermOrderScorer scorer;
-  irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena arena;
   irs::ExpandedSlotsCollector collector{&scorer, 0, 1, arena, kThreads};
 
   for (size_t i = kTerms; i-- != 0;) {
     const auto term = absl::StrCat("term", 100 + i);
-    auto& counter = collector.Expanded(
-      i % kThreads,
-      0)[irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{term})}];
-    counter.docs_with_term = i + 1;
+    collector.Expanded(i % kThreads, 0)
+      .Collect(irs::ViewCast<irs::byte_type>(std::string_view{term}),
+               irs::PostingMeta{.docs_count = static_cast<uint32_t>(i + 1)});
   }
   collector.Finish(arena);
 

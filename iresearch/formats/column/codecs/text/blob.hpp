@@ -625,9 +625,7 @@ class TrialSizes final : public State {
       _rows{ShapeRows{data.alloc}, ShapeRows{data.alloc}},
       _sorted{data.alloc},
       _estimator{SizeEstimator<Codec>{data.alloc},
-                 SizeEstimator<Codec>{data.alloc}} {
-    static_assert(kTextShapeCount == 2);
-  }
+                 SizeEstimator<Codec>{data.alloc}} {}
 
   template<typename Rows>
   uint64_t Size(Candidate<Rows>& state, const Config& config) {
@@ -687,7 +685,11 @@ class TrialSizes final : public State {
 
   struct ShapeRows {
     explicit ShapeRows(TrackedAllocator<> alloc)
-      : codes{alloc}, locals{alloc}, bytes{alloc}, spans{alloc}, frames{alloc} {}
+      : codes{alloc},
+        locals{alloc},
+        bytes{alloc},
+        spans{alloc},
+        frames{alloc} {}
 
     bool done = false;
     bool assembled = false;
@@ -814,8 +816,7 @@ class TrialSizes final : public State {
       return it->spans;
     }
     auto& split =
-      rows.spans
-        .emplace_back(frame, FrameSpans{rows.spans.get_allocator()})
+      rows.spans.emplace_back(frame, FrameSpans{rows.spans.get_allocator()})
         .spans;
     split.Reset(frame);
     for (size_t i = 0; i < rows.profile.codes.size(); ++i) {

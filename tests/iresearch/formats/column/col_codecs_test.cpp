@@ -1459,7 +1459,7 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
     irs::codecs::ColumnDataCheckpointData checkpoint{
       .type = duckdb::LogicalType::VARCHAR,
       .ctx = &ctx,
-    .alloc = TestAlloc(),
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = {.segment_target = 16 * 1024},
       .tuning = tuning,
@@ -4067,7 +4067,7 @@ TEST_F(ColCodecsTest, CachedDictionariesUnderConcurrentReadersAndEviction) {
   for (uint64_t t = 0; t < 8; ++t) {
     readers.emplace_back([&, t] {
       std::mt19937_64 rng{t};
-      irs::LocalBudget budget{irs::gRootBudget};
+      irs::LocalBudget budget;
       const irs::TrackedAllocator<> alloc{budget};
       for (int round = 0; round < 6; ++round) {
         irs::ReadContext ctx{r, alloc};
@@ -5416,7 +5416,7 @@ TEST_F(ColCodecsTest, RoaringBooleanSegmentsCarryTheirOwnStats) {
     irs::codecs::ColumnDataCheckpointData checkpoint{
       .type = duckdb::LogicalType::BOOLEAN,
       .ctx = &ctx,
-    .alloc = TestAlloc(),
+      .alloc = TestAlloc(),
       .flush = flush,
       .tuning = tuning,
       .rows = {rows, RowsOf(rows)},

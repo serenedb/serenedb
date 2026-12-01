@@ -50,6 +50,7 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -86,11 +87,11 @@ struct ScoreDoc {
 class LoserScoreCollector {
  public:
   LoserScoreCollector(std::atomic<score_t>& score_threshold,
-                      std::span<ScoreDoc> hits)
+                      std::span<ScoreDoc> hits, TrackedAllocator<> alloc)
     : _score_threshold{&score_threshold},
       _hits{hits.data()},
       _k{hits.size()},
-      _tree(hits.size()) {
+      _tree(hits.size(), alloc) {
     SDB_ASSERT(!hits.empty());
   }
 
@@ -365,7 +366,7 @@ class LoserScoreCollector {
   std::atomic<score_t>* IRS_RESTRICT _score_threshold;
   ScoreDoc* IRS_RESTRICT _hits;
   size_t _k;
-  std::vector<uint64_t> _tree;
+  TrackedVector<uint64_t> _tree;
   size_t _size = 0;
   uint64_t _root = 0;
 };

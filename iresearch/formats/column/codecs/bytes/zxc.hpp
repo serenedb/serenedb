@@ -51,8 +51,6 @@ struct Zxc {
     return zxc_compress_bound(raw_size);
   }
 
-  static size_t ContextBytes(uint8_t level) noexcept;
-
   class Compressor final : public DictionaryCompressor {
    public:
     explicit Compressor(TrackedAllocator<> alloc, uint8_t level);
@@ -70,9 +68,7 @@ struct Zxc {
     size_t Plain(const char* src, size_t size, char* dst, size_t capacity);
 
     uint8_t _level;
-    MemoryCharge _ctx_charge;
     std::unique_ptr<zxc_cctx, ZxcFree> _ctx;
-    MemoryCharge _attached_charge;
     std::unique_ptr<zxc_cctx, ZxcFree> _attached;
   };
 
@@ -80,10 +76,9 @@ struct Zxc {
    public:
     explicit Decompressor(TrackedAllocator<> alloc);
 
-    bool Decompress(const char* src, size_t size, char* dst,
-                    size_t raw_size) noexcept;
+    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
     bool DecompressStored(const char* src, size_t size, char* dst,
-                          size_t raw_size) noexcept {
+                          size_t raw_size) {
       return Decompress(src, size, dst, raw_size);
     }
 
@@ -91,9 +86,7 @@ struct Zxc {
                              size_t raw_size);
 
    private:
-    MemoryCharge _ctx_charge;
     std::unique_ptr<zxc_dctx, ZxcFree> _ctx;
-    MemoryCharge _blocks_charge;
     std::unique_ptr<zxc_dctx, ZxcFree> _blocks;
   };
 };

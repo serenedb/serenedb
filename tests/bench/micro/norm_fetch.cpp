@@ -45,6 +45,7 @@
 #include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "memory_output.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -262,7 +263,7 @@ struct PackedColumn {
 
   void Build(const std::vector<uint32_t>& values) {
     irs::NormColumnWriter writer{
-      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }};
+      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }, TestAlloc()};
     for (size_t i = 0; i != values.size(); ++i) {
       writer.Append(i, values[i]);
     }

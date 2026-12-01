@@ -40,7 +40,8 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     return "strip_html";
   }
 
-  explicit HtmlStripTokenizer(Options opts) noexcept : _options{opts} {}
+  explicit HtmlStripTokenizer(Options opts) noexcept
+    : _options{opts}, _word{Scratch()} {}
 
   TokenTraits Traits() const noexcept final { return {.offsets = true}; }
 
@@ -51,7 +52,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
 
  private:
   Options _options;
-  std::string _word;
+  TrackedString _word;
 };
 
 }  // namespace irs::analysis

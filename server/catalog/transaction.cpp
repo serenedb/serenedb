@@ -571,6 +571,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       CheckDependencies(transaction);
     }
     record = WriteRecord(context, transaction, writes);
+    writes.MergeAhead(context);
     const bool logged = record && _log && !_replaying;
     if (logged) {
       SDB_IF_FAILURE("crash_before_catalog_commit") { SDB_IMMEDIATE_ABORT(); }

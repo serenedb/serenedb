@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
 #include <faiss/impl/ProductQuantizer.h>
+#include <faiss/utils/distances.h>
 #include <faiss/utils/fp16.h>
 
 #include <core_functions/array_kernels.hpp>
@@ -55,19 +56,29 @@ struct PqStatsHeader {
   uint32_t ksub;
 };
 
-size_t CentroidBytes(const faiss::ProductQuantizer& pq) noexcept {
-  return pq.centroids.capacity() * sizeof(float);
+void ReleaseCentroids(faiss::ProductQuantizer& pq) noexcept {
+  pq.centroids = std::vector<float>{};
 }
 
-std::vector<float> SubspaceErrors(const faiss::ProductQuantizer& pq,
+void InnerProductTable(const faiss::ProductQuantizer& pq,
+                       const float* centroids, const float* x, float* table) {
+  for (size_t m = 0; m < pq.M; ++m) {
+    faiss::fvec_inner_products_ny(table + m * pq.ksub, x + m * pq.dsub,
+                                  centroids + m * pq.ksub * pq.dsub, pq.dsub,
+                                  pq.ksub);
+  }
+}
+
+std::vector<float> SubspaceErrors(TrackedAllocator<> alloc,
+                                  const faiss::ProductQuantizer& pq,
                                   const float* vecs, size_t n) {
   std::vector<float> out(pq.M, 0.f);
   if (n == 0) {
     return out;
   }
-  std::vector<uint8_t> codes(n * pq.code_size);
+  TrackedVector<uint8_t> codes(n * pq.code_size, alloc);
   pq.compute_codes(vecs, codes.data(), n);
-  std::vector<float> decoded(n * pq.d);
+  TrackedVector<float> decoded(n * pq.d, alloc);
   pq.decode(codes.data(), decoded.data(), n);
   std::vector<double> sum(pq.M, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -171,7 +182,7 @@ class ProductQuantizerWriter final : public QuantizerWriter {
       }
       _pq.train(ksub, padded.data());
     }
-    _errors = SubspaceErrors(_pq, vecs, n);
+    _errors = SubspaceErrors(_alloc, _pq, vecs, n);
     _trained = true;
   }
 
@@ -288,8 +299,8 @@ template<VectorMetric M>
 class ProductQuantizerStats final : public QuantizerStats {
  public:
   ProductQuantizerStats(uint32_t d, std::span<const byte_type> stats,
-                        MemoryBudget& parent)
-    : _budget{parent}, _charge{TrackedAllocator<>{_budget}, 0} {
+                        TrackedAllocator<> alloc)
+    : _budget{alloc}, _centroids{TrackedAllocator<>{_budget}} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
     const PqStatsHeader hdr = ReadPodHeader<PqStatsHeader>(stats);
     SDB_ASSERT(hdr.m != 0);
@@ -299,13 +310,13 @@ class ProductQuantizerStats final : public QuantizerStats {
     _pq.M = hdr.m;
     _pq.nbits = kPqNbits;
     _pq.set_derived_values();
-    const size_t want = _pq.centroids.size() * sizeof(float);
+    ReleaseCentroids(_pq);
+    _centroids.resize(_pq.d * _pq.ksub);
+    const size_t want = _centroids.size() * sizeof(float);
     SDB_ASSERT(hdr.ksub == static_cast<uint32_t>(_pq.ksub));
     SDB_ASSERT(stats.size() >= sizeof(PqStatsHeader) + want);
-    std::memcpy(_pq.centroids.data(), stats.data() + sizeof(PqStatsHeader),
-                want);
+    std::memcpy(_centroids.data(), stats.data() + sizeof(PqStatsHeader), want);
     _errors = ReadSubspaceErrors(stats, sizeof(PqStatsHeader) + want, _pq.M);
-    _charge.Resize(CentroidBytes(_pq));
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -316,12 +327,13 @@ class ProductQuantizerStats final : public QuantizerStats {
     std::span<const float> query) const final;
 
   const faiss::ProductQuantizer& Pq() const noexcept { return _pq; }
+  const float* Centroids() const noexcept { return _centroids.data(); }
   std::span<const float> Errors() const noexcept { return _errors; }
 
  private:
   LocalBudget _budget;
   faiss::ProductQuantizer _pq;
-  MemoryCharge _charge;
+  TrackedVector<float> _centroids;
   std::vector<float> _errors;
 };
 
@@ -337,7 +349,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
     const faiss::ProductQuantizer& pq = _stats->Pq();
     const size_t ksub = pq.ksub;
     std::vector<float> ip_table(static_cast<size_t>(pq.M) * ksub);
-    pq.compute_inner_prod_table(_query.data(), ip_table.data());
+    InnerProductTable(pq, _stats->Centroids(), _query.data(), ip_table.data());
     _lut.Build(ip_table.data(), pq.M, ksub);
     _error_terms = MakePqErrorTerms(_stats->Errors(), _query);
     if constexpr (M == VectorMetric::L2Sqr) {
@@ -765,7 +777,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     : _alloc{alloc},
       _d{d},
       _pq{d, m == 0 ? 1 : m, kPq8Nbits},
-      _charge{alloc, CentroidBytes(_pq)},
+      _centroids{alloc},
       _cent_t{alloc},
       _cnorm{alloc},
       _mid{alloc},
@@ -774,6 +786,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
       _codes{alloc},
       _errors{alloc} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
+    ReleaseCentroids(_pq);
     if (niter != 0) {
       _pq.cp.niter = static_cast<int>(niter);
     }
@@ -812,12 +825,13 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     }
     const size_t dsub = _pq.dsub;
     _errors.assign(_pq.M, 0.f);
+    _centroids.resize(_pq.d * ksub);
     fanout(_pq.M, [&](size_t m, TrackedAllocator<> alloc) {
       TrackedVector<float> sub(n * dsub, alloc);
       for (size_t i = 0; i < n; ++i) {
         std::copy_n(vecs + i * _d + m * dsub, dsub, sub.data() + i * dsub);
       }
-      float* cent = _pq.centroids.data() + m * ksub * dsub;
+      float* cent = _centroids.data() + m * ksub * dsub;
       TrainSubspace(alloc, sub.data(), n, static_cast<uint32_t>(dsub),
                     static_cast<uint32_t>(ksub),
                     static_cast<uint32_t>(_pq.cp.niter), kIvfRotationSeed + m,
@@ -847,15 +861,17 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
-    auto out = std::make_unique<ProductQuantizer8Writer>(_d, 0, 0, alloc);
+    auto out =
+      MakeTrackedUnique<ProductQuantizer8Writer>(alloc, _d, 0, 0, alloc);
     out->_pq = _pq;
-    out->_charge.Resize(CentroidBytes(out->_pq));
+    out->_centroids = _centroids;
     out->_cent_t = _cent_t;
     out->_cnorm = _cnorm;
     out->_mid = _mid;
     out->_order = _order;
+    out->_dist.resize(kPq8Ksub);
     out->_trained = _trained;
     return out;
   }
@@ -871,7 +887,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
       out.Write<uint64_t>(0);
       return;
     }
-    const auto cents = FloatSpan(_pq.centroids);
+    const auto cents = FloatSpan(_centroids);
     const auto errors = FloatSpan(_errors);
     out.Write<uint64_t>(sizeof(PqStatsHeader) + cents.size() + errors.size());
     out.Write(PqStatsHeader{static_cast<uint32_t>(_pq.M),
@@ -890,7 +906,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     _cent_t.resize(_pq.M * kPq8Ksub * dsub);
     _cnorm.resize(_pq.M * kPq8Ksub);
     for (size_t m = 0; m < _pq.M; ++m) {
-      const float* cent = _pq.centroids.data() + m * kPq8Ksub * dsub;
+      const float* cent = _centroids.data() + m * kPq8Ksub * dsub;
       float* cent_t = _cent_t.data() + m * kPq8Ksub * dsub;
       for (size_t c = 0; c < kPq8Ksub; ++c) {
         float s = 0.f;
@@ -909,7 +925,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     _order.resize(_pq.M * kPq8Ksub);
     std::array<uint32_t, kPq8Ksub> by_value;
     for (size_t m = 0; m < _pq.M; ++m) {
-      const float* cent = _pq.centroids.data() + m * kPq8Ksub;
+      const float* cent = _centroids.data() + m * kPq8Ksub;
       std::iota(by_value.begin(), by_value.end(), 0U);
       absl::c_stable_sort(
         by_value, [&](uint32_t l, uint32_t r) { return cent[l] < cent[r]; });
@@ -962,8 +978,8 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   TrackedAllocator<> _alloc;
   uint32_t _d;
   faiss::ProductQuantizer _pq;
-  MemoryCharge _charge;
   bool _trained = false;
+  TrackedVector<float> _centroids;
   TrackedVector<float> _cent_t;
   TrackedVector<float> _cnorm;
   TrackedVector<float> _mid;
@@ -977,9 +993,10 @@ template<VectorMetric M>
 class ProductQuantizer8Stats final : public QuantizerStats {
  public:
   ProductQuantizer8Stats(uint32_t d, std::span<const byte_type> stats,
-                         MemoryBudget& parent)
-    : _budget{parent},
-      _charge{TrackedAllocator<>{_budget}, 0},
+                         TrackedAllocator<> alloc)
+    : _budget{alloc},
+      _centroids{TrackedAllocator<>{_budget}},
+      _norms{TrackedAllocator<>{_budget}},
       _cent_t{TrackedAllocator<>{_budget}},
       _cent_h{TrackedAllocator<>{_budget}} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
@@ -990,19 +1007,20 @@ class ProductQuantizer8Stats final : public QuantizerStats {
     _pq.M = hdr.m;
     _pq.nbits = kPq8Nbits;
     _pq.set_derived_values();
-    const size_t want = _pq.centroids.size() * sizeof(float);
+    ReleaseCentroids(_pq);
+    _centroids.resize(_pq.d * _pq.ksub);
+    const size_t want = _centroids.size() * sizeof(float);
     SDB_ASSERT(hdr.ksub == static_cast<uint32_t>(_pq.ksub));
     SDB_ASSERT(stats.size() >= sizeof(PqStatsHeader) + want);
-    std::memcpy(_pq.centroids.data(), stats.data() + sizeof(PqStatsHeader),
-                want);
+    std::memcpy(_centroids.data(), stats.data() + sizeof(PqStatsHeader), want);
     _norms.resize(_pq.M * _pq.ksub);
     for (size_t i = 0; i < _norms.size(); ++i) {
       _norms[i] = duckdb::NormSquaredOp::Operation(
-        _pq.centroids.data() + i * _pq.dsub, _pq.dsub);
+        _centroids.data() + i * _pq.dsub, _pq.dsub);
     }
     _cent_t.resize(_pq.M * _pq.dsub * kPq8Ksub);
     for (size_t m = 0; m < _pq.M; ++m) {
-      const float* cent = _pq.centroids.data() + m * kPq8Ksub * _pq.dsub;
+      const float* cent = _centroids.data() + m * kPq8Ksub * _pq.dsub;
       float* cent_t = _cent_t.data() + m * _pq.dsub * kPq8Ksub;
       for (size_t c = 0; c < kPq8Ksub; ++c) {
         for (size_t j = 0; j < _pq.dsub; ++j) {
@@ -1011,13 +1029,12 @@ class ProductQuantizer8Stats final : public QuantizerStats {
       }
     }
     if (Pq8Direct(_pq.dsub, _pq.M)) {
-      _cent_h.resize(_pq.centroids.size());
+      _cent_h.resize(_centroids.size());
       for (size_t i = 0; i < _cent_h.size(); ++i) {
-        _cent_h[i] = faiss::encode_fp16(_pq.centroids[i]);
+        _cent_h[i] = faiss::encode_fp16(_centroids[i]);
       }
     }
     _errors = ReadSubspaceErrors(stats, sizeof(PqStatsHeader) + want, _pq.M);
-    _charge.Resize(CentroidBytes(_pq));
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -1028,6 +1045,7 @@ class ProductQuantizer8Stats final : public QuantizerStats {
     std::span<const float> query) const final;
 
   const faiss::ProductQuantizer& Pq() const noexcept { return _pq; }
+  const float* Centroids() const noexcept { return _centroids.data(); }
   const float* CentroidNorms() const noexcept { return _norms.data(); }
   const float* TransposedCentroids() const noexcept { return _cent_t.data(); }
   const uint16_t* HalfCentroids() const noexcept { return _cent_h.data(); }
@@ -1036,8 +1054,8 @@ class ProductQuantizer8Stats final : public QuantizerStats {
  private:
   LocalBudget _budget;
   faiss::ProductQuantizer _pq;
-  MemoryCharge _charge;
-  std::vector<float> _norms;
+  TrackedVector<float> _centroids;
+  TrackedVector<float> _norms;
   TrackedVector<float> _cent_t;
   TrackedVector<uint16_t> _cent_h;
   std::vector<float> _errors;
@@ -1102,6 +1120,7 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
     return _stats;
   }
   const faiss::ProductQuantizer& Pq() const noexcept { return _stats->Pq(); }
+  const float* Centroids() const noexcept { return _stats->Centroids(); }
   const float* Lut() const noexcept { return _lut.data(); }
   const float* Query() const noexcept { return _query.data(); }
   const uint16_t* HalfCentroids() const noexcept {
@@ -1253,7 +1272,7 @@ class ProductQuantizer8Reader : public QuantizerReader {
   template<size_t Dsub>
   void DecodeRow(const uint8_t* code, float* out) const noexcept {
     const size_t dsub = Dsub == 0 ? _dsub : Dsub;
-    const float* cents = _cb->Pq().centroids.data();
+    const float* cents = _cb->Centroids();
     for (size_t j = 0; j < _m; ++j) {
       std::copy_n(cents + (j * kPq8Ksub + code[j]) * dsub, dsub,
                   out + j * dsub);
@@ -1273,7 +1292,7 @@ class ProductQuantizer8Reader : public QuantizerReader {
       DecodeRow<Dsub>(code, _pair_a.data());
       _pair_code = code;
     }
-    const float* cents = pq.centroids.data();
+    const float* cents = _cb->Centroids();
     const float* xa = _pair_a.data();
     for (size_t i = 0; i < ids.size(); ++i) {
       const auto* b = reinterpret_cast<const uint8_t*>(
@@ -1542,15 +1561,15 @@ ProductQuantizer8Stats<M>::MakeCodebook(std::span<const float> query) const {
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakePqWriter(VectorMetric metric, uint32_t d,
-                                              uint32_t pq_m, uint32_t pq_niter,
-                                              bool row_major,
-                                              TrackedAllocator<> alloc) {
+TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
+                                               VectorMetric metric, uint32_t d,
+                                               uint32_t pq_m, uint32_t pq_niter,
+                                               bool row_major) {
   if (row_major) {
-    return MakeWriterWithMetric<ProductQuantizer8Writer>(metric, d, pq_m,
+    return MakeWriterWithMetric<ProductQuantizer8Writer>(alloc, metric, d, pq_m,
                                                          pq_niter, alloc);
   }
-  return MakeWriterWithMetric<ProductQuantizerWriter>(metric, d, pq_m,
+  return MakeWriterWithMetric<ProductQuantizerWriter>(alloc, metric, d, pq_m,
                                                       pq_niter, alloc);
 }
 
@@ -1571,12 +1590,11 @@ uint32_t PqRecordSize(VectorMetric metric, uint32_t pq_m,
 
 std::shared_ptr<const QuantizerStats> MakePqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major, MemoryBudget& parent) {
+  bool row_major, TrackedAllocator<> alloc) {
   if (row_major) {
-    return MakeStatsWithMetric<ProductQuantizer8Stats>(metric, d, stats,
-                                                       parent);
+    return MakeStatsWithMetric<ProductQuantizer8Stats>(metric, d, stats, alloc);
   }
-  return MakeStatsWithMetric<ProductQuantizerStats>(metric, d, stats, parent);
+  return MakeStatsWithMetric<ProductQuantizerStats>(metric, d, stats, alloc);
 }
 
 }  // namespace irs::quantizers

@@ -64,7 +64,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
     // write postings for field
     {
-      irs::LocalBudget budget{irs::gRootBudget};
+      irs::LocalBudget budget;
       irs::FlushState state{
         .tracker = dir->Tracker("segment_name"),
         .doc_count = docs.back().first + 1,
@@ -265,7 +265,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // write postings
   {
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 100,
@@ -423,7 +423,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
   // write postings
   {
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 150,
@@ -564,7 +564,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("0"),
       .doc_count = 10000,
@@ -596,7 +596,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("1"),
       .doc_count = 10000,
@@ -627,7 +627,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("2"),
       .doc_count = 10000,
@@ -658,7 +658,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("3"),
       .doc_count = 10000,
@@ -688,7 +688,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("4"),
       .doc_count = 10000,
@@ -718,7 +718,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("5"),
       .doc_count = 10000,
@@ -773,7 +773,7 @@ TEST_P(Format10TestCase, ires336) {
     irs::IdxWriter idx{dir->Tracker(segment_name), TestAlloc()};
     irs::term_dict::FieldWriter fw{/*compaction=*/true, TestAlloc()};
     fw.SetIdxWriter(idx);
-    fw.prepare(flush_state, 1, 0);
+    fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
     idx.Commit(nullptr);
@@ -962,7 +962,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
 
       // write postings
       {
-        irs::LocalBudget budget{irs::gRootBudget};
+        irs::LocalBudget budget;
         irs::FlushState state{
           .tracker = dir->Tracker("segment_name"),
           .doc_count = docs.back().first + 1,

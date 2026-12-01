@@ -475,9 +475,9 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
-  auto builder = CentroidsBuilder::Create(*col, r.Ctx(), n, VectorMetric::L2Sqr,
-                                          d, {.posting_size = 1024},
-                                          TestAlloc());
+  auto builder =
+    CentroidsBuilder::Create(*col, r.Ctx(), n, VectorMetric::L2Sqr, d,
+                             {.posting_size = 1024}, TestAlloc());
   EXPECT_EQ(builder.NumClusters(), 1u);
   EXPECT_EQ(BuiltRootSize(builder), 0u);
   ExpectQueriesRouteToTrueNn(builder, data, d);
@@ -499,10 +499,9 @@ TEST(centroids_builder_test,
   const auto* col = r.Column(kVec);
   ASSERT_NE(col, nullptr);
 
-  auto builder =
-    CentroidsBuilder::Create(*col, r.Ctx(), n, VectorMetric::L2Sqr, d,
-                             {.posting_size = 1024, .min_train_sample = 256},
-                             TestAlloc());
+  auto builder = CentroidsBuilder::Create(
+    *col, r.Ctx(), n, VectorMetric::L2Sqr, d,
+    {.posting_size = 1024, .min_train_sample = 256}, TestAlloc());
   EXPECT_EQ(builder.NumClusters(), 1u);
   EXPECT_GE(BuiltRootSize(builder), 1u);
   ExpectQueriesRouteToTrueNn(builder, data, d);
@@ -570,8 +569,9 @@ TEST(clustering_test, cosine_centroids_are_unit_norm) {
       x = g(rng);
     }
     NormalizeRows(data.data(), n, d);
-    auto centroids = TrainCentroids(TestAlloc(),VectorMetric::Cosine, data.data(), n, k, d,
-                                    /*seed=*/1, /*niter=*/2);
+    auto centroids =
+      TrainCentroids(TestAlloc(), VectorMetric::Cosine, data.data(), n, k, d,
+                     /*seed=*/1, /*niter=*/2);
     ASSERT_EQ(centroids.size(), static_cast<size_t>(k) * d);
     for (uint32_t c = 0; c < k; ++c) {
       float sum = 0.f;
@@ -663,7 +663,8 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
     const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
     duckdb::InputFileReader in{*input};
     in.Seek(span.offset);
-    const auto tree = CentroidsTree::Deserialize(in, span.root_byte_size, TestAlloc());
+    const auto tree =
+      CentroidsTree::Deserialize(in, span.root_byte_size, TestAlloc());
     levels = tree.Levels();
     root_size = tree.RootSize();
 
@@ -757,7 +758,7 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
 // energy is concentrated in a subspace that is not axis-aligned -- exactly the
 // case a PCA rotation has to discover.
 std::vector<float> MakeAnisotropic(uint32_t d, size_t n, uint32_t seed) {
-  auto basis = MakeRotation(d, seed);
+  auto basis = MakeRotation(TestAlloc(), d, seed);
   std::mt19937 rng{seed};
   std::normal_distribution<float> nd{0.f, 1.f};
   std::vector<float> coef(d);
@@ -798,22 +799,22 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
   const size_t n = 4096;
   auto data = MakeAnisotropic(d, n, 11);
 
-  auto rotation = TrainPcaRotation(data.data(), n, d);
-  ASSERT_EQ(rotation.A.size(), size_t{d} * d);
+  auto rotation = TrainPcaRotation(TestAlloc(), data.data(), n, d);
+  ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   for (uint32_t i = 0; i < d; ++i) {
     for (uint32_t j = i; j < d; ++j) {
       double dot = 0.0;
       for (uint32_t t = 0; t < d; ++t) {
-        dot += static_cast<double>(rotation.A[size_t{i} * d + t]) *
-               rotation.A[size_t{j} * d + t];
+        dot += static_cast<double>(rotation[size_t{i} * d + t]) *
+               rotation[size_t{j} * d + t];
       }
       ASSERT_NEAR(dot, i == j ? 1.0 : 0.0, 2e-3) << "i=" << i << " j=" << j;
     }
   }
 
   std::vector<float> rotated(data.size());
-  rotation.apply_noalloc(n, data.data(), rotated.data());
+  ApplyRotation(rotation, d, data.data(), n, rotated.data());
 
   for (size_t i = 0; i + 1 < 32; ++i) {
     const float* a = data.data() + i * d;
@@ -832,7 +833,7 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
   }
 
   std::vector<float> one(d);
-  rotation.apply_noalloc(1, data.data(), one.data());
+  ApplyRotation(rotation, d, data.data(), 1, one.data());
   for (uint32_t t = 0; t < d; ++t) {
     ASSERT_NEAR(one[t], rotated[t], 1e-4) << "dim " << t;
   }
@@ -848,11 +849,11 @@ TEST(pca_rotation_test, eigenvalues_are_descending) {
   const uint32_t d = 32;
   const size_t n = 2048;
   auto data = MakeAnisotropic(d, n, 5);
-  auto rotation = TrainPcaRotation(data.data(), n, d);
-  ASSERT_EQ(rotation.A.size(), size_t{d} * d);
+  auto rotation = TrainPcaRotation(TestAlloc(), data.data(), n, d);
+  ASSERT_EQ(rotation.size(), size_t{d} * d);
 
   std::vector<float> rotated(data.size());
-  rotation.apply_noalloc(n, data.data(), rotated.data());
+  ApplyRotation(rotation, d, data.data(), n, rotated.data());
 
   std::vector<double> energy(d, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -992,9 +993,8 @@ TEST(centroids_node_test, full_nprobe_reaches_every_leaf_under_wide_root) {
   irs::TrackedVector<uint32_t> ids{TestAlloc()};
   tree.Search(q, in, static_cast<uint32_t>(2 * kRows), ids, nullptr, 4);
   std::ranges::sort(ids);
-  EXPECT_EQ(ids,
-            (irs::TrackedVector<uint32_t>{{92, 93, 94, 95, 96, 97, 98, 99},
-                                         TestAlloc()}));
+  EXPECT_EQ(ids, (irs::TrackedVector<uint32_t>{{92, 93, 94, 95, 96, 97, 98, 99},
+                                               TestAlloc()}));
 }
 
 TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
@@ -1153,12 +1153,12 @@ TEST(clustering_test, superkmeans_matches_kmeans_quality_and_is_deterministic) {
   const size_t n = nclusters * per;
   const uint32_t k = 64;
 
-  auto skm = TrainCentroids(TestAlloc(),VectorMetric::L2Sqr, data.data(), n, k, d,
-                            /*seed=*/1234, /*niter=*/8, /*nredo=*/1,
-                            ClusteringAlgo::FlatSuperKMeans);
-  auto lloyd = TrainCentroids(TestAlloc(),VectorMetric::L2Sqr, data.data(), n, k, d,
-                              /*seed=*/1234, /*niter=*/8, /*nredo=*/1,
-                              ClusteringAlgo::Lloyd);
+  auto skm = TrainCentroids(
+    TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d,
+    /*seed=*/1234, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans);
+  auto lloyd = TrainCentroids(
+    TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d,
+    /*seed=*/1234, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::Lloyd);
 
   ASSERT_EQ(skm.size(), static_cast<size_t>(k) * d);
   for (float x : skm) {
@@ -1170,8 +1170,8 @@ TEST(clustering_test, superkmeans_matches_kmeans_quality_and_is_deterministic) {
   EXPECT_LE(obj_skm, 1.5 * obj_lloyd)
     << "skm=" << obj_skm << " lloyd=" << obj_lloyd;
 
-  auto skm2 = TrainCentroids(TestAlloc(),VectorMetric::L2Sqr, data.data(), n, k, d, 1234, 8,
-                             1, ClusteringAlgo::FlatSuperKMeans);
+  auto skm2 = TrainCentroids(TestAlloc(), VectorMetric::L2Sqr, data.data(), n,
+                             k, d, 1234, 8, 1, ClusteringAlgo::FlatSuperKMeans);
   ASSERT_EQ(skm.size(), skm2.size());
   EXPECT_EQ(0,
             std::memcmp(skm.data(), skm2.data(), skm.size() * sizeof(float)));
@@ -1185,14 +1185,14 @@ TEST(clustering_test, superkmeans_injected_rotation_matches_self_init) {
   const uint32_t k = 64;
   const uint32_t seed = 1234;
 
-  auto rotation = MakeRotation(d, seed);
+  auto rotation = MakeRotation(TestAlloc(), d, seed);
   ASSERT_EQ(rotation.size(), static_cast<size_t>(d) * d);
 
-  auto injected = TrainCentroids(TestAlloc(),
-    VectorMetric::L2Sqr, data.data(), n, k, d, seed,
+  auto injected = TrainCentroids(
+    TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d, seed,
     /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans, rotation.data());
   auto self_init =
-    TrainCentroids(TestAlloc(),VectorMetric::L2Sqr, data.data(), n, k, d, seed,
+    TrainCentroids(TestAlloc(), VectorMetric::L2Sqr, data.data(), n, k, d, seed,
                    /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans,
                    /*rotation=*/nullptr);
 
@@ -1267,9 +1267,9 @@ TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
   const size_t n = 40 * 20;
   NormalizeRows(data.data(), n, d);
   const uint32_t k = 32;
-  auto c = TrainCentroids(TestAlloc(),VectorMetric::Cosine, data.data(), n, k, d,
-                          /*seed=*/7, /*niter=*/8, /*nredo=*/1,
-                          ClusteringAlgo::FlatSuperKMeans);
+  auto c = TrainCentroids(
+    TestAlloc(), VectorMetric::Cosine, data.data(), n, k, d,
+    /*seed=*/7, /*niter=*/8, /*nredo=*/1, ClusteringAlgo::FlatSuperKMeans);
   ASSERT_EQ(c.size(), static_cast<size_t>(k) * d);
   for (uint32_t j = 0; j < k; ++j) {
     double s = 0.0;
@@ -1293,7 +1293,7 @@ TEST(centroids_builder_test, root_fanout_capped_at_max_fanout) {
                                       .max_fanout = max_fanout};
     auto builder = CentroidsBuilder::CreateFromSample(
       irs::TrackedVector<float>(data.begin(), data.end(), TestAlloc()), d,
-    VectorMetric::L2Sqr, params);
+      VectorMetric::L2Sqr, params);
     duckdb::MemoryStream file;
     uint64_t offset;
     uint64_t byte_size;

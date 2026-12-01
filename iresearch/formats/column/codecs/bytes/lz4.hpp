@@ -45,11 +45,6 @@ struct Lz4 {
 
   static size_t Bound(size_t raw_size) noexcept;
 
-  static size_t ContextBytes(uint8_t level) noexcept {
-    return HighCompression<Lz4>(level) ? sizeof(LZ4_streamHC_t)
-                                       : sizeof(LZ4_stream_t);
-  }
-
   class Compressor final : public DictionaryCompressor {
    public:
     explicit Compressor(TrackedAllocator<> alloc, uint8_t level);

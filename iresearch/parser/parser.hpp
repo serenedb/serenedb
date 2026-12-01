@@ -83,6 +83,7 @@ struct ParserContext {
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;
   irs::ValueAnalyzer value_analyzer;
+  irs::LocalBudget tokens_budget;
   std::optional<irs::ValueTokens<irs::TokenLayout::TermsPos>> value_tokens;
   std::string error_message;
   Modifier last_mod{Modifier::None};
@@ -635,7 +636,8 @@ struct ParserContext {
       return {};
     }
     if (analyzer != _tokens_for) {
-      value_tokens.emplace(analyzer->Traits());
+      value_tokens.emplace(analyzer->Traits(),
+                           irs::TrackedAllocator<>{tokens_budget});
       _tokens_for = analyzer;
     }
     value_analyzer.Analyze(

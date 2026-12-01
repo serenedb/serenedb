@@ -28,17 +28,19 @@
 #include <functional>
 #include <limits>
 #include <span>
-#include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::ann {
 
 class SharedFloor {
  public:
-  explicit SharedFloor(uint32_t k,
-                       score_t seed = std::numeric_limits<score_t>::lowest())
-    : _k{k}, _floor{seed} {
+  SharedFloor(uint32_t k, score_t seed, TrackedAllocator<> account)
+    : _k{k},
+      _budget{account},
+      _lowers{TrackedAllocator<>{_budget}},
+      _floor{seed} {
     _lowers.reserve(2 * size_t{k});
   }
 
@@ -87,7 +89,8 @@ class SharedFloor {
  private:
   uint32_t _k;
   absl::Mutex _mutex;
-  std::vector<score_t> _lowers ABSL_GUARDED_BY(_mutex);
+  LocalBudget _budget;
+  TrackedVector<score_t> _lowers ABSL_GUARDED_BY(_mutex);
   bool _ranked ABSL_GUARDED_BY(_mutex) = false;
   std::atomic<score_t> _floor{std::numeric_limits<score_t>::lowest()};
 };

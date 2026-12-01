@@ -120,11 +120,11 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   Options _options;
   size_t _window{2};
   bool _generic{false};
-  std::vector<HashAndPos> _stack;
-  std::vector<EmitKSlot> _pending;
-  std::vector<uint32_t> _hashes;
-  std::vector<uint32_t> _bounds;
-  std::vector<uint32_t> _units;
+  TrackedVector<HashAndPos> _stack;
+  TrackedVector<EmitKSlot> _pending;
+  TrackedVector<uint32_t> _hashes;
+  TrackedVector<uint32_t> _bounds;
+  TrackedVector<uint32_t> _units;
 };
 
 }  // namespace irs::analysis

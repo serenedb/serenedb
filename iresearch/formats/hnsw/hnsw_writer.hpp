@@ -46,8 +46,6 @@ class HnswWriter final : public AnnWriter {
 
   bool Empty() const noexcept final { return _graph.Empty(); }
 
-  static AnnFlushBound Bound(const AnnInfo& info, uint64_t rows);
-
   void SetMergeSources(std::span<const MergeSource> sources) noexcept final {
     _merge_sources = sources;
   }
@@ -65,7 +63,7 @@ class HnswWriter final : public AnnWriter {
     const AnnBuildEnv* env);
 
   bool TrainQuantizer(const ColumnReader& col, ReadContext& ctx, bool normalize,
-                      std::vector<float>& batch_buf, const AnnBuildEnv* env);
+                      TrackedVector<float>& batch_buf, const AnnBuildEnv* env);
 
   AnnInfo _info;
   HnswBases* _bases;
@@ -73,11 +71,11 @@ class HnswWriter final : public AnnWriter {
   std::span<const MergeSource> _merge_sources;
   HnswGraphWriter _graph;
   TrackedVector<float> _vectors;
-  std::vector<float> _rotation;
+  HnswBases::Basis _rotation;
   TrackedVector<float> _norms;
   TrackedVector<float> _tails;
   TrackedVector<byte_type> _codes;
-  std::unique_ptr<QuantizerWriter> _qw;
+  TrackedUniquePtr<QuantizerWriter> _qw;
   std::vector<float> _centroid;
   uint32_t _d = 0;
   uint32_t _record_size = 0;

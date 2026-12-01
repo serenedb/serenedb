@@ -49,7 +49,7 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
 }
 
 duckdb::Vector& GatherScratch(
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
+  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>& slot,
   const duckdb::LogicalType& type, irs::TrackedAllocator<> alloc) {
   auto& scratch = ResetScratch(slot, type, alloc);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
@@ -342,9 +342,8 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
   irs::column_internal::GatherRows(column, variant_state, rows, variant, 0);
 
   const bool direct_out = variant_out && entire && at == 0;
-  auto& extracted = direct_out
-                      ? out_vec
-                      : ResetScratch(_extracted, VariantType(), Allocator());
+  auto& extracted =
+    direct_out ? out_vec : ResetScratch(_extracted, VariantType(), Allocator());
   duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
                                        extracted, n);
 
@@ -360,7 +359,8 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
+  irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>& slot,
+  bool entire) const {
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
     return;

@@ -161,7 +161,6 @@ IndexWriter::Transaction::FlushSegments(bool sync) {
 std::shared_ptr<const SegmentReaderImpl> IndexWriter::Transaction::SealPiece(
   uint64_t id) {
   SDB_ASSERT(_segment && _hot);
-  _segment->writer->AdmitFlush();
   return _segment->writer->SealPiece(id);
 }
 
@@ -170,7 +169,6 @@ void IndexWriter::Transaction::Abort() noexcept {
     return;
   }
   _segment->Reset();
-  _segment->writer->ReturnMemory();
   _segment.reset();
 }
 
@@ -178,7 +176,6 @@ void IndexWriter::Transaction::Flush() {
   if (!_segment) {
     return;
   }
-  _segment->writer->AdmitFlush();
   absl::Cleanup reset = [&] { _segment->Reset(); };
   _segment->Flush();
   std::move(reset).Cancel();
@@ -188,7 +185,6 @@ void IndexWriter::Transaction::UpdateSegment(doc_id_t batch_size) {
   SDB_ASSERT(Valid());
   if (!_segment) {
     _segment = _writer->GetSegmentContext();
-    _segment->writer->BindMemory(*_memory);
   }
   auto& writer = *_segment->writer;
   if (writer.initialized()) [[likely]] {
@@ -437,7 +433,7 @@ IndexWriter::Merged IndexWriter::MergePieces(
   }
   SegmentMeta meta;
   meta.name = FileName(id);
-  LocalBudget budget{gRootBudget};
+  LocalBudget budget;
   MergeWriter merger{_db, _fs, _root,
                      GetSegmentWriterOptions(true, field_options),
                      TrackedAllocator<>{budget}};
@@ -456,7 +452,7 @@ auto IndexWriter::FlushMerge(Merged merged, uint64_t id,
   const auto& candidates = merged.claim.candidates;
   SegmentMeta meta;
   meta.name = FileName(id);
-  LocalBudget budget{gRootBudget};
+  LocalBudget budget;
   MergeWriter merger{_db, _fs, _root,
                      GetSegmentWriterOptions(true, field_options),
                      TrackedAllocator<>{budget}};

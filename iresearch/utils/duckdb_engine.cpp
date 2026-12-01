@@ -154,6 +154,11 @@ void DuckDBEngine::CloseDatabases() {
   duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
 }
 
+duckdb::Allocator* DuckDBEngine::TrackingAllocator() noexcept {
+  auto* manager = TrackingBufferManager();
+  return manager ? &manager->GetBufferAllocator() : nullptr;
+}
+
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
   _instance.reset();

@@ -32,7 +32,6 @@
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
 #include "connector/view_fast_path.h"
-#include "pg/connection_context.h"
 #include "query/config.h"
 
 namespace sdb::connector {
@@ -41,8 +40,7 @@ namespace {
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<ScanGlobalState>(
-    ConnectionContext::Get(context).Memory());
+  auto state = duckdb::make_uniq<ScanGlobalState>(context);
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
@@ -55,7 +53,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
 }
 
 struct LookupBudget {
-  explicit LookupBudget(irs::MemoryBudget& parent) : budget{parent} {}
+  explicit LookupBudget(irs::TrackedAllocator<> account) : budget{account} {}
 
   irs::LocalBudget budget;
 };
@@ -63,8 +61,8 @@ struct LookupBudget {
 struct LookupLocalState final : duckdb::LocalTableFunctionState,
                                 LookupBudget,
                                 FetchLocalState {
-  explicit LookupLocalState(irs::MemoryBudget& parent)
-    : LookupBudget{parent}, FetchLocalState{irs::TrackedAllocator<>{budget}} {}
+  explicit LookupLocalState(irs::TrackedAllocator<> account)
+    : LookupBudget{account}, FetchLocalState{irs::TrackedAllocator<>{budget}} {}
 
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
@@ -77,8 +75,7 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = global_state->Cast<ScanGlobalState>();
-  auto state = duckdb::make_uniq<LookupLocalState>(
-    ConnectionContext::Get(context.client).Memory());
+  auto state = duckdb::make_uniq<LookupLocalState>(g.Account());
   state->tmp.Initialize(context.client, g.projected_types);
   state->fetched.Initialize(context.client, g.projected_types);
   return state;

@@ -33,7 +33,6 @@ struct ScatterScratch {
   static constexpr size_t kBlockShift = 16;
   static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
   static constexpr size_t kBlockMask = kBlockValues - 1;
-  static constexpr size_t kBlockColumns = 4;
   static constexpr size_t kRadixBuckets = 65536;
   static constexpr size_t kRadixPasses = sizeof(uint64_t) / 2;
 
@@ -54,8 +53,6 @@ struct ScatterScratch {
       offs_start{alloc},
       offs_end{alloc} {}
 
-  static size_t Bytes(size_t terms, size_t blocks) noexcept;
-
   TrackedVector<duckdb::AllocatedData> blocks;
   TrackedVector<uint32_t> cursors;
   TrackedVector<uint32_t> bounds;
@@ -72,8 +69,6 @@ class ScatteredField : util::Noncopyable {
  public:
   ScatteredField(InverterMemory& mem, ScatterScratch& scratch) noexcept
     : _mem{&mem}, _s{&scratch} {}
-
-  static size_t Blocks(const FieldInverter& field, uint64_t nocc) noexcept;
 
   void Reset(const FieldInverter& field);
 

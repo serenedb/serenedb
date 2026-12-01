@@ -30,7 +30,7 @@
 
 namespace irs::explain {
 
-std::unique_ptr<Explainer> MakePlan(MemoryBudget& memory,
+std::unique_ptr<Explainer> MakePlan(TrackedAllocator<> account,
                                     const QueryBuilder& query,
                                     const Scorer& scorer,
                                     const StatsIndex& stats,

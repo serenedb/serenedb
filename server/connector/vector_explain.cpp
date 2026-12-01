@@ -166,11 +166,11 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
   return out;
 }
 
-DistanceExplainer::DistanceExplainer(irs::MemoryBudget& parent,
+DistanceExplainer::DistanceExplainer(irs::TrackedAllocator<> account,
                                      const irs::SubReader& segment,
                                      const VectorScorerOptions& vs,
                                      std::string_view column)
-  : _budget{parent},
+  : _budget{account},
     _vs{vs},
     _text{DistanceTextOf(vs, column)},
     _reader{StoredVectors(segment, vs), irs::TrackedAllocator<>{_budget}} {

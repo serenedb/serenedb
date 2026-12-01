@@ -181,7 +181,7 @@ TEST(GeoBench, sizes) {
 
   auto store_size = [](irs::analysis::Tokenizer& a, std::string_view json) {
     irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueTokens tokens{TestAlloc()};
     return analyzer.Analyze(
              a,
              duckdb::string_t{json.data(), static_cast<uint32_t>(json.size())},

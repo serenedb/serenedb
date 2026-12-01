@@ -76,35 +76,6 @@ CentroidsBuildParams CentroidParams(const AnnInfo& info) noexcept {
 
 }  // namespace
 
-AnnFlushBound IvfBuilder::Bound(const AnnInfo& info, uint64_t rows) {
-  const auto d = static_cast<size_t>(info.d);
-  if (rows == 0 || d == 0) {
-    return {};
-  }
-  const auto centroids = CentroidsBuilder::Bound(
-    rows, static_cast<uint32_t>(info.d), info.metric, CentroidParams(info));
-  const size_t train_cap = QuantizerTrainSamples(
-    info.quant, static_cast<uint32_t>(d), EffectiveQuantMetric(info.metric),
-    rows, /*row_major=*/false);
-  const size_t train =
-    train_cap != 0 && train_cap != QuantizerWriter::kTrainStreaming
-      ? std::min<size_t>(train_cap, rows)
-      : 0;
-  const size_t tree =
-    (sizeof(float) * d + sizeof(CentroidsBuilder::Node) + 2 * sizeof(size_t)) *
-    centroids.cluster_rows;
-  const size_t docs = sizeof(doc_id_t) * rows;
-  const size_t build =
-    (sizeof(float) * d + sizeof(size_t)) * centroids.sample_rows +
-    centroids.train_bytes;
-  const size_t assign = sizeof(float) * d * train + 3 * docs;
-  return {
-    .compute = tree + std::max(build, assign),
-    .kept = tree + docs,
-    .terms = centroids.cluster_rows,
-  };
-}
-
 BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                              ReadContext& ctx, QuantizerWriter* qw) const {
   SDB_ASSERT(qw);
@@ -141,10 +112,10 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   valid_rows.reserve(rows);
 
   {
-    std::vector<float> gather;
+    TrackedVector<float> gather{_alloc};
     gather.reserve(STANDARD_VECTOR_SIZE * d);
-    std::vector<std::span<const float>> cents(
-      needs_centroid ? STANDARD_VECTOR_SIZE : 0);
+    TrackedVector<std::span<const float>> cents(
+      needs_centroid ? STANDARD_VECTOR_SIZE : 0, _alloc);
     size_t gathered = 0;
     const auto reservoir = [&] -> float* {
       size_t slot = train_seen;
@@ -230,8 +201,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   }
   result.cluster_docs.resize(valid_rows.size());
   {
-    std::vector<uint64_t> cursor(result.cluster_offsets.begin(),
-                                 result.cluster_offsets.begin() + n_clusters);
+    TrackedVector<uint64_t> cursor(result.cluster_offsets.begin(),
+                                   result.cluster_offsets.begin() + n_clusters,
+                                   _alloc);
     for (size_t i = 0; i < valid_rows.size(); ++i) {
       const uint32_t c = doc_cluster[i];
       result.cluster_docs[cursor[c]++] = valid_rows[i];
@@ -248,11 +220,12 @@ class IvfTermIterator final : public TermOnlyIterator {
   static constexpr size_t kWidth = kCentroidTermWidth;
 
   IvfTermIterator(std::span<const doc_id_t> cluster_docs,
-                  std::span<const uint64_t> cluster_offsets)
+                  std::span<const uint64_t> cluster_offsets,
+                  TrackedAllocator<> alloc)
     : _cluster_docs{cluster_docs},
       _cluster_offsets{cluster_offsets},
       _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
-      _terms(_count * kWidth) {
+      _terms(_count * kWidth, alloc) {
     for (size_t c = 0; c < _count; ++c) {
       EncodeCentroidTerm(static_cast<uint32_t>(c), _terms.data() + c * kWidth);
     }
@@ -323,19 +296,19 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   size_t _count;
-  std::vector<byte_type> _terms;
+  TrackedVector<byte_type> _terms;
   size_t _cur = 0;
   size_t _next = 0;
   mutable DocIter _doc_itr;
 };
 
-IvfTermReader::IvfTermReader(
-  field_id postings_id, std::span<const doc_id_t> cluster_docs,
-  std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
-  const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
-  const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-    cluster_centroids,
-  bool normalize)
+IvfTermReader::IvfTermReader(field_id postings_id,
+                             std::span<const doc_id_t> cluster_docs,
+                             std::span<const uint64_t> cluster_offsets,
+                             QuantizerWriter* qw, const ColumnReader* vectors,
+                             ReadContext* ctx, uint32_t d,
+                             const ClusterCentroids* cluster_centroids,
+                             bool normalize)
   : _cluster_docs{cluster_docs},
     _cluster_offsets{cluster_offsets},
     _qw{qw},
@@ -353,7 +326,9 @@ IvfTermReader::IvfTermReader(
 IvfTermReader::~IvfTermReader() = default;
 
 TermOnlyIterator::ptr IvfTermReader::iterator() const {
-  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets);
+  SDB_ASSERT(_ctx);
+  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets,
+                                          _ctx->Allocator());
   return memory::to_managed<TermOnlyIterator>(*_it);
 }
 
@@ -372,7 +347,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
   if (n == 0) {
     return;
   }
-  ColumnReader::VectorScratch scratch{_vectors->Type(), _ctx->Allocator()};
+  ColumnReader::VectorScratch scratch{_vectors->Type()};
   auto scan = _vectors->InitScan(*_ctx);
   for (size_t b = 0; b < n;) {
     const auto m = std::min<size_t>(STANDARD_VECTOR_SIZE, n - b);
@@ -400,10 +375,9 @@ yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   SDB_ASSERT(_idx != nullptr,
              "IvfWriter::Compute: SetIdxWriter must be called first");
   const auto d = static_cast<uint32_t>(col.ArraySize());
-  auto qw =
-    MakeQuantizerWriter(_alloc, _info.quant, d,
-                        EffectiveQuantMetric(_info.metric),
-                        kDefaultClusterIters, /*row_major=*/false);
+  auto qw = MakeQuantizerWriter(_alloc, _info.quant, d,
+                                EffectiveQuantMetric(_info.metric),
+                                kDefaultClusterIters, /*row_major=*/false);
 
   IvfBuilder builder{_info, _alloc};
   auto built = builder.Compute(col, ctx, qw.get());

@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis::dict {
 namespace detail {
@@ -303,6 +304,8 @@ class StringTable {
 
  protected:
   StringTable() = default;
+  explicit StringTable(TrackedAllocator<> alloc)
+    : _tables{FixedTable<2>{alloc}, FixedTable<3>{alloc}, LongTable{alloc}} {}
   StringTable(StringTable&&) = default;
   StringTable& operator=(StringTable&&) = default;
 
@@ -332,10 +335,14 @@ class StringSet
   }
 };
 
-template<typename LongKey, typename Mapped>
-class StringMap final
-  : public detail::StringTable<irs::containers::FlatHashMap, LongKey, Mapped> {
+template<typename LongKey, typename Mapped,
+         template<typename...> typename Table = irs::containers::FlatHashMap>
+class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
  public:
+  StringMap() = default;
+  explicit StringMap(TrackedAllocator<> alloc)
+    : detail::StringTable<Table, LongKey, Mapped>{alloc} {}
+
   Mapped& operator[](const auto& word) {
     return detail::Dispatch(
       detail::TermOf(word),

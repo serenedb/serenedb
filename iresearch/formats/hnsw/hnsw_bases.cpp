@@ -103,15 +103,28 @@ float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
   return sum + static_cast<float>(tail);
 }
 
+struct BasisBox {
+  explicit BasisBox(size_t size)
+    : values(size, TrackedAllocator<float>{budget}) {}
+
+  LocalBudget budget;
+  TrackedVector<float> values;
+};
+
 }  // namespace
+
+HnswBases::Basis MakeBasis(size_t size,
+                           absl::FunctionRef<void(std::span<float>)> fill) {
+  auto box = std::make_shared<BasisBox>(size);
+  fill(box->values);
+  return {box, &box->values};
+}
 
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis) {
   const auto d = static_cast<size_t>(
     std::llround(std::sqrt(static_cast<double>(basis.size()))));
   SDB_ASSERT(d * d == basis.size());
-  HnswByteBasis bytes;
-  bytes.codes.resize(basis.size());
-  bytes.scales.resize(d);
+  auto bytes = std::make_shared<HnswByteBasis>(d);
   for (size_t row = 0; row < d; ++row) {
     const auto values = basis.subspan(row * d, d);
     float peak = 0.f;
@@ -119,13 +132,13 @@ HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis) {
       peak = std::max(peak, std::abs(v));
     }
     const float scale = peak > 0.f ? peak / 127.f : 1.f;
-    bytes.scales[row] = scale;
+    bytes->scales[row] = scale;
     for (size_t col = 0; col < d; ++col) {
-      bytes.codes[row * d + col] = static_cast<int8_t>(
+      bytes->codes[row * d + col] = static_cast<int8_t>(
         std::clamp(std::nearbyint(values[col] / scale), -127.f, 127.f));
     }
   }
-  return std::make_shared<const HnswByteBasis>(std::move(bytes));
+  return bytes;
 }
 
 HnswBases::ByteBasis HnswBases::Bytes(const Basis& basis) {
@@ -160,25 +173,24 @@ HnswBases::Basis HnswBases::Publish(field_id field, Basis basis) {
   return slot;
 }
 
-HnswBases::Basis HnswBases::Share(field_id field, std::vector<float> basis) {
+HnswBases::Basis HnswBases::Share(field_id field, Basis basis) {
   absl::MutexLock lock{&_mutex};
   auto& published = _published[field];
-  if (published && *published == basis) {
+  if (published && absl::c_equal(*published, *basis)) {
     return published;
   }
   for (const auto& loaded : _loaded) {
-    if (auto shared = loaded.lock(); shared && *shared == basis) {
+    if (auto shared = loaded.lock(); shared && absl::c_equal(*shared, *basis)) {
       return shared;
     }
   }
   std::erase_if(_loaded, [](const auto& loaded) { return loaded.expired(); });
-  auto shared = std::make_shared<const std::vector<float>>(std::move(basis));
   if (published) {
-    _loaded.push_back(shared);
+    _loaded.push_back(basis);
   } else {
-    published = shared;
+    published = basis;
   }
-  return shared;
+  return basis;
 }
 
 std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(

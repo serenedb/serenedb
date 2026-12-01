@@ -35,7 +35,7 @@
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/text/fsst_footprint.hpp"
+#include "iresearch/formats/column/codecs/text/fsst_memory.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -57,14 +57,10 @@ struct Fsst8 {
 
   static Exported MakeExported(TrackedAllocator<>) noexcept { return {}; }
 
-  static EncoderFootprint Footprint(size_t strings) noexcept {
-    return Fsst8Footprint(strings);
-  }
-
-  static Encoding* Create(size_t n, size_t* lengths,
+  static Encoding* Create(TrackedAllocator<> alloc, size_t n, size_t* lengths,
                           const unsigned char** strings) {
-    return duckdb_fsst_create(n, lengths, const_cast<unsigned char**>(strings),
-                              0);
+    return Created(duckdb_fsst_create_advanced(
+      n, lengths, const_cast<unsigned char**>(strings), 0, TrackedFsst(alloc)));
   }
 
   static void Destroy(Encoding* encoder) noexcept {
@@ -121,8 +117,7 @@ template<typename Impl>
 class Encoder {
  public:
   explicit Encoder(TrackedAllocator<> alloc)
-    : _charge{alloc},
-      _table{Impl::MakeExported(alloc)},
+    : _table{Impl::MakeExported(alloc)},
       _in_lengths{alloc},
       _in_ptrs{alloc},
       _out_lengths{alloc},
@@ -145,11 +140,8 @@ class Encoder {
         reinterpret_cast<const unsigned char*>(strings[i].GetData() + skip[i]);
     }
     if (!_encoder) {
-      const auto footprint = Impl::Footprint(n);
-      _charge.Resize(footprint.build);
-      _encoder.reset(Impl::Create(n, _in_lengths.data(), _in_ptrs.data()));
-      SDB_ENSURE(_encoder, "fsst: cannot build a symbol table");
-      _charge.Resize(footprint.kept);
+      _encoder.reset(Impl::Create(_in_lengths.get_allocator(), n,
+                                  _in_lengths.data(), _in_ptrs.data()));
       _table_size = Impl::Export(_encoder.get(), _table);
     }
     _out_lengths.resize(n);
@@ -177,7 +169,6 @@ class Encoder {
     }
   };
 
-  MemoryCharge _charge;
   std::unique_ptr<typename Impl::Encoding, Free> _encoder;
   typename Impl::Exported _table;
   size_t _table_size = 0;

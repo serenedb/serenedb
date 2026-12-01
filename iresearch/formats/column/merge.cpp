@@ -206,9 +206,8 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
-    columns.push_back(
-      HotColumnReader::Concat(db, id, first_col->Type(), distinct, parts,
-                              alloc));
+    columns.push_back(HotColumnReader::Concat(db, id, first_col->Type(),
+                                              distinct, parts, alloc));
   }
   return columns;
 }
@@ -287,7 +286,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
       distinct_merger.Begin(opts.distinct);
     }
 
-    ColumnReader::VectorScratch batch_scratch{first_col->Type(), alloc};
+    ColumnReader::VectorScratch batch_scratch{first_col->Type()};
 
     uint64_t out_doc = 0;
     for (size_t si = 0; si < sources.size(); ++si) {

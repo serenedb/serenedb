@@ -557,8 +557,9 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
   };
   const auto virtual_columns = table.GetVirtualColumns();
   irs::LocalBudget budget{
-    context.Valid() ? ConnectionContext::Get(*context.GetClientContext()).Memory()
-                    : irs::gRootBudget};
+    context.Valid()
+      ? ConnectionContext::Get(*context.GetClientContext()).Memory()
+      : irs::gRootBudget};
   uint64_t start = 0;
   for (size_t segment = 0; segment < reader.size(); ++segment) {
     const auto& sub = reader[segment];
@@ -1803,8 +1804,8 @@ void SearchTableEntry::VerifyExistingRows(
   const auto projections = ConstrainedColumns(_columns, constraint);
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::ColFilterStateCache filter_states{
-    ConnectionContext::Get(context).Memory()};
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  irs::ColFilterStateCache filter_states{irs::TrackedAllocator<>{session}};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);

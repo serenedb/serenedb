@@ -87,7 +87,7 @@ class QuantizerWriter {
     return false;
   }
 
-  virtual std::unique_ptr<QuantizerWriter> CloneForEncode(
+  virtual TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> /*alloc*/) const {
     return nullptr;
   }
@@ -218,7 +218,7 @@ constexpr bool QuantizerNeedsCentroid(VectorQuantization quant) noexcept {
 
 bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept;
 
-std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
+TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter = 0, bool row_major = false);
 
@@ -230,13 +230,14 @@ size_t QuantizerTrainSamples(const AnnInfo::Quantizer& quant, uint32_t d,
                              bool row_major) noexcept;
 
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
-  MemoryBudget& parent, VectorQuantization quant, uint32_t d,
+  TrackedAllocator<> alloc, VectorQuantization quant, uint32_t d,
   std::span<const byte_type> stats, VectorMetric metric,
   bool row_major = false);
 
 std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
-  MemoryBudget& parent, duckdb::InputFileReader& in, VectorQuantization quant,
-  uint32_t d, VectorMetric metric, bool row_major = false);
+  TrackedAllocator<> alloc, duckdb::InputFileReader& in,
+  VectorQuantization quant, uint32_t d, VectorMetric metric,
+  bool row_major = false);
 
 QuantizerReader::ptr MakeQuantizerReader(
   PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook);

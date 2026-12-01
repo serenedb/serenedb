@@ -70,7 +70,7 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 }  // namespace
 
 GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options)
-  : _options{options} {
+  : _options{options}, _json_buf{TrackedAllocator<>{_json_budget}} {
   *_coverer.mutable_options() = options;
 }
 
@@ -141,13 +141,13 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   } else {
     const size_t size = raw.GetSize();
     const size_t needed = size + simdjson::SIMDJSON_PADDING;
-    if (needed > _json_cap) {
-      _json_buf = std::make_unique_for_overwrite<char[]>(needed);
-      _json_cap = needed;
+    if (needed > _json_buf.size()) {
+      _json_buf.resize(needed);
     }
-    std::memcpy(_json_buf.get(), raw.GetData(), size);
-    std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
-    simdjson::padded_string_view padded_view{_json_buf.get(), size, _json_cap};
+    std::memcpy(_json_buf.data(), raw.GetData(), size);
+    std::memset(_json_buf.data() + size, 0, simdjson::SIMDJSON_PADDING);
+    simdjson::padded_string_view padded_view{_json_buf.data(), size,
+                                             _json_buf.size()};
     simdjson::ondemand::document doc;
     if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
       return false;

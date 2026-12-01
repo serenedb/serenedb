@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 
 namespace irs {
 
@@ -239,11 +240,21 @@ std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
   return blocks;
 }
 
+duckdb::Vector PatchValues(const duckdb::LogicalType& type,
+                           duckdb::idx_t capacity) {
+  auto* allocator = DuckDBEngine::TrackingAllocator();
+  return duckdb::Vector{duckdb::VectorCache{
+    allocator ? *allocator : duckdb::Allocator::DefaultAllocator(), type,
+    std::max<duckdb::idx_t>(capacity, 1)}};
+}
+
 }  // namespace
 
 ColumnPatch::Chunk::Chunk(const duckdb::LogicalType& type,
                           duckdb::idx_t capacity)
-  : values{type, capacity}, stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
+  : offsets{TrackedAllocator<>{budget}},
+    values{PatchValues(type, capacity)},
+    stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
 
 ColumnPatch::Group::Group(const duckdb::LogicalType& type)
   : stats{duckdb::BaseStatistics::CreateEmpty(type)} {}
@@ -312,10 +323,10 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(
   return next;
 }
 
-std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
-                                                      const ColumnPatch& added,
-                                                      uint64_t tick,
-                                                      ParallelFor parallel) {
+std::shared_ptr<ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
+                                                const ColumnPatch& added,
+                                                uint64_t tick,
+                                                ParallelFor parallel) {
   auto next = std::make_shared<ColumnPatch>(added._type);
   if (base) {
     next->_groups = base->_groups;
@@ -411,7 +422,8 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
   return next;
 }
 
-ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
+ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since,
+                                               TrackedAllocator<> alloc) const {
   const auto changed = [&](auto&& visit) {
     auto old = since ? since->_groups.begin() : _groups.end();
     const auto old_end = since ? since->_groups.end() : _groups.end();
@@ -435,7 +447,8 @@ ColumnPatch::Entries ColumnPatch::EntriesSince(const ColumnPatch* since) const {
   };
   size_t count = 0;
   changed([&](uint64_t, const Chunk& chunk) { count += chunk.offsets.size(); });
-  Entries entries{.values = duckdb::Vector{_type, count}};
+  Entries entries{.rows = TrackedVector<uint64_t>{alloc},
+                  .values = PatchValues(_type, count)};
   entries.rows.reserve(count);
   changed([&](uint64_t chunk_row, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {

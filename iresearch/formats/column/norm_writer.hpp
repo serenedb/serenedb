@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -105,7 +106,8 @@ class NormColumnWriter final {
  public:
   using Open = std::function<duckdb::WriteStream&()>;
 
-  NormColumnWriter(field_id id, uint32_t row_group_size, Open open);
+  NormColumnWriter(field_id id, uint32_t row_group_size, Open open,
+                   TrackedAllocator<> alloc);
 
   NormColumnWriter(const NormColumnWriter&) = delete;
   NormColumnWriter& operator=(const NormColumnWriter&) = delete;
@@ -145,14 +147,14 @@ class NormColumnWriter final {
   Open _open;
   uint32_t _row_group_size;
   NormColumnMeta _meta;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   NormRegionMeta _region;
   bool _open_region = false;
-  std::vector<uint32_t> _bases;
-  std::vector<uint32_t> _direct;
-  std::vector<uint32_t> _overflow_rows;
-  std::vector<uint32_t> _overflow_values;
-  std::vector<byte_type> _staging;
+  TrackedVector<uint32_t> _bases;
+  TrackedVector<uint32_t> _direct;
+  TrackedVector<uint32_t> _overflow_rows;
+  TrackedVector<uint32_t> _overflow_values;
+  TrackedVector<byte_type> _staging;
 };
 
 }  // namespace irs

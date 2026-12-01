@@ -260,17 +260,18 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
 }
 
 CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
-                               std::vector<std::vector<bstring>> expanded,
-                               std::span<const PhraseWordStat> words)
-  : slop{.max = phrase.slop()} {
+                               ExpandedTerms expanded,
+                               std::span<const PhraseWordStat> words,
+                               TrackedAllocator<> alloc)
+  : terms{alloc}, slop{.max = phrase.slop()}, accept{alloc} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   const auto n = static_cast<uint32_t>(WordCount(phrase));
   slots.resize(n);
-  std::vector<uint32_t> term_slots;
+  TrackedVector<uint32_t> term_slots{alloc};
   std::vector<std::optional<size_t>> word_of(n);
   uint32_t slot = 0;
   const auto add = [&](auto&& term) {
-    terms.emplace_back(std::forward<decltype(term)>(term));
+    terms.emplace_back(std::forward<decltype(term)>(term), alloc);
     term_slots.emplace_back(slot);
   };
   const auto add_word = [&](bytes_view word) {

@@ -42,8 +42,8 @@ class PieceFields;
 
 class PieceTermReader final : public TermReader {
  public:
-  PieceTermReader(const PieceFields& owner, FieldMeta meta,
-                  uint32_t width) noexcept;
+  PieceTermReader(const PieceFields& owner, FieldMeta meta, uint32_t width,
+                  TrackedAllocator<> alloc) noexcept;
 
   void Add(bytes_view term, const PostingMeta& meta);
   void Seal(uint64_t docs, uint64_t total_freq);
@@ -102,8 +102,8 @@ class PieceTermReader final : public TermReader {
 
   const PieceFields* _owner;
   FieldMeta _meta;
-  bstring _terms;
-  std::vector<Entry> _entries;
+  TrackedBstring _terms;
+  TrackedVector<Entry> _entries;
   uint64_t _docs = 0;
   FreqAttr _freq;
 };
@@ -122,7 +122,9 @@ class PieceFields final {
   void Seal(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
   void Open(const ReaderState& state, IndexFeatures features);
   size_t Bytes() const noexcept;
-  TrackedAllocator<> Allocator() noexcept { return TrackedAllocator<>{_budget}; }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
 
  private:
   struct Members {
@@ -130,7 +132,7 @@ class PieceFields final {
     uint32_t count = 0;
   };
 
-  LocalBudget _budget{gRootBudget};
+  LocalBudget _budget;
   PostingsReader _pr;
   std::deque<PieceTermReader> _readers;
   std::vector<const TermReader*> _dicts;
@@ -143,8 +145,7 @@ class PieceFieldWriter final : public FieldSink {
   PieceFieldWriter(PieceFields& fields, bool compaction) noexcept
     : _pw{fields.Allocator()}, _fields{&fields}, _compaction{compaction} {}
 
-  void prepare(const FlushState& state, uint64_t keyed_dicts,
-               uint64_t terms) final;
+  void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;

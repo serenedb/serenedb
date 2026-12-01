@@ -409,7 +409,7 @@ class AlpRdCompressionState {
                         ColumnDataCheckpointData& checkpoint_data,
                         AlpRdAnalyzeState<T>& analyze_state)
     : _checkpoint_data{checkpoint_data},
-      _segment{codec, checkpoint_data},
+      _segment{codec, checkpoint_data.type, checkpoint_data.alloc},
       _dictionary{std::move(analyze_state.dictionary)},
       _actual_dictionary_size_bytes{_dictionary.actual_dictionary_size *
                                     kDictionaryElementSize},

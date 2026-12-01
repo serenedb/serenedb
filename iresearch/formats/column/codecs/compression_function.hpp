@@ -265,7 +265,8 @@ inline constexpr duckdb::idx_t kSparseRows = 64;
 
 class CompressedSegment {
  public:
-  CompressedSegment(const Codec& codec, const ColumnDataCheckpointData& data);
+  CompressedSegment(const Codec& codec, const duckdb::LogicalType& type,
+                    TrackedAllocator<> alloc);
 
   void Reset();
 

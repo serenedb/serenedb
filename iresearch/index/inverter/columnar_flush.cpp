@@ -95,35 +95,7 @@ IRS_FORCE_INLINE void Put(uint32_t** blocks, uint64_t i,
     value;
 }
 
-size_t ScatterColumns(const FieldInverter& field) noexcept {
-  return field.VisitLog([]<typename Log>(const Log&) -> size_t {
-    if constexpr (Log::kLayout == TokenLayout::Terms) {
-      return 1;
-    } else if constexpr (Log::kLayout == TokenLayout::TermsPos) {
-      return 2;
-    } else {
-      return 4;
-    }
-  });
-}
-
 }  // namespace
-
-size_t ScatterScratch::Bytes(size_t terms, size_t blocks) noexcept {
-  const bool radix = terms >= kRadixThreshold;
-  return terms * (sizeof(uint32_t) + (radix ? 2 : 1) * sizeof(RankedTerm)) +
-         (terms + 1) * sizeof(uint32_t) +
-         (radix ? kRadixPasses * kRadixBuckets * sizeof(uint32_t) : 0) +
-         blocks *
-           (kBlockValues * sizeof(uint32_t) + sizeof(duckdb::AllocatedData) +
-            kBlockColumns * sizeof(uint32_t*));
-}
-
-size_t ScatteredField::Blocks(const FieldInverter& field,
-                              uint64_t nocc) noexcept {
-  return ScatterColumns(field) *
-         ((nocc + ScatterScratch::kBlockMask) >> ScatterScratch::kBlockShift);
-}
 
 void ScatteredField::Reset(const FieldInverter& field) {
   _field = &field;

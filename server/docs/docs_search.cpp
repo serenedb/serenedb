@@ -334,9 +334,7 @@ class BlobScanner {
  public:
   BlobScanner(const irs::ColReader& store, const irs::ColumnReader& column,
               irs::TrackedAllocator<> alloc)
-    : _ctx{store, alloc},
-      _column{&column},
-      _state{column.InitScan(_ctx)} {}
+    : _ctx{store, alloc}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
     const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
@@ -410,7 +408,7 @@ class EntryFetcher {
     return irs::TrackedAllocator<>{_budget};
   }
 
-  irs::LocalBudget _budget{irs::gRootBudget};
+  irs::LocalBudget _budget;
   Reader _path;
   Reader _title;
   Reader _breadcrumb;
@@ -451,7 +449,7 @@ class ObjectFetcher {
                         StoredColumn(segment, layout.stored[I]), alloc}...};
   }
 
-  irs::LocalBudget _budget{irs::gRootBudget};
+  irs::LocalBudget _budget;
   Columns _columns;
 };
 
@@ -550,7 +548,8 @@ std::vector<Entry> SortedByPath(std::vector<Entry> hits) {
 std::vector<std::string> Analyze(irs::analysis::Tokenizer& tokenizer,
                                  std::string_view text) {
   irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<> tokens;
+  irs::LocalBudget budget;
+  irs::ValueTokens<> tokens{irs::TrackedAllocator<>{budget}};
   analyzer.Analyze(tokenizer, duckdb::string_t::Unsafe(text), tokens);
   return tokens.terms() | std::views::transform(&duckdb::string_t::GetString) |
          std::ranges::to<std::vector>();

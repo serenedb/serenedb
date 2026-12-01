@@ -30,7 +30,7 @@ namespace irs {
 struct VariantRgScan {
   std::unique_ptr<ColumnReader::ScanState> unshredded;
   std::unique_ptr<ColumnReader::ScanState> shredded;
-  std::unique_ptr<ColumnReader::VectorScratch> intermediate;
+  TrackedUniquePtr<ColumnReader::VectorScratch> intermediate;
   uint64_t local_pos = 0;
   std::unique_ptr<ColumnReader::ScanState> leaf;
   const ColumnReader* leaf_reader = nullptr;
@@ -39,7 +39,7 @@ struct VariantRgScan {
 struct VariantScanState {
   std::vector<VariantRgScan> rgs;
   uint64_t cursor = 0;
-  std::unique_ptr<ColumnReader::VectorScratch> scratch;
+  TrackedUniquePtr<ColumnReader::VectorScratch> scratch;
   int8_t leaf_resolved = -1;
   duckdb::LogicalType leaf_type;
   std::vector<bool> rg_leaf;

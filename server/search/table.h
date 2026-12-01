@@ -96,9 +96,9 @@ struct TableUnit {
   bool piece = false;
 };
 
-void MergePatches(std::vector<irs::FieldPatch>& patches,
-                  std::span<const irs::FieldPatch> added, Tick tick,
-                  irs::ParallelFor parallel = irs::SerialFor);
+std::vector<std::shared_ptr<irs::ColumnPatch>> MergePatches(
+  std::vector<irs::FieldPatch>& patches, std::span<const irs::FieldPatch> added,
+  Tick tick, irs::ParallelFor parallel = irs::SerialFor);
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
@@ -147,6 +147,8 @@ struct UnitPatch {
   bool same_rows = false;
   std::vector<std::shared_ptr<const irs::DocumentMask>> rows;
   StagedValues staged;
+  std::vector<irs::FieldPatch> merged;
+  std::vector<std::shared_ptr<irs::ColumnPatch>> fresh;
 };
 
 void UniteRows(UnitPatch& patch);
@@ -356,6 +358,7 @@ class Table final {
   }
 
   TableDelta CommitDelta(const TableCommit& commit, LoggedRows&& rows) const;
+  void MergeAhead(TableCommit& commit, irs::ParallelFor parallel) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
                            TableCommit&& commit);
 

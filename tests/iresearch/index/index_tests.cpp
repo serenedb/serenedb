@@ -681,7 +681,7 @@ class IndexTestCase : public tests::IndexTestBase {
     // 2-nd iteration: cached
     for (size_t i = 0; i < 2; ++i) {
       auto read_columns = [&expected_docs, &reader] {
-        irs::LocalBudget budget{irs::gRootBudget};
+        irs::LocalBudget budget;
         size_t i = 0;
         for (auto& segment : reader) {
           auto* column = segment.Column(kNameColumnId);

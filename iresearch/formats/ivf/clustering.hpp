@@ -27,7 +27,6 @@
 #include <span>
 #include <vector>
 
-#include "faiss/VectorTransform.h"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -49,15 +48,20 @@ enum class ClusteringAlgo {
   FlatSuperKMeans,
 };
 
-std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
+TrackedVector<float> MakeRotation(TrackedAllocator<> alloc, uint32_t d,
+                                  uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
-faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d);
+TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
+                                      const float* data, size_t n, uint32_t d);
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
+
+void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
+                   size_t n, float* out);
 
 std::vector<float> TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
                                   const float* data, size_t n, uint32_t k,
@@ -66,12 +70,10 @@ std::vector<float> TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
                                   ClusteringAlgo algo = ClusteringAlgo::Auto,
                                   const float* rotation = nullptr);
 
-size_t TrainCentroidsBound(VectorMetric metric, size_t n, uint32_t k,
-                           uint32_t d) noexcept;
-
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm = {},
+void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
+                          std::span<const float> centroids, size_t d,
+                          std::span<float> data, std::span<size_t> ids,
+                          std::span<size_t> perm = {},
                           std::span<std::span<const float>> gathered = {});
 
 // Streams the vector column row-batch by row-batch. `vector_column` is the
@@ -82,7 +84,7 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
 template<typename Sink>
 void StreamRowBatches(const ColumnReader& vector_column, uint64_t rows,
                       ReadContext& ctx, Sink&& sink) {
-  ColumnReader::VectorScratch scratch{vector_column.Type(), ctx.Allocator()};
+  ColumnReader::VectorScratch scratch{vector_column.Type()};
   auto scan = vector_column.InitScan(ctx);
   for (uint64_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
     const auto n = static_cast<duckdb::idx_t>(

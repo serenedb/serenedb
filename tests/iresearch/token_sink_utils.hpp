@@ -30,6 +30,8 @@
 #include <utility>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace tests {
 
 class EmptyTokenizer final
@@ -75,9 +77,9 @@ inline std::optional<std::vector<AnalyzerToken>> Analyze(
       irs::ValueAnalyzer analyzer;
       auto tokens = [&] {
         if constexpr (L == irs::TokenLayout::Terms) {
-          return irs::ValueTokens<L>{};
+          return irs::ValueTokens<L>{TestAlloc()};
         } else {
-          return irs::ValueTokens<L>{a.Traits()};
+          return irs::ValueTokens<L>{a.Traits(), TestAlloc()};
         }
       }();
       if (!analyzer.Analyze(a, handle, tokens)) {

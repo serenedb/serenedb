@@ -51,7 +51,8 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
 
 class DistanceExplainer final : public irs::explain::Explainer {
  public:
-  DistanceExplainer(irs::MemoryBudget& parent, const irs::SubReader& segment,
+  DistanceExplainer(irs::TrackedAllocator<> account,
+                    const irs::SubReader& segment,
                     const VectorScorerOptions& vs, std::string_view column);
 
   irs::explain::Node Explain(irs::doc_id_t doc,

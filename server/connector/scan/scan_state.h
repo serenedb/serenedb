@@ -237,10 +237,13 @@ class ScanBarrier {
 };
 
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
-  explicit ScanGlobalState(irs::MemoryBudget& session)
-    : shared_budget{session} {}
+  explicit ScanGlobalState(duckdb::ClientContext& context);
 
-  irs::LocalBudget shared_budget;
+  irs::TrackedAllocator<> Account() const noexcept {
+    return irs::TrackedAllocator<>{shared_budget};
+  }
+
+  mutable irs::LocalBudget shared_budget;
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
   const irs::IndexReader* reader = nullptr;
@@ -327,15 +330,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::deque<irs::QueryMemory> query_memories
     ABSL_GUARDED_BY(query_memories_mutex);
   std::vector<irs::QueryBuilder::ptr> queries;
-  struct StatsMemory {
-    explicit StatsMemory(irs::MemoryBudget& parent)
-      : budget{parent},
-        allocator{irs::DuckAllocator(irs::TrackedAllocator<>{budget})} {}
-
-    irs::LocalBudget budget;
-    duckdb::Allocator allocator;
-  };
-  std::optional<StatsMemory> stats_memory;
   std::optional<irs::StatsArena> stats_arena;
   std::optional<irs::PreparedCollector> collector;
   irs::explain::StatsIndex explain_stats;
@@ -495,12 +489,15 @@ struct RowGroupChecks {
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
+  explicit ScanLocalState(irs::TrackedAllocator<> account)
+    : plan_memory{account}, filter_states{account} {}
+
   irs::PlanMemory plan_memory;
   duckdb::DataChunk scan_chunk;
   uint32_t worker = std::numeric_limits<uint32_t>::max();
   uint32_t thread_slot = std::numeric_limits<uint32_t>::max();
   irs::QueryMemory* query_memory = nullptr;
-  irs::ColFilterStateCache filter_states{irs::gRootBudget};
+  irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
   irs::ColFilterClassification column_form_cls;
@@ -539,21 +536,17 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
 
   void Classify(ScanGlobalState& g, uint32_t seg);
 
-  virtual void BindMemory(irs::MemoryBudget& memory) {
-    plan_memory.Bind(memory);
-    filter_states.Bind(memory);
-  }
-
   virtual void ReleasePlans() {}
 };
 
 duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 
 struct FetchLocalState {
-  explicit FetchLocalState(irs::TrackedAllocator<> alloc) : fetch_alloc{alloc} {}
+  explicit FetchLocalState(irs::TrackedAllocator<> alloc)
+    : fetch_alloc{alloc} {}
 
   irs::TrackedAllocator<> fetch_alloc;
-  std::unique_ptr<irs::HitBatcher> hit_batcher;
+  irs::TrackedUniquePtr<irs::HitBatcher> hit_batcher;
   std::vector<FieldEntry> offsets_entries;
   std::vector<highlight::HitRange> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
@@ -568,6 +561,8 @@ struct FetchLocalState {
 };
 
 struct CountLocalState final : public ScanLocalState {
+  using ScanLocalState::ScanLocalState;
+
   uint64_t local_count = 0;
   uint64_t to_emit = 0;
   ColFilterVerify col_verify;
@@ -577,6 +572,8 @@ struct CountLocalState final : public ScanLocalState {
 };
 
 struct ColScanLocalState final : public ScanLocalState {
+  using ScanLocalState::ScanLocalState;
+
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
   FullScanner* scanner = nullptr;
@@ -588,7 +585,8 @@ struct ColScanLocalState final : public ScanLocalState {
 };
 
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  StreamLocalState() : FetchLocalState{plan_memory.Allocator()} {}
+  explicit StreamLocalState(irs::TrackedAllocator<> account)
+    : ScanLocalState{account}, FetchLocalState{plan_memory.Allocator()} {}
 
   irs::memory::managed_ptr<irs::memory::Managed> root;
   bool scored = false;
@@ -604,7 +602,8 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
 };
 
 struct RankedLocalState : public ScanLocalState, FetchLocalState {
-  RankedLocalState() : FetchLocalState{plan_memory.Allocator()} {}
+  explicit RankedLocalState(irs::TrackedAllocator<> account)
+    : ScanLocalState{account}, FetchLocalState{plan_memory.Allocator()} {}
 
   irs::ColumnArgsFetcher score_fetcher;
   ColFilterVerify col_verify;
@@ -620,6 +619,8 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
 };
 
 struct TopKLocalState final : public RankedLocalState {
+  using RankedLocalState::RankedLocalState;
+
   std::span<irs::ScoreDoc> hit_slice;
   std::optional<irs::LoserScoreCollector> collector;
   irs::top::Root::ptr root;
@@ -630,15 +631,17 @@ struct TopKLocalState final : public RankedLocalState {
 };
 
 struct AnnLocalState final : public RankedLocalState {
+  using RankedLocalState::RankedLocalState;
+
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
   irs::TrackedVector<irs::ScoreDoc> pending{plan_memory.Allocator()};
   irs::TrackedVector<irs::ScoreDoc> rescored{plan_memory.Allocator()};
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
-  std::vector<irs::doc_id_t> rescore_docs;
-  std::vector<irs::score_t> rescore_scores;
+  std::vector<irs::TrackedUniquePtr<irs::detail::RawVectorReader>> rescorers;
+  irs::TrackedVector<irs::doc_id_t> rescore_docs{plan_memory.Allocator()};
+  irs::TrackedVector<irs::score_t> rescore_scores{plan_memory.Allocator()};
   ColFilterVerify column_verify;
   irs::ColFilterClassification dual_cls;
   std::vector<irs::ColFilterSpec> column_specs;

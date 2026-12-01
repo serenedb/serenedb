@@ -270,11 +270,23 @@ bool CheckText(irs::PhraseCheck& check, std::string_view text,
   return verdict.freq != 0;
 }
 
+irs::ExpandedTerms Expanded(
+  std::span<const std::vector<irs::bstring>> expanded) {
+  irs::ExpandedTerms parts;
+  for (const auto& part : expanded) {
+    auto& terms = parts.emplace_back(TestAlloc());
+    for (const auto& term : part) {
+      terms.emplace_back(term, TestAlloc());
+    }
+  }
+  return parts;
+}
+
 template<typename Words>
 Outcome Check(const irs::ByPhraseOptions& phrase, std::string_view text,
               bool count, std::optional<PhraseMatch> match,
               std::span<const std::vector<irs::bstring>> expanded) {
-  irs::CompiledPhrase compiled{phrase, {expanded.begin(), expanded.end()}, {}};
+  irs::CompiledPhrase compiled{phrase, Expanded(expanded), {}, TestAlloc()};
   Force(compiled, match);
   irs::PhraseCheck check{compiled, TextOf<Words>(), count};
   irs::PhraseVerdict verdict;
@@ -566,7 +578,7 @@ TEST(PhraseCheckTest, empty_value_matches_nothing) {
 TEST(PhraseCheckTest, routes) {
   const auto mode = [&](const irs::ByPhraseOptions& phrase,
                         std::optional<PhraseMatch> match = {}) {
-    irs::CompiledPhrase compiled{phrase, {}, {}};
+    irs::CompiledPhrase compiled{phrase, {}, {}, TestAlloc()};
     Force(compiled, match);
     return RouteOf(compiled);
   };
@@ -587,7 +599,7 @@ TEST(PhraseCheckTest, routes) {
   PushTerm(wide, "a", 0, 0);
   PushTerm(wide, "b", 1, 70);
   EXPECT_EQ(PhraseMatch::Anchor, mode(wide));
-  const irs::CompiledPhrase compiled{wide, {}, {}};
+  const irs::CompiledPhrase compiled{wide, {}, {}, TestAlloc()};
   EXPECT_FALSE(compiled.automaton);
 }
 
@@ -596,18 +608,18 @@ TEST(PhraseCheckTest, anchor_is_the_rarest_word) {
   const irs::PhraseWordStat stats[] = {{.docs = 10, .freq = 50},
                                        {.docs = 10, .freq = 12},
                                        {.docs = 4, .freq = 40}};
-  const irs::CompiledPhrase compiled{phrase, {}, stats};
+  const irs::CompiledPhrase compiled{phrase, {}, stats, TestAlloc()};
   ASSERT_TRUE(compiled.anchor);
   EXPECT_EQ(1U, compiled.anchor->slot);
   auto sloppy = phrase;
   sloppy.set_slop(1);
   EXPECT_EQ(PhraseMatch::Positions,
-            RouteOf(irs::CompiledPhrase{sloppy, {}, stats}));
+            RouteOf(irs::CompiledPhrase{sloppy, {}, stats, TestAlloc()}));
   irs::ByPhraseOptions stacked;
   PushTerm(stacked, "a", 0, 0);
   PushTerm(stacked, "b", 0, 0);
   EXPECT_EQ(PhraseMatch::Positions,
-            RouteOf(irs::CompiledPhrase{stacked, {}, stats}));
+            RouteOf(irs::CompiledPhrase{stacked, {}, stats, TestAlloc()}));
 }
 
 TEST(PhraseCheckTest, standalone_parts) {
@@ -645,7 +657,7 @@ TEST(PhraseCheckTest, stacked_parts_check_positions) {
   irs::ByPhraseOptions phrase;
   PushTerm(phrase, "red", 0, 0);
   PushTerm(phrase, "car", 0, 0);
-  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  const irs::CompiledPhrase compiled{phrase, {}, {}, TestAlloc()};
   EXPECT_EQ(PhraseMatch::Positions, RouteOf(compiled));
   EXPECT_EQ(1U, Verify<StackedWords>(phrase, "a red|car b").freq);
   EXPECT_FALSE(Matches<StackedWords>(phrase, "a red car"));
@@ -654,7 +666,7 @@ TEST(PhraseCheckTest, stacked_parts_check_positions) {
 TEST(PhraseCheckTest, shingle_parts_check_the_words_they_add) {
   const auto phrase = QuickBrownFoxShingles();
   EXPECT_TRUE(irs::IsStandalone(phrase));
-  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  const irs::CompiledPhrase compiled{phrase, {}, {}, TestAlloc()};
   EXPECT_EQ(PhraseMatch::Anchor, RouteOf(compiled));
   ASSERT_EQ(3U, compiled.slots.size());
   for (uint32_t slot = 1; slot != 3; ++slot) {
@@ -698,7 +710,8 @@ TEST(PhraseCheckTest, duplicate_expanded_terms_list_their_slot_once) {
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
   const std::vector<std::vector<irs::bstring>> expanded{
     {}, {irs::bstring{Bytes("brown")}, irs::bstring{Bytes("brown")}}};
-  const irs::CompiledPhrase compiled{phrase, expanded, {}};
+  const irs::CompiledPhrase compiled{
+    phrase, Expanded(expanded), {}, TestAlloc()};
   ASSERT_EQ(2U, compiled.accept.Size());
   compiled.accept.ForEachMapped(
     [](const auto& entry) { EXPECT_EQ(1U, entry.slots.size()); });
@@ -710,7 +723,7 @@ TEST(PhraseCheckTest, sloppy_patterns_skip_separated_words) {
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
   phrase.set_slop(1);
   phrase.set_word_separator(Bytes("_"));
-  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  const irs::CompiledPhrase compiled{phrase, {}, {}, TestAlloc()};
   EXPECT_EQ(PhraseMatch::Positions, RouteOf(compiled));
   irs::PhraseCheck phrase_check{compiled, TextOf<DenseWords>(), true};
   const auto check = [&](std::string_view text) {
@@ -733,7 +746,8 @@ TEST(PhraseCheckTest, anchor_carries_long_terms_across_batches) {
 }
 
 TEST(PhraseCheckTest, json_values_check_the_text_of_strings) {
-  const irs::CompiledPhrase compiled{Phrase("quick brown"), {}, {}};
+  const irs::CompiledPhrase compiled{
+    Phrase("quick brown"), {}, {}, TestAlloc()};
   irs::PhraseCheck check{compiled, TextOf<DenseWords>(), true};
   irs::PhraseVerdict verdict;
   const auto json = duckdb::LogicalType::JSON();
@@ -749,7 +763,8 @@ TEST(PhraseCheckTest, json_values_check_the_text_of_strings) {
 }
 
 TEST(PhraseCheckTest, only_json_typed_values_are_decoded) {
-  const irs::CompiledPhrase compiled{Phrase("quick brown"), {}, {}};
+  const irs::CompiledPhrase compiled{
+    Phrase("quick brown"), {}, {}, TestAlloc()};
   const auto tokens = TextOf<DenseWords>();
   irs::PhraseCheck text{compiled, tokens, true};
   irs::PhraseCheck json{compiled, tokens, true};
@@ -791,7 +806,8 @@ TEST(PhraseCheckTest, json_rows_of_every_kind) {
     data[i] = {kRows[i].data(), static_cast<uint32_t>(kRows[i].size())};
   }
   duckdb::FlatVector::ValidityMutable(rows).SetInvalid(kSqlNull);
-  const irs::CompiledPhrase compiled{Phrase("quick brown"), {}, {}};
+  const irs::CompiledPhrase compiled{
+    Phrase("quick brown"), {}, {}, TestAlloc()};
   irs::PhraseCheck check{compiled, TextOf<DenseWords>(), true};
   check.Bind(rows, std::size(kRows));
   for (size_t i = 0; i != std::size(kRows); ++i) {
@@ -814,7 +830,8 @@ TEST(PhraseCheckTest, array_rows_skip_null_rows_and_elements) {
   rows.SetValue(
     2, pair(duckdb::Value{duckdb::LogicalType::VARCHAR}, "a quick brown"));
   rows.SetValue(3, duckdb::Value{type});
-  const irs::CompiledPhrase compiled{Phrase("quick brown"), {}, {}};
+  const irs::CompiledPhrase compiled{
+    Phrase("quick brown"), {}, {}, TestAlloc()};
   irs::PhraseCheck check{compiled, TextOf<DenseWords>(), true};
   check.Bind(rows, 4);
   EXPECT_NE(0U, check.Check(0).freq);
@@ -1189,7 +1206,7 @@ void ExpectDeferredLikeInline(const Index& index,
                                           irs::StringLayout::kStrings);
   for (const auto match : kMatches) {
     SCOPED_TRACE(MatchName(match));
-    irs::CompiledPhrase compiled{options, {}, stats};
+    irs::CompiledPhrase compiled{options, {}, stats, TestAlloc()};
     Force(compiled, match);
     irs::PhraseCheck check{compiled, options.tokenizer(), false};
     duckdb::DataChunk chunk;
@@ -1671,7 +1688,8 @@ TEST(TokenPhraseIndexTest, standalone_patterns_skip_shingles) {
     phrase,
     {},
     irs::PhraseWordStats(phrase, index.Reader(), kPlainId,
-                         irs::StringLayout::kStrings)};
+                         irs::StringLayout::kStrings),
+    TestAlloc()};
   irs::PhraseCheck phrase_check{compiled, TextOf<DenseWords>(), true};
   const auto check = [&](std::string_view text) {
     irs::PhraseVerdict verdict;
@@ -1825,7 +1843,7 @@ TEST(TokenPhraseIndexTest, table_filters_narrow_count_and_top) {
     std::vector<irs::ScoreDoc> hits(tests::kTop);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
-    irs::LoserScoreCollector collector{threshold, hits};
+    irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
     top->Run(kFirst, end, collector);
     EXPECT_EQ(2U, collector.TotalMatches());
     EXPECT_EQ(2U, collector.AcceptedCount());
@@ -1844,7 +1862,7 @@ Top TopOf(const Index& index, const irs::Filter& filter,
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{threshold, hits};
+  irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
   for (size_t i = 0; i != prepared.size(); ++i) {
     const auto* query = prepared.Query(i);
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {

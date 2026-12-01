@@ -722,7 +722,7 @@ class AlpCompressionState {
                       ColumnDataCheckpointData& checkpoint_data,
                       AlpAnalyzeState<T>& analyze_state)
     : _checkpoint_data{checkpoint_data},
-      _segment{codec, checkpoint_data},
+      _segment{codec, checkpoint_data.type, checkpoint_data.alloc},
       _compression_data{checkpoint_data.alloc} {
     _compression_data.best_k_combinations =
       std::move(analyze_state.compression_data.best_k_combinations);

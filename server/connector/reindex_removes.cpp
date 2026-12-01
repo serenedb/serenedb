@@ -181,9 +181,7 @@ template<typename T>
 class KeyHalf {
  public:
   KeyHalf(const irs::ColumnReader& column, irs::ReadContext& ctx)
-    : _column{column},
-      _state{column.InitScan(ctx)},
-      _scratch{column.Type(), ctx.Allocator()} {}
+    : _column{column}, _state{column.InitScan(ctx)}, _scratch{column.Type()} {}
 
   template<typename Visit>
   void Read(uint64_t first, uint64_t count, const Visit& visit) {
@@ -340,7 +338,7 @@ class SegmentRemoves {
 }  // namespace
 
 irs::DocRemovalBuilder ResolveRemoves(
-  irs::MemoryBudget& parent, const irs::CompositeReader& snapshot,
+  irs::TrackedAllocator<> account, const irs::CompositeReader& snapshot,
   std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
   std::span<const std::pair<uint64_t, int64_t>> eq_rows) {
@@ -358,7 +356,7 @@ irs::DocRemovalBuilder ResolveRemoves(
   if (deletes.Empty()) {
     return removal;
   }
-  irs::LocalBudget budget{parent};
+  irs::LocalBudget budget{account};
   for (uint32_t index = 0; index != snapshot.size(); ++index) {
     SegmentRemoves{deletes, index, removal, irs::TrackedAllocator<>{budget}}
       .Resolve(snapshot[index]);

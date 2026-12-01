@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -187,8 +186,7 @@ TEST_P(PerNodeScorerTest, an_unscored_node_keeps_the_callers_scorer_out) {
   auto term = ScoredTerm("cat", raw_boost);
   ASSERT_EQ(&raw_boost, term->GetScorer());
 
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats_arena{allocator};
+  irs::StatsArena stats_arena;
 
   // The node's own scorer wins for its whole subtree.
   auto scored = term->MakeCollector(raw_tf, stats_arena, 1);

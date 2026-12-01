@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -157,7 +156,7 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Either(lhs, rhs);
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::PreparedCollector collector{*filter, kScorer, stats, 1};
   irs::QueryMemory query_memory;
   irs::PlanMemory plan_memory;

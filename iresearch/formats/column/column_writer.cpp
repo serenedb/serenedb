@@ -26,6 +26,7 @@
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/bitpacking.hpp>
 #include <duckdb/common/types.hpp>
+#include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
@@ -45,9 +46,9 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/codecs/seal_bound.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -150,176 +151,6 @@ codecs::CodecType ForcedBySetting(const duckdb::DBConfig& config) {
   const auto type = codecs::FindCodec(
     duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config));
   return type == codecs::kNoCodec ? codecs::CodecType::Auto : type;
-}
-
-constexpr uint64_t kNestedPerElement = 16;
-
-using SealLeaves = TrackedVector<codecs::SealLeaf>;
-
-codecs::SealLeaf& NextLeaf(SealLeaves& leaves, size_t& at,
-                           duckdb::PhysicalType physical) {
-  if (at == leaves.size()) {
-    leaves.push_back({.physical = physical});
-  }
-  SDB_ASSERT(leaves[at].physical == physical);
-  return leaves[at++];
-}
-
-uint64_t StringBytes(const duckdb::Vector& vec) {
-  uint64_t bytes = 0;
-  for (const auto entry : vec.ValidValues<duckdb::string_t>()) {
-    bytes += entry.GetValue().GetSize();
-  }
-  return bytes;
-}
-
-void CollectLeaves(const duckdb::LogicalType& type, const duckdb::Vector& vec,
-                   uint64_t count, SealLeaves& leaves, size_t& at) {
-  NextLeaf(leaves, at, duckdb::PhysicalType::BIT).rows += count;
-  if (type.id() == duckdb::LogicalTypeId::VARIANT) {
-    auto& leaf = NextLeaf(leaves, at, duckdb::PhysicalType::VARCHAR);
-    leaf.rows += count;
-    leaf.heap += vec.GetAllocationSize();
-    return;
-  }
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT: {
-      const auto& children = duckdb::StructType::GetChildTypes(type);
-      const auto& entries = duckdb::StructVector::GetEntries(vec);
-      for (size_t i = 0; i < children.size(); ++i) {
-        CollectLeaves(children[i].second, entries[i], count, leaves, at);
-      }
-      return;
-    }
-    case duckdb::PhysicalType::LIST:
-      NextLeaf(leaves, at, duckdb::PhysicalType::LIST).rows += count;
-      CollectLeaves(duckdb::ListType::GetChildType(type),
-                    duckdb::ListVector::GetChild(vec),
-                    duckdb::ListVector::GetListSize(vec), leaves, at);
-      return;
-    case duckdb::PhysicalType::ARRAY:
-      CollectLeaves(duckdb::ArrayType::GetChildType(type),
-                    duckdb::ArrayVector::GetChild(vec),
-                    count * duckdb::ArrayType::GetSize(type), leaves, at);
-      return;
-    default: {
-      auto& leaf = NextLeaf(leaves, at, type.InternalType());
-      leaf.rows += count;
-      if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
-        leaf.heap += StringBytes(vec);
-      }
-      return;
-    }
-  }
-}
-
-uint64_t StoredBytes(std::span<const ColumnReader* const> columns) {
-  uint64_t bytes = 0;
-  for (const auto* column : columns) {
-    for (const auto& block : column->DataBlocks()) {
-      bytes += block.byte_size;
-    }
-  }
-  return bytes;
-}
-
-uint64_t StringBytesOf(std::span<const ColumnReader* const> columns,
-                       uint64_t rows) {
-  uint64_t longest = 0;
-  for (const auto* column : columns) {
-    const auto& stats = column->MergedStatistics();
-    if (stats.GetStatsType() != duckdb::StatisticsType::STRING_STATS ||
-        !duckdb::StringStats::HasMaxStringLength(stats)) {
-      return StoredBytes(columns);
-    }
-    longest =
-      std::max<uint64_t>(longest, duckdb::StringStats::MaxStringLength(stats));
-  }
-  return rows * longest;
-}
-
-void CollectSourceLeaves(const duckdb::LogicalType& type,
-                         std::span<const ColumnReader* const> columns,
-                         uint64_t rows, SealLeaves& leaves, size_t& at) {
-  NextLeaf(leaves, at, duckdb::PhysicalType::BIT).rows += rows;
-  if (type.id() == duckdb::LogicalTypeId::VARIANT) {
-    auto& leaf = NextLeaf(leaves, at, duckdb::PhysicalType::VARCHAR);
-    leaf.rows += rows;
-    leaf.heap += StoredBytes(columns);
-    return;
-  }
-  TrackedVector<const ColumnReader*> children{leaves.get_allocator()};
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT: {
-      const auto& fields = duckdb::StructType::GetChildTypes(type);
-      for (size_t i = 0; i < fields.size(); ++i) {
-        children.clear();
-        for (const auto* column : columns) {
-          if (i < column->StructFieldCount()) {
-            children.push_back(&column->StructField(i));
-          }
-        }
-        CollectSourceLeaves(fields[i].second, children, rows, leaves, at);
-      }
-      return;
-    }
-    case duckdb::PhysicalType::LIST: {
-      NextLeaf(leaves, at, duckdb::PhysicalType::LIST).rows += rows;
-      uint64_t elements = 0;
-      for (const auto* column : columns) {
-        if (const auto* child = column->Child()) {
-          children.push_back(child);
-          elements += child->RowCount();
-        }
-      }
-      CollectSourceLeaves(duckdb::ListType::GetChildType(type), children,
-                          elements, leaves, at);
-      return;
-    }
-    case duckdb::PhysicalType::ARRAY:
-      for (const auto* column : columns) {
-        if (const auto* child = column->Child()) {
-          children.push_back(child);
-        }
-      }
-      CollectSourceLeaves(duckdb::ArrayType::GetChildType(type), children,
-                          rows * duckdb::ArrayType::GetSize(type), leaves, at);
-      return;
-    default: {
-      auto& leaf = NextLeaf(leaves, at, type.InternalType());
-      leaf.rows += rows;
-      if (type.InternalType() == duckdb::PhysicalType::VARCHAR) {
-        leaf.heap += StringBytesOf(columns, rows);
-      }
-      return;
-    }
-  }
-}
-
-uint64_t LeavesBound(const SealLeaves& leaves, codecs::CodecType forced,
-                     const ColCodecParams& params, bool nested) {
-  uint64_t peak = 0;
-  uint64_t elements = 0;
-  for (const auto& leaf : leaves) {
-    const auto method =
-      forced != codecs::CodecType::Auto && codecs::Writes(forced, leaf.physical)
-        ? forced
-        : codecs::CodecType::Auto;
-    peak = std::max(peak, codecs::SealBytes(leaf, method, params));
-    elements += leaf.rows;
-  }
-  return peak + (nested ? kNestedPerElement * elements : 0);
-}
-
-bool Nested(const duckdb::LogicalType& type) noexcept {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-    case duckdb::PhysicalType::LIST:
-    case duckdb::PhysicalType::ARRAY:
-      return true;
-    default:
-      return type.id() == duckdb::LogicalTypeId::VARIANT;
-  }
 }
 
 struct SharedBlock {
@@ -477,70 +308,6 @@ codecs::CodecType ColumnWriter::SealMethod() const {
            : _options.compression;
 }
 
-uint64_t ColumnWriter::SealBound(const WriteRows& rows) const {
-  SealLeaves leaves{_owner->Allocator()};
-  if (IngestsList()) {
-    leaves.push_back(
-      {.physical = duckdb::PhysicalType::BIT, .rows = rows.count});
-    leaves.push_back(
-      {.physical = duckdb::PhysicalType::LIST, .rows = rows.count});
-  } else {
-    for (const auto& chunk : rows.chunks) {
-      size_t at = 0;
-      CollectLeaves(_type, chunk.data, chunk.count, leaves, at);
-    }
-  }
-  for (size_t i = 0; i < _ingest.size(); ++i) {
-    if (!_ingest[i]) {
-      continue;
-    }
-    const auto& list = IngestsList()
-                         ? _type
-                         : duckdb::StructType::GetChildTypes(_type)[i].second;
-    const auto& element = duckdb::ListType::GetChildType(list);
-    const auto first = leaves.size();
-    _ingest[i]->VisitElements(
-      [&](const duckdb::Vector& vec, duckdb::idx_t count) {
-        size_t at = first;
-        CollectLeaves(element, vec, count, leaves, at);
-      });
-  }
-  return LeavesBound(leaves, SealMethod(), _options.codec_params,
-                     Nested(_type));
-}
-
-uint64_t ColumnWriter::PendingSealBound() const {
-  if (_staged_rows == 0) {
-    return 0;
-  }
-  const std::span<const WriteChunk> chunks{_staged.data(), _staged_chunks};
-  if (!_deferred) {
-    return SealBound({chunks, _staged_rows});
-  }
-  const size_t per_seal = std::max<size_t>(
-    1, size_t{_options.row_group_size} / size_t{STANDARD_VECTOR_SIZE});
-  uint64_t bound = 0;
-  for (size_t begin = 0; begin < chunks.size(); begin += per_seal) {
-    WriteRows slice{
-      chunks.subspan(begin, std::min(per_seal, chunks.size() - begin))};
-    for (const auto& chunk : slice.chunks) {
-      slice.count += chunk.count;
-    }
-    bound = std::max(bound, SealBound(slice));
-  }
-  return bound;
-}
-
-uint64_t SealBoundOf(const duckdb::LogicalType& type,
-                     std::span<const ColumnReader* const> columns,
-                     uint64_t rows, codecs::CodecType forced,
-                     const ColCodecParams& params, TrackedAllocator<> alloc) {
-  SealLeaves leaves{alloc};
-  size_t at = 0;
-  CollectSourceLeaves(type, columns, rows, leaves, at);
-  return LeavesBound(leaves, forced, params, Nested(type));
-}
-
 bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows, codecs::CodecType method,
                             codecs::ColumnTuning& tuning,
@@ -623,7 +390,7 @@ void ColumnWriter::SealNestedValidity(const WriteRows& rows, bool skip_validity,
 void ColumnWriter::SealStruct(
   const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
   ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const std::unique_ptr<ListIngest>> ingest) {
+  std::span<const TrackedUniquePtr<ListIngest>> ingest) {
   const auto& child_types = duckdb::StructType::GetChildTypes(type);
   SealNestedValidity(rows, skip_validity, child_types.size(), meta, state);
   for (size_t i = 0; i < child_types.size(); ++i) {
@@ -755,18 +522,17 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   }
 
   const auto alloc = SealAllocator();
-  MemoryCharge shredded_charge{alloc};
   TrackedVector<duckdb::Vector> shredded_hold{alloc};
   shredded_hold.reserve(rows.chunks.size());
   TrackedVector<WriteChunk> unshredded_chunks{alloc};
   TrackedVector<WriteChunk> shredded_chunks{alloc};
   unshredded_chunks.reserve(rows.chunks.size());
   shredded_chunks.reserve(rows.chunks.size());
+  auto& buffers = duckdb::BufferAllocator::Get(_owner->Database());
   for (auto& c : rows.chunks) {
-    auto& shredded_out = shredded_hold.emplace_back(shredded_type, c.count);
+    auto& shredded_out = shredded_hold.emplace_back(
+      duckdb::VectorCache{buffers, shredded_type, c.count});
     duckdb::VariantColumnData::ShredVariantData(c.data, shredded_out, c.count);
-    shredded_charge.Resize(shredded_charge.Bytes() +
-                           shredded_out.GetAllocationSize());
     auto& shred_entries = duckdb::StructVector::GetEntries(shredded_out);
     SDB_ASSERT(shred_entries.size() == 2);
     unshredded_chunks.push_back(RefChunk(shred_entries[0], c.count));
@@ -790,7 +556,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
 void ColumnWriter::SealColumn(
   const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
   ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const std::unique_ptr<ListIngest>> ingest) {
+  std::span<const TrackedUniquePtr<ListIngest>> ingest) {
   Claim(meta, type);
   if (type.id() == duckdb::LogicalTypeId::VARIANT) {
     SealVariant(type, rows, skip_validity, meta, state);
@@ -834,10 +600,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
-    _staged_charge{owner.Allocator()},
-    _null_pad_charge{owner.Allocator()},
-    _deferred{deferred},
-    _distinct_charge{owner.Allocator()} {
+    _deferred{deferred} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
@@ -855,8 +618,9 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     return;
   }
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
-    _ingest.emplace_back(std::make_unique<ListIngest>(_owner->Allocator(), _type,
-                                                      /*borrow=*/false));
+    const auto alloc = _owner->Allocator();
+    _ingest.emplace_back(
+      MakeTrackedUnique<ListIngest>(alloc, alloc, _type, /*borrow=*/false));
     return;
   }
   if (_type.id() != duckdb::LogicalTypeId::STRUCT) {
@@ -868,9 +632,9 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
       continue;
     }
     _ingest.resize(fields.size());
-    _ingest[i] =
-      std::make_unique<ListIngest>(_owner->Allocator(), fields[i].second,
-                                   /*borrow=*/false);
+    const auto alloc = _owner->Allocator();
+    _ingest[i] = MakeTrackedUnique<ListIngest>(alloc, alloc, fields[i].second,
+                                               /*borrow=*/false);
   }
 }
 
@@ -885,11 +649,10 @@ WriteChunk& ColumnWriter::OpenChunk() {
   }
   if (_staged_chunks == _staged.size()) {
     auto& cache = _staged_caches.emplace_back(
-      duckdb::Allocator::DefaultAllocator(),
+      duckdb::BufferAllocator::Get(_owner->Database()),
       IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
       STANDARD_VECTOR_SIZE);
-    const auto& data = _staged.emplace_back(duckdb::Vector{cache}, 0).data;
-    _staged_charge.Resize(_staged_charge.Bytes() + data.GetAllocationSize());
+    _staged.push_back(WriteChunk{duckdb::Vector{cache}, 0});
   }
   auto& chunk = _staged[_staged_chunks];
   chunk.data.ResetFromCache(_staged_caches[_staged_chunks]);
@@ -1018,11 +781,16 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
   }
   if (!_null_pad) {
     _null_pad = std::make_unique<duckdb::Vector>(
-      _type, STANDARD_VECTOR_SIZE,
-      duckdb::VectorDataInitialization::ZERO_INITIALIZE);
+      duckdb::VectorCache{duckdb::BufferAllocator::Get(_owner->Database()),
+                          _type, STANDARD_VECTOR_SIZE});
+    if (const auto physical = _type.InternalType();
+        physical != duckdb::PhysicalType::STRUCT &&
+        physical != duckdb::PhysicalType::ARRAY) {
+      std::memset(duckdb::FlatVector::GetDataMutable(*_null_pad), 0,
+                  STANDARD_VECTOR_SIZE * duckdb::GetTypeIdSize(physical));
+    }
     duckdb::FlatVector::ValidityMutable(*_null_pad)
       .SetAllInvalid(STANDARD_VECTOR_SIZE);
-    _null_pad_charge.Resize(_null_pad->GetAllocationSize());
   }
   while (current < target_row) {
     const auto n =
@@ -1174,7 +942,7 @@ void ColumnWriter::DecodeRows(const ColumnReader& column, ReadContext& source,
   if (first != 0) {
     column.Skip(state, first);
   }
-  ColumnReader::VectorScratch scratch{column.Type(), source.Allocator()};
+  ColumnReader::VectorScratch scratch{column.Type()};
   for (uint64_t done = 0; done < count;) {
     const auto take = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(count - done, STANDARD_VECTOR_SIZE));
@@ -1317,7 +1085,6 @@ void ColumnWriter::SealRowGroup() {
       UpdateDistinct(*_meta.distinct, _options.distinct, chunk.data,
                      chunk.count, _distinct_hashes);
     }
-    _distinct_charge.Resize(_distinct_hashes.GetAllocationSize());
   }
   const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
   _global_method = ForcedBySetting(config);
@@ -1357,7 +1124,6 @@ void ColumnWriter::Finish() {
   SealRowGroup();
   _staged.clear();
   _staged_caches.clear();
-  _staged_charge.Resize(0);
 }
 
 std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
@@ -1400,8 +1166,9 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     duckdb::Vector& hashes) {
   SDB_ASSERT(mode != DistinctStats::None);
   if (!hashes.GetBufferRef()) {
-    hashes.Initialize(duckdb::VectorDataInitialization::UNINITIALIZED,
-                      STANDARD_VECTOR_SIZE);
+    hashes.ResetFromCache(duckdb::VectorCache{
+      duckdb::BufferAllocator::Get(DuckDBEngine::Instance().instance()),
+      hashes.GetType(), STANDARD_VECTOR_SIZE});
   }
   if (mode == DistinctStats::Exact) {
     distinct.Update(values, count, hashes);

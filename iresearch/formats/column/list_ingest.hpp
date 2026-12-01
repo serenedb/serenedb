@@ -151,7 +151,6 @@ class ListKeys {
 };
 
 struct ListParts {
-  MemoryCharge copied;
   TrackedVector<uint64_t> codes;
   TrackedVector<uint64_t> ends;
   TrackedVector<WriteChunk> elems;
@@ -174,17 +173,6 @@ class ListIngest {
 
   ListParts Take();
 
-  template<typename Visit>
-  void VisitElements(Visit&& visit) const {
-    for (const auto& chunk : _elems) {
-      visit(chunk.data, chunk.count);
-    }
-    if (_tail) {
-      visit(duckdb::ListVector::GetChild(*_tail),
-            duckdb::ListVector::GetListSize(*_tail));
-    }
-  }
-
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kNoCode = std::numeric_limits<uint64_t>::max();
@@ -199,8 +187,6 @@ class ListIngest {
   void Reset(uint64_t code_base, uint64_t running);
 
   duckdb::Vector& Tail();
-
-  void ChargeTail();
 
   void FlushTail();
 
@@ -255,8 +241,6 @@ class ListIngest {
   uint32_t _prev = kNoRep;
   TrackedVector<uint64_t> _codes;
   TrackedVector<uint64_t> _ends;
-  MemoryCharge _copied;
-  uint64_t _flushed = 0;
   TrackedVector<WriteChunk> _elems;
   std::optional<duckdb::Vector> _tail;
   ListKeys _keys;

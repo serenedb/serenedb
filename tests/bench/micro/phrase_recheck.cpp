@@ -65,6 +65,7 @@
 
 #include "index/test_index_writer.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -251,7 +252,7 @@ const Index& IndexOf(size_t dictionary) {
 std::string Analyze(irs::analysis::Tokenizer& tokenizer,
                     std::string_view word) {
   irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<irs::TokenLayout::Terms> tokens;
+  irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   analyzer.Analyze(
     tokenizer,
     duckdb::string_t{word.data(), static_cast<uint32_t>(word.size())}, tokens);
@@ -347,7 +348,7 @@ uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
 
 double Scored(const irs::CompositeReader& reader, const irs::Filter& filter,
               uint64_t& hits) {
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::PreparedCollector collector{filter, Bm25(), stats, 1};
   irs::QueryMemory query_memory;
   irs::PlanMemory plan_memory;

@@ -23,6 +23,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/helper.hpp>
 #include <duckdb/storage/arena_allocator.hpp>
 #include <memory>
 #include <type_traits>
@@ -70,6 +71,10 @@ class MemoryArena {
   template<typename T>
   T* Allocate(size_t count) {
     return static_cast<T*>(Allocate(count * sizeof(T), alignof(T)));
+  }
+
+  void ShrinkLast(size_t bytes) noexcept {
+    _arena.ShrinkHead(duckdb::AlignValue<duckdb::idx_t>(bytes));
   }
 
   template<typename Base, typename Derived = Base, typename... Args>
@@ -133,10 +138,9 @@ using ArenaVector = std::vector<T, ArenaStlAllocator<T>>;
 
 class QueryMemory {
  public:
-  explicit QueryMemory(MemoryBudget& parent = gRootBudget)
-    : _budget{parent},
-      _queries{TrackedAllocator<>{_budget}},
-      _scratch{TrackedAllocator<>{_budget}} {}
+  QueryMemory() : _queries{Allocator()}, _scratch{Allocator()} {}
+  explicit QueryMemory(TrackedAllocator<> account)
+    : _budget{account}, _queries{Allocator()}, _scratch{Allocator()} {}
 
   QueryMemory(const QueryMemory&) = delete;
   QueryMemory& operator=(const QueryMemory&) = delete;
@@ -150,9 +154,9 @@ class QueryMemory {
 
   MemoryArena& Scratch() noexcept { return _scratch; }
 
-  TrackedAllocator<> Allocator() noexcept { return TrackedAllocator<>{_budget}; }
-
-  void Bind(MemoryBudget& parent) { _budget.Rebind(parent); }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
 
   void Rewind() noexcept {
     _queries.Rewind();
@@ -167,10 +171,9 @@ class QueryMemory {
 
 class PlanMemory {
  public:
-  explicit PlanMemory(MemoryBudget& parent = gRootBudget)
-    : _budget{parent},
-      _nodes{TrackedAllocator<>{_budget}},
-      _scratch{TrackedAllocator<>{_budget}} {}
+  PlanMemory() : _nodes{Allocator()}, _scratch{Allocator()} {}
+  explicit PlanMemory(TrackedAllocator<> account)
+    : _budget{account}, _nodes{Allocator()}, _scratch{Allocator()} {}
 
   PlanMemory(const PlanMemory&) = delete;
   PlanMemory& operator=(const PlanMemory&) = delete;
@@ -184,9 +187,9 @@ class PlanMemory {
 
   MemoryArena& Scratch() noexcept { return _scratch; }
 
-  TrackedAllocator<> Allocator() noexcept { return TrackedAllocator<>{_budget}; }
-
-  void Bind(MemoryBudget& parent) { _budget.Rebind(parent); }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
 
   void Rewind() noexcept {
     _nodes.Rewind();

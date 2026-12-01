@@ -52,11 +52,11 @@ enum class CodebookUse : uint8_t {
 };
 
 inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
-  MemoryBudget& parent, const CentroidsTree& ivf,
+  TrackedAllocator<> alloc, const CentroidsTree& ivf,
   duckdb::InputFileReader& idx_in, VectorQuantization quant, uint32_t d,
   VectorMetric metric, std::span<const float> query, CodebookUse use) {
   idx_in.Seek(ivf.QuantStatsOffset());
-  auto quant_stats = ReadQuantizerStats(parent, idx_in, quant, d, metric);
+  auto quant_stats = ReadQuantizerStats(alloc, idx_in, quant, d, metric);
   if (!quant_stats) {
     return nullptr;
   }
@@ -90,9 +90,8 @@ inline bool PrepareVectorState(
     query = normalized_query;
   }
 
-  auto codebook =
-    ReadQuantizerCodebook(ctx.memory.Allocator().Budget().Parent(), ivf, idx_in,
-                          opts.quant, d, opts.metric, query, use);
+  auto codebook = ReadQuantizerCodebook(ctx.memory.Allocator(), ivf, idx_in,
+                                        opts.quant, d, opts.metric, query, use);
   if (!codebook) {
     return false;
   }

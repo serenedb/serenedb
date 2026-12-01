@@ -39,7 +39,8 @@ bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
                        irs::bstring& out) {
   const auto& text = duckdb::StringValue::Get(value);
   irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens tokens;
+  irs::LocalBudget budget;
+  irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, text, tokens)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

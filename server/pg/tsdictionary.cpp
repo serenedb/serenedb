@@ -103,7 +103,7 @@ uint32_t ParseKeepMark(std::string_view item) {
       mark = 0;
     }
   } else {
-    std::vector<uint32_t> chars;
+    duckdb::text::CodePoints chars;
     duckdb::text::DecodeUtf8(item, chars);
     if (chars.size() == 1) {
       mark = chars[0];

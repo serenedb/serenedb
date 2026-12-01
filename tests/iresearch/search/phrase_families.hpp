@@ -273,7 +273,7 @@ class FamilyIndex {
         std::vector<irs::ScoreDoc> hits(kTop);
         std::atomic<irs::score_t> threshold{
           std::numeric_limits<irs::score_t>::lowest()};
-        irs::LoserScoreCollector collector{threshold, hits};
+        irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
         top->Run(irs::doc_limits::min(), end, collector);
         out.top_total += collector.TotalMatches();
         for (size_t j = 0; j != collector.AcceptedCount(); ++j) {

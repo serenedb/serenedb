@@ -24,8 +24,9 @@
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked_hash.hpp>
 #include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <variant>
@@ -57,9 +58,10 @@ struct FilterEntry {
 struct FieldState {
   const irs::TermReader* reader = nullptr;
   std::unique_ptr<irs::PlanMemory> memory = std::make_unique<irs::PlanMemory>();
-  std::vector<FilterEntry> entries;
-  irs::containers::FlatHashSet<const irs::PostingMeta*> seen_cookies;
-  std::vector<irs::offsets::Range> scratch;
+  irs::TrackedVector<FilterEntry> entries{memory->Allocator()};
+  irs::containers::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies{
+    memory->Allocator()};
+  irs::TrackedVector<irs::offsets::Range> scratch{memory->Allocator()};
 
   void Clear() noexcept {
     reader = nullptr;

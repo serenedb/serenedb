@@ -972,7 +972,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   store.ResetRequests();
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
   irs::SegmentMeta meta;
-  irs::LocalBudget budget{irs::gRootBudget};
+  irs::LocalBudget budget;
   irs::MergeWriter merger{merged.Db(), merged.Fs(), merged.Root(),
                           irs::SegmentWriterOptions{},
                           irs::TrackedAllocator<>{budget}};

@@ -41,7 +41,7 @@ struct AnnBuildEnv {
 void FanOut(const AnnBuildEnv* env, size_t tasks,
             absl::FunctionRef<void(size_t)> task);
 
-void FanOut(const AnnBuildEnv* env, MemoryBudget& parent, size_t tasks,
+void FanOut(const AnnBuildEnv* env, TrackedAllocator<> alloc, size_t tasks,
             absl::FunctionRef<void(size_t, TrackedAllocator<>)> task);
 
 inline auto AnnParallelFor(const AnnBuildEnv* env) {

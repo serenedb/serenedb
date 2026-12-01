@@ -171,7 +171,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     irs::IndexWriter::Transaction trx;
     uint64_t id = 0;
   };
-  Piece StartPiece(irs::MemoryBudget& memory);
+  Piece StartPiece();
   void WriteOut();
   void PiecesAdded() noexcept;
   uint64_t PieceBytes() const noexcept {
@@ -190,11 +190,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   void SyncSegments() const;
   bool RewriteDirtiest();
 
-  irs::IndexWriter::Transaction GetTransaction(irs::MemoryBudget& memory) {
+  irs::IndexWriter::Transaction GetTransaction() {
     SDB_ASSERT(_writer);
-    auto trx = _writer->GetBatch();
-    trx.SetMemory(memory);
-    return trx;
+    return _writer->GetBatch();
   }
 
   void StartTasks();

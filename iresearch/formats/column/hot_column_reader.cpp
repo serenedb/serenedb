@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <duckdb/common/operator/comparison_operators.hpp>
+#include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
@@ -265,7 +266,9 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       if (!pending) {
         capacity = static_cast<duckdb::idx_t>(
           std::min<uint64_t>(left, STANDARD_VECTOR_SIZE));
-        pending.emplace(duckdb::Vector{type, capacity}, 0);
+        pending.emplace(duckdb::Vector{duckdb::VectorCache{
+                          duckdb::BufferAllocator::Get(db), type, capacity}},
+                        0);
       }
       auto& chunk = *pending;
       const auto take = static_cast<duckdb::idx_t>(
@@ -304,7 +307,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       SDB_ASSERT(part.column->Type() == type && rows <= part.rows);
       ReadContext ctx{db, alloc};
       auto state = part.column->InitScan(ctx);
-      VectorScratch scratch{type, alloc};
+      VectorScratch scratch{type};
       for (uint64_t row = 0; row < rows;) {
         const auto take = static_cast<duckdb::idx_t>(
           std::min<uint64_t>(rows - row, STANDARD_VECTOR_SIZE));
@@ -411,19 +414,15 @@ HotColumnReader::HotColumnReader(
   std::vector<std::unique_ptr<ColumnReader>> children)
   : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
                  std::move(children)},
-    _charge{TrackedAllocator<>{_budget}},
     _chunks{std::move(chunks)} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);
   uint64_t rows = 0;
-  uint64_t bytes = _starts.capacity() * sizeof(uint64_t);
   _starts.push_back(rows);
   for (const auto& chunk : _chunks) {
     rows += chunk.count;
-    bytes += chunk.data.GetAllocationSize();
     _starts.push_back(rows);
   }
-  _charge.Resize(bytes);
   _row_count = rows;
   if (DataBlocks().empty()) {
     _stats = duckdb::BaseStatistics::CreateUnknown(_type).ToUnique();

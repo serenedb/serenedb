@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <compare>
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 
 namespace tests {
@@ -67,8 +66,7 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
         return segments;
     }
   }();
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  _stats.emplace(allocator);
+  _stats.emplace();
   _collector.emplace(filter, *scorer, *_stats, threads);
   uint32_t seg = 0;
   for (const auto& sub : index) {

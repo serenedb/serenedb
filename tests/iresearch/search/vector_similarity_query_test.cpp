@@ -174,10 +174,9 @@ void AssertQuantizedPath(const ::tests::IndexDir& dir,
   const std::vector<float> query(kDim, 0.f);
   ASSERT_NE(nullptr,
             irs::ReadQuantizerCodebook(
-              irs::gRootBudget, static_cast<const irs::IvfIndex*>(ann)->Tree(),
-              idx_in,
-              irs::VectorQuantization::SQ8, kDim, irs::VectorMetric::L2Sqr,
-              query, irs::CodebookUse::Search));
+              TestAlloc(), static_cast<const irs::IvfIndex*>(ann)->Tree(),
+              idx_in, irs::VectorQuantization::SQ8, kDim,
+              irs::VectorMetric::L2Sqr, query, irs::CodebookUse::Search));
   const auto* postings = segment.field(kVec);
   ASSERT_NE(nullptr, postings);
   ASSERT_NE(irs::IndexFeatures::None,
@@ -334,8 +333,9 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
                                .fetcher = _fetcher,
                                .k = _docs});
     ASSERT_NE(nullptr, ann);
-    irs::ann::SharedFloor floor{_docs};
-    irs::ann::Collector collector{floor, _docs};
+    irs::ann::SharedFloor floor{
+      _docs, std::numeric_limits<irs::score_t>::lowest(), TestAlloc()};
+    irs::ann::Collector collector{floor, _docs, TestAlloc()};
     ann->Run(collector);
     const auto hits = collector.Flush();
     ASSERT_EQ(_docs, hits.size());
@@ -466,8 +466,9 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
       EXPECT_EQ(-x * x, scores[i]);
     }
 
-    irs::ann::SharedFloor floor{_docs};
-    irs::ann::Collector collector{floor, _docs};
+    irs::ann::SharedFloor floor{
+      _docs, std::numeric_limits<irs::score_t>::lowest(), TestAlloc()};
+    irs::ann::Collector collector{floor, _docs, TestAlloc()};
     auto ranked = irs::ann::MakeRoot(*query, {.memory = plan_memory,
                                               .scorer = scorer,
                                               .fetcher = _fetcher,

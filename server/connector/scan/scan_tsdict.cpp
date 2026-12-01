@@ -48,8 +48,12 @@ struct TsDictLocalState final : public ScanLocalState {
     Where,
   };
 
-  explicit TsDictLocalState(std::span<const TsDictField> fields) noexcept
-    : fields{fields} {}
+  TsDictLocalState(irs::TrackedAllocator<> account,
+                   std::span<const TsDictField> fields)
+    : ScanLocalState{account},
+      fields{fields},
+      _query_memory{account},
+      _term_memory{account} {}
 
   std::span<const TsDictField> fields;
   CountMode count_mode = CountMode::Meta;
@@ -61,12 +65,6 @@ struct TsDictLocalState final : public ScanLocalState {
                           duckdb::idx_t output_start);
   uint32_t LiveDocs(irs::TermIterator& it, bool count_all,
                     uint32_t ordinal = irs::count::TermCounts::kNoOrdinal);
-
-  void BindMemory(irs::MemoryBudget& memory) final {
-    ScanLocalState::BindMemory(memory);
-    _query_memory.Bind(memory);
-    _term_memory.Bind(memory);
-  }
 
   void ReleasePlans() final {
     _live.reset();
@@ -756,7 +754,7 @@ void BuildTsDictFields(ScanGlobalState& g) {
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g) {
-  return duckdb::make_uniq<TsDictLocalState>(g.ts_dict_fields);
+  return duckdb::make_uniq<TsDictLocalState>(g.Account(), g.ts_dict_fields);
 }
 
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,

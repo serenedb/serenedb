@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <duckdb/common/types/selection_vector.hpp>
+#include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
@@ -34,6 +35,7 @@
 
 #include "iresearch/formats/column/list_ingest.tpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 
 namespace irs {
 
@@ -97,11 +99,7 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
 }
 
 void ListKeys::Node::Resize(size_t size) {
-  if (size <= children.size()) {
-    children.erase(children.begin() + static_cast<ptrdiff_t>(size),
-                   children.end());
-    return;
-  }
+  SDB_ASSERT(children.empty() || children.size() == size);
   children.reserve(size);
   while (children.size() < size) {
     children.push_back(Empty(children.get_allocator()));
@@ -115,7 +113,6 @@ ListIngest::ListIngest(TrackedAllocator<> alloc,
     _borrow{borrow},
     _codes{alloc},
     _ends{alloc},
-    _copied{alloc},
     _elems{alloc},
     _keys{alloc},
     _heads{alloc},
@@ -176,7 +173,6 @@ ListParts ListIngest::Take() {
     std::exchange(_ends, TrackedVector<uint64_t>{_ends.get_allocator()});
   FlushTail();
   ListParts out{
-    .copied = std::move(_copied),
     .codes = std::move(codes),
     .ends = std::move(ends),
     .elems = std::move(_elems),
@@ -185,7 +181,6 @@ ListParts ListIngest::Take() {
     .next_code = _next_code,
     .running = _running,
   };
-  _flushed = 0;
   _elems.clear();
   Forget();
   Reset(_next_code, _running);
@@ -207,7 +202,9 @@ void ListIngest::Reset(uint64_t code_base, uint64_t running) {
 
 duckdb::Vector& ListIngest::Tail() {
   if (!_tail) {
-    _tail.emplace(duckdb::LogicalType::LIST(_child_type), 0);
+    _tail.emplace(duckdb::VectorCache{
+      duckdb::BufferAllocator::Get(DuckDBEngine::Instance().instance()),
+      duckdb::LogicalType::LIST(_child_type), 1});
   }
   return *_tail;
 }
@@ -218,12 +215,7 @@ void ListIngest::FlushTail() {
   }
   SliceChunks(_elems, duckdb::ListVector::GetChildMutable(*_tail), 0,
               duckdb::ListVector::GetListSize(*_tail));
-  _flushed += _tail->GetAllocationSize();
   _tail.reset();
-}
-
-void ListIngest::ChargeTail() {
-  _copied.Resize(_flushed + _tail->GetAllocationSize());
 }
 
 void ListIngest::AddRows(const duckdb::UnifiedVectorFormat& parent,
@@ -334,7 +326,6 @@ void ListIngest::AppendRange(const duckdb::Vector& child, uint64_t begin,
                              static_cast<duckdb::idx_t>(begin + length)};
   duckdb::ImmutableStrings::Append(Tail(), range,
                                    static_cast<duckdb::idx_t>(length));
-  ChargeTail();
 }
 
 bool ListIngest::TrackSource(const duckdb::Vector& vec) {
@@ -368,7 +359,6 @@ void ListIngest::Store(const duckdb::Vector& child) {
   const duckdb::Vector picked{
     child, duckdb::SelectionVector{_picked.data(), count}, count};
   duckdb::ImmutableStrings::Append(tail, picked, count);
-  ChargeTail();
   for (const auto& fresh : _fresh) {
     if (fresh.rep == kNoRep) {
       continue;

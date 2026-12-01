@@ -272,20 +272,20 @@ void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
 void FollowPatch(const TableState& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
-                 std::vector<UnitPatch>& out) {
+                 std::vector<UnitPatch>& out, irs::TrackedAllocator<> alloc) {
   const auto* moved = FindUnit(state, id) ? nullptr : FindMoved(state, id);
   if (!moved) {
     AddUnitPatch(out, id, field, type, rows, values);
     return;
   }
-  std::vector<irs::MappedRow> mapped;
+  irs::TrackedVector<irs::MappedRow> mapped{alloc};
   for (const auto& map : moved->maps) {
     mapped.clear();
     irs::MapRows(map, rows, mapped);
     if (mapped.empty()) {
       continue;
     }
-    std::vector<uint64_t> target_rows;
+    irs::TrackedVector<uint64_t> target_rows{alloc};
     target_rows.reserve(mapped.size());
     duckdb::SelectionVector sel{mapped.size()};
     for (size_t k = 0; k < mapped.size(); ++k) {
@@ -293,7 +293,8 @@ void FollowPatch(const TableState& state, uint64_t id, irs::field_id field,
       sel.set_index(k, mapped[k].index);
     }
     const duckdb::Vector picked{values, sel, mapped.size()};
-    FollowPatch(state, map.target, field, type, target_rows, picked, out);
+    FollowPatch(state, map.target, field, type, target_rows, picked, out,
+                alloc);
   }
 }
 
@@ -309,6 +310,8 @@ bool PatchesCurrent(const TableState& state,
 
 std::vector<UnitPatch> FollowPatches(const TableState& state,
                                      std::vector<UnitPatch> patches) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   std::vector<UnitPatch> result;
   std::vector<UnitPatch> next;
   for (auto& patch : patches) {
@@ -317,9 +320,9 @@ std::vector<UnitPatch> FollowPatches(const TableState& state,
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        const auto entries = column->EntriesSince(nullptr);
+        const auto entries = column->EntriesSince(nullptr, alloc);
         FollowPatch(state, patch.unit, field, column->Type(), entries.rows,
-                    entries.values, next);
+                    entries.values, next, alloc);
       }
     }
     MergeUnitPatches(result, std::move(next));
@@ -329,13 +332,14 @@ std::vector<UnitPatch> FollowPatches(const TableState& state,
 
 void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
                   const irs::ColumnPatch::Entries& entries,
-                  const irs::DocMap& map, std::vector<irs::FieldPatch>& out) {
-  std::vector<irs::MappedRow> mapped;
+                  const irs::DocMap& map, std::vector<irs::FieldPatch>& out,
+                  irs::TrackedAllocator<> alloc) {
+  irs::TrackedVector<irs::MappedRow> mapped{alloc};
   irs::MapRows(map, entries.rows, mapped);
   if (mapped.empty()) {
     return;
   }
-  std::vector<uint64_t> target_rows;
+  irs::TrackedVector<uint64_t> target_rows{alloc};
   target_rows.reserve(mapped.size());
   duckdb::SelectionVector sel{mapped.size()};
   for (size_t k = 0; k < mapped.size(); ++k) {
@@ -346,9 +350,12 @@ void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
              duckdb::Vector{entries.values, sel, mapped.size()});
 }
 
-void ApplyPatches(TableUnit& unit, std::span<const irs::FieldPatch> added,
-                  Tick tick, irs::ParallelFor parallel) {
-  MergePatches(unit.patches, added, tick, parallel);
+void ApplyPatches(TableUnit& unit, UnitPatch& patch, Tick tick) {
+  SDB_ASSERT(patch.fresh.size() == patch.fields.size());
+  for (const auto& fresh : patch.fresh) {
+    fresh->Stamp(tick);
+  }
+  unit.patches = std::move(patch.merged);
   unit.reader = unit.reader->WithPatches(unit.patches);
 }
 
@@ -421,39 +428,45 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
     std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
 }
 
-void MergePatches(std::vector<irs::FieldPatch>& patches,
-                  std::span<const irs::FieldPatch> added, Tick tick,
-                  irs::ParallelFor parallel) {
+std::vector<std::shared_ptr<irs::ColumnPatch>> MergePatches(
+  std::vector<irs::FieldPatch>& patches, std::span<const irs::FieldPatch> added,
+  Tick tick, irs::ParallelFor parallel) {
+  std::vector<std::shared_ptr<irs::ColumnPatch>> merged;
+  merged.reserve(added.size());
   for (const auto& [field, patch] : added) {
     const auto it = absl::c_lower_bound(
       patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
         return entry.field < id;
       });
-    if (it != patches.end() && it->field == field) {
-      it->patch =
-        irs::ColumnPatch::Merge(it->patch.get(), *patch, tick, parallel);
+    const bool existing = it != patches.end() && it->field == field;
+    auto next = irs::ColumnPatch::Merge(existing ? it->patch.get() : nullptr,
+                                        *patch, tick, parallel);
+    if (existing) {
+      it->patch = next;
     } else {
-      patches.insert(it, {.field = field,
-                          .patch = irs::ColumnPatch::Merge(nullptr, *patch,
-                                                           tick, parallel)});
+      patches.insert(it, {.field = field, .patch = next});
     }
+    merged.push_back(std::move(next));
   }
+  return merged;
 }
 
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto& [field, patch] : patches) {
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    const auto entries = patch->EntriesSince(nullptr);
+    const auto entries = patch->EntriesSince(nullptr, alloc);
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
     if (begin == stop) {
       continue;
     }
-    std::vector<uint64_t> sliced_rows;
+    irs::TrackedVector<uint64_t> sliced_rows{alloc};
     duckdb::SelectionVector sel{static_cast<duckdb::idx_t>(stop - begin)};
     for (auto i = begin; i < stop; ++i) {
       sel.set_index(sliced_rows.size(), i);
@@ -607,10 +620,12 @@ void CarryUnitPatches(std::vector<UnitPatch>& patches, uint64_t source,
   }
   const auto fields = std::move(it->fields);
   patches.erase(it);
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   std::vector<irs::ColumnPatch::Entries> entries;
   entries.reserve(fields.size());
   for (const auto& [field, patch] : fields) {
-    entries.push_back(patch->EntriesSince(nullptr));
+    entries.push_back(patch->EntriesSince(nullptr, alloc));
   }
   std::vector<UnitPatch> carried;
   for (const auto& map : maps) {
@@ -620,7 +635,7 @@ void CarryUnitPatches(std::vector<UnitPatch>& patches, uint64_t source,
     UnitPatch target{.unit = map.target};
     for (size_t f = 0; f != fields.size(); ++f) {
       CarryEntries(fields[f].field, fields[f].patch->Type(), entries[f], map,
-                   target.fields);
+                   target.fields, alloc);
     }
     if (!target.fields.empty()) {
       carried.push_back(std::move(target));
@@ -1148,6 +1163,27 @@ TableDelta Table::CommitDelta(const TableCommit& commit,
   return delta;
 }
 
+void Table::MergeAhead(TableCommit& commit, irs::ParallelFor parallel) const {
+  std::vector<std::shared_ptr<const TableUnit>> bases(commit.patches.size());
+  {
+    absl::MutexLock lock{&_state_mutex};
+    const auto& units = Head().state->units;
+    for (size_t p = 0; p != commit.patches.size(); ++p) {
+      if (const auto i = IndexOf(units, commit.patches[p].unit);
+          i != units.size()) {
+        bases[p] = units[i];
+      }
+    }
+  }
+  parallel(commit.patches.size(), [&](size_t p) {
+    auto& patch = commit.patches[p];
+    if (const auto& base = bases[p]) {
+      patch.merged = base->patches;
+    }
+    patch.fresh = MergePatches(patch.merged, patch.fields, 0, parallel);
+  });
+}
+
 bool Table::Apply(duckdb::ClientContext& context, Tick tick,
                   TableCommit&& commit) {
   absl::MutexLock lock{&_state_mutex};
@@ -1172,7 +1208,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
   struct UnitChange {
     size_t index = 0;
     std::vector<const irs::DocumentMask*> deletes;
-    const UnitPatch* patch = nullptr;
+    UnitPatch* patch = nullptr;
     std::shared_ptr<TableUnit> rewritten;
   };
   std::vector<UnitChange> changes;
@@ -1192,7 +1228,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
     }
   }
   bool tracked = false;
-  for (const auto& patch : commit.patches) {
+  for (auto& patch : commit.patches) {
     if (const auto i = IndexOf(units, patch.unit); i != units.size()) {
       auto& unit = change(i);
       SDB_ASSERT(!unit.patch);
@@ -1210,7 +1246,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
     }
     ForgetSettled(*unit, oldest);
     if (change.patch) {
-      ApplyPatches(*unit, change.patch->fields, tick, parallel);
+      ApplyPatches(*unit, *change.patch, tick);
       if (change.index < committed) {
         unit->patched.emplace_back(tick, RowsOf(*change.patch));
       }
@@ -1242,6 +1278,8 @@ Table::Replacement Table::PrepareReplace(
   std::vector<std::shared_ptr<TableUnit>>&& added,
   std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
   SDB_ASSERT(folded.size() == replaced.size());
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
@@ -1278,14 +1316,14 @@ Table::Replacement Table::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      const auto entries = patch->EntriesSince(since);
+      const auto entries = patch->EntriesSince(since, alloc);
       if (entries.rows.empty()) {
         continue;
       }
       for (const auto& map : replacement.maps) {
         if (map.source == replaced[r]) {
           CarryEntries(field, patch->Type(), entries, map,
-                       carried_patches[map.target]);
+                       carried_patches[map.target], alloc);
         }
       }
     }

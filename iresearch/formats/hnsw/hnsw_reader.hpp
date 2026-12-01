@@ -36,9 +36,8 @@
 namespace irs {
 
 struct HnswData {
-  explicit HnswData(MemoryBudget& parent)
-    : budget{parent},
-      graph{TrackedAllocator<>{budget}},
+  HnswData()
+    : graph{TrackedAllocator<>{budget}},
       vectors{TrackedAllocator<>{budget}},
       norms{TrackedAllocator<>{budget}},
       tails{TrackedAllocator<>{budget}},
@@ -47,8 +46,8 @@ struct HnswData {
   LocalBudget budget;
   HnswGraph graph;
   TrackedHugePageVector<float> vectors;
-  std::shared_ptr<const std::vector<float>> rotation;
-  std::shared_ptr<const HnswByteBasis> byte_rotation;
+  HnswBases::Basis rotation;
+  HnswBases::ByteBasis byte_rotation;
   TrackedHugePageVector<float> norms;
   TrackedHugePageVector<float> tails;
   TrackedHugePageVector<byte_type> codes;

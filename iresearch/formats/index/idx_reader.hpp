@@ -122,7 +122,7 @@ class IdxReader final {
  private:
   void Adopt(IdxFooter footer, HnswBases* hnsw_bases);
 
-  LocalBudget _budget{gRootBudget};
+  LocalBudget _budget;
   duckdb::shared_ptr<duckdb::InputFile> _file;
   containers::FlatHashMap<field_id, std::unique_ptr<AnnIndex>> _anns;
   term_dict::TermsMeta _terms;

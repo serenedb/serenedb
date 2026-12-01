@@ -57,7 +57,8 @@ void ColFilterVerify::Begin(const irs::SubReader& seg,
   if (_ctx) {
     _ctx->Reset(*col_reader);
   } else {
-    _ctx = std::make_unique<irs::ReadContext>(*col_reader, states.Allocator());
+    const auto alloc = states.Allocator();
+    _ctx = irs::MakeTrackedUnique<irs::ReadContext>(alloc, *col_reader, alloc);
   }
   _chain.Bind(*col_reader, *_ctx, active, context, states);
   _chain.FinishBind();

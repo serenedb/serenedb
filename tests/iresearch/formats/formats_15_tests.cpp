@@ -366,7 +366,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   irs::PostingMeta posting_meta;
 
   {
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SubReader::empty(),
@@ -684,7 +684,7 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
   std::atomic<irs::score_t> score_threshold{
     static_cast<irs::score_t>(threshold)};
   std::vector<irs::ScoreDoc> hits(k);
-  irs::LoserScoreCollector collector{score_threshold, hits};
+  irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
 
   Docs expected;
@@ -961,7 +961,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   std::atomic<irs::score_t> score_threshold{
     static_cast<irs::score_t>(kThreshold)};
   std::vector<irs::ScoreDoc> hits(k);
-  irs::LoserScoreCollector collector{score_threshold, hits};
+  irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
 
   Docs expected;

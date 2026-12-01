@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -30,38 +31,47 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 struct HnswByteBasis {
-  std::vector<int8_t> codes;
-  std::vector<float> scales;
+  explicit HnswByteBasis(size_t d)
+    : codes(d * d, TrackedAllocator<int8_t>{budget}),
+      scales(d, TrackedAllocator<float>{budget}) {}
+
+  LocalBudget budget;
+  TrackedVector<int8_t> codes;
+  TrackedVector<float> scales;
 };
 
 class HnswBases {
  public:
-  using Basis = std::shared_ptr<const std::vector<float>>;
+  using Basis = std::shared_ptr<const TrackedVector<float>>;
   using ByteBasis = std::shared_ptr<const HnswByteBasis>;
 
   Basis Find(field_id field) const;
 
   Basis Publish(field_id field, Basis basis);
 
-  Basis Share(field_id field, std::vector<float> basis);
+  Basis Share(field_id field, Basis basis);
 
   ByteBasis Bytes(const Basis& basis);
 
  private:
   struct Narrowed {
-    std::weak_ptr<const std::vector<float>> basis;
+    std::weak_ptr<const TrackedVector<float>> basis;
     std::weak_ptr<const HnswByteBasis> bytes;
   };
 
   mutable absl::Mutex _mutex;
   containers::FlatHashMap<field_id, Basis> _published;
-  std::vector<std::weak_ptr<const std::vector<float>>> _loaded;
+  std::vector<std::weak_ptr<const TrackedVector<float>>> _loaded;
   std::vector<Narrowed> _narrowed;
 };
+
+HnswBases::Basis MakeBasis(size_t size,
+                           absl::FunctionRef<void(std::span<float>)> fill);
 
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis);
 

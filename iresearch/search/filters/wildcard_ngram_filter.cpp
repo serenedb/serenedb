@@ -298,7 +298,8 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     });
   }
   ValueAnalyzer value_analyzer;
-  ValueTokens tokens;
+  LocalBudget budget;
+  ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
                   tokens, has_pos, bytes, grams) &&

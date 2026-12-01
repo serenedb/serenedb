@@ -27,7 +27,6 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
@@ -262,8 +261,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
   if (!filter) {
     return {};
   }
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats{allocator};
+  irs::StatsArena stats;
   irs::PreparedCollector collector{*filter, *_scorer_ptr, stats, 1};
   _query_memory.Rewind();
   std::vector<irs::QueryBuilder::ptr> queries;

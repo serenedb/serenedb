@@ -34,7 +34,6 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
   return os << "(" << p.first << ", " << p.second << ")";
 }
 
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/planner/expression/bound_comparison_expression.hpp>
 #include <duckdb/planner/expression/bound_constant_expression.hpp>
@@ -126,8 +125,7 @@ uint64_t ExecuteTopKFiltered(const irs::CompositeReader& reader,
   duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
   duckdb::ClientContext& ctx = *con.context;
 
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats_arena{allocator};
+  irs::StatsArena stats_arena;
   irs::PreparedCollector prepare_collector{filter, scorer, stats_arena, 1};
   irs::QueryMemory query_memory;
   std::vector<irs::QueryBuilder::ptr> queries;
@@ -138,12 +136,12 @@ uint64_t ExecuteTopKFiltered(const irs::CompositeReader& reader,
   }
   prepare_collector.Finish();
 
-  irs::ColFilterStateCache filter_states{irs::gRootBudget};
+  irs::ColFilterStateCache filter_states{TestAlloc()};
   auto& score_state = filter_states.State(ctx, *score_filter);
 
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{score_threshold, hits};
+  irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   irs::PlanMemory plan_memory;
   irs::ColumnArgsFetcher fetcher;
 
@@ -304,7 +302,7 @@ std::vector<irs::score_t> FilteredRanking(const irs::CompositeReader& reader,
                                           const irs::Scorer& scorer,
                                           irs::doc_id_t run,
                                           const ScoreBound* bound, size_t k) {
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::QueryMemory query_memory;
   const auto queries =
     PrepareScored(query_memory, reader, filter, scorer, stats);
@@ -376,14 +374,14 @@ TableTop TopThroughTable(const irs::CompositeReader& reader,
                          const irs::Filter& filter, const irs::Scorer& scorer,
                          irs::doc_id_t run, const ScoreBound* bound, size_t k,
                          bool prune) {
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::QueryMemory query_memory;
   const auto queries =
     PrepareScored(query_memory, reader, filter, scorer, stats);
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{threshold, hits};
+  irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
   TableTop out;
   for (size_t i = 0; i != reader.size(); ++i) {
     if (!queries[i] || irs::QueryBuilder::IsEmpty(*queries[i])) {
@@ -1132,7 +1130,7 @@ TEST_P(ScorePruneScoringTestCase, ScoredRunPastAGapMatchesAContiguousRun) {
       irs::Filter::ptr filter = std::move(root);
       irs::Optimize(filter);
 
-      irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+      irs::StatsArena stats;
       irs::QueryMemory query_memory;
       const auto queries =
         PrepareScored(query_memory, reader, *filter, scorer, stats);
@@ -1332,7 +1330,7 @@ TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
       }
     }
     std::vector<std::unique_ptr<duckdb::ExpressionFilter>> below;
-    irs::ColFilterStateCache states{irs::gRootBudget};
+    irs::ColFilterStateCache states{TestAlloc()};
     std::vector<ScoreBound> bounds;
     for (const auto value : values) {
       const auto& score_filter = *below.emplace_back(ScoreBelow(value));
@@ -1431,7 +1429,7 @@ irs::bstring MakeStats(const Scorer& scorer) {
   term.total_term_freq = 2048;
 
   irs::bstring stats(scorer.stats_size(), 0);
-  irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena arena;
   scorer.collect(stats.data(), &field, &term, arena);
   return stats;
 }

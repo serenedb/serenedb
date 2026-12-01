@@ -953,8 +953,7 @@ struct ScoredPrepare {
 
   ScoredPrepare(bench::Executor& executor, std::string_view query,
                 const irs::Scorer& scorer, const irs::CompositeReader& reader)
-    : filter{executor.ParseFilter(query, true)},
-      stats{duckdb::Allocator::DefaultAllocator()} {
+    : filter{executor.ParseFilter(query, true)} {
     SDB_ASSERT(filter);
     collector.emplace(*filter, scorer, stats, 1);
     queries.reserve(reader.size());
@@ -1153,7 +1152,8 @@ void TestTopRangeMatchesWhole(const irs::CompositeReader& reader,
       std::vector<irs::ScoreDoc> whole_hits(kTopK);
       std::atomic<irs::score_t> whole_threshold{
         std::numeric_limits<irs::score_t>::lowest()};
-      irs::LoserScoreCollector whole_collector{whole_threshold, whole_hits};
+      irs::LoserScoreCollector whole_collector{whole_threshold, whole_hits,
+                                               TestAlloc()};
       whole_plan->Run(irs::doc_limits::min(), max_doc, whole_collector);
       const auto whole_total = whole_collector.TotalMatches();
       const auto whole = drain(whole_hits, whole_collector.AcceptedCount());
@@ -1163,7 +1163,7 @@ void TestTopRangeMatchesWhole(const irs::CompositeReader& reader,
         std::vector<irs::ScoreDoc> hits(kTopK);
         std::atomic<irs::score_t> threshold{
           std::numeric_limits<irs::score_t>::lowest()};
-        irs::LoserScoreCollector collector{threshold, hits};
+        irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
         const auto bounds = WindowBounds(max_doc, window);
         for (size_t i = 1; i != bounds.size(); ++i) {
           irs::ColumnArgsFetcher fetcher;

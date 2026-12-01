@@ -202,7 +202,7 @@ std::vector<irs::doc_id_t> RunKnn(const irs::CompositeReader& reader,
                                   irs::ByVectorSimilarity& filter,
                                   size_t k = 128) {
   irs::VectorSimilarityScorer scorer;
-  irs::StatsArena stats_arena{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats_arena;
   irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
   irs::QueryMemory query_memory;
   std::vector<irs::QueryBuilder::ptr> queries;
@@ -217,7 +217,8 @@ std::vector<irs::doc_id_t> RunKnn(const irs::CompositeReader& reader,
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{score_threshold, std::span{hits}};
+  irs::LoserScoreCollector collector{score_threshold, std::span{hits},
+                                     TestAlloc()};
   irs::PlanMemory plan_memory;
   irs::ColumnArgsFetcher fetcher;
   uint32_t seg_idx = 0;
@@ -237,8 +238,11 @@ std::vector<irs::doc_id_t> RunKnn(const irs::CompositeReader& reader,
     if (!ann) {
       continue;
     }
-    irs::ann::SharedFloor floor{static_cast<uint32_t>(k)};
-    irs::ann::Collector candidates{floor, static_cast<uint32_t>(k)};
+    irs::ann::SharedFloor floor{static_cast<uint32_t>(k),
+                                std::numeric_limits<irs::score_t>::lowest(),
+                                TestAlloc()};
+    irs::ann::Collector candidates{floor, static_cast<uint32_t>(k),
+                                   TestAlloc()};
     ann->Run(candidates);
     for (const auto& hit : candidates.Flush()) {
       collector.Add(hit.score, hit.doc);
@@ -772,10 +776,9 @@ TEST(HnswGraphFormatTest, PackedLinkArraysMustMatchTheLevels) {
     };
     duckdb::InputFileReader in{
       std::span<const duckdb::data_t>{bytes.data(), bytes.size()}};
-    ASSERT_SQL_ERROR(
-      irs::HnswGraph::DeserializePacked(in, frames, irs::SerialFor,
-                                        TestAlloc()),
-      ERRCODE_DATA_CORRUPTED);
+    ASSERT_SQL_ERROR(irs::HnswGraph::DeserializePacked(
+                       in, frames, irs::SerialFor, TestAlloc()),
+                     ERRCODE_DATA_CORRUPTED);
   }
 }
 
@@ -787,38 +790,39 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
     auto out = dir.Create(irs::FileName(kSegment, irs::kIdxFormatExt));
     irs::format_utils::WriteFooter(
       *out, TestAlloc(), [](duckdb::BinarySerializer& footer) {
-      footer.WriteList(
-        irs::kIdxFieldHnsw, "hnsw", 1,
-        [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-          list.WriteObject([](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", kVec);
-            obj.WriteProperty<uint64_t>(1, "offset", 0);
-            obj.WriteProperty<uint32_t>(3, "d", kDim);
-            obj.WriteProperty<uint8_t>(
-              4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
-            obj.WriteProperty<uint8_t>(
-              5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
-            obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
-            obj.WriteProperty<uint32_t>(7, "record_size", 0);
-            obj.WriteProperty<uint64_t>(8, "rows", 1);
-            obj.WriteProperty<bool>(9, "rotated", false);
-            obj.WriteObject(irs::kHnswMetaGraphCompression, "graph_compression",
-                            [](duckdb::BinarySerializer& graph) {
-                              for (const auto& [field, tag] :
-                                   {std::pair{irs::kHnswGraphLevels, "levels"},
-                                    std::pair{irs::kHnswGraphBase, "base"},
-                                    std::pair{irs::kHnswGraphUpper, "upper"}}) {
-                                graph.WriteObject(
-                                  field, tag,
-                                  [](duckdb::BinarySerializer& frames) {
-                                    irs::compression::WriteFrames(
-                                      frames, irs::compression::Frames{});
-                                  });
-                              }
-                            });
+        footer.WriteList(
+          irs::kIdxFieldHnsw, "hnsw", 1,
+          [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+            list.WriteObject([](duckdb::BinarySerializer& obj) {
+              obj.WriteProperty<uint64_t>(0, "id", kVec);
+              obj.WriteProperty<uint64_t>(1, "offset", 0);
+              obj.WriteProperty<uint32_t>(3, "d", kDim);
+              obj.WriteProperty<uint8_t>(
+                4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
+              obj.WriteProperty<uint8_t>(
+                5, "quant",
+                static_cast<uint8_t>(irs::VectorQuantization::None));
+              obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
+              obj.WriteProperty<uint32_t>(7, "record_size", 0);
+              obj.WriteProperty<uint64_t>(8, "rows", 1);
+              obj.WriteProperty<bool>(9, "rotated", false);
+              obj.WriteObject(
+                irs::kHnswMetaGraphCompression, "graph_compression",
+                [](duckdb::BinarySerializer& graph) {
+                  for (const auto& [field, tag] :
+                       {std::pair{irs::kHnswGraphLevels, "levels"},
+                        std::pair{irs::kHnswGraphBase, "base"},
+                        std::pair{irs::kHnswGraphUpper, "upper"}}) {
+                    graph.WriteObject(field, tag,
+                                      [](duckdb::BinarySerializer& frames) {
+                                        irs::compression::WriteFrames(
+                                          frames, irs::compression::Frames{});
+                                      });
+                  }
+                });
+            });
           });
-        });
-    });
+      });
     out->Close();
   }
   ASSERT_SQL_ERROR(
@@ -986,9 +990,9 @@ std::vector<std::vector<float>> MakeDecayingVectors(size_t n, uint32_t seed,
   return out;
 }
 
-std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
+std::vector<irs::HnswBases::Basis> SegmentBases(
   const irs::CompositeReader& reader) {
-  std::vector<std::shared_ptr<const std::vector<float>>> out;
+  std::vector<irs::HnswBases::Basis> out;
   for (const auto& segment : reader) {
     const auto* ann = static_cast<const irs::HnswIndex*>(segment.Ann(kVec));
     out.push_back(ann->Load(irs::SerialFor)->rotation);
@@ -1007,6 +1011,12 @@ void AppendBatch(tests::IndexWriter& writer,
   writer.RefreshCommit();
 }
 
+irs::HnswBases::Basis TestBasis(std::span<const float> values) {
+  return irs::MakeBasis(values.size(), [&](std::span<float> out) {
+    absl::c_copy(values, out.begin());
+  });
+}
+
 }  // namespace
 
 TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
@@ -1019,10 +1029,8 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
     }
     return out;
   };
-  const auto first =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
-  const auto second =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+  const auto first = TestBasis(random(size_t{kD} * kD));
+  const auto second = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
 
   irs::AnnQueryCache cache;
@@ -1079,8 +1087,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
     }
     return out;
   };
-  const auto basis =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+  const auto basis = TestBasis(random(size_t{kD} * kD));
   const auto query = random(kD);
   irs::HnswBases bases;
   const auto bytes = bases.Bytes(basis);
@@ -1114,8 +1121,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
   for (auto& v : values) {
     v = absl::Uniform<float>(rng, -1.f, 1.f);
   }
-  const auto basis =
-    std::make_shared<const std::vector<float>>(std::move(values));
+  const auto basis = TestBasis(values);
   irs::HnswBases bases;
   for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
                           std::numeric_limits<float>::infinity()}) {
@@ -1137,8 +1143,7 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
 
 TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   constexpr uint32_t kD = irs::kHnswPanoramaMaxDim;
-  const auto basis =
-    std::make_shared<const std::vector<float>>(size_t{kD} * kD, -1.f);
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, -1.f));
   const std::vector<float> query(kD, 1.f);
   irs::HnswBases bases;
   irs::AnnQueryCache cache;
@@ -1309,18 +1314,6 @@ TEST(HnswRandomLevelTest, UpperLevelShareMatchesRoundedDraw) {
     const double want_levels =
       1.0 + std::sqrt(static_cast<double>(m)) / (static_cast<double>(m) - 1.0);
     EXPECT_NEAR(levels / kDraws, want_levels, 0.02) << "m=" << m;
-  }
-}
-
-TEST(HnswRandomLevelTest, UpperLevelsBoundCoversTheBuildsDraws) {
-  for (const uint32_t m : {2U, 3U, 4U, 6U, 8U, 16U, 32U, 64U, 128U, 256U}) {
-    pcg32 rng{irs::kHnswBuildSeed};
-    uint64_t upper = 0;
-    for (uint64_t rows = 1; rows <= uint64_t{1} << 18; ++rows) {
-      upper += irs::HnswRandomLevel(rng, m) - 1;
-      ASSERT_LE(upper, irs::HnswUpperLevelsBound(rows, m))
-        << "m=" << m << " rows=" << rows;
-    }
   }
 }
 
@@ -1560,21 +1553,22 @@ void CheckWalkAsksPerHop() {
     std::partial_sort(truth.begin(), truth.begin() + kK, truth.end(),
                       std::greater<>{});
     truth.resize(kK);
-    const auto hits = [&](irs::TrackedHnswScratchVector<irs::HnswCandidate> nearest) {
-      std::ranges::sort(nearest, [](const auto& l, const auto& r) {
-        return l.score > r.score;
-      });
-      nearest.resize(std::min(nearest.size(), kK));
-      size_t hit = 0;
-      for (const auto& c : nearest) {
-        EXPECT_NE(admitted[c.node], 0) << "node " << c.node;
-        hit += std::ranges::any_of(
-                 truth, [&](const auto& t) { return t.second == c.node; })
-                 ? 1
-                 : 0;
-      }
-      return hit;
-    };
+    const auto hits =
+      [&](irs::TrackedHnswScratchVector<irs::HnswCandidate> nearest) {
+        std::ranges::sort(nearest, [](const auto& l, const auto& r) {
+          return l.score > r.score;
+        });
+        nearest.resize(std::min(nearest.size(), kK));
+        size_t hit = 0;
+        for (const auto& c : nearest) {
+          EXPECT_NE(admitted[c.node], 0) << "node " << c.node;
+          hit += std::ranges::any_of(
+                   truth, [&](const auto& t) { return t.second == c.node; })
+                   ? 1
+                   : 0;
+        }
+        return hit;
+      };
     irs::HnswSearchTopK<Walk>(graph, dist, kEf, s,
                               [&](uint32_t n) { return admitted[n] != 0; });
     found_plain += hits(s.nearest);

@@ -684,13 +684,13 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
-    TrackedAllocator<> /*alloc*/) const final {
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
     if (!_lay.row_major) {
       return nullptr;
     }
-    auto out =
-      std::make_unique<TurboQuantizerWriter>(_lay.d, _bits, _lay.row_major);
+    auto out = MakeTrackedUnique<TurboQuantizerWriter>(alloc, _lay.d, _bits,
+                                                       _lay.row_major);
     out->_centroid = _centroid;
     out->_cproj = _cproj;
     return out;
@@ -1762,14 +1762,12 @@ std::shared_ptr<const QuantizerCodebook> TurboQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeTurboQuantWriter(VectorMetric metric,
-                                                      uint32_t d,
-                                                      uint32_t nb_bits,
-                                                      bool half_bit,
-                                                      bool row_major) {
+TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
+  TrackedAllocator<> alloc, VectorMetric metric, uint32_t d, uint32_t nb_bits,
+  bool half_bit, bool row_major) {
   const auto bits = MakeTurboQuantBits(nb_bits, half_bit);
   SDB_ASSERT(bits);
-  return MakeWriterWithMetric<TurboQuantizerWriter>(metric, d, *bits,
+  return MakeWriterWithMetric<TurboQuantizerWriter>(alloc, metric, d, *bits,
                                                     row_major);
 }
 

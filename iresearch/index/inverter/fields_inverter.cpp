@@ -33,38 +33,8 @@ bool HasTerms(const FieldInverter* field) noexcept {
 
 }  // namespace
 
-FieldsInverter::FlushNeeds FieldsInverter::Needs(size_t docs) const {
-  FlushNeeds needs;
-  if (_col_writer) {
-    needs.terms = _col_writer->AnnBound(docs).terms;
-  }
-  for (const auto& field : _fields) {
-    if (!HasTerms(&field)) {
-      continue;
-    }
-    const auto terms = field.Dictionary().Size();
-    needs.max_terms = std::max(needs.max_terms, terms);
-    needs.terms += terms;
-    needs.blocks =
-      std::max(needs.blocks, ScatteredField::Blocks(field, field.Log().Size()));
-    needs.ranges = needs.ranges || IsSubsetOf(IndexFeatures::Ranges,
-                                              field.Meta().index_features);
-  }
-  needs.terms += _docs.size();
-  return needs;
-}
-
-size_t FieldsInverter::FlushBound(size_t docs, uint64_t extra_terms) const {
-  const auto needs = Needs(docs);
-  return sizeof(const FieldsMap::value_type*) * _fields_map.size() +
-         ScatterScratch::Bytes(needs.max_terms, needs.blocks) +
-         term_dict::FieldWriter::Bound(needs.terms + extra_terms, docs,
-                                       needs.ranges, extra_terms != 0);
-}
-
 void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
-                           std::span<const BasicTermReader* const> extra,
-                           uint64_t extra_terms) {
+                           std::span<const BasicTermReader* const> extra) {
   IndexFeatures index_features{IndexFeatures::None};
   uint64_t keyed_dicts = extra.size();
 
@@ -105,14 +75,13 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       return lhs->id() < rhs->id();
     }));
 
-  const auto needs = Needs(state.doc_count);
   auto allocator = DuckAllocator(state.alloc);
   InverterMemory mem{allocator};
   ScatterScratch scratch{state.alloc};
   ScatteredField scattered{mem, scratch};
   ColumnarTermReader terms;
 
-  fw.prepare(state, keyed_dicts, needs.terms + extra_terms);
+  fw.prepare(state, keyed_dicts);
   size_t ei = 0;
   for (const auto* item : sorted) {
     const auto id = item->first;

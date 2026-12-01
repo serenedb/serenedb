@@ -502,7 +502,7 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   irs::NormColumnMeta meta;
   {
     irs::NormColumnWriter writer{
-      1, kRows, [&]() -> duckdb::WriteStream& { return written; }};
+      1, kRows, [&]() -> duckdb::WriteStream& { return written; }, TestAlloc()};
     for (uint32_t i = 0; i != kRows; ++i) {
       writer.Append(i, i % kWideEvery == 0 ? 70000 + i : 1 + i % 3);
     }

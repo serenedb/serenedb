@@ -104,11 +104,12 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
 }
 
 CompressedSegment::CompressedSegment(const Codec& codec,
-                                     const ColumnDataCheckpointData& data)
-  : stats{duckdb::BaseStatistics::CreateEmpty(data.type)},
+                                     const duckdb::LogicalType& type,
+                                     TrackedAllocator<> alloc)
+  : stats{duckdb::BaseStatistics::CreateEmpty(type)},
     _codec{codec},
-    _type{data.type},
-    _buffer(kBlockSize, data.Allocator()) {}
+    _type{type},
+    _buffer(kBlockSize, alloc) {}
 
 void CompressedSegment::Reset() {
   count = 0;

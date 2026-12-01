@@ -51,8 +51,6 @@
 
 namespace irs {
 
-AnnFlushBound AnnBound(const AnnInfo& info, uint64_t rows);
-
 class ColWriter final {
  public:
   ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
@@ -67,9 +65,6 @@ class ColWriter final {
   void SetHnswBases(HnswBases* bases) noexcept { _hnsw_bases = bases; }
 
   TrackedAllocator<> Allocator() const noexcept { return _alloc; }
-
-  static constexpr size_t kSealBound =
-    2 * duckdb::Storage::MAX_BLOCK_ALLOC_SIZE;
 
   void SetDeferredSeal(bool deferred) noexcept {
     SDB_ASSERT(_columns.empty());
@@ -100,10 +95,7 @@ class ColWriter final {
 
   NormColumnWriter& StreamNormColumn(field_id id);
 
-  std::vector<std::unique_ptr<AnnWriter>> TakeAnnWriters() noexcept;
-
-  AnnFlushBound AnnBound(uint64_t rows) const;
-  uint64_t SealBound() const;
+  std::vector<TrackedUniquePtr<AnnWriter>> TakeAnnWriters() noexcept;
 
   std::unique_ptr<ColReader> TakeReader() noexcept {
     return std::move(_reader);
@@ -126,7 +118,7 @@ class ColWriter final {
   struct AnnEntry {
     field_id column_id;
     AnnInfo info;
-    std::unique_ptr<AnnWriter> writer;
+    TrackedUniquePtr<AnnWriter> writer;
   };
 
   struct ColumnEntry {

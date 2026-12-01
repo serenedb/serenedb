@@ -105,7 +105,8 @@ struct GeoAnalysis {
 std::optional<GeoAnalysis> AnalyzeGeo(irs::analysis::Tokenizer& tokenizer,
                                       std::string_view value) {
   irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits()};
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits(),
+                                                      TestAlloc()};
   if (!value_analyzer.Analyze(
         tokenizer,
         duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())},

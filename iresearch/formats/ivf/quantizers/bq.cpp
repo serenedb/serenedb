@@ -432,10 +432,10 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
-    TrackedAllocator<> /*alloc*/) const final {
-    auto out = std::make_unique<BinaryQuantizerWriter>(_lay.d, _lay.bits,
-                                                       _lay.half, _query_bits);
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
+    auto out = MakeTrackedUnique<BinaryQuantizerWriter>(
+      alloc, _lay.d, _lay.bits, _lay.half, _query_bits);
     out->_model = _model;
     out->_ready = true;
     return out;
@@ -913,11 +913,12 @@ BinaryQuantizerStats<M>::MakeRangeCodebook(std::span<const float> query) const {
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeBinaryWriter(VectorMetric metric,
-                                                  uint32_t d, uint32_t nb_bits,
-                                                  bool half_bit,
-                                                  uint32_t query_bits) {
-  return MakeWriterWithMetric<BinaryQuantizerWriter>(metric, d, nb_bits,
+TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
+                                                   VectorMetric metric,
+                                                   uint32_t d, uint32_t nb_bits,
+                                                   bool half_bit,
+                                                   uint32_t query_bits) {
+  return MakeWriterWithMetric<BinaryQuantizerWriter>(alloc, metric, d, nb_bits,
                                                      half_bit, query_bits);
 }
 

@@ -185,7 +185,7 @@ class PostingsWriter final {
 
   explicit PostingsWriter(TrackedAllocator<> alloc)
     : _index{alloc},
-      _docs_charge{alloc},
+      _docs{alloc},
       _pos_group{alloc},
       _pay_group{alloc},
       _term_docs{alloc} {}
@@ -285,8 +285,7 @@ class PostingsWriter final {
   BlockIndexWriter _index;
   PostingMeta _last_state;  // Last final term state
   // Set of all processed documents
-  bitset _docs;
-  MemoryCharge _docs_charge;
+  BasicDynamicBitset<TrackedAllocator<bitset::word_t>> _docs;
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
   FileTracker* _tracker = nullptr;
@@ -383,7 +382,6 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
 
   // Prepare documents bitset
   _docs.reset(doc_limits::min() + state.doc_count);
-  _docs_charge.Resize(_docs.capacity() / BitsRequired<byte_type>());
   ForgetDocs();
 }
 

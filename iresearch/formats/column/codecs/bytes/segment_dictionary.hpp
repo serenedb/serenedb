@@ -46,12 +46,12 @@ void TrainDictionary(std::string_view frames, std::span<const size_t> sizes,
 template<typename Compress>
 void PackDictionary(std::string_view dictionary, size_t bound,
                     TrackedString& stored, Compress&& compress) {
-  stored.resize_and_overwrite(bound, [&](char* buf, size_t capacity) {
-    const auto n =
-      compress(dictionary.data(), dictionary.size(), buf, capacity);
-    return n < dictionary.size() ? n : 0;
-  });
-  if (stored.empty()) {
+  stored.resize_and_overwrite(bound, [](char*, size_t n) { return n; });
+  const auto n =
+    compress(dictionary.data(), dictionary.size(), stored.data(), bound);
+  if (n != 0 && n < dictionary.size()) {
+    stored.resize(n);
+  } else {
     stored.assign(dictionary);
   }
 }
@@ -59,13 +59,14 @@ void PackDictionary(std::string_view dictionary, size_t bound,
 template<typename Decode>
 bool FillDictionary(TrackedString& window, size_t& dictionary, size_t size,
                     Decode&& decode) {
-  bool ok = false;
-  window.resize_and_overwrite(size, [&](char* buf, size_t n) {
-    ok = decode(buf);
-    return ok ? n : 0;
-  });
-  dictionary = window.size();
-  return ok;
+  dictionary = 0;
+  window.resize_and_overwrite(size, [](char*, size_t n) { return n; });
+  if (!decode(window.data())) {
+    window.clear();
+    return false;
+  }
+  dictionary = size;
+  return true;
 }
 
 template<typename Decompress>

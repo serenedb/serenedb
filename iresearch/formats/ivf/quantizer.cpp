@@ -45,32 +45,33 @@ bool PanoramaApplies(VectorMetric metric, uint32_t d) noexcept {
   return metric != VectorMetric::L1 && d >= kPanoramaMinDim;
 }
 
-std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
+TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
   TrackedAllocator<> alloc, const AnnInfo::Quantizer& quant, uint32_t d,
   VectorMetric metric, uint32_t pq_niter, bool row_major) {
   switch (quant.kind) {
     case VectorQuantization::None:
-      return quantizers::MakePanoramaWriter(d, metric);
+      return quantizers::MakePanoramaWriter(alloc, d, metric);
     case VectorQuantization::SQ8:
     case VectorQuantization::SQ4:
     case VectorQuantization::USQ8:
     case VectorQuantization::USQ4:
     case VectorQuantization::FP16:
     case VectorQuantization::BF16:
-      return quantizers::MakeScalarWriter(d, quant.kind);
+      return quantizers::MakeScalarWriter(alloc, d, quant.kind);
     case VectorQuantization::PQ:
-      return quantizers::MakePqWriter(metric, d, quant.pq_m, pq_niter,
-                                      row_major, alloc);
+      return quantizers::MakePqWriter(alloc, metric, d, quant.pq_m, pq_niter,
+                                      row_major);
     case VectorQuantization::TQ:
-      return quantizers::MakeTurboQuantWriter(metric, d, quant.nb_bits,
+      return quantizers::MakeTurboQuantWriter(alloc, metric, d, quant.nb_bits,
                                               quant.half_bit, row_major);
     case VectorQuantization::RaBitQ:
-      return quantizers::MakeRaBitQWriter(metric, d, quant.nb_bits, row_major);
+      return quantizers::MakeRaBitQWriter(alloc, metric, d, quant.nb_bits,
+                                          row_major);
     case VectorQuantization::BQ:
-      return quantizers::MakeBinaryWriter(metric, d, quant.nb_bits,
+      return quantizers::MakeBinaryWriter(alloc, metric, d, quant.nb_bits,
                                           quant.half_bit, quant.query_bits);
     case VectorQuantization::OSQ:
-      return quantizers::MakeOsqWriter(metric, d, quant.nb_bits,
+      return quantizers::MakeOsqWriter(alloc, metric, d, quant.nb_bits,
                                        quant.query_bits);
   }
   return nullptr;
@@ -129,7 +130,7 @@ size_t QuantizerTrainSamples(const AnnInfo::Quantizer& quant, uint32_t d,
 }
 
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
-  MemoryBudget& parent, VectorQuantization quant, uint32_t d,
+  TrackedAllocator<> alloc, VectorQuantization quant, uint32_t d,
   std::span<const byte_type> stats, VectorMetric metric, bool row_major) {
   switch (quant) {
     case VectorQuantization::None:
@@ -142,7 +143,7 @@ std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
     case VectorQuantization::BF16:
       return quantizers::MakeScalarStats(metric, d, quant, stats);
     case VectorQuantization::PQ:
-      return quantizers::MakePqStats(metric, d, stats, row_major, parent);
+      return quantizers::MakePqStats(metric, d, stats, row_major, alloc);
     case VectorQuantization::TQ:
       return quantizers::MakeTurboQuantStats(metric, d, stats, row_major);
     case VectorQuantization::RaBitQ:
@@ -156,12 +157,12 @@ std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
 }
 
 std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
-  MemoryBudget& parent, duckdb::InputFileReader& in, VectorQuantization quant,
-  uint32_t d, VectorMetric metric, bool row_major) {
+  TrackedAllocator<> alloc, duckdb::InputFileReader& in,
+  VectorQuantization quant, uint32_t d, VectorMetric metric, bool row_major) {
   const size_t size = in.Read<uint64_t>();
   const auto stats = in.Pin(in.Position(), size);
   in.Skip(size);
-  return MakeQuantizerStats(parent, quant, d, {stats.Ptr(), size}, metric,
+  return MakeQuantizerStats(alloc, quant, d, {stats.Ptr(), size}, metric,
                             row_major);
 }
 

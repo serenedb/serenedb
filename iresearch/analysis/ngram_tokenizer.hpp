@@ -105,7 +105,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   Options _options;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedVector<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
 

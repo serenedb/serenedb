@@ -753,9 +753,10 @@ std::shared_ptr<const QuantizerCodebook> ScalarQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeScalarWriter(uint32_t d,
-                                                  VectorQuantization quant) {
-  return std::make_unique<ScalarQuantizerWriter>(d, quant);
+TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
+                                                   uint32_t d,
+                                                   VectorQuantization quant) {
+  return MakeTrackedUnique<ScalarQuantizerWriter>(alloc, d, quant);
 }
 
 size_t ScalarTrainSamples(VectorQuantization quant) noexcept {

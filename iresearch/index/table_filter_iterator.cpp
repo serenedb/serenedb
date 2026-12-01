@@ -113,8 +113,9 @@ irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   auto& e = Find(filter);
   if (!e.scratch) {
-    e.scratch = std::make_unique<irs::ColumnReader::VectorScratch>(
-      type, TrackedAllocator<>{_budget});
+    const TrackedAllocator<> alloc{_budget};
+    e.scratch =
+      MakeTrackedUnique<irs::ColumnReader::VectorScratch>(alloc, type);
   }
   SDB_ASSERT(e.scratch->vector.GetType() == type,
              "one pushed filter evaluates one column, whose type is fixed");
@@ -142,8 +143,8 @@ std::span<ColFilterLeaf> ColFilterStateCache::Leaves(
     e.query_memory->Rewind();
     e.plan_memory->Rewind();
   } else {
-    e.query_memory = std::make_unique<QueryMemory>(*_memory);
-    e.plan_memory = std::make_unique<PlanMemory>(*_memory);
+    e.query_memory = std::make_unique<QueryMemory>(Allocator());
+    e.plan_memory = std::make_unique<PlanMemory>(Allocator());
   }
   e.leaves.reserve(leaves.size());
   for (const auto& leaf : leaves) {
@@ -522,8 +523,9 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
         continue;
       }
       if (!r.points[j]) {
-        r.points[j] = std::make_unique<irs::ColumnReader::PointReader>(
-          *_col_reader, *reader, _read_ctx->Allocator(), true);
+        const auto alloc = _read_ctx->Allocator();
+        r.points[j] = MakeTrackedUnique<irs::ColumnReader::PointReader>(
+          alloc, *_col_reader, *reader, alloc, true);
       }
       r.points[j]->FetchRow(row, vector, 0);
     }
@@ -604,10 +606,11 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
   SDB_ASSERT(_col_reader);
   for (auto& f : _cols) {
     if (!f.point) {
-      f.point = std::make_unique<irs::ColumnReader::PointReader>(
-        *_col_reader, *f.reader, _read_ctx->Allocator(), true);
-      f.point_scratch = std::make_unique<irs::ColumnReader::VectorScratch>(
-        f.reader->Type(), _read_ctx->Allocator());
+      const auto alloc = _read_ctx->Allocator();
+      f.point = MakeTrackedUnique<irs::ColumnReader::PointReader>(
+        alloc, *_col_reader, *f.reader, alloc, true);
+      f.point_scratch = MakeTrackedUnique<irs::ColumnReader::VectorScratch>(
+        alloc, f.reader->Type());
       f.point_heap =
         !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
       auto& executor =

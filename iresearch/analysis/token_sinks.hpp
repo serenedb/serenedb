@@ -31,6 +31,7 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -39,17 +40,30 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
  public:
   static constexpr TokenLayout kLayout = L;
 
-  explicit ValueTokens(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
+  explicit ValueTokens(TrackedAllocator<> alloc)
     requires(L == TokenLayout::Terms)
-    : _arena{alloc} {}
+    : _allocator{DuckAllocator(alloc)},
+      _arena{_allocator},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc} {}
 
-  ValueTokens(TokenTraits producer,
-              duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
+  ValueTokens(TokenTraits producer, TrackedAllocator<> alloc)
     requires(L != TokenLayout::Terms)
-    : _arena{alloc},
+    : _allocator{DuckAllocator(alloc)},
+      _arena{_allocator},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc},
       _dense{!producer.explicit_pos},
       _offsets{producer.offsets} {}
+
+  ValueTokens(const ValueTokens&) = delete;
+  ValueTokens& operator=(const ValueTokens&) = delete;
 
   std::span<const duckdb::string_t> terms() const noexcept { return _terms; }
   bytes_view store() const noexcept { return _store; }
@@ -175,15 +189,16 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
     return {reinterpret_cast<const char*>(mem), size};
   }
 
+  duckdb::Allocator _allocator;
   duckdb::ArenaAllocator _arena;
-  std::vector<duckdb::string_t> _terms;
+  TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
-                                    std::vector<uint32_t>> _pos;
+                                    TrackedVector<uint32_t>> _pos;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_start;
+                                    TrackedVector<uint32_t>> _offs_start;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_end;
-  bstring _store;
+                                    TrackedVector<uint32_t>> _offs_end;
+  TrackedBstring _store;
   const char* _val_begin = nullptr;
   const char* _val_end = nullptr;
   uint32_t _dense_pos = 0;

@@ -307,12 +307,12 @@ class PhraseTermVisitor final : public FilterVisitor,
     const auto& meta = _terms->cookie();
     const auto term = _terms->value();
     if (_expanded) {
-      _expanded->try_emplace(term).first->second.Collect(meta);
+      _expanded->Collect(term, meta);
     }
     _has_boosts |= (boost != kNoBoost);
 
     if (_visited_terms) {
-      _visited_terms->emplace_back(term.data(), term.size());
+      _visited_terms->emplace_back(term, _visited_terms->get_allocator());
     }
     _state.metas.emplace_back(meta);
     if (_boosted) {
@@ -321,8 +321,8 @@ class PhraseTermVisitor final : public FilterVisitor,
     return true;
   }
 
-  void Reset(ExpandedSlotsCollector::Terms* expanded,
-             std::vector<bstring>* visited_terms) noexcept {
+  void Reset(TermCounts* expanded,
+             TrackedVector<TrackedBstring>* visited_terms) noexcept {
     _terms = nullptr;
     _expanded = expanded;
     _visited_terms = visited_terms;
@@ -332,8 +332,8 @@ class PhraseTermVisitor final : public FilterVisitor,
 
  private:
   PhraseState& _state;
-  ExpandedSlotsCollector::Terms* _expanded = nullptr;
-  std::vector<bstring>* _visited_terms = nullptr;
+  TermCounts* _expanded = nullptr;
+  TrackedVector<TrackedBstring>* _visited_terms = nullptr;
   TermIterator* _terms = nullptr;
   bool _boosted;
   bool _has_boosts = false;
@@ -393,7 +393,7 @@ PhraseQuery::Positions MakePositions(QueryMemory& memory,
 }
 
 void ApplyTermGroups(const ByPhraseOptions& options,
-                     std::span<const std::vector<bstring>> part_terms,
+                     std::span<const TrackedVector<TrackedBstring>> part_terms,
                      std::span<TermInterval> positions) {
   const auto n = positions.size();
   for (size_t i = 0; i != n; ++i) {
@@ -444,7 +444,7 @@ void ApplyTermGroups(const ByPhraseOptions& options,
 QueryBuilder::ptr MakeTokenPhraseQuery(
   const SubReader& segment, const PrepareContext& ctx, const TermReader& reader,
   const PhraseState& state, const ByPhraseOptions& options,
-  const ColumnReader& column, std::vector<std::vector<bstring>> part_terms) {
+  const ColumnReader& column, ExpandedTerms part_terms) {
   SDB_ASSERT(state.Slots() == options.size());
   const bool covered = absl::c_any_of(options, [](const auto& info) {
     return std::holds_alternative<ShingleOptions>(info.part);
@@ -486,7 +486,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
   SDB_ASSERT(approx && !QueryBuilder::IsEmpty(*approx));
   auto query = memory.Make<TokenPhraseQuery>(
     segment, reader, std::move(approx), options.tokenizer(), column, options,
-    std::move(part_terms), stats, word_metas, ctx.boost);
+    std::move(part_terms), stats, word_metas, ctx.boost, memory.Allocator());
   query->SetStats(ctx.Record());
   return query;
 }
@@ -525,7 +525,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
   std::vector<field_visitor> expand_visitors;
   std::vector<field_visitor*> all_terms_visitors;
   std::vector<TopTermsVisitor> top_terms_visitors;
-  std::vector<std::vector<bstring>> part_terms;
+  ExpandedTerms part_terms;
   if (counts.expanded != 0) {
     expand_visitors.reserve(counts.expanded);
     const GetVisitor get{options.word_separator()};
@@ -554,7 +554,8 @@ QueryBuilder::ptr PhrasePrepareSegment(const SubReader& segment,
     }
 
     if (options.slop() != 0 || column) {
-      part_terms.resize(phrase_size);
+      part_terms.resize(phrase_size,
+                        TrackedVector<TrackedBstring>{ctx.memory.Allocator()});
     }
   }
 

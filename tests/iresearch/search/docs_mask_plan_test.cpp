@@ -198,8 +198,7 @@ std::vector<irs::ScoreDoc> ScoreHits(const irs::CompositeReader& reader,
                                      const irs::Filter& filter,
                                      const irs::Scorer& scorer, bool masked,
                                      bool prune, size_t k) {
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats_arena{allocator};
+  irs::StatsArena stats_arena;
   irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
   irs::QueryMemory query_memory;
   std::vector<irs::QueryBuilder::ptr> queries;
@@ -213,7 +212,7 @@ std::vector<irs::ScoreDoc> ScoreHits(const irs::CompositeReader& reader,
   std::vector<irs::ScoreDoc> hits(k);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{threshold, hits};
+  irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
   irs::PlanMemory plan_memory;
   irs::ColumnArgsFetcher fetcher;
   for (uint32_t i = 0; i != queries.size(); ++i) {
@@ -415,8 +414,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     filter.Add(Clause(kThird, "y"), irs::Occur::Should);
     filter.Add(Clause(kRare, "y"), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
-    auto& allocator = duckdb::Allocator::DefaultAllocator();
-    irs::StatsArena stats_arena{allocator};
+    irs::StatsArena stats_arena;
     irs::PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
     for (const auto& segment : reader) {
       irs::QueryMemory query_memory;

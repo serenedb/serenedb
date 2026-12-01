@@ -339,9 +339,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   void Write(std::span<const Field> fields, bool compaction = false,
              uint64_t keyed_bound = 0) {
     irs::doc_id_t docs = 0;
-    uint64_t terms = 0;
     for (const auto& field : fields) {
-      terms += field.entries.size();
       for (const auto& entry : field.entries) {
         for (const auto& [doc, freq] : entry.docs) {
           docs = std::max(docs, doc);
@@ -349,7 +347,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       }
     }
     _docs = docs;
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     const irs::TrackedAllocator<> alloc{budget};
     irs::FlushState state{
       .tracker = dir().Tracker(kSegment),
@@ -362,7 +360,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     writer.SetIdxWriter(idx);
     const uint64_t keyed = absl::c_count_if(
       fields, [](const Field& field) { return field.entries.size() > 1; });
-    writer.prepare(state, std::max(keyed, keyed_bound), terms);
+    writer.prepare(state, std::max(keyed, keyed_bound));
     std::vector<const Field*> ordered;
     for (const auto& field : fields) {
       ordered.push_back(&field);
@@ -460,8 +458,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     out->WriteData(data.data(), data.size());
     irs::format_utils::WriteFooter(
       *out, TestAlloc(), [&](duckdb::BinarySerializer& meta) {
-      meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
-    });
+        meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
+      });
     out->Close();
   }
 
@@ -2678,7 +2676,7 @@ TEST_P(TermDictTest, ordinal_limit_refuses_more_keyed_dictionaries) {
     irs::term_dict::OrdinalLimit(irs::term_dict::kMaxOrdinalBytes);
   ASSERT_EQ(irs::term_dict::kMaxOrdinalBytes,
             irs::term_dict::OrdinalBytes(kLimit));
-  irs::LocalBudget budget{irs::gRootBudget};
+  irs::LocalBudget budget;
   const irs::TrackedAllocator<> alloc{budget};
   const irs::FlushState state{
     .tracker = dir().Tracker(kSegment),
@@ -2689,9 +2687,9 @@ TEST_P(TermDictTest, ordinal_limit_refuses_more_keyed_dictionaries) {
   irs::IdxWriter idx{dir().Tracker(kSegment), alloc};
   irs::term_dict::FieldWriter writer{false, alloc};
   writer.SetIdxWriter(idx);
-  ASSERT_SQL_ERROR(writer.prepare(state, kLimit + 1, 0),
+  ASSERT_SQL_ERROR(writer.prepare(state, kLimit + 1),
                    ERRCODE_PROGRAM_LIMIT_EXCEEDED);
-  writer.prepare(state, kLimit, 0);
+  writer.prepare(state, kLimit);
 }
 
 TEST_P(TermDictTest, three_byte_ordinals_past_two_byte_dictionaries) {

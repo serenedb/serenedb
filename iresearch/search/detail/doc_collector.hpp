@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -51,8 +50,7 @@ inline uint64_t ExecuteTopK(const CompositeReader& reader, const Filter& filter,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  StatsArena stats_arena{allocator};
+  StatsArena stats_arena;
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
   QueryMemory query_memory;
   memory::ArenaVector<QueryBuilder::ptr> queries{query_memory.Arena()};
@@ -65,7 +63,8 @@ inline uint64_t ExecuteTopK(const CompositeReader& reader, const Filter& filter,
   collector_tree.Finish();
 
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
-  LoserScoreCollector collector{score_threshold, hits};
+  LoserScoreCollector collector{score_threshold, hits,
+                                query_memory.Allocator()};
   PlanMemory plan_memory;
   ColumnArgsFetcher fetcher;
   uint32_t seg_idx = 0;

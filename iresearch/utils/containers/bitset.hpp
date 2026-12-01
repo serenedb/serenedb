@@ -34,12 +34,13 @@
 
 namespace irs {
 
-class DynamicBitset {
+template<typename Alloc = std::allocator<size_t>>
+class BasicDynamicBitset {
  public:
   // NOLINTBEGIN
   using index_t = size_t;
   using word_t = size_t;
-  using allocator_type = std::allocator<word_t>;
+  using allocator_type = Alloc;
   using word_ptr_deleter_t = memory::AllocatorArrayDeallocator<allocator_type>;
   using word_ptr_t = std::unique_ptr<word_t[], word_ptr_deleter_t>;
   // NOLINTEND
@@ -64,16 +65,21 @@ class DynamicBitset {
     return i * BitsRequired<word_t>();
   }
 
-  DynamicBitset() : _data{nullptr, word_ptr_deleter_t{allocator_type{}, 0}} {}
+  BasicDynamicBitset() : BasicDynamicBitset{allocator_type{}} {}
 
-  explicit DynamicBitset(size_t bits) : DynamicBitset{} { reset(bits); }
+  explicit BasicDynamicBitset(const allocator_type& alloc)
+    : _data{nullptr, word_ptr_deleter_t{alloc, 0}} {}
 
-  DynamicBitset(DynamicBitset&& rhs) noexcept
+  explicit BasicDynamicBitset(size_t bits) : BasicDynamicBitset{} {
+    reset(bits);
+  }
+
+  BasicDynamicBitset(BasicDynamicBitset&& rhs) noexcept
     : _data{std::move(rhs._data)},
       _words{std::exchange(rhs._words, 0)},
       _bits{std::exchange(rhs._bits, 0)} {}
 
-  DynamicBitset& operator=(DynamicBitset&& rhs) noexcept {
+  BasicDynamicBitset& operator=(BasicDynamicBitset&& rhs) noexcept {
     if (this != &rhs) {
       _data = std::move(rhs._data);
       _words = std::exchange(rhs._words, 0);
@@ -114,7 +120,7 @@ class DynamicBitset {
     clear();
   }
 
-  bool operator==(const DynamicBitset& rhs) const noexcept {
+  bool operator==(const BasicDynamicBitset& rhs) const noexcept {
     if (_bits != rhs._bits) {
       return false;
     }
@@ -261,6 +267,7 @@ class DynamicBitset {
   size_t _bits{0};   // size of bitset in bits
 };
 
+using DynamicBitset = BasicDynamicBitset<>;
 using bitset = DynamicBitset;
 
 }  // namespace irs

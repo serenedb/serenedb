@@ -32,6 +32,7 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_info.hpp"
 
@@ -202,6 +203,12 @@ class Tokenizer {
       return true;
     });
   }
+
+ protected:
+  TrackedAllocator<> Scratch() noexcept { return TrackedAllocator<>{_scratch}; }
+
+ private:
+  LocalBudget _scratch;
 };
 
 // The generic per-block preparation step: derive only the facts some

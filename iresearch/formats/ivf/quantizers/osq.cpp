@@ -459,10 +459,10 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
-    TrackedAllocator<> /*alloc*/) const final {
-    auto out =
-      std::make_unique<OsqQuantizerWriter>(_lay.d, _lay.bits, _lay.query_bits);
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
+    auto out = MakeTrackedUnique<OsqQuantizerWriter>(alloc, _lay.d, _lay.bits,
+                                                     _lay.query_bits);
     out->_centroid = _centroid;
     return out;
   }
@@ -802,12 +802,14 @@ uint32_t OsqBits(uint32_t nb_bits) noexcept {
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeOsqWriter(VectorMetric metric, uint32_t d,
-                                               uint32_t nb_bits,
-                                               uint32_t query_bits) {
+TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
+                                                VectorMetric metric, uint32_t d,
+                                                uint32_t nb_bits,
+                                                uint32_t query_bits) {
   const uint32_t bits = OsqBits(nb_bits);
   return MakeWriterWithMetric<OsqQuantizerWriter>(
-    metric, d, bits, query_bits == 0 ? OSQDefaultQueryBits(bits) : query_bits);
+    alloc, metric, d, bits,
+    query_bits == 0 ? OSQDefaultQueryBits(bits) : query_bits);
 }
 
 uint32_t OsqRecordSize(uint32_t d, uint32_t nb_bits) noexcept {

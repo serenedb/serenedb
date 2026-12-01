@@ -104,8 +104,7 @@ void ColWriter::EnsureOut() {
   if (_out) {
     return;
   }
-  _out = format_utils::OpenOutput(_tracker.Fs(), _tracker.Root(), _filename,
-                                  _alloc);
+  _out = format_utils::OpenOutput(_tracker.Fs(), _tracker.Root(), _filename);
   _tracker.Add(kColFile);
   _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_out);
 }
@@ -173,10 +172,12 @@ void ColWriter::Close(ColumnEntry& entry) {
 NormColumnWriter& ColWriter::AddNormColumn(field_id id,
                                            uint32_t row_group_size) {
   auto& writer = *_norms.emplace_back(std::make_unique<NormColumnWriter>(
-    id, row_group_size, [this]() -> duckdb::WriteStream& {
+    id, row_group_size,
+    [this]() -> duckdb::WriteStream& {
       EnsureOut();
       return *_out;
-    }));
+    },
+    _alloc));
   _norm_by_id.emplace(id, &writer);
   return writer;
 }
@@ -207,14 +208,14 @@ AnnWriter& ColWriter::AttachAnn(field_id column_id, AnnInfo info) {
   }
   SDB_ASSERT(_by_id.contains(column_id), "ColWriter::AttachAnn: column ",
              column_id, " must be opened first");
-  std::unique_ptr<AnnWriter> writer;
+  TrackedUniquePtr<AnnWriter> writer;
   switch (info.kind) {
 #ifndef IRESEARCH_NO_VECTOR
     case AnnKind::Ivf:
-      writer = std::make_unique<IvfWriter>(info, _alloc);
+      writer = MakeTrackedUnique<IvfWriter>(_alloc, info, _alloc);
       break;
     case AnnKind::Hnsw:
-      writer = std::make_unique<HnswWriter>(info, _hnsw_bases, _alloc);
+      writer = MakeTrackedUnique<HnswWriter>(_alloc, info, _hnsw_bases, _alloc);
       break;
 #endif
     default:
@@ -232,44 +233,13 @@ void ColWriter::SetIdxWriter(IdxWriter& idx) noexcept {
   }
 }
 
-std::vector<std::unique_ptr<AnnWriter>> ColWriter::TakeAnnWriters() noexcept {
-  std::vector<std::unique_ptr<AnnWriter>> out;
+std::vector<TrackedUniquePtr<AnnWriter>> ColWriter::TakeAnnWriters() noexcept {
+  std::vector<TrackedUniquePtr<AnnWriter>> out;
   out.reserve(_ann_writers.size());
   for (auto& entry : _ann_writers) {
     out.push_back(std::move(entry.writer));
   }
   return out;
-}
-
-AnnFlushBound AnnBound(const AnnInfo& info, uint64_t rows) {
-  switch (info.kind) {
-#ifndef IRESEARCH_NO_VECTOR
-    case AnnKind::Ivf:
-      return IvfBuilder::Bound(info, rows);
-    case AnnKind::Hnsw:
-      return HnswWriter::Bound(info, rows);
-#endif
-    default:
-      SDB_UNREACHABLE();
-  }
-}
-
-AnnFlushBound ColWriter::AnnBound(uint64_t rows) const {
-  AnnFlushBound total;
-  for (const auto& entry : _ann_writers) {
-    Accumulate(total, irs::AnnBound(entry.info, rows));
-  }
-  return total;
-}
-
-uint64_t ColWriter::SealBound() const {
-  uint64_t bound = kSealBound;
-  for (const auto& entry : _columns) {
-    if (entry.writer) {
-      bound = std::max(bound, entry.writer->PendingSealBound());
-    }
-  }
-  return bound;
 }
 
 void ColWriter::Rollback() noexcept {

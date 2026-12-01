@@ -52,8 +52,6 @@ struct Zstd {
     return ZSTD_compressBound(raw_size);
   }
 
-  static size_t ContextBytes(uint8_t level) noexcept;
-
   class Compressor final : public DictionaryCompressor {
    public:
     explicit Compressor(TrackedAllocator<> alloc, uint8_t level);

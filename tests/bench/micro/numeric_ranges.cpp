@@ -273,7 +273,7 @@ class TermsReader final : public irs::BasicTermReader {
 
 void Write(std::string_view root, const Terms& terms, Ladder ladder,
            bool ranges, uint64_t rows) {
-  irs::LocalBudget budget{irs::gRootBudget};
+  irs::LocalBudget budget;
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, root, "segment"};
@@ -285,7 +285,7 @@ void Write(std::string_view root, const Terms& terms, Ladder ladder,
   irs::IdxWriter idx{tracker, state.alloc};
   irs::term_dict::FieldWriter writer{false, state.alloc};
   writer.SetIdxWriter(idx);
-  writer.prepare(state, 1, 0);
+  writer.prepare(state, 1);
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();

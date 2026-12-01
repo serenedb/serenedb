@@ -23,7 +23,6 @@
 
 #include <array>
 #include <atomic>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <filesystem>
@@ -345,11 +344,10 @@ void RunPrepare(irs::QueryMemory& memory, const irs::Filter::ptr& filter,
   // No scorer means this variant does not score, so it builds no collector at
   // all -- which is what an unscored prepare now costs.
   memory.Rewind();
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
   std::optional<irs::StatsArena> stats;
   std::optional<irs::PreparedCollector> collector;
   if (scorer != nullptr) {
-    stats.emplace(allocator);
+    stats.emplace();
     collector.emplace(*filter, *scorer, *stats, 1);
   }
   std::vector<irs::QueryBuilder::ptr> queries;

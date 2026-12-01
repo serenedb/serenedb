@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/internal/block_manager.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -105,10 +106,10 @@ class ReadContext final : public BlockManager {
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
+  TrackedAllocator<> _alloc;
+  containers::TrackedFlatHashMap<uint64_t, uint64_t> _sizes{_alloc};
   bool _random_access = false;
   duckdb::ObjectCache* _cache;
-  TrackedAllocator<> _alloc;
 };
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {

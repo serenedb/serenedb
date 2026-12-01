@@ -53,6 +53,7 @@
 
 #include "index/test_index_writer.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -378,7 +379,7 @@ uint64_t Count(const irs::CompositeReader& reader, const irs::Filter& filter) {
 double Scored(const irs::CompositeReader& reader, const irs::Filter& filter,
               uint64_t& hits) {
   static const irs::BM25 kScorer;
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::PreparedCollector collector{filter, kScorer, stats, 1};
   irs::QueryMemory query_memory;
   irs::PlanMemory plan_memory;
@@ -444,7 +445,7 @@ void BenchScan(benchmark::State& state, std::string_view text) {
     absl::StrSplit(text, ' ', absl::SkipEmpty());
   WhitespaceTokenizer tokenizer;
   irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<irs::TokenLayout::Terms> tokens;
+  irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   const auto same = [](const duckdb::string_t& term, std::string_view word) {
     return std::string_view{term.GetData(), term.GetSize()} == word;
   };

@@ -500,10 +500,10 @@ class Builder {
 
 class Plan final : public Explainer {
  public:
-  explicit Plan(MemoryBudget& memory, const QueryBuilder& query,
+  explicit Plan(TrackedAllocator<> account, const QueryBuilder& query,
                 const Scorer& scorer, const StatsIndex& stats,
                 const Filter& filter)
-    : _memory{memory} {
+    : _memory{account} {
     if (!QueryBuilder::IsEmpty(query)) {
       _root.emplace(
         Builder{_memory, scorer, stats, filter, query.Segment(), _fetcher}.Make(
@@ -533,12 +533,12 @@ class Plan final : public Explainer {
 
 }  // namespace
 
-std::unique_ptr<Explainer> MakePlan(MemoryBudget& memory,
+std::unique_ptr<Explainer> MakePlan(TrackedAllocator<> account,
                                     const QueryBuilder& query,
                                     const Scorer& scorer,
                                     const StatsIndex& stats,
                                     const Filter& filter) {
-  return std::make_unique<Plan>(memory, query, scorer, stats, filter);
+  return std::make_unique<Plan>(account, query, scorer, stats, filter);
 }
 
 }  // namespace irs::explain

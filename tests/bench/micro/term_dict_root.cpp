@@ -191,7 +191,7 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  irs::LocalBudget budget{irs::gRootBudget};
+  irs::LocalBudget budget;
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
@@ -203,7 +203,7 @@ void Write(Data& data) {
   irs::IdxWriter idx{tracker, state.alloc};
   irs::term_dict::FieldWriter writer{false, state.alloc};
   writer.SetIdxWriter(idx);
-  writer.prepare(state, 1, 0);
+  writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
   idx.Commit(nullptr);

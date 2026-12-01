@@ -50,12 +50,8 @@ class FieldWriter final : public FieldSink {
   FieldWriter(const FieldWriter&) = delete;
   FieldWriter& operator=(const FieldWriter&) = delete;
 
-  static uint64_t Bound(uint64_t terms, uint64_t docs, bool ranges,
-                        bool vec) noexcept;
-
   void SetIdxWriter(IdxWriter& idx) noexcept { _idx = &idx; }
-  void prepare(const FlushState& state, uint64_t keyed_dicts,
-               uint64_t terms) final;
+  void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;

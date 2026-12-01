@@ -117,11 +117,8 @@ struct ListScanState;
 class ColumnReader {
  public:
   struct VectorScratch {
-    VectorScratch(const duckdb::LogicalType& type, TrackedAllocator<> alloc,
-                  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
-      : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
-        vector{cache},
-        charge{alloc, vector.GetAllocationSize()} {}
+    explicit VectorScratch(const duckdb::LogicalType& type,
+                           duckdb::idx_t capacity = STANDARD_VECTOR_SIZE);
     VectorScratch(const VectorScratch&) = delete;
     VectorScratch(VectorScratch&&) = delete;
 
@@ -132,7 +129,6 @@ class ColumnReader {
 
     duckdb::VectorCache cache;
     duckdb::Vector vector;
-    MemoryCharge charge;
   };
 
   struct ScanState {
@@ -153,8 +149,8 @@ class ColumnReader {
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
-    std::unique_ptr<VectorScratch> scanned;
-    std::unique_ptr<ListScanState> list;
+    TrackedUniquePtr<VectorScratch> scanned;
+    TrackedUniquePtr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
       codecs::ColumnFetchState state;
@@ -337,11 +333,12 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader)
-        : reader{reader}, open(reader ? reader->DataBlocks().size() : 0) {}
+      Blocks(const ColumnReader* reader, TrackedAllocator<> alloc)
+        : reader{reader},
+          open(reader ? reader->DataBlocks().size() : 0, alloc) {}
 
       const ColumnReader* reader;
-      std::vector<OpenBlock> open;
+      TrackedVector<OpenBlock> open;
       BlockWindow window{};
     };
 
@@ -364,11 +361,11 @@ class ColumnReader {
     bool _stored;
     Blocks _data;
     Blocks _validity;
-    std::vector<OpenBlock*> _open;
+    TrackedVector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;
-    std::vector<duckdb::idx_t> _local;
-    std::vector<duckdb::idx_t> _fetched;
+    TrackedVector<duckdb::idx_t> _local;
+    TrackedVector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
   };
 
@@ -396,8 +393,8 @@ class ColumnReader {
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
       if (!_batch) {
-        _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB,
-                                                 Allocator());
+        _batch = MakeTrackedUnique<VectorScratch>(Allocator(),
+                                                  duckdb::LogicalType::BLOB);
       }
       PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
     }
@@ -414,8 +411,8 @@ class ColumnReader {
       return {reinterpret_cast<const byte_type*>(s.GetData()), s.GetSize()};
     }
 
-    VectorScratch _buf{duckdb::LogicalType::BLOB, Allocator(), 1};
-    std::unique_ptr<VectorScratch> _batch;
+    VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+    TrackedUniquePtr<VectorScratch> _batch;
   };
 
  protected:
@@ -518,11 +515,11 @@ class ColumnReader {
 };
 
 inline duckdb::Vector& ResetScratch(
-  std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
+  TrackedUniquePtr<ColumnReader::VectorScratch>& slot, const auto& type,
   TrackedAllocator<> alloc, duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
   if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = std::make_unique<ColumnReader::VectorScratch>(
-      type, alloc, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
+    slot = MakeTrackedUnique<ColumnReader::VectorScratch>(
+      alloc, type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
   }
   return slot->Reset();
 }

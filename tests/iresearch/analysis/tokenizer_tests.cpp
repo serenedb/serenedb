@@ -467,7 +467,7 @@ TEST(token_sink_tests, value_tokens) {
   csv.pop_back();
 
   irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, csv, tokens));
 
   const auto terms = tokens.terms();
@@ -485,7 +485,7 @@ TEST(token_sink_tests, value_tokens) {
 TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
   SynthTermTokenizer stream;
   irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, "input", tokens));
 
   const auto terms = tokens.terms();

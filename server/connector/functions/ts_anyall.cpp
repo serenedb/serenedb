@@ -130,7 +130,9 @@ void FromTokenizeListInAnyAllOf(
   }
   TokenGroups groups;
   irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{analyzer->Traits()};
+  irs::LocalBudget budget;
+  irs::ValueTokens<irs::TokenLayout::TermsPos> value_tokens{
+    analyzer->Traits(), irs::TrackedAllocator<>{budget}};
   const auto& elems = ListOrArrayChildren(*list_const);
   for (const auto& elem : elems) {
     if (elem.IsNull()) {

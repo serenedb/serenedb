@@ -385,7 +385,8 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
   irs::ByPhraseOptions options;
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
   irs::ValueAnalyzer value_analyzer;
-  PositionedTokens tokens{analyzer.Traits()};
+  irs::LocalBudget budget;
+  PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
 
   std::optional<PhraseGap> pending_gap;
 
@@ -462,7 +463,8 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       std::string_view text, PhraseGap base_gap) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
   irs::ValueAnalyzer value_analyzer;
-  PositionedTokens tokens{analyzer.Traits()};
+  irs::LocalBudget budget;
+  PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

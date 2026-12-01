@@ -760,8 +760,8 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
                  CompoundFieldIterator& field_itr,
                  const MergedNormIdMap& merged_norm_ids,
                  std::span<const BasicTermReader* const> extra,
-                 uint64_t keyed_dicts, uint64_t terms) {
-  field_writer.prepare(flush_state, keyed_dicts + extra.size(), terms);
+                 uint64_t keyed_dicts) {
+  field_writer.prepare(flush_state, keyed_dicts + extra.size());
 
   SDB_ASSERT(absl::c_is_sorted(
     extra, [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
@@ -876,36 +876,12 @@ TrackedVector<MergeSource> MakeSources(
   return sources;
 }
 
-struct TextNeeds {
-  uint64_t terms = 0;
-  bool ranges = false;
-};
-
-TextNeeds MergedTextNeeds(std::span<const MergeWriter::ReaderCtx> readers,
-                          const IndexFieldOptions* field_options) {
-  TextNeeds needs;
-  for (const auto& ctx : readers) {
-    for (auto id : ctx.reader->field_ids()) {
-      if (field_options &&
-          field_options->GetFieldKind(id) != FieldKind::Index) {
-        continue;
-      }
-      for (const auto* term_reader : ctx.reader->fields(id)) {
-        needs.terms += term_reader->size();
-        needs.ranges =
-          needs.ranges ||
-          IsSubsetOf(IndexFeatures::Ranges, term_reader->meta().index_features);
-      }
-    }
-  }
-  return needs;
-}
-
 void OpenColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
-                   std::unique_ptr<ColWriter>& col_writer,
+                   TrackedUniquePtr<ColWriter>& col_writer,
                    const IndexFieldOptions* field_options,
                    HnswBases* hnsw_bases, TrackedAllocator<> alloc) {
-  col_writer = std::make_unique<ColWriter>(db, tracker, alloc, WriteTier::Merge);
+  col_writer =
+    MakeTrackedUnique<ColWriter>(alloc, db, tracker, alloc, WriteTier::Merge);
   col_writer->SetFieldOptions(field_options);
   col_writer->SetHnswBases(hnsw_bases);
 }
@@ -954,9 +930,8 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   }
 
   const auto sources = MakeSources(_readers, _alloc);
-  std::unique_ptr<ColWriter> col_writer;
-  OpenColWriter(_db, *tracker, col_writer, _field_options, _hnsw_bases,
-                _alloc);
+  TrackedUniquePtr<ColWriter> col_writer;
+  OpenColWriter(_db, *tracker, col_writer, _field_options, _hnsw_bases, _alloc);
   SDB_ASSERT(col_writer);
 
   const auto merged_norm_ids =
@@ -985,7 +960,6 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   if (!co_await col_writer->ComputeAnn(env, progress_callback)) {
     co_return nullptr;
   }
-  const auto cluster_terms = col_writer->AnnBound(segment.docs_count).terms;
   auto ann_writers = col_writer->TakeAnnWriters();
   auto col_reader = col_writer->TakeReader();
   if (segment.docs_count != 0) {
@@ -1012,13 +986,11 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   };
   PostingsInputs postings;
   if (segment.docs_count != 0) {
-    auto field_writer =
-      std::make_unique<term_dict::FieldWriter>(/*compaction=*/true, _alloc);
+    auto field_writer = MakeTrackedUnique<term_dict::FieldWriter>(
+      _alloc, /*compaction=*/true, _alloc);
     field_writer->SetIdxWriter(idx);
-    if (!WriteFields(
-          *field_writer, state, fields_itr, merged_norm_ids, cluster_readers,
-          KeyedDicts(field_meta_map),
-          MergedTextNeeds(_readers, _field_options).terms + cluster_terms)) {
+    if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
+                     cluster_readers, KeyedDicts(field_meta_map))) {
       co_return nullptr;
     }
     postings = field_writer->TakePostings();
@@ -1066,7 +1038,7 @@ std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
   }
 
   const auto sources = MakeSources(_readers, _alloc);
-  std::unique_ptr<ColWriter> col_writer;
+  TrackedUniquePtr<ColWriter> col_writer;
   OpenColWriter(_db, tracker, col_writer, _field_options, _hnsw_bases, _alloc);
   const auto merged_norm_ids =
     MergeNorms(*col_writer, sources, field_meta_map, _field_options);
@@ -1087,8 +1059,7 @@ std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
     .alloc = _alloc,
   };
   if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids, {},
-                   KeyedDicts(field_meta_map),
-                   MergedTextNeeds(_readers, _field_options).terms)) {
+                   KeyedDicts(field_meta_map))) {
     return nullptr;
   }
   col_writer.reset();

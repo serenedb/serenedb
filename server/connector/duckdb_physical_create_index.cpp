@@ -361,10 +361,10 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     writes.AddSearchTruncate(context, storage);
   }
   if (extras) {
+    irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
     auto removed = ResolveRemoves(
-      ConnectionContext::Get(context).Memory(),
-      writes.PinnedReader(context, *storage), extras->removed_files,
-      extras->removed_masks,
+      irs::TrackedAllocator<>{session}, writes.PinnedReader(context, *storage),
+      extras->removed_files, extras->removed_masks,
       extras->removed_rows
         ? std::span<const std::pair<uint64_t, int64_t>>{extras->removed_rows
                                                           ->rows}
@@ -429,8 +429,7 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
 
   auto lstate = duckdb::make_uniq<CreateIndexLocalState>();
   lstate->search_trx = std::make_unique<irs::IndexWriter::Transaction>(
-    inverted_storage.GetTransaction(
-      ConnectionContext::Get(context.client).Memory()));
+    inverted_storage.GetTransaction());
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(

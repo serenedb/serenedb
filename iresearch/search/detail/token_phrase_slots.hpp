@@ -87,7 +87,7 @@ class PhraseRows {
       _ctx{*_col_reader, alloc},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
-      _out{_column->Type(), alloc},
+      _out{_column->Type()},
       _check{query.Compiled(), query.Tokenizer(), count} {}
 
   PhraseRows(PhraseRows&&) = delete;
@@ -124,7 +124,7 @@ class PhraseRows {
   ColumnReader::ScanState _state;
   ColumnReader::VectorScratch _out;
   PhraseCheck _check;
-  std::unique_ptr<ColumnReader::PointReader> _point;
+  TrackedUniquePtr<ColumnReader::PointReader> _point;
 };
 
 template<typename Approx, bool Sloppy, bool Lead>

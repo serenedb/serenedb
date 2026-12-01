@@ -39,10 +39,6 @@ constexpr uint32_t kFanout = 16;
 constexpr uint64_t kHeavyDocs = uint64_t{1} << 14;
 constexpr uint64_t kTopRangePostings = 16;
 
-constexpr uint64_t HeavyDocs(uint64_t docs) noexcept {
-  return std::max(kHeavyDocs, docs / kTopRangePostings);
-}
-
 bool Point(bytes_view from, bytes_view to) noexcept {
   return to.size() == from.size() + 1 && to.back() == 0 && to.starts_with(from);
 }
@@ -303,12 +299,8 @@ bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
 
 }  // namespace
 
-uint64_t RangeWriter::Bound(uint64_t docs) noexcept {
-  return kMaxRangeLevels * 4 * HeavyDocs(docs) * sizeof(doc_id_t);
-}
-
 void RangeWriter::Begin(PostingsWriter& pw, uint64_t docs) {
-  _heavy = HeavyDocs(docs);
+  _heavy = std::max(kHeavyDocs, docs / kTopRangePostings);
   _pw = &pw;
 }
 

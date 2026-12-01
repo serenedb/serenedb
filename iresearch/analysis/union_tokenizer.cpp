@@ -135,7 +135,8 @@ void UnionTokenizer::Prepare() {
   _sub_sink->subs.resize(_subs.size());
   for (size_t k = 0; k < _subs.size(); ++k) {
     _sub_sink->subs[k].tokens =
-      std::make_unique<ValueTokens<TokenLayout::TermsPos>>(_subs[k]->Traits());
+      std::make_unique<ValueTokens<TokenLayout::TermsPos>>(_subs[k]->Traits(),
+                                                           Scratch());
   }
 }
 

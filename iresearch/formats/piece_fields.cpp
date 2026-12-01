@@ -170,8 +170,9 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
 }  // namespace
 
 PieceTermReader::PieceTermReader(const PieceFields& owner, FieldMeta meta,
-                                 uint32_t width) noexcept
-  : _owner{&owner}, _meta{std::move(meta)} {
+                                 uint32_t width,
+                                 TrackedAllocator<> alloc) noexcept
+  : _owner{&owner}, _meta{std::move(meta)}, _terms{alloc}, _entries{alloc} {
   key_width = width;
 }
 
@@ -320,7 +321,7 @@ std::span<const TermReader* const> PieceFields::fields(field_id id) const {
 }
 
 PieceTermReader& PieceFields::Add(FieldMeta meta, uint32_t width) {
-  return _readers.emplace_back(*this, std::move(meta), width);
+  return _readers.emplace_back(*this, std::move(meta), width, Allocator());
 }
 
 void PieceFields::Seal(PieceTermReader& reader, uint64_t docs,
@@ -354,7 +355,7 @@ size_t PieceFields::Bytes() const noexcept {
   return bytes;
 }
 
-void PieceFieldWriter::prepare(const FlushState& state, uint64_t, uint64_t) {
+void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
   _features = state.index_features;
   _pw.Prepare(state);
 }

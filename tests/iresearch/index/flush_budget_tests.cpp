@@ -65,15 +65,6 @@ constexpr irs::field_id kMarkId = tests::FieldIdFor("budget_mark");
 constexpr irs::field_id kVec = tests::FieldIdFor("budget_vector");
 constexpr size_t kTermDocs = 50000;
 
-void InsertDistinctTerms(tests::IndexWriter::Transaction& trx) {
-  for (size_t i = 0; i < kTermDocs; ++i) {
-    const auto value = absl::StrCat("term", i);
-    tests::StringField field{"budget_terms", value};
-    field.id = kTermFieldId;
-    ASSERT_TRUE(tests::InsertFields(trx.Insert(), &field, &field + 1));
-  }
-}
-
 void Mark(const irs::IndexWriter::Document& doc, size_t i) {
   tests::StringField mark{"budget_mark", i % 3 == 0 ? "drop" : "keep"};
   mark.id = kMarkId;
@@ -137,55 +128,6 @@ tests::IndexWriter::ptr MakeWriter(
     dir, tests::kOmCreate, tests::EnsureNormColumnId(std::move(options)));
 }
 
-TEST(FlushBudgetTest, FlushWithoutHeadroomFailsBeforeItStarts) {
-  const tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  auto writer = MakeWriter(dir);
-  auto trx = writer->GetBatch(/*exclusive=*/true);
-  InsertDistinctTerms(trx);
-  {
-    NoMemoryHeadroom limit;
-    EXPECT_THROW(trx.FlushAndFsync(), duckdb::OutOfMemoryException);
-  }
-  const auto flushed = trx.FlushAndFsync();
-  ASSERT_EQ(1, flushed.size());
-  EXPECT_EQ(kTermDocs, flushed.front().meta.docs_count);
-}
-
-TEST(FlushBudgetTest, TransactionGivesItsMemoryBackToTheSession) {
-  const tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  auto writer = MakeWriter(dir);
-  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
-  for (const bool commit : {true, false}) {
-    {
-      auto trx = writer->GetBatch(/*exclusive=*/true);
-      trx.Native().SetMemory(session);
-      InsertDistinctTerms(trx);
-      ASSERT_EQ(1, trx.FlushAndFsync().size());
-      if (commit) {
-        EXPECT_TRUE(trx.Commit());
-      } else {
-        trx.Abort();
-      }
-    }
-    EXPECT_EQ(0, session.Used());
-  }
-}
-
-TEST(FlushBudgetTest, FlushPastTheSessionLimitFailsAndKeepsItsBatch) {
-  const tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  auto writer = MakeWriter(dir);
-  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
-  auto trx = writer->GetBatch(/*exclusive=*/true);
-  trx.Native().SetMemory(session);
-  InsertDistinctTerms(trx);
-  session.SetLimit(session.Used() + 1);
-  EXPECT_THROW(trx.FlushAndFsync(), duckdb::OutOfMemoryException);
-  session.SetLimit(irs::MemoryBudget::kUnlimited);
-  const auto flushed = trx.FlushAndFsync();
-  ASSERT_EQ(1, flushed.size());
-  EXPECT_EQ(kTermDocs, flushed.front().meta.docs_count);
-}
-
 struct VectorCase {
   irs::AnnKind kind;
   irs::VectorQuantization quant;
@@ -217,21 +159,20 @@ irs::AnnInfo AnnInfoOf(const VectorCase& c) {
   };
 }
 
-TEST_P(VectorFlushBudgetTest, BuildWorkersGiveTheirMemoryBackToTheSession) {
+TEST_P(VectorFlushBudgetTest, BuildWorkersGiveTheirMemoryBack) {
   const auto [kind, quant, d, rows] = GetParam();
   const auto dir = tests::LocalDirectory(this);
-  auto writer = MakeWriter(*dir, WithAnn(AnnInfoOf(GetParam())));
-  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  const auto base = TrackedMemory();
   {
+    auto writer = MakeWriter(*dir, WithAnn(AnnInfoOf(GetParam())));
     auto trx = writer->GetBatch(/*exclusive=*/true);
-    trx.Native().SetMemory(session);
     InsertVectors(trx, rows, d);
     const auto flushed = trx.FlushAndFsync();
     ASSERT_EQ(1, flushed.size());
     EXPECT_EQ(rows, flushed.front().meta.docs_count);
     EXPECT_TRUE(trx.Commit());
   }
-  EXPECT_EQ(0, session.Used());
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 std::string VectorCaseName(const ::testing::TestParamInfo<VectorCase>& info) {

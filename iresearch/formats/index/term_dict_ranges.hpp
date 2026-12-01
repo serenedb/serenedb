@@ -44,8 +44,6 @@ class RangeWriter final {
   RangeWriter(const RangeWriter&) = delete;
   RangeWriter& operator=(const RangeWriter&) = delete;
 
-  static uint64_t Bound(uint64_t docs) noexcept;
-
   bool Active() const noexcept { return _pw != nullptr; }
   DocTee Tee() noexcept;
   void Begin(PostingsWriter& pw, uint64_t docs);
@@ -69,10 +67,11 @@ class RangeWriter final {
   };
 
   struct Level {
-    explicit Level(TrackedAllocator<> alloc) : group{alloc}, held{alloc} {}
+    explicit Level(TrackedAllocator<> alloc)
+      : starts{alloc}, metas{alloc}, group{alloc}, held{alloc} {}
 
-    bstring starts;
-    std::vector<PostingMeta> metas;
+    TrackedBstring starts;
+    TrackedVector<PostingMeta> metas;
     RangePosting group;
     RangePosting held;
     uint32_t count = 0;

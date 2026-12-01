@@ -81,14 +81,15 @@ void SlotsCollector::Finish(StatsArena& stats) {
 template<typename Visitor>
 void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
   const auto threads = _counters.Threads();
-  Terms merged;
-  std::vector<std::pair<uint64_t, const Terms::value_type*>> ordered;
+  TermMap<TermCollector> merged{_account};
+  TrackedVector<std::pair<uint64_t, const TermMap<TermCollector>::value_type*>>
+    ordered{_account};
   for (size_t i = 0; i != _expanded_size; ++i) {
-    const Terms* terms = &Expanded(0, i);
+    const auto* terms = &Expanded(0, i).Terms();
     if (threads > 1) {
       merged.clear();
       for (uint32_t t = 0; t != threads; ++t) {
-        for (const auto& [term, counter] : Expanded(t, i)) {
+        for (const auto& [term, counter] : Expanded(t, i).Terms()) {
           Accumulate(merged[term], counter);
         }
       }

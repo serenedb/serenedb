@@ -49,7 +49,7 @@ struct WildcardField final {
 
   bool Write(duckdb::WriteStream& out) const {
     irs::ValueAnalyzer value_analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueTokens tokens{TestAlloc()};
     if (value_analyzer.Analyze(*analyzer, tests::ToStringT(value), tokens) &&
         !tokens.store().empty()) {
       out.WriteData(tokens.store().data(), tokens.store().size());
@@ -651,7 +651,7 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
     irs::bstring blob;
     for (const auto v : values) {
       irs::ValueAnalyzer value_analyzer;
-      irs::ValueTokens tokens;
+      irs::ValueTokens tokens{TestAlloc()};
       EXPECT_TRUE(
         value_analyzer.Analyze(analyzer, tests::ToStringT(v), tokens));
       blob += tokens.store();

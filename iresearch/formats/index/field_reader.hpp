@@ -58,7 +58,9 @@ class FieldReader final {
   size_t size() const noexcept { return _dicts.size(); }
 
   const PostingsReader& Postings() const noexcept { return _pr; }
-  TrackedAllocator<> Allocator() noexcept { return TrackedAllocator<>{_budget}; }
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
@@ -70,7 +72,7 @@ class FieldReader final {
     uint32_t count = 0;
   };
 
-  LocalBudget _budget{gRootBudget};
+  LocalBudget _budget;
   Separators _separators{TrackedAllocator<>{_budget}};
   std::vector<TermReaderImpl> _keyed;
   std::deque<SingleTermReader> _singles;

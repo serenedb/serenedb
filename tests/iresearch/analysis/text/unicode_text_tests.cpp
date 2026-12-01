@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -49,6 +50,7 @@ using duckdb::text::BreakUnits;
 using duckdb::text::CaseFolding;
 using duckdb::text::CaseLocale;
 using duckdb::text::CaseMap;
+using duckdb::text::CodePoints;
 using duckdb::text::Locale;
 using duckdb::text::NormalizationForm;
 using duckdb::text::Normalizer;
@@ -78,8 +80,8 @@ std::vector<int64_t> Positions(BreakIterator& it, std::string_view text) {
 
 template<typename Map>
 std::string MapCodePoints(std::string_view text, Map map) {
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> mapped;
+  CodePoints chars;
+  CodePoints mapped;
   duckdb::text::DecodeUtf8(text, chars);
   map(chars, mapped);
   std::string out;
@@ -480,8 +482,8 @@ TEST(UnicodeNormalizerTest, normalization_test_conformance) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_EQ(20034u, cases.size());
   size_t failures = 0;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> scratch;
+  CodePoints chars;
+  CodePoints scratch;
   const auto check = [&](const std::string& expected, const std::string& input,
                          NormalizationForm form,
                          const NormalizationTestCase& c) {
@@ -542,10 +544,10 @@ TEST(UnicodeNormalizerTest, part1_unlisted_code_points_are_inert) {
 TEST(UnicodeNormalizerTest, nfkc_casefold_is_canonically_closed) {
   const std::vector<std::vector<uint32_t>> tails{
     {}, {0x301}, {0x323, 0x301}, {0x308, 0x301}, {0x1161}, {0x11A8}, {0x3099}};
-  std::vector<uint32_t> text;
-  std::vector<uint32_t> decomposed;
-  std::vector<uint32_t> expected;
-  std::vector<uint32_t> actual;
+  CodePoints text;
+  CodePoints decomposed;
+  CodePoints expected;
+  CodePoints actual;
   size_t failures = 0;
   for (uint32_t c = 0; c < 0x110000 && failures <= 20; ++c) {
     if (c >= 0xD800 && c <= 0xDFFF) {
@@ -579,8 +581,8 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
     NormalizationForm::NFKD, NormalizationForm::NFKC_CF};
   const std::vector<std::vector<uint32_t>> tails{{}, {0x301}, {0x11A8}};
   std::vector<uint32_t> text;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> normalized;
+  CodePoints chars;
+  CodePoints normalized;
   std::string input;
   std::string expected;
   size_t failures = 0;
@@ -627,8 +629,8 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
   EXPECT_EQ(0u, failures);
 }
 
-std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
-                                         const std::vector<uint32_t>& chars) {
+CodePoints ReferenceTransform(const TransformOptions& options,
+                              std::span<const uint32_t> chars) {
   using duckdb::text::CaseMapping;
   const auto renormalize = options.form == NormalizationForm::NFKC_CF
                              ? NormalizationForm::NFKC
@@ -637,8 +639,8 @@ std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
                          options.form == NormalizationForm::NFD;
   const bool composes = options.form != NormalizationForm::NFD &&
                         options.form != NormalizationForm::NFKD;
-  std::vector<uint32_t> text = chars;
-  std::vector<uint32_t> scratch;
+  CodePoints text(chars.begin(), chars.end());
+  CodePoints scratch;
   const auto normalize = [&](NormalizationForm form) {
     Normalizer::Normalize(form, text.data(), text.size(), scratch);
     text.swap(scratch);
@@ -894,7 +896,7 @@ TEST(UnicodeTransformTest, keep_marks_tables_live_while_used) {
 }
 
 TEST(UnicodeTransformTest, invalid_utf8_becomes_replacement) {
-  std::vector<uint32_t> chars;
+  CodePoints chars;
   duckdb::text::TransformBuffer buffer;
   size_t failures = 0;
   for (const auto& options : AllTransformOptions()) {
@@ -926,10 +928,10 @@ TEST(UnicodeNormalizerTest, nfkc_boundaries_split_normalization) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_FALSE(cases.empty());
   size_t failures = 0;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> whole;
-  std::vector<uint32_t> head;
-  std::vector<uint32_t> tail;
+  CodePoints chars;
+  CodePoints whole;
+  CodePoints head;
+  CodePoints tail;
   for (const auto& c : cases) {
     for (const auto& column : c.columns) {
       duckdb::text::DecodeUtf8(column, chars);

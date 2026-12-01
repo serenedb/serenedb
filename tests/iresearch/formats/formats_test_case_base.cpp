@@ -349,7 +349,7 @@ TEST_P(FormatTestCase, fields_read_write) {
 
   // write fields
   {
-    irs::LocalBudget budget{irs::gRootBudget};
+    irs::LocalBudget budget;
     const irs::TrackedAllocator<> alloc{budget};
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
@@ -367,7 +367,7 @@ TEST_P(FormatTestCase, fields_read_write) {
     irs::IdxWriter idx{dir().Tracker("segment_name"), alloc};
     irs::term_dict::FieldWriter writer{/*compaction=*/false, alloc};
     writer.SetIdxWriter(idx);
-    writer.prepare(state, 1, 0);
+    writer.prepare(state, 1);
     writer.write(irs::StringLayout::kStrings, term_reader);
     writer.end();
     idx.Commit(nullptr);
@@ -561,8 +561,8 @@ TEST_P(FormatTestCase, format_utils_footer) {
     }
     irs::format_utils::WriteFooter(
       *stream, TestAlloc(), [](duckdb::BinarySerializer& meta) {
-      meta.WriteProperty<uint32_t>(0, "value", 42);
-    });
+        meta.WriteProperty<uint32_t>(0, "value", 42);
+      });
     stream->Close();
   };
   const auto read = [&](std::string_view name, std::string_view data) {
@@ -598,12 +598,12 @@ TEST_P(FormatTestCase, format_utils_footer_packs_its_meta) {
     ASSERT_NE(nullptr, stream);
     irs::format_utils::WriteFooter(
       *stream, TestAlloc(), [](duckdb::BinarySerializer& meta) {
-      meta.WriteList(
-        0, "values", kValues,
-        [](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteElement<uint32_t>(static_cast<uint32_t>(i % 100));
-        });
-    });
+        meta.WriteList(
+          0, "values", kValues,
+          [](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+            list.WriteElement<uint32_t>(static_cast<uint32_t>(i % 100));
+          });
+      });
     stream->Close();
   };
   const auto read = [&](std::string_view name) -> uint64_t {
@@ -646,8 +646,8 @@ TEST_P(FormatTestCase, format_utils_footer_keeps_a_small_meta_plain) {
     ASSERT_NE(nullptr, stream);
     irs::format_utils::WriteFooter(
       *stream, TestAlloc(), [](duckdb::BinarySerializer& meta) {
-      meta.WriteProperty<uint32_t>(0, "value", 42);
-    });
+        meta.WriteProperty<uint32_t>(0, "value", 42);
+      });
     stream->Close();
   };
   const auto read = [&](std::string_view name) -> uint64_t {
@@ -738,8 +738,8 @@ TEST_P(FormatTestCase, format_utils_footer_damaged) {
     stream->Write<uint64_t>(7);
     irs::format_utils::WriteFooter(
       *stream, TestAlloc(), [](duckdb::BinarySerializer& meta) {
-      meta.WriteProperty<uint32_t>(0, "value", 42);
-    });
+        meta.WriteProperty<uint32_t>(0, "value", 42);
+      });
     stream->Close();
   }
 
@@ -2070,7 +2070,8 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   auto& db = ::irs::DuckDBEngine::Instance().instance();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg"), TestAlloc()};
+    irs::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg"),
+                     TestAlloc()};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     std::string payload(kSmallPayloadSize, '\0');

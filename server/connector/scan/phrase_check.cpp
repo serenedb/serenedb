@@ -26,6 +26,7 @@
 #include <iresearch/search/detail/token_phrase.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <utility>
 
@@ -46,9 +47,11 @@ struct PhraseCheckData {
                {},
                irs::PhraseWordStats(PhraseOf(*source).options(), reader,
                                     PhraseOf(*source).field_id(),
-                                    PhraseOf(*source).dict())} {}
+                                    PhraseOf(*source).dict()),
+               irs::TrackedAllocator<>{budget}} {}
 
   irs::Filter::ptr source;
+  irs::LocalBudget budget;
   irs::CompiledPhrase compiled;
 };
 

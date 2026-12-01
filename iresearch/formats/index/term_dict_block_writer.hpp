@@ -27,7 +27,6 @@
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -92,8 +91,6 @@ class BlockEncoder {
   explicit BlockEncoder(TrackedAllocator<> alloc)
     : _block{alloc}, _scratch{alloc} {}
 
-  static uint64_t Bound() noexcept;
-
   void StartField(const BasicTermReader& reader, uint32_t width) noexcept;
   std::string TakeFsstTable() noexcept;
   void EndField() noexcept;
@@ -112,7 +109,6 @@ class BlockEncoder {
 
  private:
   struct Fsst {
-    std::optional<MemoryCharge> charge;
     FsstEncoder encoder;
     std::string table;
     const BasicTermReader* reader = nullptr;

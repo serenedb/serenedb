@@ -18,16 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <libfsst.hpp>
+#pragma once
 
-#include "iresearch/formats/column/codecs/text/fsst_footprint.hpp"
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
+#endif
 
-namespace irs::codecs::text::fsst {
+#include <zstd.h>
 
-EncoderFootprint Fsst8Footprint(size_t) noexcept {
-  constexpr size_t kTable = sizeof(libfsst::SymbolTable);
-  constexpr size_t kKept = sizeof(libfsst::Encoder) + kTable;
-  return {.build = kKept + kTable + FSST_SAMPLEMAXSZ, .kept = kKept};
-}
+#include <cstddef>
 
-}  // namespace irs::codecs::text::fsst
+#include "iresearch/utils/tracked.hpp"
+
+namespace irs::codecs {
+
+ZSTD_customMem ZstdMemory(TrackedAllocator<> alloc) noexcept;
+
+size_t ZstdChecked(size_t n);
+
+}  // namespace irs::codecs

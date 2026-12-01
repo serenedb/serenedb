@@ -269,7 +269,8 @@ void IndexSegment::insert_indexed(const Ifield& f) {
   const auto doc_id = doc();
 
   irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{analyzer.Traits()};
+  irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{analyzer.Traits(),
+                                                          TestAlloc()};
   const auto fv = f.Value();
   value_analyzer.Analyze(
     analyzer, duckdb::string_t{fv.data(), static_cast<uint32_t>(fv.size())},

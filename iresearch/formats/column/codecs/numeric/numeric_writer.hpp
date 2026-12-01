@@ -54,9 +54,9 @@ inline constexpr size_t kProbeAhead = 16;
 inline constexpr size_t kLeastPrefetchedIndexBytes = size_t{1} << 20;
 
 template<typename K>
-IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
-                               containers::TrackedFlatHashMap<K, uint32_t>& index,
-                               TrackedVector<K>& keys, uint32_t& entry) {
+IRS_FORCE_INLINE bool AddEntry(
+  K key, uint32_t cap, containers::TrackedFlatHashMap<K, uint32_t>& index,
+  TrackedVector<K>& keys, uint32_t& entry) {
   const auto [it, added] =
     index.try_emplace(key, static_cast<uint32_t>(keys.size()));
   if (added) {
@@ -183,9 +183,7 @@ struct Analysis {
         TrackedScratchVector<uint8_t>{alloc},
         TrackedScratchVector<uint8_t>{alloc},
         TrackedScratchVector<uint8_t>{alloc},
-      } {
-    static_assert(kSampleFrames == 4);
-  }
+      } {}
 
   LeafSamples samples;
   ByteCodec leaf = ByteCodec::None;
@@ -221,12 +219,7 @@ uint64_t EstimateLeaf(const Geometry& geometry, uint32_t items,
   const uint64_t total = uint64_t{items} * item_bytes;
   const auto count = std::min<uint32_t>(geometry.frames, kSampleFrames);
   samples.frames.resize(count);
-  if (samples.bytes.size() > count) {
-    samples.bytes.erase(samples.bytes.begin() + count, samples.bytes.end());
-  }
-  while (samples.bytes.size() < count) {
-    samples.bytes.emplace_back(samples.bytes.get_allocator());
-  }
+  samples.bytes.resize(count, TrackedString{samples.bytes.get_allocator()});
   for (uint32_t k = 0; k < count; ++k) {
     samples.frames[k] =
       static_cast<uint32_t>(uint64_t{k} * geometry.frames / count);

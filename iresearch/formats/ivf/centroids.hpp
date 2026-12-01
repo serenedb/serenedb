@@ -202,12 +202,6 @@ struct CentroidsBuildParams {
   uint64_t min_train_sample = 0;
 };
 
-struct CentroidsBound {
-  size_t sample_rows = 0;
-  size_t cluster_rows = 0;
-  size_t train_bytes = 0;
-};
-
 class CentroidsBuilder {
  public:
   struct Node {
@@ -230,9 +224,6 @@ class CentroidsBuilder {
   static CentroidsBuilder CreateFromSample(TrackedVector<float> sample,
                                            uint32_t d, VectorMetric metric,
                                            const CentroidsBuildParams& params);
-
-  static CentroidsBound Bound(size_t rows, uint32_t d, VectorMetric metric,
-                              const CentroidsBuildParams& params) noexcept;
 
   CentroidsSpan Serialize(duckdb::WriteStream& out) const;
 

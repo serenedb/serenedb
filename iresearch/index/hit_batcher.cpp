@@ -90,7 +90,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
   if (_ctx) {
     _ctx->Reset(*col_reader);
   } else {
-    _ctx = std::make_unique<irs::ReadContext>(*col_reader, _alloc);
+    _ctx =
+      irs::MakeTrackedUnique<irs::ReadContext>(_alloc, *col_reader, _alloc);
   }
 
   // This segment's active pushed filters (applied in EmitFiltered). The score
@@ -123,8 +124,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx,
     c.is_pk = true;
     bind(c, *pk);
     if (!_pk_out) {
-      _pk_out =
-        std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type(), _alloc);
+      _pk_out = irs::MakeTrackedUnique<irs::ColumnReader::VectorScratch>(
+        _alloc, pk->Type());
     }
   }
   for (const auto& p : _projections) {
@@ -264,8 +265,8 @@ void HitBatcher::Finalize() {
 float* HitBatcher::ScoreData() {
   auto& s = _score_bufs[_score_idx];
   if (!s) {
-    s = std::make_unique<irs::ColumnReader::VectorScratch>(
-      duckdb::LogicalType::FLOAT, _alloc,
+    s = irs::MakeTrackedUnique<irs::ColumnReader::VectorScratch>(
+      _alloc, duckdb::LogicalType::FLOAT,
       STANDARD_VECTOR_SIZE + irs::doc_limits::kScoresSlack);
   }
   return duckdb::FlatVector::GetDataMutable<float>(s->vector);
@@ -374,7 +375,8 @@ duckdb::Vector& HitBatcher::Scratch(Column& c) {
     c.scratch_idx ^= 1;
     auto& s = c.scratch[c.scratch_idx];
     if (!s) {
-      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type, _alloc);
+      s = irs::MakeTrackedUnique<irs::ColumnReader::VectorScratch>(_alloc,
+                                                                   c.out_type);
       return s->vector;
     }
     return s->Reset();

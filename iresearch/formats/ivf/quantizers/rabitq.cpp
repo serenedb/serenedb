@@ -176,13 +176,13 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  std::unique_ptr<QuantizerWriter> CloneForEncode(
-    TrackedAllocator<> /*alloc*/) const final {
+  TrackedUniquePtr<QuantizerWriter> CloneForEncode(
+    TrackedAllocator<> alloc) const final {
     if (!_lay.row_major) {
       return nullptr;
     }
-    auto clone = std::make_unique<RaBitQuantizerWriter>(_lay.d, _lay.nb_bits,
-                                                        _lay.row_major);
+    auto clone = MakeTrackedUnique<RaBitQuantizerWriter>(
+      alloc, _lay.d, _lay.nb_bits, _lay.row_major);
     clone->_centroid = _centroid;
     clone->_centroid_sum = _centroid_sum;
     return clone;
@@ -733,10 +733,11 @@ std::shared_ptr<const QuantizerCodebook> RaBitQuantizerStats<M>::MakeCodebook(
 
 }  // namespace
 
-std::unique_ptr<QuantizerWriter> MakeRaBitQWriter(VectorMetric metric,
-                                                  uint32_t d, uint32_t nb_bits,
-                                                  bool row_major) {
-  return MakeWriterWithMetric<RaBitQuantizerWriter>(metric, d, nb_bits,
+TrackedUniquePtr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
+                                                   VectorMetric metric,
+                                                   uint32_t d, uint32_t nb_bits,
+                                                   bool row_major) {
+  return MakeWriterWithMetric<RaBitQuantizerWriter>(alloc, metric, d, nb_bits,
                                                     row_major);
 }
 

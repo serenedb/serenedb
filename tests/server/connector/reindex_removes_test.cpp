@@ -159,9 +159,10 @@ class ReindexRemovesTest : public ::testing::Test {
     std::vector<Row> eq_rows = {}) const {
     absl::c_sort(eq_rows);
     const auto snapshot = _writer->GetSnapshot();
-    return test::RemovedDocs(
-      *ResolveRemoves(irs::gRootBudget, snapshot, deleted_files, masks, eq_rows)
-         .Finish(snapshot));
+    return test::RemovedDocs(*ResolveRemoves(irs::TrackedAllocator<>{_budget},
+                                             snapshot, deleted_files, masks,
+                                             eq_rows)
+                                .Finish(snapshot));
   }
 
   static std::vector<Doc> DocsOf(uint64_t segment,
@@ -199,6 +200,7 @@ class ReindexRemovesTest : public ::testing::Test {
 
   ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
   ::tests::IndexWriter::ptr _writer;
+  mutable irs::LocalBudget _budget;
 };
 
 TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {
@@ -206,16 +208,17 @@ TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {
   const auto snapshot = _writer->GetSnapshot();
   const std::vector<uint64_t> files{1};
   const auto removal =
-    ResolveRemoves(irs::gRootBudget, snapshot, files, {}, {}).Finish(snapshot);
+    ResolveRemoves(irs::TrackedAllocator<>{_budget}, snapshot, files, {}, {})
+      .Finish(snapshot);
   ASSERT_EQ(1, removal->groups.size());
   EXPECT_EQ(segment, removal->groups.front().segment);
 }
 
 TEST_F(ReindexRemovesTest, NothingToRemoveIsNoRemoval) {
   AddFile(1, Rows(0, 4));
-  EXPECT_TRUE(
-    ResolveRemoves(irs::gRootBudget, _writer->GetSnapshot(), {}, {}, {})
-      .Empty());
+  EXPECT_TRUE(ResolveRemoves(irs::TrackedAllocator<>{_budget},
+                             _writer->GetSnapshot(), {}, {}, {})
+                .Empty());
   EXPECT_TRUE(Resolve({7}).empty());
   EXPECT_TRUE(Resolve({}, {}, {{7, 0}}).empty());
 }

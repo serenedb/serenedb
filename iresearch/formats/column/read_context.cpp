@@ -74,8 +74,8 @@ uint64_t SectorAligned(uint64_t size) noexcept {
 
 ReadContext::ReadContext(duckdb::DatabaseInstance& db, TrackedAllocator<> alloc)
   : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
-    _cache{&db.GetObjectCache()},
-    _alloc{alloc} {}
+    _alloc{alloc},
+    _cache{&db.GetObjectCache()} {}
 
 ReadContext::ReadContext(const ColReader& reader, TrackedAllocator<> alloc,
                          bool random_access)

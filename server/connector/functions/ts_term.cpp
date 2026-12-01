@@ -156,7 +156,9 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   const uint32_t value_min_match = require_all ? 0 : TakeMinMatch(ctx);
-  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{ctx.tokenizer.Traits()};
+  irs::LocalBudget budget;
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
+    ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
   AnalyzeText(ctx.tokenizer, text, tokens);
   if (tokens.terms().empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
@@ -173,7 +175,9 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
 
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text) {
-  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{ctx.tokenizer.Traits()};
+  irs::LocalBudget budget;
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{
+    ctx.tokenizer.Traits(), irs::TrackedAllocator<>{budget}};
   AnalyzeText(ctx.tokenizer, text, tokens);
   const auto pos = tokens.pos();
   if (!pos.empty() && pos.front() != pos.back()) {

@@ -32,7 +32,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/text/fsst_footprint.hpp"
+#include "iresearch/formats/column/codecs/text/fsst_memory.hpp"
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
@@ -43,8 +43,6 @@ namespace {
 
 constexpr uint64_t kFsstSampleBytes = 32 << 10;
 constexpr uint64_t kFsstMinRatioPct = 115;
-constexpr uint64_t kFsstScratchPerSampleByte = 48;
-constexpr uint64_t kBlockScratchPages = 16;
 
 struct Packing {
   uint32_t base;
@@ -525,12 +523,6 @@ void FsstEncoderDelete::operator()(
   duckdb_fsst_destroy(encoder);
 }
 
-uint64_t BlockEncoder::Bound() noexcept {
-  return codecs::text::fsst::Fsst8Footprint(0).build +
-         kFsstScratchPerSampleByte * kFsstSampleBytes +
-         kBlockScratchPages * kPage;
-}
-
 duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
   if (!_fsst.trained) {
     _fsst.trained = true;
@@ -558,17 +550,14 @@ void BlockEncoder::TrainFsst() {
     return;
   }
   auto starts = SampleStarts(arena, lengths);
-  const auto footprint = codecs::text::fsst::Fsst8Footprint(lengths.size());
-  MemoryCharge charge{alloc, footprint.build};
-  FsstEncoder encoder{
-    duckdb_fsst_create(lengths.size(), lengths.data(), starts.data(), 0)};
-  charge.Resize(footprint.kept);
+  FsstEncoder encoder{codecs::text::fsst::Created(
+    duckdb_fsst_create_advanced(lengths.size(), lengths.data(), starts.data(),
+                                0, codecs::text::fsst::TrackedFsst(alloc)))};
   unsigned char table[FSST_MAXHEADER];
   const auto table_size = duckdb_fsst_export(encoder.get(), table);
   if (!Compresses(encoder.get(), arena, lengths, table_size)) {
     return;
   }
-  _fsst.charge = std::move(charge);
   _fsst.encoder = std::move(encoder);
   _fsst.table.assign(reinterpret_cast<const char*>(table), table_size);
 }

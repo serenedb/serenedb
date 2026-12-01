@@ -167,9 +167,10 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
     if (kg[g] == 0) {
       continue;
     }
-    auto c = irs::TrainCentroids(
-      TestAlloc(), irs::VectorMetric::L2Sqr, grouped.data() + offset[g] * d, counts[g],
-      kg[g], d, seed, /*niter=*/5, /*nredo=*/1, irs::ClusteringAlgo::Lloyd);
+    auto c = irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr,
+                                 grouped.data() + offset[g] * d, counts[g],
+                                 kg[g], d, seed, /*niter=*/5, /*nredo=*/1,
+                                 irs::ClusteringAlgo::Lloyd);
     out.insert(out.end(), c.begin(), c.end());
   }
   return out;
@@ -181,10 +182,11 @@ class ClusteringFixture : public benchmark::Fixture {
     if (data.empty()) {
       data = MakeMixture(kN, kDim, kSeed);
     }
-    auto warm = irs::TrainCentroids(
-      TestAlloc(), irs::VectorMetric::L2Sqr, data.data(), std::min<size_t>(kN, 4096),
-      /*k=*/64, kDim, kSeed, /*niter=*/3,
-      /*nredo=*/1, irs::ClusteringAlgo::FlatSuperKMeans);
+    auto warm =
+      irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(),
+                          std::min<size_t>(kN, 4096),
+                          /*k=*/64, kDim, kSeed, /*niter=*/3,
+                          /*nredo=*/1, irs::ClusteringAlgo::FlatSuperKMeans);
     benchmark::DoNotOptimize(warm.data());
   }
 

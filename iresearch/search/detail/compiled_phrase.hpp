@@ -35,9 +35,13 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
+
+using ExpandedTerms = std::vector<TrackedVector<TrackedBstring>>;
 
 struct PhraseWordStat {
   uint64_t docs = 0;
@@ -91,17 +95,19 @@ struct CompiledPhrase {
     uint64_t last = 0;
   };
 
-  CompiledPhrase(const ByPhraseOptions& phrase,
-                 std::vector<std::vector<bstring>> expanded,
-                 std::span<const PhraseWordStat> words);
+  CompiledPhrase(const ByPhraseOptions& phrase, ExpandedTerms expanded,
+                 std::span<const PhraseWordStat> words,
+                 TrackedAllocator<> alloc);
 
   CompiledPhrase(CompiledPhrase&&) = delete;
   CompiledPhrase& operator=(CompiledPhrase&&) = delete;
 
   std::vector<Slot> slots;
-  std::vector<bstring> terms;
+  TrackedVector<TrackedBstring> terms;
   Slop slop;
-  analysis::dict::StringMap<std::string_view, Accept> accept;
+  analysis::dict::StringMap<std::string_view, Accept,
+                            containers::TrackedFlatHashMap>
+    accept;
   std::vector<uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
   std::optional<Automaton> automaton;

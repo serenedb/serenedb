@@ -43,19 +43,6 @@ class ColumnReader;
 class IdxWriter;
 struct MergeSource;
 
-struct AnnFlushBound {
-  size_t compute = 0;
-  size_t kept = 0;
-  uint64_t terms = 0;
-};
-
-inline void Accumulate(AnnFlushBound& total,
-                       const AnnFlushBound& next) noexcept {
-  total.compute = std::max(total.compute, total.kept + next.compute);
-  total.kept += next.kept;
-  total.terms += next.terms;
-}
-
 class AnnWriter {
  public:
   virtual ~AnnWriter() = default;
@@ -85,7 +72,7 @@ class AnnWriter {
 };
 
 inline std::vector<const BasicTermReader*> PrepareIvfClusterReaders(
-  std::span<const std::unique_ptr<AnnWriter>> writers, ColReader* col_reader,
+  std::span<const TrackedUniquePtr<AnnWriter>> writers, ColReader* col_reader,
   std::optional<ReadContext>& ctx, TrackedAllocator<> alloc) {
   std::vector<const BasicTermReader*> out;
   if (col_reader == nullptr || writers.empty()) {

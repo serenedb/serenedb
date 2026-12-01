@@ -77,9 +77,12 @@ namespace sdb::connector {
 namespace {
 
 struct RowSource {
+  explicit RowSource(irs::TrackedAllocator<> account)
+    : filter_states{account} {}
+
   std::vector<irs::ColumnstoreProjection> projections;
   duckdb::DataChunk chunk;
-  irs::ColFilterStateCache filter_states{irs::gRootBudget};
+  irs::ColFilterStateCache filter_states;
   duckdb::SelectionVector live{STANDARD_VECTOR_SIZE +
                                irs::doc_limits::kDocsSlack};
   std::vector<ColumnId> write_ids;
@@ -161,7 +164,6 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
 void InitRowSource(duckdb::ClientContext& context,
                    const SearchBackfillTarget& target, RowSource& source,
                    const ColumnPlan* plan = nullptr) {
-  source.filter_states.Bind(ConnectionContext::Get(context).Memory());
   duckdb::vector<duckdb::LogicalType> types;
   std::vector<duckdb::idx_t> slots(target.column_ids.size(),
                                    duckdb::DConstants::INVALID_INDEX);
@@ -277,6 +279,8 @@ struct Piece {
 };
 
 struct Slice {
+  explicit Slice(irs::TrackedAllocator<> account) : source{account} {}
+
   RowSource source;
   irs::IndexWriter::Transaction trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
@@ -474,10 +478,10 @@ std::shared_ptr<const search::TableState> RebuildGroup(
   std::vector<std::unique_ptr<Slice>> slices;
   slices.reserve(slice_count);
   std::optional<ColumnPlan> plan;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
   for (size_t k = 0; k < slice_count; ++k) {
-    auto slice = std::make_unique<Slice>();
-    slice->trx =
-      shard.GetTransaction(ConnectionContext::Get(context).Memory());
+    auto slice = std::make_unique<Slice>(irs::TrackedAllocator<>{session});
+    slice->trx = shard.GetTransaction();
     slice->sink =
       MakeSearchTableInsertSink(slice->trx, shard, *target.catalog, context)
         .sink;
@@ -573,13 +577,15 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
                         .buffer_bytes = target.shard->InlineRowsMax()};
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
   std::optional<RowSource> source;
   writes.TakeIndexedPatches(
     context, *target.shard,
     [&](const irs::CompositeReader& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
-        InitRowSource(context, target, source.emplace());
+        InitRowSource(context, target,
+                      source.emplace(irs::TrackedAllocator<>{session}));
       }
       irs::DocumentMask::Cursor cursor{docs};
       std::array<irs::MaskRun, 64> runs;
@@ -689,7 +695,8 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
 
 void RewriteOwnRows(duckdb::ClientContext& context,
                     const SearchBackfillTarget& target) {
-  RowSource source;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  RowSource source{irs::TrackedAllocator<>{session}};
   InitRowSource(context, target, source);
   ConnectionContext::Get(context).Transaction().SearchTxn().RewriteOwn(
     context, target.shard, *target.catalog,

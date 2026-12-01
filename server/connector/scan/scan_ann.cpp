@@ -33,7 +33,6 @@
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -53,9 +52,10 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     if (!column || !columns) {
       return nullptr;
     }
-    reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column, *columns, static_cast<uint32_t>(vs.query_vector.size()),
-      l.plan_memory.Allocator());
+    const auto alloc = l.plan_memory.Allocator();
+    reader = irs::MakeTrackedUnique<irs::detail::RawVectorReader>(
+      alloc, *column, *columns, static_cast<uint32_t>(vs.query_vector.size()),
+      alloc);
     reader->SetQuery(vs.query_vector, vs.metric);
   }
   return reader.get();
@@ -277,12 +277,12 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
   const auto filter =
     MakeVectorFilter(vs, g.ClaimedWhere(), vs.EffectiveRadius());
   irs::TrackedVector<irs::ScoreDoc> ranked{alloc};
-  auto& memory = ConnectionContext::Get(*g.client_context).Memory();
-  irs::QueryMemory query_memory{memory};
-  irs::PlanMemory plan_memory{memory};
+  irs::QueryMemory query_memory{g.Account()};
+  irs::PlanMemory plan_memory{g.Account()};
   l.score_fetcher.Clear();
   absl::Cleanup clear_fetcher = [&] { l.score_fetcher.Clear(); };
-  irs::ann::SharedFloor floor{1};
+  irs::ann::SharedFloor floor{1, std::numeric_limits<irs::score_t>::lowest(),
+                              alloc};
   std::optional<irs::ann::Collector> collector;
   for (const auto seg : g.segment_order) {
     l.Classify(g, seg);
@@ -299,7 +299,7 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
     if (collector) {
       collector->Reset(slots);
     } else {
-      collector.emplace(floor, slots);
+      collector.emplace(floor, slots, alloc);
     }
     l.score_fetcher.Clear();
     query_memory.Rewind();
@@ -428,17 +428,17 @@ void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
       std::max<uint64_t>(uint64_t{4} * t.limit, STANDARD_VECTOR_SIZE),
       std::numeric_limits<uint32_t>::max()));
   }
-  a.floor.emplace(ranked, g.score_static_floor);
+  a.floor.emplace(ranked, g.score_static_floor, g.Account());
 }
 
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l) {
   SDB_ASSERT(l.worker < g.workers);
   const auto k = g.ann.floor->K();
   if (g.has_lookup_filter) {
-    l.segment_floor.emplace(k, g.score_static_floor);
-    l.collector.emplace(*l.segment_floor, k);
+    l.segment_floor.emplace(k, g.score_static_floor, g.Account());
+    l.collector.emplace(*l.segment_floor, k, l.plan_memory.Allocator());
   } else {
-    l.collector.emplace(*g.ann.floor, k);
+    l.collector.emplace(*g.ann.floor, k, l.plan_memory.Allocator());
   }
   l.BindOffsets(g);
 }

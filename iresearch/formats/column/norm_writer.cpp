@@ -87,8 +87,16 @@ NormLayout PickNormLayout(const NormStats& stats) noexcept {
 }
 
 NormColumnWriter::NormColumnWriter(field_id id, uint32_t row_group_size,
-                                   Open open)
-  : _id{id}, _open{std::move(open)}, _row_group_size{row_group_size} {}
+                                   Open open, TrackedAllocator<> alloc)
+  : _id{id},
+    _open{std::move(open)},
+    _row_group_size{row_group_size},
+    _values{alloc},
+    _bases{alloc},
+    _direct{alloc},
+    _overflow_rows{alloc},
+    _overflow_values{alloc},
+    _staging{alloc} {}
 
 void NormColumnWriter::Append(uint64_t target_row, uint32_t value) {
   SDB_ASSERT(target_row >= RowCount(),

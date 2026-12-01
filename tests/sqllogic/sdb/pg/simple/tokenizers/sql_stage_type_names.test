@@ -278,6 +278,55 @@ id
 1
 
 
+# A dictionary named in a tokenizer value or another dictionary keeps the types
+# of its own database, when the search_path finds it in another one.
+
+statement ok
+USE tn_other_${__DATABASE__}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tn_other_dict AS (lambda x: (x::tn_feel)::TEXT)
+
+
+statement ok
+USE ${__DATABASE__}
+
+
+statement ok
+SET search_path TO public, tn_other_${__DATABASE__}.public
+
+
+query
+SELECT ts_lexize(split_text() | 'tn_other_dict', 'ok') AS feel;
+----
+feel
+{ok}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.tn_wrap AS split_text() | tn_other_dict
+
+
+statement ok
+RESET search_path
+
+
+query
+SELECT ts_lexize('tn_wrap', 'ok') AS feel;
+----
+feel
+{ok}
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY public.tn_wrap
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_dict
+
+
 statement ok
 DROP TABLE tn_feelings CASCADE
 

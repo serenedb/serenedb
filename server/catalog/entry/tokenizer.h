@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
@@ -43,6 +44,9 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 
+[[noreturn]] void ThrowCrossDatabaseReference(
+  duckdb::ClientContext& context, const duckdb::CatalogEntry& entry);
+
 duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound);
 
@@ -60,7 +64,8 @@ class Tokenizer final {
 
   duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
     duckdb::ClientContext& context, const duckdb::LogicalType& input,
-    const duckdb::Identifier& catalog, const duckdb::Identifier& schema) const;
+    duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema =
+      nullptr) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;

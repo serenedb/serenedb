@@ -991,12 +991,7 @@ duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   }
   if (&dict->ParentCatalog() !=
       catalog::DictionaryCatalog(context, schema.ParentCatalog()).get()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cross-database references are not implemented: \"",
-              dict->ParentCatalog().GetName().GetIdentifierName(), ".",
-              dict->ParentSchema(context).name.GetIdentifierName(), ".",
-              dict->name.GetIdentifierName(), "\""));
+    catalog::ThrowCrossDatabaseReference(context, *dict);
   }
   return &dict->Cast<TokenizerCatalogEntry>();
 }

@@ -44,8 +44,8 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
 
 irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
-  const duckdb::LogicalType& input, duckdb::Identifier catalog = {},
-  duckdb::Identifier schema = {});
+  const duckdb::LogicalType& input,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema = nullptr);
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,

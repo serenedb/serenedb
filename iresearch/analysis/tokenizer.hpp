@@ -22,6 +22,8 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <duckdb/common/optional_ptr.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
@@ -140,8 +142,7 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
 struct BindContext {
   duckdb::ClientContext& client;
   absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-  duckdb::Identifier catalog;
-  duckdb::Identifier schema;
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
 };
 
 struct MakeContext {

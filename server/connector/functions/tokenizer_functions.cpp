@@ -1581,6 +1581,10 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("text search dictionary \"", spelled, "\" does not exist"));
     }
+    if (entry->ParentCatalog().GetName() !=
+        duckdb::DatabaseManager::GetDefaultDatabase(context)) {
+      catalog::ThrowCrossDatabaseReference(context, *entry);
+    }
     return duckdb::BindResult{
       duckdb::make_uniq<duckdb::BoundConstantExpression>(
         duckdb::Value{
@@ -1638,13 +1642,12 @@ CompiledTokenizer CompileTokenizerDefinition(
 
 irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
-  const duckdb::LogicalType& input, duckdb::Identifier catalog,
-  duckdb::Identifier schema) {
+  const duckdb::LogicalType& input,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema) {
   irs::analysis::BindContext bind_ctx{
     .client = context,
     .row_alone = ComputedFromRowAlone,
-    .catalog = std::move(catalog),
-    .schema = std::move(schema),
+    .schema = schema,
   };
   return irs::analysis::BindConfig(std::move(options), input, bind_ctx);
 }

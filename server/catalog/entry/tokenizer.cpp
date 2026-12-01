@@ -26,6 +26,8 @@
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
 
@@ -47,6 +49,16 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
   return absl::StrCat(std::string_view{"\0", 1}, persistence::Pack(bound));
+}
+
+void ThrowCrossDatabaseReference(duckdb::ClientContext& context,
+                                 const duckdb::CatalogEntry& entry) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("cross-database references are not implemented: \"",
+            entry.ParentCatalog().GetName().GetIdentifierName(), ".",
+            entry.ParentSchema(context).name.GetIdentifierName(), ".",
+            entry.name.GetIdentifierName(), "\""));
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
@@ -80,25 +92,23 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
   duckdb::ClientContext& context, const duckdb::LogicalType& input,
-  const duckdb::Identifier& catalog, const duckdb::Identifier& schema) const {
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema) const {
   {
     const absl::ReaderMutexLock lock{&_mutex};
     if (const auto it = _by_input.find(input.id()); it != _by_input.end()) {
       return it->second;
     }
   }
-  auto pool =
-    PoolOf(duckdb::DatabaseInstance::GetDatabase(context),
-           connector::BindOptions(context, irs::analysis::Clone(_config), input,
-                                  catalog, schema));
+  auto pool = PoolOf(duckdb::DatabaseInstance::GetDatabase(context),
+                     connector::BindOptions(
+                       context, irs::analysis::Clone(_config), input, schema));
   const absl::MutexLock lock{&_mutex};
   return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> TokenizerCatalogEntry::Bind(
   duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
-  return _tokenizer->Bind(context, input, ParentCatalog().GetName(),
-                          ParentSchemaName());
+  return _tokenizer->Bind(context, input, &ParentSchema(context));
 }
 
 duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {

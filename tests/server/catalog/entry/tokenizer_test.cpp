@@ -153,17 +153,17 @@ TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
   auto& context = sdb::test::EngineContext();
   const auto binary_terms = [&](duckdb::LogicalTypeId input) {
     const auto analyzer = irs::analysis::TokenizerPool::Acquire(
-      wildcard->Bind(context, duckdb::LogicalType{input}, {}, {}), context);
+      wildcard->Bind(context, duckdb::LogicalType{input}), context);
     return irs::utils::downCast<irs::analysis::WildcardTokenizer>(*analyzer)
       .BinaryTerms();
   };
   EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
   EXPECT_FALSE(binary_terms(duckdb::LogicalTypeId::VARCHAR));
   EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
-  EXPECT_EQ(wildcard->Bind(context, duckdb::LogicalType::BLOB, {}, {}),
-            wildcard->Bind(context, duckdb::LogicalType::BLOB, {}, {}));
-  EXPECT_NE(wildcard->Bind(context, duckdb::LogicalType::BLOB, {}, {}),
-            wildcard->Bind(context, duckdb::LogicalType::VARCHAR, {}, {}));
+  EXPECT_EQ(wildcard->Bind(context, duckdb::LogicalType::BLOB),
+            wildcard->Bind(context, duckdb::LogicalType::BLOB));
+  EXPECT_NE(wildcard->Bind(context, duckdb::LogicalType::BLOB),
+            wildcard->Bind(context, duckdb::LogicalType::VARCHAR));
 }
 
 TEST(TokenizerEntry, DictionariesAndIndexFieldsWithOneBindingShareAPool) {
@@ -175,13 +175,11 @@ TEST(TokenizerEntry, DictionariesAndIndexFieldsWithOneBindingShareAPool) {
   };
   auto& context = sdb::test::EngineContext();
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
-  const auto first =
-    make()->Bind(context, duckdb::LogicalType::VARCHAR, {}, {});
-  const auto second =
-    make()->Bind(context, duckdb::LogicalType::VARCHAR, {}, {});
+  const auto first = make()->Bind(context, duckdb::LogicalType::VARCHAR);
+  const auto second = make()->Bind(context, duckdb::LogicalType::VARCHAR);
   EXPECT_EQ(first, second);
   EXPECT_EQ(first, PoolOf(db, first->Config()));
-  EXPECT_NE(first, make()->Bind(context, duckdb::LogicalType::BLOB, {}, {}));
+  EXPECT_NE(first, make()->Bind(context, duckdb::LogicalType::BLOB));
 }
 
 TEST(TokenizerEntry, AnInfoThatWasNeverParsedCopies) {

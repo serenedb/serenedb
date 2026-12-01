@@ -143,11 +143,9 @@ duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
   auto& ctx = bind_ctx.client;
   VerifyFunctionsExist(ctx, owner, parsed);
   auto expr = parsed.Copy();
-  auto binder = duckdb::Binder::CreateBinder(ctx);
-  if (!bind_ctx.catalog.empty()) {
-    binder->SetSearchPath(duckdb::Catalog::GetCatalog(ctx, bind_ctx.catalog),
-                          bind_ctx.schema);
-  }
+  auto binder = bind_ctx.schema
+                  ? duckdb::Binder::CreateTableBinder(ctx, *bind_ctx.schema)
+                  : duckdb::Binder::CreateBinder(ctx);
   duckdb::ColumnList columns;
   columns.AddColumn(
     duckdb::ColumnDefinition{duckdb::Identifier{kInputColumn}, input});

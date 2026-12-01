@@ -437,7 +437,7 @@ HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x)
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY expr_lambda_last AS split_text_csv(',') | (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY expr_lambda_last AS split_text_csv(',') | lambda x: upper(x);
 
 query
 SELECT ts_lexize('expr_lambda_last', 'red,green');

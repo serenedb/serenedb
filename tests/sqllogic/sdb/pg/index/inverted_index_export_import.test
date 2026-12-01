@@ -7,7 +7,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY ie_base AS split_text(case := 'lower');
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ie_derived AS ie_base | remove_stopwords(['the']) | (lambda x: upper(x)) | (lambda x: x || '!');
+CREATE TEXT SEARCH DICTIONARY ie_derived AS ie_base | remove_stopwords(['the']) | upper() | (lambda x: x || '!');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY ie_union AS [keyword(), generate_ngrams(2, 3)];
@@ -62,7 +62,7 @@ query
 SELECT rtrim(line, ';') AS line FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/inverted_index_export_import/schema.sql')) WHERE line LIKE 'CREATE SCHEMA%' OR line LIKE 'CREATE TEXT SEARCH DICTIONARY%' ORDER BY 1;
 ----
 line
-CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower', break := 'alpha') | remove_stopwords(stopwords := ['the'], stopwords_path := '', hex := false) | (lambda x: upper(x)) | (lambda x: (x || '!'))
+CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower', break := 'alpha') | remove_stopwords(stopwords := ['the'], stopwords_path := '', hex := false) | (lambda input: upper("input")) | (lambda x: (x || '!'))
 CREATE TEXT SEARCH DICTIONARY public.ie_filter AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (length(x) > 2), min_length := 0, max_length := 0)
 CREATE TEXT SEARCH DICTIONARY public.ie_shingle AS generate_shingles(split_text_csv(delimiter := ' ') | normalize_tokens(locale := '', case := 'lower', accent := true, form := 'nfc', keep_marks := []), min_gram := 2, max_gram := 3, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
 CREATE TEXT SEARCH DICTIONARY public.ie_union AS [keyword(), generate_ngrams(min_gram := 2, max_gram := 3, preserve_original := false, input_type := 'utf8', start_marker := '', end_marker := '', mode := 'all')]

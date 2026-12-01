@@ -78,6 +78,46 @@ ts_lexize
 {AB}
 
 
+# --- Any other element type becomes text tokens, as a cast to VARCHAR writes them ---
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sql_bigint AS
+    (lambda x: length(x))
+
+
+query
+SELECT typeof(ts_lexize('sql_bigint', 'abc')) AS type;
+----
+type
+VARCHAR[]
+
+
+query
+SELECT ts_lexize('sql_bigint', 'abc');
+----
+ts_lexize
+{3}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sql_bigint_list AS
+    (lambda x: [length(x)])
+
+
+query
+SELECT typeof(ts_lexize('sql_bigint_list', 'abc')) AS type;
+----
+type
+VARCHAR[]
+
+
+query
+SELECT ts_lexize('sql_bigint_list', 'abc');
+----
+ts_lexize
+{3}
+
+
 # --- BLOB tokens index and match: the whole value is one binary term ---
 
 statement ok

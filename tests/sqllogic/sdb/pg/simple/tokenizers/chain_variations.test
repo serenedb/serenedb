@@ -61,7 +61,7 @@ ts_lexize
 {ex,y}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY sql_only_list AS [(lambda x: upper(x)), (lambda x: lower(x)), (lambda x: x)];
+CREATE TEXT SEARCH DICTIONARY sql_only_list AS [upper(), lower(), (lambda x: x)];
 
 query
 SELECT ts_lexize('sql_only_list', 'Ab');
@@ -88,7 +88,7 @@ ts_lexize
 {A,B}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY sql_identity_middle AS split_text_csv(',') | (lambda x: x) | (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY sql_identity_middle AS split_text_csv(',') | (lambda x: x) | upper();
 
 query
 SELECT ts_lexize('sql_identity_middle', 'a,b');
@@ -108,7 +108,7 @@ ts_lexize
 {cat,run}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY lambda_middle AS split_text_csv(',') | (lambda x: trim(x)) | (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY lambda_middle AS split_text_csv(',') | (lambda x: trim(x)) | upper();
 
 query
 SELECT ts_lexize('lambda_middle', ' a , b ');
@@ -126,7 +126,7 @@ ts_lexize
 {a!,b!}
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY lambda_identity_middle AS split_text_csv(',') | (lambda x: x) | (lambda x: upper(x));
+CREATE TEXT SEARCH DICTIONARY lambda_identity_middle AS split_text_csv(',') | (lambda x: x) | upper();
 
 query
 SELECT ts_lexize('lambda_identity_middle', 'a,b');
@@ -564,6 +564,16 @@ CREATE TEXT SEARCH DICTIONARY cv_lengths AS split_text_csv(',') | (lambda x: len
 
 query
 SELECT ts_lexize('cv_lengths', 'ab,cde');
+----
+ts_lexize
+{2,3}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY cv_lengths_call AS split_text_csv(',') | length();
+
+
+query
+SELECT ts_lexize('cv_lengths_call', 'ab,cde');
 ----
 ts_lexize
 {2,3}

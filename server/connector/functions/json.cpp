@@ -328,77 +328,26 @@ decltype(auto) ReadJson(JsonParser& parser, std::string_view json,
   return read();
 }
 
-// ---------------------------------------------------------------------------
-// Validation (::json cast) -- ported from PgJsonInFunction
-// ---------------------------------------------------------------------------
-
-template<typename T>
-bool ValidateJson(T& value) {
-  switch (Unwrap(value.type())) {
-    case simdjson::ondemand::json_type::array: {
-      simdjson::ondemand::array arr;
-      if (value.get_array().get(arr)) {
-        return false;
-      }
-      for (auto element : arr) {
-        simdjson::ondemand::value element_value;
-        if (element.get(element_value)) {
-          return false;
-        }
-        if (!ValidateJson(element_value)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    case simdjson::ondemand::json_type::object: {
-      simdjson::ondemand::object obj;
-      if (value.get_object().get(obj)) {
-        return false;
-      }
-      for (auto field : obj) {
-        simdjson::ondemand::value field_value;
-        if (field.value().get(field_value)) {
-          return false;
-        }
-        if (!ValidateJson(field_value)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    case simdjson::ondemand::json_type::string:
-      return value.get_string().error() == simdjson::SUCCESS;
-    case simdjson::ondemand::json_type::number: {
-      auto num = value.get_number();
-      return num.error() == simdjson::SUCCESS ||
-             num.error() == simdjson::BIGINT_ERROR;
-    }
-    case simdjson::ondemand::json_type::boolean:
-      return value.get_bool().error() == simdjson::SUCCESS;
-    case simdjson::ondemand::json_type::null:
-      return value.is_null().error() == simdjson::SUCCESS;
-    default:
-      return false;
-  }
-}
-
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
-  simdjson::ondemand::parser parser;
-  std::string buffer;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t input) -> duckdb::string_t {
-      auto sv = input.AsView();
-      simdjson::ondemand::document doc;
-      auto ec = parser.iterate(pg::PadJson(sv, buffer)).get(doc);
-      if (ec != simdjson::SUCCESS || !ValidateJson(doc)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("Invalid input syntax for type json: ", sv));
-      }
-      return duckdb::StringVector::AddString(result, input);
-    });
+  duckdb::JSONTreeParser parser{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  duckdb::JSONParseError error;
+  duckdb::UnifiedVectorFormat input;
+  args.data[0].ToUnifiedFormat(input);
+  const auto* values =
+    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    const auto index = input.sel->get_index(row);
+    if (!input.validity.RowIsValid(index)) {
+      continue;
+    }
+    const auto sv = values[index].AsView();
+    if (!parser.IsValid(sv.data(), sv.size(), error)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("Invalid input syntax for type json: ", sv));
+    }
+  }
+  result.Reinterpret(args.data[0]);
 }
 
 duckdb::optional<duckdb::string_t> ExtractedJson(duckdb::Vector& result,

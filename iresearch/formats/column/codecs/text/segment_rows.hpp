@@ -81,9 +81,7 @@ inline size_t EntryCount(const SegmentEntries& rows) noexcept {
 inline uint32_t CommonPrefix(const duckdb::string_t& a,
                              const duckdb::string_t& b) noexcept {
   return static_cast<uint32_t>(
-    absl::FindLongestCommonPrefix({a.GetData(), a.GetSize()},
-                                  {b.GetData(), b.GetSize()})
-      .size());
+    absl::FindLongestCommonPrefix(a.AsView(), b.AsView()).size());
 }
 
 struct EncodedFrames {

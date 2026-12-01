@@ -139,6 +139,23 @@ std::shared_ptr<const InvertedIndexConfig> FromPersisted(
   return config;
 }
 
+void ClaimFieldOids(const InvertedIndexConfig& config,
+                    duckdb::DatabaseManager& oids) {
+  const auto claim = [&](irs::field_id id) {
+    if (irs::field_limits::valid(id) &&
+        id <= connector::kMaxRealColumnIdValue) {
+      oids.ClaimOid(id);
+    }
+  };
+  for (const auto& key : config.keys) {
+    claim(key.field_id);
+  }
+  for (const auto& [id, field] : config.fields) {
+    claim(id);
+    claim(field.synthetic_column);
+  }
+}
+
 constexpr auto kCreateOnlyOptions = std::to_array({
   kRowGroupSizeSetting,
   kStorePkOption,
@@ -611,6 +628,9 @@ InvertedIndexEntry::InvertedIndexEntry(
         Unpack(info.GetIndexName().GetIdentifierName(), info.options)) {
     _config = FromPersisted(std::move(*data), options, parsed_expressions);
     options.erase(kPayloadOption);
+    if (_search_table) {
+      ClaimFieldOids(*_config, catalog.GetDatabase().GetDatabaseManager());
+    }
   }
 }
 
@@ -875,10 +895,9 @@ bool InvertedIndexEntry::ScanColumnSegmentInfo(
   const auto key_column =
     keys.empty() ? duckdb::COLUMN_IDENTIFIER_ROW_ID
                  : table.GetColumns().LogicalToPhysical(keys.front()).index;
-  const auto latest = _storage->GetTable().State();
+  const auto latest = _storage->State();
   result = SearchTableEntry::ColumnSegmentRows(
-    context, latest->reader, table, key_column,
-    state.options.include_segment_info);
+    context, *latest, table, key_column, state.options.include_segment_info);
   return true;
 }
 

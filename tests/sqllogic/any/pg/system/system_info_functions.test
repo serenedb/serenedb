@@ -826,6 +826,16 @@ work_mem	search_path	unknown	null_input
 f	t	NULL	NULL
 
 
+query
+SELECT n, pg_settings_get_flags(n) IS NOT NULL AS known
+FROM (VALUES (1, 'search_path'), (2, NULL), (3, 'sif_nosuch')) AS t(id, n) ORDER BY id;
+----
+n	known
+search_path	t
+NULL	f
+sif_nosuch	f
+
+
 # pg_tablespace_databases
 
 query

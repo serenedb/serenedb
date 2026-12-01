@@ -38,9 +38,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/operator/add.hpp>
 #include <duckdb/common/operator/string_cast.hpp>
@@ -60,6 +57,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/simd.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <span>
@@ -140,36 +138,24 @@ IRS_FORCE_INLINE size_t NextEscape(const char* p, size_t from, size_t n,
                                    bool escape_quote, bool escape_backslash,
                                    bool copy_text, char copy_delim) {
   size_t i = from;
-#ifdef __AVX2__
-  if (i + 32 <= n) {
-    const __m256i vq = _mm256_set1_epi8('"');
-    const __m256i vb = _mm256_set1_epi8('\\');
-    const __m256i v8 = _mm256_set1_epi8(8);
-    const __m256i v5 = _mm256_set1_epi8(5);
-    const __m256i vd = _mm256_set1_epi8(copy_delim);
-    do {
-      const __m256i v =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
-      __m256i m = _mm256_setzero_si256();
-      if (escape_quote) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vq));
-      }
-      if (escape_backslash) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vb));
-      }
-      if (copy_text) {
-        const __m256i lo = _mm256_sub_epi8(v, v8);
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(_mm256_max_epu8(lo, v5), v5));
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vd));
-      }
-      const auto bits = static_cast<uint32_t>(_mm256_movemask_epi8(m));
-      if (bits != 0) {
-        return i + static_cast<size_t>(std::countr_zero(bits));
-      }
-      i += 32;
-    } while (i + 32 <= n);
+  const auto delim = static_cast<uint8_t>(copy_delim);
+  for (; i + 32 <= n; i += 32) {
+    const auto v = irs::simd::Load<irs::simd::U8x32>(p + i);
+    irs::simd::I8x32 m{};
+    if (escape_quote) {
+      m |= v == uint8_t{'"'};
+    }
+    if (escape_backslash) {
+      m |= v == uint8_t{'\\'};
+    }
+    if (copy_text) {
+      m |= (v - uint8_t{8}) <= uint8_t{5};
+      m |= v == delim;
+    }
+    if (const uint32_t bits = irs::simd::MoveMask(m); bits != 0) {
+      return i + static_cast<size_t>(std::countr_zero(bits));
+    }
   }
-#endif
   for (; i < n; ++i) {
     const auto c = static_cast<unsigned char>(p[i]);
     if ((escape_quote && c == '"') || (escape_backslash && c == '\\') ||
@@ -381,15 +367,14 @@ template<WrapContext InContainer>
 struct VarcharTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    EmitTextItem<InContainer>(ctx,
-                              std::string_view{raw.GetData(), raw.GetSize()});
+    EmitTextItem<InContainer>(ctx, raw.AsView());
   }
 };
 
 struct VarcharBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -397,7 +382,7 @@ template<WrapContext InContainer>
 struct XmlTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto xml = XmlOut({raw.GetData(), raw.GetSize()});
+    const auto xml = XmlOut(raw.AsView());
     if (xml.declaration.empty()) {
       EmitTextItem<InContainer>(ctx, xml.body);
     } else {
@@ -409,7 +394,7 @@ struct XmlTextCore {
 struct XmlBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto xml = XmlOut({raw.GetData(), raw.GetSize()});
+    const auto xml = XmlOut(raw.AsView());
     ctx.writer->Write(xml.declaration);
     ctx.writer->Write(xml.body);
   }
@@ -418,8 +403,7 @@ struct XmlBinCore {
 struct CharBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto value =
-      static_cast<char>(CharIn({raw.GetData(), raw.GetSize()}));
+    const auto value = static_cast<char>(CharIn(raw.AsView()));
     ctx.writer->Write(std::string_view{&value, 1});
   }
 };
@@ -432,7 +416,7 @@ struct GeometryTextCore {
   static constexpr absl::CharSet kCopyDelims{"ABCDEF"};
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
     static constexpr char kHexUpper[] = "0123456789ABCDEF";
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
     if constexpr (kCopyDelim) {
       const char delim = ctx.copy_delim;
       ctx.writer->Write(4 * value.size(), [&](uint8_t* data) {
@@ -464,7 +448,7 @@ struct GeometryTextCore {
 struct GeometryBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -493,8 +477,7 @@ struct EnumTextCore {
     SerializationContext& ctx,
     const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
     const auto label = EnumLabel(vdata.logical_type, vdata.unified, idx);
-    EmitTextItem<InContainer>(
-      ctx, std::string_view{label.GetData(), label.GetSize()});
+    EmitTextItem<InContainer>(ctx, label.AsView());
   }
 };
 
@@ -503,7 +486,7 @@ struct EnumBinCore {
     SerializationContext& ctx,
     const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
     const auto label = EnumLabel(vdata.logical_type, vdata.unified, idx);
-    ctx.writer->Write(std::string_view{label.GetData(), label.GetSize()});
+    ctx.writer->Write(label.AsView());
   }
 };
 
@@ -702,7 +685,7 @@ template<WrapContext InContainer>
 struct ByteaHexTextCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
     // '\\xnnnn' always starts with '\\' which triggers wrap in both array and
     // record contexts.
     if constexpr (InContainer == WrapContext::None) {
@@ -767,7 +750,7 @@ struct ByteaEscapeTextCore {
   using CopyDelimEscaped = ByteaEscapeTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = absl::CharSet::AsciiPrintable();
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
+    const auto value = raw.AsView();
 
     if constexpr (InContainer == WrapContext::None) {
       ByteaOutEscape<kCopyDelim>(ctx, value);
@@ -789,7 +772,7 @@ struct ByteaEscapeTextCore {
 struct ByteaBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -1089,8 +1072,7 @@ struct TimestampNsTextCore {
     duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
     const auto str = duckdb::StringCast::Operation(timestamp, heap);
     WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx,
-                            std::string_view{str.GetData(), str.GetSize()});
+      WriteText<kCopyDelim>(ctx, str.AsView());
     });
   }
 };
@@ -1207,18 +1189,15 @@ struct TimestampTzNsTextCore {
         const auto str =
           duckdb::StringCast::Operation(duckdb::timestamp_ns_t{local_ns}, heap);
         WithWrapIfNested<InContainer>(ctx, true, [&] {
-          WriteText<kCopyDelim>(ctx,
-                                std::string_view{str.GetData(), str.GetSize()});
+          WriteText<kCopyDelim>(ctx, str.AsView());
           WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
         });
         return;
       }
     }
     const auto str = duckdb::StringCast::Operation(tz, heap);
-    WithWrapIfNested<InContainer>(ctx, tz.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx,
-                            std::string_view{str.GetData(), str.GetSize()});
-    });
+    WithWrapIfNested<InContainer>(
+      ctx, tz.IsFinite(), [&] { WriteText<kCopyDelim>(ctx, str.AsView()); });
   }
 };
 
@@ -1258,7 +1237,7 @@ struct TimeNsTextCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value time) {
     duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
     const auto str = duckdb::StringCast::Operation(time, heap);
-    WriteText<kCopyDelim>(ctx, std::string_view{str.GetData(), str.GetSize()});
+    WriteText<kCopyDelim>(ctx, str.AsView());
   }
 };
 
@@ -1448,7 +1427,7 @@ using JsonTextCore = VarcharTextCore<InContainer>;
 struct JsonBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
@@ -1561,7 +1540,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
       const auto& raw =
         duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
           vdata.unified)[idx];
-      const std::string_view v{raw.GetData(), raw.GetSize()};
+      const auto v = raw.AsView();
       return absl::c_any_of(v,
                             [](char c) { return !absl::ascii_isprint(c); }) ||
              TextNeedsQuotingIn<InContainer>(v);
@@ -1580,7 +1559,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
       const auto& raw =
         duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
           vdata.unified)[idx];
-      std::string_view v{raw.GetData(), raw.GetSize()};
+      auto v = raw.AsView();
       if (IsXml(type)) {
         const auto xml = XmlOut(v);
         if (!xml.declaration.empty()) {
@@ -1592,8 +1571,7 @@ bool NeedsQuotingIn(SerializationContext& ctx, const duckdb::LogicalType& type,
     }
     case ENUM: {
       const auto label = EnumLabel(type, vdata.unified, idx);
-      return TextNeedsQuotingIn<InContainer>(
-        std::string_view{label.GetData(), label.GetSize()});
+      return TextNeedsQuotingIn<InContainer>(label.AsView());
     }
     case ARRAY:
     case LIST:

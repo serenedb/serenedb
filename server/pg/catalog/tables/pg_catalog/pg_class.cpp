@@ -211,8 +211,8 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       if (row.table.IsDuckTable()) {
         return static_cast<float>(row.table.GetStorage().GetTotalRows());
       }
-      if (row.search && row.search->Storage()->HasTable()) {
-        return static_cast<float>(row.search->Storage()->GetTable().LiveDocs());
+      if (row.search && row.search->Storage()->HasVersions()) {
+        return static_cast<float>(row.search->Storage()->LiveDocs());
       }
       return -1.0F;
     }),

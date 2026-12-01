@@ -83,8 +83,7 @@ bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
     source, result, count,
     [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
       duckdb::string_t bytes;
-      if (auto error =
-            ByteaIn({input.GetData(), input.GetSize()}, result, bytes)) {
+      if (auto error = ByteaIn(input.AsView(), result, bytes)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;
@@ -108,7 +107,7 @@ bool ByteaToText(duckdb::Vector& source, duckdb::Vector& result,
     parameters.cast_data->Cast<ByteaOutCastData>().use_escape;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t input) -> duckdb::string_t {
-      std::string_view value{input.GetData(), input.GetSize()};
+      auto value = input.AsView();
       if (use_escape) {
         const auto required_size = ByteaOutEscapeLength(value);
         auto target = duckdb::StringVector::EmptyString(result, required_size);

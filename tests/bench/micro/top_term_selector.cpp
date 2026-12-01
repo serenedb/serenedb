@@ -23,9 +23,11 @@
 #include <benchmark/benchmark.h>
 
 #include <iresearch/formats/empty_term_reader.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/top_terms_selector.hpp>
 #include <iresearch/utils/string.hpp>
+
+#include "index_dir.hpp"
 
 namespace {
 
@@ -82,26 +84,6 @@ class SeekTermIterator : public irs::SeekTermIterator {
   iterator_type _cookie_ptr;
 };
 
-struct SubReader final : irs::SubReader {
-  explicit SubReader(uint32_t num_docs)
-    : info{.docs_count = num_docs, .live_docs_count = num_docs} {}
-
-  const irs::SegmentInfo& Meta() const noexcept final { return info; }
-  const irs::DocumentMask* docs_mask() const noexcept final { return nullptr; }
-  irs::lead::Node::ptr docs_iterator() const final {
-    return irs::SubReader::empty().docs_iterator();
-  }
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-  std::span<const irs::field_id> field_ids() const noexcept final { return {}; }
-  irs::NormReader::ptr norms(irs::field_id field) const final {
-    return nullptr;
-  }
-
-  irs::SegmentInfo info;
-};
-
 struct State {
   struct SegmentState {
     const irs::TermReader* field;
@@ -109,14 +91,14 @@ struct State {
     std::vector<const std::pair<std::string_view, PostingMetaBench>*> cookies;
   };
 
-  std::map<const irs::SubReader*, SegmentState> segments;
+  std::map<const irs::SegmentView*, SegmentState> segments;
 };
 
 void BmTopTermCollector(benchmark::State& state) {
   using collector_type = irs::TopTermsSelector<irs::TopTermState<int>>;
   collector_type collector(64);  // same as collector(1)
   irs::EmptyTermReader term_reader(42);
-  SubReader segment(100);
+  tests::EmptySegment segment(100);
 
   std::vector<std::tuple<irs::bytes_view, PostingMetaBench, int>> terms(
     state.range(0));

@@ -56,8 +56,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
     source, result, count,
     [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
       duckdb::AclItem item{};
-      if (auto error =
-            ParseAcl(connector::AsView(input), *roles, false, item)) {
+      if (auto error = ParseAcl(input.AsView(), *roles, false, item)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;

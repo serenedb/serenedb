@@ -30,10 +30,10 @@
 #include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -256,7 +256,7 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentColumns> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -273,6 +273,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
+  irs::FileSizes sizes;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -291,9 +292,10 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
+    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
   }
-  seg->reader = std::make_unique<irs::ColReader>(
-    CsDb(), fs, root, kSeg, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

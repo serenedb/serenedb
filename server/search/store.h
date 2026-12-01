@@ -35,15 +35,15 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parser/column_list.hpp>
-#include <iresearch/formats/ann_build_env.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
@@ -59,13 +59,16 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/log.h"
 #include "catalog/persistence/inverted_index.h"
+#include "catalog/walk.h"
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
+#include "search/compaction_claims.h"
 #include "search/maintenance.h"
+#include "search/store_commit.h"
+#include "search/store_layout.h"
+#include "search/store_replay.h"
 #include "search/store_stats.h"
-#include "search/table.h"
-#include "search/table_replay.h"
-#include "utils/drain_gate.h"
+#include "search/version_chain.h"
 
 namespace duckdb {
 
@@ -82,8 +85,8 @@ using persistence::InvertedIndexSettings;
 namespace sdb::search {
 
 struct ReadView {
-  const irs::CompositeReader* reader = nullptr;
-  const TableState* state = nullptr;
+  const StoreVersion* version = nullptr;
+  const StoreVersion* state = nullptr;
   const FileManifest* manifest = nullptr;
 };
 
@@ -100,20 +103,17 @@ inline const StoreSnapshots* FindSnapshots(
   return it == stores.end() ? nullptr : &*it;
 }
 
-enum class TableChange : uint8_t {
-  Layout,
-  Schema,
+struct SegmentReplacement {
+  irs::WrittenSegment written;
+  std::vector<irs::DocMap> absorbed;
 };
 
 // The iresearch index the server owns for a search table, for an inverted
 // index of a DuckDB table and for an inverted index of a view. Lives in the
 // SearchEngine registry keyed by its oid, not in the catalog snapshot.
 class Store final : public std::enable_shared_from_this<Store>,
-                    public MaintainedStore {
+                    public StoreLayout {
  public:
-  static constexpr duckdb::transaction_t kNoLayoutOwner =
-    std::numeric_limits<duckdb::transaction_t>::max();
-
   Store(std::shared_ptr<catalog::DatabaseDirectory> directory, std::string path,
         bool in_memory, bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
         const catalog::InvertedIndexSettings& options,
@@ -135,7 +135,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Absent() const;
   bool Opened() const noexcept { return !_root.empty(); }
   bool Remote() const noexcept { return _remote; }
-  bool ReadOnly() const noexcept { return !_writer; }
 
   void Open();
 
@@ -143,7 +142,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   // removes its segment files once the last of them lets go. Never set on
   // shutdown or detach, where the files must survive.
   void MarkDropped() noexcept {
-    if (_writer && !_read_only) {
+    if (_writes && !_read_only) {
       _dropped.store(true, std::memory_order_release);
     }
   }
@@ -151,33 +150,109 @@ class Store final : public std::enable_shared_from_this<Store>,
     return _dropped.load(std::memory_order_acquire);
   }
 
-  irs::CompositeReader BuildSnapshot();
+  std::shared_ptr<const StoreVersion> BuildSnapshot();
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();
 
-  TableRead Read(const OwnWrites& own) const { return _table->Read(own); }
-  uint32_t RowGroupSize() const noexcept { return _row_group_size; }
-  bool HasTable() const noexcept { return static_cast<bool>(_table); }
-  Table& GetTable() noexcept { return *_table; }
-  const Table& GetTable() const noexcept { return *_table; }
-  Tick LastWrite() const noexcept { return _table ? _table->LastWrite() : 0; }
-  bool Unsettled() const { return _table && _table->Unsettled(); }
-  irs::IndexWriter& Writer() noexcept { return *_writer; }
-  std::vector<OwnSegment> OpenFlushed(
-    std::span<const irs::IndexWriter::FlushedSegment> flushed) const;
+  bool HasVersions() const noexcept { return static_cast<bool>(_versions); }
+
+  std::shared_ptr<const StoreVersion> State() const;
+  const search::Version<StoreVersion>& VersionAt(
+    Tick snapshot, catalog::WalkCounters& walks) const {
+    return _versions->At(snapshot, walks);
+  }
+  VersionChain<StoreVersion>& Versions() noexcept { return *_versions; }
+
+  std::unique_ptr<const StoreVersion> View(const StoreVersion& state,
+                                           const OwnWrites& own) const;
+  StoreRead Read(const OwnWrites& own) const;
+  std::unique_ptr<const StoreVersion> ColdView() const {
+    return Build(*State(), {}, Scope::Cold);
+  }
+  static std::vector<irs::SegmentView> PieceView(
+    std::span<const std::shared_ptr<const StoreEntry>> pieces,
+    bool keep_deleted);
+  uint64_t LiveDocs() const;
+  uint64_t ByteSize() const;
+  irs::WrittenSegment OpenSegment(const LoggedSegment& segment) const;
+
+  struct Memory {
+    std::vector<std::shared_ptr<const StoreEntry>> pieces;
+    uint64_t end = 0;
+  };
+  Memory InMemory() const;
+  std::vector<std::shared_ptr<const StoreEntry>> MergeRun() const;
+  bool HasMergeRun() const noexcept {
+    return _merge_run.load(std::memory_order_relaxed);
+  }
+
+  std::shared_ptr<const irs::DocRemoval> Resolve(
+    const std::shared_ptr<const irs::DocRemoval>& removal) const;
+  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const;
+  Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
+  Tick LastWrite() const noexcept {
+    return _last_write.load(std::memory_order_acquire);
+  }
+  Tick LastRewrite() const noexcept {
+    return _last_rewrite.load(std::memory_order_acquire);
+  }
+  void Rewritten(Tick tick) noexcept {
+    _last_rewrite.store(tick, std::memory_order_release);
+  }
+
+  StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
+  [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
+                           StoreCommit&& commit);
+
+  struct Replacement {
+    std::vector<uint64_t> replaced;
+    std::vector<std::shared_ptr<StoreEntry>> added;
+    std::vector<irs::DocMap> maps;
+    StoreDelta delta;
+  };
+  Replacement PrepareReplace(
+    std::span<const uint64_t> replaced,
+    std::span<const std::span<const irs::FieldPatch>> folded,
+    std::vector<std::shared_ptr<StoreEntry>>&& added,
+    std::vector<irs::DocMap>&& maps, uint64_t memory_below) const;
+  std::shared_ptr<const StoreVersion> Replace(Tick tick,
+                                              Replacement&& replacement);
+  std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
+
+  void Reopen(Tick tick, std::span<const uint64_t> segments)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+
+  bool Collectable(Tick oldest) const;
+  void Collect(Tick tick, Tick oldest);
+  void SetConfig(std::shared_ptr<const catalog::InvertedIndexConfig> config)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+  void PublishConfig(Tick tick) ABSL_LOCKS_EXCLUDED(_state_mutex);
+
+  absl::Mutex& CommitMutex() const noexcept ABSL_LOCK_RETURNED(_commit_mutex) {
+    return _commit_mutex;
+  }
+
+  bool Unsettled() const;
+
+  std::shared_ptr<const StoreVersion> HeadState() const
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+
+  void Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
+               uint64_t memory_end,
+               std::shared_ptr<const FileManifest> manifest);
 
   struct Piece {
-    irs::IndexWriter::Transaction trx;
+    irs::SegmentSession session;
     uint64_t id = 0;
   };
   Piece StartPiece();
   void WriteOut();
   void PiecesAdded() noexcept;
   uint64_t PieceBytes() const noexcept {
-    return _table ? _table->PieceBytes() : 0;
+    return _piece_bytes.load(std::memory_order_relaxed);
   }
   uint64_t DirtyBytes() const noexcept {
-    return _table ? _table->DirtyBytes() : 0;
+    return _dirty_bytes.load(std::memory_order_relaxed);
   }
   bool OverBudget() const noexcept {
     return PieceBytes() + DirtyBytes() >= _segment_memory_max;
@@ -189,10 +264,10 @@ class Store final : public std::enable_shared_from_this<Store>,
   void SyncSegments() const;
   bool RewriteDirtiest();
 
-  irs::IndexWriter::Transaction GetTransaction() {
-    SDB_ASSERT(_writer);
-    return _writer->GetBatch();
-  }
+  irs::SegmentSession Session() const;
+  irs::SegmentLimits Limits() const noexcept;
+  irs::SegmentWriterOptions MergeOptions(
+    const irs::IndexFieldOptions* options) const;
 
   void StartTasks();
   void ApplyOptions(const catalog::InvertedIndexSettings& options);
@@ -202,13 +277,11 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   // `field_options` (nullable) is the per-merge per-column encoding config,
   // pinned by the caller for the whole merge.
-  auto CompactUnsafeAsync(utils::DrainGate::Pass maintenance,
-                          const irs::CompactionPolicy& policy,
-                          const irs::MergeWriter::FlushProgress& progress,
-                          bool& empty_compaction,
-                          const irs::IndexFieldOptions* field_options,
-                          const irs::AnnBuildEnv* env)
-    -> yaclib::Future<ResultWithTime>;
+  ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
+                               const irs::MergeWriter::FlushProgress& progress,
+                               bool& empty_compaction,
+                               const irs::IndexFieldOptions* field_options,
+                               const irs::Workers& workers);
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
@@ -223,122 +296,63 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   StoreStats GetStats() const;
 
-  const std::optional<irs::ScorerOptions>& TopKScorer() const noexcept {
-    return _topk_options;
+  TasksSettings& GetTasksSettings() noexcept { return _tasks_settings; }
+  void NudgeCompaction() noexcept {
+    _compaction_gen.fetch_add(1, std::memory_order_release);
+  }
+  uint64_t CompactionGeneration() const noexcept {
+    return _compaction_gen.load(std::memory_order_acquire);
   }
 
-  // A search table's merged index layout: the configs of its indexes, with a
-  // build in flight hidden from scans until it finishes.
-  std::shared_ptr<const catalog::InvertedIndexConfig> Config() const;
-  struct VersionedConfig {
-    std::shared_ptr<const catalog::InvertedIndexConfig> config;
-    uint64_t version = 0;
-  };
-  VersionedConfig ConfigToWrite() const;
-  void MergeIndexConfig(
-    duckdb::idx_t index_oid,
-    std::shared_ptr<const catalog::InvertedIndexConfig> config);
-  void RemoveIndexConfig(duckdb::idx_t index_oid);
-  void ReleaseRetiredConfig(duckdb::idx_t index_oid) noexcept;
-
-  enum class Exclusive : uint8_t {
-    None,
-    Drop,
-  };
-
-  void ClaimLayout(duckdb::ClientContext& context, std::string_view name,
-                   TableChange change);
-  void ClaimExclusive(duckdb::ClientContext& context, std::string_view name,
-                      Exclusive kind);
-  [[nodiscard]] bool AcquireLayout(duckdb::transaction_t owner,
-                                   std::string_view name, TableChange change);
-  void ReleaseLayout(duckdb::transaction_t owner, bool committed) noexcept;
-  std::shared_ptr<const catalog::InvertedIndexConfig> OwnScanConfig(
-    duckdb::transaction_t owner) const;
-  void CommitLayout(duckdb::transaction_t owner) noexcept;
-  void PublishLayout(Tick commit);
-  Exclusive ExclusiveClaim() const;
-
-  uint64_t SchemaEpoch() const noexcept { return _schema_epoch.load(); }
-  uint64_t Version() const noexcept { return _version.load(); }
-  void AdvanceVersion(duckdb::ClientContext& context);
-  void AddTableColumns(const duckdb::ColumnList& columns);
-  void SetTableColumns(const duckdb::ColumnList& columns);
-  void SetConstraintKeys(std::vector<catalog::ConstraintKey> keys);
-
-  // The foreign keys referencing this table's unique keys, while a catalog
-  // version declaring one is alive.
-  void AddReferencing(std::weak_ptr<const Referencing> referencing);
-  std::vector<std::shared_ptr<const Referencing>> ReferencingKeys() const;
-  bool HasReferencing() const;
-
-  class [[nodiscard]] BuildClaim {
-   public:
-    BuildClaim() noexcept = default;
-    BuildClaim(BuildClaim&& other) noexcept
-      : _store{std::exchange(other._store, nullptr)},
-        _index_oid{other._index_oid} {}
-    BuildClaim& operator=(BuildClaim&& other) noexcept {
-      BuildClaim{std::move(other)}.Swap(*this);
-      return *this;
-    }
-    ~BuildClaim();
-
-    void Finish();
-
-   private:
-    friend class Store;
-
-    BuildClaim(Store& store, duckdb::idx_t index_oid) noexcept
-      : _store{&store}, _index_oid{index_oid} {}
-
-    void Swap(BuildClaim& other) noexcept {
-      std::swap(_store, other._store);
-      std::swap(_index_oid, other._index_oid);
-    }
-
-    Store* _store = nullptr;
-    duckdb::idx_t _index_oid = 0;
-  };
-
-  BuildClaim BeginIndexBuild(
-    duckdb::ClientContext& context, duckdb::idx_t index_oid,
-    std::shared_ptr<const catalog::InvertedIndexConfig> config);
-  bool BuildInFlight() const;
-  bool HasIndexes() const;
-
-  irs::IndexWriter::CompactionFloorGuard ArmCompactionFloor(
+  CompactionClaims::FloorGuard ArmCompactionFloor(
     duckdb::ClientContext& context);
   void AwaitMerges(duckdb::ClientContext& context);
-  std::shared_ptr<const TableState> ReplaceSegments(
-    std::span<const irs::SubReader* const> replaced,
-    std::vector<irs::IndexWriter::Replacement> replacements);
+  std::shared_ptr<const StoreVersion> ReplaceSegments(
+    std::span<const irs::SegmentView* const> replaced,
+    std::vector<SegmentReplacement> replacements);
 
-  TableReplay* Replay();
+  StoreReplay* Replay();
   void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
-                        duckdb::TaskExecutor& replays,
-                        duckdb::TaskExecutor& opens);
+                        duckdb::TaskExecutor& replays);
   bool FinishReplay();
+  std::shared_ptr<const StoreVersion> PreloadState() const;
 
-  std::shared_ptr<const TableState> SnapshotState(Tick snapshot,
-                                                  catalog::WalkCounters& walks);
-  catalog::RecordBuffer SnapshotRecord(const TableState& state,
-                                       irs::ParallelFor parallel) const;
-
-  // One REINDEX at a time per index, across all connections: claim the
-  // store for the whole refresh (observe -> delta/rebuild -> publish).
-  struct ReindexReleaser {
-    void operator()(Store* store) const noexcept;
-  };
-  using ReindexClaim = std::unique_ptr<Store, ReindexReleaser>;
-
-  [[nodiscard]] ReindexClaim TryClaimReindex() noexcept;
-  [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context);
+  std::shared_ptr<const StoreVersion> SnapshotState(
+    Tick snapshot, catalog::WalkCounters& walks);
+  catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
+                                       irs::Parallel parallel) const;
 
  private:
-  static constexpr uint32_t kReindexing = 1;
-  static constexpr uint32_t kReindexWaiter = 2;
+  template<typename Options>
+  void SetTasksSettings(const Options& options) {
+    absl::MutexLock lock{&_settings_mutex};
+    _tasks_settings.compaction_interval_msec = options.compaction_interval_ms;
+    _tasks_settings.compaction_max_segments = options.compaction_max_segments;
+    _tasks_settings.compaction_max_segments_bytes =
+      options.compaction_max_segments_bytes;
+    _tasks_settings.compaction_floor_segment_bytes =
+      options.compaction_floor_segment_bytes;
+  }
+
+  enum class Scope : uint8_t {
+    All,
+    Cold,
+  };
+
+  const search::Version<StoreVersion>& Head() const noexcept {
+    return _versions->Head();
+  }
+  std::unique_ptr<const StoreVersion> Build(const StoreVersion& state,
+                                            const OwnWrites& own,
+                                            Scope scope) const;
+  std::shared_ptr<StoreVersion> SameEntries() const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
+  void Publish(std::shared_ptr<StoreVersion> state, Tick tick, Tick layout)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
+  void CountPieces(const StoreVersion& state) noexcept;
+  StoreStats VersionStats() const;
+  void OpenVersions(std::shared_ptr<const catalog::InvertedIndexConfig> config);
 
   struct GroupCompaction {
     absl::Status status;
@@ -346,132 +360,87 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool contended = false;
   };
 
-  yaclib::Future<GroupCompaction> CompactGroupAsync(
-    duckdb::ClientContext& context, std::span<const std::string> names,
-    const irs::MergeWriter::FlushProgress& progress,
-    const irs::AnnBuildEnv* env);
+  GroupCompaction CompactGroup(std::span<const uint64_t> ids,
+                               const irs::MergeWriter::FlushProgress& progress,
+                               const irs::Workers& workers);
 
-  struct IndexConfig {
-    duckdb::idx_t oid;
-    std::shared_ptr<const catalog::InvertedIndexConfig> config;
-  };
-  struct SchemaUndo {
-    uint64_t epoch = 0;
-    irs::containers::FlatHashSet<irs::field_id> table_columns;
-    catalog::CompressionByColumn compression;
-    std::vector<catalog::ConstraintKey> constraint_keys;
-  };
-  struct Layout {
-    duckdb::transaction_t owner = kNoLayoutOwner;
-    Exclusive exclusive = Exclusive::None;
-    std::optional<SchemaUndo> schema_undo;
-    std::vector<IndexConfig> configs;
-    std::vector<IndexConfig> retired;
-    std::optional<duckdb::idx_t> building_index;
-    bool compaction_stale = false;
-    bool owner_changed = false;
-    std::shared_ptr<const catalog::InvertedIndexConfig> config;
-    std::shared_ptr<const catalog::InvertedIndexConfig> scan_config;
-    std::shared_ptr<const catalog::InvertedIndexConfig> published_config;
-    std::shared_ptr<const catalog::InvertedIndexConfig> compaction_config;
-  };
-  bool IsSearchTable() const noexcept { return _table_columns.has_value(); }
-  irs::IndexReaderOptions ReaderOptions() const;
   void OpenWriter();
   void EnsureOpen();
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
-  void ClaimColumnOids(const irs::CompositeReader& reader) const;
   bool OwnerDropped() const noexcept {
     return Dropped() || _directory->Dropped();
   }
-  std::shared_ptr<const TableState> CommitReplace(
+  std::shared_ptr<const StoreVersion> CommitReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,
-    std::vector<std::shared_ptr<TableUnit>> added,
+    std::vector<std::shared_ptr<StoreEntry>> added,
     std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
-  std::shared_ptr<const irs::SegmentReaderImpl> ReplayPiece(
-    duckdb::ClientContext& context, std::span<const TableReplay::Chunk> chunks);
+  irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
+                                  std::span<const StoreReplay::Chunk> chunks);
   void MaintainPieces();
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
                     void (*work)(Store&), std::string_view what) noexcept;
   bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
   bool MergePiecesLocked(
-    std::span<const std::shared_ptr<const TableUnit>> pieces)
+    std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  auto CompactUnsafeImpl(const irs::CompactionPolicy& policy,
-                         const irs::MergeWriter::FlushProgress& progress,
-                         bool& empty_compaction,
-                         const irs::IndexFieldOptions* field_options,
-                         const irs::AnnBuildEnv* env)
-    -> yaclib::Future<absl::Status>;
-  std::shared_ptr<const catalog::InvertedIndexConfig> MergeConfigs(
-    std::span<const IndexConfig> configs, std::span<const IndexConfig> retired,
-    std::optional<duckdb::idx_t> skip) const
-    ABSL_SHARED_LOCKS_REQUIRED(_layout_mutex);
-  template<typename Configs>
-  void RebuildConfig(Configs&& configs,
-                     std::optional<duckdb::idx_t> building_index)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_layout_mutex);
-  bool IsCurrentConfig(const irs::IndexFieldOptions* options) const;
-  void FinishIndexBuild(duckdb::idx_t index_oid) noexcept;
-  void AbortIndexBuild(duckdb::idx_t index_oid) noexcept;
-  void ScanConfigChanged() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_layout_mutex);
-  void AdoptOwnConfig() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_layout_mutex);
+  absl::Status CompactUnsafeImpl(
+    const irs::CompactionPolicy& policy,
+    const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
+    const irs::IndexFieldOptions* field_options, const irs::Workers& workers);
 
-  duckdb::idx_t _id;
+  absl::Mutex _settings_mutex;
+  TasksSettings _tasks_settings;
+  MaintenanceCounters _maintenance;
+  std::atomic<uint64_t> _compaction_gen{0};
   duckdb::idx_t _db_id;
   std::shared_ptr<catalog::DatabaseDirectory> _directory;
   std::string _path;
   std::string _root;
-  std::string _piece_root;
   std::shared_ptr<irs::ReleasedSegments> _released =
     std::make_shared<irs::ReleasedSegments>();
   bool _in_memory;
   bool _read_only;
   std::atomic<bool> _dropped{false};
-  uint64_t _segment_memory_max;
-  uint32_t _segment_docs_max = 0;
-  std::optional<irs::ScorerOptions> _topk_options;
+  std::atomic<uint64_t> _segment_memory_max;
+  std::atomic<uint32_t> _segment_docs_max{0};
   std::unique_ptr<irs::Scorer> _topk_scorer;
-  std::unique_ptr<irs::HnswBases> _hnsw_bases =
-    std::make_unique<irs::HnswBases>();
-  std::shared_ptr<irs::IndexWriter> _writer;
-  std::shared_ptr<irs::IndexWriter> _piece_writer;
+  std::shared_ptr<const irs::SegmentDirectory> _segments;
+  std::shared_ptr<const irs::SegmentDirectory> _writes;
+  std::shared_ptr<const irs::SegmentDirectory> _pieces;
+  CompactionClaims _claims;
   absl::Mutex _write_out_mutex;
   std::atomic<Tick> _storage_tick{0};
-
-  // A search table's columns and layout; empty for an inverted index.
-  std::optional<irs::containers::FlatHashSet<irs::field_id>> _table_columns;
-  uint32_t _row_group_size = 0;
-  uint32_t _block_size = 0;
-  catalog::CompressionByColumn _compression;
-  mutable absl::Mutex _layout_mutex;
-  Layout _layout ABSL_GUARDED_BY(_layout_mutex);
-  std::vector<catalog::ConstraintKey> _constraint_keys
-    ABSL_GUARDED_BY(_layout_mutex);
-  mutable absl::Mutex _referencing_mutex;
-  mutable std::vector<std::weak_ptr<const Referencing>> _referencing
-    ABSL_GUARDED_BY(_referencing_mutex);
-  std::atomic<uint64_t> _schema_epoch{0};
-  std::atomic<uint64_t> _version{0};
-  std::unique_ptr<Table> _table;
+  mutable absl::Mutex _state_mutex;
+  std::shared_ptr<const catalog::InvertedIndexConfig> _config
+    ABSL_GUARDED_BY(_state_mutex);
+  std::optional<VersionChain<StoreVersion>> _versions;
+  std::atomic<Tick> _last_write{0};
+  std::atomic<Tick> _last_rewrite{0};
+  mutable absl::Mutex _commit_mutex;
+  std::atomic<uint64_t> _piece_bytes{0};
+  std::atomic<uint64_t> _dirty_bytes{0};
+  std::atomic<bool> _merge_run{false};
   bool _on_disk = false;
   bool _remote = false;
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
-  TableReplay _replay;
-
-  std::atomic<uint32_t> _reindex_state{0};
+  StoreReplay _replay;
 
 #ifdef SDB_DEV
   // Dev-only tripwire: asserts StartTasks runs at most once, so a bug can't
   // spawn competing maintenance loops.
   std::atomic<bool> _tasks_started{false};
 #endif
+};
+
+struct TableSnapshot {
+  std::shared_ptr<Store> store;
+  std::shared_ptr<const StoreVersion> state;
 };
 
 }  // namespace sdb::search

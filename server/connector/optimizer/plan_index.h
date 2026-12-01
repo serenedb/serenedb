@@ -82,6 +82,7 @@ struct ScanColumn {
   PlannedScan* scan = nullptr;
   duckdb::ColumnBinding binding;
   duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX;
+  const duckdb::Expression* computed = nullptr;
 
   explicit operator bool() const noexcept { return scan; }
 };
@@ -103,7 +104,9 @@ class PlanIndex {
   const duckdb::LogicalProjection* Projection(duckdb::TableIndex index) const;
   ForwardedBinding Walk(duckdb::ColumnBinding binding) const;
   ScanColumn Column(duckdb::ColumnBinding binding);
-  ScanColumn ColumnThroughCtes(duckdb::ColumnBinding binding);
+  ScanColumn ColumnThroughCtes(
+    duckdb::ColumnBinding binding,
+    duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX);
   bool NullPadded(const duckdb::LogicalOperator& op,
                   const PlannedScan& scan) const;
   bool AnyScan() const noexcept { return !_scans.empty(); }

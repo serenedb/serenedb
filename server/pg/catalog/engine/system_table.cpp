@@ -243,8 +243,7 @@ void SystemScan::PutText(const SystemVector& target, duckdb::idx_t row,
                          std::string_view value) {
   auto* data = Cells<duckdb::string_t>(target);
   if (value.size() <= duckdb::string_t::INLINE_LENGTH) {
-    data[row] =
-      duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
+    data[row] = duckdb::string_t{value};
     return;
   }
   data[row] = duckdb::StringVector::AddStringOrBlob(*target.vector,

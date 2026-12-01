@@ -50,7 +50,7 @@ class JsonParser {
       if (!element) {
         return {};
       }
-      std::string_view key{element->GetData(), element->GetSize()};
+      auto key = element->AsView();
 
       if (value.type() == simdjson::ondemand::json_type::array) {
         int64_t index;

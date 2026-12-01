@@ -33,8 +33,7 @@
 #include <duckdb/planner/binder.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/filter/expression_filter.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
@@ -255,7 +254,7 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
 
 duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
-  const auto& reader = *bind.Read(context).reader;
+  const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
   for (const auto& req : bind.ts_dict.requests) {
     const uint64_t rows = [&] -> uint64_t {
@@ -268,7 +267,7 @@ duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
       }
       uint64_t terms = 0;
       for (const auto& segment : reader) {
-        if (const auto* field = segment.field(
+        if (const auto* field = segment.Field(
               req.field_id,
               {.layout = req.layout, .member = irs::DictMember::Strings})) {
           terms += field->size();
@@ -643,7 +642,7 @@ duckdb::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   if (PinsKeyValue(*this, KeyKinds::Unique)) {
     return duckdb::make_uniq<duckdb::NodeStatistics>(1, 1);
   }
-  const auto live = Read(context).reader->live_docs_count();
+  const auto live = Read(context).version->LiveDocs();
   const auto* filter = search.filter.get();
   const auto estimate =
     filter ? EstimateFilterMatchCount(*filter, live,
@@ -756,8 +755,8 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
   return std::nullopt;
 }
 
-bool RowsOnlySegment(const irs::SubReader& segment) {
-  return segment.field_ids().empty();
+bool RowsOnlySegment(const irs::SegmentView& segment) {
+  return segment.FieldIds().empty();
 }
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
@@ -783,7 +782,7 @@ std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
 
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
-                                  const irs::CompositeReader& reader) {
+                                  const search::StoreVersion& reader) {
   SDB_ASSERT(scan.plan_cache.deferred);
   const auto& claim = *scan.plan_cache.deferred;
   const auto bound = [&](const std::shared_ptr<const duckdb::Expression>& e) {
@@ -857,7 +856,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                            .scorer = scorer.get()};
   ctx.analyzed_fields.insert(claim.analyzed_fields.begin(),
                              claim.analyzed_fields.end());
-  irs::Deferral deferral{.reader = reader};
+  irs::Deferral deferral{.segments = reader.Segments()};
   if (scan.DefersChecks()) {
     ctx.deferral = &deferral;
   }

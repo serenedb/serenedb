@@ -1,7 +1,6 @@
 target_sources(
     iresearch
     PRIVATE
-        ann_build_env.cpp
         column/codecs/auto.cpp
         column/codecs/bytes/lz4.cpp
         column/codecs/bytes/segment_dictionary.cpp
@@ -26,7 +25,7 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
-        column/col_reader.cpp
+        column/segment_columns.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -38,13 +37,14 @@ target_sources(
         column/merge.cpp
         column/norm_column_reader.cpp
         column/norm_writer.cpp
+        column/norms_writer.cpp
+        column/segment_norms.cpp
         column/read_context.cpp
         column/variant_column_reader.cpp
         format_utils.cpp
-        index/field_reader.cpp
         index/field_writer.cpp
-        index/idx_reader.cpp
-        index/idx_writer.cpp
+        index/index_writer.cpp
+        index/segment_index.cpp
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp

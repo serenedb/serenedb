@@ -33,6 +33,7 @@
 #include <duckdb/common/vector/unified_vector_format.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -80,6 +81,31 @@ struct ColumnWriteState {
   std::vector<ColumnWriteState> children;
 };
 
+class ColumnSource final {
+ public:
+  ColumnSource(const ColumnReader& column, ReadContext& ctx) noexcept
+    : _column{&column}, _ctx{&ctx} {}
+
+  const ColumnReader& Column() const noexcept { return *_column; }
+  ReadContext& Context() const noexcept { return *_ctx; }
+
+  void Reset(const ColumnReader& column, ReadContext& ctx) noexcept {
+    SDB_ASSERT(column.Type() == _column->Type());
+    _column = &column;
+    _ctx = &ctx;
+    _scan.reset();
+  }
+
+  ColumnReader::ScanState& ScanAt(uint64_t row);
+  duckdb::Vector& Batch();
+
+ private:
+  const ColumnReader* _column;
+  ReadContext* _ctx;
+  std::optional<ColumnReader::ScanState> _scan;
+  std::optional<ColumnReader::VectorScratch> _batch;
+};
+
 class ColumnWriter final {
  public:
   ColumnWriter(ColWriter& owner, field_id id, duckdb::LogicalType type,
@@ -111,11 +137,9 @@ class ColumnWriter final {
 
   void PadNullsTo(uint64_t target_row);
 
-  bool CopyableFrom(const ColumnReader& column) const;
-  [[nodiscard]] bool CopyBlocks(const ColumnReader& column, ReadContext& source,
-                                absl::FunctionRef<bool()> progress);
-  void CopyRows(uint64_t start_row, const ColumnReader& column,
-                ReadContext& source, uint64_t first, uint64_t count);
+  [[nodiscard]] bool CopyRows(uint64_t start_row, ColumnSource& source,
+                              uint64_t first, uint64_t count,
+                              absl::FunctionRef<bool()> progress);
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
@@ -142,15 +166,15 @@ class ColumnWriter final {
   }
 
   bool LayoutMatches(const ColumnReader& column) const noexcept;
-  duckdb::CompressionType ForcedCodec(duckdb::PhysicalType physical) const;
+  duckdb::CompressionType ForcedCodec() const;
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
                  std::vector<ColumnBlockMeta>& sink);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
-  void DecodeRows(const ColumnReader& column, ReadContext& source,
-                  uint64_t first, uint64_t count);
+  bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
+                  absl::FunctionRef<bool()> progress);
 
   void SealRowGroup();
   void SealStaged(const WriteRows& rows);

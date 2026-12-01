@@ -746,7 +746,7 @@ Inputs CollectInputs(duckdb::Vector& input, duckdb::idx_t count, bool dedup,
       continue;
     }
     const auto& text = value.GetValue();
-    const std::string_view view{text.GetData(), text.GetSize()};
+    const auto view = text.AsView();
     if (skip_empty && view.empty()) {
       continue;
     }

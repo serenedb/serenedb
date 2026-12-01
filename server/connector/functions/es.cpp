@@ -613,8 +613,8 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
                              }
                              first = false;
                              if (const auto& storage = index.SearchStore();
-                                 storage && storage->HasTable()) {
-                               docs_count = storage->GetTable().LiveDocs();
+                                 storage && storage->HasVersions()) {
+                               docs_count = storage->LiveDocs();
                              }
                            });
       state.rows.emplace_back(table.get().name.GetIdentifierName(), docs_count);

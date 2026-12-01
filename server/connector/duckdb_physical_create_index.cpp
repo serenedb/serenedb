@@ -132,7 +132,7 @@ struct CreateIndexGlobalState final : public duckdb::GlobalSinkState {
 };
 
 struct CreateIndexLocalState final : public duckdb::LocalSinkState {
-  std::unique_ptr<irs::IndexWriter::Transaction> search_trx;
+  std::unique_ptr<irs::SegmentSession> search_trx;
   uint64_t version = 0;
   std::unique_ptr<DuckDBSearchSinkInsertWriter> writer;
   // Per-chunk scratch, kept at high-water mark: Sink runs once per 2048 rows,
@@ -361,7 +361,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     writes.AddSearchTruncate(context, storage);
   }
   if (extras) {
-    auto removed = ResolveRemoves(writes.PinnedReader(context, *storage),
+    auto removed = ResolveRemoves(writes.PinnedVersion(context, *storage),
                                   extras->removed_files, extras->removed_masks,
                                   extras->removed_rows);
     if (!removed.Empty()) {
@@ -423,8 +423,8 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
   auto& inverted_storage = *gstate.index_storage;
 
   auto lstate = duckdb::make_uniq<CreateIndexLocalState>();
-  lstate->search_trx = std::make_unique<irs::IndexWriter::Transaction>(
-    inverted_storage.GetTransaction());
+  lstate->search_trx =
+    std::make_unique<irs::SegmentSession>(inverted_storage.Session());
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(
@@ -508,9 +508,9 @@ duckdb::SinkCombineResultType SereneDBPhysicalCreateIndex::Combine(
   gstate.backfill_count_atomic.fetch_add(lstate.rows,
                                          std::memory_order_relaxed);
   lstate.writer.reset();
-  std::span<const irs::IndexWriter::FlushedSegment> flushed;
+  std::span<const irs::WrittenSegment> flushed;
   try {
-    flushed = lstate.search_trx->FlushAndFsync();
+    flushed = lstate.search_trx->Flush(true);
   } catch (const std::exception& e) {
     lstate.search_trx.reset();
     irs::pg::ThrowWithContext(

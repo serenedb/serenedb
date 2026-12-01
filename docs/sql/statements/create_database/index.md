@@ -47,7 +47,7 @@ The options are stored with the database and become the defaults of the tables c
 
 ## Tablespace
 
-`[WITH] TABLESPACE [=] name` creates the database in a [tablespace](../create_tablespace/index.md): its tables and its inverted indexes on views go there unless they name another tablespace. Without `TABLESPACE`, a database is created in `pg_default`, the data directory. `pg_database.dattablespace` shows the tablespace of a database, and a tablespace holding a database cannot be dropped.
+`[WITH] TABLESPACE [=] name` creates the database in a [tablespace](../create_tablespace/index.md): its tables and its inverted indexes on views go there unless they name another tablespace. Without `TABLESPACE`, a database is created in `pg_default`, the server directory. `pg_database.dattablespace` shows the tablespace of a database, and a tablespace holding a database cannot be dropped.
 
 A database created inside a transaction is visible to other sessions only once that transaction commits. Until then, creating a database of the same name from another session fails.
 

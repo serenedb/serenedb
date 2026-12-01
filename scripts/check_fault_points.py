@@ -52,6 +52,7 @@ DUCKDB_PARK_FAULTS = frozenset(
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",
         "recursive_cte_wait",
+        "scheduler_handed_off_worker_pauses",
         "scheduler_woken_worker_pauses",
     }
 )

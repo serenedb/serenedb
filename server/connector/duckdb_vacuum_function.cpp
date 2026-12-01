@@ -38,7 +38,6 @@
 #include <duckdb/parser/keyword_helper.hpp>
 #include <duckdb/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -242,29 +241,25 @@ void CompactInvertedStorage(search::Store& inverted,
     return !context.InterruptPending();
   };
   const search::ManualCompactionSlot slot;
-  const irs::AnnBuildEnv* env_ptr = slot.AnnEnv();
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
     bool contended = false;
     const irs::CompactionPolicy policy =
-      [&contended](irs::Compaction& candidates, const irs::IndexReader& reader,
+      [&contended](irs::Compaction& candidates,
+                   std::span<const irs::SegmentView> reader,
                    const irs::CompactingSegments& busy) {
         for (size_t i = 0; i < reader.size() && !contended; ++i) {
-          contended = busy.contains(reader[i].Meta().name);
+          contended = busy.contains(reader[i].Base().Id());
         }
         kPolicy(candidates, reader, busy);
       };
     // The merge encodes against the index definition the step captured, which
     // the step holds for the whole call.
-    absl::Status res;
-    do {
-      res = irs::GetBlocking(
-              inverted.CompactUnsafeAsync(
-                search::GetSearchEngine().Maintenance().Enter(context), policy,
-                tick, empty_compaction, &field_options, env_ptr))
-              .res;
-    } while (absl::IsUnavailable(res));
+    const auto res = inverted
+                       .CompactUnsafe(policy, tick, empty_compaction,
+                                      &field_options, slot.BuildWorkers())
+                       .res;
     context.InterruptCheck();
     if (!res.ok()) {
       THROW_SQL_ERROR(

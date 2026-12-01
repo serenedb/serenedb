@@ -70,7 +70,6 @@
 namespace sdb::pg {
 namespace {
 
-using connector::AsView;
 using duckdb::AclMode;
 using duckdb::CatalogType;
 using duckdb::Identifier;
@@ -135,7 +134,7 @@ void AclDefaultFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    const auto type = AsView(objtype.GetValue());
+    const auto type = objtype.GetValue().AsView();
     const auto* it = FindDefaultAcl(type);
     if (!it) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -211,7 +210,7 @@ void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("ACL arrays must not contain null values"));
       }
-      ExplodeAcl(*roles, AsView(item.GetValue()), rows);
+      ExplodeAcl(*roles, item.GetValue().AsView(), rows);
     }
   }
 }
@@ -276,7 +275,7 @@ void MakeAclItemFunction(duckdb::DataChunk& args,
         bool grant_option) {
       auto privs = AclMode::NoRights;
       for (const std::string_view token :
-           absl::StrSplit(AsView(privileges), ',')) {
+           absl::StrSplit(privileges.AsView(), ',')) {
         const auto chunk = absl::StripAsciiWhitespace(token);
         const auto mode = duckdb::FindPrivilege(chunk);
         if (mode == AclMode::NoRights) {
@@ -1000,7 +999,7 @@ int64_t OidAt(const duckdb::UnifiedVectorFormat& argument,
 Column ColumnAt(const duckdb::UnifiedVectorFormat& argument,
                 duckdb::idx_t index) {
   if (ByName(argument)) {
-    return AsView(NameAt(argument, index));
+    return NameAt(argument, index).AsView();
   }
   return duckdb::UnifiedVectorFormat::GetDataUnsafe<int16_t>(argument)[index];
 }
@@ -1106,7 +1105,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
       return DecideRole(
         member, text,
         ByName(arguments.object)
-          ? RoleIdByName(*_roles, AsView(NameAt(arguments.object, object)))
+          ? RoleIdByName(*_roles, NameAt(arguments.object, object).AsView())
           : static_cast<duckdb::idx_t>(OidAt(arguments.object, object)));
     }
     if (!arguments.column) {
@@ -1123,7 +1122,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     }
     const auto& name = NameAt(role, index);
     if (!_named || name != _named->name) {
-      const auto text = AsView(name);
+      const auto text = name.AsView();
       _named = Named{.name = name,
                      .role = _kind.type != CatalogType::ROLE_ENTRY &&
                                  text == irs::StaticStrings::kPublic
@@ -1137,7 +1136,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     const duckdb::UnifiedVectorFormat& object, duckdb::idx_t index,
     const Column* column) {
     if (ByName(object)) {
-      return FindNamed(AsView(NameAt(object, index)), column);
+      return FindNamed(NameAt(object, index).AsView(), column);
     }
     return FindByOid(static_cast<uint64_t>(OidAt(object, index)), column);
   }
@@ -1182,8 +1181,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
   duckdb::optional<bool> Decide(duckdb::idx_t role, duckdb::string_t text,
                                 const std::optional<ObjectTarget>& target) {
     if (!_modes || text != _modes->text) {
-      _modes = ParsedModes{.text = text,
-                           .modes = ParsePrivileges(AsView(text), _kind.modes)};
+      _modes = ParsedModes{
+        .text = text, .modes = ParsePrivileges(text.AsView(), _kind.modes)};
     }
     if (target) {
       return Holds(*_session.context, duckdb::Role(*_session.context, role),
@@ -1200,7 +1199,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
                   duckdb::idx_t role) {
     if (!_role_modes || text != _role_modes->text) {
       _role_modes =
-        ParsedRoleModes{.text = text, .modes = ParseRoleModes(AsView(text))};
+        ParsedRoleModes{.text = text, .modes = ParseRoleModes(text.AsView())};
     }
     const auto& mask = _role_modes->modes;
     auto& context = *_session.context;

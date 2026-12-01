@@ -1963,7 +1963,7 @@ void ToRegFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int64_t> {
-      const auto oid = RegIn(session, Kind, connector::AsView(text), &error);
+      const auto oid = RegIn(session, Kind, text.AsView(), &error);
       if (!oid) {
         return duckdb::nullopt;
       }
@@ -1979,7 +1979,7 @@ void ToRegtypmodFunction(duckdb::DataChunk& args,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     args.data[0], result, args.size(),
     [&](duckdb::string_t text) -> duckdb::optional<int32_t> {
-      const auto type = ResolveType(session, connector::AsView(text), &error);
+      const auto type = ResolveType(session, text.AsView(), &error);
       if (!type) {
         return duckdb::nullopt;
       }

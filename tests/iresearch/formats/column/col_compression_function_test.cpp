@@ -41,10 +41,10 @@
 #include <iresearch/formats/column/codecs/text/string_layout.hpp>
 #include <iresearch/formats/column/codecs/text/string_tuning.hpp>
 #include <iresearch/formats/column/codecs/tuning.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/column/list_ingest.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -111,7 +111,7 @@ class FlushedBlocks {
     return self._meta.data;
   }
 
-  irs::ColReader Open(const tests::IndexDir& dir) {
+  irs::SegmentColumns Open(const tests::IndexDir& dir) {
     constexpr std::string_view kFile = "blocks";
     {
       auto out = dir.Create(kFile);
@@ -121,9 +121,9 @@ class FlushedBlocks {
     }
     irs::ColFooter footer;
     footer.columns.push_back(std::move(_meta));
-    return irs::ColReader{dir.Db(),
-                          dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
-                          std::move(footer)};
+    return irs::SegmentColumns{
+      dir.Db(), dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL),
+      std::move(footer)};
   }
 
  private:
@@ -163,7 +163,7 @@ class Rows {
   std::span<const irs::WriteChunk> Chunks() const noexcept { return _chunks; }
   uint64_t Count() const noexcept { return _values.size(); }
 
-  void ExpectReadBack(irs::ColReader& r) const {
+  void ExpectReadBack(irs::SegmentColumns& r) const {
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), _values.size());

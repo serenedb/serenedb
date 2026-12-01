@@ -985,7 +985,7 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
   }
   duckdb::Calendar* calendar = nullptr;
   if (tz_name.GetSize() != 0) {
-    calendar = ctx.CalendarFor({tz_name.GetData(), tz_name.GetSize()});
+    calendar = ctx.CalendarFor(tz_name.AsView());
     if (!calendar) {
       return false;
     }

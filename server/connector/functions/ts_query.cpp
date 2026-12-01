@@ -255,7 +255,7 @@ std::optional<std::string_view> ReadStr(const duckdb::Vector& vec,
     return std::nullopt;
   }
   const auto& s = duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row];
-  return std::string_view{s.GetData(), s.GetSize()};
+  return s.AsView();
 }
 
 struct TSQueryStructWriter {
@@ -336,7 +336,7 @@ bool TSQueryFromStringCast(duckdb::Vector& source, duckdb::Vector& result,
       continue;
     }
     TSQueryRowView parts;
-    parts.text = {value.GetValue().GetData(), value.GetValue().GetSize()};
+    parts.text = value.GetValue().AsView();
     writer.Write(i, ComposeParts(parts, data.parts));
   }
   return true;

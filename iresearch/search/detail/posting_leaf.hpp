@@ -31,7 +31,7 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/landings.hpp"
@@ -318,13 +318,13 @@ class PostingLeaf {
     }
   }
 
-  bool OpenList(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  bool OpenList(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 IndexFeatures layout, bool bounds, bool scans = false) {
     SDB_ASSERT(meta.docs_count != 0);
     if (meta.docs_count == 1) {
       return false;
     }
-    OpenInput(meta, doc_in, bounds, scans);
+    OpenInput(meta, *doc_in, bounds, scans);
     ArmWalk(meta, layout, bounds);
     return true;
   }
@@ -389,7 +389,7 @@ class PostingLeaf {
     return doc;
   }
 
-  void MakeScore(const SubReader& segment, const TermReader& field,
+  void MakeScore(const SegmentView& segment, const TermReader& field,
                  const ScoreArgs& args) {
     static_assert(Shape.scored && Shape.freqs);
     _score.fetcher = args.fetcher;
@@ -397,7 +397,7 @@ class PostingLeaf {
     _score.score = PrepareScore(args, segment, field.meta(), _provider);
   }
 
-  IRS_FORCE_INLINE void SetRecipe(const SubReader& segment,
+  IRS_FORCE_INLINE void SetRecipe(const SegmentView& segment,
                                   const TermReader& field,
                                   const ScoreArgs& args) noexcept {
     static_assert(Shape.defer);

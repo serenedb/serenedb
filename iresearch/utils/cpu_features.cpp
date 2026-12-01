@@ -32,9 +32,40 @@
 #include <cpuid.h>
 #elif defined(__aarch64__) && defined(__linux__)
 #include <sys/auxv.h>
+#include <sys/prctl.h>
 #endif
 
 namespace irs {
+
+CpuFeatures DetectCpuFeatures() noexcept {
+  CpuFeatures features;
+#if defined(__x86_64__)
+  __builtin_cpu_init();
+  features.avx512 =
+    __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2") &&
+    __builtin_cpu_supports("lzcnt") && __builtin_cpu_supports("popcnt") &&
+    __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512cd") &&
+    __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512bw") &&
+    __builtin_cpu_supports("avx512dq");
+  features.avx512_vbmi2 = features.avx512 &&
+                          __builtin_cpu_supports("avx512vbmi") &&
+                          __builtin_cpu_supports("avx512vbmi2");
+  features.avx512_vpopcntdq =
+    features.avx512 && __builtin_cpu_supports("avx512vpopcntdq");
+  features.avx512_vnni =
+    features.avx512 && __builtin_cpu_supports("avx512vnni");
+#elif defined(__aarch64__) && defined(__linux__)
+  features.dotprod = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+  features.sve = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
+  features.sve2 = features.sve && (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0;
+  if (features.sve) {
+    const int vl = prctl(PR_SVE_GET_VL);
+    features.sve_bytes =
+      vl > 0 ? static_cast<uint32_t>(vl & PR_SVE_VL_LEN_MASK) : 0;
+  }
+#endif
+  return features;
+}
 
 void CheckCpuFeatures(std::string_view program) {
   std::string missing;

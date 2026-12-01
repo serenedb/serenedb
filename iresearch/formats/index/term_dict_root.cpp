@@ -34,6 +34,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_utils.hpp"
 
 namespace irs::term_dict {
@@ -42,9 +43,9 @@ namespace {
 constexpr size_t kInside = std::numeric_limits<size_t>::max();
 constexpr uint64_t kMaxHead = std::numeric_limits<uint64_t>::max();
 
-using U64x8 = uint64_t __attribute__((vector_size(64)));
-using I64x4 = int64_t __attribute__((vector_size(32)));
-using I64x2 = int64_t __attribute__((vector_size(16)));
+using simd::I64x2;
+using simd::I64x4;
+using simd::U64x8;
 
 constexpr size_t kArtHeader = 3;
 constexpr size_t kArtInline = sizeof(uint64_t);
@@ -88,9 +89,8 @@ IRS_FORCE_INLINE void VisitArtKind(uint32_t kind, auto&& visitor) noexcept {
 template<uint32_t Words>
 IRS_FORCE_INLINE uint32_t ArtRank(const uint64_t* words,
                                   byte_type label) noexcept {
-  using Lanes = uint8_t __attribute__((vector_size(Words * sizeof(uint64_t))));
-  Lanes lanes;
-  std::memcpy(&lanes, words, sizeof(lanes));
+  const auto lanes =
+    simd::Load<simd::Vec<uint8_t, Words * sizeof(uint64_t)>>(words);
   const auto less = std::bit_cast<std::array<uint64_t, Words>>(lanes < label);
   uint32_t bits = 0;
   for (const uint64_t word : less) {

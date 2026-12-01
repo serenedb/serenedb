@@ -23,9 +23,12 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cfloat>  // for FLT_EVAL_METHOD
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
 #ifndef __cplusplus
 #error C++ is required
@@ -59,6 +62,34 @@
 #else
 #define IRS_UNPREDICTABLE(x) (x)
 #endif
+
+namespace irs {
+
+template<typename T>
+IRS_FORCE_INLINE T Opaque(T value) noexcept {
+  if constexpr (std::is_integral_v<T> || std::is_pointer_v<T>) {
+    asm("" : "+r"(value));
+  } else {
+#if defined(__x86_64__)
+    asm("" : "+x"(value));
+#elif defined(__aarch64__)
+    if constexpr (sizeof(T) <= 16) {
+      asm("" : "+w"(value));
+    } else {
+      using Part = uint32_t __attribute__((vector_size(16)));
+      auto parts =
+        std::bit_cast<std::array<Part, sizeof(T) / sizeof(Part)>>(value);
+      for (auto& part : parts) {
+        asm("" : "+w"(part));
+      }
+      value = std::bit_cast<T>(parts);
+    }
+#endif
+  }
+  return value;
+}
+
+}  // namespace irs
 
 // hook for MSVC-only code
 #if defined(_MSC_VER) && !defined(__clang__)

@@ -114,7 +114,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [PCG](https://www.pcg-random.org): `third_party/duckdb/third_party/pcg/LICENSE`
 * [shapelib](https://github.com/OSGeo/shapelib): `third_party/duckdb_spatial/src/third_party/shapelib/LICENSE-MIT`
 * [skiplist](https://github.com/paulross/skiplist): `third_party/duckdb/third_party/skiplist/LICENSE`
-* [sse2neon](https://github.com/DLTcollab/sse2neon): `third_party/sse2neon/LICENSE`
 * [vergesort](https://github.com/Morwenn/vergesort): `third_party/duckdb/third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
 * [yyjson](https://github.com/ibireme/yyjson): `third_party/duckdb/third_party/yyjson/LICENSE`

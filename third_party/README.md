@@ -36,9 +36,9 @@ fork introduces, on our version branch.
 generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
 `openssl-cmake`.
 
-6 directories in-tree rather than submodules -- mostly historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`, `sse2neon`, plus our own
-`duckdb_clickhouse` and `duckdb_versions`.
+5 directories in-tree rather than submodules -- mostly historical, to be fixed:
+`fastText`, `llhttp`, `magic_enum`, plus our own `duckdb_clickhouse` and
+`duckdb_versions`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only

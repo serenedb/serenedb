@@ -262,18 +262,6 @@ set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 sdb_add_module(benchmark)
 
 ################################################################################
-### sse2neon library -- need this after abseil and highway
-################################################################################
-
-add_library(sse2neon INTERFACE)
-if(ARCH_AARCH64)
-    target_include_directories(
-        sse2neon
-        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/sse2neon"
-    )
-endif()
-
-################################################################################
 ### fastText library
 ################################################################################
 

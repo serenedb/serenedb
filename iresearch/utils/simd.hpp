@@ -37,6 +37,33 @@
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
 
+namespace irs {
+
+template<typename T>
+IRS_FORCE_INLINE T Opaque(T value) noexcept {
+  if constexpr (std::is_integral_v<T> || std::is_pointer_v<T>) {
+    asm("" : "+r"(value));
+  } else {
+#if defined(__x86_64__)
+    asm("" : "+x"(value));
+#elif defined(__aarch64__)
+    if constexpr (sizeof(T) <= 16) {
+      asm("" : "+w"(value));
+    } else {
+      using Part = uint32_t __attribute__((vector_size(16)));
+      auto parts =
+        std::bit_cast<std::array<Part, sizeof(T) / sizeof(Part)>>(value);
+      for (auto& part : parts) {
+        asm("" : "+w"(part));
+      }
+      value = std::bit_cast<T>(parts);
+    }
+#endif
+  }
+  return value;
+}
+
+}  // namespace irs
 namespace irs::simd {
 
 template<typename T, size_t N>

@@ -1277,9 +1277,9 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 "COPY (SELECT i AS id, 'row ' || i AS body FROM range(3) t(i)) "
                 f"TO '{tmp_path}/{name}_1.parquet'")
             cur.execute(
-                f'CREATE VIEW "{name}" AS SELECT id, body '
+                f'CREATE VIEW "{name}" AS SELECT id, any_value(body) AS body '
                 f"FROM read_parquet('{tmp_path}/{name}_*.parquet') "
-                "WHERE pg_cancel_backend(-1) IS NOT NULL")
+                "GROUP BY id OFFSET 0")
             cur.execute(
                 f'CREATE INDEX "{name}_idx" ON "{name}" '
                 "USING inverted (id, body) "
@@ -1289,8 +1289,9 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
             notices.clear()
             cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
-            assert cur.fetchall() == [("delta", 1, 0, 0, 0)]
-        assert notices == ["PID -1 is not a PostgreSQL backend process"] * 2, notices
+            assert cur.fetchall() == [("rebuild", 0, 0, 0, 0)]
+        assert len(notices) == 1, notices
+        assert "row order is not guaranteed" in notices[0], notices
     finally:
         with c.cursor() as cur:
             cur.execute(f'DROP INDEX IF EXISTS "{name}_idx"')

@@ -476,6 +476,11 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 
 connection c_edb user=edb_probe password=edb_pw
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+connection c_edb user=edb_probe password=edb_pw
 query
 EXPLAIN SELECT edb_read_cfg();
 ----
@@ -514,39 +519,30 @@ QUERY PLAN
 │ Execution Mode: PIPELINE_DEPENDENT │
 ╰──────────────────┬─────────────────╯
                    ├─────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴────────────────────╮
-│ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0  │
-│ Projections: s                     │  ╰────────────────────┬────────────────────╯
-│ ~2 rows                            │  ╭─ CTE ──────────────┴────────────────────╮
-╰────────────────────────────────────╯  │ CTE Name: __duckdb_delim_dedup_44       │
-                                        │ Table Index: 44                         │
-                                        │ Execution Mode: PIPELINE_DEPENDENT      │
-                                        ╰────────────────────┬────────────────────╯
-                                                             ├────────────────────────────────────────────╮
-                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ───────┴────────────────────╮
-                                        │ Projections:                            │  │ Projections:                            │
-                                        │ __internal_decompress_string(#0)        │  │ __internal_decompress_string(#0), #1    │
-                                        │ ~1 row                                  │  ╰────────────────────┬────────────────────╯
-                                        ╰────────────────────┬────────────────────╯  ╭─ HASH_JOIN ────────┴────────────────────╮
-                                        ╭─ HASH_GROUP_BY ────┴────────────────────╮  │ Join Type: INNER                        │
-                                        │ Groups: #0                              │  │ Conditions: s IS NOT DISTINCT FROM s    │
-                                        │ ~1 row                                  │  ╰────────────────────┬────────────────────╯
-                                        ╰────────────────────┬────────────────────╯                       ├─────────────────────────────────────────────╮
-                                        ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ───────┴────────────────────╮  ╭─ PROJECTION ────────┴────────────────────╮
-                                        │ Projections:                            │  │ Projections:                            │  │ Projections:                             │
-                                        │ __internal_compress_string_uhugeint(#0) │  │ __internal_compress_string_uhugeint(#0) │  │ #0,                                      │
-                                        │ ~2 rows                                 │  │ ~2 rows                                 │  │ __internal_compress_string_uhugeint(#1)  │
-                                        ╰────────────────────┬────────────────────╯  ╰────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
-                                        ╭─ CTE_SCAN ─────────┴────────────────────╮  ╭─ CTE_SCAN ─────────┴────────────────────╮  ╭─ HASH_JOIN ─────────┴────────────────────╮
-                                        │ CTE Index: 46                           │  │ CTE Index: 46                           │  │ Join Type: INNER                         │
-                                        │ ~2 rows                                 │  │ ~2 rows                                 │  │ Conditions:                              │
-                                        ╰─────────────────────────────────────────╯  ╰─────────────────────────────────────────╯  │ 0_who IS NOT DISTINCT FROM 0_who         │
-                                                                                                                                  ╰─────────────────────┬────────────────────╯
-                                                                                                                                                        ├───────────────────────────────╮
-                                                                                                                                  ╭─ SECURE_VIEW ───────┴────────────────────╮  ╭─ CTE_SCAN ────╮
-                                                                                                                                  │ View: edb_tokens                         │  │ CTE Index: 44 │
-                                                                                                                                  ╰──────────────────────────────────────────╯  │ ~1 row        │
-                                                                                                                                                                                ╰───────────────╯
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ FILTER ───────────┴───────────────────╮
+│ Table: edb_who                     │  │ Expression: CAST(token AS INTEGER) > 0 │
+│ Projections: s                     │  ╰────────────────────┬───────────────────╯
+│ ~2 rows                            │  ╭─ CTE ──────────────┴───────────────────╮
+╰────────────────────────────────────╯  │ CTE Name: __duckdb_delim_dedup_44      │
+                                        │ Table Index: 44                        │
+                                        │ Execution Mode: PIPELINE_DEPENDENT     │
+                                        ╰────────────────────┬───────────────────╯
+                                                             ├──────────────────────────────────────────╮
+                                        ╭─ HASH_GROUP_BY ────┴───────────────────╮  ╭─ HASH_JOIN ───────┴──────────────────╮
+                                        │ Groups: #0                             │  │ Join Type: INNER                     │
+                                        │ ~1 row                                 │  │ Conditions: s IS NOT DISTINCT FROM s │
+                                        ╰────────────────────┬───────────────────╯  ╰───────────────────┬──────────────────╯
+                                        ╭─ CTE_SCAN ─────────┴───────────────────╮                      ├───────────────────────────────────────╮
+                                        │ CTE Index: 46                          │  ╭─ CTE_SCAN ────────┴──────────────────╮  ╭─ HASH_JOIN ─────┴────────────────╮
+                                        │ ~2 rows                                │  │ CTE Index: 46                        │  │ Join Type: INNER                 │
+                                        ╰────────────────────────────────────────╯  │ ~2 rows                              │  │ Conditions:                      │
+                                                                                    ╰──────────────────────────────────────╯  │ 0_who IS NOT DISTINCT FROM 0_who │
+                                                                                                                              ╰─────────────────┬────────────────╯
+                                                                                                                                                ├───────────────────────────╮
+                                                                                                                              ╭─ SECURE_VIEW ───┴────────────────╮  ╭─ CTE_SCAN ────╮
+                                                                                                                              │ View: edb_tokens                 │  │ CTE Index: 44 │
+                                                                                                                              ╰──────────────────────────────────╯  │ ~1 row        │
+                                                                                                                                                                    ╰───────────────╯
 
 
 connection c_edb user=edb_probe password=edb_pw

@@ -118,7 +118,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   bstring _terms;
   std::vector<uint32_t> _fill_bounds;
   std::unique_ptr<SubSink> _sub_sink;
-  bool _base_stable = false;
+  bool _base_keeps_ascii = false;
   bool _binary_terms = false;
 };
 

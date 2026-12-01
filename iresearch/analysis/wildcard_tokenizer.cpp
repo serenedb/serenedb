@@ -129,7 +129,7 @@ std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
 template<TokenLayout Layout, bool KnownAscii>
 bool WildcardTokenizer::AppendValue(duckdb::string_t raw, TokenSink& out) {
   auto& consumer = _sub_sink->consumer;
-  consumer.track_ascii = !(KnownAscii && _base_stable);
+  consumer.track_ascii = !(KnownAscii && _base_keeps_ascii);
   if (!_sub_sink->analyzer.Analyze(*_analyzer, raw, consumer,
                                    BlockTraits{.ascii = KnownAscii})) {
     return false;
@@ -258,7 +258,7 @@ WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }
-  _base_stable = _analyzer->Traits().stable;
+  _base_keeps_ascii = _analyzer->Traits().keeps_ascii;
 }
 
 bool WildcardTokenizer::KeepsWholeValues() const noexcept {

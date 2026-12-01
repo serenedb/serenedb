@@ -42,8 +42,8 @@ class PatternTokenizer : private util::Noncopyable {
   }
   static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
-  static duckdb::LogicalTypeId TermType(const Options& options,
-                                        const duckdb::LogicalType& input);
+  static duckdb::LogicalTypeId TermTypeFor(const Options& options,
+                                           const duckdb::LogicalType& input);
   static delim::PatternFinder Detect(std::string_view pattern, int group = -1);
 };
 

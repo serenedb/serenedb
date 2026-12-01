@@ -40,13 +40,8 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
     .unique = true,
     .offsets = true,
   };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::BLOB;
   static ptr Make(const Options& opts, const MakeContext& ctx);
-
-  static duckdb::LogicalTypeId TermType(const Options& /*options*/,
-                                        const duckdb::LogicalType& input) {
-    TextOrBytes(type_name(), input);
-    return duckdb::LogicalTypeId::BLOB;
-  }
 
   static constexpr std::string_view type_name() noexcept {
     return "collate_tokens";

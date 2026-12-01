@@ -122,8 +122,8 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
   static analysis::Tokenizer::ptr Make(const Options& opts,
                                        const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId TermType(const Options& options,
-                                        const duckdb::LogicalType& input);
+  static duckdb::LogicalTypeId TermTypeFor(const Options& options,
+                                           const duckdb::LogicalType& input);
 
   static constexpr std::string_view type_name() noexcept {
     return "encode_geopoint";
@@ -181,8 +181,8 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
   static analysis::Tokenizer::ptr Make(const Options& opts,
                                        const MakeContext& ctx);
 
-  static duckdb::LogicalTypeId TermType(const Options& options,
-                                        const duckdb::LogicalType& input);
+  static duckdb::LogicalTypeId TermTypeFor(const Options& options,
+                                           const duckdb::LogicalType& input);
 
   static TokenTraits TraitsFor(const Options& opts) noexcept {
     return {.store = opts.coding != Coding::Source};

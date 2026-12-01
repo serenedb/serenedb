@@ -96,7 +96,7 @@ inline auto SerdeFields(const BoundTokenizerOptions& bound) {
 }
 
 template<typename Options>
-TokenTraits TemplateTraits(const Options& /*options*/) {
+TokenTraits ResolveTraits(const Options& /*options*/) {
   return Options::Owner::kTraits;
 }
 
@@ -104,12 +104,12 @@ template<typename Options>
   requires requires(const Options& options) {
     Options::Owner::TraitsFor(options);
   }
-TokenTraits TemplateTraits(const Options& options) {
+TokenTraits ResolveTraits(const Options& options) {
   return Options::Owner::TraitsFor(options);
 }
 
 inline TokenTraits TraitsOf(const TokenizerOptions& bound) {
-  return std::visit([](const auto& options) { return TemplateTraits(options); },
+  return std::visit([](const auto& options) { return ResolveTraits(options); },
                     bound.config);
 }
 
@@ -126,7 +126,7 @@ inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
   return std::visit(
     [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
       auto tokenizer = Options::Owner::Make(options, ctx);
-      SDB_ASSERT(!tokenizer || tokenizer->Traits() == TemplateTraits(options));
+      SDB_ASSERT(!tokenizer || tokenizer->Traits() == ResolveTraits(options));
       return tokenizer;
     },
     bound.config);

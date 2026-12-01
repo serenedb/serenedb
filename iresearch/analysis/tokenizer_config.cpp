@@ -46,24 +46,30 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
 namespace {
 
 template<typename Options>
-duckdb::LogicalTypeId TermTypeOf(const Options& /*options*/,
-                                 const duckdb::LogicalType& input) {
-  return TextOrBytes(Options::Owner::type_name(), input);
+duckdb::LogicalTypeId ResolveTermType(const Options& /*options*/,
+                                      const duckdb::LogicalType& input) {
+  using Owner = typename Options::Owner;
+  const auto input_type = TextOrBytes(Owner::type_name(), input);
+  if constexpr (requires { Owner::kTermType; }) {
+    return Owner::kTermType;
+  } else {
+    return input_type;
+  }
 }
 
 template<typename Options>
   requires requires(const Options& options, const duckdb::LogicalType& input) {
-    Options::Owner::TermType(options, input);
+    Options::Owner::TermTypeFor(options, input);
   }
-duckdb::LogicalTypeId TermTypeOf(const Options& options,
-                                 const duckdb::LogicalType& input) {
-  return Options::Owner::TermType(options, input);
+duckdb::LogicalTypeId ResolveTermType(const Options& options,
+                                      const duckdb::LogicalType& input) {
+  return Options::Owner::TermTypeFor(options, input);
 }
 
 template<typename Options>
 TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
                               BindContext& /*ctx*/) {
-  const auto term_type = TermTypeOf(options, input);
+  const auto term_type = ResolveTermType(options, input);
   return {.config = std::move(options), .term_type = term_type};
 }
 

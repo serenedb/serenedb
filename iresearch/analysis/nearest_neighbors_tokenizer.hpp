@@ -50,12 +50,8 @@ class NearestNeighborsTokenizer final
     .explicit_pos = true,
     .offsets = true,
   };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
-  static duckdb::LogicalTypeId TermType(const Options& /*options*/,
-                                        const duckdb::LogicalType& input) {
-    TextOrBytes(type_name(), input);
-    return duckdb::LogicalTypeId::VARCHAR;
-  }
 
   static constexpr std::string_view type_name() noexcept {
     return "find_nearest_words";

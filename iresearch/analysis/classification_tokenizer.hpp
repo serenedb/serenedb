@@ -55,12 +55,8 @@ class ClassificationTokenizer final
     .explicit_pos = true,
     .offsets = true,
   };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
   static ptr Make(const Options& opts, const MakeContext& ctx);
-  static duckdb::LogicalTypeId TermType(const Options& /*options*/,
-                                        const duckdb::LogicalType& input) {
-    TextOrBytes(type_name(), input);
-    return duckdb::LogicalTypeId::VARCHAR;
-  }
 
   explicit ClassificationTokenizer(const Options& options,
                                    model_ptr model) noexcept;

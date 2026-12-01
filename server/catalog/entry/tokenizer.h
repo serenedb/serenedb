@@ -46,10 +46,10 @@ irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
 
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 
-irs::analysis::TokenizerPoolRef PoolOf(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound);
 
-irs::analysis::TokenizerPoolRef PoolOf(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db,
   const irs::analysis::BoundTokenizerOptions& bound);
 
@@ -61,8 +61,8 @@ class Tokenizer final {
   Tokenizer(search::Features features, irs::analysis::TokenizerOptions config)
     : _config{std::move(config)}, _features{features} {}
 
-  irs::analysis::TokenizerPoolRef Bind(duckdb::ClientContext& context,
-                                       const duckdb::LogicalType& input) const;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+    duckdb::ClientContext& context, const duckdb::LogicalType& input) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
     return _config;
@@ -74,8 +74,8 @@ class Tokenizer final {
   irs::analysis::TokenizerOptions _config;
   search::Features _features;
   mutable absl::Mutex _mutex;
-  mutable irs::containers::FlatHashMap<duckdb::LogicalTypeId,
-                                       irs::analysis::TokenizerPoolRef>
+  mutable irs::containers::FlatHashMap<
+    duckdb::LogicalTypeId, duckdb::shared_ptr<irs::analysis::TokenizerPool>>
     _by_input ABSL_GUARDED_BY(_mutex);
 };
 

@@ -818,10 +818,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
   }
 
   if (is_list_or_array) {
-    const auto child_kind =
-      term_dict::IndexedKind(kind == duckdb::LogicalTypeId::LIST
-                               ? duckdb::ListType::GetChildType(type)
-                               : duckdb::ArrayType::GetChildType(type));
+    const auto child_kind = term_dict::IndexedKind(ElementType(type));
     const duckdb::idx_t array_size =
       (kind == duckdb::LogicalTypeId::ARRAY ? duckdb::ArrayType::GetSize(type)
                                             : 0);

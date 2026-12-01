@@ -71,6 +71,7 @@
 #include <vector>
 
 #include "catalog/entry/inverted_index.h"
+#include "connector/common.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_query_codec.h"
 #include "connector/index_expression.hpp"
@@ -325,7 +326,7 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   const auto& index = scan.Bind().relation.inverted_config;
   const auto* info = index->FindColumnInfo(col_id);
   const auto& col_type = col_ref->GetReturnType();
-  const auto element = connector::term_dict::ElementKind(col_type);
+  const auto element = connector::ElementType(col_type).id();
   if (!info || !info->IsTermDict() ||
       (element != duckdb::LogicalTypeId::VARCHAR &&
        element != duckdb::LogicalTypeId::BLOB)) {

@@ -61,6 +61,7 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/tokenizer.h"
 #include "connector/column_id.h"
+#include "connector/common.h"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
 #include "connector/term_dict.h"
@@ -740,7 +741,7 @@ void ApplyHNSWOpclass(
             "'"));
 }
 
-bool IsGeoAnalyzer(const irs::analysis::BoundTokenizerOptions& bound) {
+bool IsGeoAnalyzer(const irs::analysis::TokenizerOptions& bound) {
   return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
            bound.config) ||
          std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
@@ -875,10 +876,7 @@ void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
 void ValidateColumn(std::string_view column_name,
                     const duckdb::LogicalType& col_type,
                     const irs::analysis::TokenizerOptions& definition) {
-  if (std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
-        definition.config) ||
-      std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
-        definition.config)) {
+  if (IsGeoAnalyzer(definition)) {
     if (col_type.id() == duckdb::LogicalTypeId::GEOMETRY) {
       ValidateGeometryCRS84(col_type,
                             absl::StrCat("Column '", column_name, "'"));
@@ -890,12 +888,7 @@ void ValidateColumn(std::string_view column_name,
     }
     return;
   }
-  const auto col_id = col_type.id();
-  const auto& element = col_id == duckdb::LogicalTypeId::LIST
-                          ? duckdb::ListType::GetChildType(col_type)
-                          : (col_id == duckdb::LogicalTypeId::ARRAY
-                               ? duckdb::ArrayType::GetChildType(col_type)
-                               : col_type);
+  const auto& element = ElementType(col_type);
   if (element.id() != duckdb::LogicalTypeId::VARCHAR &&
       element.id() != duckdb::LogicalTypeId::BLOB) {
     THROW_SQL_ERROR(
@@ -908,14 +901,8 @@ void ValidateColumn(std::string_view column_name,
 }
 
 duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::LIST:
-      return ColumnInput(duckdb::ListType::GetChildType(type));
-    case duckdb::LogicalTypeId::ARRAY:
-      return ColumnInput(duckdb::ArrayType::GetChildType(type));
-    default:
-      return type.IsJSONType() ? duckdb::LogicalType::VARCHAR : type;
-  }
+  const auto& element = ElementType(type);
+  return element.IsJSONType() ? duckdb::LogicalType::VARCHAR : element;
 }
 
 // The opclass a CREATE INDEX key was written with. `options` is nullopt when
@@ -983,10 +970,7 @@ void ValidateInvertedIndexKey(std::string_view label,
 bool TermDictIndexable(const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
   if (type.id() == LIST || type.id() == ARRAY) {
-    const auto child =
-      (type.id() == LIST ? duckdb::ListType::GetChildType(type)
-                         : duckdb::ArrayType::GetChildType(type))
-        .id();
+    const auto child = ElementType(type).id();
     return child != GEOMETRY && term_dict::IsIndexable(child);
   }
   return type.id() != GEOMETRY && term_dict::IsIndexable(type);
@@ -1064,7 +1048,7 @@ void ApplyOpclassToEntry(
     ThrowUnknownOpclassError(opclass.name, label, schema_name);
   }
   ValidateColumn(label, value_type, dict->Config());
-  irs::analysis::TokenizerPoolRef tokenizer;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
   try {
     tokenizer = dict->GetTokenizer()->Bind(context, ColumnInput(value_type));
   } catch (const std::exception& e) {

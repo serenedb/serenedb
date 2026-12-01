@@ -162,7 +162,7 @@ void Put(pg::Options& options, std::string_view key, duckdb::Value value) {
 }
 
 struct TokenizerFunctionBindData final : public duckdb::FunctionData {
-  irs::analysis::TokenizerPoolRef pool;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool;
   bool needs_context = false;
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
@@ -294,7 +294,7 @@ duckdb::LogicalType TextValueType(duckdb::ClientContext& context,
       return duckdb::LogicalType::VARCHAR;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::ARRAY:
-      switch (term_dict::ElementKind(value)) {
+      switch (ElementType(value).id()) {
         case duckdb::LogicalTypeId::BLOB:
           return duckdb::LogicalType::LIST(duckdb::LogicalType::BLOB);
         case duckdb::LogicalTypeId::VARCHAR:
@@ -400,8 +400,9 @@ const duckdb::LogicalType& ValueInput(const duckdb::LogicalType& value) {
 
 template<duckdb::idx_t ValueArg>
 duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
-  duckdb::BoundScalarFunction& fn, irs::analysis::TokenizerPoolRef pool,
-  bool needs_context, bool token_lists) {
+  duckdb::BoundScalarFunction& fn,
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool, bool needs_context,
+  bool token_lists) {
   fn.SetReturnType(
     duckdb::LogicalType::LIST(duckdb::LogicalType{pool->Config().term_type}));
   if (fn.GetArguments()[ValueArg].id() != duckdb::LogicalTypeId::LIST) {
@@ -419,13 +420,13 @@ duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
   return bind;
 }
 
-irs::analysis::TokenizerPoolRef BindPool(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> BindPool(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const duckdb::LogicalType& input, std::string_view definition, bool binds_sql,
   absl::FunctionRef<irs::analysis::TokenizerOptions()> options) {
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
 
-  irs::analysis::TokenizerPoolRef pool;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool;
   bool built = false;
   if (binds_sql) {
     auto bound = BindOptions(context, options(), input);
@@ -1018,6 +1019,12 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   return ApplyPool<1>(fn, std::move(pool), binds_sql, false);
 }
 
+duckdb::LogicalType ResolveTokenType(const duckdb::LogicalType& tokens) {
+  return ElementType(tokens).id() == duckdb::LogicalTypeId::BLOB
+           ? duckdb::LogicalType::BLOB
+           : duckdb::LogicalType::VARCHAR;
+}
+
 duckdb::LogicalType BindTokenLambda(
   duckdb::ClientContext& /*context*/,
   const duckdb::vector<duckdb::LogicalType>& function_child_types,
@@ -1028,17 +1035,14 @@ duckdb::LogicalType BindTokenLambda(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("the lambda of a token filter takes exactly one parameter"));
   }
-  return term_dict::ElementKind(function_child_types[0]) ==
-             duckdb::LogicalTypeId::BLOB
-           ? duckdb::LogicalType::BLOB
-           : duckdb::LogicalType::VARCHAR;
+  return ResolveTokenType(function_child_types[0]);
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& tokens = input.GetArguments()[0]->GetReturnType();
-  const auto element = term_dict::ElementKind(tokens);
+  const auto element = ElementType(tokens).id();
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB &&
       element != duckdb::LogicalTypeId::SQLNULL) {
@@ -1047,9 +1051,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
       ERR_MSG(fn.GetName().GetIdentifierName(), "(): takes text or bytes, not ",
               tokens.ToString()));
   }
-  auto list = duckdb::LogicalType::LIST(element == duckdb::LogicalTypeId::BLOB
-                                          ? duckdb::LogicalType::BLOB
-                                          : duckdb::LogicalType::VARCHAR);
+  auto list = duckdb::LogicalType::LIST(ResolveTokenType(tokens));
   fn.GetArguments()[0] = list;
   fn.SetReturnType(std::move(list));
   return nullptr;

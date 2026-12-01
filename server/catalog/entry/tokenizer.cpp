@@ -54,13 +54,13 @@ std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
   return absl::StrCat(std::string_view{"\0", 1}, PackTokenizerOptions(bound));
 }
 
-irs::analysis::TokenizerPoolRef PoolOf(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound) {
   return irs::analysis::TokenizerPool::Get(db, BoundPoolKey(bound),
                                            [&] { return std::move(bound); });
 }
 
-irs::analysis::TokenizerPoolRef PoolOf(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db,
   const irs::analysis::BoundTokenizerOptions& bound) {
   return irs::analysis::TokenizerPool::Get(
@@ -83,7 +83,7 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
   permissions = info.permissions;
 }
 
-irs::analysis::TokenizerPoolRef Tokenizer::Bind(
+duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
   duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
   {
     const absl::ReaderMutexLock lock{&_mutex};

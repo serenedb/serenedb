@@ -98,6 +98,4 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   bool _handle_registered ABSL_GUARDED_BY(_mutex) = false;
 };
 
-using TokenizerPoolRef = duckdb::shared_ptr<TokenizerPool>;
-
 }  // namespace irs::analysis

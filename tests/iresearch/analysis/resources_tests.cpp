@@ -34,7 +34,6 @@ namespace {
 
 using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
-using irs::analysis::TokenizerPoolRef;
 
 struct SharedResourcesTest : ::testing::Test {
   duckdb::DuckDB db{nullptr};
@@ -93,11 +92,12 @@ irs::analysis::BoundTokenizerOptions KeywordConfig() {
   }};
 }
 
-TokenizerPoolRef GetPool(duckdb::DatabaseInstance& db, std::string_view key) {
+duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
+                                          std::string_view key) {
   return TokenizerPool::Get(db, key, KeywordConfig);
 }
 
-void Recycle(const TokenizerPoolRef& pool) {
+void Recycle(const duckdb::shared_ptr<TokenizerPool>& pool) {
   TokenizerPool::Acquire(pool, nullptr).reset();
 }
 
@@ -187,7 +187,7 @@ TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
 }
 
 TEST(tokenizer_pool_test, pool_outlives_database) {
-  TokenizerPoolRef survivor;
+  duckdb::shared_ptr<TokenizerPool> survivor;
   TokenizerPool::Lease late;
   {
     duckdb::DuckDB db{nullptr};

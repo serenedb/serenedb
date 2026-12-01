@@ -72,6 +72,7 @@
 
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
+#include "connector/common.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_offsets.h"
@@ -452,10 +453,9 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
   }
   const auto& type = folded.type();
   const bool array = type.id() == duckdb::LogicalTypeId::ARRAY;
-  const bool floats = (array || type.id() == duckdb::LogicalTypeId::LIST) &&
-                      (array ? duckdb::ArrayType::GetChildType(type)
-                             : duckdb::ListType::GetChildType(type))
-                          .id() == duckdb::LogicalTypeId::FLOAT;
+  const bool floats =
+    (array || type.id() == duckdb::LogicalTypeId::LIST) &&
+    connector::ElementType(type).id() == duckdb::LogicalTypeId::FLOAT;
   duckdb::optional<duckdb::Value> casted;
   if (!floats) {
     casted = folded.DefaultTryCastAs(

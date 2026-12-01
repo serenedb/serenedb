@@ -389,7 +389,7 @@ NullMarker NullMarkerOf(const SearchColumnInfo& info) {
 duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return duckdb::LogicalType{pool ? pool->Config().input
-                                  : term_dict::ElementKind(info.logical_type)};
+                                  : ElementType(info.logical_type).id()};
 }
 
 bool TermsAreBytes(const SearchColumnInfo& info) {
@@ -400,7 +400,7 @@ bool TermsAreBytes(const SearchColumnInfo& info) {
   }
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? pool->Config().term_type
-               : term_dict::ElementKind(info.logical_type)) ==
+               : ElementType(info.logical_type).id()) ==
          duckdb::LogicalTypeId::BLOB;
 }
 
@@ -2595,14 +2595,6 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   return &cur->Cast<duckdb::BoundConstantExpression>().GetValue();
 }
 
-void UnwrapElementType(duckdb::LogicalType& type) {
-  if (type.id() == duckdb::LogicalTypeId::LIST) {
-    type = duckdb::ListType::GetChildType(type);
-  } else if (type.id() == duckdb::LogicalTypeId::ARRAY) {
-    type = duckdb::ArrayType::GetChildType(type);
-  }
-}
-
 namespace {
 
 const SearchColumnInfo* LookupColumnRef(
@@ -2618,7 +2610,7 @@ const SearchColumnInfo* LookupColumnRef(
   if (!info) {
     return nullptr;
   }
-  UnwrapElementType(info->logical_type);
+  info->logical_type = ElementType(info->logical_type);
   return &ctx.column_cache.emplace(ref.Binding(), std::move(info.value()))
             .first->second;
 }
@@ -2779,12 +2771,12 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     return nullptr;
   }
 
-  UnwrapElementType(info->logical_type);
+  info->logical_type = ElementType(info->logical_type);
 
   if (matched_unwrapped && unwrapped.override_type) {
     auto cast_type = *unwrapped.override_type;
     if (info->layout == irs::DictLayout::JsonList) {
-      UnwrapElementType(cast_type);
+      cast_type = ElementType(cast_type);
     }
     if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
       if (cast_type != info->logical_type) {

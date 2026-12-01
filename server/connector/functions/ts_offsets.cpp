@@ -305,7 +305,8 @@ int64_t EvalOptionalLimit(duckdb::ClientContext& context,
 
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
-  ColumnId column_id, const irs::analysis::TokenizerPoolRef& dict_tokenizer) {
+  ColumnId column_id,
+  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer) {
   static constexpr duckdb::idx_t kSyntheticTableIdx = 0;
   static constexpr duckdb::idx_t kSyntheticColumnIdx = 0;
 

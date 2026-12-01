@@ -208,7 +208,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   }
 
   struct FieldTokenizer {
-    irs::analysis::TokenizerPoolRef tokenizer;
+    duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };

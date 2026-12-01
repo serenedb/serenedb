@@ -274,6 +274,61 @@ def test_a_pg_client_that_stops_reading_holds_its_copy_back(server, observer,
         wire.stream.sock.close()
 
 
+def test_an_ordered_copy_of_few_batches_holds_back_for_its_client(server,
+                                                                  observer):
+    wire = Wire(server.port)
+    try:
+        pid = int(wire.scalar("SELECT pg_backend_pid()"))
+        wire.query("COPY (SELECT i, repeat('x', 1000) AS drv_copy_backpressure_few "
+                   "FROM range(0, 600000) t(i) ORDER BY i DESC) TO STDOUT (FORMAT csv)")
+        kind, size = wire.message()
+        assert kind == b"H"
+        wire.stream.take(size)
+        payload = Payload()
+        assert wire.copy_data(payload, READ_FIRST) == b""
+        copied(observer, pid)
+        assert wire.copy_data(payload) == b"c"
+        assert wire.until(b"C")[-1][1] == b"COPY 600000\0"
+        wire.until(b"Z")
+        assert payload.head.startswith(b"599999,")
+        assert payload.size == 604688890
+    finally:
+        wire.stream.sock.close()
+
+
+@pytest.mark.parametrize("ending", ["error", "cancel"])
+def test_a_copy_that_ends_while_its_client_lags_leaves_the_connection_usable(
+        server, observer, ending):
+    wire = Wire(server.port)
+    try:
+        pid = int(wire.scalar("SELECT pg_backend_pid()"))
+        wire.query("SET SESSION preserve_insertion_order = false")
+        wire.until(b"Z")
+        failing = (" UNION ALL SELECT 1 / (1 - (pg_sleep(2) IS NULL)::INT), 'y'"
+                   if ending == "error" else "")
+        wire.query("COPY (SELECT i, repeat('x', 200) FROM range(0, 5000000) t(i)"
+                   f"{failing}) TO STDOUT (FORMAT csv)")
+        kind, size = wire.message()
+        assert kind == b"H"
+        wire.stream.take(size)
+        if ending == "cancel":
+            time.sleep(STALL)
+            observer.execute("SELECT pg_cancel_backend(%s)", (pid,))
+        time.sleep(2 * STALL)
+        while True:
+            kind, size = wire.message()
+            wire.stream.take(size)
+            if kind == b"E":
+                break
+            assert kind == b"d", kind
+        wire.until(b"Z")
+        wire.query("SELECT i, repeat('x', 100) FROM range(0, 100000) t(i)")
+        rows = sum(1 for kind, _ in wire.until(b"Z") if kind == b"D")
+        assert rows == 100000
+    finally:
+        wire.stream.sock.close()
+
+
 @pytest.mark.parametrize("fmt, order", [
     ("csv", " ORDER BY i"),
     ("parquet", ""),

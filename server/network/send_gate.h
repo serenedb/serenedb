@@ -45,8 +45,7 @@ class SendGate final : public duckdb::CopyOutputGate,
 
   bool BlockSink(const duckdb::InterruptState& state) final {
     const auto committed = _committed.load(std::memory_order_relaxed);
-    const auto high_water = std::max(
-      kSendHighWater, 2 * _largest_write.load(std::memory_order_relaxed));
+    const auto high_water = HighWater();
     if (committed <= _written.load(std::memory_order_acquire) + high_water) {
       return false;
     }
@@ -60,6 +59,11 @@ class SendGate final : public duckdb::CopyOutputGate,
     }
     _task.RequestRun();
     return true;
+  }
+
+  bool Backlogged() const final {
+    return _committed.load(std::memory_order_relaxed) >
+           _written.load(std::memory_order_acquire) + HighWater();
   }
 
   bool Blocked() const { return _blocked.load(std::memory_order_acquire); }
@@ -76,7 +80,19 @@ class SendGate final : public duckdb::CopyOutputGate,
     return true;
   }
 
+  void EndQuery() {
+    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{lock};
+    UnblockTasks();
+    _release = 0;
+    _blocked.store(false, std::memory_order_relaxed);
+  }
+
  private:
+  size_t HighWater() const {
+    return std::max(kSendHighWater,
+                    2 * _largest_write.load(std::memory_order_relaxed));
+  }
+
   const std::atomic<size_t>& _written;
   CpuResumer& _task;
   std::atomic<size_t> _committed{0};

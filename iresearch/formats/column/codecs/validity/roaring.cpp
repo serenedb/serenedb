@@ -1477,6 +1477,23 @@ struct RoaringScanState final : SegmentScanState {
   validity_t boolean_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];
 };
 
+struct Container {
+  idx_t index;
+  ContainerMetadata metadata;
+  const_data_ptr_t data;
+  idx_t rows;
+};
+
+Container ContainerAt(const RoaringScanState& scan, idx_t index) {
+  return {
+    .index = index,
+    .metadata = scan.container_metadata[index],
+    .data = scan.data_ptr + scan.data_start_position[index],
+    .rows =
+      std::min<idx_t>(scan.count - index * kContainerSize, kContainerSize),
+  };
+}
+
 void SkipContainer(ContainerScan& container, idx_t skip_count) {
   std::visit(
     [&](auto& state) {
@@ -1501,12 +1518,8 @@ ContainerScan& LoadContainer(RoaringScanState& scan, idx_t container_index,
       return *current;
     }
   }
-  const auto metadata = scan.container_metadata[container_index];
-  const auto* data = scan.data_ptr + scan.data_start_position[container_index];
-
-  const auto start_of_container = container_index * kContainerSize;
-  const auto container_size =
-    std::min<idx_t>(scan.count - start_of_container, kContainerSize);
+  const auto [_, metadata, data, container_size] =
+    ContainerAt(scan, container_index);
   if (metadata.type == ContainerType::Bitset) {
     current.emplace(std::in_place_type<BitsetContainerScanState>,
                     container_index, container_size,
@@ -1595,20 +1608,6 @@ ContainerLookup LookupOf(ContainerMetadata metadata) noexcept {
   return metadata.count >= kCompressedArrayThreshold
            ? ContainerLookup::CompressedArray
            : ContainerLookup::Array;
-}
-
-struct Container {
-  idx_t index;
-  ContainerMetadata metadata;
-  const_data_ptr_t data;
-};
-
-Container ContainerAt(const RoaringScanState& scan, idx_t index) {
-  return {
-    .index = index,
-    .metadata = scan.container_metadata[index],
-    .data = scan.data_ptr + scan.data_start_position[index],
-  };
 }
 
 template<ContainerLookup kLookup>
@@ -1775,15 +1774,12 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
 
 bool ContainersHaveNulls(const RoaringScanState& scan, idx_t start,
                          idx_t count) {
-  for (idx_t container = start / kContainerSize;
-       container * kContainerSize < start + count; ++container) {
-    const auto metadata = scan.container_metadata[container];
-    if (metadata.type == ContainerType::Bitset) {
-      return true;
-    }
-    const idx_t rows =
-      std::min<idx_t>(scan.count - container * kContainerSize, kContainerSize);
-    if (metadata.nulls ? metadata.count != 0 : metadata.count != rows) {
+  for (idx_t index = start / kContainerSize;
+       index * kContainerSize < start + count; ++index) {
+    const auto container = ContainerAt(scan, index);
+    const auto& metadata = container.metadata;
+    if (metadata.type == ContainerType::Bitset ||
+        metadata.count != (metadata.nulls ? 0 : container.rows)) {
       return true;
     }
   }
@@ -1830,12 +1826,12 @@ constexpr idx_t kDecodeLeastRows = 8;
 using ContainerWords =
   std::array<validity_t, kContainerSize / ValidityMask::BITS_PER_VALUE>;
 
-IRS_NO_INLINE void DecodeContainer(RoaringScanState& scan, idx_t first,
-                                   ContainerWords& words) {
-  words.fill(ValidityMask::ValidityBuffer::MAX_ENTRY);
-  ValidityMask decoded{words.data(), kContainerSize};
-  ScanPartial(scan, first, decoded, 0,
-              std::min<idx_t>(scan.count - first, kContainerSize));
+IRS_NO_INLINE void DecodeContainer(RoaringScanState& scan,
+                                   const Container& container,
+                                   ValidityMask& decoded) {
+  decoded.SetAllValid(kContainerSize);
+  ScanPartial(scan, container.index * kContainerSize, decoded, 0,
+              container.rows);
 }
 
 template<typename OnRow>
@@ -1843,28 +1839,44 @@ IRS_NO_INLINE void FetchGrouped(RoaringScanState& scan,
                                 std::span<const idx_t> rows, OnRow&& on_row) {
   SDB_ASSERT(absl::c_adjacent_find(rows, std::greater_equal<>{}) == rows.end());
   ContainerWords words;
-  const ValidityMask decoded{words.data(), kContainerSize};
+  ValidityMask decoded{words.data(), kContainerSize};
   for (idx_t i = 0; i < rows.size();) {
-    const idx_t first = rows[i] / kContainerSize * kContainerSize;
+    const auto container = ContainerAt(scan, rows[i] / kContainerSize);
+    const idx_t first = container.index * kContainerSize;
     const idx_t last = first + kContainerSize;
-    const auto container = ContainerAt(scan, first / kContainerSize);
+    const auto each_row = [&](auto&& row_is_valid) IRS_FORCE_INLINE {
+      do {
+        on_row(i, row_is_valid(rows[i] - first));
+      } while (++i < rows.size() && rows[i] < last);
+    };
     const idx_t least =
       std::max<idx_t>(kDecodeLeastRows, container.metadata.count);
-    if (container.metadata.type == ContainerType::Bitset ||
-        rows.size() - i < least || rows[i + least - 1] >= last) {
+    const bool decode = container.metadata.type != ContainerType::Bitset &&
+                        rows.size() - i >= least && rows[i + least - 1] < last;
+    if (!decode) {
       Resolve(LookupOf(container.metadata),
               [&]<ContainerLookup kLookup>() IRS_FORCE_INLINE {
-                do {
-                  on_row(i, ContainerRowIsValid<kLookup>(scan, container,
-                                                         rows[i] - first));
-                } while (++i < rows.size() && rows[i] < last);
+                each_row([&](idx_t offset) IRS_FORCE_INLINE {
+                  return ContainerRowIsValid<kLookup>(scan, container, offset);
+                });
               });
       continue;
     }
-    DecodeContainer(scan, first, words);
-    do {
-      on_row(i, decoded.RowIsValidUnsafe(rows[i] - first));
-    } while (++i < rows.size() && rows[i] < last);
+    DecodeContainer(scan, container, decoded);
+    each_row([&](idx_t offset)
+               IRS_FORCE_INLINE { return decoded.RowIsValidUnsafe(offset); });
+  }
+}
+
+template<typename OnRow>
+IRS_FORCE_INLINE void FetchEachRow(RoaringScanState& scan, const idx_t* rows,
+                                   idx_t count, OnRow&& on_row) {
+  if (count >= kDecodeLeastRows) {
+    FetchGrouped(scan, {rows, count}, on_row);
+    return;
+  }
+  for (idx_t i = 0; i < count; ++i) {
+    on_row(i, RowIsValid(scan, rows[i]));
   }
 }
 
@@ -1874,19 +1886,11 @@ void FetchRowsValidity(const ColumnSegment& segment, ColumnFetchState& state,
                        idx_t result_offset) {
   auto& scan = FetchScanState(segment, state, rows, count);
   auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
-  if (count >= kDecodeLeastRows) {
-    FetchGrouped(scan, {rows, count}, [&](idx_t i, bool valid) {
-      if (!valid) {
-        result_mask.SetInvalid(result_offset + result_sel.get_index(i));
-      }
-    });
-    return;
-  }
-  for (idx_t i = 0; i < count; ++i) {
-    if (!RowIsValid(scan, rows[i])) {
+  FetchEachRow(scan, rows, count, [&](idx_t i, bool valid) IRS_FORCE_INLINE {
+    if (!valid) {
       result_mask.SetInvalid(result_offset + result_sel.get_index(i));
     }
-  }
+  });
 }
 
 void FetchRowsBoolean(const ColumnSegment& segment, ColumnFetchState& state,
@@ -1895,16 +1899,9 @@ void FetchRowsBoolean(const ColumnSegment& segment, ColumnFetchState& state,
                       idx_t result_offset) {
   auto& scan = FetchScanState(segment, state, rows, count);
   auto* result_data = duckdb::FlatVector::GetDataMutable<uint8_t>(result);
-  if (count >= kDecodeLeastRows) {
-    FetchGrouped(scan, {rows, count}, [&](idx_t i, bool valid) {
-      result_data[result_offset + result_sel.get_index(i)] = valid;
-    });
-    return;
-  }
-  for (idx_t i = 0; i < count; ++i) {
-    result_data[result_offset + result_sel.get_index(i)] =
-      RowIsValid(scan, rows[i]);
-  }
+  FetchEachRow(scan, rows, count, [&](idx_t i, bool valid) IRS_FORCE_INLINE {
+    result_data[result_offset + result_sel.get_index(i)] = valid;
+  });
 }
 
 constexpr DecompressionFunction kValidityDecompression{

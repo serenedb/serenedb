@@ -33,6 +33,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sdb::catalog {
@@ -100,6 +101,8 @@ void RefuseDependents(const duckdb::CatalogEntry& subject,
                       const NamingDependents& dependents);
 
 std::string OtherObjects(size_t count);
+
+std::string OthersDependOn(size_t count, std::string_view subject);
 
 void SetDefaults(duckdb::CatalogTransaction transaction,
                  duckdb::Catalog& catalog,

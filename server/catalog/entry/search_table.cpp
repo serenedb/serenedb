@@ -31,6 +31,7 @@
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/dependency_list.hpp>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enum_util.hpp>
@@ -1478,19 +1479,34 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
     const auto field = (*it)->oid;
     auto transaction = catalog.GetCatalogTransaction(context);
     transaction.view.visibility_bound = duckdb::VisibilityBound::AllCommitted();
-    for (const auto& child : search::LiveReferencing(
-           *this, _storage->ReferencingKeys(), field, transaction)) {
-      if (!info.cascade) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-          ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
-                  name.GetIdentifierName(),
-                  " because other objects depend on it"),
-          ERR_DETAIL("constraint ", child.spec->constraint, " on table ",
-                     child.table->name.GetIdentifierName(),
-                     " depends on index ", info.constraint_name),
-          ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    const auto children = search::LiveReferencing(
+      *this, _storage->ReferencingKeys(), field, transaction);
+    if (!info.cascade && !children.empty()) {
+      const auto index = absl::StrCat("index ", info.constraint_name);
+      const duckdb::CatalogEntryRetriever retriever{context};
+      std::vector<std::string> lines;
+      size_t hidden = 0;
+      for (const auto& child : children) {
+        if (retriever.Shows(*child.table)) {
+          lines.push_back(absl::StrCat(
+            "constraint ", child.spec->constraint, " on table ",
+            child.table->name.GetIdentifierName(), " depends on ", index));
+        } else {
+          ++hidden;
+        }
       }
+      if (hidden) {
+        lines.push_back(OthersDependOn(hidden, index));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+        ERR_MSG("cannot drop constraint ", info.constraint_name, " on table ",
+                name.GetIdentifierName(),
+                " because other objects depend on it"),
+        ERR_DETAIL(absl::StrJoin(lines, "\n")),
+        ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    }
+    for (const auto& child : children) {
       if (child.table->Storage() == _storage) {
         own_references.push_back(child.spec->constraint);
         continue;

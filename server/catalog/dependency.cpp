@@ -989,11 +989,6 @@ bool Shown(duckdb::CatalogTransaction transaction,
   return duckdb::CatalogEntryRetriever(context).Shows(entry);
 }
 
-std::string OthersDependOn(size_t count, std::string_view subject) {
-  return absl::StrCat(OtherObjects(count),
-                      count == 1 ? " depends on " : " depend on ", subject);
-}
-
 void ReplaceTrigger(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& trigger,
                     duckdb::CreateTriggerInfo& info) {
@@ -1340,6 +1335,11 @@ void CollectNestedDependents(duckdb::CatalogTransaction transaction,
 std::string OtherObjects(size_t count) {
   return count == 1 ? std::string{"1 other object"}
                     : absl::StrCat(count, " other objects");
+}
+
+std::string OthersDependOn(size_t count, std::string_view subject) {
+  return absl::StrCat(OtherObjects(count),
+                      count == 1 ? " depends on " : " depend on ", subject);
 }
 
 void ScanSubjects(duckdb::CatalogTransaction transaction,

@@ -24,7 +24,9 @@
 #include <cstdio>
 #include <functional>
 #include <iresearch/utils/cpu_features.hpp>
+#include <iresearch/utils/remap_executable.hpp>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "bench_module.h"
@@ -99,6 +101,7 @@ namespace benchmark::internal {
 int main(int argc, char** argv) {
   irs::CheckCpuFeatures(argv[0]);
   ::benchmark::MaybeReenterWithoutASLR(argc, argv);
+  irs::RemapExecutable(true, std::thread::hardware_concurrency());
   auto& modules = sdb::bench::GetModules();
   std::string_view self{argv[0]};
   self.remove_prefix(self.rfind('/') + 1);

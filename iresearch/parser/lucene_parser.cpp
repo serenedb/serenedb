@@ -68,13 +68,13 @@
 
 
 /* First part of user prologue.  */
-#line 65 "iresearch/parser/lucene_parser.y"
+#line 65 "lucene_parser.y"
 
 #include "parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-but-set-variable"
 
-#line 77 "iresearch/parser/lucene_parser.cpp"
+#line 77 "lucene_parser.cpp"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -185,12 +185,12 @@ typedef enum yysymbol_kind_t yysymbol_kind_t;
 
 
 /* Unqualified %code blocks.  */
-#line 71 "iresearch/parser/lucene_parser.y"
+#line 71 "lucene_parser.y"
 
 int yylex(YYSTYPE* yylval, yyscan_t yyscanner);
 void yyerror(irs::ParserContext& ctx, yyscan_t yyscanner, const char *s);
 
-#line 193 "iresearch/parser/lucene_parser.cpp"
+#line 193 "lucene_parser.cpp"
 
 #ifdef short
 # undef short
@@ -1343,527 +1343,527 @@ yyreduce:
   switch (yyn)
     {
   case 2: /* query: clause_list  */
-#line 119 "iresearch/parser/lucene_parser.y"
+#line 119 "lucene_parser.y"
                                     { ctx.EndClauseList(); }
-#line 1348 "iresearch/parser/lucene_parser.cpp"
+#line 1348 "lucene_parser.cpp"
     break;
 
   case 3: /* clause_list: mod_clause  */
-#line 123 "iresearch/parser/lucene_parser.y"
+#line 123 "lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1354 "iresearch/parser/lucene_parser.cpp"
+#line 1354 "lucene_parser.cpp"
     break;
 
   case 4: /* clause_list: clause_list mod_clause  */
-#line 124 "iresearch/parser/lucene_parser.y"
+#line 124 "lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1360 "iresearch/parser/lucene_parser.cpp"
+#line 1360 "lucene_parser.cpp"
     break;
 
   case 5: /* clause_list: clause_list AND mod_clause  */
-#line 125 "iresearch/parser/lucene_parser.y"
+#line 125 "lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::And); }
-#line 1366 "iresearch/parser/lucene_parser.cpp"
+#line 1366 "lucene_parser.cpp"
     break;
 
   case 6: /* clause_list: clause_list OR mod_clause  */
-#line 126 "iresearch/parser/lucene_parser.y"
+#line 126 "lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1372 "iresearch/parser/lucene_parser.cpp"
+#line 1372 "lucene_parser.cpp"
     break;
 
   case 7: /* mod_clause: term_expr  */
-#line 130 "iresearch/parser/lucene_parser.y"
+#line 130 "lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::None; }
-#line 1378 "iresearch/parser/lucene_parser.cpp"
+#line 1378 "lucene_parser.cpp"
     break;
 
   case 8: /* mod_clause: PLUS term_expr  */
-#line 131 "iresearch/parser/lucene_parser.y"
+#line 131 "lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Required; }
-#line 1384 "iresearch/parser/lucene_parser.cpp"
+#line 1384 "lucene_parser.cpp"
     break;
 
   case 9: /* mod_clause: MINUS term_expr  */
-#line 132 "iresearch/parser/lucene_parser.y"
+#line 132 "lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Not; }
-#line 1390 "iresearch/parser/lucene_parser.cpp"
+#line 1390 "lucene_parser.cpp"
     break;
 
   case 10: /* mod_clause: NOT term_expr  */
-#line 133 "iresearch/parser/lucene_parser.y"
+#line 133 "lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Not; }
-#line 1396 "iresearch/parser/lucene_parser.cpp"
+#line 1396 "lucene_parser.cpp"
     break;
 
   case 11: /* term_expr: boosted_expr  */
-#line 137 "iresearch/parser/lucene_parser.y"
+#line 137 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1402 "iresearch/parser/lucene_parser.cpp"
+#line 1402 "lucene_parser.cpp"
     break;
 
   case 12: /* term_expr: STAR COLON STAR  */
-#line 138 "iresearch/parser/lucene_parser.y"
+#line 138 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddAll(); }
-#line 1408 "iresearch/parser/lucene_parser.cpp"
+#line 1408 "lucene_parser.cpp"
     break;
 
   case 13: /* term_expr: field_prefix term_expr  */
-#line 139 "iresearch/parser/lucene_parser.y"
+#line 139 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1414 "iresearch/parser/lucene_parser.cpp"
+#line 1414 "lucene_parser.cpp"
     break;
 
   case 14: /* term_expr: field_name LT range_bound  */
-#line 142 "iresearch/parser/lucene_parser.y"
+#line 142 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange("*", (yyvsp[0].sv), false, false); }
-#line 1420 "iresearch/parser/lucene_parser.cpp"
+#line 1420 "lucene_parser.cpp"
     break;
 
   case 15: /* term_expr: field_name LE range_bound  */
-#line 143 "iresearch/parser/lucene_parser.y"
+#line 143 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange("*", (yyvsp[0].sv), false, true); }
-#line 1426 "iresearch/parser/lucene_parser.cpp"
+#line 1426 "lucene_parser.cpp"
     break;
 
   case 16: /* term_expr: field_name GT range_bound  */
-#line 144 "iresearch/parser/lucene_parser.y"
+#line 144 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[0].sv), "*", false, false); }
-#line 1432 "iresearch/parser/lucene_parser.cpp"
+#line 1432 "lucene_parser.cpp"
     break;
 
   case 17: /* term_expr: field_name GE range_bound  */
-#line 145 "iresearch/parser/lucene_parser.y"
+#line 145 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[0].sv), "*", true, false); }
-#line 1438 "iresearch/parser/lucene_parser.cpp"
+#line 1438 "lucene_parser.cpp"
     break;
 
   case 20: /* field_name: TERM  */
-#line 154 "iresearch/parser/lucene_parser.y"
+#line 154 "lucene_parser.y"
                                     {
                                       if (!ctx.CheckField((yyvsp[0].sv))) {
                                         YYABORT;
                                       }
                                     }
-#line 1448 "iresearch/parser/lucene_parser.cpp"
+#line 1448 "lucene_parser.cpp"
     break;
 
   case 21: /* boosted_expr: modified_term  */
-#line 162 "iresearch/parser/lucene_parser.y"
+#line 162 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1454 "iresearch/parser/lucene_parser.cpp"
+#line 1454 "lucene_parser.cpp"
     break;
 
   case 22: /* boosted_expr: modified_term CARET threshold  */
-#line 163 "iresearch/parser/lucene_parser.y"
+#line 163 "lucene_parser.y"
                                     { (yyvsp[-2].filter)->SetBoost((yyvsp[0].fnum)); (yyval.filter) = (yyvsp[-2].filter); }
-#line 1460 "iresearch/parser/lucene_parser.cpp"
+#line 1460 "lucene_parser.cpp"
     break;
 
   case 23: /* boosted_expr: modified_term CARET threshold FUZZY  */
-#line 167 "iresearch/parser/lucene_parser.y"
+#line 167 "lucene_parser.y"
                                     { (yyvsp[-3].filter)->SetBoost((yyvsp[-1].fnum));
                                       (yyval.filter) = &ctx.ApplyFuzzy((yyvsp[-3].filter), (yyvsp[0].fuzzy).has_value,
                                                            (yyvsp[0].fuzzy).value); }
-#line 1468 "iresearch/parser/lucene_parser.cpp"
+#line 1468 "lucene_parser.cpp"
     break;
 
   case 24: /* modified_term: base_term  */
-#line 173 "iresearch/parser/lucene_parser.y"
+#line 173 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1474 "iresearch/parser/lucene_parser.cpp"
+#line 1474 "lucene_parser.cpp"
     break;
 
   case 25: /* modified_term: TERM FUZZY  */
-#line 177 "iresearch/parser/lucene_parser.y"
+#line 177 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value,
                                                          (yyvsp[0].fuzzy).value); }
-#line 1481 "iresearch/parser/lucene_parser.cpp"
+#line 1481 "lucene_parser.cpp"
     break;
 
   case 26: /* modified_term: PREFIX FUZZY  */
-#line 179 "iresearch/parser/lucene_parser.y"
+#line 179 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddFuzzyPrefix(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1488 "iresearch/parser/lucene_parser.cpp"
+#line 1488 "lucene_parser.cpp"
     break;
 
   case 27: /* modified_term: phrase FUZZY  */
-#line 181 "iresearch/parser/lucene_parser.y"
+#line 181 "lucene_parser.y"
                                     { if ((yyvsp[0].fuzzy).has_value) {
-                                        ctx.SetSlop((yyvsp[-1].filter), static_cast<int>((yyvsp[0].fuzzy).value));
+                                        ctx.SetSlop((yyvsp[-1].filter), (yyvsp[0].fuzzy).value);
                                       }
                                       (yyval.filter) = (yyvsp[-1].filter); }
-#line 1497 "iresearch/parser/lucene_parser.cpp"
+#line 1497 "lucene_parser.cpp"
     break;
 
   case 28: /* base_term: TERM  */
-#line 188 "iresearch/parser/lucene_parser.y"
+#line 188 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddTerm((yyvsp[0].sv)); }
-#line 1503 "iresearch/parser/lucene_parser.cpp"
+#line 1503 "lucene_parser.cpp"
     break;
 
   case 29: /* base_term: NUMBER  */
-#line 189 "iresearch/parser/lucene_parser.y"
+#line 189 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddTerm((yyvsp[0].num).text); }
-#line 1509 "iresearch/parser/lucene_parser.cpp"
+#line 1509 "lucene_parser.cpp"
     break;
 
   case 30: /* base_term: FLOAT  */
-#line 190 "iresearch/parser/lucene_parser.y"
+#line 190 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddTerm((yyvsp[0].flt).text); }
-#line 1515 "iresearch/parser/lucene_parser.cpp"
+#line 1515 "lucene_parser.cpp"
     break;
 
   case 31: /* base_term: phrase  */
-#line 191 "iresearch/parser/lucene_parser.y"
+#line 191 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1521 "iresearch/parser/lucene_parser.cpp"
+#line 1521 "lucene_parser.cpp"
     break;
 
   case 32: /* base_term: REGEX  */
-#line 192 "iresearch/parser/lucene_parser.y"
+#line 192 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRegex((yyvsp[0].sv)); }
-#line 1527 "iresearch/parser/lucene_parser.cpp"
+#line 1527 "lucene_parser.cpp"
     break;
 
   case 33: /* base_term: PREFIX  */
-#line 193 "iresearch/parser/lucene_parser.y"
+#line 193 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddPrefix((yyvsp[0].sv)); }
-#line 1533 "iresearch/parser/lucene_parser.cpp"
+#line 1533 "lucene_parser.cpp"
     break;
 
   case 34: /* base_term: WILDCARD  */
-#line 194 "iresearch/parser/lucene_parser.y"
+#line 194 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddWildcard((yyvsp[0].sv)); }
-#line 1539 "iresearch/parser/lucene_parser.cpp"
+#line 1539 "lucene_parser.cpp"
     break;
 
   case 35: /* base_term: range_expr  */
-#line 195 "iresearch/parser/lucene_parser.y"
+#line 195 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1545 "iresearch/parser/lucene_parser.cpp"
+#line 1545 "lucene_parser.cpp"
     break;
 
   case 36: /* base_term: ngram_expr  */
-#line 196 "iresearch/parser/lucene_parser.y"
+#line 196 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1551 "iresearch/parser/lucene_parser.cpp"
+#line 1551 "lucene_parser.cpp"
     break;
 
   case 37: /* base_term: group  */
-#line 197 "iresearch/parser/lucene_parser.y"
+#line 197 "lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1557 "iresearch/parser/lucene_parser.cpp"
+#line 1557 "lucene_parser.cpp"
     break;
 
   case 38: /* base_term: group AT NUMBER  */
-#line 198 "iresearch/parser/lucene_parser.y"
-                                    { ctx.SetMinMatch((yyvsp[-2].filter), ctx.Count((yyvsp[0].num))); (yyval.filter) = (yyvsp[-2].filter); }
-#line 1563 "iresearch/parser/lucene_parser.cpp"
+#line 198 "lucene_parser.y"
+                                    { ctx.SetMinMatch((yyvsp[-2].filter), ctx.Checked((yyvsp[0].num))); (yyval.filter) = (yyvsp[-2].filter); }
+#line 1563 "lucene_parser.cpp"
     break;
 
   case 39: /* base_term: STAR  */
-#line 199 "iresearch/parser/lucene_parser.y"
+#line 199 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddFieldExists(); }
-#line 1569 "iresearch/parser/lucene_parser.cpp"
+#line 1569 "lucene_parser.cpp"
     break;
 
   case 40: /* @1: %empty  */
-#line 203 "iresearch/parser/lucene_parser.y"
+#line 203 "lucene_parser.y"
                                     {
                                       (yyval.filter) = ctx.current_root;
                                       ctx.current_root = &ctx.BeginGroup();
                                     }
-#line 1578 "iresearch/parser/lucene_parser.cpp"
+#line 1578 "lucene_parser.cpp"
     break;
 
   case 41: /* group: LPAREN @1 clause_list RPAREN  */
-#line 207 "iresearch/parser/lucene_parser.y"
+#line 207 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndGroup((yyvsp[-2].filter)); }
-#line 1584 "iresearch/parser/lucene_parser.cpp"
+#line 1584 "lucene_parser.cpp"
     break;
 
   case 42: /* $@2: %empty  */
-#line 213 "iresearch/parser/lucene_parser.y"
+#line 213 "lucene_parser.y"
                                     { ctx.BeginPhrase(); }
-#line 1590 "iresearch/parser/lucene_parser.cpp"
+#line 1590 "lucene_parser.cpp"
     break;
 
   case 43: /* phrase: QUOTE $@2 phrase_body QUOTE  */
-#line 214 "iresearch/parser/lucene_parser.y"
+#line 214 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndPhrase(); }
-#line 1596 "iresearch/parser/lucene_parser.cpp"
+#line 1596 "lucene_parser.cpp"
     break;
 
   case 46: /* $@3: %empty  */
-#line 220 "iresearch/parser/lucene_parser.y"
+#line 220 "lucene_parser.y"
                                     { ctx.SetGap((yyvsp[0].gap).min, (yyvsp[0].gap).max); }
-#line 1602 "iresearch/parser/lucene_parser.cpp"
+#line 1602 "lucene_parser.cpp"
     break;
 
   case 48: /* phrase_part: TERM  */
-#line 225 "iresearch/parser/lucene_parser.y"
+#line 225 "lucene_parser.y"
                                     { ctx.AddPhraseTerm((yyvsp[0].sv)); }
-#line 1608 "iresearch/parser/lucene_parser.cpp"
+#line 1608 "lucene_parser.cpp"
     break;
 
   case 49: /* phrase_part: PREFIX  */
-#line 226 "iresearch/parser/lucene_parser.y"
+#line 226 "lucene_parser.y"
                                     { ctx.AddPhrasePrefix((yyvsp[0].sv)); }
-#line 1614 "iresearch/parser/lucene_parser.cpp"
+#line 1614 "lucene_parser.cpp"
     break;
 
   case 50: /* phrase_part: WILDCARD  */
-#line 227 "iresearch/parser/lucene_parser.y"
+#line 227 "lucene_parser.y"
                                     { ctx.AddPhraseWildcard((yyvsp[0].sv)); }
-#line 1620 "iresearch/parser/lucene_parser.cpp"
+#line 1620 "lucene_parser.cpp"
     break;
 
   case 51: /* phrase_part: TERM FUZZY  */
-#line 228 "iresearch/parser/lucene_parser.y"
+#line 228 "lucene_parser.y"
                                     { ctx.AddPhraseFuzzy(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1627 "iresearch/parser/lucene_parser.cpp"
+#line 1627 "lucene_parser.cpp"
     break;
 
   case 52: /* phrase_part: PREFIX FUZZY  */
-#line 230 "iresearch/parser/lucene_parser.y"
+#line 230 "lucene_parser.y"
                                     { ctx.AddPhraseFuzzyPrefix(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1634 "iresearch/parser/lucene_parser.cpp"
+#line 1634 "lucene_parser.cpp"
     break;
 
   case 53: /* $@4: %empty  */
-#line 238 "iresearch/parser/lucene_parser.y"
+#line 238 "lucene_parser.y"
                                     { ctx.BeginNGram((yyvsp[0].fnum)); }
-#line 1640 "iresearch/parser/lucene_parser.cpp"
+#line 1640 "lucene_parser.cpp"
     break;
 
   case 54: /* ngram_expr: FN_NGRAM LPAREN threshold $@4 ngram_terms RPAREN  */
-#line 239 "iresearch/parser/lucene_parser.y"
+#line 239 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndNGram(); }
-#line 1646 "iresearch/parser/lucene_parser.cpp"
+#line 1646 "lucene_parser.cpp"
     break;
 
   case 55: /* $@5: %empty  */
-#line 240 "iresearch/parser/lucene_parser.y"
+#line 240 "lucene_parser.y"
                                     { ctx.BeginPhrase(); }
-#line 1652 "iresearch/parser/lucene_parser.cpp"
+#line 1652 "lucene_parser.cpp"
     break;
 
   case 56: /* ngram_expr: FN_PHRASE LPAREN $@5 phrase_body RPAREN  */
-#line 241 "iresearch/parser/lucene_parser.y"
+#line 241 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndPhrase(); }
-#line 1658 "iresearch/parser/lucene_parser.cpp"
+#line 1658 "lucene_parser.cpp"
     break;
 
   case 57: /* ngram_expr: FN_WILDCARD LPAREN WILDCARD RPAREN  */
-#line 242 "iresearch/parser/lucene_parser.y"
+#line 242 "lucene_parser.y"
                                           { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
-#line 1664 "iresearch/parser/lucene_parser.cpp"
+#line 1664 "lucene_parser.cpp"
     break;
 
   case 58: /* ngram_expr: FN_WILDCARD LPAREN PREFIX RPAREN  */
-#line 243 "iresearch/parser/lucene_parser.y"
+#line 243 "lucene_parser.y"
                                           { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
-#line 1670 "iresearch/parser/lucene_parser.cpp"
+#line 1670 "lucene_parser.cpp"
     break;
 
   case 59: /* ngram_expr: FN_WILDCARD LPAREN TERM RPAREN  */
-#line 244 "iresearch/parser/lucene_parser.y"
+#line 244 "lucene_parser.y"
                                           { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
-#line 1676 "iresearch/parser/lucene_parser.cpp"
+#line 1676 "lucene_parser.cpp"
     break;
 
   case 60: /* ngram_expr: FN_FUZZY LPAREN TERM RPAREN  */
-#line 245 "iresearch/parser/lucene_parser.y"
+#line 245 "lucene_parser.y"
                                           { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-1].sv), false, 0.F); }
-#line 1682 "iresearch/parser/lucene_parser.cpp"
+#line 1682 "lucene_parser.cpp"
     break;
 
   case 61: /* ngram_expr: FN_FUZZY LPAREN TERM NUMBER RPAREN  */
-#line 246 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), ctx.Count((yyvsp[-1].num))); }
-#line 1688 "iresearch/parser/lucene_parser.cpp"
+#line 246 "lucene_parser.y"
+                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), ctx.Checked((yyvsp[-1].num))); }
+#line 1688 "lucene_parser.cpp"
     break;
 
   case 62: /* $@6: %empty  */
-#line 250 "iresearch/parser/lucene_parser.y"
+#line 250 "lucene_parser.y"
                                     { ctx.BeginFn(); }
-#line 1694 "iresearch/parser/lucene_parser.cpp"
+#line 1694 "lucene_parser.cpp"
     break;
 
   case 63: /* ngram_expr: FN_OR LPAREN $@6 fn_terms RPAREN  */
-#line 251 "iresearch/parser/lucene_parser.y"
+#line 251 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndFnAny(); }
-#line 1700 "iresearch/parser/lucene_parser.cpp"
+#line 1700 "lucene_parser.cpp"
     break;
 
   case 64: /* $@7: %empty  */
-#line 252 "iresearch/parser/lucene_parser.y"
+#line 252 "lucene_parser.y"
                                     { ctx.BeginFn(); }
-#line 1706 "iresearch/parser/lucene_parser.cpp"
+#line 1706 "lucene_parser.cpp"
     break;
 
   case 65: /* ngram_expr: FN_UNORDERED LPAREN $@7 fn_terms RPAREN  */
-#line 253 "iresearch/parser/lucene_parser.y"
+#line 253 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndFnAll(); }
-#line 1712 "iresearch/parser/lucene_parser.cpp"
+#line 1712 "lucene_parser.cpp"
     break;
 
   case 66: /* $@8: %empty  */
-#line 254 "iresearch/parser/lucene_parser.y"
+#line 254 "lucene_parser.y"
                                     { ctx.BeginFn(); }
-#line 1718 "iresearch/parser/lucene_parser.cpp"
+#line 1718 "lucene_parser.cpp"
     break;
 
   case 67: /* ngram_expr: FN_ATLEAST LPAREN NUMBER $@8 fn_terms RPAREN  */
-#line 255 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnAtLeast(ctx.Count((yyvsp[-3].num))); }
-#line 1724 "iresearch/parser/lucene_parser.cpp"
+#line 255 "lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnAtLeast(ctx.Checked((yyvsp[-3].num))); }
+#line 1724 "lucene_parser.cpp"
     break;
 
   case 68: /* $@9: %empty  */
-#line 256 "iresearch/parser/lucene_parser.y"
+#line 256 "lucene_parser.y"
                                     { ctx.BeginFn(); }
-#line 1730 "iresearch/parser/lucene_parser.cpp"
+#line 1730 "lucene_parser.cpp"
     break;
 
   case 69: /* ngram_expr: FN_ORDERED LPAREN $@9 fn_terms RPAREN  */
-#line 257 "iresearch/parser/lucene_parser.y"
+#line 257 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.EndFnOrdered(); }
-#line 1736 "iresearch/parser/lucene_parser.cpp"
+#line 1736 "lucene_parser.cpp"
     break;
 
   case 70: /* $@10: %empty  */
-#line 261 "iresearch/parser/lucene_parser.y"
+#line 261 "lucene_parser.y"
                                                  { ctx.BeginFn(); }
-#line 1742 "iresearch/parser/lucene_parser.cpp"
+#line 1742 "lucene_parser.cpp"
     break;
 
   case 71: /* ngram_expr: FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN $@10 fn_terms RPAREN RPAREN  */
-#line 262 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxGaps(ctx.Count((yyvsp[-6].num))); }
-#line 1748 "iresearch/parser/lucene_parser.cpp"
+#line 262 "lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnMaxGaps(ctx.Checked((yyvsp[-6].num))); }
+#line 1748 "lucene_parser.cpp"
     break;
 
   case 72: /* $@11: %empty  */
-#line 263 "iresearch/parser/lucene_parser.y"
+#line 263 "lucene_parser.y"
                                                   { ctx.BeginFn(); }
-#line 1754 "iresearch/parser/lucene_parser.cpp"
+#line 1754 "lucene_parser.cpp"
     break;
 
   case 73: /* ngram_expr: FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN $@11 fn_terms RPAREN RPAREN  */
-#line 264 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxWidth(ctx.Count((yyvsp[-6].num))); }
-#line 1760 "iresearch/parser/lucene_parser.cpp"
+#line 264 "lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnMaxWidth(ctx.Checked((yyvsp[-6].num))); }
+#line 1760 "lucene_parser.cpp"
     break;
 
   case 74: /* ngram_expr: FN_OTHER LPAREN fn_args RPAREN  */
-#line 265 "iresearch/parser/lucene_parser.y"
+#line 265 "lucene_parser.y"
                                       { ctx.Unsupported((yyvsp[-3].sv)); (yyval.filter) = nullptr; }
-#line 1766 "iresearch/parser/lucene_parser.cpp"
+#line 1766 "lucene_parser.cpp"
     break;
 
   case 77: /* fn_source: TERM  */
-#line 280 "iresearch/parser/lucene_parser.y"
+#line 280 "lucene_parser.y"
                                     { ctx.AddFnTerm((yyvsp[0].sv)); }
-#line 1772 "iresearch/parser/lucene_parser.cpp"
+#line 1772 "lucene_parser.cpp"
     break;
 
   case 78: /* fn_source: PREFIX  */
-#line 281 "iresearch/parser/lucene_parser.y"
+#line 281 "lucene_parser.y"
                                     { ctx.AddFnOther("a prefix"); }
-#line 1778 "iresearch/parser/lucene_parser.cpp"
+#line 1778 "lucene_parser.cpp"
     break;
 
   case 79: /* fn_source: WILDCARD  */
-#line 282 "iresearch/parser/lucene_parser.y"
+#line 282 "lucene_parser.y"
                                     { ctx.AddFnOther("a wildcard"); }
-#line 1784 "iresearch/parser/lucene_parser.cpp"
+#line 1784 "lucene_parser.cpp"
     break;
 
   case 80: /* fn_source: REGEX  */
-#line 283 "iresearch/parser/lucene_parser.y"
+#line 283 "lucene_parser.y"
                                     { ctx.AddFnOther("a regular expression"); }
-#line 1790 "iresearch/parser/lucene_parser.cpp"
+#line 1790 "lucene_parser.cpp"
     break;
 
   case 81: /* fn_source: phrase  */
-#line 284 "iresearch/parser/lucene_parser.y"
+#line 284 "lucene_parser.y"
                                     { ctx.AddFnOther("a phrase"); }
-#line 1796 "iresearch/parser/lucene_parser.cpp"
+#line 1796 "lucene_parser.cpp"
     break;
 
   case 82: /* fn_source: ngram_expr  */
-#line 285 "iresearch/parser/lucene_parser.y"
+#line 285 "lucene_parser.y"
                                     { ctx.AddFnOther("a function"); }
-#line 1802 "iresearch/parser/lucene_parser.cpp"
+#line 1802 "lucene_parser.cpp"
     break;
 
   case 87: /* threshold: NUMBER  */
-#line 296 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.fnum) = static_cast<float>(ctx.Count((yyvsp[0].num))); }
-#line 1808 "iresearch/parser/lucene_parser.cpp"
+#line 296 "lucene_parser.y"
+                                    { (yyval.fnum) = static_cast<float>(ctx.Checked((yyvsp[0].num))); }
+#line 1808 "lucene_parser.cpp"
     break;
 
   case 88: /* threshold: FLOAT  */
-#line 297 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.fnum) = (yyvsp[0].flt).value; }
-#line 1814 "iresearch/parser/lucene_parser.cpp"
+#line 297 "lucene_parser.y"
+                                    { (yyval.fnum) = ctx.Checked((yyvsp[0].flt)); }
+#line 1814 "lucene_parser.cpp"
     break;
 
   case 89: /* ngram_terms: TERM  */
-#line 301 "iresearch/parser/lucene_parser.y"
+#line 301 "lucene_parser.y"
                                     { ctx.AddNGram((yyvsp[0].sv)); }
-#line 1820 "iresearch/parser/lucene_parser.cpp"
+#line 1820 "lucene_parser.cpp"
     break;
 
   case 90: /* ngram_terms: ngram_terms TERM  */
-#line 302 "iresearch/parser/lucene_parser.y"
+#line 302 "lucene_parser.y"
                                     { ctx.AddNGram((yyvsp[0].sv)); }
-#line 1826 "iresearch/parser/lucene_parser.cpp"
+#line 1826 "lucene_parser.cpp"
     break;
 
   case 91: /* range_expr: LBRACKET range_bound TO range_bound RBRACKET  */
-#line 307 "iresearch/parser/lucene_parser.y"
+#line 307 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, true); }
-#line 1832 "iresearch/parser/lucene_parser.cpp"
+#line 1832 "lucene_parser.cpp"
     break;
 
   case 92: /* range_expr: LBRACE range_bound TO range_bound RBRACE  */
-#line 309 "iresearch/parser/lucene_parser.y"
+#line 309 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, false); }
-#line 1838 "iresearch/parser/lucene_parser.cpp"
+#line 1838 "lucene_parser.cpp"
     break;
 
   case 93: /* range_expr: LBRACKET range_bound TO range_bound RBRACE  */
-#line 311 "iresearch/parser/lucene_parser.y"
+#line 311 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, false); }
-#line 1844 "iresearch/parser/lucene_parser.cpp"
+#line 1844 "lucene_parser.cpp"
     break;
 
   case 94: /* range_expr: LBRACE range_bound TO range_bound RBRACKET  */
-#line 313 "iresearch/parser/lucene_parser.y"
+#line 313 "lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, true); }
-#line 1850 "iresearch/parser/lucene_parser.cpp"
+#line 1850 "lucene_parser.cpp"
     break;
 
   case 95: /* range_bound: TERM  */
-#line 317 "iresearch/parser/lucene_parser.y"
+#line 317 "lucene_parser.y"
                                     { (yyval.sv) = (yyvsp[0].sv); }
-#line 1856 "iresearch/parser/lucene_parser.cpp"
+#line 1856 "lucene_parser.cpp"
     break;
 
   case 96: /* range_bound: STAR  */
-#line 318 "iresearch/parser/lucene_parser.y"
+#line 318 "lucene_parser.y"
                                     { (yyval.sv) = (yyvsp[0].sv); }
-#line 1862 "iresearch/parser/lucene_parser.cpp"
+#line 1862 "lucene_parser.cpp"
     break;
 
 
-#line 1866 "iresearch/parser/lucene_parser.cpp"
+#line 1866 "lucene_parser.cpp"
 
       default: break;
     }
@@ -2056,7 +2056,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 321 "iresearch/parser/lucene_parser.y"
+#line 321 "lucene_parser.y"
 
 
 void yyerror(irs::ParserContext& ctx, yyscan_t, const char *s) {

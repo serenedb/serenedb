@@ -26,7 +26,7 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
@@ -48,7 +48,6 @@
 namespace {
 
 constexpr irs::field_id kField = 3;
-constexpr irs::field_id kNormBase = 16;
 
 irs::bytes_view Bytes(std::string_view text) {
   return irs::ViewCast<irs::byte_type>(text);
@@ -76,26 +75,19 @@ class PositionalIndex : public tests::FamilyIndex {
  public:
   PositionalIndex(std::span<const std::string> docs,
                   const irs::Scorer& scorer) {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.reader_options.scorer = &scorer;
-    options.norm_column_id = [](irs::field_id id) { return id + kNormBase; };
-    auto writer =
-      tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{.scorer = &scorer});
     SpacedWords words;
     tests::AnalyzedField field{.analyzer = &words,
                                .id = kField,
                                .features = irs::IndexFeatures::Freq |
                                            irs::IndexFeatures::Pos |
                                            irs::IndexFeatures::Norm};
-    auto ctx = writer->GetBatch();
     for (const auto& text : docs) {
       field.value = text;
-      auto doc = ctx.Insert();
+      auto doc = writer.Insert();
       EXPECT_TRUE(tests::InsertField(doc, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
   }
 };

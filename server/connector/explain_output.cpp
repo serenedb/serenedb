@@ -182,10 +182,12 @@ class Emitter {
     };
     absl::InlinedVector<Element, 8> elements;
     for (const auto& position : subject.phrase) {
-      if (position.open || position.gap_min != position.gap_max) {
+      if (position.open || position.gap_min != position.gap_max ||
+          position.gap_min < 0) {
         elements.push_back({&position, true});
       } else {
-        elements.insert(elements.end(), position.gap_min, {nullptr, true});
+        elements.insert(elements.end(), static_cast<size_t>(position.gap_min),
+                        {nullptr, true});
       }
       elements.push_back({&position, false});
     }
@@ -203,7 +205,9 @@ class Emitter {
             if (j == 0 && position->open) {
               _builder->EmitNull();
             } else {
-              Whole(j == 0 ? position->gap_max : position->gap_min);
+              _builder->EmitFixed(
+                VariantLogicalType::INT64,
+                j == 0 ? position->gap_max : position->gap_min);
             }
           });
       } else if (position->terms.size() == 1) {
@@ -386,6 +390,13 @@ uint64_t WholeOf(const VariantNode& node) {
   return value && *value > 0 ? static_cast<uint64_t>(*value) : 0;
 }
 
+int64_t IntOf(const VariantNode& node) {
+  if (const auto value = SignedOf(node)) {
+    return *value;
+  }
+  return static_cast<int64_t>(WholeOf(node));
+}
+
 struct Fields {
   VariantNode value;
   VariantNode clauses;
@@ -485,16 +496,16 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
         text += ')';
         break;
       case VariantLogicalType::OBJECT: {
-        uint64_t min = 0;
+        int64_t min = 0;
         std::string max = "0";
         for (const auto& entry : element.GetObjectChildren()) {
           const auto key = entry.key.AsView();
           if (key == "min") {
-            min = WholeOf(entry.value);
+            min = IntOf(entry.value);
           } else if (key == "max") {
             max = Is(entry.value, VariantLogicalType::VARIANT_NULL)
                     ? "*"
-                    : absl::StrCat(WholeOf(entry.value));
+                    : absl::StrCat(IntOf(entry.value));
           }
         }
         absl::StrAppend(&text, "?{", min, ",", max, "}");

@@ -84,7 +84,7 @@ void yyerror(irs::ParserContext& ctx, yyscan_t yyscanner, const char *s);
     struct { bool has_value; float value; } fuzzy;
     // A float is a threshold where one is asked for and a term everywhere
     // else, the same way a number is.
-    struct { float value; StringSpan text; } flt;
+    struct { float value; bool fits; StringSpan text; } flt;
     float fnum;
     struct { uint32_t min; uint32_t max; } gap;
     irs::Filter* filter;
@@ -179,7 +179,7 @@ modified_term:
     | PREFIX FUZZY                  { $$ = &ctx.AddFuzzyPrefix(
                                         $1, $2.has_value, $2.value); }
     | phrase FUZZY                  { if ($2.has_value) {
-                                        ctx.SetSlop($1, static_cast<int>($2.value));
+                                        ctx.SetSlop($1, $2.value);
                                       }
                                       $$ = $1; }
     ;
@@ -195,7 +195,7 @@ base_term:
     | range_expr                    { $$ = $1; }
     | ngram_expr                    { $$ = $1; }
     | group                         { $$ = $1; }
-    | group AT NUMBER               { ctx.SetMinMatch($1, ctx.Count($3)); $$ = $1; }
+    | group AT NUMBER               { ctx.SetMinMatch($1, ctx.Checked($3)); $$ = $1; }
     | STAR                          { $$ = &ctx.AddFieldExists(); }
     ;
 
@@ -243,7 +243,7 @@ ngram_expr:
     | FN_WILDCARD LPAREN PREFIX RPAREN    { $$ = &ctx.AddWildcard($3); }
     | FN_WILDCARD LPAREN TERM RPAREN      { $$ = &ctx.AddWildcard($3); }
     | FN_FUZZY LPAREN TERM RPAREN         { $$ = &ctx.AddFuzzy($3, false, 0.F); }
-    | FN_FUZZY LPAREN TERM NUMBER RPAREN  { $$ = &ctx.AddFnFuzzy($3, ctx.Count($4)); }
+    | FN_FUZZY LPAREN TERM NUMBER RPAREN  { $$ = &ctx.AddFnFuzzy($3, ctx.Checked($4)); }
     // Which documents these hold is a question this engine can answer, even
     // though it has no intervals to compose: a set of terms, joined by how
     // many of them a document needs and in what order they must lie.
@@ -252,16 +252,16 @@ ngram_expr:
     | FN_UNORDERED LPAREN           { ctx.BeginFn(); }
         fn_terms RPAREN             { $$ = &ctx.EndFnAll(); }
     | FN_ATLEAST LPAREN NUMBER      { ctx.BeginFn(); }
-        fn_terms RPAREN             { $$ = &ctx.EndFnAtLeast(ctx.Count($3)); }
+        fn_terms RPAREN             { $$ = &ctx.EndFnAtLeast(ctx.Checked($3)); }
     | FN_ORDERED LPAREN             { ctx.BeginFn(); }
         fn_terms RPAREN             { $$ = &ctx.EndFnOrdered(); }
     // A bound on the gaps is a bound on the distance only where there is one
     // pair to measure; over more of them it bounds their total, which a
     // phrase cannot say.
     | FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }
-        fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxGaps(ctx.Count($3)); }
+        fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxGaps(ctx.Checked($3)); }
     | FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }
-        fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxWidth(ctx.Count($3)); }
+        fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxWidth(ctx.Checked($3)); }
     | FN_OTHER LPAREN fn_args RPAREN  { ctx.Unsupported($1); $$ = nullptr; }
     ;
 
@@ -293,8 +293,8 @@ fn_args:
     ;
 
 threshold:
-    NUMBER                          { $$ = static_cast<float>(ctx.Count($1)); }
-    | FLOAT                         { $$ = $1.value; }
+    NUMBER                          { $$ = static_cast<float>(ctx.Checked($1)); }
+    | FLOAT                         { $$ = ctx.Checked($1); }
     ;
 
 ngram_terms:

@@ -25,6 +25,7 @@
 #include <util/utf.h>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -277,7 +278,7 @@ struct ParserContext {
     has_gap = true;
   }
 
-  int Count(const auto& number) {
+  auto Checked(const auto& number) {
     if (!number.fits) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -286,7 +287,13 @@ struct ParserContext {
     return number.value;
   }
 
-  void SetSlop(irs::Filter* f, int slop) {
+  void SetSlop(irs::Filter* f, float value) {
+    constexpr auto kMaxSlop = std::numeric_limits<uint16_t>::max();
+    if (value > kMaxSlop) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("slop too large (at most ", kMaxSlop, ")"));
+    }
+    const auto slop = static_cast<irs::PosAttr::value_t>(value);
     auto& options = *irs::utils::downCast<irs::ByPhrase>(*f).mutable_options();
     if (slop > 0 && absl::c_any_of(options, [](const auto& info) {
           return info.offs_min != info.offs_max;
@@ -297,7 +304,7 @@ struct ParserContext {
         ERR_HINT("Use exact gaps (\"quick 2-2 fox\") with ~N, or drop the "
                  "slop."));
     }
-    options.set_slop(static_cast<irs::PosAttr::value_t>(slop));
+    options.set_slop(slop);
   }
 
   // `(...)@k`: how many of the group's optional clauses a document needs.
@@ -696,7 +703,7 @@ struct ParserContext {
   irs::Filter& ApplyFuzzy(irs::Filter* built, bool has_value, float value) {
     if (built->type() == irs::Type<irs::ByPhrase>::id()) {
       if (has_value) {
-        SetSlop(built, static_cast<int>(value));
+        SetSlop(built, value);
       }
       return *built;
     }

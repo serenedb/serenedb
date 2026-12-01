@@ -147,8 +147,10 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 "-"                         { return MINUS; }
 
 {DIGIT}+"."{DIGIT}+         {
-                              fast_float::from_chars(yytext, yytext + yyleng,
-                                                     yylval->flt.value);
+                              yylval->flt.fits =
+                                fast_float::from_chars(yytext, yytext + yyleng,
+                                                       yylval->flt.value)
+                                  .ec == std::errc{};
                               yylval->flt.text = {yytext,
                                                   static_cast<size_t>(yyleng)};
                               return FLOAT;

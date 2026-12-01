@@ -161,6 +161,12 @@ SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:(quick runs fox)
 db error: ERROR: number out of range: 4294967298
 
 
+query error
+SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:quick^999999999999999999999999999999999999999.5');
+----
+db error: ERROR: number out of range: 999999999999999999999999999999999999999.5
+
+
 query
 SELECT count(*) FROM tsf_idx WHERE tableoid @@ to_tsquery('body:4294967296');
 ----

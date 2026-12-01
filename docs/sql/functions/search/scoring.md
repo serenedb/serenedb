@@ -350,7 +350,7 @@ The explanation is a tree of objects, and clients receive it as `json`. Every ob
 | `clauses` | The clauses a `sum` or `max` combines. Optional clauses that the row does not match are left out. |
 | `parts` | The terms of a phrase or an n-gram match: the idf of each term, which its `idf` adds up, or with `lm_jm`, `lm_dirichlet`, `indri_dirichlet` and `dfi`, the score of each term, which the clause adds up. |
 | `column`, `term` | The column and the term a clause matched; `terms` lists several terms of one clause. |
-| `phrase`, `slop` | A phrase's words in order: `null` for each word the phrase skips, `{"min": m, "max": n}` for a gap of `m` to `n` words, `{"min": m, "max": null}` for an open gap of at least `m` words, and an array for a position several words can fill, such as the words a prefix in the phrase expanded to. `slop` is the slop of a sloppy phrase. |
+| `phrase`, `slop` | A phrase's words in order: `null` for each word the phrase skips, `{"min": m, "max": n}` for a gap of `m` to `n` words, where `-1` is the same position as the word before, `{"min": m, "max": null}` for an open gap of at least `m` words, and an array for a position several words can fill, such as the words a prefix in the phrase expanded to. `slop` is the slop of a sloppy phrase. |
 | `scorer` | The scorer function of a clause, such as `bm25(k1=1.2, b=0.75)`. |
 | `scored` | `false` for a clause excluded from scoring with [`::score(NULL)`](#score-modifier): it matched and added nothing. |
 | `note` | Why a clause scores `0`, or only its boost, without an expression; on an input, how it was counted, such as a `dl` of `1` on a column without the [`norm`](#requirements) flag. |

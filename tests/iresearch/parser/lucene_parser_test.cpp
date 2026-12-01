@@ -2186,6 +2186,40 @@ TEST_F(LuceneParserTest, NumberOutOfRangeIsRefused) {
   EXPECT_TRUE(irs::ParseQuery(ctx, "4294967296"));
 }
 
+TEST_F(LuceneParserTest, SlopOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"\"a b\"~65536", "\"a b\"~2147483647", "\"a 1-* b\"~2147483647",
+        "\"a 1-3 b\"~2147483647", "\"a b\"^2~2147483647",
+        "\"a b\"~999999999999999999999999999999999999999"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"a b\"~65535"));
+  ASSERT_EQ(1, Optional().filters.size());
+  EXPECT_EQ(65535U, irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0])
+                      .options()
+                      .slop());
+}
+
+TEST_F(LuceneParserTest, FloatOutOfRangeIsRefused) {
+  for (const auto* query :
+       {"a^999999999999999999999999999999999999999.5",
+        "fn:ngram(999999999999999999999999999999999999999.5 a b)"}) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter fresh;
+    irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
+                                 *tokenizer};
+    fresh_ctx.fields = &any_field;
+    EXPECT_ANY_THROW(irs::ParseQuery(fresh_ctx, query));
+  }
+  EXPECT_TRUE(
+    irs::ParseQuery(ctx, "999999999999999999999999999999999999999.5"));
+}
+
 TEST_F(LuceneParserTest, PhraseGapZeroIsTheSamePosition) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 0-0 b\""));
   ASSERT_EQ(1, Optional().filters.size());

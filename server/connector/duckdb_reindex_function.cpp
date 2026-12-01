@@ -145,6 +145,7 @@ struct ReindexTarget {
   duckdb::unique_ptr<duckdb::CreateViewInfo> view_info;
   std::string relation_name;
   duckdb::idx_t relation_id = 0;
+  duckdb::idx_t relation_owner = 0;
 };
 
 duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
@@ -207,6 +208,7 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
     .Require(index_naming);
   target.relation_name = view.name.GetIdentifierName();
   target.relation_id = view.oid;
+  target.relation_owner = view.permissions.owner;
   target.view_info =
     duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateViewInfo>(
       view.GetInfo());
@@ -967,7 +969,7 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
   for (uint64_t attempt = 1;; ++attempt) {
     context.InterruptCheck();
-    ReindexSession session{conn_ctx.user(),          conn_ctx.GetRoleId(),
+    ReindexSession session{conn_ctx.user(),          target.relation_owner,
                            target.database,          target.database_id,
                            conn_ctx.GetBackendPid(), conn_ctx};
     session.Context().config.user_settings = context.config.user_settings;

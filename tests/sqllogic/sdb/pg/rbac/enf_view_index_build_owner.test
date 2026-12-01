@@ -3,7 +3,15 @@ DROP ROLE IF EXISTS evi_owner;
 
 
 statement ok
+DROP ROLE IF EXISTS evi_maintainer;
+
+
+statement ok
 CREATE ROLE evi_owner LOGIN PASSWORD 'evi_pw';
+
+
+statement ok
+CREATE ROLE evi_maintainer LOGIN PASSWORD 'evi_pw';
 
 
 statement ok
@@ -26,49 +34,20 @@ CREATE VIEW evi_s.who AS SELECT id, current_user AS body FROM evi_s.src;
 
 
 connection c_evi user=evi_owner password=evi_pw
-statement ok
+statement error
 CREATE INDEX evi_who_idx ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
-
-
-connection c_evi user=evi_owner password=evi_pw
-query
-SELECT id, body FROM evi_s.evi_who_idx;
 ----
-id	body
-1	evi_owner
+db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE
+DETAIL: View "who" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.
 
 
-statement ok
-REINDEX INDEX evi_s.evi_who_idx;
-
-
-connection c_evi user=evi_owner password=evi_pw
-query
-SELECT id, body FROM evi_s.evi_who_idx;
-----
-id	body
-1	evi_owner
-
-
-statement ok
+statement error
 CREATE INDEX evi_who_admin ON evi_s.who USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
-
-
-connection c_evi user=evi_owner password=evi_pw
-query
-SELECT id, body FROM evi_s.evi_who_admin;
 ----
-id	body
-1	evi_owner
-
-
-query
-SELECT id, body FROM evi_s.who;
-----
-id	body
-1	postgres
+db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE
+DETAIL: View "who" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.
 
 
 connection c_evi user=evi_owner password=evi_pw
@@ -80,7 +59,8 @@ statement error
 CREATE INDEX evi_sets_admin ON evi_s.sets USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----
-db error: ERROR: cannot set parameter "search_path" within security-restricted operation
+db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE
+DETAIL: View "sets" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.
 
 
 query
@@ -90,9 +70,53 @@ search_path
 "$user", public
 
 
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE VIEW evi_s.plain AS SELECT id, body FROM evi_s.src;
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+CREATE INDEX evi_plain_idx ON evi_s.plain USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+GRANT USAGE ON SCHEMA evi_s TO evi_maintainer;
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+GRANT MAINTAIN ON evi_s.plain TO evi_maintainer;
+
+
+connection c_evi user=evi_owner password=evi_pw
+statement ok
+INSERT INTO evi_s.src VALUES (2, 'two');
+
+
+connection c_maint user=evi_maintainer password=evi_pw
+statement ok
+REINDEX INDEX evi_s.evi_plain_idx;
+
+
+connection c_evi user=evi_owner password=evi_pw
+query
+SELECT id, body FROM evi_s.evi_plain_idx ORDER BY id;
+----
+id	body
+1	one
+2	two
+
+
 statement ok
 DROP SCHEMA evi_s CASCADE;
 
 
 statement ok
 DROP ROLE evi_owner;
+
+
+statement ok
+DROP ROLE evi_maintainer;

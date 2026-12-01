@@ -20,12 +20,15 @@
 
 #include "connector/view_index_bind.h"
 
+#include <absl/algorithm/container.h>
+
 #include <duckdb/common/multi_file/multi_file_reader.hpp>
 #include <duckdb/common/multi_file/multi_file_states.hpp>
 #include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression_binder/index_binder.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
+#include <duckdb/planner/logical_operator_visitor.hpp>
 #include <duckdb/planner/operator/logical_create_index.hpp>
 #include <duckdb/planner/operator/logical_empty_result.hpp>
 #include <duckdb/planner/operator/logical_filter.hpp>
@@ -99,6 +102,17 @@ const duckdb::LogicalType& ColumnType(duckdb::LogicalGet& leaf,
   return leaf.GetColumnType(column);
 }
 
+bool Consistent(duckdb::LogicalOperator& op) {
+  bool consistent = true;
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](duckdb::unique_ptr<duckdb::Expression>* expression) {
+      consistent = consistent && (*expression)->IsConsistent();
+    });
+  return consistent && absl::c_all_of(op.children, [](const auto& child) {
+           return Consistent(*child);
+         });
+}
+
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& op,
                               duckdb::ColumnBinding binding,
                               const duckdb::LogicalType& type) {
@@ -142,6 +156,15 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("plain indexes on views are not supported; use an "
                             "inverted index instead"));
+  }
+  if (!Consistent(*plan)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG("functions in the definition of an indexed view must be marked "
+              "IMMUTABLE"),
+      ERR_DETAIL("View \"", view.name.GetIdentifierName(),
+                 "\" calls a function whose result depends on the session or "
+                 "the query, so its index would hold one reader's rows."));
   }
 
   auto view_info = view.GetInfo();

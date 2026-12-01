@@ -1,0 +1,123 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS iiqd_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS iiqd_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE iiqd_src_${__DATABASE__};
+
+
+statement ok
+USE iiqd_src_${__DATABASE__};
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY "iiqd_Dict" AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iiqd_dict AS keyword();
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY "iiqd split" AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iiqd_docs (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO iiqd_docs VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iiqd_idx ON iiqd_docs USING inverted (id, body "iiqd_Dict");
+
+
+statement ok
+CREATE TABLE iiqd_notes (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO iiqd_notes VALUES (1, 'Arelav Is Skuf');
+
+
+statement ok
+CREATE INDEX iiqd_notes_idx ON iiqd_notes USING inverted (id, body "iiqd split");
+
+
+query
+SELECT id FROM iiqd_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM iiqd_notes_idx WHERE body @@ ts_phrase('skuf') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT pg_get_indexdef('iiqd_idx'::regclass) AS def;
+----
+def
+CREATE INDEX iiqd_idx ON public.iiqd_docs USING inverted (id, body "iiqd_Dict")
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/iiqd_export';
+
+
+statement ok
+CREATE DATABASE iiqd_dst_${__DATABASE__};
+
+
+statement ok
+USE iiqd_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/iiqd_export';
+
+
+query
+SELECT id FROM iiqd_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM iiqd_notes_idx WHERE body @@ ts_phrase('skuf') ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT pg_get_indexdef('iiqd_idx'::regclass) AS def;
+----
+def
+CREATE INDEX iiqd_idx ON public.iiqd_docs USING inverted (id, body "iiqd_Dict")
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iiqd_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iiqd_dst_${__DATABASE__};

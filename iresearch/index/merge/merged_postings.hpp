@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -238,5 +239,11 @@ class ReorderedPostings : public TermPostings {
   bool _has_pos = false;
   bool _has_offs = false;
 };
+
+template<MergedDocOrder Order>
+using MergedPostingsOf = std::conditional_t<
+  Order == MergedDocOrder::Concatenated, CompoundPostings,
+  std::conditional_t<Order == MergedDocOrder::Interleaved, SortedPostings,
+                     ReorderedPostings>>;
 
 }  // namespace irs

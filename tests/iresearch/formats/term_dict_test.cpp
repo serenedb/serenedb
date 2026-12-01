@@ -28,6 +28,7 @@
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
@@ -37,6 +38,7 @@
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
+#include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -583,6 +585,26 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
+  static void AssertBlockIndex(const irs::TermReader& reader,
+                               const Entry& entry,
+                               const irs::PostingMeta& meta) {
+    if (entry.docs.size() <= irs::doc_limits::kBlockSize) {
+      return;
+    }
+    irs::BlockCursor<duckdb::InputFileReader> cursor;
+    cursor.Arm(meta, irs::BlockIndexShapeOf(reader.meta().index_features,
+                                            reader.HasScoreBounds()));
+    const duckdb::InputFileReader in{*reader.Handles().doc};
+    const auto& index = cursor.Loaded(in);
+    ASSERT_EQ(irs::BlockIndex::Blocks(meta.docs_count), index.Size());
+    for (uint32_t k = 0; k != index.Size(); ++k) {
+      const auto last =
+        std::min<size_t>((k + 1) * size_t{irs::doc_limits::kBlockSize},
+                         entry.docs.size());
+      ASSERT_EQ(entry.docs[last - 1].first, index.Last(k)) << "block " << k;
+    }
+  }
+
   static void AssertField(const irs::TermReader& reader,
                           const std::vector<Entry>& entries) {
     ASSERT_EQ(entries.size(), reader.size());
@@ -596,6 +618,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         ASSERT_LT(i, entries.size());
         ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
         ASSERT_EQ(entries[i].docs.size(), it->cookie().docs_count);
+        AssertBlockIndex(reader, entries[i], it->cookie());
       }
       ASSERT_EQ(entries.size(), i);
       ASSERT_FALSE(it->next());

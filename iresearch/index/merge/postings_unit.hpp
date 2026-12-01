@@ -32,6 +32,7 @@
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/term_split.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -49,12 +50,14 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
 class PostingsItem : public MergeItem {
  public:
   [[nodiscard]] virtual bool Failed() const noexcept = 0;
+  virtual void AllowParts(size_t parts) noexcept = 0;
 };
 
 std::unique_ptr<PostingsItem> WritePostings(
   const FlushState& flush_state, const MergeDocMap& inputs,
   MergedDocOrder order, const IndexFieldOptions* field_options,
   const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,
-  uint64_t keyed_dicts, PostingsInputs& postings);
+  uint64_t keyed_dicts, std::span<const std::unique_ptr<SplitDict>> splits,
+  PostingsInputs& postings);
 
 }  // namespace irs

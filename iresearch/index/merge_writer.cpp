@@ -83,13 +83,6 @@ struct MergedField {
 
 using FieldMetaMapT = containers::NodeHashMap<field_id, MergedField>;
 
-struct DictKey {
-  field_id id;
-  DictMember member;
-
-  auto operator<=>(const DictKey&) const = default;
-};
-
 class ProgressTracker {
  public:
   explicit ProgressTracker(const MergeWriter::FlushProgress& progress,

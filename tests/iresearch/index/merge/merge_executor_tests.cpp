@@ -178,6 +178,7 @@ TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsAndPostings) {
   ASSERT_GE(norms, 2);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
+  const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
   const auto index = Find(*plan, MergeUnitKind::Index);
   EXPECT_EQ((std::vector<size_t>{0}), Roots(*plan));
   for (size_t unit = 1; unit != norms; ++unit) {
@@ -189,8 +190,11 @@ TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsAndPostings) {
     EXPECT_EQ(std::vector<size_t>{norms - 1}, units[unit].deps) << unit;
   }
   EXPECT_EQ(footer, units[footer].deps.size());
-  EXPECT_EQ(std::vector<size_t>{norms - 1}, units[postings].deps);
-  EXPECT_EQ((std::vector<size_t>{footer, postings}), units[index].deps);
+  EXPECT_EQ(footer + 1, norms_commit);
+  EXPECT_EQ(std::vector<size_t>{norms - 1}, units[norms_commit].deps);
+  EXPECT_EQ(std::vector<size_t>{norms_commit}, units[postings].deps);
+  EXPECT_EQ((std::vector<size_t>{footer, norms_commit, postings}),
+            units[index].deps);
   ASSERT_TRUE(irs::ExecuteMerge(*plan));
   EXPECT_EQ("", MergedDifference(out, *plan));
 }
@@ -211,18 +215,21 @@ TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _vectors);
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
+  const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
   const auto ann = Find(*plan, MergeUnitKind::Ann);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
-  ASSERT_EQ(footer + 1, ann);
+  ASSERT_EQ(footer + 1, norms_commit);
+  ASSERT_EQ(footer + 2, ann);
   const auto units = plan->Units();
   EXPECT_EQ(1, std::ranges::count(units, MergeUnitKind::Ann,
                                   &irs::MergeUnit::kind));
   EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{footer}, units[ann].deps));
   ASSERT_FALSE(units[postings].deps.empty());
   EXPECT_EQ(ann, units[postings].deps.back());
-  EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{footer, ann, postings},
-                                 units[index].deps));
+  EXPECT_TRUE(std::ranges::equal(
+    std::vector<size_t>{footer, norms_commit, ann, postings},
+    units[index].deps));
   EXPECT_GT(units[ann].cost, 0);
 
   if (!duckdb::FaultPoints::Arm("irs::MergeUnit::Skip")) {

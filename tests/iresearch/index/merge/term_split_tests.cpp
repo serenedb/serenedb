@@ -1,0 +1,719 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/container/flat_hash_map.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <duckdb/common/memory_file_system.hpp>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/formats/posting/block_index.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
+#include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <magic_enum/magic_enum.hpp>
+#include <optional>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+#include "formats/column/test_cs_helpers.hpp"
+#include "index/doc_generator.hpp"
+#include "index/merge/support/parallel_merge.hpp"
+#include "index/merge/support/segment_dump.hpp"
+#include "index/merge/support/segment_gen.hpp"
+#include "insert_field.hpp"
+#include "tests_shared.hpp"
+
+namespace {
+
+using namespace tests::merge;
+using irs::MergeUnitKind;
+
+constexpr irs::field_id kRangedField = 6;
+constexpr irs::field_id kNumberField = 7;
+constexpr irs::field_id kKey = kFirstColumn;
+constexpr irs::field_id kVector = kFirstColumn + 1;
+constexpr int kVectorDim = 8;
+constexpr size_t kDocs = 2500;
+
+irs::ColumnOptions IvfColumns(irs::field_id id) {
+  irs::ColumnOptions out;
+  if (id == kVector) {
+    out.ann_info = irs::AnnInfo{
+      .kind = irs::AnnKind::Ivf,
+      .index_id = id,
+      .column_id = id,
+      .d = kVectorDim,
+      .metric = irs::VectorMetric::L2Sqr,
+      .quant = {.kind = irs::VectorQuantization::SQ8},
+      .sample_factor = 0.5f,
+      .posting_size = 64,
+    };
+  }
+  return out;
+}
+
+irs::AnnFieldsByColumn IvfAnns() {
+  irs::AnnFieldsByColumn anns;
+  anns[kVector].push_back(kVector);
+  return anns;
+}
+
+std::string Key(std::string_view prefix, size_t n) {
+  return absl::StrCat(prefix, absl::Dec(n, absl::kZeroPad6));
+}
+
+char Letter(size_t n) { return static_cast<char>('a' + n % 26); }
+
+int64_t KeyOf(size_t row) {
+  return static_cast<int64_t>(row * 7919 % 1000003);
+}
+
+absl::flat_hash_map<irs::field_id, size_t> TermParts(
+  const irs::MergePlan& plan) {
+  absl::flat_hash_map<irs::field_id, size_t> parts;
+  for (const auto& unit : plan.Units()) {
+    if (unit.kind == MergeUnitKind::TermPart) {
+      ++parts[unit.id];
+    }
+  }
+  return parts;
+}
+
+std::vector<std::string> MergePartFiles() {
+  std::vector<std::string> files;
+  irs::DuckDBEngine::Instance().instance().GetInternalFileSystem().ListFiles(
+    absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge"),
+    [&](const std::string& name, bool) { files.push_back(name); });
+  return files;
+}
+
+class TermSplitTest : public ::testing::Test {
+ protected:
+  void Open(std::vector<irs::SortKey> sort = {}) {
+    _writer = OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE,
+                                             SketchedColumns, std::move(sort)));
+  }
+
+  void AddSegments(size_t segments,
+                   irs::IndexFeatures text_features = irs::IndexFeatures::Freq |
+                                                      irs::IndexFeatures::Pos |
+                                                      irs::IndexFeatures::Offs |
+                                                      irs::IndexFeatures::Norm) {
+    for (size_t s = 0; s != segments; ++s) {
+      auto batch = _writer->Session();
+      for (size_t n = 0; n != kDocs; ++n) {
+        auto doc = batch.Insert();
+        tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
+        id.id = kIdField;
+        tests::InsertField(doc, id);
+        tests::StringField tag{"tag", Key("tag", s * 700 + n * (s % 3 + 1))};
+        tag.id = kTagField;
+        tests::InsertField(doc, tag);
+        const auto rare = (n * 31 + s * 7) % 20000;
+        tests::TextField<std::string> text{
+          "text",
+          absl::StrCat("all word", n % 7, " word", n % 3, " ",
+                       std::string(1, Letter(rare)), rare, " ",
+                       std::string(1, Letter(n)), "x", n % 3),
+          false, irs::IndexFeatures::Norm};
+        text.id = kTextField;
+        text.index_features = text_features;
+        tests::InsertField(doc, text);
+        WriteValue(doc, kKey, duckdb::LogicalType::BIGINT,
+                   duckdb::Value::BIGINT(KeyOf(s * kDocs + n)));
+      }
+      _writer->Commit(batch);
+    }
+    std::vector<std::string> removed;
+    for (size_t n = 0; n < kDocs; n += 3) {
+      removed.emplace_back(Key("s1-", n));
+    }
+    RemoveTerms(*_writer, kIdField, removed);
+  }
+
+  std::vector<const irs::SegmentView*> Snapshot() {
+    _reader = _writer->GetSnapshot();
+    return Segments(_reader);
+  }
+
+  irs::MergePlan& MakePlan(const tests::IndexDir& out,
+                           std::span<const irs::SegmentView* const> inputs,
+                           const std::vector<irs::SortKey>* spec = nullptr,
+                           const irs::MergeProgress& progress = {},
+                           bool presorted = true,
+                           irs::ScorerPtr scorer = nullptr,
+                           const irs::IndexFieldOptions* options = nullptr) {
+    _plan.reset();
+    _merged = nullptr;
+    _doc_map.clear();
+    for (const auto* input : inputs) {
+      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+    }
+    _planned = PlanMerge(
+      out, {.scorer = scorer,
+            .field_options = options != nullptr ? options : &_field_options,
+            .sort = spec});
+    return _plan.emplace(out.Directory(), *_planned.tracker, _doc_map,
+                         _planned.options, progress, presorted);
+  }
+
+  SegmentPtr Merged(const tests::IndexDir& out) {
+    if (!_merged && _plan) {
+      _merged = OpenMerged(out, _planned, *_plan);
+    }
+    return _merged;
+  }
+
+  std::string MergedDifference(const tests::IndexDir& out,
+                               const SegmentDump& expected) {
+    const auto merged = Merged(out);
+    if (merged == nullptr) {
+      return "merged segment did not open";
+    }
+    return FirstDifference(expected, Dump(*merged));
+  }
+
+  tests::IndexDir _dir = MemoryDir();
+  std::unique_ptr<Writer> _writer;
+  tests::Reader _reader;
+  irs::FunctionFieldOptions _field_options{
+    SketchedColumns, irs::tests::MakeNormColumnIdProvider(),
+    DEFAULT_ROW_GROUP_SIZE, {}};
+  irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
+  PlannedMerge _planned;
+  SegmentPtr _merged;
+  std::optional<irs::MergePlan> _plan;
+};
+
+class TermSplitOracleTest
+  : public TermSplitTest,
+    public ::testing::WithParamInterface<
+      std::tuple<irs::MergedDocOrder, size_t, bool>> {};
+
+TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
+  const auto [order, threads, shuffled] = GetParam();
+  const std::vector<irs::SortKey> spec{{{.column = kKey}}};
+  const bool sorted = order != irs::MergedDocOrder::Concatenated;
+  Open(order == irs::MergedDocOrder::Interleaved ? spec
+                                                 : std::vector<irs::SortKey>{});
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  ASSERT_EQ(12, inputs.size());
+  SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(order), ", ", threads,
+                            " threads, ", shuffled ? "shuffled" : "scheduled"));
+  const auto expected =
+    sorted ? ExpectedSortedMerge(inputs, spec) : ExpectedMerge(inputs);
+  const auto out = MemoryDir();
+  const irs::BM25 bm25;
+  auto& plan =
+    MakePlan(out, inputs, sorted ? &spec : nullptr, {},
+             order != irs::MergedDocOrder::Permuted, &bm25);
+  ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+  const auto parts = TermParts(plan);
+  if (threads == 1) {
+    EXPECT_TRUE(parts.empty());
+  } else {
+    for (const auto field : {kIdField, kTagField, kTextField}) {
+      const auto it = parts.find(field);
+      ASSERT_NE(parts.end(), it) << field;
+      EXPECT_LT(1, it->second) << field;
+    }
+  }
+  const ShuffledUnits shuffle{shuffled};
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  EXPECT_EQ("", MergedDifference(out, expected));
+  const auto merged = Merged(out);
+  ASSERT_NE(nullptr, merged);
+  const auto text = merged->Fields(kTextField);
+  ASSERT_FALSE(text.empty());
+  EXPECT_TRUE(text.front()->HasScoreBounds());
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  orders, TermSplitOracleTest,
+  ::testing::Combine(::testing::Values(irs::MergedDocOrder::Concatenated,
+                                       irs::MergedDocOrder::Interleaved,
+                                       irs::MergedDocOrder::Permuted),
+                     ::testing::Values(1, 2, 8), ::testing::Bool()));
+
+std::string DictionaryStats(const irs::SegmentView& segment) {
+  std::string out;
+  for (const auto id : {kIdField, kTagField, kTextField}) {
+    for (const auto* terms : segment.Fields(id)) {
+      absl::StrAppend(&out, "field ", id, " terms ", terms->size(), " docs ",
+                      terms->docs_count(), " freq ", terms->total_term_freq(),
+                      " bounds ", terms->HasScoreBounds(), " min ",
+                      irs::ViewCast<char>(terms->min()), " max ",
+                      irs::ViewCast<char>(terms->max()), "\n");
+      for (auto it = terms->iterator(); it->next();) {
+        const auto& meta = it->cookie();
+        absl::StrAppend(&out, irs::ViewCast<char>(it->value()), " ",
+                        meta.docs_count, " ", meta.freq, " d", meta.doc_delta);
+        if (meta.docs_count > irs::doc_limits::kBlockSize) {
+          const bool bounds = terms->HasScoreBounds();
+          irs::BlockCursor<duckdb::InputFileReader> cursor;
+          cursor.Arm(meta, irs::BlockIndexShapeOf(terms->meta().index_features,
+                                                  bounds));
+          const duckdb::InputFileReader in{*terms->Handles().doc};
+          const auto& index = cursor.Loaded(in);
+          if (bounds) {
+            absl::StrAppend(&out, " root ", index.Root().freq, "/",
+                            index.Root().norm);
+          }
+          for (uint32_t k = 0; k != index.Size(); ++k) {
+            absl::StrAppend(&out, " ", index.Last(k));
+            if (bounds) {
+              absl::StrAppend(&out, ":", index.Bound(k).freq, "/",
+                              index.Bound(k).norm);
+            }
+          }
+        }
+        absl::StrAppend(&out, "\n");
+        auto seek = terms->iterator();
+        if (!seek->seek(it->value()) || seek->value() != it->value() ||
+            seek->cookie().docs_count != meta.docs_count) {
+          absl::StrAppend(&out, "seek misses ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+        if (terms->Lookup(it->value()).docs_count != meta.docs_count) {
+          absl::StrAppend(&out, "lookup misses ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+        uint32_t read = 0;
+        terms->ReadDocs(it->value(), [&](irs::doc_id_t) {
+          ++read;
+          return true;
+        });
+        if (read != meta.docs_count) {
+          absl::StrAppend(&out, "read ", read, " docs of ",
+                          irs::ViewCast<char>(it->value()), "\n");
+        }
+      }
+    }
+  }
+  return out;
+}
+
+TEST_F(TermSplitTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
+  Open();
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const irs::BM25 bm25;
+  std::string whole;
+  for (const size_t threads : {1, 8}) {
+    SCOPED_TRACE(threads);
+    const auto out = MemoryDir();
+    auto& plan = MakePlan(out, inputs, nullptr, {}, true, &bm25);
+    ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+    EXPECT_EQ(threads != 1, !TermParts(plan).empty());
+    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    const auto merged = Merged(out);
+    ASSERT_NE(nullptr, merged);
+    auto stats = DictionaryStats(*merged);
+    if (threads == 1) {
+      whole = std::move(stats);
+      continue;
+    }
+    std::vector<std::string_view> lhs = absl::StrSplit(whole, '\n');
+    std::vector<std::string_view> rhs = absl::StrSplit(stats, '\n');
+    size_t shown = 0;
+    for (size_t i = 0; i != std::min(lhs.size(), rhs.size()) && shown != 40;
+         ++i) {
+      if (lhs[i] != rhs[i]) {
+        ADD_FAILURE() << i << ": " << lhs[i] << " | " << rhs[i];
+        ++shown;
+      }
+    }
+    EXPECT_EQ(lhs.size(), rhs.size());
+  }
+}
+
+class TermSplitFeaturesTest
+  : public TermSplitTest,
+    public ::testing::WithParamInterface<irs::IndexFeatures> {};
+
+TEST_P(TermSplitFeaturesTest, EveryPostingsLayoutMatchesAWholeMerge) {
+  Open();
+  AddSegments(12, GetParam());
+  const auto inputs = Snapshot();
+  const irs::BM25 bm25;
+  std::string whole;
+  for (const size_t threads : {1, 8}) {
+    SCOPED_TRACE(threads);
+    const auto out = MemoryDir();
+    auto& plan = MakePlan(out, inputs, nullptr, {}, true, &bm25);
+    ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+    EXPECT_EQ(threads != 1, TermParts(plan).contains(kTextField));
+    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+    const auto merged = Merged(out);
+    ASSERT_NE(nullptr, merged);
+    auto stats = DictionaryStats(*merged);
+    if (threads == 1) {
+      whole = std::move(stats);
+      continue;
+    }
+    EXPECT_EQ(whole, stats);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  features, TermSplitFeaturesTest,
+  ::testing::Values(irs::IndexFeatures::None, irs::IndexFeatures::Freq,
+                    irs::IndexFeatures::Freq | irs::IndexFeatures::Pos,
+                    irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                      irs::IndexFeatures::Norm,
+                    irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                      irs::IndexFeatures::Offs));
+
+TEST_F(TermSplitTest, SplitPiecesMergeAgainLikeWholeOnes) {
+  Open();
+  std::vector<irs::WrittenSegment> pieces;
+  uint64_t first = 0;
+  for (const size_t docs : {12288, 4000, 3712}) {
+    auto session = _writer->Session();
+    session.SetHot(first + 1);
+    for (size_t n = 0; n != docs; ++n) {
+      auto doc = session.Insert();
+      const auto row = first + n;
+      tests::StringField id{"id", Key("k", row)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+      tests::TextField<std::string> text{"text",
+                                         absl::StrCat("row ", row, " alpha")};
+      text.id = kTextField;
+      text.index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
+      tests::InsertField(doc, text);
+    }
+    auto piece = session.Seal();
+    session.Abort();
+    ASSERT_NE(nullptr, piece.segment);
+    pieces.push_back(std::move(piece));
+    first += docs;
+  }
+  tests::Reader source;
+  source.Add(std::span{pieces}.first(1));
+  const auto single = Segments(source);
+  const irs::BM25 bm25;
+  const irs::SegmentWriterOptions options{.scorer = &bm25,
+                                          .field_options = &_field_options};
+  const auto out = MemoryDir();
+  const auto merged = MergeInto(out, single, options, 8);
+  ASSERT_NE(nullptr, merged);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(single), Dump(*merged)));
+  tests::Reader rest;
+  rest.Add(std::span{pieces}.subspan(1));
+  auto inputs = Segments(rest);
+  inputs.insert(inputs.begin(), merged.get());
+  const auto again = MergeInto(MemoryDir(), inputs, options, 8);
+  ASSERT_NE(nullptr, again);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*again)));
+}
+
+TEST_F(TermSplitTest, SplitMergesOnDiskReadTheirOwnPostings) {
+  Open();
+  AddSegments(6, irs::IndexFeatures::Freq | irs::IndexFeatures::Pos);
+  const auto inputs = Snapshot();
+  const auto path =
+    TestEnv::test_results_dir() /
+    absl::StrCat("term_split_",
+                 ::testing::UnitTest::GetInstance()->random_seed(), "_",
+                 reinterpret_cast<uintptr_t>(this));
+  std::filesystem::create_directories(path);
+  const absl::Cleanup remove = [&] { std::filesystem::remove_all(path); };
+  const tests::IndexDir out{irs::DuckDBEngine::Instance().instance(),
+                            path.string()};
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const auto merged = MergeInto(out, inputs, options, 8);
+  ASSERT_NE(nullptr, merged);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
+}
+
+TEST_F(TermSplitTest, AppendsFollowThePartOrderWhicheverPartEndsFirst) {
+  Open();
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  const auto units = plan.Units();
+  std::vector<size_t> parts;
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    if (units[unit].kind == MergeUnitKind::TermPart) {
+      parts.push_back(unit);
+    }
+  }
+  ASSERT_LT(2, parts.size());
+  for (size_t unit = 0; unit != parts.front(); ++unit) {
+    ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+  }
+  for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+    ASSERT_TRUE(plan.RunUnit(*it)) << *it;
+  }
+  for (size_t unit = parts.back() + 1; unit != units.size(); ++unit) {
+    ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+  }
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, EachAppendWaitsOnlyForItsOwnPart) {
+  Open();
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  const auto units = plan.Units();
+  std::vector<size_t> parts;
+  std::vector<size_t> links;
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    if (units[unit].kind == MergeUnitKind::TermPart) {
+      parts.push_back(unit);
+    } else if (units[unit].kind == MergeUnitKind::Postings) {
+      links.push_back(unit);
+    }
+  }
+  ASSERT_EQ(parts.size(), links.size());
+  const auto commit = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
+    return unit.kind == MergeUnitKind::NormsCommit;
+  });
+  ASSERT_NE(units.end(), commit);
+  const auto commit_unit = static_cast<size_t>(commit - units.begin());
+  for (size_t i = 0; i != parts.size(); ++i) {
+    EXPECT_EQ(std::vector<size_t>{commit_unit}, units[parts[i]].deps) << i;
+    EXPECT_EQ(i, units[links[i]].part);
+    const std::vector<size_t> deps{i == 0 ? commit_unit : links[i - 1],
+                                   parts[i]};
+    EXPECT_EQ(deps, units[links[i]].deps) << i;
+  }
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, StoppedMergesFailAndLeaveNoPartFiles) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  std::atomic_size_t total{0};
+  ASSERT_NE(nullptr, MergeInto(MemoryDir(), inputs, options, 4,
+                               [&] { return ++total != 0; }));
+  for (const auto stop_at : {size_t{1}, total / 4, total / 2, total * 3 / 4,
+                             total - 1}) {
+    SCOPED_TRACE(stop_at);
+    std::atomic_size_t calls{0};
+    EXPECT_EQ(nullptr, MergeInto(MemoryDir(), inputs, options, 4,
+                                 [&] { return ++calls < stop_at; }));
+    EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+  }
+}
+
+TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  {
+    auto& plan = MakePlan(out, inputs);
+    ASSERT_TRUE(plan.Prepare(MergePool(4)));
+    const auto units = plan.Units();
+    const auto part = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
+      return unit.kind == MergeUnitKind::TermPart && unit.part != 0;
+    });
+    ASSERT_NE(units.end(), part);
+    for (size_t unit = 0; units[unit].kind != MergeUnitKind::TermPart;
+         ++unit) {
+      ASSERT_TRUE(plan.RunUnit(unit)) << unit;
+    }
+    ASSERT_TRUE(plan.RunUnit(part - units.begin()));
+    EXPECT_NE(std::vector<std::string>{}, MergePartFiles());
+    plan.Abort();
+    _plan.reset();
+  }
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
+TEST_F(TermSplitTest, EmptyThinAndLongTermPartsMatchTheOracle) {
+  constexpr size_t kSegments = 4;
+  constexpr size_t kSegmentDocs = 12500;
+  constexpr size_t kKeys = kSegments * kSegmentDocs;
+  const auto value = [](size_t key) {
+    auto value = Key("k", key);
+    if (key % 997 == 0) {
+      value.append(5000, Letter(key));
+    }
+    return value;
+  };
+  Open();
+  for (size_t s = 0; s != kSegments; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != kSegmentDocs; ++n) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", value(n * kSegments + s)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+    }
+    _writer->Commit(batch);
+  }
+  std::vector<std::string> removed;
+  for (size_t key = kKeys / 4; key != kKeys * 3 / 4; ++key) {
+    if (key < kKeys / 2 || key % 500 != 0) {
+      removed.emplace_back(value(key));
+    }
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  EXPECT_LE(8, TermParts(plan)[kIdField]);
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, ASplitFieldLeftWithOneTermMatchesTheOracle) {
+  Open();
+  for (size_t s = 0; s != 2; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 5000; ++n) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", Key("k", n)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+    }
+    _writer->Commit(batch);
+  }
+  std::vector<std::string> removed;
+  for (size_t n = 0; n != 5000; ++n) {
+    if (n != 2500) {
+      removed.push_back(Key("k", n));
+    }
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  EXPECT_LE(2, TermParts(plan)[kIdField]);
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
+  Open();
+  for (size_t s = 0; s != 4; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 5000; ++n) {
+      auto doc = batch.Insert();
+      tests::LongField ranged;
+      ranged.id = kRangedField;
+      ranged.value(static_cast<int64_t>(n * 4 + s));
+      tests::InsertField(doc, ranged);
+      tests::LongField number;
+      number.id = kNumberField;
+      number.index_features = irs::IndexFeatures::None;
+      number.value(static_cast<int64_t>(n * 4 + s) - 7000);
+      tests::InsertField(doc, number);
+    }
+    _writer->Commit(batch);
+  }
+  const auto inputs = Snapshot();
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  auto parts = TermParts(plan);
+  EXPECT_FALSE(parts.contains(kRangedField));
+  EXPECT_LE(2, parts[kNumberField]);
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
+  _writer = OpenWriter(
+    _dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns()));
+  const auto type =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kVectorDim);
+  std::mt19937_64 rng{17};
+  std::uniform_real_distribution<float> coord{-1.f, 1.f};
+  for (size_t s = 0; s != 2; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 10000; ++n) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+      duckdb::vector<duckdb::Value> coords;
+      for (int j = 0; j != kVectorDim; ++j) {
+        coords.push_back(duckdb::Value::FLOAT(coord(rng)));
+      }
+      WriteValue(
+        doc, kVector, type,
+        duckdb::Value::ARRAY(duckdb::LogicalType::FLOAT, std::move(coords)));
+    }
+    _writer->Commit(batch);
+  }
+  const auto inputs = Snapshot();
+  const irs::FunctionFieldOptions ivf_options{
+    IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
+    IvfAnns()};
+  const auto out = MemoryDir();
+  auto& plan =
+    MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
+  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  const auto units = plan.Units();
+  const auto ann = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
+    return unit.kind == MergeUnitKind::Ann;
+  });
+  ASSERT_NE(units.end(), ann);
+  const auto ann_unit = static_cast<size_t>(ann - units.begin());
+  size_t parts = 0;
+  for (const auto& unit : units) {
+    if (unit.kind == MergeUnitKind::TermPart) {
+      ++parts;
+      EXPECT_TRUE(absl::c_linear_search(unit.deps, ann_unit));
+    }
+  }
+  EXPECT_LE(2, parts);
+  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  const auto merged = Merged(out);
+  ASSERT_NE(nullptr, merged);
+  auto expected = ExpectedMerge(inputs);
+  auto actual = Dump(*merged);
+  for (auto* dump : {&expected, &actual}) {
+    std::erase_if(dump->fields,
+                  [](const DumpField& field) { return field.id == kVector; });
+  }
+  EXPECT_EQ("", FirstDifference(expected, actual));
+}
+
+}  // namespace

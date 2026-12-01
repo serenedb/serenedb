@@ -29,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "iresearch/formats/column/col_writer.hpp"
@@ -59,7 +60,9 @@ enum class MergeUnitKind : uint8_t {
   Column,
   ColumnCopy,
   ColumnsFooter,
+  NormsCommit,
   Ann,
+  TermPart,
   Postings,
   Index,
 };
@@ -140,6 +143,10 @@ class MergePlan {
     uint64_t cost = 0;
   };
 
+  struct TermPartRef {
+    uint32_t split = 0;
+    uint32_t part = 0;
+  };
 
   const MergeOrder* Order() const noexcept {
     return _key_order ? &_key_order->Order() : nullptr;
@@ -163,11 +170,15 @@ class MergePlan {
 
   uint64_t AddColumns(const std::vector<size_t>& after_norms);
 
+  bool PlanTermSplits();
+
   void PlanUnits(std::span<const field_id> norm_fields);
 
   bool MergeColumn(const MergeUnit& unit);
 
-  bool MergePostings();
+  uint32_t OrdinalWidth() const;
+
+  bool MergePostings(size_t link);
 
   bool WriteIndex(MergeStepClock& clock);
 
@@ -204,6 +215,12 @@ class MergePlan {
   WrittenNorms _norms;
   PostingsInputs _postings;
   IndexInputs _inputs;
+  std::string _part_root;
+  std::vector<std::unique_ptr<SplitDict>> _splits;
+  std::vector<TermPartRef> _term_parts;
+  uint64_t _term_volume = 0;
+  bool _ivf = false;
+  std::unique_ptr<PostingsItem> _postings_item;
 };
 
 }  // namespace irs

@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -236,6 +237,10 @@ void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
 }
 
 void FieldWriter::BeginAppend(DictPart& part) {
+  auto& doc = _pw.Output(kDocFile);
+  for (auto pad = BlockIndex::Pad(_pw.Bases().doc); pad != 0; --pad) {
+    doc.Write<byte_type>(0);
+  }
   const auto bases = _pw.Bases();
   _split.part = &part;
   _split.shift = {

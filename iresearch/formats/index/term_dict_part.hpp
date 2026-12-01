@@ -49,10 +49,13 @@ class SplitDocs {
  public:
   static constexpr uint64_t kWordsPerUnit = 8;
 
-  explicit SplitDocs(uint64_t docs) : _bits{doc_limits::min() + docs} {}
+  explicit SplitDocs(uint64_t docs) noexcept : _docs{docs} {}
 
   void Fold(const PostingsWriter& part, size_t first_word, size_t end_word) {
     absl::MutexLock lock{&_mutex};
+    if (_bits.size() == 0) {
+      _bits.reset(doc_limits::min() + _docs);
+    }
     part.FoldDocs(_bits, first_word, end_word);
     _first_word = std::min(_first_word, first_word);
     _end_word = std::max(_end_word, end_word);
@@ -60,7 +63,15 @@ class SplitDocs {
 
   bool Count(size_t& word, uint64_t& count, uint64_t& budget) const;
 
+  void Release() noexcept {
+    absl::MutexLock lock{&_mutex};
+    _bits = bitset{};
+    _first_word = std::numeric_limits<size_t>::max();
+    _end_word = 0;
+  }
+
  private:
+  const uint64_t _docs;
   mutable absl::Mutex _mutex;
   bitset _bits ABSL_GUARDED_BY(_mutex);
   size_t _first_word ABSL_GUARDED_BY(_mutex) =

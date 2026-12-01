@@ -32,6 +32,7 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -60,6 +61,8 @@ class CompoundTermIterator : public TermOnlyIterator {
     _term_iterators.clear();
     _merge_state.reset();
     _merge.reset();
+    _shared = nullptr;
+    _partition = 0;
     _keys.clear();
     _runs.clear();
     _run = 0;
@@ -69,6 +72,14 @@ class CompoundTermIterator : public TermOnlyIterator {
   }
 
   void Add(const TermReader& reader, const DocRemap& remap);
+
+  void AddInput(const TermReader& reader, const DocRemap& remap,
+                const TermKeys& keys);
+
+  void Range(const duckdb::PresortedMerge& merge, size_t partition) noexcept {
+    _shared = &merge;
+    _partition = partition;
+  }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final {
     SDB_ASSERT(false);
@@ -88,9 +99,15 @@ class CompoundTermIterator : public TermOnlyIterator {
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
+    const TermKeys* keys;
     mutable TermPostings::ptr postings;
     uint64_t group = 0;
+    uint64_t next = 0;
   };
+
+  const duckdb::PresortedMerge& Source() const noexcept {
+    return _shared ? *_shared : *_merge;
+  }
 
   void Start();
   size_t NextEntry();
@@ -104,6 +121,8 @@ class CompoundTermIterator : public TermOnlyIterator {
   std::vector<TermIteratorImpl> _term_iterators;
   duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> _keys;
   std::unique_ptr<duckdb::PresortedMerge> _merge;
+  const duckdb::PresortedMerge* _shared = nullptr;
+  size_t _partition = 0;
   duckdb::unique_ptr<duckdb::PresortedMergeState> _merge_state;
   duckdb::vector<duckdb::PresortedRun> _runs;
   size_t _run{0};

@@ -25,7 +25,6 @@
 
 #include <memory>
 #include <span>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -45,13 +44,6 @@
 
 namespace irs {
 namespace {
-
-struct DictKey {
-  field_id id;
-  DictMember member;
-
-  auto operator<=>(const DictKey&) const = default;
-};
 
 template<typename Postings>
 class CompoundFieldIterator final : public BasicTermReader {
@@ -207,14 +199,17 @@ class FieldsItem final : public PostingsItem {
              const IndexFieldOptions* field_options,
              const MergeProgress& progress,
              const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+             std::span<const std::unique_ptr<SplitDict>> splits,
              PostingsInputs& postings)
     : _fields{inputs, progress, field_options},
       _merged_norm_ids{merged_norm_ids},
+      _splits{splits},
       _postings{postings} {
     _writer.prepare(flush_state, keyed_dicts);
   }
 
   bool Step() final {
+    SDB_ASSERT(!_done);
     if (Failed()) {
       return false;
     }
@@ -223,8 +218,16 @@ class FieldsItem final : public PostingsItem {
     }
     _slot.reset();
     _slot_terms.reset();
+    if (_written) {
+      _written->Release();
+      _written = nullptr;
+    }
+    if (_split) {
+      return StepSplit();
+    }
     if (_ended) {
       _postings = _writer.TakePostings();
+      _done = true;
       return false;
     }
     while (_fields.Next()) {
@@ -246,12 +249,21 @@ class FieldsItem final : public PostingsItem {
       }
       _fields.SetProperties(
         MergedFieldProperties(key.id, meta.index_features, _merged_norm_ids));
+      if (_next_split != _splits.size() &&
+          _splits[_next_split]->Key() == key) {
+        _split = _splits[_next_split++].get();
+        SDB_ASSERT(_fields.key_width == _split->KeyWidth());
+        _split_part = 0;
+        _writer.StartSplit(meta.dict, _fields, _split->Fsst(), _split->Docs());
+        return true;
+      }
       _writer.Start(meta.dict, _fields);
       return true;
     }
     if (Failed()) {
       return false;
     }
+    SDB_ASSERT(_next_split == _splits.size());
     _writer.StartEnd();
     _ended = true;
     return true;
@@ -259,14 +271,41 @@ class FieldsItem final : public PostingsItem {
 
   bool Failed() const noexcept final { return _fields.Aborted(); }
 
+  void AllowParts(size_t parts) noexcept final { _allowed = parts; }
+
  private:
+  bool StepSplit() {
+    if (_split_part != 0) {
+      _split->ReleasePart(_split_part - 1);
+    }
+    if (_split_part == _split->PartCount()) {
+      _writer.StartEndSplit();
+      _written = std::exchange(_split, nullptr);
+      return true;
+    }
+    if (_next_part == _allowed) {
+      return false;
+    }
+    _writer.StartAppend(_split->Part(_split_part++));
+    ++_next_part;
+    return true;
+  }
+
   CompoundFieldIterator<Postings> _fields;
   term_dict::FieldWriter _writer{/*compaction=*/true};
   TermOnlyIterator::ptr _slot_terms;
   TermPostings::ptr _slot;
   const MergedNormIdMap& _merged_norm_ids;
+  std::span<const std::unique_ptr<SplitDict>> _splits;
   PostingsInputs& _postings;
+  SplitDict* _split = nullptr;
+  SplitDict* _written = nullptr;
+  size_t _next_split = 0;
+  size_t _split_part = 0;
+  size_t _next_part = 0;
+  size_t _allowed = 0;
   bool _ended = false;
+  bool _done = false;
 };
 
 }  // namespace
@@ -286,16 +325,13 @@ std::unique_ptr<PostingsItem> WritePostings(
   const FlushState& flush_state, const MergeDocMap& inputs,
   MergedDocOrder order, const IndexFieldOptions* field_options,
   const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,
-  uint64_t keyed_dicts, PostingsInputs& postings) {
+  uint64_t keyed_dicts, std::span<const std::unique_ptr<SplitDict>> splits,
+  PostingsInputs& postings) {
   return Resolve(
     order, [&]<MergedDocOrder Order>() -> std::unique_ptr<PostingsItem> {
-      using Postings = std::conditional_t<
-        Order == MergedDocOrder::Concatenated, CompoundPostings,
-        std::conditional_t<Order == MergedDocOrder::Interleaved, SortedPostings,
-                           ReorderedPostings>>;
-      return std::make_unique<FieldsItem<Postings>>(
+      return std::make_unique<FieldsItem<MergedPostingsOf<Order>>>(
         flush_state, inputs, field_options, progress, merged_norm_ids,
-        keyed_dicts, postings);
+        keyed_dicts, splits, postings);
     });
 }
 

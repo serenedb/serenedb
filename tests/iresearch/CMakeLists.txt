@@ -127,6 +127,7 @@ add_executable(
     index/merge/support/segment_dump.cpp
     index/merge/support/segment_gen.cpp
     index/merge/term_keys_tests.cpp
+    index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
     index/norm_test.cpp

@@ -20,6 +20,7 @@ target_sources(
         merge/norms_unit.cpp
         merge/postings_unit.cpp
         merge/term_keys.cpp
+        merge/term_split.cpp
         merge_writer.cpp
         norm.cpp
         segment.cpp

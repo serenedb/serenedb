@@ -34,14 +34,26 @@ namespace irs {
 template<typename Postings>
 void CompoundTermIterator<Postings>::Add(const TermReader& reader,
                                          const DocRemap& remap) {
+  auto keys = duckdb::make_shared_ptr<TermKeys>(reader);
+  AddInput(reader, remap, *keys);
+  _keys.emplace_back(std::move(keys));
+}
+
+template<typename Postings>
+void CompoundTermIterator<Postings>::AddInput(const TermReader& reader,
+                                              const DocRemap& remap,
+                                              const TermKeys& keys) {
   auto it = reader.iterator();
   SDB_ASSERT(it);
-  _term_iterators.emplace_back(std::move(it), &remap);
-  _keys.emplace_back(duckdb::make_shared_ptr<TermKeys>(reader));
+  _term_iterators.emplace_back(std::move(it), &remap, &keys);
 }
 
 template<typename Postings>
 void CompoundTermIterator<Postings>::Start() {
+  if (_shared) {
+    _merge_state = _shared->BeginMerge(_partition);
+    return;
+  }
   _merge = std::make_unique<duckdb::PresortedMerge>(std::move(_keys));
   _merge->Partition(1);
   _merge_state = _merge->BeginMerge(0);
@@ -53,7 +65,7 @@ bool CompoundTermIterator<Postings>::Refill() {
     return false;
   }
   _run = 0;
-  if (!NextTermRuns(*_merge, *_merge_state, _runs, _proceed, _meta->id)) {
+  if (!NextTermRuns(Source(), *_merge_state, _runs, _proceed, _meta->id)) {
     _failed = true;
     return false;
   }
@@ -68,7 +80,14 @@ size_t CompoundTermIterator<Postings>::NextEntry() {
     } else if (!Refill()) {
       return kNoEntry;
     }
-    _run_left = _runs[_run].count;
+    const auto& run = _runs[_run];
+    auto& input = _term_iterators[run.input];
+    if (input.next != run.begin) {
+      SDB_ASSERT(input.next == 0);
+      input.keys->SeekBefore(*input.it, run.begin);
+    }
+    input.next = run.begin + run.count;
+    _run_left = run.count;
   }
   --_run_left;
   return static_cast<size_t>(_runs[_run].input);
@@ -99,7 +118,7 @@ bool CompoundTermIterator<Postings>::next() {
     return false;
   }
 
-  if (!_merge) {
+  if (!_merge_state) {
     Start();
   }
 

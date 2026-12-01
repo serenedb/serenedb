@@ -24,9 +24,10 @@
 #include <algorithm>
 #include <atomic>
 #include <duckdb/common/fault_points.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -77,9 +78,8 @@ class MergeExecutorTest : public ::testing::Test {
   explicit MergeExecutorTest(size_t docs) : _docs{docs} {}
 
   void SetUp() final {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.column_options = PlainColumns;
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
+    _writer =
+      OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
     Generator gen{57};
     size_t next_id = 0;
     for (const double delete_ratio : {0.0, 0.3, 0.0, 0.1}) {
@@ -98,7 +98,6 @@ class MergeExecutorTest : public ::testing::Test {
   }
 
   void ResetDocMap() {
-    _meta = {};
     _doc_map.clear();
     for (const auto* input : _inputs) {
       _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
@@ -109,28 +108,32 @@ class MergeExecutorTest : public ::testing::Test {
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
     duckdb::shared_ptr<duckdb::DedicatedPool> pool = MergePool(1),
     const irs::MergeProgress& progress = {}) {
-    auto plan = std::make_unique<irs::MergePlan>(
-      out.Tracker(_meta.name), _doc_map, _meta, nullptr,
-      irs::DuckDBEngine::Instance().instance(), &field_options, progress,
-      nullptr);
+    _id = irs::NextSegmentId(out.SegmentIds());
+    _tracker = &out.Tracker(irs::FileName(_id));
+    _options = {.field_options = &field_options};
+    auto plan = std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
+                                                 _doc_map, _options, progress);
     EXPECT_TRUE(plan->Prepare(std::move(pool)));
     return plan;
   }
 
-  std::string MergedDifference(const tests::IndexDir& out) {
-    const auto merged =
-      OpenSegment(out, _meta, irs::tests::DefaultReaderOptions());
-    if (merged == nullptr) {
+  std::string MergedDifference(const tests::IndexDir& out,
+                               irs::MergePlan& plan) {
+    const auto segment =
+      irs::OpenWritten(out.Directory(), *_tracker, _id, plan.Docs(),
+                       plan.TakeColumns(), plan.TakeInputs(), {});
+    if (!segment) {
       return "merged segment did not open";
     }
-    return FirstDifference(ExpectedMerge(_inputs), Dump(*merged));
+    const irs::SegmentView merged{*segment, nullptr, nullptr, 0};
+    return FirstDifference(ExpectedMerge(_inputs), Dump(merged));
   }
 
   size_t _docs = 300;
   tests::IndexDir _dir = MemoryDir();
-  tests::IndexWriter::ptr _writer;
-  irs::CompositeReader _reader;
-  std::vector<const irs::SubReader*> _inputs;
+  std::unique_ptr<Writer> _writer;
+  tests::Reader _reader;
+  std::vector<const irs::SegmentView*> _inputs;
   irs::FunctionFieldOptions _plain{PlainColumns,
                                    irs::tests::MakeNormColumnIdProvider(),
                                    DEFAULT_ROW_GROUP_SIZE,
@@ -139,7 +142,9 @@ class MergeExecutorTest : public ::testing::Test {
                                      irs::tests::MakeNormColumnIdProvider(),
                                      DEFAULT_ROW_GROUP_SIZE, VectorAnns()};
   irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
-  irs::SegmentMeta _meta;
+  irs::SegmentWriterOptions _options;
+  uint64_t _id = 0;
+  irs::FileTracker* _tracker = nullptr;
 };
 
 size_t Find(const irs::MergePlan& plan, MergeUnitKind kind,
@@ -164,7 +169,7 @@ std::vector<size_t> Roots(const irs::MergePlan& plan) {
   return roots;
 }
 
-TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsBesidePostings) {
+TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsAndPostings) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _plain);
   const auto units = plan->Units();
@@ -174,7 +179,7 @@ TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsBesidePostings) {
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
   const auto index = Find(*plan, MergeUnitKind::Index);
-  EXPECT_EQ((std::vector<size_t>{0, postings}), Roots(*plan));
+  EXPECT_EQ((std::vector<size_t>{0}), Roots(*plan));
   for (size_t unit = 1; unit != norms; ++unit) {
     EXPECT_EQ(std::vector<size_t>{unit - 1}, units[unit].deps) << unit;
   }
@@ -184,9 +189,10 @@ TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsBesidePostings) {
     EXPECT_EQ(std::vector<size_t>{norms - 1}, units[unit].deps) << unit;
   }
   EXPECT_EQ(footer, units[footer].deps.size());
+  EXPECT_EQ(std::vector<size_t>{norms - 1}, units[postings].deps);
   EXPECT_EQ((std::vector<size_t>{footer, postings}), units[index].deps);
   ASSERT_TRUE(irs::ExecuteMerge(*plan));
-  EXPECT_EQ("", MergedDifference(out));
+  EXPECT_EQ("", MergedDifference(out, *plan));
 }
 
 TEST_F(MergeExecutorTest, ColumnsAndPostingsCarryTheirCost) {
@@ -201,25 +207,23 @@ TEST_F(MergeExecutorTest, ColumnsAndPostingsCarryTheirCost) {
   EXPECT_NE(0, units[Find(*plan, MergeUnitKind::Postings)].cost);
 }
 
-TEST_F(MergeExecutorTest, VectorUnitsRunOneAfterAnotherAfterTheFooter) {
+TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _vectors);
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
-  const auto hnsw = Find(*plan, MergeUnitKind::Ann, kHnswColumn);
-  const auto ivf = Find(*plan, MergeUnitKind::Ann, kIvfColumn);
+  const auto ann = Find(*plan, MergeUnitKind::Ann);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
-  ASSERT_EQ(footer + 1, hnsw);
-  ASSERT_EQ(hnsw + 1, ivf);
+  ASSERT_EQ(footer + 1, ann);
   const auto units = plan->Units();
-  EXPECT_TRUE(
-    std::ranges::equal(std::vector<size_t>{footer}, units[hnsw].deps));
-  EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{hnsw}, units[ivf].deps));
-  EXPECT_TRUE(
-    std::ranges::equal(std::vector<size_t>{ivf}, units[postings].deps));
-  EXPECT_TRUE(std::ranges::equal(
-    std::vector<size_t>{footer, hnsw, ivf, postings}, units[index].deps));
-  EXPECT_GT(units[hnsw].cost, 0);
+  EXPECT_EQ(1, std::ranges::count(units, MergeUnitKind::Ann,
+                                  &irs::MergeUnit::kind));
+  EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{footer}, units[ann].deps));
+  ASSERT_FALSE(units[postings].deps.empty());
+  EXPECT_EQ(ann, units[postings].deps.back());
+  EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{footer, ann, postings},
+                                 units[index].deps));
+  EXPECT_GT(units[ann].cost, 0);
 
   if (!duckdb::FaultPoints::Arm("irs::MergeUnit::Skip")) {
     GTEST_SKIP() << "built without fault injection";
@@ -241,8 +245,9 @@ TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
     std::move(hnsw_anns)};
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, hnsw_only);
-  EXPECT_TRUE(
-    absl::c_linear_search(Roots(*plan), Find(*plan, MergeUnitKind::Postings)));
+  const auto ann = Find(*plan, MergeUnitKind::Ann);
+  const auto& postings = plan->Units()[Find(*plan, MergeUnitKind::Postings)];
+  EXPECT_FALSE(absl::c_linear_search(postings.deps, ann));
 }
 
 TEST_F(MergeExecutorTest, FailedUnitStopsTheOthers) {
@@ -324,12 +329,10 @@ TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {
   };
   const auto everything =
     irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{});
-  EXPECT_FALSE(_writer->Compact(everything));
-  _writer->RefreshCommit();
+  EXPECT_EQ(0, _writer->Compact(everything));
   EXPECT_EQ(4, _writer->GetSnapshot().size());
   std::move(disarm).Invoke();
-  EXPECT_TRUE(_writer->Compact(everything));
-  _writer->RefreshCommit();
+  EXPECT_EQ(4, _writer->Compact(everything));
   EXPECT_EQ(1, _writer->GetSnapshot().size());
 }
 
@@ -340,7 +343,7 @@ TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {
     const auto out = MemoryDir();
     const auto plan = MakePlan(out, _plain, MergePool(threads));
     ASSERT_TRUE(irs::ExecuteMerge(*plan));
-    EXPECT_EQ("", MergedDifference(out));
+    EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
 
@@ -352,7 +355,7 @@ TEST_F(MergeExecutorTest, ShuffledMergesMatchTheInputs) {
     const auto plan = MakePlan(out, _plain, MergePool(1 + seed % 4));
     const ShuffledUnits shuffle;
     ASSERT_TRUE(irs::ExecuteMerge(*plan));
-    EXPECT_EQ("", MergedDifference(out));
+    EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
 
@@ -366,7 +369,7 @@ TEST_F(MergeExecutorTest, SerialShuffledMergesMatchTheInputs) {
     pool->SetThreads(1);
     const ShuffledUnits shuffle;
     ASSERT_TRUE(irs::ExecuteMerge(*plan));
-    EXPECT_EQ("", MergedDifference(out));
+    EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
 

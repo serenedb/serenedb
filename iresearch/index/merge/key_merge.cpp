@@ -37,13 +37,12 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/partition_tasks.hpp"
@@ -63,12 +62,12 @@ struct KeyColumn {
 
 class SegmentKeyReader final : public duckdb::PresortedMergeReader {
  public:
-  SegmentKeyReader(const SubReader& reader, std::span<const KeyColumn> keys,
+  SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
                    duckdb::ObjectCache* cache)
-    : _cs{reader.GetColReader()}, _cache{cache} {
+    : _cs{&reader.Base().Columns()}, _cache{cache} {
     for (const auto& key : keys) {
-      _columns.emplace_back(std::make_unique<Column>(
-        key.type, _cs ? _cs->Column(key.id) : nullptr));
+      _columns.emplace_back(
+        std::make_unique<Column>(key.type, reader.Column(key.id)));
     }
   }
 
@@ -168,25 +167,25 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     out.Reference(value);
   }
 
-  const ColReader* _cs;
+  const SegmentColumns* _cs;
   duckdb::ObjectCache* _cache;
   std::vector<std::unique_ptr<Column>> _columns;
 };
 
 class SegmentKeys final : public duckdb::PresortedMergeInput {
  public:
-  SegmentKeys(const SubReader& reader, std::span<const KeyColumn> keys,
+  SegmentKeys(const SegmentView& reader, std::span<const KeyColumn> keys,
               duckdb::ObjectCache* cache)
     : _reader{reader}, _keys{keys}, _cache{cache} {}
 
-  duckdb::idx_t Count() const final { return _reader.docs_count(); }
+  duckdb::idx_t Count() const final { return _reader.Docs(); }
 
   duckdb::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const final {
     return duckdb::make_uniq<SegmentKeyReader>(_reader, _keys, _cache);
   }
 
  private:
-  const SubReader& _reader;
+  const SegmentView& _reader;
   std::span<const KeyColumn> _keys;
   duckdb::ObjectCache* _cache;
 };
@@ -233,7 +232,7 @@ class SortedRunsItem final : public MergeItem {
     }
     while (!_reader && _input != _doc_map.size()) {
       const auto& reader = *_doc_map[_input].reader;
-      if (reader.live_docs_count() != 0) {
+      if (reader.LiveDocs() != 0) {
         _reader.emplace(reader, _keys, _cache);
         _first = doc_limits::min();
       } else {
@@ -416,7 +415,7 @@ class KeyOrder::ExpandItem final : public MergeItem {
         SDB_ASSERT(unsorted.IsValid());
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-          ERR_MSG("segment ", _order.Reader(unsorted.GetIndex()).Meta().name,
+          ERR_MSG("segment ", FileName(_order.Reader(unsorted.GetIndex()).Id()),
                   " is not sorted by the sort key of its merge"));
       }
     }
@@ -480,8 +479,7 @@ bool KeyOrder::Prepare(size_t partitions, const MergeProgress& progress,
   duckdb::vector<duckdb::OrderModifiers> modifiers;
   for (const auto& key : _spec) {
     for (const auto& input : _doc_map) {
-      const auto* cs = input.reader->GetColReader();
-      const auto* col = cs ? cs->Column(key.column) : nullptr;
+      const auto* col = input.reader->Column(key.column);
       if (!col) {
         continue;
       }
@@ -495,8 +493,8 @@ bool KeyOrder::Prepare(size_t partitions, const MergeProgress& progress,
   _isolated.assign(_doc_map.size(), kNotIsolated);
   for (auto& input : _doc_map) {
     const auto& reader = *input.reader;
-    rows += reader.live_docs_count();
-    input.remap.id_map.resize(reader.docs_count() + doc_limits::min(),
+    rows += reader.LiveDocs();
+    input.remap.id_map.resize(reader.Docs() + doc_limits::min(),
                               doc_limits::eof());
   }
   _order.emplace(_doc_map.size(), rows, _doc_map.get_allocator().Manager());
@@ -601,41 +599,39 @@ void KeyOrder::IsolateInputs() {
   }
   for (size_t i = 0; i != spans.size(); ++i) {
     if (spans[i].first <= spans[i].last &&
-        spans[i].last - spans[i].first + 1 == Reader(i).live_docs_count()) {
+        spans[i].last - spans[i].first + 1 == Reader(i).LiveDocs()) {
       _isolated[i] = spans[i].first;
     }
   }
   _parts = {};
 }
 
-SortFootprint InputSortFootprint(const SubReader& input,
+SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec) {
   constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
-  SortFootprint footprint{.rows = input.docs_count()};
-  if (const auto* columns = input.GetColReader()) {
-    uint64_t null_row = 0;
-    for (const auto* column : columns->Columns()) {
-      footprint.widest_column = std::max(footprint.widest_column,
-                                         columns->DecodedBytes(column->Id()));
-      null_row = std::max(null_row, NullRowBytes(column->Type()));
-    }
-    footprint.widest_column =
-      std::max(footprint.widest_column, footprint.rows * null_row);
-    for (const auto& key : spec) {
-      const auto* column = columns->Column(key.column);
-      if (!column) {
-        continue;
-      }
-      const auto width = duckdb::RowSort::KeyWidth(column->Type());
-      footprint.key_width =
-        footprint.key_width == kVariable || width == kVariable
-          ? kVariable
-          : footprint.key_width + width;
-      footprint.key_bytes += columns->DecodedBytes(key.column);
-    }
+  SortFootprint footprint{.rows = input.Docs()};
+  const auto& columns = input.Base().Columns();
+  uint64_t null_row = 0;
+  for (const auto* column : columns.Columns()) {
+    footprint.widest_column = std::max(footprint.widest_column,
+                                       columns.DecodedBytes(column->Id()));
+    null_row = std::max(null_row, NullRowBytes(column->Type()));
   }
-  for (const auto id : input.field_ids()) {
-    for (const auto* field : input.fields(id)) {
+  footprint.widest_column =
+    std::max(footprint.widest_column, footprint.rows * null_row);
+  for (const auto& key : spec) {
+    const auto* column = columns.Column(key.column);
+    if (!column) {
+      continue;
+    }
+    const auto width = duckdb::RowSort::KeyWidth(column->Type());
+    footprint.key_width = footprint.key_width == kVariable || width == kVariable
+                            ? kVariable
+                            : footprint.key_width + width;
+    footprint.key_bytes += columns.DecodedBytes(key.column);
+  }
+  for (const auto id : input.FieldIds()) {
+    for (const auto* field : input.Fields(id)) {
       footprint.widest_term = std::max(
         footprint.widest_term,
         ReorderedPostings::BufferBytes(field->docs_count(),

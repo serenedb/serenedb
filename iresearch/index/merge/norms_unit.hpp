@@ -27,14 +27,14 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/types.hpp"
 
 namespace irs {
 
-const TermReader* MemberTerms(const SubReader& reader, field_id id,
+const TermReader* MemberTerms(const SegmentView& reader, field_id id,
                               DictMember member);
 
 const NormColumnReader* SourceNormColumn(const MergeSource& source,

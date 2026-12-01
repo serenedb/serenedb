@@ -26,13 +26,18 @@
 #include <algorithm>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
+#include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/merge/doc_map.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
 #include "index/doc_generator.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "insert_field.hpp"
 #include "tests_shared.hpp"
 
@@ -40,6 +45,19 @@ namespace tests::merge {
 namespace {
 
 using irs::IndexFeatures;
+
+struct OwnedMask {
+  std::shared_ptr<const irs::DocumentMask> mask;
+};
+
+class MaskedView final : private OwnedMask, public irs::SegmentView {
+ public:
+  MaskedView(const irs::SegmentView& source,
+             std::shared_ptr<const irs::DocumentMask> deleted)
+    : OwnedMask{std::move(deleted)},
+      irs::SegmentView{source.Base(), mask.get(), source.Patches(),
+                       source.FirstRow()} {}
+};
 
 constexpr std::string_view kWords[] = {
   "alpha", "bravo", "charlie", "delta", "echo",   "foxtrot", "golf",
@@ -126,22 +144,52 @@ duckdb::Value Generator::Value(const duckdb::LogicalType& type) {
   }
 }
 
-void WriteValue(irs::IndexWriter::Document& doc, irs::field_id id,
+OwnedSegment::OwnedSegment(irs::WrittenSegment written)
+  : irs::WrittenSegment{std::move(written)},
+    irs::SegmentView{irs::WrittenSegment::View()} {}
+
+SegmentPtr Own(irs::WrittenSegment written) {
+  if (!written.segment) {
+    return nullptr;
+  }
+  return std::make_shared<const OwnedSegment>(std::move(written));
+}
+
+tests::IndexOptions WriterOptions(uint32_t row_group_size,
+                                  irs::ColumnOptionsProvider columns,
+                                  std::vector<irs::SortKey> sort,
+                                  irs::AnnFieldsByColumn anns) {
+  tests::IndexOptions options;
+  options.fields =
+    tests::FieldOptions(std::move(columns), row_group_size, std::move(anns));
+  if (!sort.empty()) {
+    options.sort =
+      std::make_shared<const std::vector<irs::SortKey>>(std::move(sort));
+  }
+  return options;
+}
+
+std::unique_ptr<Writer> OpenWriter(const tests::IndexDir& dir,
+                                   tests::IndexOptions options) {
+  return std::make_unique<Writer>(dir, std::move(options));
+}
+
+void WriteValue(irs::SegmentWriter::Batch& doc, irs::field_id id,
                 const duckdb::LogicalType& type, const duckdb::Value& value) {
-  auto& cw = doc.GetColWriter()->OpenColumn(id, type);
+  auto& cw = doc.Columns()->OpenColumn(id, type);
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
   cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v, 1);
 }
 
-void RemoveTerms(tests::IndexWriter& writer, irs::field_id field,
+void RemoveTerms(const Writer& writer, irs::field_id field,
                  std::span<const std::string> terms) {
   if (terms.empty()) {
     return;
   }
-  tests::Remove(writer, tests::Terms{field, {terms.begin(), terms.end()}});
-  ASSERT_TRUE(writer.RefreshCommit());
+  tests::Remove(writer.Dir(),
+                tests::Terms{field, {terms.begin(), terms.end()}});
 }
 
 int CompareKeyValues(const duckdb::Value& lhs, const duckdb::Value& rhs,
@@ -212,11 +260,11 @@ void SortDocs(std::vector<GeneratedDoc>& docs, const SegmentShape& shape,
   });
 }
 
-void InsertDocs(tests::IndexWriter& writer, const SegmentShape& shape,
+void InsertDocs(const Writer& writer, const SegmentShape& shape,
                 std::span<const GeneratedDoc> docs) {
   const auto types = ColumnTypes();
   {
-    auto trx = writer.GetBatch();
+    auto trx = writer.Session();
     for (const auto& generated : docs) {
       auto doc = trx.Insert();
       tests::StringField id_field{"id", generated.key};
@@ -248,12 +296,11 @@ void InsertDocs(tests::IndexWriter& writer, const SegmentShape& shape,
         }
       }
     }
-    trx.Commit();
+    writer.Commit(trx);
   }
-  ASSERT_TRUE(writer.RefreshCommit());
 }
 
-void WriteSegment(tests::IndexWriter& writer, Generator& gen,
+void WriteSegment(const Writer& writer, Generator& gen,
                   const SegmentShape& shape, size_t& next_id,
                   const std::vector<irs::SortKey>* sort) {
   auto docs = GenerateDocs(gen, shape, next_id);
@@ -298,9 +345,8 @@ irs::ColumnOptions SketchedColumns(irs::field_id id) {
                   : irs::DistinctStats::None};
 }
 
-std::vector<const irs::SubReader*> Segments(
-  const irs::CompositeReader& reader) {
-  std::vector<const irs::SubReader*> out;
+std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
+  std::vector<const irs::SegmentView*> out;
   for (const auto& segment : reader) {
     out.push_back(&segment);
   }
@@ -311,23 +357,65 @@ tests::IndexDir MemoryDir() {
   return {irs::DuckDBEngine::Instance().instance(), TestEnv::MemoryRoot()};
 }
 
-std::shared_ptr<const irs::SegmentReaderImpl> OpenSegment(
-  const tests::IndexDir& dir, const irs::SegmentMeta& meta,
-  const irs::IndexReaderOptions& options) {
-  return irs::SegmentReaderImpl::Open(dir.Db(), dir.Fs(), dir.Root(), meta,
-                                      options, nullptr);
+SegmentPtr MergeInto(const tests::IndexDir& out,
+                     std::span<const irs::SegmentView* const> inputs,
+                     const irs::SegmentWriterOptions& options, size_t threads,
+                     const irs::MergeProgress& progress,
+                     irs::MergeProfile* profile, bool presorted) {
+  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
+  return Own(irs::MergeSegments(
+    out.Directory(), irs::NextSegmentId(out.SegmentIds()), doc_map, options,
+    MergePool(threads), progress, profile, presorted));
 }
 
-std::shared_ptr<const irs::SegmentReaderImpl> AllDeleted(
-  const irs::SubReader& segment) {
+std::shared_ptr<const irs::SegmentView> AllDeleted(
+  const irs::SegmentView& segment) {
   irs::DocumentMaskBuilder all;
   all.AddRange(irs::doc_limits::min(),
-               static_cast<irs::doc_id_t>(segment.Meta().docs_count +
+               static_cast<irs::doc_id_t>(segment.Docs() +
                                           irs::doc_limits::min()));
-  return irs::utils::downCast<irs::SegmentReader>(segment)
-    .GetImpl()
-    ->WithDocsMask(
-      std::make_shared<irs::DocumentMask>(std::move(all).Finish()));
+  return std::make_shared<const MaskedView>(
+    segment,
+    std::make_shared<const irs::DocumentMask>(std::move(all).Finish()));
 }
+
+PlannedMerge PlanMerge(const tests::IndexDir& out,
+                       const irs::SegmentWriterOptions& options) {
+  PlannedMerge planned{.id = irs::NextSegmentId(out.SegmentIds()),
+                       .options = options};
+  planned.tracker = &out.Tracker(irs::FileName(planned.id));
+  return planned;
+}
+
+SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
+                      irs::MergePlan& plan) {
+  return Own({.segment = irs::OpenWritten(out.Directory(), *planned.tracker,
+                                          planned.id, plan.Docs(),
+                                          plan.TakeColumns(),
+                                          plan.TakeInputs(), {})});
+}
+
+MaskedSegment::MaskedSegment(irs::doc_id_t docs, uint64_t every)
+  : irs::WrittenSegment{[&] {
+      auto written = tests::MakeSegment(0, docs, docs, 0);
+      irs::DocumentMaskBuilder deleted;
+      for (uint64_t doc = 0; doc < docs; doc += every) {
+        deleted.Add(static_cast<irs::doc_id_t>(doc + irs::doc_limits::min()));
+      }
+      written.deleted =
+        std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
+      return written;
+    }()},
+    irs::SegmentView{irs::WrittenSegment::View()} {}
+
+WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
+  : ColumnlessBase{std::make_shared<const irs::Segment>(
+      source.Id(), source.Docs(), source.Base().Bytes(),
+      std::make_shared<const irs::SegmentColumns>(
+        irs::DuckDBEngine::Instance().instance(),
+        std::vector<std::unique_ptr<irs::ColumnReader>>{}),
+      std::shared_ptr<const irs::SegmentIndex>{std::shared_ptr<const void>{},
+                                               &source.Base().Index()})},
+    irs::SegmentView{*segment, source.Deleted(), nullptr, 0} {}
 
 }  // namespace tests::merge

@@ -26,12 +26,9 @@
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <iresearch/formats/ann_build_env.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/ann/collector.hpp>
 #include <iresearch/search/ann/family.hpp>
@@ -39,7 +36,7 @@
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
@@ -47,11 +44,9 @@
 #include <span>
 #include <utility>
 #include <vector>
-#include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/merge/support/segment_gen.hpp"
-#include "index/test_index_writer.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -63,27 +58,28 @@ constexpr size_t kK = 10;
 
 using Vectors = std::vector<std::vector<float>>;
 
-irs::IndexWriterOptions HnswWriterOptions(std::vector<irs::SortKey> sort = {}) {
-  auto opts = irs::tests::DefaultWriterOptions();
-  opts.column_options = [](irs::field_id id) {
-    irs::ColumnOptions col;
-    if (id == kVec) {
-      col.ann_info = irs::AnnInfo{
-        .kind = irs::AnnKind::Hnsw,
-        .index_id = kVec,
-        .column_id = kVec,
-        .d = kDim,
-        .metric = irs::VectorMetric::L2Sqr,
-        .quant = {.kind = irs::VectorQuantization::None},
-        .m = 8,
-        .ef_construction = 64,
-      };
-    }
-    return col;
-  };
-  opts.anns[kVec].push_back(kVec);
-  opts.sort = std::move(sort);
-  return opts;
+tests::IndexOptions HnswWriterOptions(std::vector<irs::SortKey> sort = {}) {
+  irs::AnnFieldsByColumn anns;
+  anns[kVec].push_back(kVec);
+  return tests::merge::WriterOptions(
+    DEFAULT_ROW_GROUP_SIZE,
+    [](irs::field_id id) {
+      irs::ColumnOptions col;
+      if (id == kVec) {
+        col.ann_info = irs::AnnInfo{
+          .kind = irs::AnnKind::Hnsw,
+          .index_id = kVec,
+          .column_id = kVec,
+          .d = kDim,
+          .metric = irs::VectorMetric::L2Sqr,
+          .quant = {.kind = irs::VectorQuantization::None},
+          .m = 8,
+          .ef_construction = 64,
+        };
+      }
+      return col;
+    },
+    std::move(sort), std::move(anns));
 }
 
 Vectors MakeVectors(size_t n, uint32_t seed) {
@@ -129,10 +125,10 @@ float Distance(const std::vector<float>& l, const std::vector<float>& r) {
   return sum;
 }
 
-std::shared_ptr<const irs::HnswData> Graph(const irs::SubReader& segment) {
-  const auto* ann = segment.Ann(kVec);
-  EXPECT_NE(nullptr, ann);
-  return irs::utils::downCast<const irs::HnswIndex>(*ann).Load(irs::SerialFor);
+std::shared_ptr<const irs::HnswData> Graph(const irs::SegmentView& segment) {
+  const auto* hnsw = segment.Hnsw(kVec);
+  EXPECT_NE(nullptr, hnsw);
+  return hnsw ? hnsw->Load(irs::Serial) : nullptr;
 }
 
 double NeighborDistanceRatio(const irs::HnswGraph& graph, const Vectors& vecs) {
@@ -157,7 +153,7 @@ double NeighborDistanceRatio(const irs::HnswGraph& graph, const Vectors& vecs) {
          (spread / static_cast<double>(graph.Size()));
 }
 
-double Recall(const irs::CompositeReader& reader, const Vectors& vecs,
+double Recall(const tests::Reader& reader, const Vectors& vecs,
               const std::vector<bool>& present, uint32_t ef) {
   EXPECT_EQ(1U, reader.size());
   irs::VectorSimilarityScorer scorer;
@@ -213,12 +209,11 @@ double Recall(const irs::CompositeReader& reader, const Vectors& vecs,
   return static_cast<double>(matched) / static_cast<double>(total);
 }
 
-void CompactAll(tests::IndexWriter& writer, const irs::AnnBuildEnv* env) {
-  const auto result = writer.Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()), nullptr,
-    {}, env);
-  ASSERT_TRUE(result);
-  writer.RefreshCommit();
+void CompactAll(const tests::IndexDir& dir,
+                const tests::IndexOptions& options) {
+  ASSERT_NE(0, dir.Merge(irs::index_utils::MakePolicy(
+                           irs::index_utils::CompactionCount()),
+                         options));
 }
 
 TEST(MergeAnnTest, SortedMergeBuildsTheGraphOverTheSortedRows) {
@@ -228,38 +223,31 @@ TEST(MergeAnnTest, SortedMergeBuildsTheGraphOverTheSortedRows) {
   const std::vector<bool> all(kRows, true);
 
   const auto dir = tests::merge::MemoryDir();
-  auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                       HnswWriterOptions({{.column = kKey}}));
-  ASSERT_NE(nullptr, writer);
+  const auto options = HnswWriterOptions({{.column = kKey}});
   for (const size_t parity : {0, 1}) {
-    auto trx = writer->GetBatch();
+    auto trx = dir.Session(options);
     for (size_t key = parity; key < kRows; key += 2) {
       auto doc = trx.Insert();
-      WriteVector(*doc.GetColWriter(), doc.DocId(), vecs[key]);
-      WriteKey(*doc.GetColWriter(), doc.DocId(), static_cast<int64_t>(key));
+      WriteVector(*doc.Columns(), doc.DocId(), vecs[key]);
+      WriteKey(*doc.Columns(), doc.DocId(), static_cast<int64_t>(key));
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(trx);
   }
-  ASSERT_EQ(2U, writer->GetSnapshot().size());
-  CompactAll(*writer, nullptr);
-  const auto merged = writer->GetSnapshot();
+  ASSERT_EQ(2U, dir.Read().size());
+  CompactAll(dir, options);
+  const auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
 
   const auto fresh_dir = tests::merge::MemoryDir();
-  auto fresh_writer =
-    tests::IndexWriter::Make(fresh_dir, tests::kOmCreate, HnswWriterOptions());
-  ASSERT_NE(nullptr, fresh_writer);
   {
-    auto trx = fresh_writer->GetBatch();
+    auto trx = fresh_dir.Session(HnswWriterOptions());
     for (const auto& vec : vecs) {
       auto doc = trx.Insert();
-      WriteVector(*doc.GetColWriter(), doc.DocId(), vec);
+      WriteVector(*doc.Columns(), doc.DocId(), vec);
     }
-    trx.Commit();
-    fresh_writer->RefreshCommit();
+    fresh_dir.Commit(trx);
   }
-  const auto fresh = fresh_writer->GetSnapshot();
+  const auto fresh = fresh_dir.Read();
   ASSERT_EQ(1U, fresh.size());
 
   const auto merged_graph = Graph(merged[0]);
@@ -277,7 +265,7 @@ TEST(MergeAnnTest, SortedMergeBuildsTheGraphOverTheSortedRows) {
     << "merged " << merged_recall << " vs fresh " << fresh_recall;
 }
 
-TEST(MergeAnnTest, MergeUnitsBuildTheGraphOnAnnWorkers) {
+TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
   constexpr size_t kBig = 6000;
   constexpr size_t kSmall = 3000;
   constexpr size_t kNullEvery = 7;
@@ -288,42 +276,29 @@ TEST(MergeAnnTest, MergeUnitsBuildTheGraphOnAnnWorkers) {
   }
 
   const auto dir = tests::merge::MemoryDir();
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, HnswWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto options = HnswWriterOptions();
   for (const auto [begin, end] :
        {std::pair{size_t{0}, kBig}, std::pair{kBig, kBig + kSmall}}) {
-    auto trx = writer->GetBatch();
+    auto trx = dir.Session(options);
     for (size_t row = begin; row != end; ++row) {
       auto doc = trx.Insert();
       if (present[row]) {
-        WriteVector(*doc.GetColWriter(), doc.DocId(), vecs[row]);
+        WriteVector(*doc.Columns(), doc.DocId(), vecs[row]);
       }
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(trx);
   }
-  ASSERT_EQ(2U, writer->GetSnapshot().size());
+  ASSERT_EQ(2U, dir.Read().size());
 
-  auto pool = yaclib::MakeFairThreadPool(3);
-  std::atomic<uint32_t> held{0};
-  std::atomic<uint32_t> shared_builds{0};
-  const auto acquire = [&](uint32_t want, uint32_t) -> uint32_t {
-    const auto grant = std::min(want, 4U);
-    held += grant;
-    shared_builds += grant > 1 ? 1 : 0;
-    return grant;
+  const irs::Workers workers{
+    .scheduler = duckdb::TaskScheduler::GetScheduler(
+      irs::DuckDBEngine::Instance().instance()),
+    .width = 4,
   };
-  const auto release = [&](uint32_t workers) { held -= workers; };
-  const irs::AnnBuildEnv env{
-    .executor = *pool, .acquire = acquire, .release = release};
-  CompactAll(*writer, &env);
-  pool->SoftStop();
-  pool->Wait();
-  EXPECT_EQ(0U, held.load());
-  EXPECT_NE(0U, shared_builds.load());
+  options.workers = &workers;
+  CompactAll(dir, options);
 
-  const auto merged = writer->GetSnapshot();
+  const auto merged = dir.Read();
   ASSERT_EQ(1U, merged.size());
   const auto data = Graph(merged[0]);
   ASSERT_NE(nullptr, data);

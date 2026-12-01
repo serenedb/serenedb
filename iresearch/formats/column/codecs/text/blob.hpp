@@ -758,9 +758,10 @@ class TrialSizes final : public State {
     if (!rows.coded) {
       rows.coded = true;
       double ratio = 0;
-      CompressCodes(rows.locals, ratio, [&](CodecType, std::string_view bytes) {
-        rows.codes_bytes = bytes.size();
-      });
+      CompressCodes(rows.locals, ratio,
+                    [&](duckdb::CompressionType, std::string_view bytes) {
+                      rows.codes_bytes = bytes.size();
+                    });
     }
     return rows.codes_bytes;
   }

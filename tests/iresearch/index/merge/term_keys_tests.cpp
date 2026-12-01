@@ -27,12 +27,9 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <functional>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/term_keys.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -136,15 +133,14 @@ class ByteKeys final : public duckdb::PresortedMergeInput {
 class TermKeysTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                     irs::tests::DefaultWriterOptions());
+    _writer = OpenWriter(_dir, tests::IndexOptions{});
     _chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                       {duckdb::LogicalType::BLOB});
   }
 
   void AddSegment(std::span<const std::string> ids,
                   std::span<const std::string> tags = {}) {
-    auto batch = _writer->GetBatch();
+    auto batch = _writer->Session();
     for (size_t i = 0; i != ids.size(); ++i) {
       auto doc = batch.Insert();
       tests::StringField id{"id", ids[i]};
@@ -160,11 +156,10 @@ class TermKeysTest : public ::testing::Test {
       text.id = kTextField;
       tests::InsertField(doc, text);
     }
-    batch.Commit();
-    ASSERT_TRUE(_writer->RefreshCommit());
+    _writer->Commit(batch);
   }
 
-  std::vector<const irs::SubReader*> Snapshot() {
+  std::vector<const irs::SegmentView*> Snapshot() {
     _reader = _writer->GetSnapshot();
     return Segments(_reader);
   }
@@ -189,8 +184,8 @@ class TermKeysTest : public ::testing::Test {
   }
 
   tests::IndexDir _dir = MemoryDir();
-  tests::IndexWriter::ptr _writer;
-  irs::CompositeReader _reader;
+  std::unique_ptr<Writer> _writer;
+  tests::Reader _reader;
   duckdb::DataChunk _chunk;
 };
 
@@ -202,7 +197,7 @@ TEST_F(TermKeysTest, ReadsAnyRowForwardAndBack) {
   AddSegment(ids);
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
-  const auto* terms = inputs[0]->field(kIdField);
+  const auto* terms = inputs[0]->Field(kIdField);
   ASSERT_NE(nullptr, terms);
   const irs::TermKeys keys{*terms};
   ASSERT_EQ(ids.size(), keys.Count());
@@ -237,7 +232,7 @@ TEST_F(TermKeysTest, ReadsBackAfterWalkingNestedBlocks) {
   absl::c_sort(ids);
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
-  const irs::TermKeys keys{*inputs[0]->field(kIdField)};
+  const irs::TermKeys keys{*inputs[0]->Field(kIdField)};
   ASSERT_EQ(ids.size(), keys.Count());
   const auto reader = keys.CreateReader();
   for (size_t begin = 0; begin < ids.size(); begin += 2048) {
@@ -261,7 +256,7 @@ TEST_F(TermKeysTest, ReadersShareTheirAnchors) {
   AddSegment(ids);
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
-  const irs::TermKeys keys{*inputs[0]->field(kIdField)};
+  const irs::TermKeys keys{*inputs[0]->Field(kIdField)};
 
   const auto fresh = keys.CreateReader();
   EXPECT_EQ(Slice(ids, 2900, 2), Read(*fresh, 2900, 2));
@@ -289,7 +284,7 @@ TEST_F(TermKeysTest, AddedAnchorsSeekToTheirRow) {
   AddSegment(ids);
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
-  const irs::TermKeys keys{*inputs[0]->field(kIdField)};
+  const irs::TermKeys keys{*inputs[0]->Field(kIdField)};
   const auto walker = keys.CreateReader();
   EXPECT_EQ(Slice(ids, 0, 2048), Read(*walker, 0, 2048));
   EXPECT_EQ(Slice(ids, 2048, 952), Read(*walker, 2048, 952));
@@ -298,7 +293,7 @@ TEST_F(TermKeysTest, AddedAnchorsSeekToTheirRow) {
   ASSERT_EQ(1999, anchor.row);
   EXPECT_EQ(ids[1999], irs::ViewCast<char>(anchor.term));
   EXPECT_EQ(1792, keys.Anchor(1998).row);
-  auto it = inputs[0]->field(kIdField)->iterator();
+  auto it = inputs[0]->Field(kIdField)->iterator();
   keys.SeekBefore(*it, 2000);
   EXPECT_EQ(ids[1999], irs::ViewCast<char>(it->value()));
   ASSERT_TRUE(it->next());
@@ -311,7 +306,7 @@ TEST_F(TermKeysTest, AnchorsComeFromReads) {
   AddSegment(std::vector<std::string>{Key("id", 0), Key("id", 1)});
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
-  const irs::TermKeys keys{*inputs[0]->field(kIdField)};
+  const irs::TermKeys keys{*inputs[0]->Field(kIdField)};
   EXPECT_EQ(2, keys.Count());
   EXPECT_EQ(irs::TermKeys::kNoAnchor, keys.Anchor(1).row);
   const auto reader = keys.CreateReader();
@@ -346,7 +341,7 @@ TEST_F(TermKeysTest, MergedRunsKeepEqualTermsInInputOrder) {
   std::vector<std::vector<std::string>> input_terms;
   duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> sources;
   for (const auto* input : inputs) {
-    const auto& terms = *input->field(kIdField);
+    const auto& terms = *input->Field(kIdField);
     auto& listed = input_terms.emplace_back();
     for (auto it = terms.iterator(); it->next();) {
       listed.emplace_back(irs::ViewCast<char>(it->value()));
@@ -500,13 +495,7 @@ TEST_P(TermMergeTest, LongRunsAndSharedTermsMatchTheOracle) {
     .field_options = &field_options,
   };
   const auto out = MemoryDir();
-  irs::SegmentMeta meta;
-  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(irs::MergeSegments(out.Db(), out.Fs(), out.Root(), doc_map, meta,
-                                 options, MergePool(1))
-                .files);
-  const auto merged =
-    OpenSegment(out, meta, irs::tests::DefaultReaderOptions());
+  const auto merged = MergeInto(out, inputs, options);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
 }

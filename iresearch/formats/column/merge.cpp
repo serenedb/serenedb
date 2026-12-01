@@ -41,39 +41,19 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
-#include "iresearch/formats/column/col_copy_check.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs {
 namespace {
-
-bool BlocksStartAt(const ColumnReader& column,
-                   std::span<const uint64_t> starts) {
-  BlockWindow w;
-  for (const auto start : starts) {
-    if (start == 0) {
-      continue;
-    }
-    if (start >= column.RowCount()) {
-      break;
-    }
-    w = column.Locate(start, w);
-    if (w.begin != start) {
-      return false;
-    }
-  }
-  return true;
-}
 
 std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
   std::span<const MergeSource> sources,
@@ -84,7 +64,7 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
     if (!s.col_reader) {
       continue;
     }
-    for (const auto& col : s.col_reader->Columns()) {
+    for (const auto& col : s.reader->Columns()) {
       if (field_options &&
           field_options->GetFieldKind(col->Id()) == FieldKind::None) {
         continue;
@@ -98,7 +78,7 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 }
 
 const ColumnReader* ColumnOf(const MergeSource& source, field_id column) {
-  return source.col_reader ? source.col_reader->Column(column) : nullptr;
+  return source.col_reader ? source.reader->Column(column) : nullptr;
 }
 
 bool IngestsLists(const duckdb::LogicalType& type) {
@@ -124,14 +104,6 @@ uint32_t OrderedStep(size_t inputs) {
   return static_cast<uint32_t>(std::bit_floor(rows));
 }
 
-bool BlocksRelocatable(const ColumnReader& column) {
-  if (!absl::c_all_of(column.DataBlocks(), SelfContained)) {
-    return false;
-  }
-  const auto* validity = column.Validity();
-  return !validity || absl::c_all_of(validity->DataBlocks(), SelfContained);
-}
-
 uint32_t ValuedIn(const std::vector<duckdb::sel_t>& kept, uint64_t take) {
   return static_cast<uint32_t>(
     absl::c_lower_bound(kept, static_cast<duckdb::sel_t>(take)) - kept.begin());
@@ -139,18 +111,31 @@ uint32_t ValuedIn(const std::vector<duckdb::sel_t>& kept, uint64_t take) {
 
 }  // namespace
 
+std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
+                                           uint64_t row_group_size) {
+  if (const auto recorded = source.col_reader->RowGroupStarts();
+      !recorded.empty()) {
+    return {recorded.begin(), recorded.end()};
+  }
+  std::vector<uint64_t> starts;
+  for (uint64_t start = 0; start < source.reader->Docs();
+       start += row_group_size) {
+    starts.push_back(start);
+  }
+  return starts;
+}
+
 std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options) {
-  SDB_ASSERT(absl::c_none_of(sources, [](const MergeSource& s) {
-    return HasRemovals(s.reader->Meta());
-  }));
+  SDB_ASSERT(absl::c_none_of(
+    sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
   std::vector<std::unique_ptr<ColumnReader>> columns;
   std::vector<HotColumnPart> parts(sources.size());
   for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
-      parts[i] = {.column = s.col_reader ? s.col_reader->Column(id) : nullptr,
+      parts[i] = {.column = s.col_reader ? s.reader->Column(id) : nullptr,
                   .rows = s.alive_count};
     }
     const auto distinct = field_options
@@ -168,7 +153,7 @@ std::vector<duckdb::sel_t>& ColumnMerger::KeptFor(size_t si, uint64_t pos) {
   kept.once.Call([&] {
     const auto& reader = *_sources[si].reader;
     auto mask = MakeGenericDocsMask(reader);
-    const uint64_t rows = reader.docs_count();
+    const uint64_t rows = reader.Docs();
     kept.windows.resize((rows + STANDARD_VECTOR_SIZE - 1) /
                         STANDARD_VECTOR_SIZE);
     for (size_t w = 0; w != kept.windows.size(); ++w) {
@@ -201,12 +186,6 @@ ColumnOptions ColumnMerger::Options(field_id column) const {
 
 ColCodecParams ColumnMerger::CodecParams(const ColumnOptions& opts) const {
   return _field_options ? _field_options->CodecParams(opts) : ColCodecParams{};
-}
-
-std::span<const field_id> ColumnMerger::AnnFields(
-  field_id column) const noexcept {
-  return _field_options ? _field_options->AnnFields(column)
-                        : std::span<const field_id>{};
 }
 
 ColumnWriterOptions ColumnMerger::WriterOptions(field_id column) const {
@@ -283,7 +262,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
       _state = col->InitScan(MergeReadContext(*s.col_reader, _merger->_cache,
                                               StreamsFrames(col->Type())));
       const uint64_t skip = lo - source_begin;
-      _masked = HasRemovals(s.reader->Meta());
+      _masked = s.reader->HasDeletes();
       if (_masked) {
         _pos = 0;
         _scanned = 0;
@@ -409,7 +388,7 @@ void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,
   ctx->SetReadAhead(false);
   in.state = in.col->InitScan(std::move(ctx));
   const uint64_t total = in.col->RowCount();
-  if (!HasRemovals(s.reader->Meta())) {
+  if (!s.reader->HasDeletes()) {
     in.valued = total;
     in.window = std::min(live, total);
     in.col->Skip(in.state, in.window);
@@ -814,54 +793,56 @@ class ColumnMerger::FillItem final : public MergeItem {
 class ColumnMerger::CopyItem final : public MergeItem {
  public:
   CopyItem(ColumnMerger& merger, field_id column, uint32_t part, size_t input,
-           uint64_t begin, uint64_t end, ColWriter& output)
-    : _merger{&merger},
-      _column{column},
+           uint64_t first, uint64_t begin, uint64_t end, ColWriter& output)
+    : _column{column},
       _part{part},
-      _input{input},
+      _first{first},
       _begin{begin},
       _end{end},
       _output{&output},
-      _cw{&merger.OpenPart(column, part, begin, output)} {}
+      _cw{&merger.OpenPart(column, part, begin, output)},
+      _ctx{*merger._sources[input].col_reader},
+      _from{*ColumnOf(merger._sources[input], column), _ctx},
+      _starts{SourceRowGroupStarts(merger._sources[input],
+                                   merger._row_group_size)},
+      _at{first} {
+    _next = static_cast<size_t>(absl::c_upper_bound(_starts, first) -
+                                _starts.begin());
+  }
 
   bool Step() final {
-    if (_fill) {
-      return _fill->Step();
-    }
-    if (!_copy) {
-      const auto& source = _merger->_sources[_input];
-      const auto& col = *ColumnOf(source, _column);
-      if (!_cw->CopyableFrom(col) ||
-          ReencodePays(EstimateReencode(*source.col_reader, col,
-                                        *_merger->_field_options,
-                                        _merger->_cache))) {
-        _fill.emplace(_column, _merger->RangeCursor(_column, _begin, _end),
-                      *_cw, _end, *_output, _part);
+    const auto rows =
+      std::min(_first + (_end - _begin), _from.Column().RowCount());
+    if (_at < rows) {
+      const auto stop =
+        _next != _starts.size() ? std::min(_starts[_next++], rows) : rows;
+      [[maybe_unused]] const bool done =
+        _cw->CopyRows(_begin + (_at - _first), _from, _at, stop - _at,
+                      [] { return true; });
+      SDB_ASSERT(done);
+      _at = stop;
+      if (_at < rows) {
         return true;
       }
-      _ctx.emplace(*source.col_reader);
-      _copy.emplace(*_cw, col, *_ctx);
-      return true;
     }
-    if (_copy->Step()) {
-      return true;
-    }
+    _cw->PadNullsTo(_end);
     _output->CloseColumnPart(_column, _part);
     return false;
   }
 
  private:
-  ColumnMerger* _merger;
   field_id _column;
   uint32_t _part;
-  size_t _input;
+  uint64_t _first;
   uint64_t _begin;
   uint64_t _end;
   ColWriter* _output;
   ColumnWriter* _cw;
-  std::optional<FillItem> _fill;
-  std::optional<ReadContext> _ctx;
-  std::optional<ColumnWriter::BlockCopy> _copy;
+  ReadContext _ctx;
+  ColumnSource _from;
+  std::vector<uint64_t> _starts;
+  uint64_t _at;
+  size_t _next = 0;
 };
 
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
@@ -878,7 +859,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
       continue;
     }
     _db = &s.col_reader->Database();
-    for (const auto& col : s.col_reader->Columns()) {
+    for (const auto& col : s.reader->Columns()) {
       if (field_options &&
           field_options->GetFieldKind(col->Id()) == FieldKind::None) {
         continue;
@@ -909,33 +890,16 @@ uint64_t ColumnMerger::StoredBytes(field_id column, size_t input) const {
 
 bool ColumnMerger::Splittable(field_id column) const {
   const auto opts = Options(column);
-  return opts.distinct == DistinctStats::None && AnnFields(column).empty() &&
+  return opts.distinct == DistinctStats::None &&
          !duckdb::TypeVisitor::Contains(First(column).Type(),
                                         duckdb::LogicalTypeId::VARIANT);
 }
 
-bool ColumnMerger::Copyable(field_id column, size_t input,
-                            std::span<const uint64_t> row_groups) const {
-  const auto& source = _sources[input];
-  const auto* col = ColumnOf(source, column);
-  if (row_groups.empty() || !_field_options || !col ||
-      HasRemovals(source.reader->Meta()) ||
-      col->Type().IsNested() || col->InMemory() || col->Patched() ||
-      !Splittable(column)) {
-    return false;
-  }
-  if (col->CompressionLevel() !=
-      CodecParams(Options(column)).compression_level) {
-    return false;
-  }
-  if (col->RowCount() != source.alive_count ||
-      col->RowCount() < _row_group_size) {
-    return false;
-  }
-  if (Options(column).skip_validity && col->HasValidity()) {
-    return false;
-  }
-  return BlocksRelocatable(*col) && BlocksStartAt(*col, row_groups);
+bool ColumnMerger::Copyable(field_id column, size_t input) const {
+  const auto* col = ColumnOf(_sources[input], column);
+  return _field_options && col && Splittable(column) &&
+         ColumnWriter::CopiesBlocks(*col, First(column).Type(),
+                                    WriterOptions(column));
 }
 
 std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(
@@ -958,23 +922,15 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeRange(field_id column,
                                     end, output, part);
 }
 
-std::unique_ptr<MergeItem> ColumnMerger::CopyRange(field_id column,
-                                                   uint32_t part, size_t input,
-                                                   uint64_t begin, uint64_t end,
-                                                   ColWriter& output) {
-  return std::make_unique<CopyItem>(*this, column, part, input, begin, end,
-                                    output);
+std::unique_ptr<MergeItem> ColumnMerger::CopyRange(
+  field_id column, uint32_t part, size_t input, uint64_t first, uint64_t begin,
+  uint64_t end, ColWriter& output) {
+  return std::make_unique<CopyItem>(*this, column, part, input, first, begin,
+                                    end, output);
 }
 
 void ColumnMerger::Open(field_id column, ColWriter& output) const {
   output.OpenColumn(column, First(column).Type(), WriterOptions(column));
-  for (const auto ann_field : AnnFields(column)) {
-    auto& ann = output.AttachAnn(
-      column, *_field_options->GetColumnOptions(ann_field).ann_info);
-    if (!_order) {
-      ann.SetMergeSources(_sources);
-    }
-  }
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
@@ -1000,7 +956,7 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
       const auto& s = _sources[si];
       rows += s.alive_count;
       const auto* col = ColumnOf(s, column);
-      stored[si] = distinct && col && !HasRemovals(s.reader->Meta()) &&
+      stored[si] = distinct && col && !s.reader->HasDeletes() &&
                    !col->Patched() && distinct->MergeStored(*col);
     }
     cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);

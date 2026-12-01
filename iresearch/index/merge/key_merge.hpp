@@ -29,7 +29,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
@@ -73,7 +72,7 @@ class KeyOrder {
     std::vector<Span> spans;
   };
 
-  const SubReader& Reader(size_t input) const {
+  const SegmentView& Reader(size_t input) const {
     return *_doc_map[input].reader;
   }
 
@@ -100,7 +99,7 @@ struct SortFootprint {
   uint64_t key_width = 0;
 };
 
-SortFootprint InputSortFootprint(const SubReader& input,
+SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec);
 
 void AddSortFootprint(SortFootprint& total,

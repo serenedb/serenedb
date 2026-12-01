@@ -21,17 +21,18 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/types.hpp"
 
 namespace irs {
@@ -57,7 +58,12 @@ class ColFileWriter final {
 
   Output Finish();
 
-  Output Finish(format_utils::FooterWriter footer);
+  struct Finished {
+    Output out;
+    uint32_t footer = 0;
+  };
+
+  Finished Finish(absl::FunctionRef<void(duckdb::BinarySerializer&)> footer);
 
  private:
   struct Chunk {

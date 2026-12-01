@@ -30,10 +30,12 @@
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/column/segment_norms.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -52,11 +54,11 @@ namespace {
 
 using irs::IndexFeatures;
 
-std::vector<irs::doc_id_t> Renumber(const irs::SubReader& segment) {
+std::vector<irs::doc_id_t> Renumber(const irs::SegmentView& segment) {
   const auto end =
-    static_cast<irs::doc_id_t>(segment.docs_count() + irs::doc_limits::min());
+    static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
   std::vector<irs::doc_id_t> out(end, irs::doc_limits::invalid());
-  const auto* mask = segment.docs_mask();
+  const auto* mask = segment.Deleted();
   auto next = irs::doc_limits::min();
   for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
     if (!mask || !mask->Contains(doc)) {
@@ -66,7 +68,7 @@ std::vector<irs::doc_id_t> Renumber(const irs::SubReader& segment) {
   return out;
 }
 
-std::vector<uint32_t> DumpNorms(const irs::SubReader& segment,
+std::vector<uint32_t> DumpNorms(const irs::SegmentView& segment,
                                 const irs::FieldMeta& meta,
                                 std::span<const irs::doc_id_t> renumber) {
   std::vector<uint32_t> out;
@@ -74,8 +76,7 @@ std::vector<uint32_t> DumpNorms(const irs::SubReader& segment,
       !irs::field_limits::valid(meta.norm)) {
     return out;
   }
-  const auto* cs = segment.GetColReader();
-  const auto* norms = cs != nullptr ? cs->NormColumn(meta.norm) : nullptr;
+  const auto* norms = segment.Base().Index().Norms().Column(meta.norm);
   if (norms == nullptr) {
     return out;
   }
@@ -94,7 +95,7 @@ std::vector<uint32_t> DumpNorms(const irs::SubReader& segment,
   return out;
 }
 
-DumpField DumpOneField(const irs::SubReader& segment,
+DumpField DumpOneField(const irs::SegmentView& segment,
                        const irs::TermReader& reader,
                        std::span<const irs::doc_id_t> renumber) {
   const auto& meta = reader.meta();
@@ -103,7 +104,7 @@ DumpField DumpOneField(const irs::SubReader& segment,
   for (auto it = reader.iterator(); it->next();) {
     DumpTerm term{.value = irs::bstring{it->value()}};
     PostingsCursor cursor{it->postings(meta.index_features),
-                          meta.index_features, segment.docs_mask()};
+                          meta.index_features, segment.Deleted()};
     for (auto doc = cursor.Next(); !irs::doc_limits::eof(doc);
          doc = cursor.Next()) {
       DumpPosting posting{.doc = renumber[doc], .freq = cursor.GetFreq()};
@@ -132,8 +133,8 @@ std::string ValueString(const duckdb::Value& value) {
   return value.IsNull() ? std::string{"NULL"} : value.ToString();
 }
 
-DumpColumn DumpOneColumn(const irs::SubReader& segment,
-                         const irs::ColReader& cs, const irs::ColumnReader& col,
+DumpColumn DumpOneColumn(const irs::SegmentColumns& cs,
+                         const irs::ColumnReader& col,
                          std::span<const irs::doc_id_t> renumber) {
   DumpColumn out{.id = col.Id(), .type = col.Type().ToString()};
   irs::ReadContext ctx{cs};
@@ -286,15 +287,15 @@ std::vector<std::string> DocSignatures(const SegmentDump& dump) {
 
 }  // namespace
 
-std::vector<duckdb::Value> LiveValues(const irs::SubReader& segment,
+std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
                                       irs::field_id id) {
   const auto renumber = Renumber(segment);
   std::vector<duckdb::Value> out;
-  const auto* cs = segment.GetColReader();
-  const auto* col = cs != nullptr ? cs->Column(id) : nullptr;
+  const auto& cs = segment.Base().Columns();
+  const auto* col = cs.Column(id);
   uint64_t rows = 0;
   if (col != nullptr) {
-    irs::ReadContext ctx{*cs};
+    irs::ReadContext ctx{cs};
     auto state = col->InitScan(ctx);
     rows = col->RowCount();
     for (uint64_t row = 0; row < rows;) {
@@ -318,11 +319,11 @@ std::vector<duckdb::Value> LiveValues(const irs::SubReader& segment,
   return out;
 }
 
-SegmentDump Dump(const irs::SubReader& segment) {
+SegmentDump Dump(const irs::SegmentView& segment) {
   const auto renumber = Renumber(segment);
-  SegmentDump out{.docs = segment.live_docs_count()};
-  for (const auto id : segment.field_ids()) {
-    if (const auto* reader = segment.field(id); reader != nullptr) {
+  SegmentDump out{.docs = segment.LiveDocs()};
+  for (const auto id : segment.FieldIds()) {
+    if (const auto* reader = segment.Field(id); reader != nullptr) {
       auto field = DumpOneField(segment, *reader, renumber);
       if (!field.terms.empty()) {
         out.fields.push_back(std::move(field));
@@ -330,10 +331,9 @@ SegmentDump Dump(const irs::SubReader& segment) {
     }
   }
   std::ranges::sort(out.fields, {}, &DumpField::id);
-  if (const auto* cs = segment.GetColReader(); cs != nullptr) {
-    for (const auto& col : cs->Columns()) {
-      out.columns.push_back(DumpOneColumn(segment, *cs, *col, renumber));
-    }
+  const auto& cs = segment.Base().Columns();
+  for (const auto* col : cs.Columns()) {
+    out.columns.push_back(DumpOneColumn(cs, *col, renumber));
   }
   std::ranges::sort(out.columns, {}, &DumpColumn::id);
   return out;
@@ -417,7 +417,7 @@ SegmentDump Concat(std::span<const SegmentDump> inputs) {
   return out;
 }
 
-SegmentDump ExpectedMerge(std::span<const irs::SubReader* const> inputs) {
+SegmentDump ExpectedMerge(std::span<const irs::SegmentView* const> inputs) {
   std::vector<SegmentDump> dumps;
   dumps.reserve(inputs.size());
   for (const auto* input : inputs) {
@@ -426,8 +426,9 @@ SegmentDump ExpectedMerge(std::span<const irs::SubReader* const> inputs) {
   return Concat(dumps);
 }
 
-SegmentDump ExpectedSortedMerge(std::span<const irs::SubReader* const> inputs,
-                                const std::vector<irs::SortKey>& spec) {
+SegmentDump ExpectedSortedMerge(
+  std::span<const irs::SegmentView* const> inputs,
+  const std::vector<irs::SortKey>& spec) {
   auto expected = ExpectedMerge(inputs);
   std::vector<std::vector<duckdb::Value>> keys(spec.size());
   for (const auto* input : inputs) {
@@ -452,7 +453,7 @@ SegmentDump ExpectedSortedMerge(std::span<const irs::SubReader* const> inputs,
 }
 
 SegmentDump AlignTies(SegmentDump expected, const SegmentDump& actual,
-                      const irs::SubReader& segment,
+                      const irs::SegmentView& segment,
                       const std::vector<irs::SortKey>& spec) {
   if (expected.docs != actual.docs) {
     return expected;
@@ -619,13 +620,10 @@ std::string FirstDifference(const SegmentDump& expected,
   return {};
 }
 
-std::string RowGroupMisfit(const irs::SubReader& segment,
+std::string RowGroupMisfit(const irs::SegmentView& segment,
                            uint64_t row_group_size) {
-  const auto* cs = segment.GetColReader();
-  if (cs == nullptr) {
-    return {};
-  }
-  const uint64_t rows = segment.docs_count();
+  const auto* cs = &segment.Base().Columns();
+  const uint64_t rows = segment.Docs();
   std::vector<uint64_t> starts{cs->RowGroupStarts().begin(),
                                cs->RowGroupStarts().end()};
   if (starts.empty()) {

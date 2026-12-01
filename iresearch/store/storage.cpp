@@ -27,8 +27,6 @@
 #include <duckdb/common/open_file_info.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <exception>
 #include <iterator>
 #include <utility>
@@ -128,7 +126,8 @@ FileTracker::~FileTracker() {
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root, SegmentFiles(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(_fs, _root,
+                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -175,22 +174,6 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.SyncDirectory(fs.JoinPath(path, ".."));
 }
 
-void ForEach(duckdb::DatabaseInstance& db, bool remote, size_t count,
-             absl::FunctionRef<void(size_t)> visit) {
-  if (count < 2 || !remote) {
-    for (size_t i = 0; i != count; ++i) {
-      visit(i);
-    }
-    return;
-  }
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db),
-                                duckdb::TaskSchedulerType::ASYNC};
-  for (size_t i = 0; i != count; ++i) {
-    executor.ScheduleTask([visit, i] { visit(i); }, "StorageForEach");
-  }
-  executor.WorkOnTasks();
-}
-
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names) {
   if (names.empty()) {
@@ -216,7 +199,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    for (auto& name : SegmentFiles(segment.name, segment.kinds)) {
+    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
       names.push_back(std::move(name));
     }
   }

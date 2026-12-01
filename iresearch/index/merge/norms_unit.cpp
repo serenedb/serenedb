@@ -28,13 +28,12 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -74,7 +73,7 @@ std::vector<NormPiece> NormPieces(field_id id,
       }
       continue;
     }
-    SDB_ASSERT(reader->RowCount() == src.reader->docs_count());
+    SDB_ASSERT(reader->RowCount() == src.reader->Docs());
     for (size_t r = 0; r != reader->RegionCount(); ++r) {
       pieces.emplace_back(&src, reader, r, reader->Stats(r));
     }
@@ -99,7 +98,7 @@ class PieceCursor {
   explicit PieceCursor(const NormPiece& piece)
     : _piece{&piece},
       _mask{MakeGenericDocsMask(*piece.source->reader)},
-      _has_mask{HasRemovals(piece.source->reader->Meta())} {
+      _has_mask{piece.source->reader->HasDeletes()} {
     const auto& planned = piece.planned;
     if (!piece.reader) {
       _repeat = planned.rows;
@@ -159,7 +158,7 @@ class OrderedNormInput {
   OrderedNormInput(const MergeSource& source, const NormColumnReader* reader)
     : _reader{reader},
       _mask{MakeGenericDocsMask(*source.reader)},
-      _has_mask{HasRemovals(source.reader->Meta())} {}
+      _has_mask{source.reader->HasDeletes()} {}
 
   uint32_t Next() {
     if (!_reader) {
@@ -380,9 +379,9 @@ class PermutedNormItem final : public MergeItem {
 
 }  // namespace
 
-const TermReader* MemberTerms(const SubReader& reader, field_id id,
+const TermReader* MemberTerms(const SegmentView& reader, field_id id,
                               DictMember member) {
-  for (const auto* terms : reader.fields(id)) {
+  for (const auto* terms : reader.Fields(id)) {
     if (terms->meta().dict.member == member) {
       return terms;
     }
@@ -392,14 +391,11 @@ const TermReader* MemberTerms(const SubReader& reader, field_id id,
 
 const NormColumnReader* SourceNormColumn(const MergeSource& source,
                                          field_id id) {
-  if (!source.col_reader) {
-    return nullptr;
-  }
   const auto* terms = MemberTerms(*source.reader, id, DictMember::Strings);
   if (!terms || !field_limits::valid(terms->meta().norm)) {
     return nullptr;
   }
-  return source.col_reader->NormColumn(terms->meta().norm);
+  return source.reader->Base().Index().Norms().Column(terms->meta().norm);
 }
 
 class LiveNormStatsItem final : public MergeItem {
@@ -462,7 +458,7 @@ class LiveNormStatsItem final : public MergeItem {
       _stats.present = true;
       _stats.sum += _column->Sum();
       _stats.non_zero += _column->NonZeroCount();
-      if (const auto* removed = src.reader->docs_mask()) {
+      if (const auto* removed = src.reader->Deleted()) {
         _cursor.emplace(*removed);
         return true;
       }

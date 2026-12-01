@@ -728,8 +728,7 @@ void PgGetViewdefByName(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   duckdb::VariadicExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                     Pretty...>(
     args, result, [&](duckdb::string_t name, Pretty...) {
-      const auto oid =
-        *RegIn(session, RegKind::Class, connector::AsView(name), nullptr);
+      const auto oid = *RegIn(session, RegKind::Class, name.AsView(), nullptr);
       return Emit(result, ViewDefinition(session, static_cast<int64_t>(oid)));
     });
 }

@@ -57,15 +57,23 @@ std::string ReadAll(const tests::IndexDir& dir) {
   return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
 }
 
-irs::format_utils::Footer ReadFooter(const tests::IndexDir& dir) {
+uint32_t Close(irs::ColFileWriter& file) {
+  auto finished = file.Finish(kNoFooter);
+  finished.out->Close();
+  return finished.footer;
+}
+
+irs::format_utils::Footer ReadFooter(const tests::IndexDir& dir,
+                                     uint32_t footer) {
   const auto in = dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL);
   EXPECT_NE(in, nullptr);
   return irs::format_utils::ReadFooter(
-    *in, kFile, [](duckdb::BinaryDeserializer&, uint64_t) {});
+    *in, kFile, {.file = in->GetSize(), .footer = footer},
+    [](duckdb::BinaryDeserializer&, uint64_t) {});
 }
 
-std::string ReadData(const tests::IndexDir& dir) {
-  return ReadAll(dir).substr(0, ReadFooter(dir).data_len);
+std::string ReadData(const tests::IndexDir& dir, uint32_t footer) {
+  return ReadAll(dir).substr(0, ReadFooter(dir, footer).data_len);
 }
 
 class ColFileWriterTest : public tests::DirectoryTestCaseBase {};
@@ -171,7 +179,7 @@ TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
   EXPECT_EQ(24U, file.AppendAligned(nothing));
   EXPECT_EQ(24U, file.Append("q"));
   EXPECT_EQ(32U, file.AppendAligned(parts));
-  file.Finish(kNoFooter)->Close();
+  const auto footer_size = Close(file);
   std::string expected = "abc";
   expected.append(5, '\0');
   expected += "xyz";
@@ -181,7 +189,7 @@ TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
   expected += "q";
   expected.append(7, '\0');
   expected += "xyz";
-  EXPECT_EQ(expected, ReadData(dir()));
+  EXPECT_EQ(expected, ReadData(dir(), footer_size));
 }
 
 TEST_P(ColFileWriterTest, AppendStringWritesItsLengthFirst) {
@@ -190,8 +198,8 @@ TEST_P(ColFileWriterTest, AppendStringWritesItsLengthFirst) {
   EXPECT_EQ(2U, file.AppendString("hello"));
   EXPECT_EQ(11U, file.AppendString(""));
   EXPECT_EQ(15U, file.Position());
-  file.Finish(kNoFooter)->Close();
-  const auto bytes = ReadData(dir());
+  const auto footer_size = Close(file);
+  const auto bytes = ReadData(dir(), footer_size);
   ASSERT_EQ(15U, bytes.size());
   uint32_t length = 0;
   std::memcpy(&length, bytes.data() + 2, sizeof(length));
@@ -214,8 +222,8 @@ TEST_P(ColFileWriterTest, OneProducersAppendsFollowEachOther) {
     ASSERT_EQ(at, file.Position());
     expected += bytes;
   }
-  file.Finish(kNoFooter)->Close();
-  EXPECT_EQ(expected, ReadData(dir()));
+  const auto footer_size = Close(file);
+  EXPECT_EQ(expected, ReadData(dir(), footer_size));
 }
 
 TEST_P(ColFileWriterTest, ConcurrentAppendsKeepEveryBlockWhole) {
@@ -239,8 +247,8 @@ TEST_P(ColFileWriterTest, ConcurrentAppendsKeepEveryBlockWhole) {
   for (auto& thread : threads) {
     thread.join();
   }
-  file.Finish(kNoFooter)->Close();
-  const auto bytes = ReadData(dir());
+  const auto footer_size = Close(file);
+  const auto bytes = ReadData(dir(), footer_size);
   std::vector<std::pair<uint64_t, uint64_t>> ranges;
   for (const auto& blocks_of_thread : written) {
     for (const auto& [offset, block] : blocks_of_thread) {
@@ -261,9 +269,9 @@ TEST_P(ColFileWriterTest, ConcurrentProducersWriteEveryByteAndItsChecksum) {
   irs::ColFileWriter file{dir().Create(kFile)};
   const auto written = AppendConcurrently(file, 4, 60);
   const auto end = file.Position();
-  file.Finish(kNoFooter)->Close();
-  const auto footer = ReadFooter(dir());
-  const auto bytes = ReadData(dir());
+  const auto footer_size = Close(file);
+  const auto footer = ReadFooter(dir(), footer_size);
+  const auto bytes = ReadData(dir(), footer_size);
   ASSERT_EQ(end, footer.data_len);
   ExpectLaidOut(bytes, 0, end, written);
   EXPECT_EQ(Crc(bytes), footer.data_expected_crc32c);
@@ -277,8 +285,8 @@ TEST_P(ColFileWriterTest, TheFooterChecksumCoversEveryAppend) {
   file.Append(Content(1, 2, 3 * irs::ColFileWriter::kChunkSize + 100000));
   file.AppendString("overflow");
   file.AppendAligned(parts);
-  file.Finish(kNoFooter)->Close();
-  EXPECT_EQ(Crc(ReadData(dir())), ReadFooter(dir()).data_expected_crc32c);
+  const auto footer_size = Close(file);
+  EXPECT_EQ(Crc(ReadData(dir(), footer_size)), ReadFooter(dir(), footer_size).data_expected_crc32c);
 }
 
 TEST_P(ColFileWriterTest, BytesWrittenBeforeTheBlocksKeepTheirPlace) {
@@ -289,8 +297,8 @@ TEST_P(ColFileWriterTest, BytesWrittenBeforeTheBlocksKeepTheirPlace) {
   irs::ColFileWriter file{std::move(out)};
   const auto written = AppendConcurrently(file, 3, 20);
   const auto data_end = file.Position();
-  file.Finish(kNoFooter)->Close();
-  const auto footer = ReadFooter(dir());
+  const auto footer_size = Close(file);
+  const auto footer = ReadFooter(dir(), footer_size);
   const auto bytes = ReadAll(dir());
   ASSERT_EQ(data_end, footer.data_len);
   EXPECT_EQ(header, bytes.substr(0, header.size()));
@@ -364,8 +372,8 @@ TEST(ColFileWriterWriterTest,
   writer.join();
   filler.join();
   EXPECT_TRUE(filled.load());
-  file.Finish(kNoFooter)->Close();
-  EXPECT_TRUE(ReadData(dir) == expected);
+  const auto footer_size = Close(file);
+  EXPECT_TRUE(ReadData(dir, footer_size) == expected);
 }
 
 INSTANTIATE_TEST_SUITE_P(ColFileWriter, ColFileWriterTest,

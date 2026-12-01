@@ -34,24 +34,21 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/merge.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/merge/input_norms.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/async.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -76,13 +73,13 @@ auto& Member(auto& field, DictMember member) noexcept {
 }
 
 void ComputeFieldMeta(MergedFieldMap& field_meta_map,
-                      IndexFeatures& index_features, const SubReader& reader,
+                      IndexFeatures& index_features, const SegmentView& reader,
                       const IndexFieldOptions* field_options) {
-  for (auto id : reader.field_ids()) {
+  for (auto id : reader.FieldIds()) {
     if (!IsIndexField(field_options, id)) {
       continue;
     }
-    const auto fields = reader.fields(id);
+    const auto fields = reader.Fields(id);
     if (fields.empty()) {
       continue;
     }
@@ -134,11 +131,11 @@ class DocIdsItem final : public MergeItem {
       const auto& reader = *input.reader;
       if (_first == doc_limits::min()) {
         input.remap.base_id = _next;
-        if (reader.live_docs_count() == reader.docs_count()) {
-          _next += static_cast<doc_id_t>(reader.docs_count());
+        if (!reader.HasDeletes()) {
+          _next += reader.Docs();
           continue;
         }
-        input.remap.id_map.resize(reader.docs_count() + doc_limits::min(),
+        input.remap.id_map.resize(reader.Docs() + doc_limits::min(),
                                   doc_limits::eof());
       }
       auto mask = MakeGenericDocsMask(reader);
@@ -170,95 +167,96 @@ class DocIdsItem final : public MergeItem {
   doc_id_t _next = doc_limits::min();
 };
 
-std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
-                                           uint64_t row_group_size) {
-  if (const auto recorded = source.col_reader->RowGroupStarts();
-      !recorded.empty()) {
-    return {recorded.begin(), recorded.end()};
+std::vector<uint64_t> PlanRowGroups(
+  std::span<const MergeSource> sources, std::span<const uint64_t> begins,
+  uint64_t rows, uint64_t row_group_size,
+  std::vector<std::vector<MergeKeptRange>>& kept) {
+  kept.assign(sources.size(), {});
+  std::vector<size_t> isolated;
+  for (size_t si = 0; si != sources.size(); ++si) {
+    if (begins[si] != KeyOrder::kNotIsolated && sources[si].col_reader &&
+        sources[si].reader->Docs() >= row_group_size) {
+      isolated.push_back(si);
+    }
   }
+  absl::c_sort(isolated,
+               [&](size_t l, size_t r) { return begins[l] < begins[r]; });
   std::vector<uint64_t> starts;
-  for (uint64_t start = 0; start < source.alive_count;
-       start += row_group_size) {
-    starts.push_back(start);
+  uint64_t pos = 0;
+  const auto encode = [&](uint64_t end) {
+    for (; pos < end; pos = std::min(end, pos + row_group_size)) {
+      starts.push_back(pos);
+    }
+  };
+  for (const auto si : isolated) {
+    const auto& source = sources[si];
+    const auto* deleted = source.reader->Deleted();
+    const uint64_t docs = source.reader->Docs();
+    const auto groups = SourceRowGroupStarts(source, row_group_size);
+    auto out = begins[si];
+    for (size_t i = 0; i != groups.size(); ++i) {
+      const auto first = groups[i];
+      const auto end = i + 1 != groups.size() ? groups[i + 1] : docs;
+      const auto live =
+        end - first -
+        (deleted ? deleted->CountInRange(
+                     static_cast<doc_id_t>(first + doc_limits::min()),
+                     static_cast<doc_id_t>(end + doc_limits::min()))
+                 : 0);
+      if (live == end - first) {
+        encode(out);
+        starts.push_back(out);
+        pos = out + live;
+        auto& ranges = kept[si];
+        if (!ranges.empty() && ranges.back().begin + ranges.back().rows == out &&
+            ranges.back().first + ranges.back().rows == first) {
+          ranges.back().rows += live;
+        } else {
+          ranges.push_back({.first = first, .begin = out, .rows = live});
+        }
+      }
+      out += live;
+    }
+  }
+  encode(rows);
+  starts.push_back(rows);
+  bool uniform = true;
+  for (size_t i = 0; uniform && i + 1 < starts.size(); ++i) {
+    uniform = starts[i] == i * row_group_size;
+  }
+  if (uniform) {
+    starts.clear();
   }
   return starts;
 }
 
-struct RowGroupPlan {
-  std::vector<uint64_t> starts;
-  std::vector<std::vector<uint64_t>> kept;
-};
-
-
-RowGroupPlan PlanRowGroups(std::span<const MergeSource> sources,
-                           std::span<const uint64_t> begins, uint64_t rows,
-                           uint64_t row_group_size) {
-  RowGroupPlan plan;
-  plan.kept.resize(sources.size());
-  std::vector<size_t> kept;
-  for (size_t si = 0; si != sources.size(); ++si) {
-    const auto& source = sources[si];
-    if (begins[si] != KeyOrder::kNotIsolated && source.col_reader &&
-        !HasRemovals(source.reader->Meta()) &&
-        source.alive_count >= row_group_size) {
-      kept.push_back(si);
-    }
-  }
-  absl::c_sort(kept, [&](size_t l, size_t r) { return begins[l] < begins[r]; });
-  uint64_t pos = 0;
-  const auto encode = [&](uint64_t end) {
-    for (; pos < end; pos = std::min(end, pos + row_group_size)) {
-      plan.starts.push_back(pos);
-    }
-  };
-  for (const auto si : kept) {
-    encode(begins[si]);
-    SDB_ASSERT(pos == begins[si]);
-    auto starts = SourceRowGroupStarts(sources[si], row_group_size);
-    for (const auto start : starts) {
-      plan.starts.push_back(pos + start);
-    }
-    pos += sources[si].alive_count;
-    plan.kept[si] = std::move(starts);
-  }
-  encode(rows);
-  plan.starts.push_back(rows);
-  bool uniform = true;
-  for (size_t i = 0; uniform && i + 1 < plan.starts.size(); ++i) {
-    uniform = plan.starts[i] == i * row_group_size;
-  }
-  if (uniform) {
-    plan.starts.clear();
-  }
-  return plan;
-}
-
 }  // namespace
 
-MergePlan::MergePlan(FileTracker& tracker, MergeDocMap& doc_map,
-                     SegmentMeta& segment, ScorerPtr scorer,
-                     duckdb::DatabaseInstance& db,
-                     const IndexFieldOptions* field_options,
-                     const MergeProgress& progress, const AnnBuildEnv* env,
-                     const std::vector<SortKey>* sort, HnswBases* hnsw_bases,
-                     bool presorted)
-  : _tracker{tracker},
+MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
+                     FileTracker& tracker, MergeDocMap& doc_map,
+                     const SegmentWriterOptions& options,
+                     const MergeProgress& progress, bool presorted)
+  : _directory{std::move(directory)},
+    _tracker{tracker},
     _doc_map{doc_map},
-    _segment{segment},
-    _scorer{scorer},
-    _db{db},
-    _cache{db.GetObjectCache().GetMaxMemory(),
-           duckdb::BufferManager::GetBufferManager(db).GetBufferPool()},
-    _field_options{field_options},
+    _scorer{options.scorer},
+    _db{_directory->Db()},
+    _cache{_db.GetObjectCache().GetMaxMemory(),
+           duckdb::BufferManager::GetBufferManager(_db).GetBufferPool()},
+    _field_options{options.field_options},
+    _serial{options.workers
+              ? std::nullopt
+              : std::optional<irs::Workers>{
+                  std::in_place, duckdb::TaskScheduler::GetScheduler(_db)}},
+    _workers{options.workers ? options.workers : &*_serial},
+    _record_decoded{options.record_decoded_sizes},
     _progress{[this, outer = progress] {
       return !_aborted.load(std::memory_order_relaxed) && (!outer || outer());
     }},
-    _env{env},
-    _hnsw_bases{hnsw_bases},
-    _key_order{sort ? std::make_unique<KeyOrder>(doc_map, *sort, &_cache,
-                                                 presorted)
-                    : nullptr} {
-  SDB_ASSERT(!sort || !sort->empty());
+    _key_order{options.sort ? std::make_unique<KeyOrder>(
+                                doc_map, *options.sort, &_cache, presorted)
+                            : nullptr} {
+  SDB_ASSERT(!options.sort || !options.sort->empty());
 }
 
 size_t MergePlan::AddUnit(MergeUnit unit) {
@@ -266,45 +264,59 @@ size_t MergePlan::AddUnit(MergeUnit unit) {
   return _units.size() - 1;
 }
 
-std::vector<MergePlan::InputColumn> MergePlan::InputColumns(field_id id) const {
-  std::vector<InputColumn> inputs;
-  inputs.reserve(_sources.size());
+std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(field_id id) const {
+  std::vector<ColumnRange> copies;
   for (size_t input = 0; input != _sources.size(); ++input) {
-    inputs.push_back({
-      .input = input,
-      .begin = _begins[input],
-      .rows = _sources[input].alive_count,
-      .bytes = _columns->StoredBytes(id, input),
-      .copyable = _columns->Copyable(id, input, _row_groups[input]),
-    });
+    if (!_columns->Copyable(id, input)) {
+      continue;
+    }
+    const auto bytes = _columns->StoredBytes(id, input);
+    const auto rows = std::max<uint64_t>(_sources[input].alive_count, 1);
+    for (const auto& kept : _kept[input]) {
+      copies.push_back({
+        .begin = kept.begin,
+        .end = kept.begin + kept.rows,
+        .input = input,
+        .first = kept.first,
+        .cost = math::Proportion(bytes, kept.rows, rows) / kCopyCostDivisor,
+      });
+    }
   }
-  absl::c_sort(inputs, [](const InputColumn& l, const InputColumn& r) {
-    return l.begin != r.begin ? l.begin < r.begin : l.input < r.input;
+  absl::c_sort(copies, [](const ColumnRange& l, const ColumnRange& r) {
+    return l.begin < r.begin;
   });
-  return inputs;
-}
-
-std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(
-  std::span<const InputColumn> inputs) const {
   uint64_t pooled_bytes = 0;
   uint64_t pooled_rows = 0;
-  for (const auto& column : inputs) {
-    if (column.begin == KeyOrder::kNotIsolated) {
-      pooled_bytes += column.bytes;
-      pooled_rows += column.rows;
+  for (size_t input = 0; input != _sources.size(); ++input) {
+    if (_begins[input] == KeyOrder::kNotIsolated) {
+      pooled_bytes += _columns->StoredBytes(id, input);
+      pooled_rows += _sources[input].alive_count;
     }
   }
   std::vector<ColumnRange> out;
   uint64_t row = 0;
-  uint64_t placed_bytes = 0;
-  uint64_t placed_rows = 0;
   const auto stretch = [&](uint64_t end) {
-    SDB_ASSERT(row + placed_rows <= end);
     if (row == end) {
       return;
     }
-    const auto pooled =
-      math::Proportion(pooled_bytes, end - row - placed_rows, pooled_rows);
+    uint64_t placed_bytes = 0;
+    uint64_t placed_rows = 0;
+    for (size_t input = 0; input != _sources.size(); ++input) {
+      const auto begin = _begins[input];
+      if (begin == KeyOrder::kNotIsolated) {
+        continue;
+      }
+      const auto rows = _sources[input].alive_count;
+      const auto first = std::max(row, begin);
+      const auto last = std::min(end, begin + rows);
+      if (first < last) {
+        placed_rows += last - first;
+        placed_bytes += math::Proportion(_columns->StoredBytes(id, input),
+                                         last - first, rows);
+      }
+    }
+    const auto pooled = math::Proportion(
+      pooled_bytes, end - row - placed_rows, std::max<uint64_t>(pooled_rows, 1));
     out.push_back({
       .begin = row,
       .end = end,
@@ -312,27 +324,12 @@ std::vector<MergePlan::ColumnRange> MergePlan::RangesOf(
       .cost = EncodeCost(placed_bytes + pooled, end - row),
     });
   };
-  for (const auto& column : inputs) {
-    if (column.begin == KeyOrder::kNotIsolated) {
-      continue;
-    }
-    if (!column.copyable) {
-      placed_bytes += column.bytes;
-      placed_rows += column.rows;
-      continue;
-    }
-    stretch(column.begin);
-    out.push_back({
-      .begin = column.begin,
-      .end = column.begin + column.rows,
-      .input = column.input,
-      .cost = column.bytes / kCopyCostDivisor,
-    });
-    row = column.begin + column.rows;
-    placed_bytes = 0;
-    placed_rows = 0;
+  for (const auto& copy : copies) {
+    stretch(copy.begin);
+    out.push_back(copy);
+    row = copy.end;
   }
-  stretch(_segment.docs_count);
+  stretch(_docs);
   return out;
 }
 
@@ -376,11 +373,8 @@ uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
   uint64_t bytes = 0;
   uint64_t total = 0;
   for (const auto id : _columns->Columns()) {
-    const auto inputs = InputColumns(id);
-    for (const auto& input : inputs) {
-      bytes += input.bytes;
-    }
-    for (const auto& range : unsplit.emplace_back(RangesOf(inputs))) {
+    bytes += _columns->StoredBytes(id);
+    for (const auto& range : unsplit.emplace_back(RangesOf(id))) {
       total += range.cost;
     }
   }
@@ -426,7 +420,7 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     const auto norms = AddUnit({
       .kind = MergeUnitKind::Norms,
       .id = id,
-      .cost = _segment.docs_count,
+      .cost = _docs,
       .deps = after_norms,
     });
     after_norms = {norms};
@@ -436,35 +430,37 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   for (size_t unit = 0; unit != footer; ++unit) {
     _units[footer].deps.push_back(unit);
   }
-  size_t last_ann = footer;
+  std::vector<size_t> before_postings = after_norms;
   if (_field_options) {
+    uint64_t vector_bytes = 0;
+    bool vectors = false;
+    bool ivf = false;
     for (const auto id : _columns->Columns()) {
       const auto anns = _field_options->AnnFields(id);
-      if (anns.empty()) {
-        continue;
-      }
-      last_ann = AddUnit({
-        .kind = MergeUnitKind::Ann,
-        .id = id,
-        .cost = _columns->StoredBytes(id) * kAnnCostPerByte * anns.size(),
-        .deps = {last_ann},
-      });
+      vector_bytes += _columns->StoredBytes(id) * kAnnCostPerByte * anns.size();
       for (const auto ann : anns) {
-        _ivf = _ivf || _field_options->GetColumnOptions(ann).ann_info->kind ==
-                         AnnKind::Ivf;
+        vectors = true;
+        ivf = ivf || _field_options->GetColumnOptions(ann).ann_info->kind ==
+                       AnnKind::Ivf;
+      }
+    }
+    if (vectors) {
+      const auto ann = AddUnit({
+        .kind = MergeUnitKind::Ann,
+        .cost = vector_bytes,
+        .deps = {footer},
+      });
+      if (ivf) {
+        before_postings.push_back(ann);
       }
     }
   }
   uint64_t input_bytes = 0;
   for (const auto& input : _doc_map) {
-    input_bytes += input.reader->Meta().byte_size;
+    input_bytes += input.reader->Base().Bytes();
   }
   const uint64_t postings_bytes =
     input_bytes > column_bytes ? input_bytes - column_bytes : 0;
-  std::vector<size_t> before_postings;
-  if (_ivf) {
-    before_postings.push_back(last_ann);
-  }
   AddUnit({
     .kind = MergeUnitKind::Postings,
     .cost = postings_bytes,
@@ -486,58 +482,41 @@ bool MergePlan::MergeColumn(const MergeUnit& unit) {
     range.input == kEncode
       ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
                              *_col_writer)
-      : _columns->CopyRange(unit.id, unit.part, range.input, range.begin,
-                            range.end, *_col_writer);
+      : _columns->CopyRange(unit.id, unit.part, range.input, range.first,
+                            range.begin, range.end, *_col_writer);
   return RunSteps(*item, _progress);
 }
 
-bool MergePlan::MergePostings(MergeStepClock& clock) {
-  std::vector<const BasicTermReader*> cluster_readers;
-  if (_ivf && _segment.docs_count != 0) {
-    _ann_writers = _col_writer->TakeAnnWriters();
-    cluster_readers =
-      PrepareIvfClusterReaders(_ann_writers, _col_reader.get(), _ivf_ctx);
-    for (const auto* reader : cluster_readers) {
-      _index_features |= reader->properties().index_features;
-    }
+bool MergePlan::MergePostings() {
+  _norms = _norms_writer->Commit(_docs);
+  for (const auto* reader : _idx->Clusters()) {
+    _index_features |= reader->properties().index_features;
   }
-  clock.Lap(MergeStep::Ann);
   if (!_progress()) {
     return false;
   }
   const FlushState state{
     .tracker = _tracker,
-    .norms = &*_norms,
+    .norms = &_norms.norms,
     .scorer = _scorer,
-    .doc_count = _segment.docs_count,
+    .doc_count = _docs,
     .index_features = _index_features,
+    .index = &*_idx,
+    .clusters = _idx->Clusters(),
   };
-  return _segment.docs_count == 0 ||
+  return _docs == 0 ||
          WritePostings(state, _doc_map, DocsOrder(), _field_options, _progress,
-                       _merged_norm_ids, *_idx, cluster_readers,
-                       KeyedDicts(_field_meta_map), _inputs.postings);
+                       _merged_norm_ids, KeyedDicts(_field_meta_map),
+                       _postings);
 }
 
 bool MergePlan::WriteIndex(MergeStepClock& clock) {
-  if (_ann_writers.empty()) {
-    _ann_writers = _col_writer->TakeAnnWriters();
-  }
-  for (const auto& writer : _ann_writers) {
-    writer->Flush();
-  }
-  _inputs.col = std::move(_col_reader);
-  _inputs.idx = _idx->Commit(_hnsw_bases);
+  _inputs = _idx->Commit(std::move(_postings), std::move(_norms));
   if (!_progress()) {
     return false;
   }
-  _segment.kinds = _tracker.Kinds();
-  _segment.byte_size = _tracker.Bytes();
   clock.Lap(MergeStep::Commit);
-  if (_segment.live_docs_count == 0) {
-    return false;
-  }
-  SDB_ASSERT(_segment.kinds != 0);
-  return true;
+  return _docs != 0;
 }
 
 bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
@@ -547,7 +526,7 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
   MergeStepClock clock{_profile};
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {
-    live_docs += input.reader->live_docs_count();
+    live_docs += input.reader->LiveDocs();
   }
   if (live_docs > kMergeDocsMax) {
     SDB_ERROR(IRESEARCH, "Refusing to merge ", _doc_map.size(),
@@ -569,20 +548,19 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
     if (!_key_order->Prepare(partitions, _progress, Workers())) {
       return false;
     }
-    _segment.docs_count = _key_order->Order().Rows();
+    _docs = static_cast<doc_id_t>(_key_order->Order().Rows());
   } else {
     DocIdsItem item{_doc_map};
     if (!RunSteps(item, _progress)) {
       return false;
     }
     SDB_ASSERT(item.Docs() == live_docs);
-    _segment.docs_count = item.Docs();
+    _docs = static_cast<doc_id_t>(item.Docs());
   }
   for (const auto& input : _doc_map) {
     ComputeFieldMeta(_field_meta_map, _index_features, *input.reader,
                      _field_options);
   }
-  _segment.live_docs_count = _segment.docs_count;
 
   if (!_progress()) {
     return false;
@@ -592,14 +570,13 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
   for (const auto& input : _doc_map) {
     _sources.push_back(MergeSource{
       .reader = input.reader,
-      .col_reader = input.reader->GetColReader(),
-      .alive_count = static_cast<uint64_t>(input.reader->live_docs_count()),
+      .col_reader = &input.reader->Base().Columns(),
+      .alive_count = static_cast<uint64_t>(input.reader->LiveDocs()),
       .remap = &input.remap,
     });
   }
   _col_writer = std::make_unique<ColWriter>(_db, _tracker, WriteTier::Merge);
   _col_writer->SetFieldOptions(_field_options);
-  _col_writer->SetHnswBases(_hnsw_bases);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);
   _begins.reserve(_sources.size());
@@ -608,12 +585,10 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
       _key_order ? _key_order->IsolatedBegin(_begins.size()) : row);
     row += source.alive_count;
   }
-  auto row_groups = PlanRowGroups(_sources, _begins, _segment.docs_count,
-                                  _columns->RowGroupSize());
-  _col_writer->SetRowGroupStarts(std::move(row_groups.starts));
-  _row_groups = std::move(row_groups.kept);
-  _norms.emplace(_sources, _doc_map.get_allocator().Manager(), Order());
-  _idx = std::make_unique<IdxWriter>(_tracker);
+  _col_writer->SetRowGroupStarts(PlanRowGroups(
+    _sources, _begins, _docs, _columns->RowGroupSize(), _kept));
+  _norms_writer.emplace(_tracker);
+  _idx.emplace(_tracker);
 
   std::vector<field_id> norm_fields;
   if (_field_options) {
@@ -640,7 +615,6 @@ bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
                "MergePlan: GetNormColumnId did not mint a valid id for field ",
                id);
     _merged_norm_ids.emplace(id, out);
-    _norms->AddField(out, id, stats.sum, stats.non_zero);
     merged_norms.push_back(id);
   }
   PlanUnits(merged_norms);
@@ -660,7 +634,7 @@ std::vector<ColumnBytes> MergePlan::DecodedColumns() const {
     uint64_t missing = 0;
     for (const auto& source : _sources) {
       const auto* column =
-        source.col_reader ? source.col_reader->Column(id) : nullptr;
+        source.col_reader ? source.reader->Column(id) : nullptr;
       if (!column) {
         missing += source.alive_count;
         continue;
@@ -694,7 +668,7 @@ bool MergePlan::RunUnit(size_t unit) {
     case MergeUnitKind::Norms: {
       const auto it = _merged_norm_ids.find(work.id);
       SDB_ASSERT(it != _merged_norm_ids.end());
-      return RunSteps(*MergeNormColumn(_col_writer->StreamNormColumn(it->second),
+      return RunSteps(*MergeNormColumn(_norms_writer->Stream(it->second),
                                        work.id, _sources, Order()),
                       _progress) &&
              lap(MergeStep::Norms);
@@ -703,18 +677,22 @@ bool MergePlan::RunUnit(size_t unit) {
     case MergeUnitKind::ColumnCopy:
       return MergeColumn(work) && lap(MergeStep::Columns);
     case MergeUnitKind::ColumnsFooter:
-      _col_writer->SetIdxWriter(*_idx);
-      if (!_col_writer->Commit(_segment.docs_count, _progress)) {
+      if (_record_decoded) {
+        _col_writer->SetDecodedBytes(DecodedColumns());
+      }
+      if (!_col_writer->Commit(_docs, _progress)) {
         return false;
       }
       _col_reader = _col_writer->TakeReader();
       return lap(MergeStep::ColumnsCommit);
     case MergeUnitKind::Ann:
-      GetBlocking(
-        _col_writer->ComputeAnn(work.id, *_col_reader, _env).ToFuture());
-      return lap(MergeStep::Ann);
+      return _idx->BuildVectors(
+               *_col_reader, _field_options,
+               _key_order ? std::span<const MergeSource>{} : _sources,
+               _directory->Hnsw(), *_workers, _progress) &&
+             lap(MergeStep::Ann);
     case MergeUnitKind::Postings:
-      return MergePostings(clock) && lap(MergeStep::Postings);
+      return MergePostings() && lap(MergeStep::Postings);
     case MergeUnitKind::Index:
       return WriteIndex(clock);
   }

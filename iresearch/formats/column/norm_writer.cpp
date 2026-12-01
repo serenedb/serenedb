@@ -29,7 +29,6 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/column/col_file_writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -237,8 +236,8 @@ void NormColumnWriter::CloseRegion() {
     }
     put32(0);
     SDB_ASSERT(at == _staging.data() + bytes);
-    region.table_offset =
-      _out->Append({reinterpret_cast<const char*>(_staging.data()), bytes});
+    region.table_offset = _out->Position();
+    _out->WriteData(_staging.data(), bytes);
   }
   _meta.row_count += region.stats.rows;
   _meta.regions.push_back(region);
@@ -307,7 +306,7 @@ void NormColumnWriter::EncodeSlots(std::span<const uint32_t> values,
         absl::little_endian::Store32(out + i * 4, v);
       }
     }
-    _out->Append({reinterpret_cast<const char*>(out), bytes});
+    _out->WriteData(out, bytes);
   }
 }
 

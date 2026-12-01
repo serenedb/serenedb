@@ -24,7 +24,7 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/remap_executable.hpp>
@@ -60,7 +60,7 @@ int main(int argc, const char* argv[]) {
     struct IndexText : bench::IBatchHandler {
       bench::Document doc;
       void operator()(const bench::Batch& batch,
-                      irs::IndexWriter::Transaction& ctx) override {
+                      irs::SegmentSession& ctx) override {
         for (const auto& item : batch.Docs()) {
           doc.Fill(item);
           auto trx = ctx.Insert();
@@ -85,7 +85,7 @@ int main(int argc, const char* argv[]) {
       return std::make_unique<IndexText>();
     });
 
-    absl::PrintF("Number of documents: %d\n", builder.GetReader().docs_count());
+    absl::PrintF("Number of documents: %d\n", builder.GetReader().Docs());
   } catch (const std::exception& ex) {
     absl::FPrintF(stderr, "fatal: %s\n", ex.what());
     exit_code = 1;

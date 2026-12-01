@@ -30,11 +30,11 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,19 +85,7 @@ tests::IndexDir MemoryDir() {
   return {irs::DuckDBEngine::Instance().instance(), TestEnv::MemoryRoot()};
 }
 
-std::shared_ptr<const irs::SegmentReaderImpl> OpenFlushed(
-  const tests::IndexDir& dir, irs::SegmentMeta& meta,
-  irs::WrittenSegment written, irs::DocumentMaskBuilder&& mask) {
-  if (!mask.Empty()) {
-    meta.docs_mask =
-      std::make_shared<irs::DocumentMask>(std::move(mask).Finish());
-  }
-  return irs::SegmentReaderImpl::Open(
-    dir.Db(), dir.Fs(), dir.Root(), meta, irs::tests::DefaultReaderOptions(),
-    std::move(written.files), std::move(written.inputs));
-}
-
-std::vector<std::string> BlobValues(const irs::SubReader& segment,
+std::vector<std::string> BlobValues(const irs::SegmentView& segment,
                                     irs::field_id column) {
   std::vector<std::string> out;
   for (const auto& value : tests::merge::LiveValues(segment, column)) {
@@ -122,64 +110,65 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
   FieldT field;
 
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   {
-    irs::SegmentMeta segment;
-    segment.name = "tmp";
-
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      ASSERT_TRUE(tests::InsertField(*writer, writer->LastDocId(), field));
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_TRUE(tests::InsertField(*writer, batch.DocId(), field));
+      ASSERT_TRUE(writer->Valid());
     }
 
-    ASSERT_LT(0, writer->memory_active());
+    ASSERT_LT(0, writer->MemoryActive());
 
-    writer->reset();
+    writer->Clear();
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
   }
   // write as batch
   {
-    irs::SegmentMeta segment;
-    segment.name = "tmp";
-
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       ASSERT_TRUE(
         tests::InsertField(*writer, i + irs::doc_limits::min(), field));
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0, writer->memory_active());
+    batch.reset();
+    ASSERT_LT(0, writer->MemoryActive());
 
-    writer->reset();
+    writer->Clear();
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
   }
 }
 
+// The sorted variants (six tests below) require the segment-writer's
+// comparator path through the new cs, which isn't implemented yet
+// (sorted-index support is a Phase-2+ item). They're kept as named test
+// shells under GTEST_SKIP so the suite catalogue records that the
+// coverage is intentionally deferred.
+//
 // The two unsorted variants exercise block ingest via tests::InsertField
 // (no `Action::STORE` template parameter anymore -- the action split was
 // removed when the analyzer-output column was separated from INCLUDE
@@ -203,7 +192,7 @@ struct StoredField {
 }  // namespace
 
 TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   StoredField field{.name_ = "test_field", .value_ = "hello"};
 
@@ -212,24 +201,21 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0,
-                               writer->LastDocId(), field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
+                               field);
+      ASSERT_TRUE(writer->Valid());
     }
     ASSERT_LT(0u, writer->StagedColumnBytes());
-    ASSERT_EQ(100u, writer->buffered_docs());
-    writer->reset();
+    ASSERT_EQ(100u, writer->Docs());
+    writer->Clear();
     ASSERT_EQ(0u, writer->StagedColumnBytes());
   }
 
@@ -238,23 +224,23 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100u, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i + irs::doc_limits::min();
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0, doc, field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      ASSERT_TRUE(writer->Valid());
     }
+    batch.reset();
     ASSERT_LT(0u, writer->StagedColumnBytes());
-    writer->reset();
+    writer->Clear();
     ASSERT_EQ(0u, writer->StagedColumnBytes());
   }
 }
@@ -263,7 +249,7 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
   // Index + store: indexed field uses insert(field), stored bytes go to
   // the cs blob column. Same setup as memory_store_field_unsorted but
   // with a real tokenizer-bearing field driven through insert().
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   struct IndexedField {
     irs::IndexFeatures GetIndexFeatures() const {
@@ -287,24 +273,21 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      ASSERT_TRUE(::tests::InsertField(*writer, writer->LastDocId(), field));
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0,
-                               writer->LastDocId(), field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_TRUE(::tests::InsertField(*writer, batch.DocId(), field));
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
+                               field);
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0u, writer->memory_active());
-    ASSERT_EQ(100u, writer->buffered_docs());
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    ASSERT_LT(0u, writer->MemoryActive());
+    ASSERT_EQ(100u, writer->Docs());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 
   // --- (2) Batched: one begin(ctx, 100), per-doc insert+store+commit -----
@@ -312,24 +295,24 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100u, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i + irs::doc_limits::min();
       ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0, doc, field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0u, writer->memory_active());
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    batch.reset();
+    ASSERT_LT(0u, writer->MemoryActive());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 
@@ -338,36 +321,38 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
   for (const bool batched : {false, true}) {
     SCOPED_TRACE(batched);
     const auto dir = MemoryDir();
-    auto writer = irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(),
-                                           SortedOptions(&spec));
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
-      ASSERT_EQ(irs::doc_limits::min(), writer->begin(kStagedDocs));
-      ASSERT_TRUE(writer->valid());
-      ASSERT_EQ(kStagedDocs, writer->buffered_docs());
+      batch.emplace(*writer, kStagedDocs);
+      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kStagedDocs, writer->Docs());
     }
     for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
       const auto doc = i + irs::doc_limits::min();
+      std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
-        ASSERT_EQ(doc, writer->begin());
-        ASSERT_TRUE(writer->valid());
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
       }
       const auto value = absl::StrCat(kStagedDocs - i);
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), kKeyColumn, doc,
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
                                RawField{value});
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
-      ASSERT_LT(0u, writer->GetColWriter()->Staged().total);
-      ASSERT_LE(writer->GetColWriter()->Staged().total,
-                writer->memory_active());
+      ASSERT_TRUE(writer->Valid());
+      single.reset();
+      ASSERT_LT(0u, writer->Columns()->Staged().total);
+      ASSERT_LE(writer->Columns()->Staged().total, writer->MemoryActive());
     }
-    ASSERT_EQ(kStagedDocs, writer->buffered_docs());
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    batch.reset();
+    ASSERT_EQ(kStagedDocs, writer->Docs());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 
@@ -386,54 +371,52 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
   for (const bool batched : {false, true}) {
     SCOPED_TRACE(batched);
     const auto dir = MemoryDir();
-    auto writer = irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(),
-                                           SortedOptions(&spec));
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
-      ASSERT_EQ(irs::doc_limits::min(), writer->begin(kDocs));
-      ASSERT_TRUE(writer->valid());
-      ASSERT_EQ(kDocs, writer->buffered_docs());
+      batch.emplace(*writer, kDocs);
+      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kDocs, writer->Docs());
     }
     for (irs::doc_id_t i = 0; i < kDocs; ++i) {
       const auto doc = i + irs::doc_limits::min();
+      std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
-        ASSERT_EQ(doc, writer->begin());
-        ASSERT_TRUE(writer->valid());
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
       }
       const auto value = key_of(i);
       KeyField field{value};
       ASSERT_TRUE(tests::InsertField(*writer, doc, field));
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), kKeyColumn, doc,
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
                                RawField{value});
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_EQ(kDocs, writer->buffered_docs());
-    ASSERT_LT(0u, writer->memory_active());
+    batch.reset();
+    ASSERT_EQ(kDocs, writer->Docs());
+    ASSERT_LT(0u, writer->MemoryActive());
 
-    irs::SegmentMeta flushed;
-    flushed.name = segment.name;
-    irs::DocumentMaskBuilder mask;
-    std::vector<irs::doc_id_t> fed_docs;
-    auto written = writer->flush(flushed, mask, fed_docs);
-    EXPECT_EQ(0u, mask.Count());
-    EXPECT_EQ(kDocs, flushed.docs_count);
-    EXPECT_EQ(kDocs, flushed.live_docs_count);
-    const auto reader = OpenFlushed(dir, flushed, std::move(written), std::move(mask));
-    ASSERT_NE(nullptr, reader);
-    const auto keys = BlobValues(*reader, kKeyColumn);
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    EXPECT_EQ(nullptr, written.deleted);
+    EXPECT_EQ(kDocs, written.segment->Docs());
+    const auto reader = written.View();
+    const auto keys = BlobValues(reader, kKeyColumn);
     ASSERT_EQ(kDocs, keys.size());
     EXPECT_TRUE(std::ranges::is_sorted(keys, std::greater{}));
     EXPECT_EQ(expected, keys);
+    const auto& fed_docs = written.fed_docs;
     ASSERT_EQ(kDocs, fed_docs.size());
     for (irs::doc_id_t i = 0; i < kDocs; ++i) {
       EXPECT_EQ(key_of(i), keys[fed_docs[i] - irs::doc_limits::min()]) << i;
     }
-    const auto* field = reader->field(kKeyField);
+    const auto* field = reader.Field(kKeyField);
     ASSERT_NE(nullptr, field);
     EXPECT_EQ(kDocs, field->size());
     EXPECT_EQ(kDocs, field->docs_count());
@@ -448,8 +431,8 @@ TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
       ASSERT_EQ(1u, postings->NextDocs(docs, freqs)) << key;
       EXPECT_EQ(doc + irs::doc_limits::min(), docs[0]) << key;
     }
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 
@@ -458,57 +441,54 @@ TEST_F(SegmentWriterTests, memory_store_field_sorted) {
   for (const bool batched : {false, true}) {
     SCOPED_TRACE(batched);
     const auto dir = MemoryDir();
-    auto writer = irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(),
-                                           SortedOptions(&spec));
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
     if (batched) {
-      ASSERT_EQ(irs::doc_limits::min(), writer->begin(kStagedDocs));
-      ASSERT_TRUE(writer->valid());
-      ASSERT_EQ(kStagedDocs, writer->buffered_docs());
+      batch.emplace(*writer, kStagedDocs);
+      ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kStagedDocs, writer->Docs());
     }
     for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
       const auto doc = i + irs::doc_limits::min();
+      std::optional<irs::SegmentWriter::Batch> single;
       if (!batched) {
-        ASSERT_EQ(doc, writer->begin());
-        ASSERT_TRUE(writer->valid());
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
       }
       const auto key = absl::StrCat(10000 + kStagedDocs - i);
       const auto payload = absl::StrCat("payload", i);
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), kKeyColumn, doc,
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
                                RawField{key});
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), kPayloadColumn, doc,
+      irs::tests::StoreFieldAt(*writer->Columns(), kPayloadColumn, doc,
                                RawField{payload});
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_EQ(kStagedDocs, writer->buffered_docs());
-    EXPECT_LT(0u, writer->GetColWriter()->Staged().total);
-    EXPECT_LE(writer->GetColWriter()->Staged().total, writer->memory_active());
+    batch.reset();
+    ASSERT_EQ(kStagedDocs, writer->Docs());
+    EXPECT_LT(0u, writer->Columns()->Staged().total);
+    EXPECT_LE(writer->Columns()->Staged().total, writer->MemoryActive());
 
-    irs::SegmentMeta flushed;
-    flushed.name = segment.name;
-    irs::DocumentMaskBuilder mask;
-    std::vector<irs::doc_id_t> fed_docs;
-    auto written = writer->flush(flushed, mask, fed_docs);
-    EXPECT_EQ(0u, mask.Count());
-    EXPECT_EQ(kStagedDocs, flushed.docs_count);
-    EXPECT_EQ(kStagedDocs, flushed.live_docs_count);
-    const auto reader = OpenFlushed(dir, flushed, std::move(written), std::move(mask));
-    ASSERT_NE(nullptr, reader);
-    const auto keys = BlobValues(*reader, kKeyColumn);
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    EXPECT_EQ(nullptr, written.deleted);
+    EXPECT_EQ(kStagedDocs, written.segment->Docs());
+    const auto reader = written.View();
+    const auto keys = BlobValues(reader, kKeyColumn);
     ASSERT_EQ(kStagedDocs, keys.size());
-    const auto payloads = BlobValues(*reader, kPayloadColumn);
+    const auto payloads = BlobValues(reader, kPayloadColumn);
     ASSERT_EQ(kStagedDocs, payloads.size());
     for (irs::doc_id_t i = 0; i < kStagedDocs; ++i) {
       EXPECT_EQ(absl::StrCat(10001 + i), keys[i]);
       EXPECT_EQ(absl::StrCat("payload", kStagedDocs - 1 - i), payloads[i]);
     }
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 
@@ -519,50 +499,43 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
     SCOPED_TRACE(sorted);
     const auto column = sorted ? kPayloadColumn : kKeyColumn;
     const auto dir = MemoryDir();
-    auto writer = irs::SegmentWriter::make(
-      dir.Db(), dir.Fs(), dir.Root(), SortedOptions(sorted ? &spec : nullptr));
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+    auto writer = std::make_unique<irs::SegmentWriter>(
+      dir.Directory(), SortedOptions(sorted ? &spec : nullptr));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
     for (irs::doc_id_t i = 0; i < kDocs; ++i) {
-      ASSERT_EQ(i + irs::doc_limits::min(), writer->begin());
-      ASSERT_TRUE(writer->valid());
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), column,
-                               writer->LastDocId(),
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_EQ(i + irs::doc_limits::min(), batch.DocId());
+      ASSERT_TRUE(writer->Valid());
+      irs::tests::StoreFieldAt(*writer->Columns(), column, batch.DocId(),
                                RawField{absl::StrCat(kDocs - i)});
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_EQ(kDocs, writer->buffered_docs());
+    ASSERT_EQ(kDocs, writer->Docs());
     if (sorted) {
-      ASSERT_LT(0u, writer->memory_active());
+      ASSERT_LT(0u, writer->MemoryActive());
     } else {
-      ASSERT_EQ(0u, writer->memory_active());
+      ASSERT_EQ(0u, writer->MemoryActive());
     }
-    ASSERT_TRUE(writer->remove(irs::doc_limits::min() + 7));
-    irs::SegmentMeta flushed;
-    flushed.name = segment.name;
-    irs::DocumentMaskBuilder mask;
-    std::vector<irs::doc_id_t> fed_docs;
-    auto written = writer->flush(flushed, mask, fed_docs);
-    EXPECT_EQ(1u, mask.Count());
-    EXPECT_TRUE(irs::DocumentMaskBuilder{mask}.Finish().Contains(
-      irs::doc_limits::min() + 7));
-    EXPECT_EQ(kDocs, flushed.docs_count);
-    EXPECT_EQ(kDocs - 1, flushed.live_docs_count);
-    const auto reader = OpenFlushed(dir, flushed, std::move(written), std::move(mask));
-    ASSERT_NE(nullptr, reader);
+    ASSERT_TRUE(writer->Remove(irs::doc_limits::min() + 7));
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    ASSERT_NE(nullptr, written.deleted);
+    EXPECT_EQ(1u, written.deleted->Count());
+    EXPECT_TRUE(written.deleted->Contains(irs::doc_limits::min() + 7));
+    EXPECT_EQ(kDocs, written.segment->Docs());
+    const auto reader = written.View();
+    EXPECT_EQ(kDocs - 1, reader.LiveDocs());
     std::vector<std::string> expected;
     for (irs::doc_id_t i = 0; i < kDocs; ++i) {
       if (i != 7) {
         expected.push_back(absl::StrCat(kDocs - i));
       }
     }
-    EXPECT_EQ(expected, BlobValues(*reader, column));
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    EXPECT_EQ(expected, BlobValues(reader, column));
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 
@@ -578,48 +551,42 @@ TEST_F(SegmentWriterTests, reorder) {
       SCOPED_TRACE(
         absl::StrCat(absl::StrJoin(inserted, ","), remove ? " without D" : ""));
       const auto dir = MemoryDir();
-      auto writer = irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(),
-                                             SortedOptions(&spec));
-      ASSERT_EQ(0u, writer->memory_active());
-      irs::SegmentMeta segment;
-      segment.name = "foo";
-      writer->reset(segment);
-      ASSERT_EQ(0u, writer->memory_active());
+      auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                         SortedOptions(&spec));
+      ASSERT_EQ(0u, writer->MemoryActive());
+      writer->Start(1);
+      ASSERT_EQ(0u, writer->MemoryActive());
       for (size_t i = 0; i != inserted.size(); ++i) {
-        ASSERT_EQ(irs::doc_limits::min() + i, writer->begin());
-        ASSERT_TRUE(writer->valid());
-        irs::tests::StoreFieldAt(*writer->GetColWriter(), kKeyColumn,
-                                 writer->LastDocId(),
+        irs::SegmentWriter::Batch batch{*writer};
+        ASSERT_EQ(irs::doc_limits::min() + i, batch.DocId());
+        ASSERT_TRUE(writer->Valid());
+        irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
                                  RawField{kNames[inserted[i]]});
-        ASSERT_TRUE(writer->valid());
-        writer->commit();
+        ASSERT_TRUE(writer->Valid());
       }
-      ASSERT_LT(0u, writer->memory_active());
+      ASSERT_LT(0u, writer->MemoryActive());
       if (remove) {
         const auto removed = std::ranges::find(inserted, 3) - inserted.begin();
-        ASSERT_TRUE(writer->remove(irs::doc_limits::min() +
+        ASSERT_TRUE(writer->Remove(irs::doc_limits::min() +
                                    static_cast<irs::doc_id_t>(removed)));
       }
 
-      irs::SegmentMeta flushed;
-      flushed.name = segment.name;
-      irs::DocumentMaskBuilder mask;
-      std::vector<irs::doc_id_t> fed_docs;
-      auto written = writer->flush(flushed, mask, fed_docs);
-      EXPECT_EQ(remove ? 1u : 0u, mask.Count());
-      EXPECT_EQ(remove, irs::DocumentMaskBuilder{mask}.Finish().Contains(
-                          irs::doc_limits::min() + 3));
-      EXPECT_EQ(5u, flushed.docs_count);
-      EXPECT_EQ(remove ? 4u : 5u, flushed.live_docs_count);
-      const auto reader = OpenFlushed(dir, flushed, std::move(written), std::move(mask));
-      ASSERT_NE(nullptr, reader);
+      const auto written = writer->Flush();
+      ASSERT_NE(nullptr, written.segment);
+      EXPECT_EQ(remove ? 1u : 0u,
+                written.deleted ? written.deleted->Count() : 0u);
+      EXPECT_EQ(remove, written.deleted &&
+                          written.deleted->Contains(irs::doc_limits::min() + 3));
+      EXPECT_EQ(5u, written.segment->Docs());
+      const auto reader = written.View();
+      EXPECT_EQ(remove ? 4u : 5u, reader.LiveDocs());
       std::vector<std::string> expected{"A", "B", "C", "D", "E"};
       if (remove) {
         expected.erase(expected.begin() + 3);
       }
-      EXPECT_EQ(expected, BlobValues(*reader, kKeyColumn));
-      writer->reset();
-      ASSERT_EQ(0u, writer->memory_active());
+      EXPECT_EQ(expected, BlobValues(reader, kKeyColumn));
+      writer->Clear();
+      ASSERT_EQ(0u, writer->MemoryActive());
     }
   }
 }

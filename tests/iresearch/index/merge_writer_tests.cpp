@@ -35,16 +35,16 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
-#include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -59,7 +59,6 @@
 #include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
-#include "index/test_index_writer.hpp"
 #include "index_dir.hpp"
 #include "index_tests.hpp"
 #include "insert_field.hpp"
@@ -101,22 +100,14 @@ tests::IndexDir MemoryDir() {
   return {irs::DuckDBEngine::Instance().instance(), TestEnv::MemoryRoot()};
 }
 
-bool MergeInto(const tests::IndexDir& dir, irs::MergeDocMap& doc_map,
-               irs::SegmentMeta& segment,
-               const irs::SegmentWriterOptions& options,
-               const irs::MergeProgress& progress = {},
-               irs::MergeProfile* profile = nullptr) {
-  return irs::MergeSegments(dir.Db(), dir.Fs(), dir.Root(), doc_map, segment,
-                            options, tests::merge::MergePool(1), progress,
-                            nullptr, profile)
-           .files != nullptr;
-}
-
-std::shared_ptr<const irs::SegmentReaderImpl> OpenMerged(
-  const tests::IndexDir& dir, const irs::SegmentMeta& segment,
-  const irs::IndexReaderOptions& options = {}) {
-  return irs::SegmentReaderImpl::Open(dir.Db(), dir.Fs(), dir.Root(), segment,
-                                      options, nullptr);
+irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
+                             std::span<const irs::SegmentView> segments,
+                             const irs::SegmentWriterOptions& options,
+                             irs::MergeProfile* profile = nullptr) {
+  auto doc_map = irs::MakeMergeDocMap(segments, irs::IResourceManager::gNoop);
+  return irs::MergeSegments(dir.Directory(),
+                            irs::NextSegmentId(dir.SegmentIds()), doc_map,
+                            options, tests::merge::MergePool(1), {}, profile);
 }
 
 }  // namespace
@@ -124,7 +115,7 @@ namespace tests {
 
 template<typename T, typename H>
 void ValidateTerms(
-  const irs::SubReader& segment, const irs::TermReader& terms,
+  const irs::SegmentView& segment, const irs::TermReader& terms,
   uint64_t doc_count, const irs::bytes_view& min, const irs::bytes_view& max,
   size_t term_size, irs::IndexFeatures index_features,
   std::unordered_map<T, std::unordered_set<irs::doc_id_t>, H>& expected_terms,
@@ -178,8 +169,8 @@ struct MergeWriterTestCase : public tests::DirectoryTestCaseBase {
 };
 
 void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
-  auto insert_documents = [](tests::IndexWriter::Transaction& ctx,
-                             irs::doc_id_t seed, irs::doc_id_t count) {
+  auto insert_documents = [](irs::SegmentSession& ctx, irs::doc_id_t seed,
+                             irs::doc_id_t count) {
     for (; seed < count; ++seed) {
       auto doc = ctx.Insert();
       tests::StringField foo{"foo", "bar"};
@@ -187,44 +178,33 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
       tests::InsertField(doc, foo);
       tests::StringField seq{"seq", std::to_string(seed)};
       seq.id = kSeqId;
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kSeqId, doc.DocId(), seq);
+      irs::tests::StoreFieldAt(*doc.Columns(), kSeqId, doc.DocId(), seq);
     }
   };
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
 
-  auto opts = irs::tests::DefaultWriterOptions();
-
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-
   {
-    auto segment0 = writer->GetBatch();
+    auto segment0 = dir.Session();
     insert_documents(segment0, 0, 10);
-    auto segment1 = writer->GetBatch();
+    auto segment1 = dir.Session();
     insert_documents(segment1, 10, 20);
-    auto segment2 = writer->GetBatch();
+    auto segment2 = dir.Session();
     insert_documents(segment2, 20, 30);
     // Hold all three batches open simultaneously so each lands in its own
     // segment, then commit (reverse order matches prior destruction order).
-    segment2.Commit();
-    segment1.Commit();
-    segment0.Commit();
+    dir.Commit(segment2);
+    dir.Commit(segment1);
+    dir.Commit(segment0);
   }
 
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(
-    writer->GetSnapshot(),
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
 
   ASSERT_EQ(3, reader.size());
   for (auto& segment : reader) {
-    ASSERT_EQ(10, segment.docs_count());
-    ASSERT_EQ(10, segment.live_docs_count());
+    ASSERT_EQ(10, segment.Docs());
+    ASSERT_EQ(10, segment.LiveDocs());
   }
 
   // Segments:
@@ -232,20 +212,16 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
   // 1: 11..20
   // 2: 21..30
   const irs::index_utils::CompactionCount compact_all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(
-    writer->GetSnapshot(),
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+  dir.Merge(irs::index_utils::MakePolicy(compact_all));
 
-  reader = writer->GetSnapshot();
+  reader = dir.Read();
 
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  ASSERT_EQ(30, segment.docs_count());
-  ASSERT_EQ(30, segment.live_docs_count());
+  ASSERT_EQ(30, segment.Docs());
+  ASSERT_EQ(30, segment.LiveDocs());
 
-  const auto docs_count = segment.docs_count();
+  const auto docs_count = segment.Docs();
   const auto* col = segment.Column(kSeqId);
   ASSERT_NE(nullptr, col);
   irs::tests::BlobPointReader values{segment, *col};
@@ -288,20 +264,16 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
       docs.emplace_back(gen.next());
     }
 
-    auto writer = tests::IndexWriter::Make(data_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = data_dir.Session();
 
     for (auto* doc : docs) {
       ASSERT_NE(nullptr, doc);
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-      writer->RefreshCommit();  // create segmentN
-      AssertSnapshotEquality(
-        writer->GetSnapshot(),
-        tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions()));
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      data_dir.Commit(writer);  // create segmentN
     }
   }
 
-  auto reader = tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
+  auto reader = data_dir.Read();
 
   ASSERT_EQ(33, reader.size());
 
@@ -310,20 +282,21 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
   {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
-    irs::SegmentMeta index_segment;
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(reader);
 
-    ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+    ASSERT_NE(nullptr, merged_segment.segment);
 
-    auto segment = irs::SegmentReaderImpl::Open(
-      dir.Db(), dir.Fs(), dir.Root(), index_segment, irs::IndexReaderOptions{},
-      nullptr);
-    ASSERT_EQ(33, segment->docs_count());
-    ASSERT_EQ(33, segment->field(kNameId)->docs_count());
-    ASSERT_EQ(33, segment->field(kSeqId, kNumeric)->docs_count());
-    ASSERT_EQ(33, segment->field(kSameId)->docs_count());
-    ASSERT_EQ(13, segment->field(kDuplicatedId)->docs_count());
+    const auto segment_view = merged_segment.View();
+    const auto* segment = &segment_view;
+    ASSERT_EQ(33, segment->Docs());
+    ASSERT_EQ(33, segment->Field(kNameId)->docs_count());
+    ASSERT_EQ(33, segment->Field(kSeqId, kNumeric)->docs_count());
+    ASSERT_EQ(33, segment->Field(kSameId)->docs_count());
+    ASSERT_EQ(13, segment->Field(kDuplicatedId)->docs_count());
   }
 }
 
@@ -333,32 +306,28 @@ TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
   {
     tests::JsonDocGenerator gen(TestBase::resource("simple_sequential_33.json"),
                                 &tests::GenericJsonFieldFactory);
-    auto writer = tests::IndexWriter::Make(data_dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
     for (size_t i = 0; i < 4; ++i) {
       const auto* doc = gen.next();
       ASSERT_NE(nullptr, doc);
-      ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
-      writer->RefreshCommit();
+      auto writer = data_dir.Session();
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      data_dir.Commit(writer);
     }
   }
-  auto reader =
-    tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
+  const auto reader = data_dir.Read();
   ASSERT_EQ(4, reader.size());
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::SegmentMeta segment;
-  const irs::SegmentWriterOptions options;
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
   irs::MergeProfile profile;
-  ASSERT_TRUE(MergeInto(dir, doc_map, segment, options, {}, &profile));
+  ASSERT_TRUE(MergeAll(dir, reader, {}, &profile).segment);
 
   uint64_t sum = 0;
   for (size_t step = 0; step < irs::kMergeStepCount; ++step) {
     const auto id = static_cast<irs::MergeStep>(step);
     SCOPED_TRACE(irs::SnakeCaseName(id));
-    if (id == irs::MergeStep::Norms || id == irs::MergeStep::Columns) {
+    if (id == irs::MergeStep::Norms || id == irs::MergeStep::Columns ||
+        id == irs::MergeStep::Ann) {
       EXPECT_EQ(0, profile.Nanos(id));
     } else {
       EXPECT_GT(profile.Nanos(id), 0);
@@ -366,131 +335,6 @@ TEST_P(MergeWriterTestCase, MergeReportsStepTimes) {
     sum += profile.Nanos(id);
   }
   EXPECT_LE(sum, profile.TotalNanos());
-}
-
-TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
-  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
-                           TestEnv::MemoryRoot()};
-
-  // populate directory
-  {
-    tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                                &tests::GenericJsonFieldFactory);
-    auto* doc1 = gen.next();
-    auto* doc2 = gen.next();
-    auto writer = tests::IndexWriter::Make(data_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-    writer->RefreshCommit();  // create segment0
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions()));
-    ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-    writer->RefreshCommit();  // create segment1
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions()));
-  }
-
-  auto reader = tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
-
-  ASSERT_EQ(2, reader.size());
-  ASSERT_EQ(1, reader[0].docs_count());
-  ASSERT_EQ(1, reader[1].docs_count());
-
-  // test default progress (false)
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    irs::SegmentMeta index_segment;
-    irs::MergeProgress progress;
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-
-    ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options, progress));
-
-    ASSERT_NE(0, index_segment.kinds);
-    ASSERT_EQ(2, index_segment.docs_count);
-    ASSERT_EQ(2, index_segment.live_docs_count);
-
-    auto segment = irs::SegmentReaderImpl::Open(
-      dir.Db(), dir.Fs(), dir.Root(), index_segment, irs::IndexReaderOptions{},
-      nullptr);
-    ASSERT_EQ(2, segment->docs_count());
-  }
-
-  // test always-false progress
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    irs::SegmentMeta index_segment;
-    irs::MergeProgress progress = []() -> bool { return false; };
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-
-    ASSERT_FALSE(MergeInto(dir, doc_map, index_segment, options, progress));
-
-    ASSERT_TRUE(index_segment.name.empty());
-    ASSERT_EQ(0, index_segment.kinds);
-    ASSERT_EQ(0, index_segment.docs_count);
-    ASSERT_EQ(0, index_segment.live_docs_count);
-    ASSERT_EQ(0, index_segment.byte_size);
-  }
-
-  std::atomic<size_t> progress_call_count{0};
-
-  // test always-true progress
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    irs::SegmentMeta index_segment;
-    irs::MergeProgress progress = [&progress_call_count]() -> bool {
-      ++progress_call_count;
-      return true;
-    };
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-
-    ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options, progress));
-
-    ASSERT_NE(0, index_segment.kinds);
-    ASSERT_EQ(2, index_segment.docs_count);
-    ASSERT_EQ(2, index_segment.live_docs_count);
-
-    auto segment = irs::SegmentReaderImpl::Open(
-      dir.Db(), dir.Fs(), dir.Root(), index_segment, irs::IndexReaderOptions{},
-      nullptr);
-    ASSERT_EQ(2, segment->docs_count());
-  }
-
-  ASSERT_TRUE(
-    progress_call_count);  // there should have been at least some calls
-
-  // test limited-true progress
-  for (size_t i = 1; i < progress_call_count;
-       ++i) {  // +1 for pre-decrement in 'progress'
-    absl::Mutex mutex;
-    size_t call_count = i;
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    irs::SegmentMeta index_segment;
-    irs::MergeProgress progress = [&mutex, &call_count]() -> bool {
-      absl::MutexLock lock{&mutex};
-      return call_count != 0 && --call_count != 0;
-    };
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-
-    index_segment.name = "merged";
-    ASSERT_FALSE(MergeInto(dir, doc_map, index_segment, options, progress));
-    ASSERT_EQ(0, call_count);
-
-    ASSERT_TRUE(index_segment.name.empty());
-    ASSERT_EQ(0, index_segment.kinds);
-    ASSERT_EQ(0, index_segment.docs_count);
-    ASSERT_EQ(0, index_segment.live_docs_count);
-    ASSERT_EQ(0, index_segment.byte_size);
-  }
 }
 
 TEST_P(MergeWriterTestCase, FieldsPastFourBillionTermsOpen) {
@@ -507,18 +351,128 @@ TEST_P(MergeWriterTestCase, FieldsPastFourBillionTermsOpen) {
   doc.indexed.push_back(std::move(text));
   const auto dir = MemoryDir();
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
-    writer->RefreshCommit();
+    auto writer = dir.Session();
+    ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
+    dir.Commit(writer);
   }
   std::move(remove).Invoke();
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Reopen().Read();
   ASSERT_EQ(1, reader.size());
-  const auto* field = reader[0].field(kDocTextId);
+  const auto* field = reader[0].Field(kDocTextId);
   ASSERT_NE(nullptr, field);
   EXPECT_EQ((uint64_t{1} << 32) + 3, field->total_term_freq());
+}
+
+TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
+  tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
+                           TestEnv::MemoryRoot()};
+
+  // populate directory
+  {
+    tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    auto* doc1 = gen.next();
+    auto* doc2 = gen.next();
+    auto writer = data_dir.Session();
+    ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+    data_dir.Commit(writer);  // create segment0
+    ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+    data_dir.Commit(writer);  // create segment1
+  }
+
+  auto reader = data_dir.Read();
+
+  ASSERT_EQ(2, reader.size());
+  ASSERT_EQ(1, reader[0].Docs());
+  ASSERT_EQ(1, reader[1].Docs());
+
+  // test default progress (false)
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    irs::MergeWriter::FlushProgress progress;
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+
+    writer.Reset(reader);
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
+    ASSERT_NE(nullptr, merged_segment.segment);
+
+    ASSERT_NE(0, merged_segment.segment->Files().kinds);
+    ASSERT_EQ(2, merged_segment.segment->Docs());
+    ASSERT_EQ(2, merged_segment.View().LiveDocs());
+
+    const auto segment_view = merged_segment.View();
+    const auto* segment = &segment_view;
+    ASSERT_EQ(2, segment->Docs());
+  }
+
+  // test always-false progress
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+
+    writer.Reset(reader);
+    ASSERT_EQ(
+      nullptr,
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress).segment);
+  }
+
+  std::atomic<size_t> progress_call_count{0};
+
+  // test always-true progress
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    irs::MergeWriter::FlushProgress progress =
+      [&progress_call_count]() -> bool {
+      ++progress_call_count;
+      return true;
+    };
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+
+    writer.Reset(reader);
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
+    ASSERT_NE(nullptr, merged_segment.segment);
+
+    ASSERT_NE(0, merged_segment.segment->Files().kinds);
+    ASSERT_EQ(2, merged_segment.segment->Docs());
+    ASSERT_EQ(2, merged_segment.View().LiveDocs());
+
+    const auto segment_view = merged_segment.View();
+    const auto* segment = &segment_view;
+    ASSERT_EQ(2, segment->Docs());
+  }
+
+  ASSERT_TRUE(
+    progress_call_count);  // there should have been at least some calls
+
+  // test limited-true progress
+  for (size_t i = 1; i < progress_call_count;
+       ++i) {  // +1 for pre-decrement in 'progress'
+    absl::Mutex mutex;
+    size_t call_count = i;
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    irs::MergeWriter::FlushProgress progress = [&mutex,
+                                                &call_count]() -> bool {
+      absl::MutexLock lock{&mutex};
+      return call_count != 0 && --call_count != 0;
+    };
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(reader);
+    ASSERT_EQ(
+      nullptr,
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress).segment);
+    ASSERT_EQ(0, call_count);
+  }
 }
 
 TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
@@ -555,53 +509,50 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
 
   // populate directory
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-    ASSERT_TRUE(Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+    auto writer = dir.Session();
+    ASSERT_TRUE(Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+    dir.Commit(writer);
+    ASSERT_TRUE(Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+    dir.Commit(writer);
   }
 
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
 
   ASSERT_EQ(2, reader.size());
-  ASSERT_EQ(1, reader[0].docs_count());
-  ASSERT_EQ(1, reader[1].docs_count());
+  ASSERT_EQ(1, reader[0].Docs());
+  ASSERT_EQ(1, reader[1].Docs());
 
   // test merge existing with feature subset (success)
   {
-    std::array<const irs::SubReader*, 2> segments{
-      &reader[1],  // assume 1 is segment with text field
-      &reader[0]   // assume 0 is segment with string field
+    std::array<irs::SegmentView, 2> segments{
+      reader[1],  // assume 1 is segment with text field
+      reader[0]   // assume 0 is segment with string field
     };
 
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(segments, irs::IResourceManager::gNoop);
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(segments);
 
-    irs::SegmentMeta index_segment;
-    ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+    ASSERT_NE(nullptr, merged_segment.segment);
   }
 
   // test merge existing with feature superset: succeeds with the
   // intersection of source features (Freq only; Offs+Pos drop on merge).
   {
-    std::array<const irs::SubReader*, 2> segments{
-      &reader[0],  // segment with string field (Freq)
-      &reader[1]   // segment with text field (Offs|Pos|Freq)
+    std::array<irs::SegmentView, 2> segments{
+      reader[0],  // segment with string field (Freq)
+      reader[1]   // segment with text field (Offs|Pos|Freq)
     };
 
-    const irs::SegmentWriterOptions options;
-    auto doc_map = irs::MakeMergeDocMap(segments, irs::IResourceManager::gNoop);
+    const irs::SegmentWriterOptions options{};
+    irs::MergeWriter writer(dir.Directory(), options);
+    writer.Reset(segments);
 
-    irs::SegmentMeta index_segment;
-    ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
+    const auto merged_segment =
+      writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+    ASSERT_NE(nullptr, merged_segment.segment);
   }
 }
 
@@ -840,57 +791,47 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
     doc3.indexed.push_back(std::move(t3));
   }
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // populate directory
   {
     auto query_doc4 = MakeByTerm("doc_string", "string4_data");
-    auto writer =
-      tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(opts));
+    auto writer = dir.Session(std::move(opts));
 
-    ASSERT_TRUE(Insert(*writer, doc1.indexed.begin(), doc1.indexed.end()));
-    ASSERT_TRUE(Insert(*writer, doc2.indexed.begin(), doc2.indexed.end()));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-    ASSERT_TRUE(Insert(*writer, doc3.indexed.begin(), doc3.indexed.end()));
-    ASSERT_TRUE(Insert(*writer, doc4.indexed.begin(), doc4.indexed.end()));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-    tests::Remove(*writer, std::move(query_doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+    ASSERT_TRUE(Insert(writer, doc1.indexed.begin(), doc1.indexed.end()));
+    ASSERT_TRUE(Insert(writer, doc2.indexed.begin(), doc2.indexed.end()));
+    dir.Commit(writer);
+    ASSERT_TRUE(Insert(writer, doc3.indexed.begin(), doc3.indexed.end()));
+    ASSERT_TRUE(Insert(writer, doc4.indexed.begin(), doc4.indexed.end()));
+    dir.Commit(writer);
+    tests::Remove(dir, std::move(query_doc4));
+    dir.Commit(writer);
   }
 
-  auto docs_count = [](const irs::SubReader& segment, irs::field_id field,
+  auto docs_count = [](const irs::SegmentView& segment, irs::field_id field,
                        irs::DictRef dict = irs::StringLayout::kStrings) {
-    const auto* reader = segment.field(field, dict);
+    const auto* reader = segment.Field(field, dict);
     return reader ? reader->docs_count() : 0;
   };
 
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
 
   ASSERT_EQ(2, reader.size());
-  ASSERT_EQ(2, reader[0].docs_count());
-  ASSERT_EQ(2, reader[1].docs_count());
+  ASSERT_EQ(2, reader[0].Docs());
+  ASSERT_EQ(2, reader[1].Docs());
 
   // validate initial data (segment 0)
   {
     auto& segment = reader[0];
-    ASSERT_EQ(2, segment.docs_count());
+    ASSERT_EQ(2, segment.Docs());
 
     {
-      ASSERT_EQ(7, segment.field_ids().size());
+      ASSERT_EQ(7, segment.FieldIds().size());
     }
 
     // validate bytes field
     {
-      auto terms = segment.field(kDocBytesId);
+      auto terms = segment.Field(kDocBytesId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features =
@@ -916,14 +857,12 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto* cs = segment.GetColReader();
-        ASSERT_NE(nullptr, cs);
-        const auto* column = cs->NormColumn(field.norm);
-        ASSERT_NE(nullptr, column);
+        const auto norms = segment.Norms(field.norm);
+        ASSERT_NE(nullptr, norms);
 
         std::unordered_map<uint32_t, irs::doc_id_t> expected_values{{4, 1},
                                                                     {2, 2}};
-        const auto reader = irs::MakePersistedNormReader(*column);
+        const auto& reader = norms;
         for (irs::doc_id_t doc = irs::doc_limits::min();
              doc < irs::doc_limits::min() + 2; ++doc) {
           const auto actual_value = reader->Get(doc);
@@ -938,7 +877,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate double field
     {
-      auto terms = segment.field(kDocDoubleId, kNumeric);
+      auto terms = segment.Field(kDocDoubleId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::DoubleField().GetIndexFeatures();
@@ -960,7 +899,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate float field
     {
-      auto terms = segment.field(kDocFloatId, kNumeric);
+      auto terms = segment.Field(kDocFloatId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::FloatField().GetIndexFeatures();
@@ -982,7 +921,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate int field
     {
-      auto terms = segment.field(kDocIntId, kNumeric);
+      auto terms = segment.Field(kDocIntId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::IntField().GetIndexFeatures();
@@ -1004,7 +943,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate long field
     {
-      auto terms = segment.field(kDocLongId, kNumeric);
+      auto terms = segment.Field(kDocLongId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::LongField().GetIndexFeatures();
@@ -1026,7 +965,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate string field
     {
-      auto terms = segment.field(kDocStringId);
+      auto terms = segment.Field(kDocStringId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = kStringFieldFeatures;
@@ -1054,7 +993,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate text field
     {
-      auto terms = segment.field(kDocTextId);
+      auto terms = segment.Field(kDocTextId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = kTextFieldFeatures;
@@ -1084,15 +1023,15 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
   // validate initial data (segment 1)
   {
     auto& segment = reader[1];
-    ASSERT_EQ(2, segment.docs_count());
+    ASSERT_EQ(2, segment.Docs());
 
     {
-      ASSERT_EQ(7, segment.field_ids().size());
+      ASSERT_EQ(7, segment.FieldIds().size());
     }
 
     // validate bytes field
     {
-      auto terms = segment.field(kDocBytesId);
+      auto terms = segment.Field(kDocBytesId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features =
@@ -1114,19 +1053,16 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto* cs = segment.GetColReader();
-        ASSERT_NE(nullptr, cs);
-        const auto* column = cs->NormColumn(field.norm);
-        ASSERT_NE(nullptr, column);
+        const auto norms = segment.Norms(field.norm);
+        ASSERT_NE(nullptr, norms);
 
-        ASSERT_EQ(3u, irs::MakePersistedNormReader(*column)->Get(
-                        irs::doc_limits::min()));
+        ASSERT_EQ(3u, norms->Get(irs::doc_limits::min()));
       }
     }
 
     // validate double field
     {
-      auto terms = segment.field(kDocDoubleId, kNumeric);
+      auto terms = segment.Field(kDocDoubleId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::DoubleField().GetIndexFeatures();
@@ -1147,7 +1083,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate float field
     {
-      auto terms = segment.field(kDocFloatId, kNumeric);
+      auto terms = segment.Field(kDocFloatId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::FloatField().GetIndexFeatures();
@@ -1168,7 +1104,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate int field
     {
-      auto terms = segment.field(kDocIntId, kNumeric);
+      auto terms = segment.Field(kDocIntId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::IntField().GetIndexFeatures();
@@ -1189,7 +1125,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate long field
     {
-      auto terms = segment.field(kDocLongId, kNumeric);
+      auto terms = segment.Field(kDocLongId, kNumeric);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = tests::LongField().GetIndexFeatures();
@@ -1210,7 +1146,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate string field
     {
-      auto terms = segment.field(kDocStringId);
+      auto terms = segment.Field(kDocStringId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = kStringFieldFeatures;
@@ -1237,7 +1173,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
     // validate text field
     {
-      auto terms = segment.field(kDocTextId);
+      auto terms = segment.Field(kDocTextId);
       ASSERT_NE(nullptr, terms);
       auto& field = terms->meta();
       auto features = kTextFieldFeatures;
@@ -1261,32 +1197,28 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
     }
   }
 
-  irs::SegmentMeta index_segment;
-
-  const irs::FunctionFieldOptions field_options{
-    nullptr,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  const auto field_options = tests::FieldOptions();
   const irs::SegmentWriterOptions options{
-    .field_options = &field_options,
+    .field_options = field_options.get(),
   };
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
+  irs::MergeWriter writer(dir.Directory(), options);
+  writer.Reset(reader);
+  const auto merged_segment =
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged_segment.segment);
 
-  auto segment =
-    irs::SegmentReaderImpl::Open(dir.Db(), dir.Fs(), dir.Root(), index_segment,
-                                 irs::tests::DefaultReaderOptions(), nullptr);
+  const auto segment_view = merged_segment.View();
+  const auto* segment = &segment_view;
 
-  ASSERT_EQ(3, segment->docs_count());  // doc4 removed during merge
+  ASSERT_EQ(3, segment->Docs());  // doc4 removed during merge
 
   {
-    ASSERT_EQ(7, segment->field_ids().size());
+    ASSERT_EQ(7, segment->FieldIds().size());
   }
 
   // validate bytes field
   {
-    auto terms = segment->field(kDocBytesId);
+    auto terms = segment->Field(kDocBytesId);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features =
@@ -1314,17 +1246,15 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
     {
       ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-      const auto* cs = segment->GetColReader();
-      ASSERT_NE(nullptr, cs);
-      const auto* column = cs->NormColumn(field.norm);
-      ASSERT_NE(nullptr, column);
+      const auto norms = segment->Norms(field.norm);
+      ASSERT_NE(nullptr, norms);
 
       std::unordered_map<uint32_t, irs::doc_id_t> expected_values{
         {4, 1},  // norm value for 'doc_bytes' in 'doc1'
         {2, 2},  // norm value for 'doc_bytes' in 'doc2'
         {3, 3},  // norm value for 'doc_bytes' in 'doc3'
       };
-      const auto reader = irs::MakePersistedNormReader(*column);
+      const auto& reader = norms;
       for (irs::doc_id_t doc = irs::doc_limits::min();
            doc < irs::doc_limits::min() + 3; ++doc) {
         const auto actual_value = reader->Get(doc);
@@ -1339,7 +1269,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate double field
   {
-    auto terms = segment->field(kDocDoubleId, kNumeric);
+    auto terms = segment->Field(kDocDoubleId, kNumeric);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = tests::DoubleField().GetIndexFeatures();
@@ -1362,7 +1292,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate float field
   {
-    auto terms = segment->field(kDocFloatId, kNumeric);
+    auto terms = segment->Field(kDocFloatId, kNumeric);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = tests::FloatField().GetIndexFeatures();
@@ -1385,7 +1315,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate int field
   {
-    auto terms = segment->field(kDocIntId, kNumeric);
+    auto terms = segment->Field(kDocIntId, kNumeric);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = tests::IntField().GetIndexFeatures();
@@ -1408,7 +1338,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate long field
   {
-    auto terms = segment->field(kDocLongId, kNumeric);
+    auto terms = segment->Field(kDocLongId, kNumeric);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = tests::LongField().GetIndexFeatures();
@@ -1431,7 +1361,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate string field
   {
-    auto terms = segment->field(kDocStringId);
+    auto terms = segment->Field(kDocStringId);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = kStringFieldFeatures;
@@ -1462,7 +1392,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
 
   // validate text field
   {
-    auto terms = segment->field(kDocTextId);
+    auto terms = segment->Field(kDocTextId);
     ASSERT_NE(nullptr, terms);
     auto& field = terms->meta();
     auto features = kTextFieldFeatures;
@@ -1525,50 +1455,45 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   // under the same field_ids -- crucial: this is the cross-segment
   // id-stability invariant the merge depends on.
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = dir.Session();
     {
-      auto seg = writer->GetBatch();
+      auto& seg = writer;
       for (size_t i = 0; i < 2; ++i) {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kStringId, doc.DocId(),
-                                 s);
+        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kIntId, doc.DocId(), n);
+        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
         tests::StringField t{"doc_text", kTexts[i]};
         t.id = kTextId;
         tests::InsertField(doc, t);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kTextId, doc.DocId(), t);
+        irs::tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
       }
-      seg.Commit();
     }
-    writer->RefreshCommit();
+    dir.Commit(writer);
     {
-      auto seg = writer->GetBatch();
+      auto& seg = writer;
       for (size_t i = 2; i < 4; ++i) {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kStringId, doc.DocId(),
-                                 s);
+        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kIntId, doc.DocId(), n);
+        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
         tests::StringField t{"doc_text", kTexts[i]};
         t.id = kTextId;
         tests::InsertField(doc, t);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kTextId, doc.DocId(), t);
+        irs::tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
       }
-      seg.Commit();
     }
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
 
   // Pre-merge source-segment verification: each of the two segments
@@ -1576,13 +1501,13 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   // (per-segment local doc ids start at doc_limits::min()=1) and
   // cross-check the payload against what was written.
   {
-    auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     ASSERT_EQ(2, reader.size());
     for (size_t s = 0; s < reader.size(); ++s) {
       SCOPED_TRACE(testing::Message("source segment ") << s);
       auto& segment = reader[s];
-      ASSERT_EQ(2, segment.docs_count());
-      ASSERT_EQ(2, segment.live_docs_count());
+      ASSERT_EQ(2, segment.Docs());
+      ASSERT_EQ(2, segment.LiveDocs());
 
       // Each segment must expose all three known column ids.
       const auto* str_col = segment.Column(kStringId);
@@ -1643,19 +1568,17 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
   // Merge both segments into a single one.
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmAppend,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{})));
-    ASSERT_TRUE(writer->RefreshCommit());
+    auto writer = dir.Session();
+    dir.Merge(
+      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{}));
+    dir.Commit(writer);
   }
 
-  auto merged_reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto merged_reader = dir.Read();
   ASSERT_EQ(1, merged_reader.size());
   auto& merged = merged_reader[0];
-  ASSERT_EQ(4, merged.docs_count());
-  ASSERT_EQ(4, merged.live_docs_count());
+  ASSERT_EQ(4, merged.Docs());
+  ASSERT_EQ(4, merged.LiveDocs());
 
   // All three columns must survive the merge under the same ids. Cache
   // the pointers up front so we can also verify cross-segment id
@@ -1681,7 +1604,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   {
     std::unordered_map<std::string, irs::doc_id_t> seen_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *str_col,
+      merged.Base().Columns(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1697,7 +1620,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<int32_t, irs::doc_id_t> seen_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *int_col,
+      merged.Base().Columns(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return seen_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -1711,7 +1634,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<std::string, irs::doc_id_t> seen_texts;
     const bool ok_text = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *text_col,
+      merged.Base().Columns(), *text_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1831,59 +1754,52 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   constexpr int32_t kInts[4] = {1 * 42, 2 * 42, 3 * 42, 0};
 
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = dir.Session();
     // Segment 0: doc1 + doc3 -- both have string + int columns.
     {
-      auto seg = writer->GetBatch();
+      auto& seg = writer;
       for (const size_t i : {0u, 2u}) {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kStringId, doc.DocId(),
-                                 s);
+        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kIntId, doc.DocId(), n);
+        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
       }
-      seg.Commit();
     }
-    writer->RefreshCommit();
+    dir.Commit(writer);
     // Segment 1: doc2 (string + int) and doc4 (string + another_column).
     {
-      auto seg = writer->GetBatch();
+      auto& seg = writer;
       {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[1]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kStringId, doc.DocId(),
-                                 s);
+        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[1]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kIntId, doc.DocId(), n);
+        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
       }
       {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[3]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kStringId, doc.DocId(),
-                                 s);
+        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::StringField a{"another_column", "another_value"};
         a.id = kAnotherId;
         tests::InsertField(doc, a);
-        irs::tests::StoreFieldAt(*doc.GetColWriter(), kAnotherId, doc.DocId(),
-                                 a);
+        irs::tests::StoreFieldAt(*doc.Columns(), kAnotherId, doc.DocId(), a);
       }
-      seg.Commit();
     }
-    writer->RefreshCommit();
-    tests::Remove(*writer, MakeByTerm("doc_string", "string4_data"));
-    writer->RefreshCommit();
+    dir.Commit(writer);
+    tests::Remove(dir, MakeByTerm("doc_string", "string4_data"));
+    dir.Commit(writer);
   }
 
   // Pre-merge inspection. Track which segment doc3 ended up in -- the
@@ -1891,12 +1807,12 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   // {doc2, doc4} into segment 1, but pin those expectations by reading
   // doc_string from each segment.
   {
-    auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(2, reader[0].docs_count());
-    ASSERT_EQ(2, reader[0].live_docs_count());
-    ASSERT_EQ(2, reader[1].docs_count());
-    ASSERT_EQ(1, reader[1].live_docs_count());  // doc4 removed
+    ASSERT_EQ(2, reader[0].Docs());
+    ASSERT_EQ(2, reader[0].LiveDocs());
+    ASSERT_EQ(2, reader[1].Docs());
+    ASSERT_EQ(1, reader[1].LiveDocs());  // doc4 removed
 
     // Segment 0: string + int present, another_column absent.
     {
@@ -1952,7 +1868,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       // doc4's columns are still on disk; the live-docs mask hides it.
       // Use docs_iterator() to confirm only one local doc id is live.
       std::vector<irs::doc_id_t> live;
-      auto it = segment.docs_iterator();
+      auto it = segment.DocsIterator();
       for (auto doc = it->Next(); !irs::doc_limits::eof(doc);
            doc = it->Next()) {
         live.push_back(doc);
@@ -1976,19 +1892,17 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
 
   // Compact to a single segment.
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmAppend,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{})));
-    ASSERT_TRUE(writer->RefreshCommit());
+    auto writer = dir.Session();
+    dir.Merge(
+      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{}));
+    dir.Commit(writer);
   }
 
-  auto merged_reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto merged_reader = dir.Read();
   ASSERT_EQ(1, merged_reader.size());
   auto& merged = merged_reader[0];
-  ASSERT_EQ(3, merged.docs_count());
-  ASSERT_EQ(3, merged.live_docs_count());
+  ASSERT_EQ(3, merged.Docs());
+  ASSERT_EQ(3, merged.LiveDocs());
 
   // doc_string + doc_int survive across all 3 live docs with their
   // original payloads intact. Walk the merged segment doc-by-doc and
@@ -2036,7 +1950,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   {
     std::unordered_map<std::string, irs::doc_id_t> visited_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *str_col,
+      merged.Base().Columns(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -2052,7 +1966,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
 
     std::unordered_map<int32_t, irs::doc_id_t> visited_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *int_col,
+      merged.Base().Columns(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return visited_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -2076,7 +1990,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     }
     size_t calls = 0;
     const bool ok = irs::tests::VisitBlobColumn(
-      *merged.GetColReader(), *another, [&](irs::doc_id_t, irs::bytes_view) {
+      merged.Base().Columns(), *another, [&](irs::doc_id_t, irs::bytes_view) {
         ++calls;
         return true;
       });
@@ -2101,71 +2015,67 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     tests::IndexDir dir2{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
     {
-      auto writer = tests::IndexWriter::Make(
-        dir2, tests::kOmCreate, irs::tests::DefaultWriterOptions());
+      auto writer = dir2.Session();
       // Segment 0: doc1, doc2 -- both carry all 3 columns.
       {
-        auto seg = writer->GetBatch();
+        auto& seg = writer;
         for (size_t i = 0; i < 2; ++i) {
           auto d = seg.Insert();
           tests::StringField s{"doc_string", std::string{kStrings[i]}};
           s.id = kStringId;
           tests::InsertField(d, s);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kStringId, d.DocId(), s);
+          irs::tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
           tests::IntField n{"doc_int", kInts[i]};
           n.id = kIntId;
           tests::InsertField(d, n);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kIntId, d.DocId(), n);
+          irs::tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
           tests::StringField a{"another_column",
                                "shared_value_" + std::to_string(i)};
           a.id = kAnotherId;
           tests::InsertField(d, a);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kAnotherId, d.DocId(), a);
+          irs::tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
         }
-        seg.Commit();
       }
-      writer->RefreshCommit();
+      dir2.Commit(writer);
       // Segment 1: doc3, doc4 -- same shape.
       {
-        auto seg = writer->GetBatch();
+        auto& seg = writer;
         for (size_t i = 2; i < 4; ++i) {
           auto d = seg.Insert();
           tests::StringField s{"doc_string", std::string{kStrings[i]}};
           s.id = kStringId;
           tests::InsertField(d, s);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kStringId, d.DocId(), s);
+          irs::tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
           tests::IntField n{"doc_int", i == 3 ? 4 * 42 : kInts[i]};
           n.id = kIntId;
           tests::InsertField(d, n);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kIntId, d.DocId(), n);
+          irs::tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
           tests::StringField a{"another_column",
                                "shared_value_" + std::to_string(i)};
           a.id = kAnotherId;
           tests::InsertField(d, a);
-          irs::tests::StoreFieldAt(*d.GetColWriter(), kAnotherId, d.DocId(), a);
+          irs::tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
         }
-        seg.Commit();
       }
-      writer->RefreshCommit();
+      dir2.Commit(writer);
       // Remove doc2 -- still leaves the other two columns (doc_int,
       // another_column) populated in every remaining live doc.
-      tests::Remove(*writer, MakeByTerm("doc_string", "string2_data"));
-      writer->RefreshCommit();
+      tests::Remove(dir2, MakeByTerm("doc_string", "string2_data"));
+      dir2.Commit(writer);
     }
 
     // Compact.
     {
-      auto writer = tests::IndexWriter::Make(
-        dir2, tests::kOmAppend, irs::tests::DefaultWriterOptions());
-      ASSERT_TRUE(writer->Compact(
+      auto writer = dir2.Session();
+      ASSERT_TRUE(dir2.Merge(
         irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{})));
-      ASSERT_TRUE(writer->RefreshCommit());
+      dir2.Commit(writer);
     }
 
-    auto reader2 = tests::OpenReader(dir2, irs::tests::DefaultReaderOptions());
+    auto reader2 = dir2.Read();
     ASSERT_EQ(1, reader2.size());
     auto& merged2 = reader2[0];
-    ASSERT_EQ(3, merged2.live_docs_count());
+    ASSERT_EQ(3, merged2.LiveDocs());
 
     const auto* sc = merged2.Column(kStringId);
     const auto* ic = merged2.Column(kIntId);
@@ -2183,7 +2093,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     std::set<std::string> strings;
     std::set<int32_t> ints;
     std::set<std::string> anothers;
-    for (size_t i = 0; i < merged2.docs_count(); ++i) {
+    for (size_t i = 0; i < merged2.Docs(); ++i) {
       const auto doc = static_cast<irs::doc_id_t>(i + irs::doc_limits::min());
       if (sr.IsNull(doc)) {
         // The killed doc is still on disk; the live-docs filter is the
@@ -2228,32 +2138,27 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
   constexpr irs::field_id kLevelId = kDocStringId;
   constexpr size_t kDocsPerSegment = 100;
   const auto dir = MemoryDir();
-  {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    for (size_t s = 0; s < 2; ++s) {
-      auto batch = writer->GetBatch();
-      for (size_t i = 0; i < kDocsPerSegment; ++i) {
-        auto doc = batch.Insert();
-        tests::StringField foo{"foo", "bar"};
-        foo.id = kFooId;
-        tests::InsertField(doc, foo);
-        auto& cw = doc.GetColWriter()->OpenColumn(
-          kLevelId, duckdb::LogicalType::VARCHAR,
-          {.compression = irs::codecs::CodecType::DictZstd,
-           .codec_params = irs::ColCodecParams{.compression_level = 1}});
-        duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
-          duckdb::StringVector::AddString(
-            v, "value-" + std::to_string(s * kDocsPerSegment + i));
-        cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                  v, 1);
-      }
-      batch.Commit();
-      ASSERT_TRUE(writer->RefreshCommit());
+  for (size_t s = 0; s < 2; ++s) {
+    auto batch = dir.Session();
+    for (size_t i = 0; i < kDocsPerSegment; ++i) {
+      auto doc = batch.Insert();
+      tests::StringField foo{"foo", "bar"};
+      foo.id = kFooId;
+      tests::InsertField(doc, foo);
+      auto& cw = doc.Columns()->OpenColumn(
+        kLevelId, duckdb::LogicalType::VARCHAR,
+        {.compression = duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
+         .codec_params = irs::ColCodecParams{.compression_level = 1}});
+      duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
+        duckdb::StringVector::AddString(
+          v, "value-" + std::to_string(s * kDocsPerSegment + i));
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
+                v, 1);
     }
+    dir.Commit(batch);
   }
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Read();
   ASSERT_EQ(2, reader.size());
 
   for (const uint8_t column_level : {uint8_t{0}, uint8_t{9}}) {
@@ -2265,7 +2170,7 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
           return irs::ColumnOptions{};
         }
         return irs::ColumnOptions{
-          .compression = irs::codecs::CodecType::DictZstd,
+          .compression = duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
           .compression_level = column_level};
       },
       irs::tests::MakeNormColumnIdProvider(),
@@ -2273,27 +2178,20 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
       {}};
     field_options.codec_params = irs::ColCodecParams{.compression_level = 2};
     const auto merged_dir = MemoryDir();
-    irs::SegmentMeta merged_meta;
-    const irs::SegmentWriterOptions options{
-      .field_options = &field_options,
-    };
-    auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-    ASSERT_TRUE(MergeInto(merged_dir, doc_map, merged_meta, options));
-
-    auto segment =
-      OpenMerged(merged_dir, merged_meta, irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2 * kDocsPerSegment, segment->docs_count());
-    const auto* cs = segment->GetColReader();
-    ASSERT_NE(nullptr, cs);
-    const auto* col = cs->Column(kLevelId);
+    const auto merged =
+      MergeAll(merged_dir, reader, {.field_options = &field_options});
+    ASSERT_NE(nullptr, merged.segment);
+    ASSERT_EQ(2 * kDocsPerSegment, merged.segment->Docs());
+    const auto& cs = merged.segment->Columns();
+    const auto* col = cs.Column(kLevelId);
     ASSERT_NE(nullptr, col);
     ASSERT_FALSE(col->DataBlocks().empty());
-    irs::ReadContext ctx{*cs};
+    irs::ReadContext ctx{cs};
     irs::BlockWindow window{};
     uint64_t row = 0;
     for (const auto& block : col->DataBlocks()) {
       EXPECT_EQ(block.codec->type,
-                irs::codecs::CodecType::DictZstd);
+                duckdb::CompressionType::COMPRESSION_DICT_ZSTD);
       window = col->Locate(row, window);
       auto seg = col->OpenSegment(window.block, ctx);
       auto info = seg->function.get_segment_info(*seg);
@@ -2327,56 +2225,45 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
            std::to_string(rng() % 997) + "ms";
   };
   const auto dir = MemoryDir();
-  {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    for (size_t s = 0; s < 2; ++s) {
-      auto batch = writer->GetBatch();
-      for (size_t i = 0; i < kDocsPerSegment; ++i) {
-        auto doc = batch.Insert();
-        tests::StringField foo{"foo", "bar"};
-        foo.id = kFooId;
-        tests::InsertField(doc, foo);
-        auto& cw = doc.GetColWriter()->OpenColumn(
-          kTextId, duckdb::LogicalType::VARCHAR,
-          {.codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
-        duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
-          duckdb::StringVector::AddString(v, value(s * kDocsPerSegment + i));
-        cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                  v, 1);
-      }
-      batch.Commit();
-      ASSERT_TRUE(writer->RefreshCommit());
+  for (size_t s = 0; s < 2; ++s) {
+    auto batch = dir.Session();
+    for (size_t i = 0; i < kDocsPerSegment; ++i) {
+      auto doc = batch.Insert();
+      tests::StringField foo{"foo", "bar"};
+      foo.id = kFooId;
+      tests::InsertField(doc, foo);
+      auto& cw = doc.Columns()->OpenColumn(
+        kTextId, duckdb::LogicalType::VARCHAR,
+        {.codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
+      duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
+        duckdb::StringVector::AddString(v, value(s * kDocsPerSegment + i));
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
+                v, 1);
     }
+    dir.Commit(batch);
   }
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  const auto reader = dir.Read();
   ASSERT_EQ(2, reader.size());
 
   irs::FunctionFieldOptions field_options{
     [](irs::field_id) {
-      return irs::ColumnOptions{.compression = irs::codecs::CodecType::Lz4};
+      return irs::ColumnOptions{
+        .compression = duckdb::CompressionType::COMPRESSION_LZ4};
     },
     irs::tests::MakeNormColumnIdProvider(),
     DEFAULT_ROW_GROUP_SIZE,
     {}};
   const auto merged_dir = MemoryDir();
-  irs::SegmentMeta merged_meta;
-  const irs::SegmentWriterOptions options{
-    .field_options = &field_options,
-  };
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(MergeInto(merged_dir, doc_map, merged_meta, options));
-
-  auto segment =
-    OpenMerged(merged_dir, merged_meta, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(2 * kDocsPerSegment, segment->docs_count());
-  const auto* cs = segment->GetColReader();
-  ASSERT_NE(nullptr, cs);
-  const auto* col = cs->Column(kTextId);
+  const auto merged =
+    MergeAll(merged_dir, reader, {.field_options = &field_options});
+  ASSERT_NE(nullptr, merged.segment);
+  ASSERT_EQ(2 * kDocsPerSegment, merged.segment->Docs());
+  const auto& cs = merged.segment->Columns();
+  const auto* col = cs.Column(kTextId);
   ASSERT_NE(nullptr, col);
   ASSERT_FALSE(col->DataBlocks().empty());
-  irs::ReadContext ctx{*cs};
+  irs::ReadContext ctx{cs};
   bool trained = false;
   for (size_t b = 0; b < col->DataBlocks().size() && !trained; ++b) {
     auto seg = col->OpenSegment(b, ctx);
@@ -2408,51 +2295,39 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
     {std::nullopt, "plum", "banana"},
   };
   const auto dir = MemoryDir();
-  {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    for (size_t s = 0; s != segments.size(); ++s) {
-      auto batch = writer->GetBatch();
-      for (const auto& key : segments[s]) {
-        auto doc = batch.Insert();
-        tests::StringField name{"foo", key.value_or(absl::StrCat("none", s))};
-        name.id = kFooId;
-        ASSERT_TRUE(tests::InsertField(doc, name));
-        tests::StringField same{"same", "AAA"};
-        same.id = kSameId;
-        ASSERT_TRUE(tests::InsertField(doc, same));
-        if (!key) {
-          continue;
-        }
-        auto& cw = doc.GetColWriter()->OpenColumn(kDocStringId,
-                                                  duckdb::LogicalType::VARCHAR);
-        duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
-          duckdb::StringVector::AddString(v, *key);
-        duckdb::FlatVector::SetSize(v, 1);
-        cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
-                  v, 1);
+  for (size_t s = 0; s != segments.size(); ++s) {
+    auto batch = dir.Session();
+    for (const auto& key : segments[s]) {
+      auto doc = batch.Insert();
+      tests::StringField name{"foo", key.value_or(absl::StrCat("none", s))};
+      name.id = kFooId;
+      ASSERT_TRUE(tests::InsertField(doc, name));
+      tests::StringField same{"same", "AAA"};
+      same.id = kSameId;
+      ASSERT_TRUE(tests::InsertField(doc, same));
+      if (!key) {
+        continue;
       }
-      batch.Commit();
-      ASSERT_TRUE(writer->RefreshCommit());
-      AssertSnapshotEquality(
-        writer->GetSnapshot(),
-        tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+      auto& cw = doc.Columns()->OpenColumn(kDocStringId,
+                                           duckdb::LogicalType::VARCHAR);
+      duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
+        duckdb::StringVector::AddString(v, *key);
+      duckdb::FlatVector::SetSize(v, 1);
+      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(),
+                v, 1);
     }
-    tests::Remove(*writer, MakeByTerm("foo", "quince"));
-    ASSERT_TRUE(writer->RefreshCommit());
-    AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+    dir.Commit(batch);
   }
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  tests::Remove(dir, MakeByTerm("foo", "quince"));
+  const auto reader = dir.Read();
   ASSERT_EQ(segments.size(), reader.size());
-  EXPECT_EQ(4, reader[0].docs_count());
-  EXPECT_EQ(4, reader[0].live_docs_count());
-  EXPECT_EQ(4, reader[1].docs_count());
-  EXPECT_EQ(3, reader[1].live_docs_count());
-  EXPECT_EQ(3, reader[2].docs_count());
-  EXPECT_EQ(3, reader[2].live_docs_count());
+  EXPECT_EQ(4, reader[0].Docs());
+  EXPECT_EQ(4, reader[0].LiveDocs());
+  EXPECT_EQ(4, reader[1].Docs());
+  EXPECT_EQ(3, reader[1].LiveDocs());
+  EXPECT_EQ(3, reader[2].Docs());
+  EXPECT_EQ(3, reader[2].LiveDocs());
 
   irs::FunctionFieldOptions field_options{
     [](irs::field_id) { return irs::ColumnOptions{}; },
@@ -2464,36 +2339,22 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
       .order = duckdb::OrderType::DESCENDING,
       .null_order = duckdb::OrderByNullType::NULLS_FIRST}}};
   const auto merged_dir = MemoryDir();
-  irs::SegmentMeta merged_meta;
-  const irs::SegmentWriterOptions options{
-    .field_options = &field_options,
-    .sort = &sort,
-  };
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(MergeInto(merged_dir, doc_map, merged_meta, options));
-
-  auto segment =
-    OpenMerged(merged_dir, merged_meta, irs::tests::DefaultReaderOptions());
-  ASSERT_NE(nullptr, segment);
+  const auto merged = MergeAll(
+    merged_dir, reader, {.field_options = &field_options, .sort = &sort});
+  ASSERT_NE(nullptr, merged.segment);
+  const auto segment = merged.View();
   const std::vector<std::string> expected{"none0",  "none2", "plum", "pear",
                                           "lime",   "kiwi",  "fig",  "date",
                                           "banana", "apple"};
-  ASSERT_EQ(expected.size(), segment->docs_count());
-  EXPECT_EQ(expected.size(), segment->live_docs_count());
+  ASSERT_EQ(expected.size(), segment.Docs());
+  EXPECT_EQ(expected.size(), segment.LiveDocs());
   std::vector<irs::doc_id_t> all(expected.size());
   absl::c_iota(all, irs::doc_limits::min());
-  std::vector<irs::doc_id_t> live;
-  auto live_it = segment->docs_iterator();
-  for (auto doc = live_it->Next(); !irs::doc_limits::eof(doc);
-       doc = live_it->Next()) {
-    live.push_back(doc);
-  }
-  EXPECT_EQ(all, live);
 
-  const auto* col = segment->GetColReader()->Column(kDocStringId);
+  const auto* col = segment.Column(kDocStringId);
   ASSERT_NE(nullptr, col);
   EXPECT_EQ(expected.size(), col->RowCount());
-  irs::ReadContext ctx{*segment->GetColReader()};
+  irs::ReadContext ctx{segment.Base().Columns()};
   auto state = col->InitScan(ctx);
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   col->Scan(state, out, col->RowCount());
@@ -2505,7 +2366,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
       << row;
   }
 
-  const auto* terms = segment->field(kFooId);
+  const auto* terms = segment.Field(kFooId);
   ASSERT_NE(nullptr, terms);
   for (size_t row = 0; row != expected.size(); ++row) {
     auto it = terms->iterator();
@@ -2526,39 +2387,38 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
   EXPECT_FALSE(terms->iterator()->seek(
     irs::ViewCast<irs::byte_type>(std::string_view{"quince"})));
 
-  const auto* same = segment->field(kSameId);
+  const auto* same = segment.Field(kSameId);
   ASSERT_NE(nullptr, same);
   EXPECT_EQ(1, same->size());
   auto same_it = same->iterator();
   ASSERT_TRUE(
     same_it->seek(irs::ViewCast<irs::byte_type>(std::string_view{"AAA"})));
   std::vector<irs::doc_id_t> same_docs;
-  auto same_postings =
-    ::tests::Docs(same_it->postings(irs::IndexFeatures::None));
+  auto same_postings = tests::MaskPostings(
+    segment, same_it->postings(irs::IndexFeatures::None));
   for (auto doc = same_postings->Next(); !irs::doc_limits::eof(doc);
        doc = same_postings->Next()) {
     same_docs.push_back(doc);
   }
   EXPECT_EQ(all, same_docs);
 
-  const std::vector<const irs::SubReader*> inputs{&reader[0], &reader[1],
-                                                  &reader[2]};
+  const std::vector<const irs::SegmentView*> inputs{&reader[0], &reader[1],
+                                                    &reader[2]};
   EXPECT_EQ("", tests::merge::FirstDifference(
                   tests::merge::ExpectedSortedMerge(inputs, sort),
-                  tests::merge::Dump(*segment)));
+                  tests::merge::Dump(segment)));
 }
 
 TEST_P(MergeWriterTestCase, sorted_compaction_keeps_each_segment_contiguous) {
   constexpr size_t kSegments = 3;
   constexpr size_t kDocs = 10;
   const auto dir = MemoryDir();
-  auto options = irs::tests::DefaultWriterOptions();
-  options.sort = {{.column = kDocStringId}};
-  auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
-  ASSERT_NE(nullptr, writer);
+  tests::IndexOptions options;
+  options.sort = std::make_shared<const std::vector<irs::SortKey>>(
+    std::vector<irs::SortKey>{{.column = kDocStringId}});
   {
-    std::array<tests::IndexWriter::Transaction, kSegments> batches{
-      writer->GetBatch(), writer->GetBatch(), writer->GetBatch()};
+    std::array<irs::SegmentSession, kSegments> batches{
+      dir.Session(options), dir.Session(options), dir.Session(options)};
     for (size_t s = 0; s != kSegments; ++s) {
       for (size_t i = 0; i != kDocs; ++i) {
         auto doc = batches[s].Insert();
@@ -2574,35 +2434,27 @@ TEST_P(MergeWriterTestCase, sorted_compaction_keeps_each_segment_contiguous) {
       }
     }
     for (auto& batch : batches) {
-      ASSERT_TRUE(batch.Commit());
+      dir.Commit(batch);
     }
   }
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(
-    writer->GetSnapshot(),
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
   {
-    const auto reader =
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    const auto reader = dir.Read();
     ASSERT_EQ(kSegments, reader.size());
     for (const auto& segment : reader) {
-      EXPECT_EQ(kDocs, segment.docs_count());
-      EXPECT_EQ(kDocs, segment.live_docs_count());
+      EXPECT_EQ(kDocs, segment.Docs());
+      EXPECT_EQ(kDocs, segment.LiveDocs());
     }
   }
 
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{
-                                        std::numeric_limits<size_t>::max()})));
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(
-    writer->GetSnapshot(),
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  ASSERT_NE(0, dir.Merge(irs::index_utils::MakePolicy(
+                           irs::index_utils::CompactionCount{
+                             std::numeric_limits<size_t>::max()}),
+                         options));
+  const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
-  ASSERT_EQ(kSegments * kDocs, segment.docs_count());
-  ASSERT_EQ(kSegments * kDocs, segment.live_docs_count());
+  ASSERT_EQ(kSegments * kDocs, segment.Docs());
+  ASSERT_EQ(kSegments * kDocs, segment.LiveDocs());
   const auto seq = tests::merge::LiveValues(segment, kSeqId);
   ASSERT_EQ(kSegments * kDocs, seq.size());
   std::vector<int64_t> firsts;
@@ -2635,12 +2487,11 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
                            TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(data_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = data_dir.Session();
     for (size_t segment = 0; segment != 2; ++segment) {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       {
-        auto doc = trx.Insert(false, kDocs);
+        auto doc = trx.Insert(kDocs);
         ASSERT_TRUE(doc);
         const auto d = doc.DocId();
         ASSERT_TRUE(doc.WithMemberDocs(
@@ -2686,29 +2537,31 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
             }));
         }
       }
-      ASSERT_TRUE(trx.Commit());
-      writer->RefreshCommit();
+      data_dir.Commit(writer);
     }
-    tests::Remove(*writer,
+    tests::Remove(data_dir,
                   tests::Terms{.field = kOther, .values = {keyword(1, 1)}});
-    writer->RefreshCommit();
+    data_dir.Commit(writer);
   }
 
-  auto reader = tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
+  auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::SegmentMeta index_segment;
-  const irs::SegmentWriterOptions options;
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
-  auto segment = OpenMerged(dir, index_segment);
-  ASSERT_EQ(2 * kDocs - 1, segment->docs_count());
+  const irs::SegmentWriterOptions options{};
+  irs::MergeWriter writer(dir.Directory(), options);
+  writer.Reset(reader);
+  const auto merged_segment =
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged_segment.segment);
+  const auto segment_view = merged_segment.View();
+  const auto* segment = &segment_view;
+  ASSERT_EQ(2 * kDocs - 1, segment->Docs());
 
   const auto docs_of = [&](irs::field_id id, irs::DictRef dict) {
     std::vector<irs::doc_id_t> docs;
-    const auto* terms = segment->field(id, dict);
+    const auto* terms = segment->Field(id, dict);
     EXPECT_NE(nullptr, terms);
     if (!terms) {
       return docs;
@@ -2726,7 +2579,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   };
   using Docs = std::vector<irs::doc_id_t>;
   const auto layout_of = [&](irs::field_id id) {
-    return segment->fields(id).front()->meta().dict.layout;
+    return segment->Fields(id).front()->meta().dict.layout;
   };
   EXPECT_EQ(irs::DictLayout::Json, layout_of(kField));
   EXPECT_EQ(irs::DictLayout::String, layout_of(kOther));
@@ -2741,12 +2594,12 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   EXPECT_EQ((Docs{1, 2, 3, 4, 5, 6, 7}),
             docs_of(kOther, irs::StringLayout::kStrings));
   EXPECT_EQ((Docs{1, 5}), docs_of(kList, irs::StringListLayout::kNullElements));
-  EXPECT_EQ(nullptr, segment->field(kOther, irs::StringLayout::kNulls));
-  EXPECT_EQ(nullptr, segment->field(kList, irs::StringListLayout::kNulls));
-  EXPECT_EQ(nullptr, segment->field(kList, irs::StringListLayout::kStrings));
+  EXPECT_EQ(nullptr, segment->Field(kOther, irs::StringLayout::kNulls));
+  EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kNulls));
+  EXPECT_EQ(nullptr, segment->Field(kList, irs::StringListLayout::kStrings));
   EXPECT_EQ(
     irs::IndexFeatures::Ranges,
-    segment->field(kField, irs::JsonLayout::kNumbers)->meta().index_features);
+    segment->Field(kField, irs::JsonLayout::kNumbers)->meta().index_features);
 }
 
 TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
@@ -2756,12 +2609,11 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
                            TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(data_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = data_dir.Session();
     for (size_t segment = 0; segment != 2; ++segment) {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       {
-        auto doc = trx.Insert(false, kDocs);
+        auto doc = trx.Insert(kDocs);
         ASSERT_TRUE(doc);
         const auto d = doc.DocId();
         ASSERT_TRUE(doc.WithMemberDocs(
@@ -2793,31 +2645,33 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
             });
           }));
       }
-      ASSERT_TRUE(trx.Commit());
-      writer->RefreshCommit();
+      data_dir.Commit(writer);
     }
   }
 
-  auto reader = tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
+  auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::SegmentMeta index_segment;
-  const irs::SegmentWriterOptions options;
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_TRUE(MergeInto(dir, doc_map, index_segment, options));
-  auto segment = OpenMerged(dir, index_segment);
-  ASSERT_EQ(2 * kDocs, segment->docs_count());
+  const irs::SegmentWriterOptions options{};
+  irs::MergeWriter writer(dir.Directory(), options);
+  writer.Reset(reader);
+  const auto merged_segment =
+    writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged_segment.segment);
+  const auto segment_view = merged_segment.View();
+  const auto* segment = &segment_view;
+  ASSERT_EQ(2 * kDocs, segment->Docs());
 
-  const auto dicts = segment->fields(kField);
+  const auto dicts = segment->Fields(kField);
   ASSERT_EQ(irs::kDictMembers, dicts.size());
   for (const auto* dict : dicts) {
     EXPECT_EQ(irs::DictLayout::JsonList, dict->meta().dict.layout);
   }
   const auto docs_of = [&](irs::DictRef dict) {
     std::vector<irs::doc_id_t> docs;
-    const auto* terms = segment->field(kField, dict);
+    const auto* terms = segment->Field(kField, dict);
     EXPECT_NE(nullptr, terms);
     if (!terms) {
       return docs;
@@ -2848,33 +2702,29 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   tests::IndexDir data_dir{irs::DuckDBEngine::Instance().instance(),
                            TestEnv::MemoryRoot()};
   for (const auto layout : {irs::DictLayout::Bool, irs::DictLayout::Json}) {
-    auto writer = tests::IndexWriter::Make(
-      data_dir,
-      layout == irs::DictLayout::Bool ? tests::kOmCreate : tests::kOmAppend,
-      irs::tests::DefaultWriterOptions());
+    auto writer = data_dir.Session();
     {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       {
-        auto doc = trx.Insert(false, 1);
+        auto doc = trx.Insert(1);
         ASSERT_TRUE(doc);
         ASSERT_TRUE(
           doc.WithMemberDocs(kField, layout, [&](irs::MemberDocs& docs) {
             docs.Push(irs::DictMember::True, doc.DocId());
           }));
       }
-      ASSERT_TRUE(trx.Commit());
-      writer->RefreshCommit();
+      data_dir.Commit(writer);
     }
   }
-  auto reader = tests::OpenReader(data_dir, irs::tests::DefaultReaderOptions());
+  auto reader = data_dir.Read();
   ASSERT_EQ(2, reader.size());
 
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::SegmentMeta index_segment;
-  const irs::SegmentWriterOptions options;
-  auto doc_map = irs::MakeMergeDocMap(reader, irs::IResourceManager::gNoop);
-  ASSERT_SQL_ERROR(std::ignore = MergeInto(dir, doc_map, index_segment, options),
+  const irs::SegmentWriterOptions options{};
+  irs::MergeWriter writer(dir.Directory(), options);
+  writer.Reset(reader);
+  ASSERT_SQL_ERROR(writer.Flush(irs::NextSegmentId(dir.SegmentIds())),
                    ERRCODE_INDEX_CORRUPTED);
 }
 

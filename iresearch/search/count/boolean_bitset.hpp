@@ -37,10 +37,10 @@ namespace irs::count {
 template<typename Table>
 class BooleanBitset : public Root {
  public:
-  BooleanBitset(detail::BitsetBuckets&& buckets, const duckdb::InputFile& doc,
+  BooleanBitset(detail::BitsetBuckets&& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, Table table) noexcept
     : _buckets{std::move(buckets)},
-      _doc{&doc},
+      _doc{doc},
       _docs_count{docs_count},
       _table{table} {}
 
@@ -48,7 +48,7 @@ class BooleanBitset : public Root {
     constexpr auto kMin = detail::BitsetStorage::kMin;
     constexpr auto kBits = detail::BitsetStorage::kBits;
     if (!_built) {
-      _set = detail::BuildBitset(_buckets, *_doc, _docs_count);
+      _set = detail::BuildBitset(_buckets, _doc, _docs_count);
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;
@@ -105,7 +105,7 @@ template<>
 struct BitsetNode<count::Root::ptr> {
   template<typename P>
   static count::Root::ptr Make(BitsetBuckets&& buckets,
-                               const duckdb::InputFile& doc,
+                               const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {
     if (table != nullptr) {
       return memory::make_managed<count::BooleanBitset<TableFilter*>>(

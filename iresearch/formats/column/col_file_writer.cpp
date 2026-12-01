@@ -29,6 +29,7 @@
 #include <limits>
 #include <utility>
 
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -88,11 +89,11 @@ ColFileWriter::Output ColFileWriter::Finish() {
   return std::move(_out);
 }
 
-ColFileWriter::Output ColFileWriter::Finish(
-  format_utils::FooterWriter footer) {
+ColFileWriter::Finished ColFileWriter::Finish(
+  absl::FunctionRef<void(duckdb::BinarySerializer&)> footer) {
   Drain();
-  format_utils::WriteFooter(*_out, footer);
-  return std::move(_out);
+  const auto length = format_utils::WriteFooter(*_out, footer);
+  return {.out = std::move(_out), .footer = length};
 }
 
 void ColFileWriter::Drain() {

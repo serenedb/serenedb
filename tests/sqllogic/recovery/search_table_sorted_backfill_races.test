@@ -33,6 +33,10 @@ units
 
 
 statement ok
+SET sdb_faults = 'search_backfill_rewrites_all';
+
+
+statement ok
 SET sdb_faults = 'pause_search_backfill_before_swap';
 
 

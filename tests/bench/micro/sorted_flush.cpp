@@ -34,8 +34,8 @@
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
@@ -45,7 +45,7 @@
 #include <string_view>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 extern "C" int JemallocControl(const char* name, void* old_value,
@@ -225,19 +225,17 @@ void BM_Flush(benchmark::State& state) {
       irs::DuckDBEngine::Instance().instance(),
       absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_flush/",
                    dirs.fetch_add(1, std::memory_order_relaxed))};
-    irs::IndexWriterOptions options;
-    options.segment_memory_max = std::numeric_limits<size_t>::max();
-    options.column_options = [](irs::field_id) -> irs::ColumnOptions {
-      return {};
-    };
+    tests::IndexOptions options;
+    options.fields =
+      tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions {
+        return {};
+      });
     if (sorted) {
-      options.sort = spec;
+      options.sort = std::make_shared<const std::vector<irs::SortKey>>(spec);
     }
-    auto writer =
-      tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
     const auto begin = std::chrono::steady_clock::now();
+    auto trx = dir.Session(options);
     {
-      auto trx = writer->GetBatch();
       for (size_t first = 0; first < rows.size();
            first += STANDARD_VECTOR_SIZE) {
         const auto block = std::span{rows}.subspan(
@@ -253,14 +251,13 @@ void BM_Flush(benchmark::State& state) {
           tests::InsertField(doc, service);
           const BodyField body{.value = row.body};
           tests::InsertField(doc, body);
-          columns = doc.GetColWriter();
+          columns = doc.Columns();
         }
         AppendColumns(*columns, block, first);
       }
-      trx.Commit();
     }
     const auto inserted = std::chrono::steady_clock::now();
-    writer->RefreshCommit();
+    dir.Commit(trx);
     const auto flushed = std::chrono::steady_clock::now();
     insert_nanos += static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(inserted - begin)
@@ -270,12 +267,12 @@ void BM_Flush(benchmark::State& state) {
         .count());
     state.PauseTiming();
     peak_kb = std::max(peak_kb, StatusKb("VmHWM:") - base_kb);
-    const auto snapshot = writer->GetSnapshot();
-    if (snapshot.size() != 1 || snapshot.docs_count() != rows.size()) {
+    const auto snapshot = dir.Read();
+    if (snapshot.size() != 1 || snapshot.Docs() != rows.size()) {
       state.SkipWithError("the flush lost rows");
       return;
     }
-    bytes = snapshot[0].Meta().byte_size;
+    bytes = snapshot[0].Base().Bytes();
     state.ResumeTiming();
   }
   const auto per_iteration = [&](uint64_t nanos) {

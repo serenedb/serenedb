@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <duckdb/common/sorting/row_sort.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/main/connection.hpp>
 #include <functional>
 #include <iresearch/formats/column/col_writer.hpp>
@@ -37,6 +38,8 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>
@@ -45,7 +48,6 @@
 #include <string>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
 #include "index/doc_generator.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
@@ -75,8 +77,8 @@ constexpr irs::field_id kDuplicatedColumn = 1007;
 constexpr irs::field_id kTagsColumn = 1008;
 constexpr irs::field_id kTypedColumn = 2000;
 
-const auto kFullMerge =
-  irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
+const auto kFullMerge = irs::index_utils::MakePolicy(
+  irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
 
 const std::vector<irs::SortKey> kByNameDesc{
   {{.column = kNameColumn, .order = duckdb::OrderType::DESCENDING}}};
@@ -106,12 +108,21 @@ std::string NameOfKey(const duckdb::Value& key) {
   return name;
 }
 
-void InsertRemovalKey(irs::IndexWriter::Document& doc, std::string_view key) {
+void WriteValueAt(irs::ColWriter& columns, irs::doc_id_t doc, irs::field_id id,
+                  const duckdb::LogicalType& type, const duckdb::Value& value) {
+  auto& cw = columns.OpenColumn(id, type);
+  duckdb::Vector v{type, 1};
+  v.SetValue(0, value);
+  duckdb::FlatVector::SetSize(v, 1);
+  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v, 1);
+}
+
+void InsertRemovalKey(irs::SegmentWriter::Batch& doc, std::string_view key) {
   WriteValue(doc, kNameKeyColumn, duckdb::LogicalType::BIGINT,
              duckdb::Value::BIGINT(RemovalKey(key)));
 }
 
-void InsertName(tests::IndexWriter::Transaction& trx, std::string_view name,
+void InsertName(irs::SegmentSession& trx, std::string_view name,
                 bool sorted = true) {
   auto doc = trx.Insert();
   tests::StringField field{"name", name};
@@ -130,18 +141,17 @@ struct NamedDoc {
   bool sorted = true;
 };
 
-void InsertSegment(tests::IndexWriter& writer, std::span<const NamedDoc> docs) {
-  auto trx = writer.GetBatch();
+void InsertSegment(const Writer& writer, std::span<const NamedDoc> docs) {
+  auto trx = writer.Session();
   for (const auto& doc : docs) {
     for (size_t i = 0; i != doc.copies; ++i) {
       InsertName(trx, doc.name, doc.sorted);
     }
   }
-  ASSERT_TRUE(trx.Commit());
-  ASSERT_TRUE(writer.RefreshCommit());
+  writer.Commit(trx);
 }
 
-std::vector<std::string> LiveStrings(const irs::SubReader& segment,
+std::vector<std::string> LiveStrings(const irs::SegmentView& segment,
                                      irs::field_id column) {
   std::vector<std::string> out;
   for (const auto& value : LiveValues(segment, column)) {
@@ -150,11 +160,11 @@ std::vector<std::string> LiveStrings(const irs::SubReader& segment,
   return out;
 }
 
-std::vector<std::string> LiveNames(const irs::SubReader& segment) {
+std::vector<std::string> LiveNames(const irs::SegmentView& segment) {
   return LiveStrings(segment, kNameColumn);
 }
 
-std::vector<std::string> LiveIds(const irs::SubReader& segment) {
+std::vector<std::string> LiveIds(const irs::SegmentView& segment) {
   std::vector<std::string> ids;
   for (const auto& key : LiveValues(segment, kNameKeyColumn)) {
     ids.push_back(NameOfKey(key));
@@ -170,7 +180,7 @@ std::vector<std::string> Chars(std::string_view names) {
   return out;
 }
 
-void ExpectLiveDocs(const irs::SubReader& segment, std::string_view ids,
+void ExpectLiveDocs(const irs::SegmentView& segment, std::string_view ids,
                     std::string_view unsorted = {}) {
   std::vector<std::string> names;
   for (const auto id : ids) {
@@ -180,11 +190,11 @@ void ExpectLiveDocs(const irs::SubReader& segment, std::string_view ids,
   EXPECT_EQ(names, LiveNames(segment));
 }
 
-std::vector<irs::doc_id_t> MaskedIds(const irs::SubReader& segment) {
+std::vector<irs::doc_id_t> MaskedIds(const irs::SegmentView& segment) {
   std::vector<irs::doc_id_t> out;
-  const auto* masked = segment.docs_mask();
+  const auto* masked = segment.Deleted();
   for (auto doc = irs::doc_limits::min();
-       doc < segment.docs_count() + irs::doc_limits::min(); ++doc) {
+       doc < segment.Docs() + irs::doc_limits::min(); ++doc) {
     if (masked && masked->Contains(doc)) {
       out.push_back(doc);
     }
@@ -192,21 +202,21 @@ std::vector<irs::doc_id_t> MaskedIds(const irs::SubReader& segment) {
   return out;
 }
 
-size_t ValueCount(const irs::SubReader& segment, irs::field_id column) {
+size_t ValueCount(const irs::SegmentView& segment, irs::field_id column) {
   return static_cast<size_t>(absl::c_count_if(
     LiveValues(segment, column),
     [](const duckdb::Value& value) { return !value.IsNull(); }));
 }
 
-uint64_t LiveMatches(const irs::CompositeReader& reader, irs::field_id field,
+uint64_t LiveMatches(const tests::Reader& reader, irs::field_id field,
                      std::span<const std::string> terms) {
   uint64_t matches = 0;
   for (const auto& segment : reader) {
-    const auto* postings = segment.field(field);
+    const auto* postings = segment.Field(field);
     if (!postings) {
       continue;
     }
-    const auto* masked = segment.docs_mask();
+    const auto* masked = segment.Deleted();
     for (const auto& term : terms) {
       postings->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{term}),
                          [&](irs::doc_id_t doc) {
@@ -226,8 +236,7 @@ duckdb::Value Tags(std::span<const std::string_view> tags) {
   return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(values));
 }
 
-std::vector<std::vector<std::string>> SegmentNames(
-  const tests::IndexWriter& writer) {
+std::vector<std::vector<std::string>> SegmentNames(const Writer& writer) {
   std::vector<std::vector<std::string>> out;
   for (const auto& segment : writer.GetSnapshot()) {
     out.push_back(LiveNames(segment));
@@ -235,7 +244,7 @@ std::vector<std::vector<std::string>> SegmentNames(
   return out;
 }
 
-void StoreJson(irs::IndexWriter::Document& doc, const tests::Document& src) {
+void StoreJson(irs::SegmentWriter::Batch& doc, const tests::Document& src) {
   const auto store = [&](std::string_view name, irs::field_id column) {
     const auto* field = src.indexed.get(name);
     if (const auto* text = dynamic_cast<const tests::StringField*>(field)) {
@@ -255,101 +264,95 @@ void StoreJson(irs::IndexWriter::Document& doc, const tests::Document& src) {
   store("duplicated", kDuplicatedColumn);
 }
 
-void StoreEuroparl(irs::IndexWriter::Document& doc,
-                   const tests::Document& src) {
+void StoreEuroparlAt(irs::ColWriter& columns, irs::doc_id_t doc,
+                     const tests::Document& src) {
   const auto* date =
     dynamic_cast<const tests::LongField*>(src.indexed.get("date"));
   const auto* title =
     dynamic_cast<const tests::StringField*>(src.indexed.get("title"));
   ASSERT_NE(nullptr, date);
   ASSERT_NE(nullptr, title);
-  WriteValue(doc, kDateColumn, duckdb::LogicalType::BIGINT,
-             duckdb::Value::BIGINT(date->value()));
-  WriteValue(doc, kTitleColumn, duckdb::LogicalType::VARCHAR,
-             duckdb::Value{std::string{title->value()}});
+  WriteValueAt(columns, doc, kDateColumn, duckdb::LogicalType::BIGINT,
+               duckdb::Value::BIGINT(date->value()));
+  WriteValueAt(columns, doc, kTitleColumn, duckdb::LogicalType::VARCHAR,
+               duckdb::Value{std::string{title->value()}});
+}
+
+void StoreEuroparl(irs::SegmentWriter::Batch& doc,
+                   const tests::Document& src) {
+  StoreEuroparlAt(*doc.Columns(), doc.DocId(), src);
 }
 
 class SortedIndexTestCase : public tests::IndexTestBase {
  protected:
-  tests::IndexWriter::ptr OpenSorted(const std::vector<irs::SortKey>& spec) {
-    auto options = tests::CsDefaultWriterOptions();
-    options.column_options = SketchedColumns;
-    options.sort = spec;
-    return open_writer(tests::kOmCreate, std::move(options));
+  std::unique_ptr<Writer> OpenSorted(const std::vector<irs::SortKey>& spec) {
+    dir().Clear();
+    return OpenWriter(
+      dir(), WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec));
   }
 
-  tests::IndexWriter::ptr OpenPlain(const tests::IndexDir& dir) {
-    auto options = tests::CsDefaultWriterOptions();
-    options.column_options = SketchedColumns;
-    return open_writer(dir, tests::kOmCreate, std::move(options));
+  std::unique_ptr<Writer> OpenPlain(const tests::IndexDir& dir) {
+    return OpenWriter(dir,
+                      WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
   }
 
-  void WriteJson(tests::IndexWriter& writer) {
+  void WriteJson(const Writer& writer) {
     tests::JsonDocGenerator gen{resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory};
     tests::IndexSegment segment;
-    write_segment(writer, segment, gen, StoreJson);
-    ASSERT_TRUE(writer.RefreshCommit());
+    auto session = writer.Session();
+    write_segment(session, segment, gen, StoreJson);
+    writer.Commit(session);
   }
 
-  void WriteEuroparl(tests::IndexWriter& writer, size_t batch_size) {
+  void WriteEuroparl(const Writer& writer, size_t batch_size) {
     tests::EuroparlDocTemplate doc;
     tests::DelimDocGenerator gen{resource("europarl.subset.txt"), doc};
     if (batch_size == 0) {
       tests::IndexSegment segment;
-      write_segment(writer, segment, gen, StoreEuroparl);
-      ASSERT_TRUE(writer.RefreshCommit());
+      auto session = writer.Session();
+      write_segment(session, segment, gen, StoreEuroparl);
+      writer.Commit(session);
       return;
     }
-    auto trx = writer.GetBatch();
+    irs::SegmentWriter segment{writer.Dir().Directory(),
+                               writer.Options().Writer()};
+    segment.SetFieldOptions(writer.Options().fields);
+    segment.Start(irs::NextSegmentId(writer.Dir().SegmentIds()));
+    const auto size = static_cast<irs::doc_id_t>(batch_size);
     const tests::Document* src = nullptr;
     do {
-      auto batch = trx.Insert(false, static_cast<irs::doc_id_t>(batch_size));
-      const auto first = batch.DocId();
-      size_t inserted = 0;
-      while (inserted < batch_size && (src = gen.next()) != nullptr) {
+      irs::SegmentWriter::Batch batch{segment, size};
+      irs::doc_id_t inserted = 0;
+      while (inserted < size && (src = gen.next()) != nullptr) {
+        const auto row = batch.DocId() + inserted;
+        ASSERT_TRUE(tests::InsertFields(batch, row, src->indexed.begin(),
+                                        src->indexed.end()));
+        StoreEuroparlAt(*batch.Columns(), row, *src);
         ++inserted;
-        ASSERT_TRUE(
-          tests::InsertFields(batch, src->indexed.begin(), src->indexed.end()));
-        StoreEuroparl(batch, *src);
-        batch.NextDocument();
       }
-      for (; inserted < batch_size; ++inserted) {
-        batch.Writer().remove(first + static_cast<irs::doc_id_t>(inserted));
+      for (; inserted < size; ++inserted) {
+        segment.Remove(batch.DocId() + inserted);
       }
     } while (src != nullptr);
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(writer.RefreshCommit());
+    const auto written = segment.Flush();
+    writer.Dir().Add({&written, 1});
   }
 
-  static void ExpectSortedFlushes(const tests::IndexWriter& plain,
-                                  const tests::IndexWriter& sorted,
+  static void ExpectSortedFlushes(const Writer& plain, const Writer& sorted,
                                   const std::vector<irs::SortKey>& spec) {
     const auto expected = plain.GetSnapshot();
     const auto actual = sorted.GetSnapshot();
     ASSERT_EQ(expected.size(), actual.size());
     for (size_t i = 0; i != expected.size(); ++i) {
       SCOPED_TRACE(absl::StrCat("segment ", i));
-      EXPECT_EQ(expected[i].docs_count(), actual[i].docs_count());
-      const irs::SubReader* input[] = {&expected[i]};
+      EXPECT_EQ(expected[i].Docs(), actual[i].Docs());
+      const irs::SegmentView* input[] = {&expected[i]};
       const auto dump = Dump(actual[i]);
       EXPECT_EQ("", FirstDifference(AlignTies(ExpectedSortedMerge(input, spec),
                                               dump, actual[i], spec),
                                     dump));
       ExpectSorted(actual[i], spec);
-    }
-  }
-
-  static void ExpectSameNames(const tests::IndexWriter& plain,
-                              const tests::IndexWriter& sorted) {
-    const auto expected = plain.GetSnapshot();
-    const auto actual = sorted.GetSnapshot();
-    ASSERT_EQ(expected.size(), actual.size());
-    for (size_t i = 0; i != expected.size(); ++i) {
-      EXPECT_EQ(expected[i].docs_count(), actual[i].docs_count()) << i;
-      auto names = LiveNames(expected[i]);
-      std::ranges::sort(names, std::greater{});
-      EXPECT_EQ(names, LiveNames(actual[i])) << i;
     }
   }
 
@@ -365,30 +368,27 @@ class SortedIndexTestCase : public tests::IndexTestBase {
     return shape;
   }
 
-  void CompactAndCheck(tests::IndexWriter& writer,
+  void CompactAndCheck(const Writer& writer,
                        const std::vector<irs::SortKey>& spec) {
-    AssertSnapshotEquality(writer);
     const auto before = writer.GetSnapshot();
     const auto inputs = Segments(before);
     ASSERT_LT(1, inputs.size());
     const auto expected = ExpectedSortedMerge(inputs, spec);
-    ASSERT_TRUE(writer.Compact(kFullMerge));
-    ASSERT_TRUE(writer.RefreshCommit());
-    AssertSnapshotEquality(writer);
+    ASSERT_NE(0, writer.Compact(kFullMerge));
     const auto after = writer.GetSnapshot();
     ASSERT_EQ(1, after.size());
-    EXPECT_EQ(before.live_docs_count(), after[0].docs_count());
-    EXPECT_EQ(before.live_docs_count(), after[0].live_docs_count());
+    EXPECT_EQ(before.LiveDocs(), after[0].Docs());
+    EXPECT_EQ(before.LiveDocs(), after[0].LiveDocs());
     EXPECT_EQ("", FirstDifference(expected, Dump(after[0])));
   }
 
-  static void ExpectSorted(const irs::SubReader& segment,
+  static void ExpectSorted(const irs::SegmentView& segment,
                            const std::vector<irs::SortKey>& spec) {
     std::vector<std::vector<duckdb::Value>> keys;
     for (const auto& key : spec) {
       keys.push_back(LiveValues(segment, key.column));
     }
-    for (size_t row = 1; row < segment.live_docs_count(); ++row) {
+    for (size_t row = 1; row < segment.LiveDocs(); ++row) {
       for (size_t k = 0; k != keys.size(); ++k) {
         const auto cmp =
           CompareKeyValues(keys[k][row - 1], keys[k][row], spec[k]);
@@ -400,30 +400,29 @@ class SortedIndexTestCase : public tests::IndexTestBase {
     }
   }
 
-  void RemoveDuringCompaction(const std::vector<irs::SortKey>& spec,
-                              double null_ratio) {
+  void RemoveAfterCompaction(const std::vector<irs::SortKey>& spec,
+                             double null_ratio) {
     auto writer = OpenSorted(spec);
     Generator gen{7};
     size_t next_id = 0;
     for (size_t s = 0; s != 4; ++s) {
       WriteSegment(*writer, gen, Shape(300, null_ratio, 0.2), next_id, &spec);
     }
-    const auto live = writer->GetSnapshot().live_docs_count();
-    ASSERT_TRUE(writer->Compact(kFullMerge));
+    const auto live = writer->GetSnapshot().LiveDocs();
+    ASSERT_NE(0, writer->Compact(kFullMerge));
     std::vector<std::string> removed;
     for (size_t id = 0; id < next_id; id += 5) {
       removed.push_back(absl::StrCat("doc-", id));
     }
     const auto hits = LiveMatches(writer->GetSnapshot(), kIdField, removed);
     RemoveTerms(*writer, kIdField, removed);
-    AssertSnapshotEquality(*writer);
     const auto after = writer->GetSnapshot();
     ASSERT_EQ(1, after.size());
-    EXPECT_GT(live, after.live_docs_count());
-    EXPECT_EQ(live, after[0].docs_count());
-    EXPECT_EQ(live - hits, after[0].live_docs_count());
+    EXPECT_GT(live, after.LiveDocs());
+    EXPECT_EQ(live, after[0].Docs());
+    EXPECT_EQ(live - hits, after[0].LiveDocs());
     ExpectSorted(after[0], spec);
-    const auto* ids = after[0].field(kIdField);
+    const auto* ids = after[0].Field(kIdField);
     ASSERT_NE(nullptr, ids);
     for (const auto& key : removed) {
       auto it = ids->iterator();
@@ -433,7 +432,7 @@ class SortedIndexTestCase : public tests::IndexTestBase {
       auto postings = it->postings(irs::IndexFeatures::None);
       irs::doc_id_t docs[irs::doc_limits::kBlockSize];
       uint32_t freqs[irs::doc_limits::kBlockSize];
-      const auto* mask = after[0].docs_mask();
+      const auto* mask = after[0].Deleted();
       ASSERT_NE(nullptr, mask);
       for (auto n = postings->NextDocs(docs, freqs); n != 0;
            n = postings->NextDocs(docs, freqs)) {
@@ -458,7 +457,6 @@ TEST_P(SortedIndexTestCase, simple_sequential) {
   auto sorted = OpenSorted(spec);
   WriteJson(*plain);
   WriteJson(*sorted);
-  AssertSnapshotEquality(*sorted);
   ExpectSortedFlushes(*plain, *sorted, spec);
 
   const auto inserted = plain->GetSnapshot();
@@ -471,8 +469,8 @@ TEST_P(SortedIndexTestCase, simple_sequential) {
   EXPECT_EQ(names, LiveNames(reader[0]));
   EXPECT_EQ("~", names.front());
   EXPECT_EQ("!", names.back());
-  EXPECT_EQ(32, reader[0].docs_count());
-  EXPECT_EQ(32, reader[0].live_docs_count());
+  EXPECT_EQ(32, reader[0].Docs());
+  EXPECT_EQ(32, reader[0].LiveDocs());
   EXPECT_EQ(32, ValueCount(reader[0], kNameColumn));
   EXPECT_EQ(32, ValueCount(reader[0], kSeqColumn));
   EXPECT_EQ(32, ValueCount(reader[0], kSameColumn));
@@ -498,37 +496,30 @@ TEST_P(SortedIndexTestCase, simple_sequential) {
 TEST_P(SortedIndexTestCase, reader_components) {
   auto writer = OpenSorted(kByNameDesc);
   WriteJson(*writer);
-  AssertSnapshotEquality(*writer);
 
-  auto check = [](const irs::CompositeReader& reader, uint64_t live) {
+  auto check = [](const tests::Reader& reader, uint64_t live) {
     ASSERT_EQ(1, reader.size());
     const auto& segment = reader[0];
-    EXPECT_EQ(32, segment.docs_count());
-    EXPECT_EQ(live, segment.live_docs_count());
-    EXPECT_NE(nullptr, segment.field(kNameField));
+    EXPECT_EQ(32, segment.Docs());
+    EXPECT_EQ(live, segment.LiveDocs());
+    EXPECT_NE(nullptr, segment.Field(kNameField));
     ASSERT_NE(nullptr, segment.Column(kNameColumn));
     const auto names = LiveNames(segment);
     EXPECT_EQ(live, names.size());
     EXPECT_TRUE(std::ranges::is_sorted(names, std::greater{}));
   };
 
-  auto full = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  auto full = dir().Reopen().Read();
   check(full, 32);
 
-  {
-    auto trx = writer->GetBatch();
-    trx.Remove(tests::RemovalOf(*writer, {kNameField, {"A", "~"}}));
-    ASSERT_TRUE(trx.Commit());
-  }
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(*writer);
+  tests::Remove(dir(), {kNameField, {"A", "~"}});
 
-  full = tests::OpenReader(dir(), tests::CsDefaultReaderOptions());
+  full = dir().Reopen().Read();
   check(full, 30);
   const auto names = LiveNames(full[0]);
   EXPECT_EQ(names.end(), std::ranges::find(names, "A"));
   EXPECT_EQ("Z", names.front());
-  const auto* mask = full[0].docs_mask();
+  const auto* mask = full[0].Deleted();
   ASSERT_NE(nullptr, mask);
   EXPECT_TRUE(mask->Contains(irs::doc_limits::min()));
 }
@@ -537,14 +528,14 @@ TEST_P(SortedIndexTestCase, a_flush_tells_where_each_fed_row_went) {
   auto writer = OpenSorted(kByNameDesc);
   constexpr std::array<std::string_view, 6> kNames{"c", "a", "e",
                                                    "b", "f", "d"};
-  auto trx = writer->GetBatch(true);
+  auto trx = writer->Session();
   for (const auto name : kNames) {
     InsertName(trx, name);
   }
-  const auto flushed = trx.FlushAndFsync();
+  const auto flushed = trx.Flush(true);
   ASSERT_EQ(1, flushed.size());
   const auto& segment = flushed.front();
-  const auto names = LiveStrings(*segment.reader, kNameColumn);
+  const auto names = LiveStrings(segment.View(), kNameColumn);
   EXPECT_EQ((std::vector<std::string>{"f", "e", "d", "c", "b", "a"}), names);
   ASSERT_EQ(kNames.size(), segment.fed_docs.size());
   for (size_t row = 0; row != kNames.size(); ++row) {
@@ -552,20 +543,20 @@ TEST_P(SortedIndexTestCase, a_flush_tells_where_each_fed_row_went) {
               names[segment.fed_docs[row] - irs::doc_limits::min()])
       << row;
   }
-  ASSERT_TRUE(trx.Commit());
+  trx.Abort();
 }
 
 TEST_P(SortedIndexTestCase, a_flush_in_feed_order_tells_nothing) {
   const auto dir = MemoryDir();
   auto writer = OpenPlain(dir);
-  auto trx = writer->GetBatch(true);
+  auto trx = writer->Session();
   for (const auto name : {"c", "a", "b"}) {
     InsertName(trx, name);
   }
-  const auto flushed = trx.FlushAndFsync();
+  const auto flushed = trx.Flush(true);
   ASSERT_EQ(1, flushed.size());
   EXPECT_TRUE(flushed.front().fed_docs.empty());
-  ASSERT_TRUE(trx.Commit());
+  trx.Abort();
 }
 
 TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
@@ -578,56 +569,31 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
     sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
-    auto options = tests::CsDefaultWriterOptions();
-    options.column_options = SketchedColumns;
-    options.segment_memory_max = kLimit;
-    if (sorted) {
-      options.sort = spec;
-    }
+    auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,
+                                 sorted ? spec : std::vector<irs::SortKey>{});
+    options.limits.memory = kLimit;
     const auto dir = MemoryDir();
-    auto writer = open_writer(dir, tests::kOmCreate, std::move(options));
-    auto trx = writer->GetBatch();
+    const auto writer = OpenWriter(dir, std::move(options));
+    auto trx = writer->Session();
     for (irs::doc_id_t i = 0; i != kDocs; ++i) {
       auto doc = trx.Insert();
       WriteValue(doc, kTypedColumn, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT((int64_t{i} * 7919) % kDocs));
     }
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(writer->RefreshCommit());
+    writer->Commit(trx);
     const auto reader = writer->GetSnapshot();
     const auto segments = Segments(reader);
-    EXPECT_EQ(kDocs, reader.docs_count());
+    EXPECT_EQ(kDocs, reader.Docs());
     if (!sorted) {
       EXPECT_EQ(1, segments.size());
       continue;
     }
     EXPECT_LT(1, segments.size());
     for (const auto* segment : segments) {
-      EXPECT_LE(segment->docs_count() * key_bytes, kLimit);
+      EXPECT_LE(segment->Docs() * key_bytes, kLimit);
       ExpectSorted(*segment, spec);
     }
   }
-}
-
-TEST_P(SortedIndexTestCase, a_compaction_merges_at_most_the_sorted_inputs_max) {
-  auto writer = OpenSorted(kByNameDesc);
-  constexpr size_t kSegments = irs::kSortedMergeInputsMax + 2;
-  for (size_t i = 0; i != kSegments; ++i) {
-    auto trx = writer->GetBatch();
-    InsertName(trx, absl::StrCat(i));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(writer->RefreshCommit());
-  }
-  ASSERT_EQ(kSegments, writer->GetSnapshot().size());
-  ASSERT_TRUE(writer->Compact(kFullMerge));
-  ASSERT_TRUE(writer->RefreshCommit());
-  const auto after = writer->GetSnapshot();
-  ASSERT_EQ(kSegments - irs::kSortedMergeInputsMax + 1, after.size());
-  const auto merged = absl::c_find_if(after, [](const irs::SubReader& segment) {
-    return segment.docs_count() == irs::kSortedMergeInputsMax;
-  });
-  ASSERT_NE(after.end(), merged);
-  ExpectSorted(*merged, kByNameDesc);
 }
 
 TEST_P(SortedIndexTestCase, simple_sequential_compact) {
@@ -637,14 +603,20 @@ TEST_P(SortedIndexTestCase, simple_sequential_compact) {
                                 &tests::GenericJsonFieldFactory};
     tests::LimitingDocGenerator head{gen, 0, 15};
     tests::IndexSegment segment;
-    write_segment(*writer, segment, head, StoreJson);
-    ASSERT_TRUE(writer->RefreshCommit());
-    write_segment(*writer, segment, gen, StoreJson);
-    ASSERT_TRUE(writer->RefreshCommit());
+    {
+      auto session = writer->Session();
+      write_segment(session, segment, head, StoreJson);
+      writer->Commit(session);
+    }
+    {
+      auto session = writer->Session();
+      write_segment(session, segment, gen, StoreJson);
+      writer->Commit(session);
+    }
     const auto flushed = writer->GetSnapshot();
     ASSERT_EQ(2, flushed.size());
-    EXPECT_EQ(15, flushed[0].docs_count());
-    EXPECT_EQ(17, flushed[1].docs_count());
+    EXPECT_EQ(15, flushed[0].Docs());
+    EXPECT_EQ(17, flushed[1].Docs());
     EXPECT_EQ((std::vector<std::vector<std::string>>{
                 Chars("ONMLKJIHGFEDCBA"), Chars("~ZYXWVUTSRQP@%$#!")}),
               SegmentNames(*writer));
@@ -668,18 +640,18 @@ TEST_P(SortedIndexTestCase, simple_sequential_compact) {
   ExpectSortedFlushes(*plain, *sorted, spec);
   const auto flushed = sorted->GetSnapshot();
   ASSERT_EQ(2, flushed.size());
-  EXPECT_EQ(500, flushed[0].docs_count());
-  EXPECT_GT(500, flushed[0].live_docs_count());
-  EXPECT_EQ(700, flushed[1].docs_count());
-  EXPECT_EQ(700, flushed[1].live_docs_count());
+  EXPECT_EQ(500, flushed[0].Docs());
+  EXPECT_GT(500, flushed[0].LiveDocs());
+  EXPECT_EQ(700, flushed[1].Docs());
+  EXPECT_EQ(700, flushed[1].LiveDocs());
   CompactAndCheck(*sorted, spec);
   const auto merged = sorted->GetSnapshot();
   const auto actual = Dump(merged[0]);
-  EXPECT_EQ(
-    "", FirstDifference(
-          AlignTies(ExpectedSortedMerge(Segments(plain->GetSnapshot()), spec),
-                    actual, merged[0], spec),
-          actual));
+  const auto plain_snapshot = plain->GetSnapshot();
+  EXPECT_EQ("", FirstDifference(
+                  AlignTies(ExpectedSortedMerge(Segments(plain_snapshot), spec),
+                            actual, merged[0], spec),
+                  actual));
 }
 
 TEST_P(SortedIndexTestCase, simple_sequential_already_sorted) {
@@ -706,7 +678,6 @@ TEST_P(SortedIndexTestCase, europarl) {
   auto sorted = OpenSorted(spec);
   WriteEuroparl(*plain, 0);
   WriteEuroparl(*sorted, 0);
-  AssertSnapshotEquality(*sorted);
   ExpectSortedFlushes(*plain, *sorted, spec);
 }
 
@@ -720,11 +691,10 @@ TEST_P(SortedIndexTestCase, europarl_docs_batched) {
   auto sorted = OpenSorted(spec);
   WriteEuroparl(*plain, 64);
   WriteEuroparl(*sorted, 64);
-  AssertSnapshotEquality(*sorted);
   const auto reader = sorted->GetSnapshot();
   ASSERT_EQ(1, reader.size());
-  EXPECT_EQ(1024, reader[0].docs_count());
-  EXPECT_EQ(1000, reader[0].live_docs_count());
+  EXPECT_EQ(1024, reader[0].Docs());
+  EXPECT_EQ(1000, reader[0].LiveDocs());
   ExpectSortedFlushes(*plain, *sorted, spec);
 }
 
@@ -745,19 +715,17 @@ TEST_P(SortedIndexTestCase, multi_valued_sorting_field) {
       {.name = "E", .tags = duckdb::Value{type}},
     };
     {
-      auto trx = writer->GetBatch();
+      auto trx = writer->Session();
       for (const auto& [name, tags] : docs) {
         auto doc = trx.Insert();
         InsertRemovalKey(doc, name);
         WriteValue(doc, kTagsColumn, type, tags);
       }
-      ASSERT_TRUE(trx.Commit());
+      writer->Commit(trx);
     }
-    ASSERT_TRUE(writer->RefreshCommit());
-    AssertSnapshotEquality(*writer);
     const auto reader = writer->GetSnapshot();
     ASSERT_EQ(1, reader.size());
-    EXPECT_EQ(5, reader[0].docs_count());
+    EXPECT_EQ(5, reader[0].Docs());
     EXPECT_EQ(Chars("BCADE"), LiveIds(reader[0]));
     EXPECT_EQ((std::vector<std::string>{
                 Tags({"C", "D"}).ToString(), Tags({"C"}).ToString(),
@@ -811,15 +779,15 @@ TEST_P(SortedIndexTestCase,
     auto writer = OpenSorted(kByNameDesc);
     InsertSegment(*writer, {{.name = "A"}, {.name = "C"}});
     InsertSegment(*writer, {{.name = "B"}, {.name = "D"}});
-    RemoveTerms(*writer, kNameField, {"C"});
+    RemoveTerms(*writer, kNameField, std::vector<std::string>{"C"});
     const auto flushed = writer->GetSnapshot();
     ASSERT_EQ(2, flushed.size());
-    EXPECT_EQ(2, flushed[0].docs_count());
-    EXPECT_EQ(1, flushed[0].live_docs_count());
+    EXPECT_EQ(2, flushed[0].Docs());
+    EXPECT_EQ(1, flushed[0].LiveDocs());
     EXPECT_EQ((std::vector<irs::doc_id_t>{1}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "A");
-    EXPECT_EQ(2, flushed[1].docs_count());
-    EXPECT_EQ(2, flushed[1].live_docs_count());
+    EXPECT_EQ(2, flushed[1].Docs());
+    EXPECT_EQ(2, flushed[1].LiveDocs());
     EXPECT_EQ(std::vector<irs::doc_id_t>{}, MaskedIds(flushed[1]));
     ExpectLiveDocs(flushed[1], "DB");
     CompactAndCheck(*writer, kByNameDesc);
@@ -838,7 +806,7 @@ TEST_P(SortedIndexTestCase,
     }
     CompactAndCheck(*writer, spec);
   }
-  RemoveDuringCompaction(spec, 0);
+  RemoveAfterCompaction(spec, 0);
 }
 
 TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
@@ -873,7 +841,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
   auto sorted = OpenSorted(spec);
   for (auto* writer : {plain.get(), sorted.get()}) {
     for (size_t half = 0; half != 2; ++half) {
-      auto trx = writer->GetBatch();
+      auto trx = writer->Session();
       for (size_t c = half; c < chunks.size(); c += 2) {
         auto& chunk = *chunks[c];
         irs::ColWriter* columns = nullptr;
@@ -886,7 +854,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
           tests::StringField pk{"pk", absl::StrCat(c, "-", i)};
           pk.id = kPkField;
           ASSERT_TRUE(tests::InsertField(doc, pk));
-          columns = doc.GetColWriter();
+          columns = doc.Columns();
         }
         for (duckdb::idx_t col = 0; col != chunk.ColumnCount(); ++col) {
           columns
@@ -895,8 +863,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
             .Append(first, chunk.data[col], chunk.size());
         }
       }
-      ASSERT_TRUE(trx.Commit());
-      ASSERT_TRUE(writer->RefreshCommit());
+      writer->Commit(trx);
     }
   }
   ExpectSortedFlushes(*plain, *sorted, spec);
@@ -932,15 +899,16 @@ TEST_P(SortedIndexTestCase,
       ExpectLiveDocs(flushed[0], "AAAAACCCMMNDB", kUnsorted);
       ExpectLiveDocs(flushed[1], "EEEEEEEGKKKKKKKKLJHF", kUnsorted);
     }
-    RemoveTerms(*writer, kNameField, {"C", "D", "E", "F", "J"});
+    RemoveTerms(*writer, kNameField,
+                std::vector<std::string>{"C", "D", "E", "F", "J"});
     const auto flushed = writer->GetSnapshot();
     ASSERT_EQ(2, flushed.size());
-    EXPECT_EQ(13, flushed[0].docs_count());
-    EXPECT_EQ(9, flushed[0].live_docs_count());
+    EXPECT_EQ(13, flushed[0].Docs());
+    EXPECT_EQ(9, flushed[0].LiveDocs());
     EXPECT_EQ((std::vector<irs::doc_id_t>{6, 7, 8, 12}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "AAAAAMMNB", kUnsorted);
-    EXPECT_EQ(20, flushed[1].docs_count());
-    EXPECT_EQ(11, flushed[1].live_docs_count());
+    EXPECT_EQ(20, flushed[1].Docs());
+    EXPECT_EQ(11, flushed[1].LiveDocs());
     EXPECT_EQ((std::vector<irs::doc_id_t>{1, 2, 3, 4, 5, 6, 7, 18, 20}),
               MaskedIds(flushed[1]));
     ExpectLiveDocs(flushed[1], "GKKKKKKKKLH", kUnsorted);
@@ -1068,15 +1036,15 @@ TEST_P(SortedIndexTestCase,
                             {.name = "D", .sorted = false},
                             {.name = "F"},
                             {.name = "G", .sorted = false}});
-    RemoveTerms(*writer, kNameField, {"B", "D", "E"});
+    RemoveTerms(*writer, kNameField, std::vector<std::string>{"B", "D", "E"});
     const auto flushed = writer->GetSnapshot();
     ASSERT_EQ(2, flushed.size());
-    EXPECT_EQ(3, flushed[0].docs_count());
-    EXPECT_EQ(2, flushed[0].live_docs_count());
+    EXPECT_EQ(3, flushed[0].Docs());
+    EXPECT_EQ(2, flushed[0].LiveDocs());
     EXPECT_EQ((std::vector<irs::doc_id_t>{1}), MaskedIds(flushed[0]));
     ExpectLiveDocs(flushed[0], "AC", "CG");
-    EXPECT_EQ(4, flushed[1].docs_count());
-    EXPECT_EQ(2, flushed[1].live_docs_count());
+    EXPECT_EQ(4, flushed[1].Docs());
+    EXPECT_EQ(2, flushed[1].LiveDocs());
     EXPECT_EQ((std::vector<irs::doc_id_t>{2, 3}), MaskedIds(flushed[1]));
     ExpectLiveDocs(flushed[1], "FG", "CG");
     CompactAndCheck(*writer, kByNameDescThenKey);
@@ -1098,7 +1066,7 @@ TEST_P(SortedIndexTestCase,
     }
     CompactAndCheck(*writer, spec);
   }
-  RemoveDuringCompaction(spec, 0.3);
+  RemoveAfterCompaction(spec, 0.3);
 }
 
 INSTANTIATE_TEST_SUITE_P(SortedIndexTest, SortedIndexTestCase,

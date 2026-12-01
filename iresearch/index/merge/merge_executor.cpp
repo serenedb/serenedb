@@ -37,6 +37,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -181,45 +183,35 @@ bool ExecuteMerge(MergePlan& plan) {
   return !run.Failed();
 }
 
-WrittenSegment MergeSegments(duckdb::DatabaseInstance& db,
-                             duckdb::FileSystem& fs, std::string_view root,
-                             MergeDocMap& doc_map, SegmentMeta& segment,
+WrittenSegment MergeSegments(std::shared_ptr<const SegmentDirectory> directory,
+                             uint64_t id, MergeDocMap& doc_map,
                              const SegmentWriterOptions& options,
                              duckdb::shared_ptr<duckdb::DedicatedPool> pool,
                              const MergeProgress& progress,
-                             const AnnBuildEnv* env, MergeProfile* profile,
-                             bool presorted) {
-  auto tracker =
-    std::make_shared<FileTracker>(fs, root, segment.name, 0, options.released);
+                             MergeProfile* profile, bool presorted) {
+  FileTracker tracker{directory->Fs(), directory->Root(), FileName(id), 0,
+                      directory->Released()};
   bool merged = false;
-  absl::Cleanup invalidate = [&]() noexcept {
+  absl::Cleanup remove = [&]() noexcept {
     if (!merged) [[unlikely]] {
-      tracker->Remove();
-      segment.kinds = 0;
-      static_cast<SegmentInfo&>(segment) = SegmentInfo{};
+      tracker.Remove();
     }
   };
-  MergePlan plan{*tracker,     doc_map,
-                 segment,      options.scorer,
-                 db,           options.field_options,
-                 progress,     env,
-                 options.sort, options.hnsw_bases,
-                 presorted};
+  MergePlan plan{directory, tracker, doc_map, options, progress, presorted};
   absl::Cleanup report = [&plan, profile]() noexcept {
     if (profile) {
       *profile = plan.Profile();
     }
   };
-  merged = plan.Prepare(std::move(pool)) && ExecuteMerge(plan);
-  if (!merged) {
+  if (!plan.Prepare(std::move(pool)) || !ExecuteMerge(plan)) {
     return {};
   }
-  return {
-    .files = std::move(tracker),
-    .inputs = plan.TakeInputs(),
-    .decoded = options.record_decoded_sizes ? plan.DecodedColumns()
-                                            : std::vector<ColumnBytes>{},
+  WrittenSegment written{
+    .segment = OpenWritten(directory, tracker, id, plan.Docs(),
+                           plan.TakeColumns(), plan.TakeInputs(), {}),
   };
+  merged = true;
+  return written;
 }
 
 }  // namespace irs

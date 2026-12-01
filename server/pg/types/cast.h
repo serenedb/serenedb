@@ -59,8 +59,7 @@ bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, T>(
     source, result, count, [&](duckdb::string_t text) -> std::optional<T> {
       T value{};
-      auto error =
-        Parse(std::string_view{text.GetData(), text.GetSize()}, value);
+      auto error = Parse(text.AsView(), value);
       if (!error) {
         return value;
       }

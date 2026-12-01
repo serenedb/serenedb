@@ -33,8 +33,8 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_reader.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
@@ -155,25 +155,14 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
  protected:
   // Norms share the columnstore-wide `row_group_size`, so shrinking that is
   // how a test forces multi-RG shapes without needing 100K docs.
-  irs::IndexWriterOptions MakeOpts(irs::Scorer* scorer,
-                                   uint32_t norm_rgs = 122880) {
-    auto opts = irs::tests::DefaultWriterOptions();
-    opts.reader_options.scorer = scorer;
-    opts.row_group_size = norm_rgs;
-    opts.norm_column_id = [next = std::make_shared<std::atomic<irs::field_id>>(
-                             0)](irs::field_id) -> irs::field_id {
-      return next->fetch_add(1, std::memory_order_relaxed);
-    };
-    return opts;
-  }
-
-  irs::IndexReaderOptions MakeReaderOpts(irs::Scorer* scorer) {
-    return irs::IndexReaderOptions{.scorer = scorer};
+  tests::IndexOptions MakeOpts(irs::Scorer* scorer,
+                               uint32_t norm_rgs = 122880) {
+    return {.scorer = scorer, .fields = tests::FieldOptions({}, norm_rgs)};
   }
 
   // doc with one NormField "body" of `count` tokens + a unique id.
   // tf("x") == dl == count.
-  bool InsertNormDoc(tests::IndexWriter& writer, std::string_view id_value,
+  bool InsertNormDoc(irs::SegmentSession& writer, std::string_view id_value,
                      size_t count) {
     tests::Particle p;
     p.push_back(std::make_shared<IdField>(std::string{id_value}));
@@ -184,7 +173,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
   // Realistic: tf("x") = `target` but dl = `target + filler`. BM25 length
   // normalisation now varies independently of tf, which is the shape real
   // corpora hit.
-  bool InsertMixedDoc(tests::IndexWriter& writer, std::string_view id_value,
+  bool InsertMixedDoc(irs::SegmentSession& writer, std::string_view id_value,
                       size_t target, size_t filler) {
     tests::Particle p;
     p.push_back(std::make_shared<IdField>(std::string{id_value}));
@@ -193,7 +182,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
   }
 
   // doc with TWO NormFields ("body" count1, "body2" count2) + id.
-  bool InsertDualNormDoc(tests::IndexWriter& writer, std::string_view id_value,
+  bool InsertDualNormDoc(irs::SegmentSession& writer, std::string_view id_value,
                          size_t count1, size_t count2) {
     tests::Particle p;
     p.push_back(std::make_shared<IdField>(std::string{id_value}));
@@ -202,24 +191,19 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
     return tests::Insert(writer, p.begin(), p.end());
   }
 
-  // Read the NormColumn for `field_id` on `segment` and assert each
+  // Read the norms of `field_id` on `segment` and assert each
   // (doc, expected) pair. doc_id is 1-based per segment
   // (irs::doc_limits::min()).
-  void AssertNorms(const irs::SubReader& segment, irs::field_id field_id,
+  void AssertNorms(const irs::SegmentView& segment, irs::field_id field_id,
                    const std::vector<std::pair<irs::doc_id_t, uint32_t>>& exp) {
-    const auto* field = segment.field(field_id);
+    const auto* field = segment.Field(field_id);
     ASSERT_NE(nullptr, field) << "field missing: " << field_id;
     const auto norm_id = field->meta().norm;
     ASSERT_TRUE(irs::field_limits::valid(norm_id))
       << "no norm id on " << field_id;
 
-    const auto* cs = segment.GetColReader();
-    ASSERT_NE(nullptr, cs);
-    const auto* column = cs->NormColumn(norm_id);
-    ASSERT_NE(nullptr, column) << "norm column missing for " << field_id;
-    ASSERT_EQ(norm_id, column->Id());
-
-    const auto reader = irs::MakePersistedNormReader(*column);
+    const auto reader = segment.Norms(norm_id);
+    ASSERT_NE(nullptr, reader) << "norm column missing for " << field_id;
     for (const auto& [doc, value] : exp) {
       ASSERT_EQ(value, reader->Get(doc))
         << field_id << " norm mismatch doc=" << doc;
@@ -228,7 +212,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
 
   // Run BM25 ExecuteTopK twice and assert pruned == unpruned. Returns the
   // pruning-off baseline so callers can diff across snapshots.
-  std::vector<irs::ScoreDoc> RunBM25(const irs::CompositeReader& reader,
+  std::vector<irs::ScoreDoc> RunBM25(const tests::Reader& reader,
                                      const irs::Scorer& scorer,
                                      irs::field_id field, size_t k) {
     irs::ByTerm filter;
@@ -237,7 +221,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
     return RunBM25(reader, scorer, filter, k);
   }
 
-  std::vector<irs::ScoreDoc> RunBM25(const irs::CompositeReader& reader,
+  std::vector<irs::ScoreDoc> RunBM25(const tests::Reader& reader,
                                      const irs::Scorer& scorer,
                                      const irs::Filter& filter, size_t k) {
     std::vector<irs::ScoreDoc> hits_unpruned(k);
@@ -294,20 +278,19 @@ TEST_P(ScorePruneNormMergeCase, BasicBM25PruneRoundTripAcrossCompact) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (auto c : kCountsA) {
-    ASSERT_TRUE(InsertNormDoc(*writer, "a", c));
+    ASSERT_TRUE(InsertNormDoc(writer, "a", c));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
   for (auto c : kCountsB) {
-    ASSERT_TRUE(InsertNormDoc(*writer, "b", c));
+    ASSERT_TRUE(InsertNormDoc(writer, "b", c));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   std::vector<irs::score_t> pre_scores;
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     AssertNorms(
       reader[0], kBody,
@@ -319,11 +302,11 @@ TEST_P(ScorePruneNormMergeCase, BasicBM25PruneRoundTripAcrossCompact) {
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(1, reader.size());
     AssertNorms(reader[0], kBody,
                 {{1, kCountsA[0]},
@@ -352,17 +335,16 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (size_t i = 0; i < std::size(kCounts); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("doc_", i), kCounts[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("doc_", i), kCounts[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   const auto& seg = reader[0];
-  ASSERT_EQ(std::size(kCounts), seg.docs_count());
+  ASSERT_EQ(std::size(kCounts), seg.Docs());
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
   for (size_t i = 0; i < std::size(kCounts); ++i) {
@@ -371,10 +353,10 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
   AssertNorms(seg, kBody, exp);
 
   // Reader RG metadata: 3 RGs (4 + 4 + 2 docs).
-  const auto* field = seg.field(kBody);
+  const auto* field = seg.Field(kBody);
   ASSERT_NE(nullptr, field);
   const auto norm_id = field->meta().norm;
-  const auto* col = seg.GetColReader()->NormColumn(norm_id);
+  const auto* col = seg.Base().Index().Norms().Column(norm_id);
   ASSERT_NE(nullptr, col);
   ASSERT_EQ(3u, col->RegionCount())
     << "expected 4+4+2 layout, got " << col->RegionCount();
@@ -401,31 +383,31 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgAcrossMerge) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (size_t i = 0; i < std::size(kA); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("a_", i), kA[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("a_", i), kA[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
   for (size_t i = 0; i < std::size(kB); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("b_", i), kB[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("b_", i), kB[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   std::vector<irs::score_t> pre_scores;
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     pre_scores = Scores(RunBM25(reader, *bm25, kBody, 16));
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   const auto& seg = reader[0];
-  ASSERT_EQ(std::size(kA) + std::size(kB), seg.docs_count());
+  ASSERT_EQ(std::size(kA) + std::size(kB), seg.Docs());
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
   irs::doc_id_t doc = irs::doc_limits::min();
@@ -449,19 +431,19 @@ TEST_P(ScorePruneNormMergeCase, NormMixedWidthsMerge) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());  // default large RG
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (size_t i = 0; i < std::size(kA); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("a_", i), kA[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("a_", i), kA[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
   for (size_t i = 0; i < std::size(kB); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("b_", i), kB[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("b_", i), kB[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   // Read pre-merge norms.
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     AssertNorms(reader[0], kBody,
                 {{1, kA[0]}, {2, kA[1]}, {3, kA[2]}, {4, kA[3]}});
@@ -469,10 +451,10 @@ TEST_P(ScorePruneNormMergeCase, NormMixedWidthsMerge) {
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNorms(reader[0], kBody,
               {{1, kA[0]},
@@ -499,38 +481,38 @@ TEST_P(ScorePruneNormMergeCase, NormMergeWithMask) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (size_t i = 0; i < std::size(kA); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("a_", i), kA[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("a_", i), kA[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   // Remove "a_1" (count=2) and "a_3" (count=4) from segment A.
-  tests::Remove(*writer, MakeByTerm(kId, "a_1"));
-  tests::Remove(*writer, MakeByTerm(kId, "a_3"));
-  writer->RefreshCommit();
+  tests::Remove(dir(), MakeByTerm(kId, "a_1"));
+  tests::Remove(dir(), MakeByTerm(kId, "a_3"));
+  dir().Commit(writer);
 
   for (size_t i = 0; i < std::size(kB); ++i) {
-    ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("b_", i), kB[i]));
+    ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("b_", i), kB[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   // Pre-merge: segment A still has 5 docs but live_count=3.
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(5, reader[0].docs_count());
-    ASSERT_EQ(3, reader[0].live_docs_count());
-    ASSERT_EQ(3, reader[1].docs_count());
+    ASSERT_EQ(5, reader[0].Docs());
+    ASSERT_EQ(3, reader[0].LiveDocs());
+    ASSERT_EQ(3, reader[1].Docs());
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(6, reader[0].docs_count()) << "merged dropped masked docs";
+  ASSERT_EQ(6, reader[0].Docs()) << "merged dropped masked docs";
 
   // After mask + merge, surviving docs in source-order are:
   //   a_0 (count=1), a_2 (count=3), a_4 (count=5), b_0..b_2.
@@ -555,21 +537,21 @@ TEST_P(ScorePruneNormMergeCase, NormTwoFieldsAcrossMerge) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  auto writer = open_writer(tests::kOmCreate, opts);
   for (size_t i = 0; i < std::size(kBodyA); ++i) {
     ASSERT_TRUE(
-      InsertDualNormDoc(*writer, absl::StrCat("a_", i), kBodyA[i], kBody2A[i]));
+      InsertDualNormDoc(writer, absl::StrCat("a_", i), kBodyA[i], kBody2A[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
   for (size_t i = 0; i < std::size(kBodyB); ++i) {
     ASSERT_TRUE(
-      InsertDualNormDoc(*writer, absl::StrCat("b_", i), kBodyB[i], kBody2B[i]));
+      InsertDualNormDoc(writer, absl::StrCat("b_", i), kBodyB[i], kBody2B[i]));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
   // Pre-merge: each field's norm column is independent per segment.
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     AssertNorms(reader[0], kBody,
                 {{1, kBodyA[0]}, {2, kBodyA[1]}, {3, kBodyA[2]}});
@@ -580,10 +562,10 @@ TEST_P(ScorePruneNormMergeCase, NormTwoFieldsAcrossMerge) {
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNorms(reader[0], kBody,
               {{1, kBodyA[0]},
@@ -616,9 +598,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = open_writer(tests::kOmCreate, opts);
   // Build N segments. Per-doc tf grows monotonically across the whole
   // corpus so each (segment, doc) cell gets a unique norm; that turns
   // any mis-aligned merge into a per-doc value mismatch instead of a
@@ -630,15 +610,15 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
       const uint32_t count =
         static_cast<uint32_t>(s * kDocsPerSeg + d + 1);  // 1..80
       expected_counts.push_back(count);
-      ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("s", s, "_d", d), count));
+      ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("s", s, "_d", d), count));
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    dir().Commit(writer);
   }
 
   // Pre-merge: kSegments separate segments, each with its own NormColumn.
   std::vector<irs::score_t> pre_scores;
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(kSegments, reader.size());
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
@@ -653,17 +633,17 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
 
   // Single-shot CompactionCount with default max merges everything.
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
   // Post-merge: ONE segment, per-doc norms equal to expected_counts in
   // source-iteration order (no deletes -> identity remap, doc ids
   // contiguous 1..N).
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size())
     << "compact-all did not produce a single merged segment";
   const auto& seg = reader[0];
-  ASSERT_EQ(expected_counts.size(), seg.docs_count());
+  ASSERT_EQ(expected_counts.size(), seg.Docs());
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
@@ -689,9 +669,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get(), kRgSize);
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = open_writer(tests::kOmCreate, opts);
   std::vector<uint32_t> expected_counts;
   expected_counts.reserve(kSegments * kDocsPerSeg);
   for (size_t s = 0; s < kSegments; ++s) {
@@ -699,14 +677,14 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
     for (size_t d = 0; d < kDocsPerSeg; ++d) {
       const uint32_t count = base + static_cast<uint32_t>(s * kDocsPerSeg + d);
       expected_counts.push_back(count);
-      ASSERT_TRUE(InsertNormDoc(*writer, absl::StrCat("s", s, "_d", d), count));
+      ASSERT_TRUE(InsertNormDoc(writer, absl::StrCat("s", s, "_d", d), count));
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    dir().Commit(writer);
   }
 
   std::vector<irs::score_t> pre_scores;
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(kSegments, reader.size());
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
@@ -720,13 +698,13 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   const auto& seg = reader[0];
-  ASSERT_EQ(expected_counts.size(), seg.docs_count());
+  ASSERT_EQ(expected_counts.size(), seg.Docs());
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
@@ -756,9 +734,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto opts = MakeOpts(bm25.get());
 
-  auto writer = open_writer(tests::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = open_writer(tests::kOmCreate, opts);
   // Record per-doc expected norm value (dl = tf + filler). Per-segment
   // doc_id is 1-based.
   struct Expected {
@@ -776,15 +752,15 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
       const uint32_t dl = static_cast<uint32_t>(tf + filler);
       expected.push_back({s, static_cast<irs::doc_id_t>(d + 1), dl});
       ASSERT_TRUE(
-        InsertMixedDoc(*writer, absl::StrCat("s", s, "_d", d), tf, filler));
+        InsertMixedDoc(writer, absl::StrCat("s", s, "_d", d), tf, filler));
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    dir().Commit(writer);
   }
 
   // Pre-merge: norms match (tf, dl) per doc on each segment.
   std::vector<irs::score_t> pre_scores;
   {
-    auto reader = open_reader(MakeReaderOpts(bm25.get()));
+    auto reader = open_reader();
     ASSERT_EQ(kSegments, reader.size());
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
@@ -799,13 +775,13 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   }
 
   const irs::index_utils::CompactionCount all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(all)));
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Merge(irs::index_utils::MakePolicy(all), opts);
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   const auto& seg = reader[0];
-  ASSERT_EQ(expected.size(), seg.docs_count());
+  ASSERT_EQ(expected.size(), seg.Docs());
 
   // After merge, source-iteration order: segments 0..15 each contribute
   // 5 docs in order, so global doc id i+1 maps to expected[i].
@@ -824,19 +800,18 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
 TEST_P(ScorePruneNormMergeCase, NonEssentialSingleBlockTermInLaterSegment) {
   auto bm25 = std::make_unique<irs::BM25>();
   auto writer = open_writer(tests::kOmCreate, MakeOpts(bm25.get()));
-  ASSERT_NE(nullptr, writer);
   for (size_t d = 0; d < 1000; ++d) {
     ASSERT_TRUE(
-      InsertMixedDoc(*writer, absl::StrCat("a", d), d < 100 ? 1 : 0, 1));
+      InsertMixedDoc(writer, absl::StrCat("a", d), d < 100 ? 1 : 0, 1));
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Commit(writer);
   for (size_t d = 0; d < 100; ++d) {
     ASSERT_TRUE(
-      InsertMixedDoc(*writer, absl::StrCat("b", d), d < 50 ? 5 : 0, 1));
+      InsertMixedDoc(writer, absl::StrCat("b", d), d < 50 ? 5 : 0, 1));
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  dir().Commit(writer);
 
-  auto reader = open_reader(MakeReaderOpts(bm25.get()));
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
   irs::BooleanFilter filter;

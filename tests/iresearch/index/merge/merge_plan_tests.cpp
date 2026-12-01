@@ -29,17 +29,15 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/codecs/text/string_layout.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iterator>
 #include <numeric>
@@ -72,9 +70,10 @@ constexpr irs::field_id kStructColumn = kFirstColumn + 6;
 irs::ColumnOptions PlainColumns(irs::field_id) { return {}; }
 
 irs::ColumnOptions UncompressedText(irs::field_id id) {
-  return {.compression = id == kTextColumn
-                           ? irs::codecs::CodecType::Uncompressed
-                           : irs::codecs::CodecType::Auto};
+  return {.compression =
+            id == kTextColumn
+              ? duckdb::CompressionType::COMPRESSION_UNCOMPRESSED
+              : duckdb::CompressionType::COMPRESSION_AUTO};
 }
 
 std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
@@ -91,9 +90,8 @@ std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
 class MergePlanTest : public ::testing::Test {
  protected:
   void SetUp() final {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.column_options = PlainColumns;
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
+    _writer =
+      OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
     Generator gen{91};
     size_t next_id = 0;
     for (const double delete_ratio : {0.0, 0.25, 0.0}) {
@@ -115,27 +113,27 @@ class MergePlanTest : public ::testing::Test {
   irs::MergePlan MakePlan(const tests::IndexDir& out,
                           const irs::IndexFieldOptions* options = nullptr,
                           const irs::MergeProgress& progress = {}) {
-    return irs::MergePlan{out.Tracker(_meta.name),
-                          _doc_map,
-                          _meta,
-                          nullptr,
-                          irs::DuckDBEngine::Instance().instance(),
-                          options != nullptr ? options : &_field_options,
-                          progress,
-                          nullptr};
+    _planned = PlanMerge(
+      out, {.field_options = options != nullptr ? options : &_field_options});
+    return irs::MergePlan{out.Directory(), *_planned.tracker, _doc_map,
+                          _planned.options, progress};
   }
 
   void ResetMerge() {
-    _meta = {};
+    _planned = {};
     _doc_map.clear();
     for (const auto* input : _inputs) {
       _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
     }
   }
 
-  std::string MergedDifference(const tests::IndexDir& out) {
-    const auto merged =
-      OpenSegment(out, _meta, irs::tests::DefaultReaderOptions());
+  SegmentPtr Merged(const tests::IndexDir& out, irs::MergePlan& plan) {
+    return OpenMerged(out, _planned, plan);
+  }
+
+  std::string MergedDifference(const tests::IndexDir& out,
+                               irs::MergePlan& plan) {
+    const auto merged = Merged(out, plan);
     if (merged == nullptr) {
       return "merged segment did not open";
     }
@@ -143,9 +141,9 @@ class MergePlanTest : public ::testing::Test {
   }
 
   tests::IndexDir _dir = MemoryDir();
-  tests::IndexWriter::ptr _writer;
-  irs::CompositeReader _reader;
-  std::vector<const irs::SubReader*> _inputs;
+  std::unique_ptr<Writer> _writer;
+  tests::Reader _reader;
+  std::vector<const irs::SegmentView*> _inputs;
   irs::FunctionFieldOptions _field_options{
     PlainColumns,
     irs::tests::MakeNormColumnIdProvider(),
@@ -159,7 +157,7 @@ class MergePlanTest : public ::testing::Test {
     kSmallRowGroup,
     {}};
   irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
-  irs::SegmentMeta _meta;
+  PlannedMerge _planned;
 };
 
 TEST_F(MergePlanTest, UnitsComeInDependencyOrder) {
@@ -183,53 +181,31 @@ TEST_F(MergePlanTest, UnitsComeInDependencyOrder) {
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Postings));
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Index));
   ASSERT_TRUE(irs::ExecuteMerge(plan));
-  EXPECT_EQ("", MergedDifference(out));
+  EXPECT_EQ("", MergedDifference(out, plan));
 }
 
 TEST_F(MergePlanTest, OnlyDeletedDocsGiveNoSegment) {
-  std::vector<std::shared_ptr<const irs::SegmentReaderImpl>> deleted;
+  std::vector<std::shared_ptr<const irs::SegmentView>> deleted;
   _doc_map.clear();
   for (size_t i = 0; i < 2; ++i) {
     deleted.push_back(AllDeleted(_reader[i]));
-    ASSERT_EQ(0, deleted.back()->live_docs_count());
+    ASSERT_EQ(0, deleted.back()->LiveDocs());
     _doc_map.emplace_back(deleted.back().get(), irs::IResourceManager::gNoop);
   }
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
   ASSERT_TRUE(plan.Prepare(MergePool(1)));
-  EXPECT_EQ(0, _meta.docs_count);
+  EXPECT_EQ(0, plan.Docs());
   EXPECT_FALSE(irs::ExecuteMerge(plan));
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Postings), 0);
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Commit), 0);
 }
 
-class OversizedSegment final : public irs::SubReader {
- public:
-  explicit OversizedSegment(uint64_t docs) noexcept {
-    _meta.docs_count = docs;
-    _meta.live_docs_count = docs;
-  }
-
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-
-  irs::lead::Node::ptr docs_iterator() const final { return {}; }
-
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final { return {}; }
-
- private:
-  irs::SegmentInfo _meta;
-};
+using OversizedSegment = tests::EmptySegment;
 
 TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
-  const OversizedSegment most{irs::kMergeDocsMax - 1};
+  const OversizedSegment most{
+    static_cast<irs::doc_id_t>(irs::kMergeDocsMax - 1)};
   const OversizedSegment one{1};
   _doc_map.clear();
   _doc_map.emplace_back(&most, irs::IResourceManager::gNoop);
@@ -237,50 +213,15 @@ TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
   ASSERT_TRUE(plan.Prepare(MergePool(1)));
-  EXPECT_EQ(irs::kMergeDocsMax, _meta.docs_count);
+  EXPECT_EQ(irs::kMergeDocsMax, plan.Docs());
   EXPECT_FALSE(plan.Units().empty());
 }
-
-class MaskedSegment final : public irs::SubReader {
- public:
-  MaskedSegment(uint64_t docs, uint64_t every)
-    : _mask{EveryNth(docs, every)} {
-    _meta.docs_count = docs;
-    _meta.live_docs_count = docs - _mask.Count();
-  }
-
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-
-  const irs::DocumentMask* docs_mask() const final { return &_mask; }
-
-  irs::lead::Node::ptr docs_iterator() const final { return {}; }
-
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final { return {}; }
-
- private:
-  static irs::DocumentMask EveryNth(uint64_t docs, uint64_t every) {
-    irs::DocumentMaskBuilder deleted;
-    for (uint64_t doc = 0; doc < docs; doc += every) {
-      deleted.Add(static_cast<irs::doc_id_t>(doc + irs::doc_limits::min()));
-    }
-    return std::move(deleted).Finish();
-  }
-
-  irs::SegmentInfo _meta;
-  irs::DocumentMask _mask;
-};
 
 TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   const MaskedSegment first{2 * irs::kMergeStepRows + 100, 7};
   const OversizedSegment whole{1000};
   const MaskedSegment last{3005, 3};
-  const irs::SubReader* const segments[] = {&first, &whole, &last};
+  const irs::SegmentView* const segments[] = {&first, &whole, &last};
   _doc_map.clear();
   for (const auto* segment : segments) {
     _doc_map.emplace_back(segment, irs::IResourceManager::gNoop);
@@ -306,12 +247,11 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
     return true;
   });
   ASSERT_TRUE(plan.Prepare(MergePool(1)));
-  const auto masked = first.live_docs_count() + last.live_docs_count();
+  const auto masked = first.LiveDocs() + last.LiveDocs();
   EXPECT_EQ(masked, mapped());
   EXPECT_LE(widest, irs::kMergeStepRows);
   EXPECT_LT(2, mapping_steps);
-  EXPECT_EQ(first.live_docs_count() + 1000 + last.live_docs_count(),
-            _meta.docs_count);
+  EXPECT_EQ(first.LiveDocs() + 1000 + last.LiveDocs(), plan.Docs());
   irs::doc_id_t next = irs::doc_limits::min();
   for (size_t i = 0; i != std::size(segments); ++i) {
     SCOPED_TRACE(i);
@@ -322,9 +262,9 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
       next += 1000;
       continue;
     }
-    const auto* mask = segments[i]->docs_mask();
+    const auto* mask = segments[i]->Deleted();
     for (irs::doc_id_t doc = irs::doc_limits::min();
-         doc <= segments[i]->docs_count(); ++doc) {
+         doc <= segments[i]->Docs(); ++doc) {
       if (mask->Contains(doc)) {
         ASSERT_TRUE(irs::doc_limits::eof(remap.id_map[doc])) << doc;
       } else {
@@ -346,7 +286,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
 }
 
 TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
-  const OversizedSegment most{irs::kMergeDocsMax};
+  const OversizedSegment most{static_cast<irs::doc_id_t>(irs::kMergeDocsMax)};
   const OversizedSegment one{1};
   _doc_map.clear();
   _doc_map.emplace_back(&most, irs::IResourceManager::gNoop);
@@ -355,7 +295,6 @@ TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
   auto plan = MakePlan(out);
   EXPECT_FALSE(plan.Prepare(MergePool(1)));
   EXPECT_TRUE(plan.Units().empty());
-  EXPECT_EQ(0, _meta.docs_count);
   EXPECT_LT(irs::kMergeDocsMax + irs::doc_limits::min(),
             irs::doc_limits::eof());
 }
@@ -378,7 +317,7 @@ TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
     for (const auto unit : order) {
       ASSERT_TRUE(plan.RunUnit(unit)) << "unit " << unit;
     }
-    EXPECT_EQ("", MergedDifference(out));
+    EXPECT_EQ("", MergedDifference(out, plan));
   }
 }
 
@@ -403,11 +342,10 @@ TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
   for (const auto unit : order) {
     ASSERT_TRUE(plan.RunUnit(unit)) << "unit " << unit;
   }
-  const auto merged =
-    OpenSegment(out, _meta, irs::tests::DefaultReaderOptions());
+  const auto merged = Merged(out, plan);
   ASSERT_NE(nullptr, merged);
   std::vector<irs::field_id> written;
-  for (const auto& column : merged->GetColReader()->Columns()) {
+  for (const auto& column : merged->Columns()) {
     written.push_back(column->Id());
   }
   EXPECT_EQ(planned, written);
@@ -450,7 +388,7 @@ TEST_F(MergePlanTest, BigColumnsSplitIntoRowRanges) {
                         units.begin());
   EXPECT_EQ(footer, units[footer].deps.size());
   ASSERT_TRUE(irs::ExecuteMerge(plan));
-  EXPECT_EQ("", MergedDifference(out));
+  EXPECT_EQ("", MergedDifference(out, plan));
 }
 
 TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
@@ -463,7 +401,7 @@ TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
       ASSERT_TRUE(plan.Prepare(MergePool(threads)));
       const ShuffledUnits shuffle;
       ASSERT_TRUE(irs::ExecuteMerge(plan));
-      EXPECT_EQ("", MergedDifference(out));
+      EXPECT_EQ("", MergedDifference(out, plan));
     }
   }
 }
@@ -476,7 +414,7 @@ TEST_F(MergePlanTest, SplitTextWithoutATrainedCodecMerges) {
   ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kTextColumn).size());
   const ShuffledUnits shuffle;
   ASSERT_TRUE(irs::ExecuteMerge(plan));
-  EXPECT_EQ("", MergedDifference(out));
+  EXPECT_EQ("", MergedDifference(out, plan));
 }
 
 TEST_F(MergePlanTest, CancelledSplitUnitsStopTheMerge) {
@@ -527,13 +465,13 @@ std::string TemplatedLine(size_t row) {
 
 irs::ColumnOptionsProvider Lz4Column(irs::field_id column) {
   return [column](irs::field_id id) {
-    return irs::ColumnOptions{.compression = id == column
-                                               ? irs::codecs::CodecType::Lz4
-                                               : irs::codecs::CodecType::Auto};
+    return irs::ColumnOptions{
+      .compression = id == column ? duckdb::CompressionType::COMPRESSION_LZ4
+                                  : duckdb::CompressionType::COMPRESSION_AUTO};
   };
 }
 
-std::vector<std::string> DictionariesByBlock(const irs::ColReader& cs,
+std::vector<std::string> DictionariesByBlock(const irs::SegmentColumns& cs,
                                              const irs::ColumnReader& col) {
   std::vector<std::string> out;
   irs::ReadContext ctx{cs};
@@ -545,14 +483,14 @@ std::vector<std::string> DictionariesByBlock(const irs::ColReader& cs,
   return out;
 }
 
-std::vector<std::string> DictionariesByBlock(const irs::SubReader& segment,
+std::vector<std::string> DictionariesByBlock(const irs::SegmentView& segment,
                                              irs::field_id id) {
-  const auto* cs = segment.GetColReader();
-  const auto* col = cs != nullptr ? cs->Column(id) : nullptr;
+  const auto& cs = segment.Base().Columns();
+  const auto* col = cs.Column(id);
   if (col == nullptr) {
     return {};
   }
-  return DictionariesByBlock(*cs, *col);
+  return DictionariesByBlock(cs, *col);
 }
 
 class ColumnSplitTest : public ::testing::Test {
@@ -560,15 +498,12 @@ class ColumnSplitTest : public ::testing::Test {
   void SetUp() final { FlushRowGroups(DEFAULT_ROW_GROUP_SIZE); }
 
   void FlushRowGroups(uint32_t row_group_size) {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.column_options = PlainColumns;
-    options.row_group_size = row_group_size;
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
+    _writer = OpenWriter(_dir, WriterOptions(row_group_size, PlainColumns));
   }
 
   template<typename Fill>
   void AddSegment(size_t docs, Fill&& fill) {
-    auto batch = _writer->GetBatch();
+    auto batch = _writer->Session();
     for (size_t i = 0; i != docs; ++i) {
       auto doc = batch.Insert();
       tests::StringField id{"id", absl::StrCat("doc-", _next++)};
@@ -576,13 +511,12 @@ class ColumnSplitTest : public ::testing::Test {
       tests::InsertField(doc, id);
       fill(doc, _next - 1);
     }
-    batch.Commit();
-    ASSERT_TRUE(_writer->RefreshCommit());
+    _writer->Commit(batch);
   }
 
-  std::shared_ptr<const irs::SegmentReaderImpl> Merge(
-    const tests::IndexDir& out, uint32_t row_group, size_t threads,
-    std::span<const irs::MergeUnit>* units = nullptr) {
+  SegmentPtr Merge(const tests::IndexDir& out, uint32_t row_group,
+                   size_t threads,
+                   std::span<const irs::MergeUnit>* units = nullptr) {
     TakeSnapshot();
     return MergeInputs(out, row_group, threads, units);
   }
@@ -592,10 +526,10 @@ class ColumnSplitTest : public ::testing::Test {
     _inputs = Segments(_reader);
   }
 
-  std::shared_ptr<const irs::SegmentReaderImpl> MergeSegments(
-    const tests::IndexDir& out, std::vector<const irs::SubReader*> inputs,
-    uint32_t row_group, size_t threads = 1,
-    std::span<const irs::MergeUnit>* units = nullptr) {
+  SegmentPtr MergeSegments(const tests::IndexDir& out,
+                           std::vector<const irs::SegmentView*> inputs,
+                           uint32_t row_group, size_t threads = 1,
+                           std::span<const irs::MergeUnit>* units = nullptr) {
     _inputs = std::move(inputs);
     return MergeInputs(out, row_group, threads, units);
   }
@@ -603,7 +537,6 @@ class ColumnSplitTest : public ::testing::Test {
   std::span<const irs::MergeUnit> PrepareInputs(const tests::IndexDir& out,
                                                 uint32_t row_group,
                                                 size_t threads) {
-    _meta = {};
     _doc_map.clear();
     for (const auto* input : _inputs) {
       _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
@@ -611,24 +544,25 @@ class ColumnSplitTest : public ::testing::Test {
     _options = std::make_unique<irs::FunctionFieldOptions>(
       _merge_columns, irs::tests::MakeNormColumnIdProvider(), row_group,
       _merge_anns);
+    _planned = PlanMerge(
+      out, {.field_options = _with_options ? _options.get() : nullptr});
     _plan = std::make_unique<irs::MergePlan>(
-      out.Tracker(_meta.name), _doc_map, _meta, nullptr,
-      irs::DuckDBEngine::Instance().instance(),
-      _with_options ? _options.get() : nullptr, _progress, nullptr);
+      out.Directory(), *_planned.tracker, _doc_map, _planned.options,
+      _progress);
     EXPECT_TRUE(_plan->Prepare(MergePool(threads)));
     return _plan->Units();
   }
 
-  std::shared_ptr<const irs::SegmentReaderImpl> MergeInputs(
-    const tests::IndexDir& out, uint32_t row_group, size_t threads,
-    std::span<const irs::MergeUnit>* units) {
+  SegmentPtr MergeInputs(const tests::IndexDir& out, uint32_t row_group,
+                         size_t threads,
+                         std::span<const irs::MergeUnit>* units) {
     const auto planned = PrepareInputs(out, row_group, threads);
     if (units != nullptr) {
       *units = planned;
     }
     const ShuffledUnits shuffle{!_serial};
     EXPECT_TRUE(irs::ExecuteMerge(*_plan));
-    return OpenSegment(out, _meta, irs::tests::DefaultReaderOptions());
+    return OpenMerged(out, _planned, *_plan);
   }
 
   void ExpectEveryPartTrains(size_t docs_per_segment, bool deletes,
@@ -654,7 +588,7 @@ class ColumnSplitTest : public ::testing::Test {
     const auto parts = UnitsOf(units, MergeUnitKind::Column, kText).size();
     ASSERT_LT(1, parts);
     EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-    const auto* col = merged->GetColReader()->Column(kText);
+    const auto* col = merged->Column(kText);
     ASSERT_NE(nullptr, col);
     const auto dictionaries = DictionariesByBlock(*merged, kText);
     ASSERT_EQ(col->DataBlocks().size(), dictionaries.size());
@@ -672,12 +606,12 @@ class ColumnSplitTest : public ::testing::Test {
   }
 
   tests::IndexDir _dir = MemoryDir();
-  tests::IndexWriter::ptr _writer;
+  std::unique_ptr<Writer> _writer;
   size_t _next = 0;
-  irs::CompositeReader _reader;
-  std::vector<const irs::SubReader*> _inputs;
+  tests::Reader _reader;
+  std::vector<const irs::SegmentView*> _inputs;
   irs::MergeDocMap _doc_map{{irs::IResourceManager::gNoop}};
-  irs::SegmentMeta _meta;
+  PlannedMerge _planned;
   std::unique_ptr<irs::FunctionFieldOptions> _options;
   std::unique_ptr<irs::MergePlan> _plan;
   irs::ColumnOptionsProvider _merge_columns = PlainColumns;
@@ -735,7 +669,7 @@ TEST_F(ColumnSplitTest, RangesPadInputsWithoutTheColumn) {
 constexpr irs::field_id kVector = kFirstColumn;
 constexpr irs::field_id kVectorNumber = kFirstColumn + 1;
 
-void FillVectorRow(irs::IndexWriter::Document& doc, size_t row) {
+void FillVectorRow(irs::SegmentWriter::Batch& doc, size_t row) {
   const auto x = static_cast<float>(row);
   WriteValue(doc, kVector,
              duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, 4),
@@ -760,30 +694,40 @@ TEST_F(ColumnSplitTest, ArrayColumnsSplitIntoRowRanges) {
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
-TEST_F(ColumnSplitTest, VectorIndexColumnsStayWhole) {
+TEST_F(ColumnSplitTest, VectorIndexColumnsSplitAndIndexTheMergedColumn) {
   for (size_t s = 0; s != 2; ++s) {
     AddSegment(300, FillVectorRow);
   }
   _merge_columns = [](irs::field_id id) {
     irs::ColumnOptions options;
     if (id == kVector) {
-      options.ann_info = irs::AnnInfo{.kind = irs::AnnKind::Ivf};
+      options.ann_info = irs::AnnInfo{
+        .kind = irs::AnnKind::Ivf,
+        .index_id = kVector,
+        .column_id = kVector,
+        .d = 4,
+        .metric = irs::VectorMetric::L2Sqr,
+        .sample_factor = 0.5f,
+        .posting_size = 64,
+      };
     }
     return options;
   };
   _merge_anns[kVector].push_back(kVector);
-  TakeSnapshot();
   const auto out = MemoryDir();
-  const auto units = PrepareInputs(out, kInputRowGroup, 16);
-  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::Column, kVector).size());
+  std::span<const irs::MergeUnit> units;
+  const auto merged = Merge(out, kInputRowGroup, 16, &units);
+  ASSERT_NE(nullptr, merged);
+  EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, kVector).size());
   EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, kVectorNumber).size());
+  EXPECT_NE(nullptr, merged->Centroids(kVector));
 }
 
 std::string ValueText(const duckdb::Value& value) {
   return value.IsNull() ? std::string{"NULL"} : value.ToString();
 }
 
-std::vector<std::string> ScannedValues(const irs::ColReader& cs,
+std::vector<std::string> ScannedValues(const irs::SegmentColumns& cs,
                                        const irs::ColumnReader& col) {
   std::vector<std::string> out;
   irs::ReadContext ctx{cs};
@@ -801,9 +745,9 @@ std::vector<std::string> ScannedValues(const irs::ColReader& cs,
   return out;
 }
 
-void ExpectGathersMatchScans(const irs::SubReader& segment, irs::field_id id) {
-  const auto* cs = segment.GetColReader();
-  ASSERT_NE(nullptr, cs);
+void ExpectGathersMatchScans(const irs::SegmentView& segment,
+                             irs::field_id id) {
+  const auto* cs = &segment.Base().Columns();
   const auto* col = cs->Column(id);
   ASSERT_NE(nullptr, col);
   const auto scanned = ScannedValues(*cs, *col);
@@ -858,11 +802,11 @@ class NestedTextSplitTest : public ColumnSplitTest {
     ASSERT_NE(nullptr, merged);
     ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kMap).size());
     EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-    const auto* col = merged->GetColReader()->Column(kMap);
+    const auto* col = merged->Column(kMap);
     ASSERT_NE(nullptr, col);
     ASSERT_NE(nullptr, col->Child());
     const auto& values = col->Child()->StructField(1);
-    const auto blocks = DictionariesByBlock(*merged->GetColReader(), values);
+    const auto blocks = DictionariesByBlock(merged->Base().Columns(), values);
     ASSERT_LT(3, blocks.size());
     const auto quarter = blocks.size() / 4;
     EXPECT_TRUE(std::any_of(blocks.begin(), blocks.begin() + quarter,
@@ -956,11 +900,11 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
   }
 }
 
-using Block = std::tuple<uint64_t, uint64_t, irs::codecs::CodecType>;
+using Block = std::tuple<uint64_t, uint64_t, duckdb::CompressionType>;
 
-std::vector<Block> BlocksOf(const irs::SubReader& segment, irs::field_id id) {
+std::vector<Block> BlocksOf(const irs::SegmentView& segment, irs::field_id id) {
   std::vector<Block> out;
-  for (const auto& block : segment.GetColReader()->Column(id)->DataBlocks()) {
+  for (const auto& block : segment.Column(id)->DataBlocks()) {
     out.emplace_back(block.tuple_count, block.byte_size, block.codec->type);
   }
   return out;
@@ -982,7 +926,7 @@ class ColumnCopyTest : public ColumnSplitTest {
     return static_cast<double>(rng() % 1000000007) / 977.0;
   }
 
-  static void FillRow(irs::IndexWriter::Document& doc, size_t row) {
+  static void FillRow(irs::SegmentWriter::Batch& doc, size_t row) {
     WriteValue(doc, kNumber, duckdb::LogicalType::BIGINT,
                duckdb::Value::BIGINT(static_cast<int64_t>(row * 3)));
     WriteValue(doc, kReal, duckdb::LogicalType::DOUBLE,
@@ -995,7 +939,7 @@ class ColumnCopyTest : public ColumnSplitTest {
                duckdb::Value::INTEGER(7));
   }
 
-  static void FillRowWithNulls(irs::IndexWriter::Document& doc, size_t row) {
+  static void FillRowWithNulls(irs::SegmentWriter::Batch& doc, size_t row) {
     if (row % 7 != 3) {
       WriteValue(doc, kNumber, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT(static_cast<int64_t>(row * 3)));
@@ -1014,8 +958,7 @@ class ColumnCopyTest : public ColumnSplitTest {
   }
 
   template<typename Fill>
-  std::shared_ptr<const irs::SegmentReaderImpl> MergeWritten(
-    const tests::IndexDir& dir, Fill&& fill) {
+  SegmentPtr MergeWritten(const tests::IndexDir& dir, Fill&& fill) {
     for (size_t s = 0; s != 5; ++s) {
       AddSegment(600, fill);
     }
@@ -1023,12 +966,11 @@ class ColumnCopyTest : public ColumnSplitTest {
     return MergeSegments(dir, {_inputs.end() - 5, _inputs.end()}, kRowGroup);
   }
 
-  std::shared_ptr<const irs::SegmentReaderImpl> MergeWritten(
-    const tests::IndexDir& dir) {
+  SegmentPtr MergeWritten(const tests::IndexDir& dir) {
     return MergeWritten(dir, FillRow);
   }
 
-  std::vector<const irs::SubReader*> Fresh(size_t count) {
+  std::vector<const irs::SegmentView*> Fresh(size_t count) {
     TakeSnapshot();
     return {_inputs.end() - static_cast<ptrdiff_t>(count), _inputs.end()};
   }
@@ -1036,7 +978,7 @@ class ColumnCopyTest : public ColumnSplitTest {
   static constexpr uint32_t kTrainedRowGroup = 16384;
   static constexpr uint32_t kTrainingRowGroup = 8192;
 
-  std::shared_ptr<const irs::SegmentReaderImpl> TrainedSegment(
+  SegmentPtr TrainedSegment(
     const tests::IndexDir& dir, size_t rows = 60000) {
     AddSegment(rows, [](auto& doc, size_t row) {
       WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
@@ -1077,7 +1019,7 @@ TEST_F(ColumnCopyTest, CopiedColumnsKeepTheirNulls) {
   const auto out = MemoryDir();
   const auto a = MergeWritten(dir_a);
   const auto b = MergeWritten(dir_b, FillRowWithNulls);
-  ASSERT_TRUE(b->GetColReader()->Column(kNumber)->HasValidity());
+  ASSERT_TRUE(b->Column(kNumber)->HasValidity());
   std::span<const irs::MergeUnit> units;
   const auto merged =
     MergeSegments(out, {a.get(), b.get()}, kRowGroup, 1, &units);
@@ -1086,11 +1028,12 @@ TEST_F(ColumnCopyTest, CopiedColumnsKeepTheirNulls) {
     EXPECT_EQ(2, UnitsOf(units, MergeUnitKind::ColumnCopy, id).size()) << id;
   }
   EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kList).empty());
-  EXPECT_TRUE(merged->GetColReader()->Column(kNumber)->HasValidity());
+  EXPECT_TRUE(merged->Column(kNumber)->HasValidity());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
 TEST_F(ColumnCopyTest, CopiesSitBesideSplitEncodedRanges) {
+  FlushRowGroups(kRowGroup);
   const auto dir_a = MemoryDir();
   const auto dir_b = MemoryDir();
   const auto out = MemoryDir();
@@ -1108,7 +1051,7 @@ TEST_F(ColumnCopyTest, CopiesSitBesideSplitEncodedRanges) {
   std::span<const irs::MergeUnit> units;
   const auto merged = MergeSegments(out, inputs, kRowGroup, 16, &units);
   ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(2, UnitsOf(units, MergeUnitKind::ColumnCopy, kReal).size());
+  EXPECT_EQ(5, UnitsOf(units, MergeUnitKind::ColumnCopy, kReal).size());
   EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, kReal).size());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
@@ -1117,7 +1060,7 @@ TEST_F(ColumnCopyTest, CopiesKeepTheirRowGroupsBetweenReencodedInputs) {
   const auto dir_a = MemoryDir();
   const auto out = MemoryDir();
   const auto a = MergeWritten(dir_a, FillRowWithNulls);
-  const auto kept = a->GetColReader()->RowGroupStarts();
+  const auto kept = a->Base().Columns().RowGroupStarts();
   ASSERT_FALSE(kept.empty());
   constexpr uint64_t kSmall = 100;
   AddSegment(kSmall, FillRowWithNulls);
@@ -1133,8 +1076,8 @@ TEST_F(ColumnCopyTest, CopiesKeepTheirRowGroupsBetweenReencodedInputs) {
   for (const auto start : kept) {
     expected.push_back(kSmall + start);
   }
-  expected.push_back(kSmall + a->live_docs_count());
-  const auto starts = merged->GetColReader()->RowGroupStarts();
+  expected.push_back(kSmall + a->LiveDocs());
+  const auto starts = merged->Base().Columns().RowGroupStarts();
   EXPECT_EQ(expected, std::vector<uint64_t>(starts.begin(), starts.end()));
   EXPECT_EQ("", RowGroupMisfit(*merged, kRowGroup));
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
@@ -1175,16 +1118,16 @@ TEST_F(ColumnCopyTest, StretchesBetweenCopiesCostTheirOwnInputs) {
   std::vector<uint64_t> rows;
   std::vector<uint64_t> bytes;
   for (const auto* input : inputs) {
-    const auto* cs = input->GetColReader();
+    const auto* cs = &input->Base().Columns();
     ASSERT_EQ(1, cs->Columns().size());
-    rows.push_back(input->live_docs_count());
+    rows.push_back(input->LiveDocs());
     bytes.push_back(irs::StoredBytes(*cs->Column(kNumber)));
   }
   const uint64_t dense_cost = EncodeCost(bytes[1], rows[1]);
-  const uint64_t sparse_cost = EncodeCost(bytes[3], rows[3]);
-  const uint64_t target = (bytes[0] / kCopyCostDivisor + dense_cost +
-                           bytes[2] / kCopyCostDivisor + sparse_cost) /
-                          (kRangesPerThread * kThreads);
+  const uint64_t target =
+    (bytes[0] / kCopyCostDivisor + dense_cost + bytes[2] / kCopyCostDivisor +
+     bytes[3] / kCopyCostDivisor) /
+    (kRangesPerThread * kThreads);
   std::vector<MergeUnitKind> kinds;
   std::vector<uint64_t> costs;
   const auto copy = [&](uint64_t input_bytes) {
@@ -1202,7 +1145,7 @@ TEST_F(ColumnCopyTest, StretchesBetweenCopiesCostTheirOwnInputs) {
   copy(bytes[0]);
   const auto dense_parts = stretch(dense_cost, rows[1]);
   copy(bytes[2]);
-  stretch(sparse_cost, rows[3]);
+  copy(bytes[3]);
   ASSERT_LT(1, dense_parts);
   const auto out = MemoryDir();
   std::span<const irs::MergeUnit> units;
@@ -1223,31 +1166,6 @@ TEST_F(ColumnCopyTest, StretchesBetweenCopiesCostTheirOwnInputs) {
   EXPECT_EQ(kinds, planned_kinds);
   EXPECT_EQ(costs, planned_costs);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-}
-
-TEST_F(ColumnCopyTest, CopyUnitsReencodeWhenThatPays) {
-  for (size_t s = 0; s != 2; ++s) {
-    AddSegment(kEligibleRows, [](auto& doc, size_t row) {
-      auto& cw = doc.GetColWriter()->OpenColumn(
-        kNumber, duckdb::LogicalType::BIGINT,
-        {.row_group_size = kRowGroup,
-         .compression = irs::codecs::CodecType::Uncompressed,
-         .codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
-      duckdb::Vector v{duckdb::LogicalType::BIGINT, 1};
-      v.SetValue(0, duckdb::Value::BIGINT(static_cast<int64_t>(row)));
-      cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v,
-                1);
-    });
-  }
-  const auto out = MemoryDir();
-  std::span<const irs::MergeUnit> units;
-  const auto merged = Merge(out, kRowGroup, 1, &units);
-  ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(2, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
-  EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-  for (const auto& [rows, bytes, codec] : BlocksOf(*merged, kNumber)) {
-    EXPECT_NE(irs::codecs::CodecType::Uncompressed, codec);
-  }
 }
 
 TEST_F(ColumnCopyTest, ReencodedTextCopiesTrainTheirSegments) {
@@ -1300,8 +1218,8 @@ TEST_F(ColumnCopyTest, InputsThatCannotBeCopiedAreReencoded) {
   std::span<const irs::MergeUnit> units;
   const auto merged = MergeSegments(out, inputs, kRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
-  EXPECT_EQ(2, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
+  EXPECT_EQ(2, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
+  EXPECT_EQ(3, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
@@ -1341,7 +1259,7 @@ TEST_F(ColumnCopyTest, SkippedValidityCopiesOnlyColumnsWithoutNulls) {
   const auto merged = MergeSegments(out, {a.get()}, kRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
-  EXPECT_FALSE(merged->GetColReader()->Column(kNumber)->HasValidity());
+  EXPECT_FALSE(merged->Column(kNumber)->HasValidity());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
   const auto nulls = MemoryDir();
   ASSERT_NE(nullptr, MergeSegments(nulls, {b.get()}, kRowGroup, 1, &units));
@@ -1352,9 +1270,9 @@ TEST_F(ColumnCopyTest, SkippedValidityCopiesOnlyColumnsWithoutNulls) {
 TEST_F(ColumnCopyTest, BlocksThatPointOutsideThemselvesAreReencoded) {
   for (size_t s = 0; s != 2; ++s) {
     AddSegment(kEligibleRows, [](auto& doc, size_t row) {
-      auto& cw = doc.GetColWriter()->OpenColumn(
+      auto& cw = doc.Columns()->OpenColumn(
         kText, duckdb::LogicalType::VARCHAR,
-        {.compression = irs::codecs::CodecType::Uncompressed,
+        {.compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
          .codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       v.SetValue(0, duckdb::Value{std::string(row % 5 == 0 ? 5000 : 10, 'q')});

@@ -29,26 +29,28 @@
 #include <atomic>
 #include <duckdb.hpp>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/main/config.hpp>
 #include <duckdb/main/settings.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <numeric>
+#include <span>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -58,7 +60,6 @@
 #include "gtest/gtest.h"
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
-#include "index/test_index_writer.hpp"
 #include "index_dir.hpp"
 
 namespace {
@@ -105,28 +106,39 @@ catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
 
 constexpr ColumnId kValueColumn{1};
 
-const irs::CompactionPolicy& FullMerge() {
-  static const auto kPolicy = irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  return kPolicy;
-}
-
-class NoPostingsFileSystem final : public tests::HookFileSystem {
+class NoIndexFileSystem final : public tests::HookFileSystem {
  public:
   using tests::HookFileSystem::HookFileSystem;
 
   void OnCreate(std::string_view name) final {
-    if (name.ends_with(".doc")) {
+    if (name.ends_with(".idx")) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
                       ERR_MSG("cannot create ", name));
     }
   }
 };
 
+struct Planned {
+  uint64_t id = 0;
+  irs::FileTracker* tracker = nullptr;
+};
+
+Planned PlanOutput(const tests::IndexDir& out) {
+  const auto id = irs::NextSegmentId(out.SegmentIds());
+  return {.id = id, .tracker = &out.Tracker(irs::FileName(id))};
+}
+
+irs::MergeDocMap DocMapOf(std::span<const irs::SegmentView> segments) {
+  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
+  for (const auto& segment : segments) {
+    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
+  }
+  return doc_map;
+}
+
 class MergeExecutorTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    irs::IndexWriterOptions options;
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
     for (int64_t segment = 0; segment != 4; ++segment) {
       std::vector<int64_t> rowids(3000 + segment * 700);
       std::iota(rowids.begin(), rowids.end(), segment * 100000);
@@ -134,55 +146,65 @@ class MergeExecutorTest : public ::testing::Test {
     }
   }
 
-  void TearDown() override { _writer.reset(); }
-
-  void Reopen(std::vector<irs::SortKey> sort,
-              duckdb::shared_ptr<duckdb::DedicatedPool> pool = nullptr) {
-    _writer.reset();
-    irs::IndexWriterOptions options;
-    options.sort = std::move(sort);
-    options.merge_pool = std::move(pool);
-    _writer = tests::IndexWriter::Make(_dir, tests::kOmCreate, std::move(options));
+  void Reopen(std::vector<irs::SortKey> sort) {
+    _dir.Clear();
+    _options.sort = sort.empty()
+                      ? nullptr
+                      : std::make_shared<const std::vector<irs::SortKey>>(
+                          std::move(sort));
   }
 
   void Insert(std::span<const int64_t> rowids) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    DuckDBSearchSinkInsertWriter sink{
-      trx.Native(), KeywordTokenizer, std::array<ColumnId, 1>{kValueColumn},
-      NoEntryInfoProvider(), catalog::PkColumnKind::Has};
-    for (size_t first = 0; first < rowids.size();
-         first += STANDARD_VECTOR_SIZE) {
-      const auto n =
-        std::min<size_t>(STANDARD_VECTOR_SIZE, rowids.size() - first);
-      duckdb::Vector ids{duckdb::LogicalType::BIGINT, n};
-      duckdb::Vector values{duckdb::LogicalType::VARCHAR, n};
-      auto* id_data = duckdb::FlatVector::GetDataMutable<int64_t>(ids);
-      auto* value_data =
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
-      for (size_t i = 0; i < n; ++i) {
-        id_data[i] = rowids[first + i];
-        value_data[i] = duckdb::StringVector::AddString(
-          values, absl::StrCat("v", rowids[first + i] * 10));
+    auto trx = _dir.Session(_options);
+    {
+      DuckDBSearchSinkInsertWriter sink{
+        trx, KeywordTokenizer, std::array<ColumnId, 1>{kValueColumn},
+        NoEntryInfoProvider(), catalog::PkColumnKind::Has};
+      for (size_t first = 0; first < rowids.size();
+           first += STANDARD_VECTOR_SIZE) {
+        const auto n =
+          std::min<size_t>(STANDARD_VECTOR_SIZE, rowids.size() - first);
+        duckdb::Vector ids{duckdb::LogicalType::BIGINT, n};
+        duckdb::Vector values{duckdb::LogicalType::VARCHAR, n};
+        auto* id_data = duckdb::FlatVector::GetDataMutable<int64_t>(ids);
+        auto* value_data =
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
+        for (size_t i = 0; i < n; ++i) {
+          id_data[i] = rowids[first + i];
+          value_data[i] = duckdb::StringVector::AddString(
+            values, absl::StrCat("v", rowids[first + i] * 10));
+        }
+        sink.Init(n, &ids);
+        sink.SwitchColumn(
+          ColumnDescriptor{kValueColumn, duckdb::LogicalType::VARCHAR}, values,
+          n);
+        sink.Finish();
       }
-      sink.Init(n, &ids);
-      sink.SwitchColumn(
-        ColumnDescriptor{kValueColumn, duckdb::LogicalType::VARCHAR}, values,
-        n);
-      sink.Finish();
     }
-    ASSERT_TRUE(trx.Commit());
-    _writer->RefreshCommit();
+    _dir.Commit(trx);
   }
 
-  static std::vector<int64_t> Read(const irs::SubReader& segment,
+  irs::WrittenSegment Compact(
+    duckdb::shared_ptr<duckdb::DedicatedPool> pool = tests::merge::MergePool(1),
+    const irs::MergeProgress& progress = {},
+    irs::MergeProfile* profile = nullptr) {
+    const auto reader = _dir.Read();
+    auto doc_map = DocMapOf(reader);
+    return irs::MergeSegments(_dir.Directory(),
+                              irs::NextSegmentId(_dir.SegmentIds()), doc_map,
+                              _options.Writer(), std::move(pool), progress,
+                              profile);
+  }
+
+  static std::vector<int64_t> Read(const irs::SegmentView& segment,
                                    irs::field_id id) {
     std::vector<int64_t> out;
-    const auto* columns = segment.GetColReader();
-    const auto* column = columns ? columns->Column(id) : nullptr;
+    const auto& columns = segment.Base().Columns();
+    const auto* column = columns.Column(id);
     if (!column) {
       return out;
     }
-    irs::ReadContext ctx{*columns};
+    irs::ReadContext ctx{columns};
     auto state = column->InitScan(ctx);
     irs::ColumnReader::VectorScratch scratch{column->Type()};
     uint64_t row = 0;
@@ -202,13 +224,12 @@ class MergeExecutorTest : public ::testing::Test {
     return out;
   }
 
-  std::vector<int64_t> Rows() const {
+  static std::vector<int64_t> Rows(std::span<const irs::SegmentView> reader) {
     std::vector<int64_t> out;
-    const auto reader = _writer->GetSnapshot();
     for (const auto& segment : reader) {
       const auto rowids = Read(segment, kGeneratedPKId);
-      EXPECT_EQ(segment.docs_count(), rowids.size());
-      const auto* mask = segment.docs_mask();
+      EXPECT_EQ(segment.Docs(), rowids.size());
+      const auto* mask = segment.Deleted();
       for (size_t row = 0; row < rowids.size(); ++row) {
         const auto doc =
           static_cast<irs::doc_id_t>(row) + irs::doc_limits::min();
@@ -221,18 +242,19 @@ class MergeExecutorTest : public ::testing::Test {
     return out;
   }
 
-  std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>> Postings()
-    const {
+  std::vector<int64_t> Rows() const { return Rows(_dir.Read()); }
+
+  static std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>>
+  Postings(std::span<const irs::SegmentView> reader) {
     std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>> out;
-    const auto reader = _writer->GetSnapshot();
     for (const auto& segment : reader) {
       const auto rowids = Read(segment, kGeneratedPKId);
-      for (const auto id : segment.field_ids()) {
-        for (const auto* field : segment.fields(id)) {
+      for (const auto id : segment.FieldIds()) {
+        for (const auto* field : segment.Fields(id)) {
           for (auto it = field->iterator(); it->next();) {
             const irs::bstring term{it->value()};
             auto postings = it->postings(irs::IndexFeatures::None);
-            const auto* mask = segment.docs_mask();
+            const auto* mask = segment.Deleted();
             irs::doc_id_t docs[irs::doc_limits::kBlockSize];
             uint32_t freqs[irs::doc_limits::kBlockSize];
             while (const auto count = postings->NextDocs(docs, freqs)) {
@@ -251,38 +273,42 @@ class MergeExecutorTest : public ::testing::Test {
     return out;
   }
 
+  std::vector<std::tuple<irs::field_id, irs::bstring, int64_t>> Postings()
+    const {
+    return Postings(_dir.Read());
+  }
+
   tests::IndexDir _dir = MemoryDir();
-  tests::IndexWriter::ptr _writer;
+  tests::IndexOptions _options;
 };
 
 TEST_F(MergeExecutorTest, MergesKeepEveryRow) {
   const auto before = Rows();
-  ASSERT_EQ(4, _writer->GetSnapshot().size());
-  const auto result = _writer->Compact(FullMerge());
-  ASSERT_TRUE(result);
-  EXPECT_EQ(4, result.size);
-  EXPECT_GT(result.profile.TotalNanos(), 0);
-  _writer->RefreshCommit();
-  EXPECT_EQ(1, _writer->GetSnapshot().size());
-  EXPECT_EQ(before, Rows());
+  ASSERT_EQ(4, _dir.Read().size());
+  irs::MergeProfile profile;
+  const auto merged = Compact(tests::merge::MergePool(1), {}, &profile);
+  ASSERT_TRUE(merged.segment);
+  EXPECT_GT(profile.TotalNanos(), 0);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Rows({&view, 1}));
 }
 
 TEST_F(MergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
   const auto before = Postings();
   ASSERT_EQ(Rows().size(), before.size());
-  ASSERT_TRUE(_writer->Compact(FullMerge()));
-  _writer->RefreshCommit();
-  EXPECT_EQ(1, _writer->GetSnapshot().size());
-  EXPECT_EQ(before, Postings());
+  const auto merged = Compact();
+  ASSERT_TRUE(merged.segment);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Postings({&view, 1}));
 }
 
 TEST_F(MergeExecutorTest, MergesNeedNoSchedulerWorker) {
   const auto before = Rows();
   const auto restore = PinWorkers(1, 1);
-  ASSERT_TRUE(_writer->Compact(FullMerge()));
-  _writer->RefreshCommit();
-  EXPECT_EQ(1, _writer->GetSnapshot().size());
-  EXPECT_EQ(before, Rows());
+  const auto merged = Compact();
+  ASSERT_TRUE(merged.segment);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Rows({&view, 1}));
 }
 
 class NotifyTask final : public duckdb::Task {
@@ -299,11 +325,8 @@ class NotifyTask final : public duckdb::Task {
 };
 
 TEST_F(MergeExecutorTest, UnitsLeaveTheSchedulerWorkersToOtherTasks) {
-  const auto reader = _writer->GetSnapshot();
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto& segment : reader) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-  }
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
   std::atomic<bool> armed{false};
   std::atomic<std::thread::id> driver;
   std::atomic<bool> held{false};
@@ -322,9 +345,10 @@ TEST_F(MergeExecutorTest, UnitsLeaveTheSchedulerWorkersToOtherTasks) {
     return true;
   };
   const auto out = MemoryDir();
-  irs::SegmentMeta meta;
-  irs::MergePlan plan{out.Tracker(meta.name),      doc_map, meta,     nullptr,
-                      TestDb(), nullptr, progress, nullptr};
+  const auto planned = PlanOutput(out);
+  const irs::SegmentWriterOptions options{};
+  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
+                      progress};
   ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
   const auto restore = PinWorkers(1, 0);
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(TestDb());
@@ -346,25 +370,22 @@ TEST_F(MergeExecutorTest, UnitsLeaveTheSchedulerWorkersToOtherTasks) {
 TEST_F(MergeExecutorTest, StoppedMergeKeepsTheInputs) {
   const auto before = Rows();
   std::atomic<size_t> calls{0};
-  const auto result = _writer->Compact(FullMerge(), nullptr,
-                                     [&] { return calls.fetch_add(1) < 2; });
-  EXPECT_FALSE(result);
-  _writer->RefreshCommit();
-  EXPECT_EQ(4, _writer->GetSnapshot().size());
+  const auto merged = Compact(tests::merge::MergePool(1),
+                              [&] { return calls.fetch_add(1) < 2; });
+  EXPECT_FALSE(merged.segment);
+  EXPECT_EQ(4, _dir.Read().size());
   EXPECT_EQ(before, Rows());
 }
 
 TEST_F(MergeExecutorTest, StopAtAnyPointFailsTheMerge) {
-  const auto reader = _writer->GetSnapshot();
+  const auto reader = _dir.Read();
   const auto merge = [&](const irs::MergeProgress& progress) {
-    irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-    for (const auto& segment : reader) {
-      doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-    }
+    auto doc_map = DocMapOf(reader);
     const auto out = MemoryDir();
-    irs::SegmentMeta meta;
-    irs::MergePlan plan{out.Tracker(meta.name),      doc_map, meta,     nullptr,
-                        TestDb(), nullptr, progress, nullptr};
+    const auto planned = PlanOutput(out);
+    const irs::SegmentWriterOptions options{};
+    irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
+                        progress};
     if (!plan.Prepare(tests::merge::MergePool(8))) {
       return false;
     }
@@ -394,19 +415,17 @@ TEST_F(MergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   }
   const auto before = Rows();
   const auto postings = Postings();
-  const auto result = _writer->Compact(FullMerge());
-  ASSERT_TRUE(result);
-  EXPECT_GT(result.profile.Nanos(irs::MergeStep::Prepare), 0);
-  _writer->RefreshCommit();
-  const auto reader = _writer->GetSnapshot();
-  ASSERT_EQ(1, reader.size());
-  EXPECT_EQ(before, Read(*reader.begin(), kGeneratedPKId));
-  EXPECT_EQ(postings, Postings());
+  irs::MergeProfile profile;
+  const auto merged = Compact(tests::merge::MergePool(1), {}, &profile);
+  ASSERT_TRUE(merged.segment);
+  EXPECT_GT(profile.Nanos(irs::MergeStep::Prepare), 0);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Read(view, kGeneratedPKId));
+  EXPECT_EQ(postings, Postings({&view, 1}));
 }
 
 TEST_F(MergeExecutorTest, SortedMergesPartitionOnTheirPool) {
-  Reopen(std::vector<irs::SortKey>{{{.column = kGeneratedPKId}}},
-         tests::merge::MergePool(4));
+  Reopen(std::vector<irs::SortKey>{{{.column = kGeneratedPKId}}});
   for (int64_t segment = 0; segment != 6; ++segment) {
     std::vector<int64_t> rowids(3000);
     for (size_t i = 0; i != rowids.size(); ++i) {
@@ -416,14 +435,13 @@ TEST_F(MergeExecutorTest, SortedMergesPartitionOnTheirPool) {
   }
   const auto before = Rows();
   const auto postings = Postings();
-  const auto result = _writer->Compact(FullMerge());
-  ASSERT_TRUE(result);
-  EXPECT_GT(result.profile.Nanos(irs::MergeStep::Postings), 0);
-  _writer->RefreshCommit();
-  const auto reader = _writer->GetSnapshot();
-  ASSERT_EQ(1, reader.size());
-  EXPECT_EQ(before, Read(*reader.begin(), kGeneratedPKId));
-  EXPECT_EQ(postings, Postings());
+  irs::MergeProfile profile;
+  const auto merged = Compact(tests::merge::MergePool(4), {}, &profile);
+  ASSERT_TRUE(merged.segment);
+  EXPECT_GT(profile.Nanos(irs::MergeStep::Postings), 0);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Read(view, kGeneratedPKId));
+  EXPECT_EQ(postings, Postings({&view, 1}));
 }
 
 TEST_F(MergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
@@ -431,15 +449,12 @@ TEST_F(MergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
   Reopen({});
   Insert(std::vector<int64_t>{1, 3, 5, 7});
   Insert(std::vector<int64_t>{6, 4, 2, 0});
-  const auto reader = _writer->GetSnapshot();
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto& segment : reader) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-  }
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  irs::SegmentMeta meta;
-  irs::MergePlan plan{out.Tracker(meta.name),     doc_map, meta,    nullptr, TestDb(),
-                      nullptr, {},      nullptr, &spec};
+  const auto planned = PlanOutput(out);
+  const irs::SegmentWriterOptions options{.sort = &spec};
+  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options, {}};
   EXPECT_THROW(plan.Prepare(tests::merge::MergePool(4)), irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
 }
@@ -455,15 +470,12 @@ TEST_F(MergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
   Reopen(spec);
   Insert(std::vector<int64_t>{0, 2, 4, 6});
   Insert(std::vector<int64_t>{1, 3, 5, 7});
-  const auto reader = _writer->GetSnapshot();
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto& segment : reader) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-  }
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  irs::SegmentMeta meta;
-  irs::MergePlan plan{out.Tracker(meta.name),     doc_map, meta,    nullptr, TestDb(),
-                      nullptr, {},      nullptr, &spec};
+  const auto planned = PlanOutput(out);
+  const irs::SegmentWriterOptions options{.sort = &spec};
+  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options, {}};
   EXPECT_THROW(plan.Prepare(tests::merge::MergePool(4)), irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
 }
@@ -476,11 +488,8 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   const absl::Cleanup remove = [] {
     duckdb::FaultPoints::Disarm("irs::MergeUnit");
   };
-  const auto reader = _writer->GetSnapshot();
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto& segment : reader) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-  }
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
   std::atomic<std::thread::id> watched;
   size_t calls = 0;
   absl::Notification inside;
@@ -493,9 +502,10 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
     return true;
   };
   const auto out = MemoryDir();
-  irs::SegmentMeta meta;
-  irs::MergePlan plan{out.Tracker(meta.name),      doc_map, meta,     nullptr,
-                      TestDb(), nullptr, progress, nullptr};
+  const auto planned = PlanOutput(out);
+  const irs::SegmentWriterOptions options{};
+  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
+                      progress};
   ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
   const auto units = plan.Units();
   const auto column = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
@@ -519,23 +529,15 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
 }
 
 TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
-  const auto reader = _writer->GetSnapshot();
-  irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
-  for (const auto& segment : reader) {
-    doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
-  }
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
-  NoPostingsFileSystem failing_fs{out.Fs()};
+  NoIndexFileSystem failing_fs{out.Fs()};
   const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
-  irs::SegmentMeta meta;
-  irs::MergePlan plan{failing.Tracker(meta.name),
-                      doc_map,
-                      meta,
-                      nullptr,
-                      TestDb(),
-                      nullptr,
-                      {},
-                      nullptr};
+  const auto planned = PlanOutput(failing);
+  const irs::SegmentWriterOptions options{};
+  irs::MergePlan plan{failing.Directory(), *planned.tracker, doc_map, options,
+                      {}};
   ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
   EXPECT_THROW(std::ignore = irs::ExecuteMerge(plan), irs::SqlException);
 }

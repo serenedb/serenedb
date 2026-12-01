@@ -156,7 +156,7 @@ Sections start at 8-byte boundaries.
 
 struct Header {
   uint8_t version = kSegmentVersion;
-  CodecType codes = CodecType::Auto;
+  duckdb::CompressionType codes = duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t reserved2 = 0;
   uint8_t level = 0;
   uint8_t sorted = 0;
@@ -181,7 +181,7 @@ struct Header {
   uint64_t raw_bytes = 0;
 
   static Header Parse(duckdb::const_data_ptr_t p, duckdb::idx_t segment_size,
-                      CodecType codec) {
+                      duckdb::CompressionType codec) {
     using duckdb::BitpackingPrimitives;
     if (segment_size < kHeaderSize) [[unlikely]] {
       ThrowCorrupted("text", "segment is smaller than its header");
@@ -191,8 +191,9 @@ struct Header {
     if (h.version != kSegmentVersion) [[unlikely]] {
       ThrowCorrupted("text", absl::StrCat("unsupported version ", h.version));
     }
-    if (!((ShapeOf(codec) == Shape::Dictionary ? CodesCodec(h.codes)
-                                               : h.codes == CodecType::Auto) &&
+    if (!((ShapeOf(codec) == Shape::Dictionary
+             ? CodesCodec(h.codes)
+             : h.codes == duckdb::CompressionType::COMPRESSION_AUTO) &&
           h.length_width <= 32 && h.lcp_width <= 32 && h.sorted <= 1 &&
           (h.flags == FrameDictionary::None ||
            (h.flags == FrameDictionary::FirstFrame && h.frame_count > 1 &&

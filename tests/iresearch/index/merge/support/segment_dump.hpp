@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <duckdb/common/types/value.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_reader.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/string.hpp>
 #include <span>
 #include <string>
@@ -76,20 +76,21 @@ struct SegmentDump {
   bool operator==(const SegmentDump&) const = default;
 };
 
-SegmentDump Dump(const irs::SubReader& segment);
+SegmentDump Dump(const irs::SegmentView& segment);
 
-std::vector<duckdb::Value> LiveValues(const irs::SubReader& segment,
+std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
                                       irs::field_id id);
 
 SegmentDump Concat(std::span<const SegmentDump> inputs);
 
-SegmentDump ExpectedMerge(std::span<const irs::SubReader* const> inputs);
+SegmentDump ExpectedMerge(std::span<const irs::SegmentView* const> inputs);
 
-SegmentDump ExpectedSortedMerge(std::span<const irs::SubReader* const> inputs,
-                                const std::vector<irs::SortKey>& spec);
+SegmentDump ExpectedSortedMerge(
+  std::span<const irs::SegmentView* const> inputs,
+  const std::vector<irs::SortKey>& spec);
 
 SegmentDump AlignTies(SegmentDump expected, const SegmentDump& actual,
-                      const irs::SubReader& segment,
+                      const irs::SegmentView& segment,
                       const std::vector<irs::SortKey>& spec);
 
 std::string Describe(const SegmentDump& dump);
@@ -97,7 +98,7 @@ std::string Describe(const SegmentDump& dump);
 std::string FirstDifference(const SegmentDump& expected,
                             const SegmentDump& actual);
 
-std::string RowGroupMisfit(const irs::SubReader& segment,
+std::string RowGroupMisfit(const irs::SegmentView& segment,
                            uint64_t row_group_size);
 
 }  // namespace tests::merge

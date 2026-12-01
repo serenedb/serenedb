@@ -46,18 +46,16 @@
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <fstream>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_workers.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/utils/async.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <limits>
@@ -70,7 +68,7 @@
 #include <thread>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 extern "C" int JemallocControl(const char* name, void* old_value,
@@ -112,9 +110,9 @@ struct KeywordField {
   mutable irs::KeywordTokenizer stream;
 };
 
-void Append(irs::IndexWriter::Document& doc, irs::field_id id,
+void Append(irs::SegmentWriter::Batch& doc, irs::field_id id,
             const duckdb::LogicalType& type, const duckdb::Value& value) {
-  auto& cw = doc.GetColWriter()->OpenColumn(id, type);
+  auto& cw = doc.Columns()->OpenColumn(id, type);
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
@@ -150,7 +148,7 @@ tests::IndexDir MemoryDir() {
 
 struct Inputs {
   tests::IndexDir dir = MemoryDir();
-  irs::CompositeReader reader;
+  tests::Reader reader;
 };
 
 std::map<Layout, std::unique_ptr<Inputs>>& Cache() {
@@ -164,20 +162,18 @@ const Inputs& InputsOf(Layout layout) {
     return *cached;
   }
   cached = std::make_unique<Inputs>();
-  irs::IndexWriterOptions options;
-  options.segment_memory_max = std::numeric_limits<size_t>::max();
-  options.column_options = [](irs::field_id) -> irs::ColumnOptions {
-    return {};
-  };
-  auto writer =
-    tests::IndexWriter::Make(cached->dir, tests::kOmCreate, std::move(options));
+  tests::IndexOptions options;
+  options.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions {
+      return {};
+    });
   static constexpr std::array<std::string_view, 10> kServices{
     "cart",    "checkout", "frontend", "shipping", "currency",
     "payment", "email",    "ads",      "quote",    "recommendation"};
   size_t next = 0;
   for (size_t s = 0; s != kSegments; ++s) {
     const auto keys = KeysOf(layout, s);
-    auto trx = writer->GetBatch();
+    auto trx = cached->dir.Session(options);
     for (const auto key : keys) {
       auto doc = trx.Insert();
       const auto id = absl::StrCat("doc-", next++);
@@ -194,10 +190,9 @@ const Inputs& InputsOf(Layout layout) {
              duckdb::Value{absl::StrCat(service, " handled request ",
                                         key % 9973, " in ", key % 997, "ms")});
     }
-    trx.Commit();
-    writer->RefreshCommit();
+    cached->dir.Commit(trx);
   }
-  cached->reader = writer->GetSnapshot();
+  cached->reader = cached->dir.Read();
   return *cached;
 }
 
@@ -244,21 +239,21 @@ void BM_Merge(benchmark::State& state) {
     const auto base_kb = ResetPeakKb();
     state.ResumeTiming();
     const auto out = MemoryDir();
-    irs::SegmentMeta meta;
     const irs::SegmentWriterOptions options{
       .field_options = &field_options,
       .sort = sorted ? &spec : nullptr,
     };
-    auto doc_map =
-      irs::MakeMergeDocMap(inputs.reader, irs::IResourceManager::gNoop);
+    auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments(),
+                                        irs::IResourceManager::gNoop);
     irs::MergeProfile profile;
-    if (!irs::MergeSegments(out.Db(), out.Fs(), out.Root(), doc_map, meta,
-                            options, pool, {}, nullptr, &profile)
-           .files) {
+    const auto merged =
+      irs::MergeSegments(out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+                         doc_map, options, pool, {}, &profile);
+    if (!merged.segment) {
       state.SkipWithError("merge failed");
       return;
     }
-    benchmark::DoNotOptimize(meta.byte_size);
+    benchmark::DoNotOptimize(merged.segment->Bytes());
     state.PauseTiming();
     peak_kb = std::max(peak_kb, StatusKb("VmHWM:") - base_kb);
     for (size_t step = 0; step != irs::kMergeStepCount; ++step) {
@@ -593,7 +588,7 @@ void BM_ReadKeys(benchmark::State& state) {
   const auto& inputs = InputsOf(static_cast<Layout>(state.range(0)));
   for (auto _ : state) {
     for (const auto& segment : inputs.reader) {
-      const auto* columns = segment.GetColReader();
+      const auto* columns = &segment.Base().Columns();
       const auto* column = columns->Column(kKey);
       auto scan =
         column->InitScan(std::make_shared<irs::ReadContext>(*columns));

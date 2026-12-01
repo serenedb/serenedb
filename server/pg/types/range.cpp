@@ -36,8 +36,6 @@ namespace sdb::pg {
 namespace ranges {
 namespace {
 
-using connector::AsView;
-
 template<typename Traits>
 duckdb::BoundCastInfo BindTextToRange(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
@@ -104,7 +102,7 @@ void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
           ERR_CODE(ERRCODE_DATA_EXCEPTION),
           ERR_MSG("range constructor flags argument must not be null"));
       }
-      flags = ParseFlags(AsView(*text));
+      flags = ParseFlags(text->AsView());
     }
     const auto lower = lowers[row];
     const auto upper = uppers[row];
@@ -253,11 +251,11 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
     }
     text.assign(flags & kRangeLowerInclusive ? "[" : "(");
     if (!(flags & kRangeLowerInfinite)) {
-      AppendBound(text, AsView(lowers[row].GetValue()));
+      AppendBound(text, lowers[row].GetValue().AsView());
     }
     text.push_back(',');
     if (!(flags & kRangeUpperInfinite)) {
-      AppendBound(text, AsView(uppers[row].GetValue()));
+      AppendBound(text, uppers[row].GetValue().AsView());
     }
     text.push_back(flags & kRangeUpperInclusive ? ']' : ')');
     writer.WriteValue(duckdb::string_t::Unsafe(text));

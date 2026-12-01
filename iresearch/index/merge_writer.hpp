@@ -23,22 +23,18 @@
 
 #pragma once
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <string>
-#include <string_view>
+#include <functional>
+#include <memory>
+#include <span>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include <duckdb/parallel/task_scheduler.hpp>
+
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
-#include "iresearch/index/segment_writer_options.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/index/segment.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment_writer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/string.hpp"
 
 namespace irs {
 
@@ -46,36 +42,27 @@ class MergeWriter : public util::Noncopyable {
  public:
   using FlushProgress = std::function<bool()>;
 
-  struct ReaderCtx {
-    ReaderCtx(const SubReader* reader, IResourceManager& rm) noexcept;
-    ReaderCtx(const SubReader& reader, IResourceManager& rm) noexcept
-      : ReaderCtx{&reader, rm} {}
+  using ReaderCtx = MergeInput;
 
-    const SubReader* reader;
-    DocRemap remap;
-  };
+  MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
+              const SegmentWriterOptions& options);
 
-  MergeWriter(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-              std::string_view root, const SegmentWriterOptions& options)
-    : _fs{fs},
-      _root{root},
-      _readers{{IResourceManager::gNoop}},
-      _db{db},
-      _field_options{options.field_options},
-      _hnsw_bases{options.hnsw_bases} {}
-  MergeWriter(MergeWriter&&) = default;
-  MergeWriter& operator=(MergeWriter&&) = delete;
+  void Reset(std::span<const SegmentView> sources);
 
-  template<typename Iterator>
-  void Reset(Iterator begin, Iterator end) {
-    _readers.reserve(_readers.size() + std::distance(begin, end));
-    while (begin != end) {
-      _readers.emplace_back(*begin++, _readers.get_allocator().Manager());
-    }
+  void SetPool(duckdb::shared_ptr<duckdb::DedicatedPool> pool) noexcept {
+    _pool = std::move(pool);
   }
 
-  std::shared_ptr<const SegmentReaderImpl> FlushPiece(SegmentMeta& segment,
-                                                      uint64_t id);
+  WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
+                       const Workers* workers = nullptr,
+                       bool presorted = true);
+
+  WrittenSegment FlushPiece(uint64_t id);
+
+  doc_id_t Base(size_t i) const noexcept {
+    SDB_ASSERT(i < _readers.size());
+    return _readers[i].remap.base_id;
+  }
 
   const ReaderCtx& operator[](size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());
@@ -83,15 +70,10 @@ class MergeWriter : public util::Noncopyable {
   }
 
  private:
-  duckdb::FileSystem& _fs;
-  std::string _root;
-  ManagedVector<ReaderCtx> _readers;
-  duckdb::DatabaseInstance& _db;
-  // Non-owning; the caller pins it for the whole merge.
-  const IndexFieldOptions* _field_options = nullptr;
-  HnswBases* _hnsw_bases = nullptr;
+  std::shared_ptr<const SegmentDirectory> _directory;
+  MergeDocMap _readers{{IResourceManager::gNoop}};
+  SegmentWriterOptions _options;
+  duckdb::shared_ptr<duckdb::DedicatedPool> _pool;
 };
-
-static_assert(std::is_nothrow_move_constructible_v<MergeWriter>);
 
 }  // namespace irs

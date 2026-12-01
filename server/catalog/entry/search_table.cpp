@@ -65,10 +65,9 @@
 #include <duckdb/storage/storage_info.hpp>
 #include <duckdb/storage/table/row_group_collection.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/composite_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -101,6 +100,7 @@
 #include "query/config_variable_names.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
+#include "search/store_version.h"
 #include "search/table_keys.h"
 
 namespace sdb::catalog {
@@ -307,13 +307,13 @@ irs::containers::FlatHashSet<duckdb::PhysicalType> LeafPhysicalTypes(
 }
 
 void CheckCompressionLevel(std::string_view column_name,
-                           irs::codecs::CodecType codec, uint32_t level) {
+                           duckdb::CompressionType codec, uint32_t level) {
   if (level == 0) {
     return;
   }
   const uint32_t max_level = irs::codecs::MaxLevel(codec);
   const auto name =
-    duckdb::StringUtil::Lower(std::string{magic_enum::enum_name(codec)});
+    duckdb::StringUtil::Lower(duckdb::CompressionTypeToString(codec));
   if (max_level == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name, "\": compression '", name,
@@ -359,17 +359,17 @@ void RequireSearchTableIndexOption(std::string_view name) {
   }
 }
 
-irs::codecs::CodecType CheckColumnCodec(
-  std::string_view column_name, irs::codecs::CodecType codec,
+duckdb::CompressionType CheckColumnCodec(
+  std::string_view column_name, duckdb::CompressionType codec,
   std::string_view codec_name, uint32_t level,
   const duckdb::LogicalType& column_type) {
-  if (codec == irs::codecs::kNoCodec) {
+  if (!irs::codecs::IsCodec(codec)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name,
                             "\": unknown compression '", codec_name, "'"));
   }
   CheckCompressionLevel(column_name, codec, level);
-  if (codec == irs::codecs::CodecType::Auto) {
+  if (codec == duckdb::CompressionType::COMPRESSION_AUTO) {
     return codec;
   }
   const auto leaves = LeafPhysicalTypes(column_type);
@@ -377,8 +377,8 @@ irs::codecs::CodecType CheckColumnCodec(
       !absl::c_all_of(leaves, [&](duckdb::PhysicalType physical) {
         return irs::codecs::Writes(codec, physical);
       })) {
-    ThrowCodecMismatch(column_name, magic_enum::enum_name(codec), column_type,
-                       column_type.InternalType());
+    ThrowCodecMismatch(column_name, duckdb::CompressionTypeToString(codec),
+                       column_type, column_type.InternalType());
   }
   return codec;
 }
@@ -499,8 +499,7 @@ void AppendIResearchBlockRows(
     info.segment_start = row_base + node.DataBlockFirstRow(block);
     info.segment_count = meta.tuple_count;
     SDB_ASSERT(meta.codec);
-    info.compression_type =
-      std::string{magic_enum::enum_name(meta.codec->type)};
+    info.compression_type = duckdb::CompressionTypeToString(meta.codec->type);
     info.segment_stats = meta.statistics.ToStruct();
     info.has_updates = false;
     info.persistent = true;
@@ -542,7 +541,7 @@ void WalkIResearchColumn(irs::ReadContext* read, const irs::ColumnReader& node,
 }  // namespace
 
 duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
-  const duckdb::QueryContext&, const irs::CompositeReader& reader,
+  const duckdb::QueryContext&, const search::StoreVersion& reader,
   const duckdb::TableCatalogEntry& table, duckdb::column_t key_column,
   bool segment_info) {
   duckdb::vector<duckdb::ColumnSegmentInfo> result;
@@ -559,24 +558,23 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
   };
   const auto virtual_columns = table.GetVirtualColumns();
   uint64_t start = 0;
-  for (size_t segment = 0; segment < reader.size(); ++segment) {
-    const auto& sub = reader[segment];
-    if (const auto* columns = sub.GetColReader()) {
-      std::optional<irs::ReadContext> read;
-      if (segment_info) {
-        read.emplace(*columns);
-      }
-      for (const auto& column : columns->Columns()) {
-        const auto column_id = locate(column->Id());
-        if (!column_id) {
-          continue;
-        }
-        std::vector<duckdb::idx_t> path{*column_id};
-        WalkIResearchColumn(read ? &*read : nullptr, *column, *column_id, path,
-                            segment, start, virtual_columns, result);
-      }
+  const auto segments = reader.Segments();
+  for (size_t segment = 0; segment != segments.size(); ++segment) {
+    const auto& sub = segments[segment];
+    std::optional<irs::ReadContext> read;
+    if (segment_info) {
+      read.emplace(sub.Base().Columns());
     }
-    start += sub.docs_count();
+    for (const auto* column : sub.Columns()) {
+      const auto column_id = locate(column->Id());
+      if (!column_id) {
+        continue;
+      }
+      std::vector<duckdb::idx_t> path{*column_id};
+      WalkIResearchColumn(read ? &*read : nullptr, *column, *column_id, path,
+                          segment, start, virtual_columns, result);
+    }
+    start += sub.Docs();
   }
   return result;
 }
@@ -588,10 +586,10 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
   if (state.position++ != 0) {
     return false;
   }
-  const auto latest = _storage->GetTable().State();
-  result = ColumnSegmentRows(context, latest->reader, *this,
-                             duckdb::COLUMN_IDENTIFIER_ROW_ID,
-                             state.options.include_segment_info);
+  const auto latest = _storage->State();
+  result =
+    ColumnSegmentRows(context, *latest, *this, duckdb::COLUMN_IDENTIFIER_ROW_ID,
+                      state.options.include_segment_info);
   return true;
 }
 
@@ -623,7 +621,7 @@ duckdb::unique_ptr<duckdb::RowIdSet> SearchTableEntry::GetMatchedRowSet(
   auto& writes = SessionOf(context, catalog).SearchTxn();
   writes.RegisterWriter(_storage, *this);
   return duckdb::make_uniq<connector::RowPositionSet>(
-    writes.PinnedReader(context, *_storage));
+    writes.PinnedVersion(context, *_storage).Segments());
 }
 
 void SearchTableEntry::BeforeDrop(duckdb::CatalogTransaction transaction) {
@@ -1557,7 +1555,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddColumn(
     return nullptr;
   }
   if (!column.CatalogOid()) {
-    column.SetCatalogOid(UnusedColumnOid());
+    column.SetCatalogOid(catalog.GetDatabase().GetDatabaseManager().NextOid());
   }
   auto definition = Definition();
   definition->columns.AddColumn(column.Copy());
@@ -1644,7 +1642,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnType(
   RequireOutsideSortKey(changed, "alter");
   auto conversion = BindConversion(*binder, context, info);
   if (!info.catalog_oid) {
-    info.catalog_oid = UnusedColumnOid();
+    info.catalog_oid = catalog.GetDatabase().GetDatabaseManager().NextOid();
   }
   auto definition = Definition();
   auto& column = definition->columns.GetColumnMutable(changed);
@@ -1722,24 +1720,6 @@ duckdb::unique_ptr<duckdb::Expression> SearchTableEntry::BindConversion(
   return conversion;
 }
 
-duckdb::idx_t SearchTableEntry::UnusedColumnOid() const {
-  irs::containers::FlatHashSet<irs::field_id> stored;
-  const auto latest = _storage->GetTable().State();
-  for (const auto& segment : latest->reader) {
-    if (const auto* columns = segment.GetColReader()) {
-      for (const auto& column : columns->Columns()) {
-        stored.insert(column->Id());
-      }
-    }
-  }
-  auto& oids = catalog.GetDatabase().GetDatabaseManager();
-  auto id = oids.NextOid();
-  while (stored.contains(id)) {
-    id = oids.NextOid();
-  }
-  return id;
-}
-
 bool SearchTableEntry::SortsBy(duckdb::LogicalIndex column) const {
   return absl::c_any_of(_sort_keys,
                         [&](const SortKey& key) { return key.column == column; });
@@ -1791,7 +1771,7 @@ void SearchTableEntry::Backfill(
     context, BackfillTarget(context, field, std::move(value)), nullptr);
 }
 
-search::TableRead SearchTableEntry::RowsWithOwn(
+search::StoreRead SearchTableEntry::RowsWithOwn(
   duckdb::ClientContext& context) const {
   return SessionOf(context, catalog).SearchTxn().LatestView(context, *_storage);
 }
@@ -1831,10 +1811,11 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);
-  for (const auto& segment : rows.Reader()) {
+  rows.Version().OpenColumns();
+  for (const auto& segment : rows.Version().Segments()) {
     connector::ScanLiveRows(
-      context, segment, 0, segment.Meta().docs_count, projections,
-      filter_states, live_rows, chunk,
+      context, segment, 0, segment.Docs(), projections, filter_states,
+      live_rows, chunk,
       [&](duckdb::DataChunk& rows, uint64_t, std::span<const duckdb::sel_t>) {
         context.InterruptCheck();
         VerifyExistingChunk(context, *this, constraint, rows);

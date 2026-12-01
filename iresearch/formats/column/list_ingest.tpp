@@ -51,7 +51,7 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
 std::string_view ListKeys::Node::Bytes(uint64_t e) const {
   if (kind == Kind::String) {
     const auto& s = *reinterpret_cast<const duckdb::string_t*>(At(e));
-    return {s.GetData(), s.GetSize()};
+    return s.AsView();
   }
   return {reinterpret_cast<const char*>(At(e)), width};
 }

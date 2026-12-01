@@ -81,13 +81,11 @@ add_executable(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/validity_mask_tests.cpp
-    formats/ann_build_env_test.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp
-    formats/column/col_copy_check_test.cpp
     formats/column/col_file_writer_test.cpp
     formats/column/col_numeric_codec_test.cpp
     formats/column/column_reader_test.cpp
@@ -115,17 +113,16 @@ add_executable(
     index/index_adopt_tests.cpp
     index/index_column_tests.cpp
     index/index_death_tests.cpp
-    index/index_profile_tests.cpp
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
-    index/merge/input_norms_tests.cpp
     index/merge/merge_ann_tests.cpp
     index/merge/merge_characterization_tests.cpp
     index/merge/merge_executor_tests.cpp
     index/merge/merge_oracle_tests.cpp
     index/merge/merge_plan_tests.cpp
     index/merge/merged_postings_tests.cpp
+    index/merge/norms_unit_tests.cpp
     index/merge/sorted_merge_tests.cpp
     index/merge/support/segment_dump.cpp
     index/merge/support/segment_gen.cpp

@@ -20,25 +20,22 @@
 
 #pragma once
 
-#include "iresearch/formats/ann_build_env.hpp"
-#include "iresearch/index/index_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_plan.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
-#include "iresearch/index/segment_writer_options.hpp"
+#include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/segment_writer.hpp"
 
 namespace irs {
 
 [[nodiscard]] bool ExecuteMerge(MergePlan& plan);
 
 [[nodiscard]] WrittenSegment MergeSegments(
-  duckdb::DatabaseInstance& db, duckdb::FileSystem& fs, std::string_view root,
-  MergeDocMap& doc_map, SegmentMeta& segment,
-  const SegmentWriterOptions& options,
+  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+  MergeDocMap& doc_map, const SegmentWriterOptions& options,
   duckdb::shared_ptr<duckdb::DedicatedPool> pool,
-  const MergeProgress& progress = {}, const AnnBuildEnv* env = nullptr,
-  MergeProfile* profile = nullptr, bool presorted = true);
+  const MergeProgress& progress = {}, MergeProfile* profile = nullptr,
+  bool presorted = true);
 
 }  // namespace irs

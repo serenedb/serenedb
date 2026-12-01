@@ -30,15 +30,14 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/field_reader.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
+#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
-#include <iresearch/formats/reader_state.hpp>
-#include <iresearch/index/index_meta.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -332,7 +331,6 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
  protected:
   void TearDown() final {
     _reader.reset();
-    _idx.reset();
     DirectoryTestCaseBase::TearDown();
   }
 
@@ -352,9 +350,9 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       .doc_count = docs,
       .index_features = irs::IndexFeatures::None,
     };
-    irs::IdxWriter idx{dir().Tracker(kSegment)};
+    irs::IndexWriter idx{dir().Tracker(kSegment)};
     irs::term_dict::FieldWriter writer{compaction};
-    writer.SetIdxWriter(idx);
+    state.index = &idx;
     const uint64_t keyed = absl::c_count_if(
       fields, [](const Field& field) { return field.entries.size() > 1; });
     writer.prepare(state, std::max(keyed, keyed_bound));
@@ -380,26 +378,18 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       writer.write(field->dict, reader);
     }
     writer.end();
-    idx.Commit(nullptr);
+    idx.Commit({}, {});
     Open(dir());
   }
 
   void Open(const tests::IndexDir& from) {
     _reader.reset();
-    _meta.name = kSegment;
-    _idx = std::make_unique<irs::IdxReader>(from.Fs(), from.Root(), kSegment,
-                                            true, nullptr);
-    _reader = std::make_unique<irs::term_dict::FieldReader>();
-    _reader->prepare(irs::ReaderState{.db = from.Db(),
-                                      .fs = from.Fs(),
-                                      .root = from.Root(),
-                                      .meta = _meta,
-                                      .idx = _idx.get()});
+    _reader = from.OpenIndex(kSegment);
   }
 
   const irs::TermReader* Get(
     irs::field_id id, irs::DictRef dict = irs::StringLayout::kStrings) const {
-    for (const auto* reader : _reader->fields(id)) {
+    for (const auto* reader : _reader->Fields(id)) {
       if (reader->meta().dict == dict) {
         return reader;
       }
@@ -408,7 +398,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::DictLayout LayoutOf(irs::field_id id) const {
-    return _reader->fields(id).front()->meta().dict.layout;
+    return _reader->Fields(id).front()->meta().dict.layout;
   }
 
   const irs::TermReader* Get(const Field& field) const {
@@ -416,8 +406,19 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::term_dict::TermsMeta TakeTerms() {
-    return irs::IdxReader{dir().Fs(), dir().Root(), kSegment, true, nullptr}
-      .TakeTerms();
+    const auto name = irs::FileName(kSegment, irs::kIdxFormatExt);
+    const auto file = dir().Open(name, duckdb::MappedFileAccess::RANDOM);
+    irs::term_dict::TermsMeta terms;
+    irs::format_utils::ReadFooter(
+      *file, name, dir().Sizes(kSegment, irs::kIdxFile),
+      [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
+        in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
+                              [&](duckdb::BinaryDeserializer& object) {
+                                terms =
+                                  irs::term_dict::ReadTerms(object, data_size);
+                              });
+      });
+    return terms;
   }
 
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {
@@ -434,7 +435,6 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   void RewriteFile(uint64_t keep, irs::bytes_view tail,
                    absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
     _reader.reset();
-    _idx.reset();
     const auto name = absl::StrCat(kSegment, ".", irs::kIdxFormatExt);
     irs::bstring data;
     {
@@ -442,9 +442,9 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       ASSERT_TRUE(file);
       duckdb::InputFileReader in{*file};
       const uint64_t length = file->GetSize();
-      in.Seek(length - sizeof(uint32_t));
-      const uint64_t footer = in.Read<uint32_t>();
-      data.resize(std::min(keep, length - 2 * sizeof(uint32_t) - footer));
+      const uint64_t footer = dir().Sizes(kSegment, irs::kIdxFile).footer;
+      data.resize(
+        std::min(keep, length - irs::format_utils::kFooterCrcLen - footer));
       in.Seek(0);
       in.ReadData(data.data(), data.size());
     }
@@ -453,9 +453,12 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     auto out = dir().Create(name);
     ASSERT_NE(nullptr, out);
     out->WriteData(data.data(), data.size());
-    irs::format_utils::WriteFooter(*out, [&](duckdb::BinarySerializer& meta) {
-      meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
-    });
+    const auto footer =
+      irs::format_utils::WriteFooter(*out, [&](duckdb::BinarySerializer& meta) {
+        meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
+      });
+    dir().Adopt(kSegment, irs::kIdxFile,
+                {.file = out->Position(), .footer = footer});
     out->Close();
   }
 
@@ -947,9 +950,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
-  irs::SegmentMeta _meta;
-  std::unique_ptr<irs::IdxReader> _idx;
-  std::unique_ptr<irs::term_dict::FieldReader> _reader;
+  std::unique_ptr<irs::SegmentIndex> _reader;
   irs::doc_id_t _docs = 0;
 };
 
@@ -1713,7 +1714,6 @@ TEST_P(TermDictTest, open_takes_the_terms_from_the_footer) {
   Write(fields);
   const uint64_t blocks_end = TakeTerms().blocks_end;
   Open(dir());
-  ASSERT_TRUE(_idx->TakeTerms().fields.empty());
   const auto& ranged = Blocks(*Get(fields[1]));
   ASSERT_FALSE(ranged.RangeLevels().empty());
   const auto& owner = ranged.Store();
@@ -2532,10 +2532,10 @@ TEST_P(TermDictTest, json_layout_holds_six_dictionaries) {
   };
   Write(fields);
   ASSERT_EQ((std::vector<irs::field_id>{1, 2}),
-            std::vector<irs::field_id>(_reader->field_ids().begin(),
-                                       _reader->field_ids().end()));
+            std::vector<irs::field_id>(_reader->FieldIds().begin(),
+                                       _reader->FieldIds().end()));
   ASSERT_EQ(irs::DictLayout::Json, LayoutOf(1));
-  ASSERT_EQ(6, _reader->fields(1).size());
+  ASSERT_EQ(6, _reader->Fields(1).size());
   ASSERT_EQ(irs::DictLayout::String, LayoutOf(2));
   irs::byte_type ordinal = 0;
   for (const auto& field : fields) {
@@ -2627,7 +2627,7 @@ TEST_P(TermDictTest, layouts_resolve_members) {
   ASSERT_EQ(irs::DictLayout::Json, LayoutOf(2));
   ASSERT_EQ(irs::DictLayout::String, LayoutOf(3));
   ASSERT_EQ(irs::DictLayout::JsonList, LayoutOf(4));
-  ASSERT_EQ(irs::kDictMembers, _reader->fields(4).size());
+  ASSERT_EQ(irs::kDictMembers, _reader->Fields(4).size());
   for (const auto& field : fields) {
     SCOPED_TRACE(testing::Message("field ")
                  << field.id << " member "
@@ -2638,7 +2638,7 @@ TEST_P(TermDictTest, layouts_resolve_members) {
   }
   ASSERT_EQ(nullptr, Get(3, irs::StringLayout::kNulls));
   ASSERT_EQ(nullptr, Get(3, irs::StringLayout::Of(irs::DictMember::True)));
-  ASSERT_TRUE(_reader->fields(5).empty());
+  ASSERT_TRUE(_reader->Fields(5).empty());
   AssertField(*Get(1, irs::StringListLayout::kNullElements), fields[1].entries);
   AssertField(*Get(4, irs::JsonListLayout::kNumbers), fields[15].entries);
   AssertField(*Get(4, irs::JsonListLayout::kStrings), fields[16].entries);
@@ -2675,14 +2675,14 @@ TEST_P(TermDictTest, ordinal_limit_refuses_more_keyed_dictionaries) {
     irs::term_dict::OrdinalLimit(irs::term_dict::kMaxOrdinalBytes);
   ASSERT_EQ(irs::term_dict::kMaxOrdinalBytes,
             irs::term_dict::OrdinalBytes(kLimit));
-  const irs::FlushState state{
+  irs::FlushState state{
     .tracker = dir().Tracker(kSegment),
     .doc_count = 10,
     .index_features = irs::IndexFeatures::None,
   };
-  irs::IdxWriter idx{dir().Tracker(kSegment)};
+  irs::IndexWriter idx{dir().Tracker(kSegment)};
   irs::term_dict::FieldWriter writer{false};
-  writer.SetIdxWriter(idx);
+  state.index = &idx;
   ASSERT_SQL_ERROR(writer.prepare(state, kLimit + 1),
                    ERRCODE_PROGRAM_LIMIT_EXCEEDED);
   writer.prepare(state, kLimit);

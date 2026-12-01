@@ -31,25 +31,22 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/merge.hpp"
-#include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader_options.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/input_norms.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_workers.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
+#include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/segment_writer.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -92,14 +89,18 @@ struct MergedField {
 
 using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
+struct MergeKeptRange {
+  uint64_t first = 0;
+  uint64_t begin = 0;
+  uint64_t rows = 0;
+};
+
 class MergePlan {
  public:
-  MergePlan(FileTracker& tracker, MergeDocMap& doc_map, SegmentMeta& segment,
-            ScorerPtr scorer, duckdb::DatabaseInstance& db,
-            const IndexFieldOptions* field_options,
-            const MergeProgress& progress, const AnnBuildEnv* env,
-            const std::vector<SortKey>* sort = nullptr,
-            HnswBases* hnsw_bases = nullptr, bool presorted = true);
+  MergePlan(std::shared_ptr<const SegmentDirectory> directory,
+            FileTracker& tracker, MergeDocMap& doc_map,
+            const SegmentWriterOptions& options, const MergeProgress& progress,
+            bool presorted = true);
 
   MergePlan(const MergePlan&) = delete;
   MergePlan& operator=(const MergePlan&) = delete;
@@ -114,7 +115,13 @@ class MergePlan {
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
-  SegmentInputs TakeInputs() noexcept { return std::move(_inputs); }
+  doc_id_t Docs() const noexcept { return _docs; }
+
+  std::shared_ptr<const SegmentColumns> TakeColumns() noexcept {
+    return std::move(_col_reader);
+  }
+
+  IndexInputs TakeInputs() noexcept { return std::move(_inputs); }
 
   std::vector<ColumnBytes> DecodedColumns() const;
 
@@ -129,16 +136,10 @@ class MergePlan {
     uint64_t begin = 0;
     uint64_t end = 0;
     size_t input = kEncode;
+    uint64_t first = 0;
     uint64_t cost = 0;
   };
 
-  struct InputColumn {
-    size_t input = 0;
-    uint64_t begin = KeyOrder::kNotIsolated;
-    uint64_t rows = 0;
-    uint64_t bytes = 0;
-    bool copyable = false;
-  };
 
   const MergeOrder* Order() const noexcept {
     return _key_order ? &_key_order->Order() : nullptr;
@@ -154,9 +155,7 @@ class MergePlan {
 
   size_t AddUnit(MergeUnit unit);
 
-  std::vector<InputColumn> InputColumns(field_id id) const;
-
-  std::vector<ColumnRange> RangesOf(std::span<const InputColumn> inputs) const;
+  std::vector<ColumnRange> RangesOf(field_id id) const;
 
   std::vector<ColumnRange> SplitStretches(field_id id,
                                           std::vector<ColumnRange> unsplit,
@@ -168,42 +167,43 @@ class MergePlan {
 
   bool MergeColumn(const MergeUnit& unit);
 
-  bool MergePostings(MergeStepClock& clock);
+  bool MergePostings();
 
   bool WriteIndex(MergeStepClock& clock);
 
+  std::shared_ptr<const SegmentDirectory> _directory;
   FileTracker& _tracker;
   MergeDocMap& _doc_map;
-  SegmentMeta& _segment;
   ScorerPtr _scorer;
   duckdb::DatabaseInstance& _db;
   duckdb::ObjectCache _cache;
   const IndexFieldOptions* _field_options;
+  std::optional<irs::Workers> _serial;
+  const irs::Workers* _workers;
+  bool _record_decoded;
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
-  const AnnBuildEnv* _env;
-  HnswBases* _hnsw_bases;
   size_t _threads = 1;
   duckdb::shared_ptr<duckdb::DedicatedPool> _pool;
   MergeProfile _profile;
+  doc_id_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
   std::unique_ptr<KeyOrder> _key_order;
   std::vector<MergeSource> _sources;
   std::vector<uint64_t> _begins;
-  std::vector<std::vector<uint64_t>> _row_groups;
+  std::vector<std::vector<MergeKeptRange>> _kept;
   std::unique_ptr<ColWriter> _col_writer;
   std::unique_ptr<ColumnMerger> _columns;
   containers::FlatHashMap<field_id, std::vector<ColumnRange>> _ranges;
   MergedNormIdMap _merged_norm_ids;
   std::vector<MergeUnit> _units;
-  bool _ivf = false;
-  std::unique_ptr<IdxWriter> _idx;
-  std::vector<std::unique_ptr<AnnWriter>> _ann_writers;
-  std::unique_ptr<ColReader> _col_reader;
-  SegmentInputs _inputs;
-  std::optional<InputNormProvider> _norms;
-  std::optional<ReadContext> _ivf_ctx;
+  std::optional<SegmentNormsWriter> _norms_writer;
+  std::optional<IndexWriter> _idx;
+  std::shared_ptr<const SegmentColumns> _col_reader;
+  WrittenNorms _norms;
+  PostingsInputs _postings;
+  IndexInputs _inputs;
 };
 
 }  // namespace irs

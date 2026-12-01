@@ -357,7 +357,7 @@ void ScatteredField::RekeyPastSharedPrefix(
     min_key = std::numeric_limits<uint64_t>::max();
     max_key = 0;
     for (auto& term : ranked) {
-      const auto key = HeadAt(AsBytesView(entries[term.id]), skip);
+      const auto key = HeadAt(entries[term.id].AsBytesView(), skip);
       term.key = key;
       min_key = std::min(min_key, key);
       max_key = std::max(max_key, key);

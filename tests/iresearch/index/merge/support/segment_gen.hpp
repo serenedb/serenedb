@@ -24,12 +24,14 @@
 #include <cstdint>
 #include <duckdb/common/types/value.hpp>
 #include <iresearch/index/column_info.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/merge_profile.hpp>
+#include <iresearch/index/merge/merge_progress.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/segment_writer.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -38,7 +40,7 @@
 #include <string_view>
 #include <vector>
 
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 
 namespace tests::merge {
 
@@ -88,10 +90,54 @@ struct GeneratedDoc {
   std::vector<std::optional<duckdb::Value>> values;
 };
 
-void WriteValue(irs::IndexWriter::Document& doc, irs::field_id id,
+class OwnedSegment final : private irs::WrittenSegment,
+                           public irs::SegmentView {
+ public:
+  explicit OwnedSegment(irs::WrittenSegment written);
+
+  const irs::WrittenSegment& Written() const noexcept { return *this; }
+};
+
+using SegmentPtr = std::shared_ptr<const OwnedSegment>;
+
+SegmentPtr Own(irs::WrittenSegment written);
+
+class Writer {
+ public:
+  Writer(tests::IndexDir dir, tests::IndexOptions options)
+    : _dir{std::move(dir)}, _options{std::move(options)} {}
+
+  irs::SegmentSession Session() const { return _dir.Session(_options); }
+
+  void Commit(irs::SegmentSession& session) const { _dir.Commit(session); }
+
+  tests::Reader GetSnapshot() const { return _dir.Read(); }
+
+  size_t Compact(const irs::CompactionPolicy& policy,
+                 const irs::MergeWriter::FlushProgress& progress = {}) const {
+    return _dir.Merge(policy, _options, progress);
+  }
+
+  const tests::IndexDir& Dir() const noexcept { return _dir; }
+  const tests::IndexOptions& Options() const noexcept { return _options; }
+
+ private:
+  tests::IndexDir _dir;
+  tests::IndexOptions _options;
+};
+
+tests::IndexOptions WriterOptions(uint32_t row_group_size,
+                                  irs::ColumnOptionsProvider columns,
+                                  std::vector<irs::SortKey> sort = {},
+                                  irs::AnnFieldsByColumn anns = {});
+
+std::unique_ptr<Writer> OpenWriter(const tests::IndexDir& dir,
+                                   tests::IndexOptions options);
+
+void WriteValue(irs::SegmentWriter::Batch& doc, irs::field_id id,
                 const duckdb::LogicalType& type, const duckdb::Value& value);
 
-void RemoveTerms(tests::IndexWriter& writer, irs::field_id field,
+void RemoveTerms(const Writer& writer, irs::field_id field,
                  std::span<const std::string> terms);
 
 int CompareKeyValues(const duckdb::Value& lhs, const duckdb::Value& rhs,
@@ -104,10 +150,10 @@ std::vector<GeneratedDoc> GenerateDocs(Generator& gen,
 void SortDocs(std::vector<GeneratedDoc>& docs, const SegmentShape& shape,
               const std::vector<irs::SortKey>& spec);
 
-void InsertDocs(tests::IndexWriter& writer, const SegmentShape& shape,
+void InsertDocs(const Writer& writer, const SegmentShape& shape,
                 std::span<const GeneratedDoc> docs);
 
-void WriteSegment(tests::IndexWriter& writer, Generator& gen,
+void WriteSegment(const Writer& writer, Generator& gen,
                   const SegmentShape& shape, size_t& next_id,
                   const std::vector<irs::SortKey>* sort = nullptr);
 
@@ -115,44 +161,46 @@ SegmentShape RandomShape(Generator& gen);
 
 irs::ColumnOptions SketchedColumns(irs::field_id id);
 
-std::vector<const irs::SubReader*> Segments(const irs::CompositeReader& reader);
+std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader);
 
 tests::IndexDir MemoryDir();
 
-std::shared_ptr<const irs::SegmentReaderImpl> OpenSegment(
-  const tests::IndexDir& dir, const irs::SegmentMeta& meta,
-  const irs::IndexReaderOptions& options);
+SegmentPtr MergeInto(const tests::IndexDir& out,
+                     std::span<const irs::SegmentView* const> inputs,
+                     const irs::SegmentWriterOptions& options,
+                     size_t threads = 1, const irs::MergeProgress& progress = {},
+                     irs::MergeProfile* profile = nullptr,
+                     bool presorted = true);
 
-std::shared_ptr<const irs::SegmentReaderImpl> AllDeleted(
-  const irs::SubReader& segment);
+struct PlannedMerge {
+  uint64_t id = 0;
+  irs::FileTracker* tracker = nullptr;
+  irs::SegmentWriterOptions options;
+};
 
-class WithoutColumnStore final : public irs::SubReader {
+PlannedMerge PlanMerge(const tests::IndexDir& out,
+                       const irs::SegmentWriterOptions& options);
+
+SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
+                      irs::MergePlan& plan);
+
+std::shared_ptr<const irs::SegmentView> AllDeleted(
+  const irs::SegmentView& segment);
+
+class MaskedSegment final : private irs::WrittenSegment,
+                            public irs::SegmentView {
  public:
-  explicit WithoutColumnStore(const irs::SubReader& segment) noexcept
-    : _segment{segment} {}
+  MaskedSegment(irs::doc_id_t docs, uint64_t every);
+};
 
-  const irs::SegmentInfo& Meta() const final { return _segment.Meta(); }
+struct ColumnlessBase {
+  std::shared_ptr<const irs::Segment> segment;
+};
 
-  const irs::DocumentMask* docs_mask() const final {
-    return _segment.docs_mask();
-  }
-
-  irs::lead::Node::ptr docs_iterator() const final {
-    return _segment.docs_iterator();
-  }
-
-  std::span<const irs::field_id> field_ids() const final {
-    return _segment.field_ids();
-  }
-
-  std::span<const irs::TermReader* const> fields(irs::field_id id) const final {
-    return _segment.fields(id);
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final { return {}; }
-
- private:
-  const irs::SubReader& _segment;
+class WithoutColumnStore final : private ColumnlessBase,
+                                 public irs::SegmentView {
+ public:
+  explicit WithoutColumnStore(const irs::SegmentView& source);
 };
 
 }  // namespace tests::merge

@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <iterator>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -57,15 +57,15 @@ struct DocRemap {
 };
 
 struct MergeInput {
-  MergeInput(const SubReader* reader, IResourceManager& rm) noexcept
+  MergeInput(const SegmentView* reader, IResourceManager& rm) noexcept
     : reader{reader}, remap{rm} {
     SDB_ASSERT(this->reader);
   }
 
-  MergeInput(const SubReader& reader, IResourceManager& rm) noexcept
+  MergeInput(const SegmentView& reader, IResourceManager& rm) noexcept
     : MergeInput{&reader, rm} {}
 
-  const SubReader* reader;
+  const SegmentView* reader;
   DocRemap remap;
 };
 

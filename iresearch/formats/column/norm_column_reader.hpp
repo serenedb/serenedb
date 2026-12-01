@@ -96,7 +96,7 @@ struct NormRegion {
 class NormColumnReader final {
  public:
   NormColumnReader(field_id id, const NormColumnMeta& meta,
-                   const duckdb::InputFile& file);
+                   const duckdb::InputFile* file);
 
   field_id Id() const noexcept { return _id; }
   uint64_t RowCount() const noexcept { return _row_count; }

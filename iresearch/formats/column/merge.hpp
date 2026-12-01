@@ -26,28 +26,30 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/misc.hpp"
 
 namespace irs {
 
 struct MergeSource {
-  const SubReader* reader;
-  const ColReader* col_reader;
+  const SegmentView* reader;
+  const SegmentColumns* col_reader;
   uint64_t alive_count;
   const DocRemap* remap = nullptr;
 };
+
+std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
+                                           uint64_t row_group_size);
 
 class ColumnMerger {
  public:
@@ -70,8 +72,7 @@ class ColumnMerger {
 
   bool Splittable(field_id column) const;
 
-  bool Copyable(field_id column, size_t input,
-                std::span<const uint64_t> row_groups) const;
+  bool Copyable(field_id column, size_t input) const;
 
   void Open(field_id column, ColWriter& output) const;
 
@@ -82,8 +83,9 @@ class ColumnMerger {
                                         ColWriter& output);
 
   std::unique_ptr<MergeItem> CopyRange(field_id column, uint32_t part,
-                                       size_t input, uint64_t begin,
-                                       uint64_t end, ColWriter& output);
+                                       size_t input, uint64_t first,
+                                       uint64_t begin, uint64_t end,
+                                       ColWriter& output);
 
  private:
   struct KeptRows {
@@ -116,8 +118,6 @@ class ColumnMerger {
   ColCodecParams CodecParams(const ColumnOptions& opts) const;
 
   ColumnWriterOptions WriterOptions(field_id column) const;
-
-  std::span<const field_id> AnnFields(field_id column) const noexcept;
 
   ColumnWriter& OpenPart(field_id column, uint32_t part, uint64_t first_row,
                          ColWriter& output) const;

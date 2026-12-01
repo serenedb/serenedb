@@ -30,11 +30,10 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
@@ -65,7 +64,7 @@ class CompoundFieldIterator final : public BasicTermReader {
     _field_iterators.reserve(inputs.size());
     _field_iterator_mask.reserve(inputs.size());
     for (const auto& input : inputs) {
-      _field_iterators.emplace_back(input.reader->field_ids(), size_t{0},
+      _field_iterators.emplace_back(input.reader->FieldIds(), size_t{0},
                                     size_t{0}, input.reader, &input.remap);
     }
   }
@@ -97,7 +96,7 @@ class CompoundFieldIterator final : public BasicTermReader {
     std::span<const field_id> ids;
     size_t pos;
     size_t at;
-    const SubReader* reader;
+    const SegmentView* reader;
     const DocRemap* remap;
   };
 
@@ -125,7 +124,7 @@ const TermReader* CompoundFieldIterator<Postings>::Current(
     if (!IsIndexField(_field_options, id)) {
       continue;
     }
-    if (const auto fields = it.reader->fields(id); it.at < fields.size()) {
+    if (const auto fields = it.reader->Fields(id); it.at < fields.size()) {
       return fields[it.at];
     }
   }
@@ -202,43 +201,15 @@ template<typename Postings>
 bool WriteFields(const FlushState& flush_state, const MergeDocMap& inputs,
                  const IndexFieldOptions* field_options,
                  const MergeProgress& progress,
-                 const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
-                 std::span<const BasicTermReader* const> extra,
-                 uint64_t keyed_dicts, PostingsInputs& postings) {
+                 const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+                 PostingsInputs& postings) {
   CompoundFieldIterator<Postings> field_itr{inputs, progress, field_options};
   term_dict::FieldWriter field_writer{/*compaction=*/true};
-  field_writer.SetIdxWriter(idx);
-  field_writer.prepare(flush_state, keyed_dicts + extra.size());
-
-  std::vector<const BasicTermReader*> sorted_extra(extra.begin(), extra.end());
-  absl::c_sort(sorted_extra,
-               [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
-                 return lhs->id() < rhs->id();
-               });
-  const auto extra_key = [](const BasicTermReader* reader) {
-    return DictKey{.id = reader->id(), .member = DictMember::Strings};
-  };
-  const auto write_extra = [&](const BasicTermReader& reader) {
-    field_writer.write(StringLayout::kStrings, reader);
-  };
-  size_t ei = 0;
-  const size_t en = sorted_extra.size();
+  field_writer.prepare(flush_state, keyed_dicts);
 
   while (field_itr.Next()) {
     const auto& meta = field_itr.Meta();
     const auto key = field_itr.Key();
-    while (ei < en && extra_key(sorted_extra[ei]) < key) {
-      write_extra(*sorted_extra[ei]);
-      ++ei;
-    }
-
-    if (ei < en && extra_key(sorted_extra[ei]) == key) {
-      SDB_ASSERT(meta.dict.layout == DictLayout::String);
-      write_extra(*sorted_extra[ei]);
-      ++ei;
-      continue;
-    }
-
     if (IsSubsetOf(IndexFeatures::Vec, meta.index_features)) {
       continue;
     }
@@ -255,11 +226,6 @@ bool WriteFields(const FlushState& flush_state, const MergeDocMap& inputs,
     field_itr.SetProperties(
       MergedFieldProperties(key.id, meta.index_features, merged_norm_ids));
     field_writer.write(meta.dict, field_itr);
-  }
-
-  while (ei < en) {
-    write_extra(*sorted_extra[ei]);
-    ++ei;
   }
 
   field_writer.end();
@@ -283,8 +249,7 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
 bool WritePostings(const FlushState& flush_state, const MergeDocMap& inputs,
                    MergedDocOrder order, const IndexFieldOptions* field_options,
                    const MergeProgress& progress,
-                   const MergedNormIdMap& merged_norm_ids, IdxWriter& idx,
-                   std::span<const BasicTermReader* const> extra,
+                   const MergedNormIdMap& merged_norm_ids,
                    uint64_t keyed_dicts, PostingsInputs& postings) {
   const auto write = [&] {
     switch (order) {
@@ -298,7 +263,7 @@ bool WritePostings(const FlushState& flush_state, const MergeDocMap& inputs,
     SDB_UNREACHABLE();
   }();
   return write(flush_state, inputs, field_options, progress, merged_norm_ids,
-               idx, extra, keyed_dicts, postings);
+               keyed_dicts, postings);
 }
 
 }  // namespace irs

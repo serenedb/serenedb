@@ -2,7 +2,6 @@ target_sources(
     iresearch
     PRIVATE
         column_extract.cpp
-        composite_reader.cpp
         doc_removal.cpp
         docs_mask/chunks.cpp
         document_mask.cpp
@@ -10,12 +9,9 @@ target_sources(
         file_names.cpp
         flush_order.cpp
         hit_batcher.cpp
-        index_reader.cpp
-        index_writer.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp
-        merge/input_norms.cpp
         merge/key_merge.cpp
         merge/merge_executor.cpp
         merge/merge_order.cpp
@@ -26,9 +22,12 @@ target_sources(
         merge/term_keys.cpp
         merge_writer.cpp
         norm.cpp
-        segment_reader.cpp
+        segment.cpp
+        segment_directory.cpp
         segment_list.cpp
-        segment_reader_impl.cpp
+        segment_patches.cpp
+        segment_session.cpp
+        segment_view.cpp
         segment_writer.cpp
         table_filter_iterator.cpp
 )

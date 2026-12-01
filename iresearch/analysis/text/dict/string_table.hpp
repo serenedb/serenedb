@@ -121,7 +121,7 @@ IRS_FORCE_INLINE inline InlineKey InlineKeyOf(duckdb::string_t term) noexcept {
 template<typename Value>
 IRS_FORCE_INLINE std::string_view CharsOf(const Value& value) noexcept {
   if constexpr (std::is_same_v<Value, duckdb::string_t>) {
-    return {value.GetData(), value.GetSize()};
+    return value.AsView();
   } else if constexpr (std::is_convertible_v<const Value&, bytes_view>) {
     return ViewCast<char>(bytes_view{value});
   } else {

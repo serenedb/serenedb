@@ -24,12 +24,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/async.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
@@ -49,34 +46,22 @@ namespace {
 
 using namespace tests::merge;
 
-tests::IndexWriter::ptr MakeWriter(const tests::IndexDir& dir) {
-  auto options = irs::tests::DefaultWriterOptions();
-  options.column_options = SketchedColumns;
-  return tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(options));
+std::unique_ptr<Writer> MakeWriter(const tests::IndexDir& dir) {
+  return OpenWriter(dir,
+                    WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
 }
 
-std::shared_ptr<const irs::SegmentReaderImpl> MergeAll(
-  const tests::IndexDir& out, std::span<const irs::SubReader* const> inputs,
-  bool& flushed, size_t threads = 1) {
-  irs::FunctionFieldOptions field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
-  irs::SegmentMeta meta;
+SegmentPtr MergeAll(const tests::IndexDir& out,
+                    std::span<const irs::SegmentView* const> inputs,
+                    bool& flushed, size_t threads = 1) {
+  const auto field_options =
+    tests::FieldOptions(SketchedColumns, DEFAULT_ROW_GROUP_SIZE);
   const irs::SegmentWriterOptions options{
-    .field_options = &field_options,
+    .field_options = field_options.get(),
   };
-  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
-  auto written = irs::MergeSegments(out.Db(), out.Fs(), out.Root(), doc_map,
-                                    meta, options, MergePool(threads));
-  flushed = written.files != nullptr;
-  if (!flushed) {
-    return nullptr;
-  }
-  return irs::SegmentReaderImpl::Open(
-    out.Db(), out.Fs(), out.Root(), meta, irs::tests::DefaultReaderOptions(),
-    std::move(written.files), std::move(written.inputs));
+  auto merged = MergeInto(out, inputs, options, threads);
+  flushed = merged != nullptr;
+  return merged;
 }
 
 class MergeOracleTest : public ::testing::TestWithParam<uint64_t> {};
@@ -108,7 +93,7 @@ TEST_P(MergeOracleTest, RandomSegmentSets) {
     return;
   }
   ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(merged->docs_count(), merged->live_docs_count());
+  EXPECT_EQ(merged->Docs(), merged->LiveDocs());
   EXPECT_EQ("", FirstDifference(expected, Dump(*merged)));
 }
 
@@ -233,26 +218,22 @@ TEST(MergeGoldenTest, ParallelMergesMatchTheRecording) {
   }
 }
 
-uint64_t ScoredMergeBytes(std::span<const irs::SubReader* const> inputs,
+uint64_t ScoredMergeBytes(std::span<const irs::SegmentView* const> inputs,
                           size_t threads = 1) {
-  irs::FunctionFieldOptions field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  const auto field_options =
+    tests::FieldOptions(SketchedColumns, DEFAULT_ROW_GROUP_SIZE);
   const irs::BM25 bm25;
-  irs::SegmentMeta meta;
   const irs::SegmentWriterOptions options{
     .scorer = &bm25,
-    .field_options = &field_options,
+    .field_options = field_options.get(),
   };
   const auto out = MemoryDir();
-  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
-  EXPECT_TRUE(irs::MergeSegments(out.Db(), out.Fs(), out.Root(), doc_map, meta,
-                                 options, MergePool(threads))
-                .files);
-  const auto names = irs::SegmentFiles(meta.name, meta.kinds);
-  std::vector<std::string> files(names.begin(), names.end());
+  const auto merged = MergeInto(out, inputs, options, threads);
+  EXPECT_NE(nullptr, merged);
+  if (!merged) {
+    return 0;
+  }
+  auto files = irs::SegmentFileNames(merged->Base().Files());
   std::ranges::sort(files);
   std::string bytes;
   for (const auto& file : files) {

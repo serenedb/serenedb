@@ -72,7 +72,7 @@ class LiveTermCount : public Root,
 
  public:
   LiveTermCount(Mask mask, const PostingMeta& meta,
-                const duckdb::InputFile& doc, IndexFeatures layout, bool bounds,
+                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds,
                 bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
     if (_docs_count == 1) {

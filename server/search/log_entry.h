@@ -27,24 +27,22 @@
 #include <duckdb/main/client_context.hpp>
 
 #include "catalog/log.h"
-#include "search/table.h"
-#include "search/table_replay.h"
+#include "search/store_commit.h"
+#include "search/store_replay.h"
 
 namespace sdb::search {
 
 inline constexpr uint32_t kLogFrameBytes = uint32_t{256} << 10;
 
-void PackRows(LoggedRows& rows, uint32_t frame_bytes,
-              irs::ParallelFor parallel);
-void PackPatches(std::span<UnitPatch> patches, uint32_t frame_bytes,
-                 irs::ParallelFor parallel);
-void PackDelta(TableDelta& delta, uint32_t frame_bytes,
-               irs::ParallelFor parallel);
+void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel);
+void PackPatches(std::span<SegmentPatch> patches, uint32_t frame_bytes,
+                 irs::Parallel parallel);
+void PackDelta(StoreDelta& delta, uint32_t frame_bytes, irs::Parallel parallel);
 
-void WriteTableDelta(duckdb::BinarySerializer& object,
-                     catalog::RecordBuffer& out, const TableDelta& delta);
+void WriteStoreDelta(duckdb::BinarySerializer& object,
+                     catalog::RecordBuffer& out, const StoreDelta& delta);
 
-void ReplayTableDelta(duckdb::ClientContext& context, TableReplay* replay,
+void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream);

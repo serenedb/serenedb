@@ -56,12 +56,12 @@ double ColumnChecks(double k, double share, double candidates) noexcept {
   return std::min(candidates, k / share * (1.0 + std::log(admitted / k)));
 }
 
-Route IvfRouteOf(const VectorQueryBase& query, const SubReader& segment,
+Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
                  const Context& ctx) {
   return RouteOf(
     query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
       const auto candidates = static_cast<double>(query.State().estimation);
-      const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
+      const auto docs_count = static_cast<doc_id_t>(segment.Docs());
       const auto docs = static_cast<double>(docs_count);
       const auto index_share = ShareOf(index_part, docs);
       const auto column_share =
@@ -85,7 +85,7 @@ template<typename Cluster>
 class VectorChain : public Root {
  public:
   template<typename Args>
-  VectorChain(ColumnArgsFetcher& fetcher, const SubReader& segment,
+  VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
               const TermReader& field, const irs::detail::ScoreArgs& score,
               irs::detail::TableFilter* table, size_t count,
               const VectorState& state, Args&& args)

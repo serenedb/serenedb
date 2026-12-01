@@ -305,6 +305,15 @@ Chunk* ChunkPool::Take(size_t capacity) {
   return chunk;
 }
 
+void ChunkPool::Resize(size_t limit) {
+  absl::MutexLock lock{&_lock};
+  _limit = limit;
+  while (_chunks.size() > _limit) {
+    delete _chunks.back();
+    _chunks.pop_back();
+  }
+}
+
 void ChunkPool::Give(Chain chain) {
   absl::MutexLock lock{&_lock};
   while (chain.head) {

@@ -93,11 +93,12 @@ class ChunkPool {
 
   Chunk* Take(size_t capacity);
   void Give(Chain chain);
+  void Resize(size_t limit);
 
  private:
   absl::Mutex _lock;
   std::vector<Chunk*> _chunks ABSL_GUARDED_BY(_lock);
-  const size_t _limit;
+  size_t _limit ABSL_GUARDED_BY(_lock);
 };
 
 // The byte buffer's cold/consumer half. The producer side -- the per-message

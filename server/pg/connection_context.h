@@ -239,7 +239,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void ReportIdle();
   absl::Mutex& SettingWritesMutex() noexcept { return _setting_writes; }
 
-  int copy_stdin_open_count = 0;
+  std::atomic<int> copy_stdin_open_count = 0;
 
   std::shared_ptr<network::pg::WireSinkContext> wire_sink;
 

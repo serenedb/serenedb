@@ -1544,10 +1544,10 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
                       (scans_stream || format == CopyFormat::Binary
                          ? sdb::pg::kCopyStreamBatchesPerThread
                          : sdb::pg::kCopyBatchesPerThread);
-  message::ChunkPool chunks{window};
+  this->_recv_chunks.Resize(window);
   sdb::pg::CopyInBatches batches{window};
   batches.OnStarve([this] { _copy_gate.Kick(); });
-  batches.UsePool(&chunks);
+  batches.UsePool(&this->_recv_chunks);
   _connection_ctx->SetSideChannel(&batches);
   std::optional<sdb::pg::CopyInStreamOffer> stream;
   if (scans_stream) {
@@ -1557,7 +1557,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   _copy_route.store(true, std::memory_order_release);
   WriteCopyInResponse(this->_send, IsBinaryWireFormat(format), copy_columns);
   this->KickSend();
-  this->_recv.UsePool(&chunks);
   RunCopyInFeeder(batches, format).Detach();
 
   // The feeder join below is an async park (co_await), so the cleanup that must
@@ -1589,7 +1588,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   while (!_feeder_done.load(std::memory_order_acquire)) {
     co_await this->_task->Park();
   }
-  this->_recv.UsePool(nullptr);
+  this->_recv_chunks.Resize(0);
   _copy_route.store(false, std::memory_order_release);
   _copy_room.Kick();
   _connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);

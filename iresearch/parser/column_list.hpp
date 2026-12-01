@@ -110,8 +110,8 @@ public:
 				pos++;
 				return *this;
 			}
-			bool operator!=(const ColumnLogicalIteratorInternal &other) const {
-				return pos != other.pos || end != other.end || &list != &other.list;
+			bool operator==(const ColumnLogicalIteratorInternal &other) const {
+				return pos == other.pos && end == other.end && &list == &other.list;
 			}
 			const ColumnDefinition &operator*() const {
 				if (physical) {

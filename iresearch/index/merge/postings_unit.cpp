@@ -23,7 +23,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
+#include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +40,7 @@
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
 
 namespace irs {
@@ -198,40 +201,73 @@ TermOnlyIterator::ptr CompoundFieldIterator<Postings>::iterator() const {
 }
 
 template<typename Postings>
-bool WriteFields(const FlushState& flush_state, const MergeDocMap& inputs,
-                 const IndexFieldOptions* field_options,
-                 const MergeProgress& progress,
-                 const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
-                 PostingsInputs& postings) {
-  CompoundFieldIterator<Postings> field_itr{inputs, progress, field_options};
-  term_dict::FieldWriter field_writer{/*compaction=*/true};
-  field_writer.prepare(flush_state, keyed_dicts);
-
-  while (field_itr.Next()) {
-    const auto& meta = field_itr.Meta();
-    const auto key = field_itr.Key();
-    if (IsSubsetOf(IndexFeatures::Vec, meta.index_features)) {
-      continue;
-    }
-
-    if (!IsTermMember(meta.dict.member)) {
-      if (auto terms = field_itr.iterator(); terms->next()) {
-        SDB_ASSERT(terms->value() == kSlotTerm);
-        field_writer.WriteSlot(key.id, meta.dict,
-                               *terms->postings(IndexFeatures::None));
-      }
-      continue;
-    }
-
-    field_itr.SetProperties(
-      MergedFieldProperties(key.id, meta.index_features, merged_norm_ids));
-    field_writer.write(meta.dict, field_itr);
+class FieldsItem final : public PostingsItem {
+ public:
+  FieldsItem(const FlushState& flush_state, const MergeDocMap& inputs,
+             const IndexFieldOptions* field_options,
+             const MergeProgress& progress,
+             const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+             PostingsInputs& postings)
+    : _fields{inputs, progress, field_options},
+      _merged_norm_ids{merged_norm_ids},
+      _postings{postings} {
+    _writer.prepare(flush_state, keyed_dicts);
   }
 
-  field_writer.end();
-  postings = field_writer.TakePostings();
-  return !field_itr.Aborted();
-}
+  bool Step() final {
+    if (Failed()) {
+      return false;
+    }
+    if (_writer.Step(kMergeStepRows)) {
+      return !Failed();
+    }
+    _slot.reset();
+    _slot_terms.reset();
+    if (_ended) {
+      _postings = _writer.TakePostings();
+      return false;
+    }
+    while (_fields.Next()) {
+      const auto& meta = _fields.Meta();
+      const auto key = _fields.Key();
+      if (IsSubsetOf(IndexFeatures::Vec, meta.index_features)) {
+        continue;
+      }
+      if (!IsTermMember(meta.dict.member)) {
+        auto terms = _fields.iterator();
+        if (!terms->next()) {
+          continue;
+        }
+        SDB_ASSERT(terms->value() == kSlotTerm);
+        _slot = terms->postings(IndexFeatures::None);
+        _slot_terms = std::move(terms);
+        _writer.StartSlot(key.id, meta.dict, *_slot);
+        return true;
+      }
+      _fields.SetProperties(
+        MergedFieldProperties(key.id, meta.index_features, _merged_norm_ids));
+      _writer.Start(meta.dict, _fields);
+      return true;
+    }
+    if (Failed()) {
+      return false;
+    }
+    _writer.StartEnd();
+    _ended = true;
+    return true;
+  }
+
+  bool Failed() const noexcept final { return _fields.Aborted(); }
+
+ private:
+  CompoundFieldIterator<Postings> _fields;
+  term_dict::FieldWriter _writer{/*compaction=*/true};
+  TermOnlyIterator::ptr _slot_terms;
+  TermPostings::ptr _slot;
+  const MergedNormIdMap& _merged_norm_ids;
+  PostingsInputs& _postings;
+  bool _ended = false;
+};
 
 }  // namespace
 
@@ -246,24 +282,21 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
   return props;
 }
 
-bool WritePostings(const FlushState& flush_state, const MergeDocMap& inputs,
-                   MergedDocOrder order, const IndexFieldOptions* field_options,
-                   const MergeProgress& progress,
-                   const MergedNormIdMap& merged_norm_ids,
-                   uint64_t keyed_dicts, PostingsInputs& postings) {
-  const auto write = [&] {
-    switch (order) {
-      case MergedDocOrder::Concatenated:
-        return WriteFields<CompoundPostings>;
-      case MergedDocOrder::Interleaved:
-        return WriteFields<SortedPostings>;
-      case MergedDocOrder::Permuted:
-        return WriteFields<ReorderedPostings>;
-    }
-    SDB_UNREACHABLE();
-  }();
-  return write(flush_state, inputs, field_options, progress, merged_norm_ids,
-               keyed_dicts, postings);
+std::unique_ptr<PostingsItem> WritePostings(
+  const FlushState& flush_state, const MergeDocMap& inputs,
+  MergedDocOrder order, const IndexFieldOptions* field_options,
+  const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,
+  uint64_t keyed_dicts, PostingsInputs& postings) {
+  return Resolve(
+    order, [&]<MergedDocOrder Order>() -> std::unique_ptr<PostingsItem> {
+      using Postings = std::conditional_t<
+        Order == MergedDocOrder::Concatenated, CompoundPostings,
+        std::conditional_t<Order == MergedDocOrder::Interleaved, SortedPostings,
+                           ReorderedPostings>>;
+      return std::make_unique<FieldsItem<Postings>>(
+        flush_state, inputs, field_options, progress, merged_norm_ids,
+        keyed_dicts, postings);
+    });
 }
 
 }  // namespace irs

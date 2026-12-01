@@ -66,14 +66,104 @@ void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
   _pw.Prepare(features);
 }
 
-void FieldWriter::WriteClustersBefore(field_id id, DictMember member) {
+void FieldWriter::QueueClustersBefore(field_id id, DictMember member) {
   for (; _next_cluster != _clusters.size(); ++_next_cluster) {
     const auto cluster = _clusters[_next_cluster]->id();
     if (cluster > id || (cluster == id && member == DictMember::Strings)) {
       return;
     }
-    WriteTerms(StringLayout::kStrings, *_clusters[_next_cluster]);
+    _queue.push_back(
+      {.dict = StringLayout::kStrings, .reader = _clusters[_next_cluster]});
   }
+}
+
+void FieldWriter::Start(DictRef dict, const BasicTermReader& reader) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  const auto id = reader.id();
+  QueueClustersBefore(id, dict.member);
+  if (_next_cluster != _clusters.size() &&
+      _clusters[_next_cluster]->id() == id && dict == StringLayout::kStrings) {
+    _queue.push_back({.dict = dict, .reader = _clusters[_next_cluster++]});
+    return;
+  }
+  _queue.push_back({.dict = dict, .reader = &reader});
+}
+
+void FieldWriter::StartSlot(field_id id, DictRef dict, TermPostings& docs) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  QueueClustersBefore(id, dict.member);
+  _queue.push_back({.dict = dict, .slot = &docs, .id = id});
+}
+
+void FieldWriter::StartEnd() {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
+    _queue.push_back(
+      {.dict = StringLayout::kStrings, .reader = _clusters[_next_cluster]});
+  }
+  _ending = true;
+}
+
+bool FieldWriter::Step(uint64_t budget) {
+  for (;;) {
+    switch (_phase) {
+      case Phase::Idle:
+        if (_queued != _queue.size()) {
+          BeginQueued(_queue[_queued++]);
+          continue;
+        }
+        _queue.clear();
+        _queued = 0;
+        if (!_ending) {
+          return false;
+        }
+        BeginIndexes();
+        continue;
+      case Phase::Terms:
+        if (!StepTerms(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Levels:
+        if (!StepLevels(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Slot:
+        if (!StepSlot(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Indexes:
+        if (!StepIndexes(budget)) {
+          return true;
+        }
+        EndIndexes();
+        return false;
+    }
+  }
+}
+
+void FieldWriter::BeginQueued(const Queued& queued) {
+  if (queued.slot) {
+    BeginSlot(queued.id, queued.dict);
+    _slot = {.docs = queued.slot, .id = queued.id};
+    _pw.OpenTerm(_slot.meta);
+    _phase = Phase::Slot;
+    return;
+  }
+  BeginTerms(queued.dict, *queued.reader);
+}
+
+bool FieldWriter::StepSlot(uint64_t& budget) {
+  if (!_pw.WriteDocs(*_slot.docs, _slot.meta, {}, budget)) {
+    return false;
+  }
+  _pw.CloseTerm(_slot.meta);
+  EndSlot(_slot.id, _slot.meta);
+  _slot = {};
+  _phase = Phase::Idle;
+  return true;
 }
 
 duckdb::WriteStream& FieldWriter::Out() {
@@ -94,19 +184,13 @@ void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
 
 void FieldWriter::WriteSlot(field_id id, DictRef dict,
                             std::span<const doc_id_t> docs) {
-  WriteClustersBefore(id, dict.member);
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  QueueClustersBefore(id, dict.member);
+  Drain();
   BeginSlot(id, dict);
   PostingMeta meta;
   _pw.WritePostings(
     PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, meta);
-  EndSlot(id, meta);
-}
-
-void FieldWriter::WriteSlot(field_id id, DictRef dict, TermPostings& docs) {
-  WriteClustersBefore(id, dict.member);
-  BeginSlot(id, dict);
-  PostingMeta meta;
-  _pw.Write(docs, meta);
   EndSlot(id, meta);
 }
 
@@ -134,18 +218,7 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   });
 }
 
-void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
-  const auto id = reader.id();
-  WriteClustersBefore(id, dict.member);
-  if (_next_cluster != _clusters.size() &&
-      _clusters[_next_cluster]->id() == id && dict == StringLayout::kStrings) {
-    WriteTerms(dict, *_clusters[_next_cluster++]);
-    return;
-  }
-  WriteTerms(dict, reader);
-}
-
-void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
+void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
   const auto id = reader.id();
   SDB_ASSERT(IsTermMember(dict.member));
   Begin(id, dict);
@@ -160,80 +233,118 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
     SDB_ASSERT(!IsSubsetOf(IndexFeatures::Pos, props.index_features));
     _ranges.Begin(_pw, _docs);
   }
-
-  uint64_t total_freq = 0;
-  uint64_t docs_sum = 0;
-  const bool freq_exists =
-    IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
-
-  const auto consume = [&](bytes_view term, const PostingMeta& meta) {
-    if (freq_exists) {
-      total_freq += meta.freq;
-    }
-    if (meta.docs_count == 0) {
-      return;
-    }
-    docs_sum += meta.docs_count;
-    if (!freq_exists) {
-      total_freq += meta.docs_count;
-    }
-    Add(term, meta);
-    if (_ranges.Active()) {
-      _ranges.Add(term, meta);
-    }
+  _job = {
+    .reader = &reader,
+    .props = props,
+    .terms = reader.iterator(),
+    .tee = _ranges.Tee(),
+    .freq_exists =
+      IndexFeatures::None != (props.index_features & IndexFeatures::Freq),
   };
+  SDB_ASSERT(_job.terms);
+  _phase = Phase::Terms;
+}
 
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
+void FieldWriter::Consume(bytes_view term, const PostingMeta& meta) {
+  if (_job.freq_exists) {
+    _job.total_freq += meta.freq;
+  }
+  if (meta.docs_count == 0) {
+    return;
+  }
+  _job.docs_sum += meta.docs_count;
+  if (!_job.freq_exists) {
+    _job.total_freq += meta.docs_count;
+  }
+  Add(term, meta);
+  if (_ranges.Active()) {
+    _ranges.Add(term, meta);
+  }
+}
 
-  const auto tee = _ranges.Tee();
+bool FieldWriter::StepTerms(uint64_t& budget) {
+  auto& terms = *_job.terms;
+  const auto features = _job.props.index_features;
   if (_compaction) {
-    while (terms->next()) {
-      PostingMeta meta;
-      auto postings = terms->postings(props.index_features);
-      _pw.Write(*postings, meta, tee);
-      consume(terms->value(), meta);
-    }
-  } else {
-    constexpr size_t kTermBatch = 128;
-    bytes_view term_batch[kTermBatch];
-    PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
-             term_batch, posting_batch, props.index_features)) {
-      for (size_t i = 0; i != n; ++i) {
-        PostingMeta meta;
-        _pw.WritePostings(posting_batch[i], meta, tee);
-        consume(term_batch[i], meta);
+    while (budget != 0) {
+      if (!_job.postings) {
+        if (!terms.next()) {
+          EndTerms();
+          return true;
+        }
+        --budget;
+        _job.meta = {};
+        _job.postings = terms.postings(features);
+        _pw.OpenTerm(_job.meta);
       }
+      if (!_pw.WriteDocs(*_job.postings, _job.meta, _job.tee, budget)) {
+        return false;
+      }
+      _pw.CloseTerm(_job.meta);
+      _job.postings.reset();
+      Consume(terms.value(), _job.meta);
+    }
+    return false;
+  }
+  constexpr size_t kTermBatch = 128;
+  bytes_view term_batch[kTermBatch];
+  PostingRows posting_batch[kTermBatch];
+  while (budget != 0) {
+    const size_t n =
+      terms.NextTermsWithPostings(term_batch, posting_batch, features);
+    if (n == 0) {
+      EndTerms();
+      return true;
+    }
+    for (size_t i = 0; i != n; ++i) {
+      PostingMeta meta;
+      _pw.WritePostings(posting_batch[i], meta, _job.tee);
+      budget -= std::min<uint64_t>(budget, uint64_t{meta.docs_count} + 1);
+      Consume(term_batch[i], meta);
     }
   }
+  return false;
+}
 
-  EndField(id, props, total_freq, docs_sum);
+void FieldWriter::EndTerms() {
+  EndField(_job.reader->id(), _job.props, _job.total_freq, _job.docs_sum);
+  _job = {};
   if (_encoder.Coded()) {
     Cut();
   }
   _records.Close();
   if (_ranges.Active() && _ranges.Height() != 0) {
-    WriteLevels(_heads.back());
+    auto& head = _heads.back();
+    SDB_ASSERT(head.term_count > 1 && head.levels.empty());
+    head.levels.reserve(_ranges.Height());
+    _levels = {};
+    BeginLevel();
+    _phase = Phase::Levels;
+    return;
   }
   ResetField();
+  _phase = Phase::Idle;
 }
 
-void FieldWriter::WriteLevels(FieldHead& head) {
-  SDB_ASSERT(head.term_count > 1 && head.levels.empty());
-  head.levels.reserve(_ranges.Height());
-  for (size_t level = 0; level != _ranges.Height(); ++level) {
-    _min.clear();
-    _terms = 0;
-    _first_block = kNoBlock;
-    _index.Reset(GatesTerms(_dict.member, _width));
-    _records.Start(head.features);
-    const uint32_t count = _ranges.Count(level);
-    for (uint32_t i = 0; i != count; ++i) {
-      const auto entry = _ranges.At(level, i);
+void FieldWriter::BeginLevel() {
+  _min.clear();
+  _terms = 0;
+  _first_block = kNoBlock;
+  _index.Reset(GatesTerms(_dict.member, _width));
+  _records.Start(_heads.back().features);
+}
+
+bool FieldWriter::StepLevels(uint64_t& budget) {
+  while (budget != 0) {
+    const uint32_t count = _ranges.Count(_levels.level);
+    if (_levels.entry != count) {
+      const auto entry = _ranges.At(_levels.level, _levels.entry++);
       Add(entry.key, entry.meta);
+      --budget;
+      continue;
     }
     SDB_ASSERT(_terms == count && count > 1);
+    auto& head = _heads.back();
     auto& dict = head.levels.emplace_back();
     dict.id = head.id;
     dict.layout = head.layout;
@@ -245,7 +356,16 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     dict.min = ViewCast<char>(bytes_view{_min});
     EndKeyed(dict);
     _records.Close();
+    if (++_levels.level == _ranges.Height()) {
+      _levels = {};
+      ResetField();
+      _phase = Phase::Idle;
+      return true;
+    }
+    _levels.entry = 0;
+    BeginLevel();
   }
+  return false;
 }
 
 void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
@@ -403,6 +523,14 @@ void FieldWriter::ResetField() noexcept {
 }
 
 void FieldWriter::Reset() noexcept {
+  _queue.clear();
+  _queued = 0;
+  _phase = Phase::Idle;
+  _ending = false;
+  _job = {};
+  _levels = {};
+  _slot = {};
+  _indexes = {};
   ResetField();
   _encoder.Reset();
   _records.Clear();
@@ -419,55 +547,69 @@ void FieldWriter::Reset() noexcept {
   _dict = {};
 }
 
-void FieldWriter::end() {
-  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
-    WriteTerms(StringLayout::kStrings, *_clusters[_next_cluster]);
-  }
+void FieldWriter::BeginIndexes() {
   _clusters.clear();
   Cut();
   _pw.End();
+  _indexes = {};
   if (!_heads.empty()) {
     auto& out = Out();
-    const auto blocks_end = out.Position();
+    _indexes.blocks_end = out.Position();
     WriteArray(out, _separators.offsets);
     WriteArray(out, _separators.arena);
-    const auto separators_size = out.Position() - blocks_end;
-    uint32_t ordinal = 0;
-    size_t gated = 0;
-    bstring prefix;
-    const auto write_index = [&](FieldHead& head) {
-      prefix.clear();
-      AppendOrdinal(prefix, ordinal++, _ordinal_bytes);
-      const uint32_t blocks = head.last_block - head.first_block + 1;
-      if (blocks == 1) {
-        return;
-      }
-      DictSections sections;
-      if (GatesTerms(head.member, head.width)) {
-        sections = std::move(_sections[gated++]);
-      }
-      const auto at = out.Position();
-      DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(
-        out);
-      head.index.size = out.Position() - at;
-    };
-    for (auto& head : _heads) {
-      if (head.term_count == 1) {
-        continue;
-      }
-      write_index(head);
-      for (auto& level : head.levels) {
-        write_index(level);
-      }
+    _indexes.separators_size = out.Position() - _indexes.blocks_end;
+  }
+  _phase = Phase::Indexes;
+}
+
+void FieldWriter::WriteIndex(FieldHead& head) {
+  auto& prefix = _indexes.prefix;
+  prefix.clear();
+  AppendOrdinal(prefix, _indexes.ordinal++, _ordinal_bytes);
+  const uint32_t blocks = head.last_block - head.first_block + 1;
+  if (blocks == 1) {
+    return;
+  }
+  DictSections sections;
+  if (GatesTerms(head.member, head.width)) {
+    sections = std::move(_sections[_indexes.gated++]);
+  }
+  auto& out = Out();
+  const auto at = out.Position();
+  DictIndex{head, prefix, blocks, _separators, std::move(sections)}.Write(out);
+  head.index.size = out.Position() - at;
+}
+
+bool FieldWriter::StepIndexes(uint64_t& budget) {
+  while (budget != 0 && _indexes.head != _heads.size()) {
+    auto& head = _heads[_indexes.head];
+    if (head.term_count == 1) {
+      ++_indexes.head;
+      continue;
     }
-    SDB_ASSERT(gated == _sections.size());
+    auto& dict =
+      _indexes.level == 0 ? head : head.levels[_indexes.level - 1];
+    budget -= std::min<uint64_t>(budget, dict.last_block - dict.first_block + 1);
+    WriteIndex(dict);
+    if (_indexes.level++ == head.levels.size()) {
+      _indexes.level = 0;
+      ++_indexes.head;
+    }
+  }
+  return _indexes.head == _heads.size();
+}
+
+void FieldWriter::EndIndexes() {
+  if (!_heads.empty()) {
+    SDB_ASSERT(_indexes.gated == _sections.size());
+    auto& out = Out();
     TermsMeta terms{
       .blocks = _blocks,
       .first_page = _first_page,
       .spans = std::move(_spans),
-      .blocks_end = blocks_end,
+      .blocks_end = _indexes.blocks_end,
       .fields = std::move(_heads),
-      .separators = {.size = separators_size},
+      .separators = {.size = _indexes.separators_size},
       .ordinal_bytes = _ordinal_bytes,
     };
     [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());

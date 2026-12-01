@@ -504,10 +504,13 @@ bool MergePlan::MergePostings() {
     .index = &*_idx,
     .clusters = _idx->Clusters(),
   };
-  return _docs == 0 ||
-         WritePostings(state, _doc_map, DocsOrder(), _field_options, _progress,
-                       _merged_norm_ids, KeyedDicts(_field_meta_map),
-                       _postings);
+  if (_docs == 0) {
+    return true;
+  }
+  const auto item =
+    WritePostings(state, _doc_map, DocsOrder(), _field_options, _progress,
+                  _merged_norm_ids, KeyedDicts(_field_meta_map), _postings);
+  return RunSteps(*item, _progress) && !item->Failed();
 }
 
 bool MergePlan::WriteIndex(MergeStepClock& clock) {

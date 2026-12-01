@@ -335,7 +335,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   void Write(std::span<const Field> fields, bool compaction = false,
-             uint64_t keyed_bound = 0) {
+             uint64_t keyed_bound = 0, uint64_t budget = 0) {
     irs::doc_id_t docs = 0;
     for (const auto& field : fields) {
       for (const auto& entry : field.entries) {
@@ -364,9 +364,22 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       return std::tie(lhs->id, lhs->dict.member) <
              std::tie(rhs->id, rhs->dict.member);
     });
+    _steps = 0;
+    const auto drain = [&] {
+      do {
+        ++_steps;
+      } while (writer.Step(budget));
+    };
     for (const auto* field : ordered) {
       if (!irs::IsTermMember(field->dict.member)) {
         ASSERT_EQ(1, field->entries.size());
+        if (budget != 0) {
+          tests::FormatTestCase::TestPostings slot{
+            field->entries.front().docs};
+          writer.StartSlot(field->id, field->dict, slot);
+          drain();
+          continue;
+        }
         std::vector<irs::doc_id_t> docs;
         for (const auto& [doc, freq] : field->entries.front().docs) {
           docs.push_back(doc);
@@ -375,9 +388,19 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         continue;
       }
       EntriesReader reader{*field};
+      if (budget != 0) {
+        writer.Start(field->dict, reader);
+        drain();
+        continue;
+      }
       writer.write(field->dict, reader);
     }
-    writer.end();
+    if (budget != 0) {
+      writer.StartEnd();
+      drain();
+    } else {
+      writer.end();
+    }
     idx.Commit({}, {});
     Open(dir());
   }
@@ -952,6 +975,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   std::unique_ptr<irs::SegmentIndex> _reader;
   irs::doc_id_t _docs = 0;
+  uint64_t _steps = 0;
 };
 
 TEST_P(TermDictTest, edge_keys) {
@@ -3742,6 +3766,60 @@ TEST_P(TermDictTest, range_levels_oracle) { RangeLevelsOracle(false); }
 
 TEST_P(TermDictTest, range_levels_oracle_compaction) {
   RangeLevelsOracle(true);
+}
+
+TEST_P(TermDictTest, any_step_budget_writes_the_same_bytes) {
+  std::vector<std::pair<int64_t, irs::doc_id_t>> numbers;
+  for (irs::doc_id_t doc = 1; doc <= 20000; ++doc) {
+    numbers.emplace_back(int64_t{doc % 5000} * 3, doc);
+  }
+  Docs all;
+  for (irs::doc_id_t doc = 1; doc <= 1000; ++doc) {
+    all.emplace_back(doc, 1);
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(3000, 5))},
+    {.id = 2,
+     .entries = NumericEntries(numbers),
+     .dict = irs::NumericLayout::kNumbers},
+    {.id = 3,
+     .entries = {{.key = irs::bstring{irs::kSlotTerm}, .docs = all}},
+     .dict = irs::StringLayout::kNulls},
+    {.id = 4, .entries = MakeEntries({Bytes("solo")})},
+  };
+  uint64_t blocks = 0;
+  for (const auto& field : fields) {
+    for (const auto& entry : field.entries) {
+      blocks += (entry.docs.size() + irs::doc_limits::kBlockSize - 1) /
+                irs::doc_limits::kBlockSize;
+    }
+  }
+  const auto bytes = [&] {
+    std::vector<irs::bstring> out;
+    for (const auto kind :
+         {irs::kIdxFile, irs::kDocFile, irs::kPosFile, irs::kPayFile}) {
+      const auto name = irs::FileName(kSegment, kind);
+      out.push_back(dir().Has(name) ? dir().ReadWhole(name) : irs::bstring{});
+    }
+    return out;
+  };
+  Write(fields, true, 0, irs::kNoBudget);
+  const auto expected = bytes();
+  ASSERT_FALSE(expected.front().empty());
+  for (const uint64_t budget : {uint64_t{1}, uint64_t{2}, uint64_t{129}}) {
+    SCOPED_TRACE(budget);
+    Write(fields, true, 0, budget);
+    EXPECT_EQ(expected, bytes());
+    if (budget == 1) {
+      EXPECT_LE(blocks, _steps);
+    }
+  }
+  for (const auto& field : fields) {
+    if (irs::IsTermMember(field.dict.member) && field.entries.size() > 1) {
+      SCOPED_TRACE(testing::Message("field ") << field.id);
+      AssertField(*Get(field), field.entries);
+    }
+  }
 }
 
 TEST_P(TermDictTest, range_top_level_is_capped_by_segment_docs) {

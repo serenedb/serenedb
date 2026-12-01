@@ -49,17 +49,61 @@ class FieldWriter final : public FieldSink {
   FieldWriter& operator=(const FieldWriter&) = delete;
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
-  void write(DictRef dict, const BasicTermReader& reader) final;
+  void write(DictRef dict, const BasicTermReader& reader) final {
+    Start(dict, reader);
+    Drain();
+  }
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;
-  void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
-  void end() final;
+  void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final {
+    StartSlot(id, dict, docs);
+    Drain();
+  }
+  void end() final {
+    StartEnd();
+    Drain();
+  }
+
+  void Start(DictRef dict, const BasicTermReader& reader);
+  void StartSlot(field_id id, DictRef dict, TermPostings& docs);
+  void StartEnd();
+  bool Step(uint64_t budget);
 
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
-  void WriteClustersBefore(field_id id, DictMember member);
-  void WriteTerms(DictRef dict, const BasicTermReader& reader);
+  enum class Phase : uint8_t {
+    Idle,
+    Terms,
+    Levels,
+    Slot,
+    Indexes,
+  };
+
+  struct Queued {
+    DictRef dict;
+    const BasicTermReader* reader = nullptr;
+    TermPostings* slot = nullptr;
+    field_id id = field_limits::invalid();
+  };
+
+  void Drain() {
+    while (Step(kNoBudget)) {
+    }
+  }
+  void QueueClustersBefore(field_id id, DictMember member);
+  void BeginQueued(const Queued& queued);
+  void BeginTerms(DictRef dict, const BasicTermReader& reader);
+  bool StepTerms(uint64_t& budget);
+  void EndTerms();
+  void BeginLevel();
+  bool StepLevels(uint64_t& budget);
+  bool StepSlot(uint64_t& budget);
+  void BeginIndexes();
+  bool StepIndexes(uint64_t& budget);
+  void EndIndexes();
+  void WriteIndex(FieldHead& head);
+  void Consume(bytes_view term, const PostingMeta& meta);
   void Begin(field_id id, DictRef dict) noexcept;
   void BeginSlot(field_id id, DictRef dict);
   void EndSlot(field_id id, const PostingMeta& meta);
@@ -74,10 +118,50 @@ class FieldWriter final : public FieldSink {
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
                 uint64_t docs_sum);
   void EndKeyed(FieldHead& head);
-  void WriteLevels(FieldHead& head);
   void ResetField() noexcept;
   void Reset() noexcept;
 
+  struct TermsJob {
+    const BasicTermReader* reader = nullptr;
+    FieldProperties props;
+    TermOnlyIterator::ptr terms;
+    TermPostings::ptr postings;
+    PostingMeta meta;
+    DocTee tee;
+    uint64_t total_freq = 0;
+    uint64_t docs_sum = 0;
+    bool freq_exists = false;
+  };
+
+  struct LevelsJob {
+    size_t level = 0;
+    uint32_t entry = 0;
+  };
+
+  struct SlotJob {
+    TermPostings* docs = nullptr;
+    PostingMeta meta;
+    field_id id = field_limits::invalid();
+  };
+
+  struct IndexesJob {
+    bstring prefix;
+    uint64_t blocks_end = 0;
+    uint64_t separators_size = 0;
+    size_t head = 0;
+    size_t level = 0;
+    size_t gated = 0;
+    uint32_t ordinal = 0;
+  };
+
+  std::vector<Queued> _queue;
+  size_t _queued = 0;
+  Phase _phase = Phase::Idle;
+  bool _ending = false;
+  TermsJob _job;
+  LevelsJob _levels;
+  SlotJob _slot;
+  IndexesJob _indexes;
   PostingsWriter _pw;
   BlockEncoder _encoder;
   BlockRecords _records;

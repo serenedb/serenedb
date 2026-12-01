@@ -681,6 +681,25 @@ void FillVectorRow(irs::SegmentWriter::Batch& doc, size_t row) {
              duckdb::Value::BIGINT(static_cast<int64_t>(row * row)));
 }
 
+TEST_F(ColumnSplitTest, ATermLongerThanTwoStepsMergesWhole) {
+  constexpr irs::field_id kWord = kFirstColumn;
+  constexpr size_t kDocs = irs::kMergeStepRows + 1000;
+  const auto word = [](auto& doc, size_t) {
+    tests::StringField same{"word", "same"};
+    same.id = kWord;
+    tests::InsertField(doc, same);
+  };
+  AddSegment(kDocs, word);
+  AddSegment(kDocs, word);
+  const auto out = MemoryDir();
+  const auto merged = Merge(out, kInputRowGroup, 1);
+  ASSERT_NE(nullptr, merged);
+  const auto* terms = merged->Field(kWord);
+  ASSERT_NE(nullptr, terms);
+  EXPECT_EQ(2 * kDocs, terms->docs_count());
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+}
+
 TEST_F(ColumnSplitTest, ArrayColumnsSplitIntoRowRanges) {
   for (size_t s = 0; s != 2; ++s) {
     AddSegment(300, FillVectorRow);

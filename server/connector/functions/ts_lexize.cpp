@@ -51,8 +51,8 @@
 namespace sdb::connector {
 namespace {
 
-catalog::TokenizerRef LookupTokenizerDict(duckdb::ClientContext& context,
-                                          std::string_view dict_name) {
+const catalog::TokenizerCatalogEntry& LookupTokenizerDict(
+  duckdb::ClientContext& context, std::string_view dict_name) {
   auto dict = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
     context,
     duckdb::QualifiedName::Parse(
@@ -64,11 +64,11 @@ catalog::TokenizerRef LookupTokenizerDict(duckdb::ClientContext& context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
   }
-  return dict->GetTokenizer();
+  return *dict;
 }
 
 catalog::Tokenizer::TokenizerWrapper AcquireForRows(
-  duckdb::ClientContext& ctx, const catalog::Tokenizer& dict,
+  duckdb::ClientContext& ctx, const catalog::TokenizerCatalogEntry& dict,
   std::string_view dict_name, const duckdb::LogicalType& element) {
   const auto pool = dict.Bind(ctx, element);
   const auto term_type = pool->Config().term_type;
@@ -146,8 +146,8 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
   });
   for (size_t g = 0; g < groups.names.size(); ++g) {
     const auto& rows = groups.rows[g];
-    auto dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
-    auto tokenizer = AcquireForRows(state.GetContext(), *dict, groups.names[g],
+    const auto& dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
+    auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
                                     args.data[1].GetType());
     duckdb::SelectionVector sel{rows.size()};
     for (size_t i = 0; i < rows.size(); ++i) {
@@ -193,8 +193,8 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
     if (total == 0) {
       continue;
     }
-    auto dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
-    auto tokenizer = AcquireForRows(state.GetContext(), *dict, groups.names[g],
+    const auto& dict = LookupTokenizerDict(state.GetContext(), groups.names[g]);
+    auto tokenizer = AcquireForRows(state.GetContext(), dict, groups.names[g],
                                     child.GetType());
     duckdb::SelectionVector sel{total};
     for (const auto r : groups.rows[g]) {

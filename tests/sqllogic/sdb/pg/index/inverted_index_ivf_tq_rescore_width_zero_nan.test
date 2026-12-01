@@ -1,0 +1,49 @@
+# With sdb_ann_rescore_width = 0 a nearest-neighbour query answers from the
+# vector codes alone. On an l2 index quantized with tq, the codes' estimate of
+# a squared distance can come out negative for rows close to the query, and
+# the square root of it is returned: the distance column shows NaN. Every row
+# here is 0.08 to 0.09 away from the query, so each distance must be a
+# number. Regression test for #2526.
+
+statement ok
+CREATE TABLE repro_nan (id INT, emb FLOAT[8]);
+
+
+statement ok
+INSERT INTO repro_nan
+SELECT i, list_transform(range(8), lambda x: 10 + ((i * 31 + x * 17) % 11 - 5) / 100.0)::FLOAT[8]
+FROM range(400) t(i);
+
+
+statement ok
+CREATE INDEX repro_nan_idx ON repro_nan USING inverted (emb ivf (metric = 'l2', quant = 'tq'));
+
+
+query
+SELECT round(min(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]), 2) AS lo,
+       round(max(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]), 2) AS hi
+FROM repro_nan;
+----
+lo	hi
+0.08	0.09
+
+
+statement ok
+SET sdb_ann_rescore_width = 0;
+
+
+query
+SELECT count(*) FILTER (WHERE isnan(d)) AS nan_distances, count(*) AS n
+FROM (
+  SELECT emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] AS d
+  FROM repro_nan
+  ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+  LIMIT 10
+) s;
+----
+nan_distances	n
+0	10
+
+
+statement ok
+RESET sdb_ann_rescore_width;

@@ -292,6 +292,7 @@ class Table final {
   Table(duckdb::FileSystem& fs, std::string root,
         irs::IndexReaderOptions options,
         std::shared_ptr<irs::ReleasedSegments> released,
+        std::shared_ptr<irs::SegmentRegistry> registry,
         std::shared_ptr<const catalog::InvertedIndexConfig> config);
   ~Table();
 
@@ -412,6 +413,7 @@ class Table final {
   std::string _root;
   irs::IndexReaderOptions _options;
   std::shared_ptr<irs::ReleasedSegments> _released;
+  std::shared_ptr<irs::SegmentRegistry> _registry;
   mutable absl::Mutex _state_mutex;
   std::shared_ptr<const catalog::InvertedIndexConfig> _config
     ABSL_GUARDED_BY(_state_mutex);

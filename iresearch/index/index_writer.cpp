@@ -292,17 +292,15 @@ IndexWriter::ptr IndexWriter::Make(duckdb::DatabaseInstance& db,
                                    duckdb::FileSystem& fs,
                                    std::string_view root,
                                    IndexWriterOptions options) {
-  std::unique_ptr<HnswBases> hnsw_bases;
   if (!options.reader_options.hnsw_bases) {
-    hnsw_bases = std::make_unique<HnswBases>();
-    options.reader_options.hnsw_bases = hnsw_bases.get();
+    options.reader_options.hnsw_bases = std::make_shared<HnswBases>();
   }
   auto writer = std::make_shared<IndexWriter>(
     ConstructToken{}, db, fs, root, options.segment_pool_size,
     SegmentOptions{options}, options.reader_options);
   writer->_ann_env = options.ann_env;
-  writer->_hnsw_bases = std::move(hnsw_bases);
   writer->_released = std::move(options.released);
+  writer->_registry = std::move(options.registry);
   writer->_pack = options.pack;
   writer->_seg_counter = options.segment_ids
                            ? std::move(options.segment_ids)
@@ -537,6 +535,7 @@ SegmentWriterOptions IndexWriter::GetSegmentWriterOptions(
     .ann_env = compaction ? nullptr : _ann_env,
     .hnsw_bases = _reader_options.hnsw_bases,
     .released = _released,
+    .registry = _registry,
   };
 }
 

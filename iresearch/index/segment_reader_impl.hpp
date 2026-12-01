@@ -89,6 +89,8 @@ class SegmentReaderImpl final : public SubReader {
 
   std::shared_ptr<const SegmentReaderImpl> WithDocsMask(
     std::shared_ptr<const DocumentMask> mask) const;
+  std::shared_ptr<const SegmentReaderImpl> WithFiles(
+    std::shared_ptr<const FileTracker> files) const;
   std::shared_ptr<const SegmentReaderImpl> WithPatches(
     std::span<const FieldPatch> patches) const;
 

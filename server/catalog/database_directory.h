@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <duckdb/common/file_system.hpp>
+#include <iresearch/store/storage.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,6 +49,8 @@ uint64_t StorageBytes(const std::string& directory);
 std::string StoreDirOf(std::string_view tablespace_directory);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 void RemoveStorage(absl::AnyInvocable<bool()> remove_files);
+std::shared_ptr<irs::SegmentRegistry> SegmentRegistryOf(std::string_view root);
+bool RemoveRegistered(irs::SegmentRegistry& registry);
 
 class DatabaseDirectory final {
  public:

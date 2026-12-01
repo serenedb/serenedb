@@ -97,6 +97,7 @@ SegmentWriter::SegmentWriter(ConstructToken, duckdb::DatabaseInstance& db,
   : _fs{fs},
     _root{root},
     _released{options.released},
+    _registry{options.registry},
     _scorer{options.scorer},
     _fields{InverterMemory{
       duckdb::BufferManager::GetBufferManager(db).GetBufferAllocator(),
@@ -166,7 +167,7 @@ WrittenSegment SegmentWriter::flush(SegmentMeta& meta,
 
   SegmentInputs inputs{
     .col = std::move(_col_reader),
-    .idx = idx.Commit(_hnsw_bases),
+    .idx = idx.Commit(_hnsw_bases.get()),
     .postings = std::move(postings),
   };
 
@@ -335,11 +336,12 @@ void SegmentWriter::reset(const SegmentMeta& meta) {
   }
 
   const auto* active = ActiveFieldOptions();
-  _tracker = std::make_shared<FileTracker>(_fs, _root, meta.name, 0, _released);
+  _tracker = MakeFileTracker(_registry, _released, _fs, _root, meta.name, 0,
+                             _hnsw_bases);
   _col_writer = std::make_unique<ColWriter>(_db, *_tracker);
   _col_writer->SetDeferredSeal(_deferred_columns);
   _col_writer->SetFieldOptions(active);
-  _col_writer->SetHnswBases(_hnsw_bases);
+  _col_writer->SetHnswBases(_hnsw_bases.get());
   _fields.SetColWriter(_col_writer.get());
   _fields.SetFieldOptions(active);
 

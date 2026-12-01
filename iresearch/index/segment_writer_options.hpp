@@ -40,8 +40,9 @@ struct SegmentWriterOptions {
   const IndexFieldOptions* field_options = nullptr;
   // Non-owning. Null builds the segment's ANN graph on the flushing thread.
   const AnnBuildEnv* ann_env = nullptr;
-  HnswBases* hnsw_bases = nullptr;
+  std::shared_ptr<HnswBases> hnsw_bases;
   std::shared_ptr<ReleasedSegments> released;
+  std::shared_ptr<SegmentRegistry> registry;
 };
 
 }  // namespace irs

@@ -85,7 +85,8 @@ class MergeWriter : public util::Noncopyable {
       _db{db},
       _field_options{options.field_options},
       _hnsw_bases{options.hnsw_bases},
-      _released{options.released} {}
+      _released{options.released},
+      _registry{options.registry} {}
   MergeWriter(MergeWriter&&) = default;
   MergeWriter& operator=(MergeWriter&&) = delete;
 
@@ -120,8 +121,9 @@ class MergeWriter : public util::Noncopyable {
   duckdb::DatabaseInstance& _db;
   // Non-owning; the caller pins it for the whole merge.
   const IndexFieldOptions* _field_options = nullptr;
-  HnswBases* _hnsw_bases = nullptr;
+  std::shared_ptr<HnswBases> _hnsw_bases;
   std::shared_ptr<ReleasedSegments> _released;
+  std::shared_ptr<SegmentRegistry> _registry;
   SegmentInputs _inputs;
 };
 

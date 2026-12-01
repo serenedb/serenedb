@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -84,6 +85,11 @@ bool ReleasedSegments::Empty() const {
   return _segments.empty();
 }
 
+bool ReleasedSegments::Closed() const {
+  absl::MutexLock lock{&_mutex};
+  return _closed;
+}
+
 void ReleasedSegments::Close() {
   absl::MutexLock lock{&_mutex};
   _closed = true;
@@ -108,27 +114,141 @@ void ReleasedSegments::OnRelease(Released released) {
   _released = std::move(shared);
 }
 
-FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
-                         std::string_view name, uint8_t kinds,
-                         std::shared_ptr<ReleasedSegments> released)
+SharedSegment::SharedSegment(duckdb::FileSystem& fs, std::string_view root,
+                             std::string_view name, uint8_t kinds,
+                             std::shared_ptr<SegmentRegistry> registry,
+                             std::shared_ptr<const void> owner)
   : _fs{fs},
     _root{root},
     _name{name},
-    _released{std::move(released)},
-    _kinds{kinds} {
+    _registry{std::move(registry)},
+    _owner{std::move(owner)},
+    _kinds{kinds} {}
+
+SharedSegment::~SharedSegment() {
+  if (!_registry) {
+    return;
+  }
+  {
+    absl::MutexLock lock{&_attach_mutex};
+    _attached.reset();
+  }
+  _registry->Release(*this, _keep.load(std::memory_order_relaxed) ? 0 : _kinds);
+}
+
+void SharedSegment::Remove() noexcept {
+  RemoveIndexFiles(_fs, _root, SegmentFiles(_name, std::exchange(_kinds, 0)));
+}
+
+std::shared_ptr<const void> SharedSegment::Attach(Make make) {
+  absl::MutexLock lock{&_attach_mutex};
+  if (!_attached) {
+    _attached = make();
+  }
+  return _attached;
+}
+
+std::shared_ptr<SharedSegment> SegmentRegistry::Acquire(
+  std::string_view name, uint8_t kinds, std::shared_ptr<const void> owner) {
+  absl::MutexLock lock{&_mutex};
+  auto& live = _live[name];
+  if (auto segment = live.weak.lock()) {
+    return segment;
+  }
+  std::erase_if(_segments, [&](const ReleasedSegment& released) {
+    return released.name == name;
+  });
+  auto segment = std::make_shared<SharedSegment>(
+    _fs, _root, name, kinds, shared_from_this(), std::move(owner));
+  live = {.segment = segment.get(), .weak = segment};
+  return segment;
+}
+
+void SegmentRegistry::Release(const SharedSegment& segment,
+                              uint8_t kinds) noexcept {
+  std::shared_ptr<const Released> released;
+  {
+    absl::MutexLock lock{&_mutex};
+    const auto it = _live.find(segment.Name());
+    if (it == _live.end() || it->second.segment != &segment) {
+      return;
+    }
+    _live.erase(it);
+    if (kinds == 0) {
+      return;
+    }
+    _segments.emplace_back(std::string{segment.Name()}, kinds);
+    released = _released;
+  }
+  if (released) {
+    (*released)();
+  }
+}
+
+std::vector<ReleasedSegment> SegmentRegistry::Take() {
+  absl::MutexLock lock{&_mutex};
+  return std::exchange(_segments, {});
+}
+
+void SegmentRegistry::Return(std::vector<ReleasedSegment> segments) {
+  absl::MutexLock lock{&_mutex};
+  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
+                   std::make_move_iterator(segments.end()));
+}
+
+bool SegmentRegistry::Empty() const {
+  absl::MutexLock lock{&_mutex};
+  return _segments.empty();
+}
+
+void SegmentRegistry::OnRelease(Released released) {
+  auto shared = std::make_shared<const Released>(std::move(released));
+  absl::MutexLock lock{&_mutex};
+  _released = std::move(shared);
+}
+
+FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
+                         std::string_view name, uint8_t kinds,
+                         std::shared_ptr<ReleasedSegments> released)
+  : FileTracker{
+      std::make_shared<SharedSegment>(fs, root, name, kinds, nullptr, nullptr),
+      std::move(released)} {}
+
+FileTracker::FileTracker(std::shared_ptr<SharedSegment> segment,
+                         std::shared_ptr<ReleasedSegments> released)
+  : _segment{std::move(segment)}, _released{std::move(released)} {
   if (_released) {
     _released->Acquire();
   }
 }
 
 FileTracker::~FileTracker() {
-  if (_released) {
-    _released->Release(std::move(_name), _kinds);
+  if (!_released) {
+    return;
   }
+  if (!_segment->Registered()) {
+    _released->Release(std::string{_segment->Name()}, _segment->Kinds());
+    return;
+  }
+  if (_released->Closed()) {
+    _segment->Keep();
+  }
+  _segment.reset();
+  _released->Release({}, 0);
 }
 
-void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root, SegmentFiles(_name, std::exchange(_kinds, 0)));
+std::shared_ptr<FileTracker> MakeFileTracker(
+  const std::shared_ptr<SegmentRegistry>& registry,
+  std::shared_ptr<ReleasedSegments> released, duckdb::FileSystem& fs,
+  std::string_view root, std::string_view name, uint8_t kinds,
+  std::shared_ptr<const void> owner) {
+  if (!registry) {
+    return std::make_shared<FileTracker>(fs, root, name, kinds,
+                                         std::move(released));
+  }
+  SDB_ASSERT(registry->Root() == root);
+  return std::make_shared<FileTracker>(
+    registry->Acquire(name, kinds, std::move(owner)), std::move(released));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

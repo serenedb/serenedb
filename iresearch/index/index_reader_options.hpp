@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
@@ -32,7 +34,7 @@ using ScorerPtr = const Scorer*;
 
 struct IndexReaderOptions {
   ScorerPtr scorer = nullptr;
-  HnswBases* hnsw_bases = nullptr;
+  std::shared_ptr<HnswBases> hnsw_bases;
 };
 
 }  // namespace irs

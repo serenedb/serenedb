@@ -77,8 +77,9 @@ std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::Open(
     .col = std::make_unique<ColReader>(db, fs, root, meta.name,
                                        (meta.kinds & kColFile) != 0,
                                        duckdb::MappedFileAccess::RANDOM),
-    .idx = std::make_unique<IdxReader>(
-      fs, root, meta.name, (meta.kinds & kIdxFile) != 0, options.hnsw_bases),
+    .idx = std::make_unique<IdxReader>(fs, root, meta.name,
+                                       (meta.kinds & kIdxFile) != 0,
+                                       options.hnsw_bases.get()),
   };
   return Open(db, fs, root, meta, options, std::move(files), std::move(inputs));
 }
@@ -144,6 +145,23 @@ std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::WithDocsMask(
   meta.live_docs_count = meta.docs_count - RemovalCount(meta);
   auto reader = std::make_shared<SegmentReaderImpl>(PrivateTag{}, meta);
   reader->_files = _files;
+  reader->_id = _id;
+  reader->_patch_tick = _patch_tick;
+  reader->_patched_docs = _patched_docs;
+  reader->_patches = _patches;
+  reader->_field_reader = _field_reader;
+  reader->_pieces = _pieces;
+  reader->_readers = _readers;
+  return reader;
+}
+
+std::shared_ptr<const SegmentReaderImpl> SegmentReaderImpl::WithFiles(
+  std::shared_ptr<const FileTracker> files) const {
+  SegmentMeta meta;
+  static_cast<SegmentInfo&>(meta) = _info;
+  meta.docs_mask = _docs_mask;
+  auto reader = std::make_shared<SegmentReaderImpl>(PrivateTag{}, meta);
+  reader->_files = std::move(files);
   reader->_id = _id;
   reader->_patch_tick = _patch_tick;
   reader->_patched_docs = _patched_docs;

@@ -199,7 +199,6 @@ class IndexWriter {
     std::span<irs::IndexWriter::Merged> merges) const;
 
   IndexDir _dir;
-  std::unique_ptr<irs::HnswBases> _hnsw_bases;
   irs::IndexReaderOptions _reader_options;
   irs::IndexWriter::ptr _writer;
   mutable absl::Mutex _mutex;

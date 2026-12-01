@@ -874,8 +874,8 @@ auto MergeWriter::Flush(SegmentMeta& segment,
                         const AnnBuildEnv* env /*= nullptr*/)
   -> yaclib::Future<std::shared_ptr<const FileTracker>> {
   bool result = false;
-  auto tracker =
-    std::make_shared<FileTracker>(_fs, _root, segment.name, 0, _released);
+  auto tracker = MakeFileTracker(_registry, _released, _fs, _root, segment.name,
+                                 0, _hnsw_bases);
   Finally segment_invalidator = [&]() noexcept {
     if (!result) [[unlikely]] {
       tracker->Remove();
@@ -903,7 +903,7 @@ auto MergeWriter::Flush(SegmentMeta& segment,
   std::vector<MergeSource> sources;
   std::unique_ptr<ColWriter> col_writer;
   OpenColWriter(_db, *tracker, _readers, sources, col_writer, _field_options,
-                _hnsw_bases);
+                _hnsw_bases.get());
   SDB_ASSERT(col_writer);
 
   const auto merged_norm_ids =
@@ -975,7 +975,7 @@ auto MergeWriter::Flush(SegmentMeta& segment,
 
   _inputs = {
     .col = std::move(col_reader),
-    .idx = idx.Commit(_hnsw_bases),
+    .idx = idx.Commit(_hnsw_bases.get()),
     .postings = std::move(postings),
   };
 
@@ -1011,7 +1011,7 @@ std::shared_ptr<const SegmentReaderImpl> MergeWriter::FlushPiece(
   std::vector<MergeSource> sources;
   std::unique_ptr<ColWriter> col_writer;
   OpenColWriter(_db, tracker, _readers, sources, col_writer, _field_options,
-                _hnsw_bases);
+                _hnsw_bases.get());
   const auto merged_norm_ids =
     MergeNorms(*col_writer, sources, field_meta_map, _field_options);
   auto norms = col_writer->SealNorms(segment.docs_count);

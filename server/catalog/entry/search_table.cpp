@@ -1564,6 +1564,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnType(
   auto& column = definition->columns.GetColumnMutable(changed);
   column.SetType(info.target_type);
   column.SetCatalogOid(info.catalog_oid);
+  column.SetStorageFieldId(0);
   return ChangeColumns(
     context, info, Altered(context, info, std::move(definition)),
     [&](SearchTableEntry& altered) {

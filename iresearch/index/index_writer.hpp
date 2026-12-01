@@ -86,6 +86,7 @@ struct IndexWriterOptions : public SegmentOptions {
   std::shared_ptr<std::atomic_uint64_t> segment_ids;
 
   std::shared_ptr<ReleasedSegments> released;
+  std::shared_ptr<SegmentRegistry> registry;
 
   bool pack = false;
 
@@ -413,7 +414,6 @@ class IndexWriter : private util::Noncopyable {
   duckdb::FileSystem& _fs;
   std::string _root;
   const AnnBuildEnv* _ann_env = nullptr;
-  std::unique_ptr<HnswBases> _hnsw_bases;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   static constexpr uint64_t kPendingFloor =
     std::numeric_limits<uint64_t>::max();
@@ -425,6 +425,7 @@ class IndexWriter : private util::Noncopyable {
   } _compacting;
   IndexReaderOptions _reader_options;
   std::shared_ptr<ReleasedSegments> _released;
+  std::shared_ptr<SegmentRegistry> _registry;
   bool _pack = false;
   SegmentLimits _segment_limits;
   SegmentPool _segment_writer_pool;

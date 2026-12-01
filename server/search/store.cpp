@@ -139,24 +139,6 @@ void VisitSegmentFiles(const TableState& state, Visit&& visit) {
   }
 }
 
-bool RemoveSegments(const std::string& root,
-                    std::span<const irs::ReleasedSegment> segments) {
-  auto& fs = catalog::StorageFileSystem();
-  std::vector<std::string> files;
-  for (const auto& segment : segments) {
-    absl::c_move(irs::SegmentFiles(segment.name, segment.kinds),
-                 std::back_inserter(files));
-  }
-  SDB_IF_FAILURE("pause_removal_midway") {
-    if (!files.empty()) {
-      fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
-    }
-    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
-  }
-  SDB_IF_FAILURE("storage_removal_fails") { return false; }
-  return irs::RemoveIndexFiles(fs, root, files);
-}
-
 struct RecoveryTask final : duckdb::BaseExecutorTask {
   RecoveryTask(duckdb::TaskExecutor& executor, absl::AnyInvocable<void()> run)
     : BaseExecutorTask{executor}, run{std::move(run)} {}
@@ -226,12 +208,9 @@ Store::~Store() {
   _piece_writer.reset();
   if (dropped) {
     catalog::BeginStorageWork();
-    _released->Drop(
-      [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
-        catalog::RemoveStorage([root, segments = std::move(segments)] {
-          return RemoveSegments(root, segments);
-        });
-      });
+    _released->Drop([](std::vector<irs::ReleasedSegment>) noexcept {
+      catalog::EndStorageWork(true);
+    });
   } else {
     _released->Close();
   }
@@ -247,18 +226,19 @@ bool Store::CloseFiles() {
   if (!_table) {
     return false;
   }
+  SDB_ASSERT(_registry);
   const auto head = _table->HeadState();
   _table.reset();
   _writer.reset();
-  irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
+  catalog::RemoveRegistered(*_registry);
   _released->Close();
-  return _released->Empty();
+  return _registry->Empty();
 }
 
 irs::IndexReaderOptions Store::ReaderOptions() const {
   irs::IndexReaderOptions options;
   options.scorer = _topk_scorer.get();
-  options.hnsw_bases = _hnsw_bases.get();
+  options.hnsw_bases = _hnsw_bases;
   return options;
 }
 
@@ -273,6 +253,9 @@ void Store::Open() {
     catalog::BeginStorageWork();
   }
   const auto released = _on_disk && _read_only ? nullptr : _released;
+  if (OwnsFiles()) {
+    _registry = catalog::SegmentRegistryOf(_root);
+  }
 
   irs::IndexWriterOptions writer_options;
   writer_options.ann_env = &AnnBuildEnv();
@@ -281,6 +264,7 @@ void Store::Open() {
   writer_options.segment_docs_max = _segment_docs_max;
   writer_options.reader_options = ReaderOptions();
   writer_options.released = released;
+  writer_options.registry = _registry;
   writer_options.pack = !OwnsFiles();
   if (!IsSearchTable()) {
     SDB_IF_FAILURE("segment_1000_docs_max") {
@@ -294,7 +278,7 @@ void Store::Open() {
   {
     absl::MutexLock lock{&_layout_mutex};
     _table = std::make_unique<Table>(fs, _root, ReaderOptions(), released,
-                                     _layout.published_config);
+                                     _registry, _layout.published_config);
   }
   if (IsSearchTable() && _writer) {
     _piece_root = fs.JoinPath(memory, "pieces");
@@ -635,9 +619,7 @@ bool Store::WriteOutLocked() {
   auto merged = irs::GetBlocking(_writer->WriteAsync(
     _table->PieceView(pieces, /*keep_deleted=*/false), _writer->NextSegmentId(),
     field_options.get(), [] { return true; }, &AnnBuildEnv()));
-  SDB_IF_FAILURE("search_cleanup_during_write_out") {
-    irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
-  }
+  SDB_IF_FAILURE("search_cleanup_during_write_out") { RemoveReleasedFiles(); }
   SDB_PARK_ONCE_ON_FAILURE("pause_search_write_out");
   std::vector<uint64_t> ids;
   std::vector<std::span<const irs::FieldPatch>> folded;
@@ -819,6 +801,14 @@ ResultWithTime Store::CleanupUnsafe() {
   return {std::move(result), time_ms};
 }
 
+void Store::RemoveReleasedFiles() {
+  if (_registry) {
+    catalog::RemoveRegistered(*_registry);
+  } else {
+    irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
+  }
+}
+
 absl::Status Store::RemoveReleased() {
   try {
     if (_on_disk && _read_only) {
@@ -826,7 +816,7 @@ absl::Status Store::RemoveReleased() {
       return absl::OkStatus();
     }
     duckdb::TaskScheduler::BlockingScope blocking;
-    irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
+    RemoveReleasedFiles();
   } catch (const std::exception& e) {
     return absl::InternalError(
       absl::StrCat("caught exception while cleaning up ", _id, ": ",

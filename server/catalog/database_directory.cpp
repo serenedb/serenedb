@@ -20,14 +20,18 @@
 
 #include "catalog/database_directory.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/flat_hash_map.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -63,6 +67,30 @@ struct StorageWork {
 StorageWork& Work() {
   static StorageWork gWork;
   return gWork;
+}
+
+struct Registries {
+  absl::Mutex mutex;
+  absl::flat_hash_map<std::string, std::weak_ptr<irs::SegmentRegistry>> roots
+    ABSL_GUARDED_BY(mutex);
+};
+
+Registries& GetRegistries() {
+  static Registries gRegistries;
+  return gRegistries;
+}
+
+void ScheduleRemoval(const std::weak_ptr<irs::SegmentRegistry>& weak,
+                     const std::shared_ptr<std::atomic_bool>& scheduled) {
+  if (scheduled->exchange(true)) {
+    return;
+  }
+  BeginStorageWork();
+  RemoveStorage([weak, scheduled] {
+    scheduled->store(false);
+    const auto registry = weak.lock();
+    return !registry || RemoveRegistered(*registry);
+  });
 }
 
 void RunRemoval(Removal&& removal) {
@@ -186,6 +214,50 @@ const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
 
 void RemoveStorage(absl::AnyInvocable<bool()> remove_files) {
   RunRemoval(std::move(remove_files));
+}
+
+std::shared_ptr<irs::SegmentRegistry> SegmentRegistryOf(std::string_view root) {
+  auto& registries = GetRegistries();
+  absl::MutexLock lock{&registries.mutex};
+  if (auto registry = registries.roots[root].lock()) {
+    return registry;
+  }
+  absl::erase_if(registries.roots,
+                 [](const auto& entry) { return entry.second.expired(); });
+  auto registry =
+    std::make_shared<irs::SegmentRegistry>(StorageFileSystem(), root);
+  registry->OnRelease(
+    [weak = std::weak_ptr{registry},
+     scheduled = std::make_shared<std::atomic_bool>(false)]() noexcept {
+      ScheduleRemoval(weak, scheduled);
+    });
+  registries.roots[root] = registry;
+  return registry;
+}
+
+bool RemoveRegistered(irs::SegmentRegistry& registry) {
+  auto segments = registry.Take();
+  if (segments.empty()) {
+    return true;
+  }
+  auto& fs = registry.Fs();
+  const std::string root{registry.Root()};
+  std::vector<std::string> files;
+  for (const auto& segment : segments) {
+    absl::c_move(irs::SegmentFiles(segment.name, segment.kinds),
+                 std::back_inserter(files));
+  }
+  SDB_IF_FAILURE("pause_removal_midway") {
+    fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
+    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
+  }
+  bool removed = true;
+  SDB_IF_FAILURE("storage_removal_fails") { removed = false; }
+  if (removed && irs::RemoveIndexFiles(fs, root, files)) {
+    return true;
+  }
+  registry.Return(std::move(segments));
+  return false;
 }
 
 }  // namespace sdb::catalog

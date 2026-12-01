@@ -51,6 +51,11 @@ namespace {
 
 using Units = std::vector<std::shared_ptr<const TableUnit>>;
 
+struct OpenedInputs {
+  std::shared_ptr<irs::HnswBases> hnsw_bases;
+  std::shared_ptr<const irs::SegmentReaderImpl> reader;
+};
+
 size_t PieceTier(irs::doc_id_t docs) noexcept {
   SDB_ASSERT(docs != 0);
   return static_cast<size_t>(std::bit_width(docs) - 1) / kPieceTierBits;
@@ -670,11 +675,13 @@ const LiveUnits::Unit* LiveUnits::Find(uint64_t id) const noexcept {
 Table::Table(duckdb::FileSystem& fs, std::string root,
              irs::IndexReaderOptions options,
              std::shared_ptr<irs::ReleasedSegments> released,
+             std::shared_ptr<irs::SegmentRegistry> registry,
              std::shared_ptr<const catalog::InvertedIndexConfig> config)
   : _fs{fs},
     _root{std::move(root)},
     _options{std::move(options)},
     _released{std::move(released)},
+    _registry{std::move(registry)},
     _config{config},
     _versions{InitialState(std::move(config))} {}
 
@@ -766,10 +773,23 @@ OwnSegment Table::OpenSegment(uint64_t id, uint8_t kinds,
   meta.kinds = kinds;
   meta.docs_count = rows;
   meta.live_docs_count = rows;
-  opened.reader = irs::SegmentReaderImpl::Open(
-    irs::DuckDBEngine::Instance().instance(), _fs, _root, meta, _options,
-    std::make_shared<const irs::FileTracker>(_fs, _root, meta.name, kinds,
-                                             _released));
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto files = irs::MakeFileTracker(_registry, _released, _fs, _root, meta.name,
+                                    kinds, _options.hnsw_bases);
+  if (!files->Segment()->Registered()) {
+    opened.reader = irs::SegmentReaderImpl::Open(db, _fs, _root, meta, _options,
+                                                 std::move(files));
+  } else {
+    const auto inputs = std::static_pointer_cast<const OpenedInputs>(
+      files->Segment()->Attach([&] {
+        return std::make_shared<const OpenedInputs>(OpenedInputs{
+          .hnsw_bases = _options.hnsw_bases,
+          .reader =
+            irs::SegmentReaderImpl::Open(db, _fs, _root, meta, _options, {}),
+        });
+      }));
+    opened.reader = inputs->reader->WithFiles(std::move(files));
+  }
   meta.byte_size = opened.reader->Meta().byte_size;
   return opened;
 }

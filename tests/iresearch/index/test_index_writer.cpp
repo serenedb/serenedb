@@ -246,8 +246,7 @@ IndexWriter::IndexWriter(const IndexDir& dir, OpenMode mode,
                          irs::IndexWriterOptions options)
   : _dir{dir} {
   if (!options.reader_options.hnsw_bases) {
-    _hnsw_bases = std::make_unique<irs::HnswBases>();
-    options.reader_options.hnsw_bases = _hnsw_bases.get();
+    options.reader_options.hnsw_bases = std::make_shared<irs::HnswBases>();
   }
   if (!options.released) {
     options.released = dir.Released();

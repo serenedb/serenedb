@@ -129,6 +129,21 @@ const RegistryEntry kRegistry[] = {
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
   },
   {
+    .function_name = "read_markdown",
+    .single_pk_spec = PkSpec::FileRowNumber,
+    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+  },
+  {
+    .function_name = "read_markdown_sections",
+    .single_pk_spec = PkSpec::FileRowNumber,
+    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+  },
+  {
+    .function_name = "read_markdown_blocks",
+    .single_pk_spec = PkSpec::FileRowNumber,
+    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+  },
+  {
     .function_name = "read_duckdb",
     .single_pk_spec = PkSpec::DuckDBRowId,
     .glob_pk_spec = PkSpec::FileIndexPlusDuckDBRowId,

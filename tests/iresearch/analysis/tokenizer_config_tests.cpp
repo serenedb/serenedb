@@ -455,8 +455,7 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
     (opts.children.push_back(Child(stages())), ...);
     return Cfg{std::move(opts)};
   };
-  for (const auto& cfg : {pipeline(bytes, keyword), pipeline(keyword, bytes),
-                          pipeline(bytes, text)}) {
+  for (const auto& cfg : {pipeline(keyword, bytes), pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
     EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.term_type);
     const auto& stages = std::get<PipelineTokenizer::Options>(bound.config);
@@ -465,6 +464,11 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
     }
     EXPECT_NE(nullptr, tests::MakeBound(cfg));
   }
+  const auto one_stage = tests::Bound(pipeline(bytes, keyword, keyword));
+  EXPECT_EQ(duckdb::LogicalTypeId::BLOB, one_stage.term_type);
+  EXPECT_TRUE(
+    std::holds_alternative<NGramTokenizer::Options>(one_stage.config));
+  EXPECT_NE(nullptr, tests::MakeBound(pipeline(bytes, keyword)));
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
             tests::Bound(pipeline(keyword, text)).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,

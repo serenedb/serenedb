@@ -475,9 +475,6 @@ Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
   if (stages.empty()) {
     return std::make_unique<EmptyTokenizer>();
   }
-  if (stages.size() == 1) {
-    return std::move(stages.front());
-  }
   return std::make_unique<PipelineTokenizer>(std::move(stages));
 }
 

@@ -94,9 +94,14 @@ inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
 inline bool HasRoaringAvx512() noexcept {
-  static const bool kHas = (roaring::internal::croaring_hardware_support() &
+#if CROARING_COMPILER_SUPPORTS_AVX512
+  static const bool kHas = HasAvx512Vbmi2() && HasAvx512Vpopcntdq() &&
+                           (roaring::internal::croaring_hardware_support() &
                             roaring::internal::ROARING_SUPPORTS_AVX512) != 0;
   return kHas;
+#else
+  return false;
+#endif
 }
 #endif
 
@@ -106,11 +111,14 @@ inline uint64_t CountBits(const uint64_t* IRS_RESTRICT words,
   size_t w = 0;
 #ifdef __AVX2__
   if (count >= kHarleySealWords) {
+#if CROARING_COMPILER_SUPPORTS_AVX512
     if (HasRoaringAvx512()) {
       w = count / 8 * 8;
       total = roaring::internal::avx512_vpopcount(
         reinterpret_cast<const __m512i*>(words), count / 8);
-    } else {
+    } else
+#endif
+    {
       w = count / 4 * 4;
       total = roaring::internal::avx2_harley_seal_popcount256(
         reinterpret_cast<const __m256i*>(words), count / 4);
@@ -310,6 +318,21 @@ IRS_FORCE_INLINE T* MaterializeBits(T base, uint64_t word,
   return out + std::popcount(word);
 }
 
+#if defined(__POPCNT__)
+IRS_FORCE_INLINE inline uint32_t* MaterializeBytes(
+  uint32_t base, uint64_t word, uint32_t* IRS_RESTRICT out) noexcept {
+  for (uint32_t b = 0; b != sizeof(word); ++b) {
+    const auto mask = static_cast<uint8_t>(word >> (b * 8));
+    simd::Store(out, __builtin_convertvector(
+                       simd::Load<simd::U8x8>(kBitsetByteTable[mask].data()),
+                       simd::U32x8) +
+                       (base + b * 8));
+    out += std::popcount(mask);
+  }
+  return out;
+}
+#endif
+
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeWords(T base, const uint64_t* IRS_RESTRICT words,
                                      size_t count,
@@ -401,7 +424,8 @@ IRS_FORCE_INLINE uint32_t* MaterializeRange(
   } else
 #endif
   {
-    for (size_t w = 0; w != count; ++w) {
+    auto base = offset;
+    for (size_t w = 0; w != count; ++w, base += BitsRequired<uint64_t>()) {
       const auto word = words[w];
       if (word == 0) {
         continue;
@@ -409,8 +433,11 @@ IRS_FORCE_INLINE uint32_t* MaterializeRange(
       if constexpr (Clear) {
         words[w] = 0;
       }
-      out = MaterializeBits(
-        offset + static_cast<uint32_t>(BitsRequired<uint64_t>(w)), word, out);
+#if defined(__POPCNT__)
+      out = MaterializeBytes(Opaque(base), word, out);
+#else
+      out = MaterializeBits(Opaque(base), word, out);
+#endif
     }
   }
   simd::Store(out, simd::U32x8{} + offset);

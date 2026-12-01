@@ -1,5 +1,5 @@
 statement error
-SELECT json_structure(repeat('[', 100000) || repeat(']', 100000)) AS s
+SELECT json_structure(repeat('[', 1000000) || repeat(']', 1000000)) AS s
 ----
 db error: ERROR: stack depth limit exceeded
 

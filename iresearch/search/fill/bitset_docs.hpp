@@ -36,7 +36,9 @@ class BitsetDocs {
     if (_doc >= max) {
       return _doc;
     }
-    detail::OrWindow(_set, min, max, mask);
+    if (min < _set.End()) {
+      detail::OrWindow(_set, min, max, mask);
+    }
     return _doc = detail::NextBit(_set, max);
   }
 
@@ -44,7 +46,9 @@ class BitsetDocs {
     if (_doc >= max) {
       return _doc;
     }
-    detail::AndNotWindow(_set, min, max, mask);
+    if (min < _set.End()) {
+      detail::AndNotWindow(_set, min, max, mask);
+    }
     return _doc = detail::NextBit(_set, max);
   }
 

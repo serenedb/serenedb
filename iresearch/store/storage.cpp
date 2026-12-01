@@ -83,6 +83,11 @@ bool ReleasedSegments::Empty() const {
   return _segments.empty();
 }
 
+bool ReleasedSegments::Closed() const {
+  absl::MutexLock lock{&_mutex};
+  return _closed;
+}
+
 void ReleasedSegments::Close() {
   absl::MutexLock lock{&_mutex};
   _closed = true;
@@ -102,6 +107,70 @@ void ReleasedSegments::Drop(Dropped dropped) {
 }
 
 void ReleasedSegments::OnRelease(Released released) {
+  auto shared = std::make_shared<const Released>(std::move(released));
+  absl::MutexLock lock{&_mutex};
+  _released = std::move(shared);
+}
+
+SharedSegment::~SharedSegment() {
+  _registry->Release(*this, _keep.load(std::memory_order_relaxed) ? 0 : _kinds);
+}
+
+std::shared_ptr<SharedSegment> SegmentRegistry::Acquire(uint64_t number,
+                                                        uint8_t kinds) {
+  absl::MutexLock lock{&_mutex};
+  auto& live = _live[PartKey(number, kinds)];
+  if (auto segment = live.weak.lock()) {
+    return segment;
+  }
+  const auto name = FileName(number);
+  std::erase_if(_segments, [&](const ReleasedSegment& released) {
+    return released.name == name && released.kinds == kinds;
+  });
+  auto segment =
+    std::make_shared<SharedSegment>(shared_from_this(), number, kinds);
+  live = {.segment = segment.get(), .weak = segment};
+  return segment;
+}
+
+void SegmentRegistry::Release(const SharedSegment& segment,
+                              uint8_t kinds) noexcept {
+  std::shared_ptr<const Released> released;
+  {
+    absl::MutexLock lock{&_mutex};
+    const auto it = _live.find(PartKey(segment.Number(), segment.Kinds()));
+    if (it == _live.end() || it->second.segment != &segment) {
+      return;
+    }
+    _live.erase(it);
+    if (kinds == 0) {
+      return;
+    }
+    _segments.emplace_back(FileName(segment.Number()), kinds);
+    released = _released;
+  }
+  if (released) {
+    (*released)();
+  }
+}
+
+std::vector<ReleasedSegment> SegmentRegistry::Take() {
+  absl::MutexLock lock{&_mutex};
+  return std::exchange(_segments, {});
+}
+
+void SegmentRegistry::Return(std::vector<ReleasedSegment> segments) {
+  absl::MutexLock lock{&_mutex};
+  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
+                   std::make_move_iterator(segments.end()));
+}
+
+bool SegmentRegistry::Empty() const {
+  absl::MutexLock lock{&_mutex};
+  return _segments.empty();
+}
+
+void SegmentRegistry::OnRelease(Released released) {
   auto shared = std::make_shared<const Released>(std::move(released));
   absl::MutexLock lock{&_mutex};
   _released = std::move(shared);

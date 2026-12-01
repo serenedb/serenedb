@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 
 namespace irs {
@@ -59,6 +60,7 @@ class ReleasedSegments {
   std::vector<ReleasedSegment> Take();
   void Return(std::vector<ReleasedSegment> segments);
   bool Empty() const;
+  bool Closed() const;
   void Close();
   void Drop(Dropped dropped);
   void OnRelease(Released released);
@@ -70,6 +72,56 @@ class ReleasedSegments {
   std::shared_ptr<const Released> _released ABSL_GUARDED_BY(_mutex);
   Dropped _dropped ABSL_GUARDED_BY(_mutex);
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
+};
+
+class SegmentRegistry;
+
+class SharedSegment : private util::Noncopyable {
+ public:
+  SharedSegment(std::shared_ptr<SegmentRegistry> registry, uint64_t number,
+                uint8_t kinds)
+    : _registry{std::move(registry)}, _number{number}, _kinds{kinds} {}
+  ~SharedSegment();
+
+  uint64_t Number() const noexcept { return _number; }
+  uint8_t Kinds() const noexcept { return _kinds; }
+  void Keep() noexcept { _keep.store(true, std::memory_order_relaxed); }
+
+ private:
+  std::shared_ptr<SegmentRegistry> _registry;
+  uint64_t _number;
+  uint8_t _kinds;
+  std::atomic_bool _keep{false};
+};
+
+class SegmentRegistry final
+  : public std::enable_shared_from_this<SegmentRegistry>,
+    private util::Noncopyable {
+ public:
+  using Released = absl::AnyInvocable<void() const noexcept>;
+
+  std::shared_ptr<SharedSegment> Acquire(uint64_t number, uint8_t kinds);
+  void Release(const SharedSegment& segment, uint8_t kinds) noexcept;
+
+  std::vector<ReleasedSegment> Take();
+  void Return(std::vector<ReleasedSegment> segments);
+  bool Empty() const;
+  void OnRelease(Released released);
+
+ private:
+  struct Live {
+    const SharedSegment* segment = nullptr;
+    std::weak_ptr<SharedSegment> weak;
+  };
+
+  static uint64_t PartKey(uint64_t number, uint8_t kinds) noexcept {
+    return (number << 1) | ((kinds & kColumnFiles) == 0 ? 1 : 0);
+  }
+
+  mutable absl::Mutex _mutex;
+  containers::FlatHashMap<uint64_t, Live> _live ABSL_GUARDED_BY(_mutex);
+  std::vector<ReleasedSegment> _segments ABSL_GUARDED_BY(_mutex);
+  std::shared_ptr<const Released> _released ABSL_GUARDED_BY(_mutex);
 };
 
 class FileTracker : private util::Noncopyable {

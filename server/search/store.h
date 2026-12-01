@@ -369,6 +369,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
+  void RemoveReleasedFiles();
   bool OwnerDropped() const noexcept {
     return Dropped() || _directory->Dropped();
   }
@@ -402,6 +403,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::string _root;
   std::shared_ptr<irs::ReleasedSegments> _released =
     std::make_shared<irs::ReleasedSegments>();
+  std::shared_ptr<irs::SegmentRegistry> _registry;
   bool _in_memory;
   bool _read_only;
   std::atomic<bool> _dropped{false};

@@ -127,8 +127,11 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   }
 }
 
-bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment> segments) {
+bool RemoveRegistered(const std::string& root, irs::SegmentRegistry& registry) {
+  auto segments = registry.Take();
+  if (segments.empty()) {
+    return true;
+  }
   auto& fs = catalog::StorageFileSystem();
   const auto files = UnpinnedFiles(root, segments);
   SDB_IF_FAILURE("pause_removal_midway") {
@@ -137,8 +140,52 @@ bool RemoveSegments(const std::string& root,
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
-  SDB_IF_FAILURE("storage_removal_fails") { return false; }
-  return irs::RemoveIndexFiles(fs, root, files);
+  bool removed = true;
+  SDB_IF_FAILURE("storage_removal_fails") { removed = false; }
+  if (removed && irs::RemoveIndexFiles(fs, root, files)) {
+    return true;
+  }
+  registry.Return(std::move(segments));
+  return false;
+}
+
+void ScheduleRemoval(const std::string& root,
+                     const std::weak_ptr<irs::SegmentRegistry>& weak,
+                     const std::shared_ptr<std::atomic_bool>& scheduled) {
+  if (scheduled->exchange(true)) {
+    return;
+  }
+  catalog::BeginStorageWork();
+  catalog::RemoveStorage(root, [root, weak, scheduled] {
+    scheduled->store(false);
+    const auto registry = weak.lock();
+    return !registry || RemoveRegistered(root, *registry);
+  });
+}
+
+struct Registries {
+  absl::Mutex mutex;
+  irs::containers::FlatHashMap<std::string, std::weak_ptr<irs::SegmentRegistry>>
+    roots ABSL_GUARDED_BY(mutex);
+};
+
+std::shared_ptr<irs::SegmentRegistry> RegistryOf(const std::string& root) {
+  static Registries gRegistries;
+  absl::MutexLock lock{&gRegistries.mutex};
+  auto& weak = gRegistries.roots[root];
+  if (auto registry = weak.lock()) {
+    return registry;
+  }
+  auto registry = std::make_shared<irs::SegmentRegistry>();
+  registry->OnRelease(
+    [root, weak = std::weak_ptr{registry},
+     scheduled = std::make_shared<std::atomic_bool>(false)]() noexcept {
+      ScheduleRemoval(root, weak, scheduled);
+    });
+  weak = registry;
+  absl::erase_if(gRegistries.roots,
+                 [](const auto& entry) { return entry.second.expired(); });
+  return registry;
 }
 
 struct RecoveryTask final : duckdb::BaseExecutorTask {
@@ -254,13 +301,11 @@ Store::~Store() {
   _segments.reset();
   if (dropped) {
     catalog::BeginStorageWork();
-    _released->Drop(
-      [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
-        catalog::RemoveStorage(
-          root, [root, segments = std::move(segments)] mutable {
-            return RemoveSegments(root, std::move(segments));
-          });
-      });
+    _released->Drop([root = _root, registry = _registry](
+                      std::vector<irs::ReleasedSegment>) noexcept {
+      catalog::RemoveStorage(
+        root, [root, registry] { return RemoveRegistered(root, *registry); });
+    });
   } else {
     _released->Close();
   }
@@ -279,9 +324,10 @@ bool Store::CloseFiles() {
   const auto head = HeadState();
   _versions.reset();
   _writes.reset();
-  RemoveUnpinned(_root, *_released);
+  SDB_ASSERT(_registry);
+  RemoveRegistered(_root, *_registry);
   _released->Close();
-  return _released->Empty();
+  return _registry->Empty();
 }
 
 void Store::Open() {
@@ -296,8 +342,12 @@ void Store::Open() {
   }
   const bool detached = _on_disk && _read_only;
   const auto hnsw = std::make_shared<irs::HnswBases>();
+  if (OwnsFiles()) {
+    _registry = RegistryOf(_root);
+  }
   _segments = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
+    db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles(),
+    _registry);
   _writes = detached
               ? std::make_shared<const irs::SegmentDirectory>(
                   db, fs, fs.JoinPath(memory, "segments"), nullptr, hnsw, true)
@@ -631,9 +681,7 @@ bool Store::WriteOutLocked() {
   irs::MergeWriter merger{_writes, MergeOptions(field_options.get())};
   merger.Reset(views);
   auto written = merger.Flush(id, [] { return true; }, &BuildWorkers());
-  SDB_IF_FAILURE("search_cleanup_during_write_out") {
-    RemoveUnpinned(_root, *_released);
-  }
+  SDB_IF_FAILURE("search_cleanup_during_write_out") { RemoveReleasedFiles(); }
   SDB_PARK_ONCE_ON_FAILURE("pause_search_write_out");
   std::vector<std::shared_ptr<StoreEntry>> added;
   std::vector<irs::DocMap> maps;
@@ -768,6 +816,14 @@ ResultWithTime Store::CleanupUnsafe() {
   return {std::move(result), time_ms};
 }
 
+void Store::RemoveReleasedFiles() {
+  if (_registry) {
+    RemoveRegistered(_root, *_registry);
+  } else {
+    RemoveUnpinned(_root, *_released);
+  }
+}
+
 absl::Status Store::RemoveReleased() {
   try {
     if (_on_disk && _read_only) {
@@ -775,7 +831,7 @@ absl::Status Store::RemoveReleased() {
       return absl::OkStatus();
     }
     duckdb::TaskScheduler::BlockingScope blocking;
-    RemoveUnpinned(_root, *_released);
+    RemoveReleasedFiles();
   } catch (const std::exception& e) {
     return absl::InternalError(
       absl::StrCat("caught exception while cleaning up ", _id, ": ",

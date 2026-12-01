@@ -33,6 +33,7 @@
 #include <duckdb/catalog/catalog_entry/database_entry.hpp>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
@@ -76,7 +77,6 @@
 #include "catalog/base_catalog.h"
 #include "catalog/dependency.h"
 #include "catalog/entry/foreign_server.h"
-#include "catalog/entry/role.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/entry/tablespace.h"
 #include "catalog/entry/tokenizer.h"

@@ -27,7 +27,6 @@
 #include <array>
 #include <atomic>
 #include <compare>
-#include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/common/types/value.hpp>

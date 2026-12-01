@@ -453,13 +453,13 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
       .Require(&naming);
   }
   conn.SetSessionRole(role.oid);
-  conn.SetSetting("role", "none", false);
+  conn.SetSetting("role", "none");
 }
 
 void ResetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   auto& conn = ConnectionContext::Get(ctx);
   conn.ResetIdentity();
-  conn.SetSetting("role", "none", false);
+  conn.SetSetting("role", "none");
 }
 
 void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,

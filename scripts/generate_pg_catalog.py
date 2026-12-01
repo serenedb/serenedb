@@ -21,7 +21,9 @@ hand, from the PostgreSQL source in third_party/postgres:
   src/backend/utils/adt/acl.c      the privileges, their letters and names,
                                    and what each object type's owner and
                                    PUBLIC hold by default
-  meson.build                      the version server_version and PG_VERSION
+  src/backend/catalog/aclchk.c     the noun a permission error names each
+                                   object type with
+  meson.build                     the version server_version and PG_VERSION
                                    report
 
 PostgreSQL numbers the objects initdb creates while it runs, so the source

@@ -23,10 +23,10 @@
 #include <absl/algorithm/container.h>
 #include <sys/socket.h>
 
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/common/types/timestamp.hpp>
 
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 
 namespace sdb::network::pg {
 

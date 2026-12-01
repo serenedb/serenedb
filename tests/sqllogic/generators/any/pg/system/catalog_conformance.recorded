@@ -3771,8 +3771,8 @@ cd9b8437a543cd87
 	public	active_customers	SELECT id, email, name FROM customers WHERE active;	YES	YES
 9719aff1d190d345
 	table_schema	table_name	view_definition	is_updatable	is_insertable_into
-	app	order_totals	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;	NO	NO
-	public	active_customers	SELECT id, email, "name" FROM customers WHERE active;	NO	NO
+	app	order_totals	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;	NO	NO
+	public	active_customers	SELECT id, email, "name" FROM public.customers WHERE active;	NO	NO
 49138c72ecfa111a
 	constraint_catalog	constraint_schema	constraint_name	table_catalog	table_schema	table_name	constraint_type	is_deferrable	initially_deferred	enforced	nulls_distinct
 	db	app	all_types_c_int8_not_null	db	app	all_types	CHECK	NO	NO	YES	NULL
@@ -4185,7 +4185,7 @@ d833775ac79b4251
 	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;
 9ecc2c6397daf293
 	viewdef	viewdef_pretty	viewdef_by_name
-	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;
+	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;
 185dd9bed9b2688c
 	by_name_pretty	by_name_plain
 	t	t
@@ -4209,7 +4209,7 @@ fbd374ed67b239c8
 	SELECT id, email, name FROM customers WHERE active;	SELECT id, email, name FROM customers WHERE active;	SELECT id, email, name FROM customers WHERE active;
 92d9f1edb5992ef5
 	viewdef	viewdef_pretty	viewdef_by_name
-	SELECT id, email, "name" FROM customers WHERE active;	SELECT id, email, "name" FROM customers WHERE active;	SELECT id, email, "name" FROM customers WHERE active;
+	SELECT id, email, "name" FROM public.customers WHERE active;	SELECT id, email, "name" FROM public.customers WHERE active;	SELECT id, email, "name" FROM public.customers WHERE active;
 daafe2103b1a297d
 	by_name_pretty	by_name_plain
 	t	t
@@ -4509,8 +4509,8 @@ d014df393a9894ce
 	app.order_totals	_RETURN	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;
 577df65f99b0c76b
 	rel	rulename	def	def_pretty
-	active_customers	_RETURN	CREATE RULE "_RETURN" AS ON SELECT TO public.active_customers DO INSTEAD SELECT id, email, "name" FROM customers WHERE active;	CREATE RULE "_RETURN" AS ON SELECT TO active_customers DO INSTEAD SELECT id, email, "name" FROM customers WHERE active;
-	app.order_totals	_RETURN	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;
+	active_customers	_RETURN	CREATE RULE "_RETURN" AS ON SELECT TO public.active_customers DO INSTEAD SELECT id, email, "name" FROM public.customers WHERE active;	CREATE RULE "_RETURN" AS ON SELECT TO active_customers DO INSTEAD SELECT id, email, "name" FROM public.customers WHERE active;
+	app.order_totals	_RETURN	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;	CREATE RULE "_RETURN" AS ON SELECT TO app.order_totals DO INSTEAD SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;
 4ab3e79e7eb772ea
 	app	public	reader_app_usage	reader_public_usage	app_description	role	role_by_id	reader_member
 	app	public	t	t	NULL	conf_reader	conf_reader	t
@@ -5098,8 +5098,8 @@ ef7061531cdc250e
 	app	order_totals	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;
 98bc2e6687ae83db
 	schemaname	viewname	definition
-	public	active_customers	SELECT id, email, "name" FROM customers WHERE active;
-	app	order_totals	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;
+	public	active_customers	SELECT id, email, "name" FROM public.customers WHERE active;
+	app	order_totals	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;
 f7f560d5521920c4
 	schemaname	sequencename	start_value	min_value	max_value	increment_by	cycle	cache_size
 	public	customers_id_seq	1	1	2147483647	1	f	1
@@ -6112,7 +6112,7 @@ d907ec93b03c10c1
 	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;
 6443c3c417596cce
 	pg_get_viewdef_1
-	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;
+	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;
 aff4f95943d6fbbe
 	relname
 	ticket_seq
@@ -6540,7 +6540,7 @@ a34b4a547853ad25
 	SELECT customer_id, sum(amount) AS total, count(*) AS n FROM orders o GROUP BY customer_id;
 28c48489c9582d56
 	pg_get_viewdef
-	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM orders AS o GROUP BY o.customer_id;
+	SELECT o.customer_id, sum(o.amount) AS total, count_star() AS n FROM public.orders AS o GROUP BY o.customer_id;
 e6e70e9b2732bd6d
 	rulename	rtrim
 2e63ebb2fcb856c6

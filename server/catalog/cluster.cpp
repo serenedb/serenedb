@@ -578,8 +578,7 @@ void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
   });
   _roles.Scan(transaction, [&](duckdb::CatalogEntry& member) {
     for (const auto& edge : member.Cast<duckdb::RoleEntry>().MemberOf()) {
-      if (edge.grantor == pg::kRootUser ||
-          !absl::c_linear_search(info.role_ids, edge.grantor)) {
+      if (!absl::c_linear_search(info.role_ids, edge.grantor)) {
         continue;
       }
       auto alter = duckdb::make_uniq<duckdb::AlterRoleInfo>(member.name);

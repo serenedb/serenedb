@@ -18,7 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/role.h"
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
+
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 

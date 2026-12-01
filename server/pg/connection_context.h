@@ -217,7 +217,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   std::optional<std::string> Get(std::string_view key);
 
-  void SetSetting(std::string_view key, std::string value, bool);
+  void SetSetting(std::string_view key, std::string value);
   void SetSettingChecked(std::string_view key, std::string value);
   void KeepSettingAsDefault(std::string_view key);
 
@@ -287,8 +287,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   };
 
   void PublishSuperuser() {
-    SetSetting("is_superuser", duckdb::Role(*this).is_superuser ? "on" : "off",
-               false);
+    SetSetting("is_superuser", duckdb::Role(*this).is_superuser ? "on" : "off");
   }
 
   struct TxnVariable {

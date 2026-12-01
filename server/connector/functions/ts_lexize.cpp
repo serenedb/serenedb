@@ -20,7 +20,6 @@
 
 #include "connector/functions/ts_lexize.h"
 
-#include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <duckdb/catalog/permissions.hpp>

@@ -317,6 +317,7 @@ duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
   spec.name = view.name.GetIdentifierName();
   data->relation.kind = ScanEntryKind::InvertedIndex;
   spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                       view.BindsAsOwner(),
                                        catalog::ParseKeyColumns(index_options));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {

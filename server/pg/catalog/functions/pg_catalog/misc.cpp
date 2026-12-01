@@ -688,8 +688,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                                        duckdb::Value{value.GetValue()}, true,
                                        &caller);
     } else {
-      duckdb::PhysicalReset::ResetVariable(context, setting, scope, true,
-                                           &caller);
+      duckdb::PhysicalReset::ResetVariable(context, setting, scope, &caller);
     }
     duckdb::Value current;
     const bool ok = context.TryGetCurrentSetting(setting, current);
@@ -1475,13 +1474,7 @@ bool CollationExists(duckdb::ExpressionState&, int64_t oid) {
 }
 
 bool DatabaseExists(duckdb::ExpressionState& state, int64_t oid) {
-  if (oid < 0) {
-    return false;
-  }
-  auto& context = state.GetContext();
-  auto database = FindDatabaseById(context, static_cast<duckdb::idx_t>(oid));
-  return database && duckdb::CatalogEntryRetriever(context, duckdb::Role(state))
-                       .Shows(*database);
+  return oid >= 0 && DatabaseShown(state, oid);
 }
 
 constexpr std::string_view kCollationKind = "collation";

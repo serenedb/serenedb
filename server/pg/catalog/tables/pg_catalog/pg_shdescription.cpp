@@ -19,9 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <duckdb/catalog/catalog_entry/database_entry.hpp>
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <string_view>
 
-#include "catalog/entry/role.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 

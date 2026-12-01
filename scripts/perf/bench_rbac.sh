@@ -18,7 +18,7 @@ N_GRANTEES="${PERF_RBAC_GRANTEES:-200}"
 COMMENT_CALLS="${PERF_RBAC_COMMENT_CALLS:-200}"
 
 for bin in "${OLD_BIN}" "${NEW_BIN}"; do
-	[[ -x "${bin}" ]] || {
+	[[ -x "${label}" ]] || {
 		echo "missing binary: ${bin}" >&2
 		exit 1
 	}
@@ -75,12 +75,12 @@ timed_ms() {
 	echo $((t1 - t0))
 }
 
-tps() { # script clients protocol [user]
-	pgbench -n -h 127.0.0.1 -p "${PORT}" -U "${4:-bench_reader}" -d postgres -f "$1" -c "$2" -j "$2" \
+tps() {
+	pgbench -n -h 127.0.0.1 -p "${PORT}" -U bench_reader -d postgres -f "$1" -c "$2" -j "$2" \
 		-T "${DURATION}" -M "$3" 2>&1 | awk '/^tps = /{print int($3)}' || true
 }
 
-latency_ms() { # script transactions user
+latency_ms() {
 	pgbench -n -h 127.0.0.1 -p "${PORT}" -U "$3" -d postgres -f "$1" -c 1 -t "$2" 2>&1 |
 		awk '/^latency average = /{print $4}' || true
 }
@@ -154,40 +154,40 @@ SQL
 
 declare -A RESULT
 
-record() { # name binary value
+record() {
 	RESULT["$1|$2"]+="$3 "
 }
 
-measure() { # binary label
-	local bin=$2
-	record point_simple_1 "${bin}" "$(tps "${WORK}/point.sql" 1 simple)"
-	record point_simple_16 "${bin}" "$(tps "${WORK}/point.sql" 16 simple)"
-	record point_prepared_1 "${bin}" "$(tps "${WORK}/point.sql" 1 prepared)"
-	record point_prepared_16 "${bin}" "$(tps "${WORK}/point.sql" 16 prepared)"
-	record view_simple_1 "${bin}" "$(tps "${WORK}/view.sql" 1 simple)"
-	record view_simple_16 "${bin}" "$(tps "${WORK}/view.sql" 16 simple)"
-	record view_prepared_1 "${bin}" "$(tps "${WORK}/view.sql" 1 prepared)"
-	record view_prepared_16 "${bin}" "$(tps "${WORK}/view.sql" 16 prepared)"
-	record set_role_prepared_1 "${bin}" "$(tps "${WORK}/set_role.sql" 1 prepared)"
+measure() {
+	local label=$1
+	record point_simple_1 "${label}" "$(tps "${WORK}/point.sql" 1 simple)"
+	record point_simple_16 "${label}" "$(tps "${WORK}/point.sql" 16 simple)"
+	record point_prepared_1 "${label}" "$(tps "${WORK}/point.sql" 1 prepared)"
+	record point_prepared_16 "${label}" "$(tps "${WORK}/point.sql" 16 prepared)"
+	record view_simple_1 "${label}" "$(tps "${WORK}/view.sql" 1 simple)"
+	record view_simple_16 "${label}" "$(tps "${WORK}/view.sql" 16 simple)"
+	record view_prepared_1 "${label}" "$(tps "${WORK}/view.sql" 1 prepared)"
+	record view_prepared_16 "${label}" "$(tps "${WORK}/view.sql" 16 prepared)"
+	record set_role_prepared_1 "${label}" "$(tps "${WORK}/set_role.sql" 1 prepared)"
 	pgbench -n -h 127.0.0.1 -p "${PORT}" -U postgres -d postgres -f "${WORK}/churn.sql" -c 1 -T "${DURATION}" \
 		>"${WORK}/churn.log" 2>&1 &
 	local churn=$!
-	record point_prepared_4_with_create_role "${bin}" "$(tps "${WORK}/point.sql" 4 prepared)"
+	record point_prepared_4_with_create_role "${label}" "$(tps "${WORK}/point.sql" 4 prepared)"
 	wait "${churn}" || true
-	record grant_all_ms "${bin}" "$(SQL_USER=bench_ddl timed_ms sql -c "GRANT SELECT ON ALL TABLES IN SCHEMA bench_g TO bench_reader")"
-	record revoke_all_ms "${bin}" "$(SQL_USER=bench_ddl timed_ms sql -c "REVOKE SELECT ON ALL TABLES IN SCHEMA bench_g FROM bench_reader")"
-	record comment_ms "${bin}" "$(SQL_USER=bench_ddl timed_ms sql -f "${WORK}/comment.sql")"
-	record read_parquet_superuser_ms "${bin}" "$(latency_ms "${WORK}/parquet.sql" 10 postgres)"
+	record grant_all_ms "${label}" "$(SQL_USER=bench_ddl timed_ms sql -c "GRANT SELECT ON ALL TABLES IN SCHEMA bench_g TO bench_reader")"
+	record revoke_all_ms "${label}" "$(SQL_USER=bench_ddl timed_ms sql -c "REVOKE SELECT ON ALL TABLES IN SCHEMA bench_g FROM bench_reader")"
+	record comment_ms "${label}" "$(SQL_USER=bench_ddl timed_ms sql -f "${WORK}/comment.sql")"
+	record read_parquet_superuser_ms "${label}" "$(latency_ms "${WORK}/parquet.sql" 10 postgres)"
 	local files_ms
 	files_ms="$(latency_ms "${WORK}/parquet.sql" 10 bench_files)"
-	record read_parquet_role_ms "${bin}" "${files_ms:-refused}"
+	record read_parquet_role_ms "${label}" "${files_ms:-refused}"
 }
 
-measure_objects() { # binary label
-	local bin=$2
+measure_objects() {
+	local label=$1
 	sql -f "${WORK}/objects.sql" >/dev/null
-	record pg_class_ms "${bin}" "$(latency_ms "${WORK}/pg_class.sql" 10 bench_reader)"
-	record information_schema_ms "${bin}" "$(latency_ms "${WORK}/information_schema.sql" 10 bench_reader)"
+	record pg_class_ms "${label}" "$(latency_ms "${WORK}/pg_class.sql" 10 bench_reader)"
+	record information_schema_ms "${label}" "$(latency_ms "${WORK}/information_schema.sql" 10 bench_reader)"
 }
 
 median() {
@@ -207,7 +207,7 @@ for ((rep = 1; rep <= REPS; rep++)); do
 		bin_var="${side^^}_BIN"
 		start_server "${!bin_var}"
 		setup
-		measure "${!bin_var}" "${side}"
+		measure "${side}"
 		stop_server
 		echo "rep ${rep} ${side} done, load $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${OUT}"
 	done
@@ -216,7 +216,7 @@ for side in old new; do
 	bin_var="${side^^}_BIN"
 	start_server "${!bin_var}"
 	setup
-	measure_objects "${!bin_var}" "${side}"
+	measure_objects "${side}"
 	stop_server
 	echo "objects ${side} done, load $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "${OUT}"
 done

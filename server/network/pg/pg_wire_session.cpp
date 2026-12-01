@@ -494,8 +494,7 @@ bool PgWireSession<Kind>::SetupConnection() {
       }
     };
 
-  _connection_ctx->SetSetting("session_authorization", std::string{UserName()},
-                              false);
+  _connection_ctx->SetSetting("session_authorization", std::string{UserName()});
   _connection_ctx->KeepSettingAsDefault("session_authorization");
 
   const auto apply = [&](std::string_view name, std::string_view value) {

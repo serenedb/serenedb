@@ -446,20 +446,15 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
 
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
-  const duckdb::CreateViewInfo& view,
+  const duckdb::CreateViewInfo& view, bool as_owner,
   std::span<const std::string> key_columns) {
   auto body = GetViewBody(view);
   if (!body) {
     return std::nullopt;
   }
   auto binder = duckdb::Binder::CreateBinder(context);
-  const auto& schema = view.GetQualifiedName().Schema();
-  if (view_catalog.Compatibility() == duckdb::SqlCompatibility::POSTGRES &&
-      !view_catalog.IsTemporaryCatalog()) {
-    binder->SetBodySearchPath(view_catalog, schema, true);
-  } else {
-    binder->SetSearchPath(view_catalog, schema);
-  }
+  binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
+                            as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
     return ResolveTableSource(*binder, std::move(*body), key_columns);
   }

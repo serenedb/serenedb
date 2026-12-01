@@ -1597,8 +1597,8 @@ std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
   if (!name) {
     return std::nullopt;
   }
-  const auto graph = catalog::RolesOf(session.context);
-  if (const auto role = graph->FindByName(*name); role.IsValid()) {
+  const auto roles = catalog::RolesOf(session.context);
+  if (const auto role = roles->FindByName(*name); role.IsValid()) {
     return role.GetIndex();
   }
   return Miss(soft_error,
@@ -1608,8 +1608,8 @@ std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
 
 std::string RoleOut(const Session& session, uint64_t oid) {
   if (session.context) {
-    const auto graph = catalog::RolesOf(session.context);
-    if (const auto name = graph->NameOf(oid); !name.empty()) {
+    const auto roles = catalog::RolesOf(session.context);
+    if (const auto name = roles->NameOf(oid); !name.empty()) {
       return QuoteIdentifier(name);
     }
   }

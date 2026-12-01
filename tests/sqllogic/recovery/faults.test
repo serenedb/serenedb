@@ -111,7 +111,6 @@ RESET sdb_faults;
 db error: ERROR: permission denied to set parameter "sdb_faults"<slt:ignore>
 
 
-# The SET reports the whole global registry, and 'flt_a' is still in it.
 connection default
 statement ok
 SET sdb_faults = 'flt_b';

@@ -143,6 +143,7 @@ struct ReindexTarget {
   // which owns both.
   duckdb::optional_ptr<const catalog::InvertedIndexEntry> index;
   duckdb::unique_ptr<duckdb::CreateViewInfo> view_info;
+  bool view_as_owner = false;
   std::string relation_name;
   duckdb::idx_t relation_id = 0;
   duckdb::idx_t relation_owner = 0;
@@ -212,6 +213,7 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   target.view_info =
     duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateViewInfo>(
       view.GetInfo());
+  target.view_as_owner = view.BindsAsOwner();
   return target;
 }
 
@@ -821,7 +823,8 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
   auto fp = ResolveViewFastPath(
     context,
     duckdb::Catalog::GetCatalog(context, duckdb::Identifier{target.database}),
-    *target.view_info, catalog::ParseKeyColumns(target.index->options));
+    *target.view_info, target.view_as_owner,
+    catalog::ParseKeyColumns(target.index->options));
   if (!fp) {
     return std::nullopt;
   }

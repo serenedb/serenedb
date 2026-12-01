@@ -461,9 +461,6 @@ void BaseCatalog::DropEntries(
     for (auto& drop : drops[entry]) {
       if (drop.type == duckdb::CatalogType::SCHEMA_ENTRY) {
         DropSchema(context, drop, together);
-      } else if (duckdb::ObjectKindOf(drop.type).container ==
-                 duckdb::ObjectContainer::CLUSTER) {
-        DropEntry(context, drop);
       } else {
         entry.get()
           .ParentSchema(transaction)

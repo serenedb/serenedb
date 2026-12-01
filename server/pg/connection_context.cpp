@@ -25,6 +25,7 @@
 
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/database_entry.hpp>
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/catalog/permissions.hpp>
@@ -60,7 +61,6 @@
 #include "backup/commit_gate.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"
@@ -342,8 +342,7 @@ std::optional<std::string> ConnectionContext::Get(std::string_view key) {
   return std::nullopt;
 }
 
-void ConnectionContext::SetSetting(std::string_view key, std::string value,
-                                   bool) {
+void ConnectionContext::SetSetting(std::string_view key, std::string value) {
   auto& db_config = duckdb::DBConfig::GetConfig(*db);
   const duckdb::Identifier setting{key};
   duckdb::optional_ptr<const duckdb::ConfigurationOption> option;

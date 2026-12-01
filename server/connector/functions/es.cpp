@@ -315,7 +315,7 @@ duckdb::unique_ptr<duckdb::FunctionData> EsAcknowledgedBind(
 // The backfill-free tail of CREATE INDEX ... USING inverted: the table was
 // created in the same call and is empty, so after StartTasks the first
 // commit only seals the meta payload.
-void CreateTextIndex(duckdb::ClientContext& context, duckdb::idx_t owner,
+void CreateTextIndex(duckdb::ClientContext& context,
                      duckdb::TableCatalogEntry& table,
                      std::span<const std::string_view> text_columns) {
   {
@@ -330,7 +330,7 @@ void CreateTextIndex(duckdb::ClientContext& context, duckdb::idx_t owner,
     tokenizer.options["frequency"] = duckdb::Value::BOOLEAN(true);
     tokenizer.options["position"] = duckdb::Value::BOOLEAN(true);
     tokenizer.options["norm"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.permissions.owner = owner;
+    tokenizer.permissions.owner = table.permissions.owner;
     duckdb::Catalog::GetCatalog(
       context, duckdb::DatabaseManager::GetDefaultDatabase(context))
       .CreateTokenizer(context, tokenizer);
@@ -445,8 +445,8 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   }
 
   if (!text_columns.empty()) {
-    CreateTextIndex(context, table->permissions.owner,
-                    table->Cast<duckdb::TableCatalogEntry>(), text_columns);
+    CreateTextIndex(context, table->Cast<duckdb::TableCatalogEntry>(),
+                    text_columns);
   }
 
   output.SetChildCardinality(1);

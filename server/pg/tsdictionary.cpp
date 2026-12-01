@@ -26,7 +26,6 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/main/database.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>

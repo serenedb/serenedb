@@ -60,7 +60,7 @@ statement ok
 REVOKE USAGE ON TYPE enf_tu_mop_money FROM PUBLIC;
 
 
-# The oracle now reads f for the unprivileged role, for the array type too.
+# The oracle now reads f for the unprivileged role.
 query
 SELECT has_type_privilege('enf_tu_vedernikoff','enf_tu_mop_money','USAGE') AS can_use,
        has_type_privilege('enf_tu_vedernikoff','enf_tu_mop_money[]','USAGE') AS can_use_array;
@@ -69,7 +69,6 @@ can_use	can_use_array
 f	f
 
 
-# A table's row type keeps the default: every role may use it.
 query
 SELECT has_type_privilege('enf_tu_vedernikoff','enf_tu_t1','USAGE') AS row_type,
        has_type_privilege('enf_tu_vedernikoff','enf_tu_t1[]','USAGE') AS row_array;
@@ -95,9 +94,6 @@ CREATE TABLE enf_tu_t2 (m enf_tu_mop_money);
 db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
 
 
-# Every other declared type is checked too: arrays of it, columns of views and
-# CREATE TABLE AS, attributes of composite types, added or retyped columns, and
-# function parameters and results. Casts in queries and bodies are not.
 onlyif postgres
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error

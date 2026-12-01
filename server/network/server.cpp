@@ -26,6 +26,7 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
+#include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/config.hpp>
@@ -41,7 +42,6 @@
 #include "backup/pg_control.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
 #include "network/pg/hba.h"

@@ -31,7 +31,6 @@
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/function/scalar_macro_function.hpp>
@@ -1003,8 +1002,7 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
   auto& schema = dependent.ParentSchema(transaction).Cast<Schema>();
   if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
     auto info = dependent.GetInfo();
-    auto& view = info->Cast<duckdb::CreateViewInfo>();
-    rewriter.Visit(*view.query->node);
+    rewriter.Visit(*info->Cast<duckdb::CreateViewInfo>().query->node);
     if (rewriter.changed) {
       schema.Alter(transaction, *info->GetAlterInfo());
     }

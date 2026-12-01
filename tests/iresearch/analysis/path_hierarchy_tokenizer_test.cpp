@@ -637,7 +637,6 @@ TEST(PathHierarchyTokenizerTests, test_tokenizer_via_analyzer_forward) {
       auto stream = PathHierarchyTokenizer::Make(Options{});
       ASSERT_NE(nullptr, stream);
 
-      std::vector<int> pos_increments(expected_tokens.size(), 1);
       AssertTokenStreamContents(stream.get(), data, expected_tokens,
                                 expected_starts, expected_ends);
     };
@@ -800,7 +799,6 @@ TEST(PathHierarchyTokenizerTests, test_tokenizer_via_analyzer_reverse) {
       auto stream = PathHierarchyTokenizer::Make(Options{.reverse = true});
       ASSERT_NE(nullptr, stream);
 
-      std::vector<int> pos_increments(expected_tokens.size(), 1);
       AssertTokenStreamContents(stream.get(), data, expected_tokens,
                                 expected_starts, expected_ends);
     };
@@ -949,7 +947,6 @@ TEST(PathHierarchyTokenizerTests, test_forward_skip_with_replacement) {
                  std::vector<size_t> expected_ends) {
     auto stream = PathHierarchyTokenizer::Make(std::move(options));
     ASSERT_NE(nullptr, stream);
-    std::vector<int> pos_increments(expected_tokens.size(), 1);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
   };
@@ -971,7 +968,6 @@ TEST(PathHierarchyTokenizerTests, test_forward_overlapping_delimiter) {
                  std::vector<size_t> expected_ends) {
     auto stream = PathHierarchyTokenizer::Make(std::move(options));
     ASSERT_NE(nullptr, stream);
-    std::vector<int> pos_increments(expected_tokens.size(), 1);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
   };
@@ -993,7 +989,6 @@ TEST(PathHierarchyTokenizerTests, test_reverse_overlapping_delimiter) {
                  std::vector<size_t> expected_ends) {
     auto stream = PathHierarchyTokenizer::Make(std::move(options));
     ASSERT_NE(nullptr, stream);
-    std::vector<int> pos_increments(expected_tokens.size(), 1);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
   };
@@ -1013,7 +1008,6 @@ TEST(PathHierarchyTokenizerTests, test_reverse_skip_window_straddle) {
                  std::vector<size_t> expected_ends) {
     auto stream = PathHierarchyTokenizer::Make(std::move(options));
     ASSERT_NE(nullptr, stream);
-    std::vector<int> pos_increments(expected_tokens.size(), 1);
     AssertTokenStreamContents(stream.get(), data, expected_tokens,
                               expected_starts, expected_ends);
   };

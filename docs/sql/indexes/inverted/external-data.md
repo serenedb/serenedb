@@ -38,7 +38,7 @@ The same applies to data that lives in another **database** rather than in files
 | Attached DuckDB | `ATTACH … ; SELECT … FROM db.schema.t` | Read through the live attachment |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
-| Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry); `read_blob` is not a fast-path source, so its views are [generic](./views.md#generic-views) |
+| Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
 
 Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
 
@@ -124,7 +124,7 @@ Reader options are preserved: the same parameters used to build the index are re
 
 <DocCallout type="attention">
 
-A few combinations are rejected at materialization time and fall back to the standard "fast-path not supported" error — most notably **gzip-compressed JSON** (positional re-reads aren't possible on a gzip stream). Unknown reader arguments fail when the view is created.
+Compressed files are re-read like plain ones, for every reader. Unknown reader arguments fail when the view is created.
 
 </DocCallout>
 

@@ -118,9 +118,13 @@ const RegistryEntry kRegistry[] = {
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
     .supports_filters = true,
   },
-  // read_text emits one row per file; PK is (file_index, 0) in glob mode.
   {
     .function_name = "read_text",
+    .single_pk_spec = PkSpec::FileRowNumber,
+    .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+  },
+  {
+    .function_name = "read_blob",
     .single_pk_spec = PkSpec::FileRowNumber,
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
   },
@@ -369,19 +373,6 @@ std::optional<ViewFastPath> ResolveTableSource(
   return std::nullopt;
 }
 
-bool IsCompressedJson(const std::string& path,
-                      const duckdb::named_parameter_map_t& named_params) {
-  auto compression = duckdb::FileCompressionType::AUTO_DETECT;
-  if (auto it = named_params.find("compression"); it != named_params.end()) {
-    compression = duckdb::FileCompressionType{it->second.ToString()};
-  }
-  if (compression.IsAutoDetect()) {
-    return duckdb::IsFileCompressed(path, duckdb::FileCompressionType::GZIP) ||
-           duckdb::IsFileCompressed(path, duckdb::FileCompressionType::ZSTD);
-  }
-  return compression != duckdb::FileCompressionType::UNCOMPRESSED;
-}
-
 std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
                                                   ViewBody body) {
   const auto& fn_expr = body.source.Cast<duckdb::TableFunctionRef>()
@@ -430,12 +421,6 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   }
   if (args.size() != 1 ||
       args[0].type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return std::nullopt;
-  }
-  static constexpr std::string_view kJsonReaders[] = {
-    "read_json", "read_ndjson", "read_json_objects", "read_ndjson_objects"};
-  if (absl::c_contains(kJsonReaders, entry->function_name) &&
-      IsCompressedJson(args[0].GetValue<std::string>(), named_params)) {
     return std::nullopt;
   }
   ViewFastPath out;

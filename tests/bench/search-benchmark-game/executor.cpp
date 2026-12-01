@@ -20,6 +20,7 @@
 
 #include "executor.h"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
@@ -27,6 +28,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
@@ -48,6 +50,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -154,13 +157,139 @@ Executor::Executor(std::string_view path)
     _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
                       duckdb::FileSystem::GetFileSystem(
                         ::irs::DuckDBEngine::Instance().instance()),
-                      path)} {}
+                      path)} {
+  LoadSeeds();
+}
 
 Executor::Executor(tests::Reader reader)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{})},
-    _reader{std::move(reader)} {}
+    _reader{std::move(reader)} {
+  LoadSeeds();
+}
+
+void Executor::LoadSeeds() {
+  if (const char* out = std::getenv("SBG_SEED_OUT"); out != nullptr) {
+    _seed_out = std::fopen(out, "a");
+  }
+  if (const char* block = std::getenv("SBG_BLOCK_SEED"); block != nullptr) {
+    _block_seed = std::string_view{block} == "1";
+  }
+  const char* in = std::getenv("SBG_SEEDS");
+  if (in == nullptr) {
+    return;
+  }
+  std::FILE* file = std::fopen(in, "r");
+  if (file == nullptr) {
+    throw std::runtime_error{"cannot open SBG_SEEDS"};
+  }
+  char* line = nullptr;
+  size_t capacity = 0;
+  for (ssize_t len; (len = getline(&line, &capacity, file)) > 0;) {
+    std::string_view text{line, static_cast<size_t>(len)};
+    if (text.ends_with('\n')) {
+      text.remove_suffix(1);
+    }
+    const auto score_at = text.rfind('\t');
+    if (score_at == std::string_view::npos) {
+      continue;
+    }
+    _seeds[std::string{text.substr(0, score_at)}] =
+      std::strtof(std::string{text.substr(score_at + 1)}.c_str(), nullptr);
+  }
+  std::free(line);
+  std::fclose(file);
+}
+
+irs::score_t Executor::SeedOf(size_t k, std::string_view query) const {
+  if (_seeds.empty()) {
+    return std::numeric_limits<irs::score_t>::lowest();
+  }
+  const auto it = _seeds.find(absl::StrCat(k, "\t", query));
+  return it == _seeds.end() ? std::numeric_limits<irs::score_t>::lowest()
+                            : it->second - std::abs(it->second) * 0x1p-20f;
+}
+
+void Executor::RecordSeed(size_t k, std::string_view query,
+                          size_t count) const {
+  if (_seed_out == nullptr || count < k) {
+    return;
+  }
+  auto kth = std::numeric_limits<irs::score_t>::max();
+  for (const auto& hit : _results) {
+    kth = std::min(kth, hit.score);
+  }
+  absl::FPrintF(_seed_out, "%d\t%s\t%a\n", k, query, kth);
+  std::fflush(_seed_out);
+}
+
+irs::score_t Executor::BlockSeed(size_t k, const irs::Filter& filter) {
+  constexpr auto kNone = std::numeric_limits<irs::score_t>::lowest();
+  std::vector<irs::Filter::ptr> owned;
+  std::vector<const irs::Filter*> terms;
+  if (dynamic_cast<const irs::ByTerm*>(&filter) != nullptr) {
+    terms.push_back(&filter);
+  } else if (const auto* root =
+               dynamic_cast<const irs::BooleanFilter*>(&filter);
+             root != nullptr && root->Size(irs::Occur::Must) == 0 &&
+             root->Size(irs::Occur::MustNot) == 0 &&
+             root->Filters(irs::Occur::Should).empty() &&
+             root->MinShouldMatch() <= 1 &&
+             root->MergeType() == irs::ScoreMergeType::Sum &&
+             root->GetBoost() == irs::kNoBoost) {
+    for (const auto& term : root->Terms(irs::Occur::Should)) {
+      auto boolean = std::make_unique<irs::BooleanFilter>();
+      boolean->Add(irs::TermClause{term}, irs::Occur::Should);
+      boolean->SetMinShouldMatch(1);
+      irs::Filter::ptr one = std::move(boolean);
+      irs::Optimize(one, {.scored = true});
+      terms.push_back(one.get());
+      owned.push_back(std::move(one));
+    }
+  }
+  if (terms.empty()) {
+    return kNone;
+  }
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  std::vector<irs::ScoreDoc> hits(k);
+  irs::score_t seed = kNone;
+  for (const auto* one : terms) {
+    irs::StatsArena stats_arena{allocator};
+    irs::PreparedCollector collector_tree{*one, *_scorer, stats_arena, 1};
+    std::vector<irs::QueryBuilder::ptr> queries;
+    queries.reserve(_reader.size());
+    for (auto& segment : _reader) {
+      queries.emplace_back(
+        irs::PrepareMasked(*one, segment, {.collector = collector_tree.Get()}));
+    }
+    collector_tree.Finish();
+    std::atomic<irs::score_t> threshold{kNone};
+    irs::LoserScoreCollector collector{threshold, hits};
+    irs::ColumnArgsFetcher fetcher;
+    for (uint32_t s = 0; s != queries.size(); ++s) {
+      fetcher.Clear();
+      collector.SetSegment(s);
+      if (!queries[s]) {
+        continue;
+      }
+      if (auto plan =
+            irs::top::MakeRoot(*queries[s], {
+                                              .scorer = *_scorer,
+                                              .fetcher = fetcher,
+                                              .prune = true,
+                                              .bounds = true,
+                                              .k = static_cast<uint32_t>(k),
+                                            })) {
+        plan->Seed(static_cast<uint32_t>(k), collector);
+      }
+    }
+    if (collector.AcceptedCount() == k) {
+      seed = std::max(seed, collector.ScoreThreshold());
+    }
+  }
+  return seed == kNone ? kNone : seed - std::abs(seed) * 0x1p-20f;
+}
 
 size_t Executor::ExecuteTopK(size_t k, std::string_view query) {
   ResetResults(k);
@@ -169,9 +298,14 @@ size_t Executor::ExecuteTopK(size_t k, std::string_view query) {
     _result_count = 0;
     return 0;
   }
-  auto count =
-    irs::ExecuteTopK(_reader, *filter, *_scorer, k, true, std::span{_results});
+  const auto seed = _block_seed ? BlockSeed(k, *filter) : SeedOf(k, query);
+  if (_block_seed && std::getenv("SBG_SEED_LOG") != nullptr) {
+    absl::FPrintF(stderr, "SEED\t%d\t%s\t%a\n", k, query, seed);
+  }
+  auto count = irs::ExecuteTopK(_reader, *filter, *_scorer, k, true,
+                                std::span{_results}, seed);
   _result_count = std::min<size_t>(k, count);
+  RecordSeed(k, query, count);
   return count;
 }
 

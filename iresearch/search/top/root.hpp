@@ -55,6 +55,8 @@ struct Root : memory::Managed {
 
   virtual void Run(doc_id_t min, doc_id_t max,
                    LoserScoreCollector& collector) = 0;
+
+  virtual void Seed(uint32_t k, LoserScoreCollector& collector) {}
 };
 
 }  // namespace irs::top

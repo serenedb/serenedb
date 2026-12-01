@@ -974,6 +974,41 @@ TEST_P(PrunedTopTest, single_terms_with_exclusions) {
   }
 }
 
+TEST_P(PrunedTopTest, seeds_find_k_docs_at_or_below_the_kth_score) {
+  Build();
+  for (const std::string_view term :
+       {"common", "half", "dense", "mid", "sparse", "burst", "cluster"}) {
+    irs::ByTerm filter;
+    *filter.mutable_field_id() = kBodyId;
+    filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
+    for (const uint32_t k : {1U, 10U, 100U, 1000U}) {
+      SCOPED_TRACE(absl::StrCat(term, " k=", k));
+      uint64_t total = 0;
+      const auto top = Top(filter, k, kDocs, true, true, false, total);
+      ASSERT_EQ(k, top.size());
+      const auto kth =
+        absl::c_min_element(top, [](const auto& a, const auto& b) {
+          return a.score < b.score;
+        })->score;
+      const auto queries = Prepare(filter);
+      std::vector<irs::ScoreDoc> hits(k);
+      std::atomic<irs::score_t> threshold{
+        std::numeric_limits<irs::score_t>::lowest()};
+      irs::LoserScoreCollector collector{threshold, hits};
+      irs::ColumnArgsFetcher fetcher;
+      const auto plan = queries[0]->PlanTop({.scorer = *_ranking,
+                                             .fetcher = fetcher,
+                                             .prune = true,
+                                             .bounds = true,
+                                             .k = k});
+      ASSERT_NE(nullptr, plan);
+      plan->Seed(k, collector);
+      ASSERT_EQ(k, collector.AcceptedCount());
+      EXPECT_LE(collector.ScoreThreshold(), kth);
+    }
+  }
+}
+
 TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
   constexpr irs::doc_id_t kSegmentDocs = 5032104;
   constexpr uint64_t kLeadDocs = 4168066;

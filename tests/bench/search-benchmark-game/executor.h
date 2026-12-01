@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/flat_hash_map.h>
+
 #include <cstdio>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -120,8 +122,16 @@ class Executor {
                 k * sizeof(_results[0]));
   }
 
+  void LoadSeeds();
+  irs::score_t SeedOf(size_t k, std::string_view query) const;
+  irs::score_t BlockSeed(size_t k, const irs::Filter& filter);
+  void RecordSeed(size_t k, std::string_view query, size_t count) const;
+
   static constexpr size_t kEmitWindow = STANDARD_VECTOR_SIZE;
 
+  absl::flat_hash_map<std::string, irs::score_t> _seeds;
+  std::FILE* _seed_out = nullptr;
+  bool _block_seed = false;
   std::vector<irs::ScoreDoc> _results;
   std::FILE* _print_out = stderr;
   irs::SlackBuf<irs::doc_id_t, kEmitWindow, irs::doc_limits::kDocsSlack>

@@ -38,7 +38,6 @@
 #include <duckdb/main/config.hpp>
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/main/settings.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/parser/parsed_data/extra_drop_info.hpp>
 #include <duckdb/parser/statement/drop_statement.hpp>
 #include <duckdb/planner/operator/logical_attach.hpp>
@@ -729,13 +728,6 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
     case duckdb::LogicalOperatorType::LOGICAL_DROP:
       if (discard_all(*root->Cast<duckdb::LogicalDrop>().info)) {
         PreventInTransactionBlock("DISCARD ALL");
-      }
-      break;
-    case duckdb::LogicalOperatorType::LOGICAL_CREATE_VIEW:
-      SDB_IF_FAILURE("view_without_name_bindings") {
-        root->Cast<duckdb::LogicalCreate>()
-          .info->Cast<duckdb::CreateViewInfo>()
-          .name_bindings.clear();
       }
       break;
     case duckdb::LogicalOperatorType::LOGICAL_EXECUTE: {

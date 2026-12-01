@@ -456,7 +456,7 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   const auto& schema = view.GetQualifiedName().Schema();
   if (view_catalog.Compatibility() == duckdb::SqlCompatibility::POSTGRES &&
       !view_catalog.IsTemporaryCatalog()) {
-    binder->SetBodySearchPath(view_catalog, schema, &view.name_bindings);
+    binder->SetBodySearchPath(view_catalog, schema, true);
   } else {
     binder->SetSearchPath(view_catalog, schema);
   }

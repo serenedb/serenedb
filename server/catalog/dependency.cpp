@@ -392,19 +392,6 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Resolve(
                       duckdb::OnEntryNotFound::RETURN_NULL)
         .get());
   }
-  if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
-    for (const auto& binding :
-         dependent.Cast<duckdb::ViewCatalogEntry>().name_bindings) {
-      if (KindOf(binding.type) == KindOf(type) &&
-          equals(binding.name, name.Name())) {
-        return Resolve(
-          transaction, dependent, type,
-          duckdb::QualifiedName::FromCatalogSchema(
-            binding.catalog.empty() ? catalog.GetName() : binding.catalog,
-            binding.schema_path, binding.name));
-      }
-    }
-  }
   if (auto found = in(&dependent.ParentSchema(transaction))) {
     return found;
   }
@@ -466,25 +453,6 @@ class Rewriter {
         Visit(*child);
       },
       [&](duckdb::TableRef& ref) { VisitRef(ref); });
-  }
-
-  void Rename(duckdb::vector<duckdb::NameBinding>& bindings) {
-    std::erase_if(bindings, [&](duckdb::NameBinding& binding) {
-      if (KindOf(binding.type) != _kind ||
-          !_equals(binding.name, _subject.name)) {
-        return false;
-      }
-      const auto found =
-        Resolve(_transaction, _dependent, _subject.type, binding.name);
-      if (!found || found->oid != _subject.oid) {
-        return false;
-      }
-      if (_qualify) {
-        return true;
-      }
-      binding.name = _new_name;
-      return false;
-    });
   }
 
   void Visit(duckdb::ParsedExpression& expr) {
@@ -1038,7 +1006,6 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
     auto& view = info->Cast<duckdb::CreateViewInfo>();
     rewriter.Visit(*view.query->node);
     if (rewriter.changed) {
-      rewriter.Rename(view.name_bindings);
       schema.Alter(transaction, *info->GetAlterInfo());
     }
     return;

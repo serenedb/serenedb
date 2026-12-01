@@ -101,9 +101,9 @@ WHERE trigger_name IN ('tfd_upd', 'tfd_ups', 'tfd_del')
 ORDER BY trigger_name;
 ----
 trigger_name	sql
-tfd_del	CREATE TRIGGER tfd_del AFTER INSERT ON tfd_ev FOR EACH STATEMENT DELETE FROM tfd_log USING tfd_kk WHERE ((tfd_kk.id = tfd_log.id) AND (tfd_log.amount > tfd_kk.step)) RETURNING amount;
-tfd_upd	CREATE TRIGGER tfd_upd AFTER INSERT ON tfd_ev FOR EACH STATEMENT UPDATE tfd_cnt SET total = (tfd_cnt.total + kk.step) FROM tfd_kk AS kk WHERE (kk.id = tfd_cnt.id) RETURNING total;
-tfd_ups	CREATE TRIGGER tfd_ups AFTER INSERT ON tfd_ev FOR EACH STATEMENT INSERT INTO tfd_up SELECT id, step AS inc FROM tfd_kk ON CONFLICT (key ) DO UPDATE SET acc = (tfd_up.acc + excluded.acc) WHERE (tfd_up.acc < 1000) RETURNING acc;
+tfd_del	CREATE TRIGGER tfd_del AFTER INSERT ON tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING public.tfd_kk WHERE ((tfd_kk.id = tfd_log.id) AND (tfd_log.amount > tfd_kk.step)) RETURNING amount;
+tfd_upd	CREATE TRIGGER tfd_upd AFTER INSERT ON tfd_ev FOR EACH STATEMENT UPDATE public.tfd_cnt SET total = (tfd_cnt.total + kk.step) FROM public.tfd_kk AS kk WHERE (kk.id = tfd_cnt.id) RETURNING total;
+tfd_ups	CREATE TRIGGER tfd_ups AFTER INSERT ON tfd_ev FOR EACH STATEMENT INSERT INTO public.tfd_up SELECT id, step AS inc FROM public.tfd_kk ON CONFLICT (key ) DO UPDATE SET acc = (tfd_up.acc + excluded.acc) WHERE (tfd_up.acc < 1000) RETURNING acc;
 
 
 statement ok
@@ -223,8 +223,8 @@ query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name IN ('tfd_jupd', 'tfd_jdel') ORDER BY trigger_name;
 ----
 trigger_name	sql
-tfd_jdel	CREATE TRIGGER tfd_jdel AFTER INSERT ON tfd_jev FOR EACH STATEMENT DELETE FROM tfd_jlog USING (tfd_ja INNER JOIN tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE ((tfd_jb.id = tfd_jlog.id) AND (tfd_jlog.amount = 0));
-tfd_jupd	CREATE TRIGGER tfd_jupd AFTER INSERT ON tfd_jev FOR EACH STATEMENT UPDATE tfd_jlog SET amount = 1 FROM (tfd_ja INNER JOIN tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE (tfd_ja.id = tfd_jlog.id);
+tfd_jdel	CREATE TRIGGER tfd_jdel AFTER INSERT ON tfd_jev FOR EACH STATEMENT DELETE FROM public.tfd_jlog USING (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE ((tfd_jb.id = tfd_jlog.id) AND (tfd_jlog.amount = 0));
+tfd_jupd	CREATE TRIGGER tfd_jupd AFTER INSERT ON tfd_jev FOR EACH STATEMENT UPDATE public.tfd_jlog SET amount = 1 FROM (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE (tfd_ja.id = tfd_jlog.id);
 
 
 statement ok

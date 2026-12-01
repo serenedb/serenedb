@@ -35,7 +35,7 @@ SELECT viewname, definition FROM pg_views WHERE viewname IN ('rfd_cte', 'rfd_bot
 ----
 viewname	definition
 rfd_both	SELECT p.a, q.z FROM public.rfd_t2 AS p , rfd_s.rfd_t AS q;
-rfd_cte	WITH c AS (SELECT a FROM rfd_t2 AS rfd_t) SELECT a FROM c;
+rfd_cte	WITH c AS (SELECT a FROM public.rfd_t2 AS rfd_t) SELECT a FROM c;
 
 
 query
@@ -72,7 +72,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_s' AND viewname = 'reads_public';
 ----
 definition
-SELECT a FROM rfd_p2 AS rfd_p;
+SELECT a FROM public.rfd_p2 AS rfd_p;
 
 
 query
@@ -102,7 +102,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'rfd_next';
 ----
 definition
-SELECT nextval('rfd_seq2') AS a, nextval(NULL) AS b;
+SELECT nextval('public.rfd_seq2') AS a, nextval(NULL) AS b;
 
 
 query
@@ -302,7 +302,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_bound' AND viewname = 'calls_f';
 ----
 definition
-SELECT rfd_g(1) AS r;
+SELECT public.rfd_g(1) AS r;
 
 
 query
@@ -402,7 +402,7 @@ query
 SELECT definition FROM pg_views WHERE schemaname = 'rfd_bound' AND viewname = 'reads_same';
 ----
 definition
-SELECT p.a, q.z FROM rfd_same AS p , rfd_s.rfd_same2 AS q;
+SELECT p.a, q.z FROM public.rfd_same AS p , rfd_s.rfd_same2 AS q;
 
 
 query

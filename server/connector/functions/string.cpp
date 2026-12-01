@@ -595,6 +595,12 @@ duckdb::idx_t ParseFormatPosition(std::string_view digits) {
   return static_cast<duckdb::idx_t>(position);
 }
 
+[[noreturn]] void ThrowUnterminatedFormat() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("unterminated format() type specifier"),
+                  ERR_HINT("For a single \"%\" use \"%%\"."));
+}
+
 std::vector<FormatPiece> ParseFormat(std::string_view fmt,
                                      duckdb::idx_t arguments) {
   std::vector<FormatPiece> pieces;
@@ -608,8 +614,7 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
     FormatPiece piece{.literal = fmt.substr(literal_start, i - literal_start)};
     ++i;
     if (i >= fmt.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("unterminated format() conversion specifier"));
+      ThrowUnterminatedFormat();
     }
     if (fmt[i] == '%') {
       piece.type = '%';
@@ -642,9 +647,7 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         ++i;
         if (const auto digits = skip_digits(); !digits.empty()) {
           if (i >= fmt.size()) {
-            THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-              ERR_MSG("unterminated format() conversion specifier"));
+            ThrowUnterminatedFormat();
           }
           if (fmt[i] != '$') {
             THROW_SQL_ERROR(
@@ -658,14 +661,15 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
         piece.width = ParseFormatNumber(digits);
       }
       if (i >= fmt.size()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unterminated format() conversion specifier"));
+        ThrowUnterminatedFormat();
       }
       piece.type = fmt[i++];
       if (piece.type != 's' && piece.type != 'I' && piece.type != 'L') {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unrecognized format() type specifier \"",
-                                std::string_view{&piece.type, 1}, "\""));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("unrecognized format() type specifier \"",
+                  fmt.substr(i - 1, Utf8SequenceLength(piece.type)), "\""),
+          ERR_HINT("For a single \"%\" use \"%%\"."));
       }
       if (width_from_argument) {
         if (width_position) {

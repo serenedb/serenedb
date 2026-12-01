@@ -73,3 +73,31 @@ statement error
 SELECT format('%*s', 3)
 ----
 db error: ERROR: too few arguments for format()
+
+
+statement error
+SELECT format('abc%')
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('|%*2', 3)
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('%é', 'x')
+----
+db error: ERROR: unrecognized format() type specifier "é"
+HINT: For a single "%" use "%%".
+
+
+statement error
+SELECT format('%1$5é', 'x')
+----
+db error: ERROR: unrecognized format() type specifier "é"
+HINT: For a single "%" use "%%".

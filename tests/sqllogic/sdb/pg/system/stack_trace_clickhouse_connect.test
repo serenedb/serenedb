@@ -1,0 +1,101 @@
+control substitution on
+
+system ok
+rm -f $__TEST_DIR__/stcc_port $__TEST_DIR__/stcc_release $__TEST_DIR__/stcc_stop
+
+system async ok
+python3 - $__TEST_DIR__ <<'PYEOF'
+import os, socket, sys, threading, time
+work = sys.argv[1]
+def varint(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | 0x80 if n else b)
+        if not n:
+            return bytes(out)
+def string(s):
+    return varint(len(s)) + s.encode()
+HELLO = varint(0) + string("ClickHouse") + varint(23) + varint(8) + varint(54429) + string("UTC") + string("stcc") + varint(1)
+END_OF_STREAM = varint(5)
+def wait_for(name):
+    for _ in range(1200):
+        if os.path.exists(os.path.join(work, name)):
+            return
+        time.sleep(0.05)
+    sys.exit(1)
+def serve(conn):
+    try:
+        conn.settimeout(60)
+        conn.recv(65536)
+        conn.sendall(HELLO)
+        while conn.recv(65536):
+            conn.sendall(END_OF_STREAM)
+    except OSError:
+        pass
+def accept_all(listener):
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=serve, args=(conn,), daemon=True).start()
+listener = socket.socket()
+listener.bind(("127.0.0.1", 0))
+listener.listen(0)
+port = listener.getsockname()[1]
+filler = socket.create_connection(("127.0.0.1", port))
+with open(os.path.join(work, "stcc_port.tmp"), "w") as f:
+    f.write(str(port))
+os.rename(os.path.join(work, "stcc_port.tmp"), os.path.join(work, "stcc_port"))
+wait_for("stcc_release")
+listener.accept()[0].close()
+filler.close()
+threading.Thread(target=accept_all, args=(listener,), daemon=True).start()
+wait_for("stcc_stop")
+PYEOF
+
+system ok
+for i in $(seq 1 400); do [ -f $__TEST_DIR__/stcc_port ] && exit 0; sleep 0.05; done; exit 1
+
+connection ch
+statement ok
+SET VARIABLE stcc_dsn = (SELECT 'host=127.0.0.1 port=' || content || ' user=default' FROM read_text('${__TEST_DIR__}/stcc_port'));
+
+connection ch
+statement async ok
+ATTACH getvariable('stcc_dsn') AS stcc_${__DATABASE__} (TYPE clickhouse);
+
+system ok
+python3 - $__TEST_DIR__ <<'PYEOF'
+import os, sys, time
+port = format(int(open(os.path.join(sys.argv[1], "stcc_port")).read()), "04X")
+for _ in range(400):
+    with open("/proc/net/tcp") as f:
+        if any(row[3] == "02" and row[2].endswith(":" + port) for row in (line.split() for line in f.readlines()[1:])):
+            sys.exit(0)
+    time.sleep(0.05)
+sys.exit(1)
+PYEOF
+
+query
+SELECT count(*) > 0 AS threads FROM sdb_stack_trace();
+----
+threads
+t
+
+query
+SELECT count(*) > 0 AS threads FROM sdb_stack_trace();
+----
+threads
+t
+
+system ok
+touch $__TEST_DIR__/stcc_release
+
+connection ch
+statement ok
+DETACH stcc_${__DATABASE__};
+
+system ok
+touch $__TEST_DIR__/stcc_stop
+
+wait

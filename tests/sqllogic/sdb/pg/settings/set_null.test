@@ -1,0 +1,124 @@
+statement error
+SET sdb_stack_trace_timeout = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_stack_trace_timeout": NULL
+
+
+statement error
+SET sdb_hnsw_ef_search = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_hnsw_ef_search": NULL
+
+
+statement error
+SET sdb_ivf_sample_factor = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_ivf_sample_factor": NULL
+
+
+statement error
+SET sdb_ivf_posting_size = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_ivf_posting_size": NULL
+
+
+statement error
+SET sdb_ann_rescore_width = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_ann_rescore_width": NULL
+
+
+statement error
+SET sdb_levenshtein_max_terms = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_levenshtein_max_terms": NULL
+
+
+statement error
+SET row_group_size = NULL;
+----
+db error: ERROR: invalid value for parameter "row_group_size": NULL
+
+
+statement error
+SET sdb_ai_max_retries = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_ai_max_retries": NULL
+
+
+query
+SELECT current_setting('sdb_stack_trace_timeout') AS stack_trace_timeout,
+       current_setting('sdb_hnsw_ef_search') AS ef_search,
+       current_setting('sdb_ivf_sample_factor') AS sample_factor,
+       current_setting('sdb_ivf_posting_size') AS posting_size,
+       current_setting('sdb_ann_rescore_width') AS rescore_width,
+       current_setting('sdb_levenshtein_max_terms') AS max_terms,
+       current_setting('row_group_size') AS row_group_size,
+       current_setting('sdb_ai_max_retries') AS max_retries;
+----
+stack_trace_timeout	ef_search	sample_factor	posting_size	rescore_width	max_terms	row_group_size	max_retries
+100	-1	0.2	1024	-1	50	122880	3
+
+
+statement ok
+CREATE TABLE sn_docs (id INT);
+
+
+statement ok
+INSERT INTO sn_docs SELECT i FROM range(100) t(i);
+
+
+statement ok
+CREATE INDEX sn_docs_idx ON sn_docs USING inverted (id);
+
+
+statement error
+SET sdb_disable_top_k_optimization = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_disable_top_k_optimization": NULL
+
+
+statement error
+SET sdb_index_profile_nodes = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_index_profile_nodes": NULL
+
+
+query
+SELECT id FROM sn_docs WHERE id < 5 ORDER BY id LIMIT 2;
+----
+id
+0
+1
+
+
+statement ok
+CREATE VIEW sn_docs_view AS SELECT id FROM sn_docs;
+
+
+statement error
+SET compaction_interval = NULL;
+----
+db error: ERROR: invalid value for parameter "compaction_interval": NULL
+
+
+statement error
+CREATE INDEX sn_view_idx ON sn_docs_view USING inverted (id) WITH (compaction_interval = NULL);
+----
+db error: ERROR: invalid value for parameter "compaction_interval": NULL
+
+
+statement ok
+CREATE INDEX sn_view_idx ON sn_docs_view USING inverted (id);
+
+
+statement error
+CREATE TABLE sn_blocks (id INT) WITH (block_size = NULL);
+----
+db error: ERROR: invalid value for parameter "block_size": NULL
+
+
+statement error
+CREATE TABLE sn_groups (id INT) WITH (row_group_size = NULL);
+----
+db error: ERROR: invalid value for parameter "row_group_size": NULL

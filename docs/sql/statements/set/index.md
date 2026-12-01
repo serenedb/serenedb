@@ -80,6 +80,8 @@ Run the I/O of one transaction's queries without async tasks:
 
 `SET` updates a SereneDB configuration option to the provided value.
 
+`TimeZone`, `DateStyle`, `IntervalStyle`, `standard_conforming_strings`, `application_name`, `role`, the numeric and boolean `sdb_` options and the options a table or an index takes in `WITH`, such as `compaction_interval`, take no `NULL` value: `SET TimeZone = NULL` fails with `invalid value for parameter "TimeZone": NULL` and leaves the option as it was, and so does `NULL` in a `WITH` option. To return an option to its default, use [`RESET`](#reset).
+
 ## `RESET`
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />

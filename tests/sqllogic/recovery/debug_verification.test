@@ -10,6 +10,12 @@ on	499500
 statement ok
 RESET debug_verification;
 
+statement error
+SET debug_verification = NULL;
+----
+db error: ERROR: invalid value for parameter "debug_verification": NULL
+
+
 query
 SELECT current_setting('debug_verification') AS verification, sum(i) AS total FROM range(1000) t(i);
 ----

@@ -921,19 +921,8 @@ format
 100% done
 
 
-# PostgreSQL format() does not support '*' for dynamic width (unlike C printf).
-# '*' is treated as an unknown type specifier and produces an error.
-
-onlyif serenedb
-statement error
+statement error (too few arguments for format\(\)|invalid input syntax for type integer)
 SELECT format('%*s', 'foo');
-----
-db error: ERROR: unrecognized format() type specifier "*"
-
-
-onlyif serenedb
-statement error
-SELECT format('%*s', 5, 'foo');
 
 
 onlyif serenedb

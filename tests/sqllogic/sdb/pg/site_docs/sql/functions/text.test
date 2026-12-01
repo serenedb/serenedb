@@ -1026,3 +1026,11 @@ SELECT format('|%-10s|%10s|', 'left', 'right') AS padded;
 ----
 padded
 |left      |     right|
+
+# DOCS_TEST: format_width_argument
+# DOCS_TEST_BODY
+query
+SELECT format('|%*s|%*s|', 7, 'right', -7, 'left') AS padded;
+----
+padded
+|  right|left   |

@@ -824,8 +824,9 @@ void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
   }
 }
 
-void RewriteIndexedPatches(duckdb::ClientContext& context,
-                           const SearchBackfillTarget& target) {
+void RewritePatches(duckdb::ClientContext& context,
+                    const SearchBackfillTarget& target,
+                    absl::FunctionRef<bool(const search::SegmentPatch&)> take) {
   auto& writes = ConnectionContext::Get(context).Transaction().SearchTxn();
   SearchSinkTable table{.store = target.shard,
                         .catalog = target.catalog,
@@ -836,8 +837,8 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
   std::optional<RowSource> source;
-  writes.TakeIndexedPatches(
-    context, *target.shard,
+  writes.TakePatches(
+    context, *target.shard, take,
     [&](const search::StoreVersion& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
@@ -886,9 +887,21 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   SDB_ASSERT(target.shard);
   auto& shard = *target.shard;
 
-  if (target.added.empty()) {
-    RewriteIndexedPatches(context, target);
+  irs::containers::FlatHashSet<ColumnId> read;
+  for (const auto& expression : target.added) {
+    duckdb::ExpressionIterator::VisitExpression<
+      duckdb::BoundReferenceExpression>(
+      *expression, [&](const duckdb::BoundReferenceExpression& reference) {
+        read.insert(target.column_ids[reference.Index()]);
+      });
   }
+  const auto config = target.added.empty() ? shard.Config() : nullptr;
+  RewritePatches(context, target, [&](const search::SegmentPatch& patch) {
+    return absl::c_any_of(patch.fields, [&](const irs::FieldPatch& field) {
+      return config ? config->ReadsColumn(field.field)
+                    : read.contains(field.field);
+    });
+  });
   shard.WriteOut();
   const auto floor = shard.ArmCompactionFloor(context);
 

@@ -255,14 +255,10 @@ void CompactInvertedStorage(search::Store& inverted,
       };
     // The merge encodes against the index definition the step captured, which
     // the step holds for the whole call.
-    absl::Status res;
-    do {
-      res = inverted
-              .CompactUnsafe(
-                search::GetSearchEngine().Maintenance().Enter(context), policy,
-                tick, empty_compaction, &field_options, slot.BuildWorkers())
-              .res;
-    } while (absl::IsUnavailable(res));
+    const auto res = inverted
+                       .CompactUnsafe(policy, tick, empty_compaction,
+                                      &field_options, slot.BuildWorkers())
+                       .res;
     context.InterruptCheck();
     if (!res.ok()) {
       THROW_SQL_ERROR(

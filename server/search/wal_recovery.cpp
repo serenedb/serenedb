@@ -35,6 +35,7 @@
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -190,7 +191,7 @@ bool RecoverSearchStorages(
         if (const auto status = table->CleanupUnsafe().res; !status.ok()) {
           cleaned.store(false, std::memory_order_relaxed);
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
-                   "' after log replay failed: ", status.message());
+                   "' after WAL replay failed: ", status.message());
         }
       }));
   }
@@ -198,7 +199,7 @@ bool RecoverSearchStorages(
   if (!tables.empty()) {
     const auto duration =
       absl::FromChrono(std::chrono::steady_clock::now() - begin);
-    SDB_INFO(SEARCH, "recovery: replayed the log into ",
+    SDB_INFO(SEARCH, "recovery: replayed the WAL into ",
              replayed_tables.load(std::memory_order_relaxed), " of ",
              tables.size(), " table(s) in ", absl::FormatDuration(duration));
   }
@@ -233,6 +234,27 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
     }
   }
   return tables;
+}
+
+std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
+  std::vector<uint64_t> segments;
+  for (const auto& [store, state] : tables) {
+    for (const auto& entry : state->entries) {
+      if (entry->Piece()) {
+        continue;
+      }
+      const auto& files = entry->segment->Files();
+      if ((files.kinds & irs::kColumnFiles) != 0) {
+        segments.push_back(files.columns);
+      }
+      if ((files.kinds & irs::kIndexFiles) != 0) {
+        segments.push_back(files.index);
+      }
+    }
+  }
+  absl::c_sort(segments);
+  segments.erase(std::ranges::unique(segments).begin(), segments.end());
+  return segments;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

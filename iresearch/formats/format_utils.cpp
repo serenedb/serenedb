@@ -90,7 +90,7 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INDEX_CORRUPTED),
       ERR_MSG("index file '", name, "' is ", file.GetSize(),
-              " bytes, but the log recorded it as ", sizes.file, " bytes"));
+              " bytes, but the WAL recorded it as ", sizes.file, " bytes"));
   }
 }
 

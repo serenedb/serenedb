@@ -45,6 +45,7 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream);
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version);
 
 }  // namespace sdb::search

@@ -74,8 +74,8 @@ class SplitTokenizer final
   [[no_unique_address]] Finder _finder;
 };
 
-template<typename Owner>
-Tokenizer::ptr Make(Finder&& finder) {
+template<typename Owner, typename Finders>
+Tokenizer::ptr Make(Finders&& finder) {
   return std::visit(
     []<typename F>(F&& f) -> Tokenizer::ptr {
       if constexpr (std::is_same_v<std::remove_cvref_t<F>, std::monostate>) {
@@ -85,7 +85,7 @@ Tokenizer::ptr Make(Finder&& finder) {
           std::move(f));
       }
     },
-    std::move(finder));
+    std::forward<Finders>(finder));
 }
 
 }  // namespace irs::analysis::delim

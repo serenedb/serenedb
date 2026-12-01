@@ -516,6 +516,12 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
   }
 };
 
+const duckdb::shared_ptr<duckdb::ScalarFunctionInfo>& ConstructorInfo() {
+  static const auto kInfo =
+    duckdb::make_shared_ptr<duckdb::ScalarFunctionInfo>();
+  return kInfo;
+}
+
 void ConstructTokenizer(duckdb::DataChunk& /*args*/,
                         duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
@@ -546,9 +552,7 @@ TokenizerValueBindData* ConstructedValue(duckdb::Expression& expr) {
     return nullptr;
   }
   auto& call = expr.Cast<duckdb::BoundFunctionExpression>();
-  const auto callback = call.Function().GetFunctionCallback();
-  const auto* function = callback.target<decltype(&ConstructTokenizer)>();
-  if (!function || *function != ConstructTokenizer) {
+  if (call.Function().GetFunctionInfo() != ConstructorInfo()) {
     return nullptr;
   }
   return &call.BindInfo()->Cast<TokenizerValueBindData>();
@@ -1117,15 +1121,24 @@ duckdb::ScalarFunction MakeFunction(const pg::OptionGroup& group,
   return fn;
 }
 
+duckdb::ScalarFunction ConstructorFunction(
+  duckdb::vector<duckdb::LogicalType> arguments,
+  duckdb::bind_scalar_function_t bind) {
+  duckdb::ScalarFunction fn{
+    std::move(arguments),
+    TokenizerType(),
+    ConstructTokenizer,
+    bind,
+  };
+  fn.SetExtraFunctionInfo(ConstructorInfo());
+  return fn;
+}
+
 duckdb::ScalarFunction MakeConstructor(
   const pg::OptionGroup& group, duckdb::LogicalType base = TokenizerType()) {
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
-  duckdb::ScalarFunction fn{
-    {},
-    TokenizerType(),
-    ConstructTokenizer,
-    wrapper ? BindWrapperConstructor : BindConstructor,
-  };
+  auto fn =
+    ConstructorFunction({}, wrapper ? BindWrapperConstructor : BindConstructor);
   auto& signature = fn.GetSignature();
   if (wrapper) {
     signature.AddParameter(duckdb::Identifier{"base"}, std::move(base));
@@ -1138,12 +1151,7 @@ duckdb::ScalarFunction MakeConstructor(
 }
 
 duckdb::ScalarFunction MakeFilterConstructor(const pg::OptionGroup& group) {
-  duckdb::ScalarFunction fn{
-    {},
-    TokenizerType(),
-    ConstructTokenizer,
-    BindFilterConstructor,
-  };
+  auto fn = ConstructorFunction({}, BindFilterConstructor);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"predicate"},
                          duckdb::FunctionSignature::LambdaSourceType());
@@ -1156,12 +1164,7 @@ duckdb::ScalarFunction MakeFilterConstructor(const pg::OptionGroup& group) {
 
 duckdb::ScalarFunction MakePipe(duckdb::LogicalType lhs,
                                 duckdb::LogicalType rhs) {
-  duckdb::ScalarFunction fn{
-    {std::move(lhs), std::move(rhs)},
-    TokenizerType(),
-    ConstructTokenizer,
-    BindPipe,
-  };
+  auto fn = ConstructorFunction({std::move(lhs), std::move(rhs)}, BindPipe);
   fn.GetSignature().SetTypeScoped();
   return fn;
 }

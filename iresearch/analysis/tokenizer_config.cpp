@@ -99,9 +99,13 @@ Children CloneField(const Children& children) {
 }
 
 template<typename Field>
-bool AnyRunsSql(const Field& /*field*/) {
-  return false;
+std::tuple<> TokenizerFields(const Field& /*field*/) {
+  return {};
 }
+
+auto TokenizerFields(const Child& child) { return std::tie(child); }
+
+auto TokenizerFields(const Children& children) { return std::tie(children); }
 
 bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
 
@@ -143,8 +147,12 @@ bool RunsSql(const TokenizerOptions& options) {
         return !stage.predicate.empty();
       } else {
         return std::apply(
-          [](const auto&... field) { return (AnyRunsSql(field) || ...); },
-          utils::FieldsOf(stage));
+          [](const auto&... held) { return (AnyRunsSql(held) || ...); },
+          std::apply(
+            [](const auto&... field) {
+              return std::tuple_cat(TokenizerFields(field)...);
+            },
+            utils::FieldsOf(stage)));
       }
     },
     options.config);

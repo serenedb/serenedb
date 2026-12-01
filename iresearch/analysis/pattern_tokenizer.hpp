@@ -44,7 +44,7 @@ class PatternTokenizer : private util::Noncopyable {
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
   static duckdb::LogicalTypeId TermType(const Options& options,
                                         const duckdb::LogicalType& input);
-  static delim::Finder Detect(std::string_view pattern, int group = -1);
+  static delim::PatternFinder Detect(std::string_view pattern, int group = -1);
 };
 
 }  // namespace irs::analysis

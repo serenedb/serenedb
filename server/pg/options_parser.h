@@ -237,11 +237,7 @@ class OptionsParser {
     known_names.emplace_back("help");
 
     for (const auto& [name, option] : options) {
-      if (absl::c_contains(known_names, name)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("option \"", name, "\" is not applicable in this context"));
-      }
+      SDB_ASSERT(!absl::c_contains(known_names, name));
       auto hint = FindClosestName(known_names, name);
       auto msg =
         hint.empty()

@@ -472,12 +472,18 @@ struct FingerprintedStringFinder {
   mutable std::optional<re2::MultiLiteralFinder> finder{};
 };
 
-using Finder =
-  std::variant<std::monostate, NoDelimFinder, OneCharFinder, ManyCharsFinder,
-               ByteRangesFinder, OneStringFinder, OneLongStringFinder,
-               MultiStringFinder, FingerprintedStringFinder>;
+using DelimitersFinder =
+  std::variant<NoDelimFinder, OneCharFinder, ManyCharsFinder, OneStringFinder,
+               OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
 
-inline Finder FinderFor(bstring&& delimiter) {
+using PatternFinder =
+  std::variant<std::monostate, OneCharFinder, ManyCharsFinder, ByteRangesFinder,
+               OneStringFinder, OneLongStringFinder, MultiStringFinder,
+               FingerprintedStringFinder>;
+
+template<typename Target>
+Target FinderFor(bstring&& delimiter) {
   if (delimiter.size() == 1) {
     return OneCharFinder{delimiter.front()};
   }
@@ -487,7 +493,7 @@ inline Finder FinderFor(bstring&& delimiter) {
   return OneStringFinder{std::move(delimiter)};
 }
 
-inline Finder FinderFor(const ByteSet& set) {
+inline PatternFinder FinderFor(const ByteSet& set) {
   ManyCharsFinder chars{set};
   if (chars.ndelims == 0) {
     return {};
@@ -501,21 +507,20 @@ inline Finder FinderFor(const ByteSet& set) {
   return chars;
 }
 
-template<typename Delimiters>
+template<typename Target, typename Delimiters>
   requires std::same_as<std::remove_cvref_t<Delimiters>, std::vector<bstring>>
-Finder FinderFor(Delimiters&& delimiters) {
+Target FinderFor(Delimiters&& delimiters) {
+  SDB_ASSERT(!delimiters.empty());
   if (absl::c_all_of(delimiters,
                      [](const auto& delim) { return delim.size() == 1; })) {
-    if (delimiters.empty()) {
-      return NoDelimFinder{};
-    }
     if (delimiters.size() == 1) {
       return OneCharFinder{delimiters[0][0]};
     }
     return ManyCharsFinder{FirstBytes(delimiters)};
   }
   if (delimiters.size() == 1) {
-    return FinderFor(bstring{std::forward_like<Delimiters>(delimiters[0])});
+    return FinderFor<Target>(
+      bstring{std::forward_like<Delimiters>(delimiters[0])});
   }
   MultiStringFinder strings{
     std::vector<bstring>{std::forward<Delimiters>(delimiters)}};

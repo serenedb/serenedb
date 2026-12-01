@@ -44,7 +44,9 @@ Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
     }
   }
   return delim::Make<MultiDelimitedTokenizer>(
-    delim::FinderFor(opts.delimiters));
+    opts.delimiters.empty()
+      ? delim::DelimitersFinder{delim::NoDelimFinder{}}
+      : delim::FinderFor<delim::DelimitersFinder>(opts.delimiters));
 }
 
 }  // namespace irs::analysis

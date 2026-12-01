@@ -154,16 +154,17 @@ bool AppendLiteralOf(re2::Regexp& re, bool fold_case, bstring& literal) {
   return false;
 }
 
-delim::Finder SplitOnLiteral(std::span<const re2::Rune> runes, bool fold_case) {
+delim::PatternFinder SplitOnLiteral(std::span<const re2::Rune> runes,
+                                    bool fold_case) {
   bstring literal;
   literal.reserve(runes.size() * utf8_utils::kMaxCharSize);
   if (!AppendLiteral(runes, fold_case, literal)) {
     return {};
   }
-  return delim::FinderFor(std::move(literal));
+  return delim::FinderFor<delim::PatternFinder>(std::move(literal));
 }
 
-delim::Finder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
+delim::PatternFinder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
   std::vector<bstring> delimiters;
   delimiters.reserve(static_cast<size_t>(re.nsub()));
   for (int i = 0; i < re.nsub(); ++i) {
@@ -173,12 +174,12 @@ delim::Finder SplitOnAlternation(re2::Regexp& re, bool fold_case) {
     }
     delimiters.push_back(std::move(literal));
   }
-  return delim::FinderFor(std::move(delimiters));
+  return delim::FinderFor<delim::PatternFinder>(std::move(delimiters));
 }
 
 inline constexpr int kMaxClassRunes = 8;
 
-delim::Finder SplitOnRunes(re2::CharClass& cc) {
+delim::PatternFinder SplitOnRunes(re2::CharClass& cc) {
   if (cc.size() > kMaxClassRunes) {
     return {};
   }
@@ -197,10 +198,10 @@ delim::Finder SplitOnRunes(re2::CharClass& cc) {
   if (delimiters.empty()) {
     return {};
   }
-  return delim::FinderFor(std::move(delimiters));
+  return delim::FinderFor<delim::PatternFinder>(std::move(delimiters));
 }
 
-delim::Finder DetectSplit(const re2::RE2& pattern, int group) {
+delim::PatternFinder DetectSplit(const re2::RE2& pattern, int group) {
   if (group > 0) {
     return {};
   }
@@ -232,7 +233,7 @@ delim::Finder DetectSplit(const re2::RE2& pattern, int group) {
   }
   const auto last = *(cc->end() - 1);
   if (last.hi >= 128 && (last.lo > 128 || last.hi != re2::Runemax)) {
-    return group < 0 ? SplitOnRunes(*cc) : delim::Finder{};
+    return group < 0 ? SplitOnRunes(*cc) : delim::PatternFinder{};
   }
   ByteSet set;
   for (const auto& range : *cc) {
@@ -276,7 +277,8 @@ duckdb::LogicalTypeId PatternTokenizer::TermType(
   return MatchesAnyByte(*regexp) ? duckdb::LogicalTypeId::BLOB : type;
 }
 
-delim::Finder PatternTokenizer::Detect(std::string_view pattern, int group) {
+delim::PatternFinder PatternTokenizer::Detect(std::string_view pattern,
+                                              int group) {
   const re2::RE2 regex{pattern, RegexOptions(group)};
   if (!regex.ok()) {
     return {};

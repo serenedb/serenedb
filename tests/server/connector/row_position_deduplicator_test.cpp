@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <initializer_list>
 #include <iresearch/index/segment_view.hpp>
 #include <latch>
 #include <random>
@@ -48,6 +49,9 @@ class View final : public ::tests::Reader {
     }
     Add(segments);
   }
+
+  explicit View(std::initializer_list<irs::doc_id_t> docs)
+    : View{std::span<const irs::doc_id_t>{docs}} {}
 };
 
 std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
@@ -90,7 +94,7 @@ TEST(RowPositionDeduplicatorTest, KeepsTheFirstSightOfEachPosition) {
 
 TEST(RowPositionDeduplicatorTest, RunsAcrossWordsAndPages) {
   constexpr irs::doc_id_t kDocs = 3 * 65536;
-  const View view{{kDocs}};
+  const View view{kDocs};
   RowPositionDeduplicator seen{view};
   std::vector<uint64_t> run;
   for (irs::doc_id_t doc = 65536 - 100; doc != 65536 + 100; ++doc) {
@@ -159,7 +163,7 @@ TEST(RowPositionDeduplicatorTest, ThreadsKeepEachPositionOnce) {
 TEST(RowPositionDeduplicatorTest, ThreadsRaceToAllocateTheSamePages) {
   constexpr uint32_t kPages = 512;
   constexpr irs::doc_id_t kPageDocs = 1 << 16;
-  const View view{{kPages * kPageDocs}};
+  const View view{kPages * kPageDocs};
   RowPositionDeduplicator seen{view};
   std::vector<uint64_t> positions;
   for (uint32_t page = 0; page != kPages; ++page) {

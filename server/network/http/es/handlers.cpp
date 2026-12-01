@@ -613,7 +613,6 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
       int64_t shown = 0;
       const int64_t all =
         rows > 0 ? table.GetValue(2, 0).GetValue<int64_t>() : 0;
-      std::string buckets;
       simdjson::builder::string_builder bucket_sb;
       for (duckdb::idx_t row = 0; row < rows; ++row) {
         if (row > 0) {

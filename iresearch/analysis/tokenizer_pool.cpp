@@ -100,7 +100,7 @@ TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db, std::string id,
 
 TokenizerPool::~TokenizerPool() noexcept {
   auto db = _db.lock();
-  auto victims = _core->Drain(db != nullptr);
+  [[maybe_unused]] auto victims = _core->Drain(db != nullptr);
   if (db) {
     db->GetObjectCache().Delete(_handle_key);
   }

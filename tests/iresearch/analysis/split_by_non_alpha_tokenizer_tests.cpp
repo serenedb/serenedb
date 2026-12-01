@@ -836,7 +836,6 @@ TEST(split_by_non_alpha_tokenizer_test, native_fill_matches_pull) {
       const auto pulled = Pull(*pull_a, v);
 
       auto batch = std::make_unique<irs::TokenBatch>();
-      std::vector<irs::DocRun> runs;
       std::vector<Tok> filled;
       const auto collect = [&](irs::TokenBatch& batch,
                                std::span<const irs::DocRun>) {

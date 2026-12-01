@@ -443,7 +443,9 @@ CentroidsTree CentroidsTree::Deserialize(duckdb::InputFileReader& in,
   const size_t n_total_pos = static_cast<size_t>(in.Position());
   const size_t n_total = in.Read<uint64_t>();
   in.Seek(n_total_pos);
-  auto nodes = CentroidsNode::Deserialize(in, level, head.d, {0}, {n_total});
+  const std::array<size_t, 1> starts{0};
+  const std::array<size_t, 1> sizes{n_total};
+  auto nodes = CentroidsNode::Deserialize(in, level, head.d, starts, sizes);
   auto node = std::move(nodes.front());
   const size_t next_level_offset = static_cast<size_t>(in.Position());
   file.Evict(start, root_byte_size);

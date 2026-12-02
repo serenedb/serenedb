@@ -2223,44 +2223,58 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
 
   {
     constexpr auto features = irs::IndexFeatures::None;
-    irs::PostingRecord records[2];
+    irs::PostingRecord records[3];
     records[0].meta.docs_count = 5;
     records[0].meta.last = 4;
-    records[1].meta.docs_count = irs::doc_limits::kBlockSize + 100;
-    records[1].meta.first = 10;
-    records[1].meta.last = 10 + irs::doc_limits::kBlockSize + 99;
-    records[1].meta.doc_start = 200;
-    records[1].meta.index = 77;
+    records[1].meta.docs_count = 3;
+    records[1].meta.first = 7;
+    records[1].meta.last = 20;
+    records[1].meta.doc_start = 100;
+    records[2].meta.docs_count = irs::doc_limits::kBlockSize + 100;
+    records[2].meta.first = 10;
+    records[2].meta.last = 10 + irs::doc_limits::kBlockSize + 99;
+    records[2].meta.doc_start = 200;
+    records[2].meta.index = 77;
     ASSERT_EQ(irs::PostingShape::Range, irs::ShapeOf(records[0].meta));
+    ASSERT_EQ(irs::PostingShape::Stream, irs::ShapeOf(records[1].meta));
     const auto bytes = encode(irs::IndexFeatures::None, records);
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(1, view.big.count);
     ASSERT_NE(0, view.big.keys.bits);
-    ASSERT_EQ(1, view.streams);
+    ASSERT_EQ(2, view.streams);
+    ASSERT_EQ(8, view.stream_docs.bits);
     ASSERT_NE(nullptr, view.stream_bits);
-    const size_t count = offset(bytes, view.stream_bits) - 3;
+    const size_t count = offset(bytes, view.stream_bits) - 5;
     ASSERT_EQ(1, bytes[count]);
     auto wide = bytes;
-    wide[count] = 5;
+    wide[count] = 3;
     ASSERT_SQL_ERROR(irs::term_dict::ParseRun(wide.data(), features),
                      ERRCODE_INDEX_CORRUPTED);
     irs::term_dict::RecordDecoder decoder{irs::IndexFeatures::None};
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
-    decoder.Seek(0, meta);
-    AssertSameMeta(records[0].meta, meta);
-    decoder.Seek(1, meta);
-    AssertSameMeta(records[1].meta, meta);
+    for (uint32_t i = 0; i != std::size(records); ++i) {
+      decoder.Seek(i, meta);
+      AssertSameMeta(records[i].meta, meta);
+    }
     auto lost = bytes;
     lost[offset(bytes, view.big.keys.data)] = 0;
     decoder.Reset(lost.data());
+    ASSERT_SQL_ERROR(decoder.Seek(2, meta), ERRCODE_INDEX_CORRUPTED);
+    auto escaped = bytes;
+    escaped[offset(bytes, view.stream_docs.data)] = 0xFF;
+    decoder.Reset(escaped.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
-    auto swapped = bytes;
-    swapped[offset(bytes, view.stream_bits)] = 1;
-    decoder.Reset(swapped.data());
-    ASSERT_SQL_ERROR(decoder.Seek(0, meta), ERRCODE_INDEX_CORRUPTED);
+    auto dense = bytes;
+    for (size_t at = offset(bytes, view.stream_holes.data);
+         at != offset(bytes, view.stream_holes.data) +
+                 irs::term_dict::PackedBytes(2, view.stream_holes.bits);
+         ++at) {
+      dense[at] = 0;
+    }
+    decoder.Reset(dense.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
-    for (const irs::byte_type bits : {0, 3}) {
+    for (const irs::byte_type bits : {0, 7}) {
       auto uniform = bytes;
       uniform[offset(bytes, view.stream_bits)] = bits;
       ASSERT_SQL_ERROR(irs::term_dict::ParseRun(uniform.data(), features),
@@ -2308,6 +2322,35 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     lost[offset(bytes, view.pair_freqs.keys.data)] ^= 1;
     decoder.Reset(lost.data());
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+  }
+
+  {
+    constexpr auto features = irs::IndexFeatures::None;
+    irs::PostingRecord records[2];
+    records[0].meta.docs_count = 5;
+    records[0].meta.last = 4;
+    records[1].meta.docs_count = 2;
+    records[1].meta.last = 1000;
+    const auto bytes = encode(features, records);
+    const auto view = irs::term_dict::ParseRun(bytes.data(), features);
+    irs::term_dict::RecordDecoder decoder{features};
+    irs::PostingMeta meta;
+    decoder.Reset(bytes.data());
+    for (uint32_t i = 0; i != std::size(records); ++i) {
+      decoder.Seek(i, meta);
+      AssertSameMeta(records[i].meta, meta);
+    }
+    auto long_range = bytes;
+    auto* const spans =
+      long_range.data() + offset(bytes, view.inline_spans.data);
+    const uint64_t mask = (uint64_t{1} << view.inline_spans.bits) - 1;
+    absl::little_endian::Store64(
+      spans, (absl::little_endian::Load64(spans) & ~mask) |
+               (uint64_t{irs::doc_limits::kBlockSize - 2} << 1 | 1));
+    decoder.Reset(long_range.data());
+    ASSERT_SQL_ERROR(decoder.Seek(0, meta), ERRCODE_INDEX_CORRUPTED);
+    decoder.Seek(1, meta);
+    AssertSameMeta(records[1].meta, meta);
   }
 }
 

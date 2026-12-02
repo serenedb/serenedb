@@ -48,8 +48,16 @@ inline constexpr byte_type kRunInline = 8;
 inline constexpr byte_type kRunKinds =
   kRunSingles | kRunMultis | kRunStreams | kRunInline;
 
+inline constexpr uint32_t kStreamMinDocs = 3;
+inline constexpr uint64_t kBigStream =
+  doc_limits::kBlockSize - kStreamMinDocs + 1;
+
 constexpr uint32_t PositionValues(IndexFeatures features) noexcept {
   return IsSubsetOf(IndexFeatures::Offs, features) ? 2 : 1;
+}
+
+constexpr uint32_t BigValues(IndexFeatures features) noexcept {
+  return IsSubsetOf(IndexFeatures::Freq, features) ? 3 : 2;
 }
 
 struct Packed {
@@ -121,8 +129,14 @@ struct Sparse {
   }
 
   Packed keys;
-  std::array<Packed, 2> values;
+  std::array<Packed, 3> values;
   uint32_t count = 0;
+};
+
+struct RunRanks {
+  uint32_t record = 0;
+  uint32_t multi = 0;
+  uint32_t stream = 0;
 };
 
 struct RunView {
@@ -144,12 +158,15 @@ struct RunView {
   const byte_type* multi_bits = nullptr;
   const byte_type* stream_bits = nullptr;
   Packed firsts;
-  Packed docs;
-  Packed holes;
+  Packed single_excess;
   Packed best_freqs;
   Packed best_norms;
-  Packed excess;
+  Packed stream_docs;
+  Packed stream_holes;
+  Packed stream_excess;
   Packed starts;
+  Packed inline_spans;
+  Packed inline_excess;
   Packed freq_anchors;
   Packed vec_starts;
   Packed lanes;
@@ -169,6 +186,8 @@ struct RunView {
 
 RunView ParseRun(const byte_type* p, IndexFeatures features);
 
+uint64_t FreqSum(const RunView& view, RunRanks from, RunRanks to) noexcept;
+
 class RecordDecoder {
  public:
   explicit RecordDecoder(IndexFeatures features) noexcept
@@ -186,9 +205,6 @@ class RecordDecoder {
     _big = kUnranked;
     _pair = kUnranked;
     Decode(meta);
-    if (_was_multi && _view.Stream(_multi) != _was_stream) [[unlikely]] {
-      Corrupted("posting record");
-    }
   }
 
   void Next(PostingMeta& meta) {
@@ -209,9 +225,9 @@ class RecordDecoder {
       const uint32_t from = anchor * kRecordAnchor;
       const uint32_t multi = view.MultiRank(from);
       const uint64_t freq =
-        (anchor == 0 ? 0 : view.freq_anchors.At(anchor - 1)) + (_i - from) +
-        (_multi - multi) + view.docs.Sum(multi, _multi) +
-        view.excess.Sum(from, _i);
+        (anchor == 0 ? 0 : view.freq_anchors.At(anchor - 1)) +
+        FreqSum(view, {from, multi, view.StreamRank(multi)},
+                {_i, _multi, _stream});
       const uint64_t at = view.pos_offset + freq;
       pos.pos_offset = static_cast<uint32_t>(at % PosGroup::kPositions);
       pos.pos_start = view.pos_start;
@@ -232,11 +248,11 @@ class RecordDecoder {
  private:
   static constexpr uint32_t kUnranked = std::numeric_limits<uint32_t>::max();
 
-  uint32_t Take(const Sparse& sparse, uint32_t& at) {
+  static uint32_t Take(const Sparse& sparse, uint32_t& at, uint32_t key) {
     if (at == kUnranked) {
-      at = sparse.LowerBound(_multi);
+      at = sparse.LowerBound(key);
     }
-    if (at >= sparse.count || sparse.KeyAt(at) != _multi) [[unlikely]] {
+    if (at >= sparse.count || sparse.KeyAt(at) != key) [[unlikely]] {
       Corrupted("posting record");
     }
     return at++;
@@ -252,35 +268,80 @@ class RecordDecoder {
       meta.docs_count = 1;
       meta.last = meta.first;
       if (IsSubsetOf(IndexFeatures::Freq, _features)) {
-        meta.freq = 1 + static_cast<uint32_t>(view.excess.At(_i));
+        meta.freq =
+          1 + static_cast<uint32_t>(view.single_excess.At(_i - _multi));
       }
       return;
     }
-    meta.docs_count = static_cast<uint32_t>(view.docs.At(_multi)) + 2;
-    meta.last =
-      static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) +
-                            (meta.docs_count - 1) + view.holes.At(_multi));
     meta.best = static_cast<uint32_t>(view.best_freqs.At(_multi) << 16 |
                                       view.best_norms.At(_multi));
-    if (IsSubsetOf(IndexFeatures::Freq, _features)) {
-      meta.freq = meta.docs_count + static_cast<uint32_t>(view.excess.At(_i));
+    _was_stream = view.Stream(_multi);
+    if (_was_stream) {
+      DecodeStream(meta);
+    } else {
+      DecodeInline(meta);
     }
-    const auto shape = ShapeOf(meta);
-    if (shape == PostingShape::Stream) {
-      if (_stream >= view.streams) [[unlikely]] {
+  }
+
+  void DecodeStream(PostingMeta& meta) {
+    const auto& view = _view;
+    const bool freqs = IsSubsetOf(IndexFeatures::Freq, _features);
+    const uint64_t docs = view.stream_docs.At(_stream);
+    uint64_t excess = 0;
+    if (docs < kBigStream) {
+      meta.docs_count = static_cast<uint32_t>(docs) + kStreamMinDocs;
+      if (freqs) {
+        excess = view.stream_excess.At(_stream);
+      }
+    } else {
+      if (docs != kBigStream) [[unlikely]] {
         Corrupted("posting record");
       }
-      _was_stream = true;
-      meta.doc_start = view.start_base + view.starts.At(_stream);
-      if (meta.docs_count > doc_limits::kBlockSize) {
-        meta.index =
-          static_cast<uint32_t>(view.big.values[0].At(Take(view.big, _big)));
+      const uint32_t at = Take(view.big, _big, _stream);
+      meta.index = static_cast<uint32_t>(view.big.values[0].At(at));
+      meta.docs_count = doc_limits::kBlockSize + 1 +
+                        static_cast<uint32_t>(view.big.values[1].At(at));
+      if (freqs) {
+        excess = view.big.values[2].At(at);
       }
-    } else if (shape == PostingShape::Pair) {
+    }
+    if (freqs) {
+      meta.freq = meta.docs_count + static_cast<uint32_t>(excess);
+    }
+    meta.last = static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) +
+                                      (meta.docs_count - 1) +
+                                      view.stream_holes.At(_stream));
+    meta.doc_start = view.start_base + view.starts.At(_stream);
+    if (IsInline(meta)) [[unlikely]] {
+      Corrupted("posting record");
+    }
+  }
+
+  void DecodeInline(PostingMeta& meta) {
+    const auto& view = _view;
+    const uint32_t at = _multi - _stream;
+    const uint64_t span = view.inline_spans.At(at);
+    if ((span & 1) != 0) {
+      const uint64_t extra = span >> 1;
+      if (extra > doc_limits::kBlockSize - kStreamMinDocs) [[unlikely]] {
+        Corrupted("posting record");
+      }
+      meta.docs_count = static_cast<uint32_t>(extra) + kStreamMinDocs;
+      meta.last = meta.first + static_cast<doc_id_t>(meta.docs_count - 1);
+      if (IsSubsetOf(IndexFeatures::Freq, _features)) {
+        meta.freq = meta.docs_count;
+      }
+      return;
+    }
+    meta.docs_count = 2;
+    meta.last = static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) + 1 +
+                                      (span >> 1));
+    if (IsSubsetOf(IndexFeatures::Freq, _features)) {
+      meta.freq = 2 + static_cast<uint32_t>(view.inline_excess.At(at));
       meta.index = meta.freq > 2
                      ? 1 + static_cast<uint32_t>(view.pair_freqs.values[0].At(
-                             Take(view.pair_freqs, _pair)))
-                     : meta.freq / 2;
+                             Take(view.pair_freqs, _pair, at)))
+                     : 1;
     }
   }
 
@@ -310,20 +371,23 @@ class RecordRun {
     uint64_t max = 0;
   };
 
+  using SparseValues = std::array<uint64_t, 3>;
+
   struct SparseStats {
-    void Add(uint64_t key, uint64_t v0, uint64_t v1) noexcept {
+    void Add(uint64_t key, const SparseValues& values) noexcept {
       identity = identity && key == count;
       ++count;
       last_key = key;
-      max[0] = std::max(max[0], v0);
-      max[1] = std::max(max[1], v1);
+      for (size_t v = 0; v != values.size(); ++v) {
+        max[v] = std::max(max[v], values[v]);
+      }
     }
     uint32_t KeyBits() const noexcept {
       return identity ? 0 : static_cast<uint32_t>(std::bit_width(last_key));
     }
 
     uint64_t last_key = 0;
-    std::array<uint64_t, 2> max{};
+    SparseValues max{};
     uint32_t count = 0;
     bool identity = true;
   };
@@ -335,11 +399,14 @@ class RecordRun {
     SparseStats big;
     SparseStats pair_freqs;
     SparseStats crossings;
-    uint64_t docs = 0;
-    uint64_t holes = 0;
+    uint64_t single_excess = 0;
     uint64_t best_freq = 0;
     uint64_t best_norm = 0;
-    uint64_t excess = 0;
+    uint64_t stream_docs = 0;
+    uint64_t stream_holes = 0;
+    uint64_t stream_excess = 0;
+    uint64_t inline_spans = 0;
+    uint64_t inline_excess = 0;
     uint64_t pos_start = 0;
     uint64_t pay_start = 0;
     uint64_t freq = 0;
@@ -369,17 +436,19 @@ class RecordRun {
   struct SparseColumn {
     void Clear() noexcept {
       keys.clear();
-      values[0].clear();
-      values[1].clear();
+      for (auto& column : values) {
+        column.clear();
+      }
     }
-    void Add(uint64_t key, uint64_t v0, uint64_t v1) {
+    void Add(uint64_t key, const SparseValues& value) {
       keys.push_back(key);
-      values[0].push_back(v0);
-      values[1].push_back(v1);
+      for (size_t v = 0; v != value.size(); ++v) {
+        values[v].push_back(value[v]);
+      }
     }
 
     std::vector<uint64_t> keys;
-    std::array<std::vector<uint64_t>, 2> values;
+    std::array<std::vector<uint64_t>, 3> values;
   };
 
   uint64_t SparseBytes(const SparseStats& stats,
@@ -392,12 +461,15 @@ class RecordRun {
   std::vector<uint8_t> _multi_bits;
   std::vector<uint8_t> _stream_bits;
   std::vector<uint64_t> _firsts;
-  std::vector<uint64_t> _docs;
-  std::vector<uint64_t> _holes;
+  std::vector<uint64_t> _single_excess;
   std::vector<uint64_t> _best_freqs;
   std::vector<uint64_t> _best_norms;
-  std::vector<uint64_t> _excess;
+  std::vector<uint64_t> _stream_docs;
+  std::vector<uint64_t> _stream_holes;
+  std::vector<uint64_t> _stream_excess;
   std::vector<uint64_t> _starts;
+  std::vector<uint64_t> _inline_spans;
+  std::vector<uint64_t> _inline_excess;
   std::vector<uint64_t> _freq_anchors;
   std::vector<uint64_t> _vec_starts;
   std::vector<uint64_t> _lanes;

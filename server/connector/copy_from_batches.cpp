@@ -652,6 +652,7 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
 };
 
 struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
+  duckdb::PushedFilters filters;
   std::optional<formats::BinaryCopyDecoder> parser;
   duckdb::idx_t batch_index = 0;
   std::optional<BinaryRangeScan> scan;
@@ -690,9 +691,11 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
 }
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<CopyFromLocalState>();
+  auto result = duckdb::make_uniq<CopyFromLocalState>();
+  result->filters.Initialize(context.client, input.filters.get(), nullptr);
+  return result;
 }
 
 void ScanRanges(CopyFromGlobalState& g, CopyFromLocalState& l,
@@ -748,7 +751,8 @@ void ScanCopyFrom(duckdb::ClientContext& context,
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
   if (!l.parser) {
-    l.parser.emplace(context, g.target);
+    l.parser.emplace(context, g.target,
+                     l.filters.Empty() ? nullptr : &l.filters);
   }
   absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
   ScanRanges(g, l, input, *l.parser, output);

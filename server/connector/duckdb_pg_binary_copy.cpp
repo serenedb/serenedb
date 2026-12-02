@@ -178,6 +178,7 @@ void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
   func.copy_from_function =
     duckdb::TableFunction("pg_binary_copy_from", {}, ScanCopyFrom,
                           /*bind=*/nullptr, InitGlobalFrom, InitCopyFromLocal);
+  func.copy_from_function.filter_pushdown = true;
   loader.RegisterFunction(std::move(func));
 }
 

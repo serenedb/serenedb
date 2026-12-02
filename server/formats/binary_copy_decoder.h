@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/formats/pushed_filters.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <exception>
 #include <limits>
@@ -49,7 +50,8 @@ struct CopyRowError {
 
 class BinaryCopyDecoder {
  public:
-  BinaryCopyDecoder(duckdb::ClientContext& context, pg::CopyInTarget target);
+  BinaryCopyDecoder(duckdb::ClientContext& context, pg::CopyInTarget target,
+                    duckdb::PushedFilters* filters = nullptr);
 
   void Start(const pg::CopyBatch& batch);
   bool Active() const noexcept { return static_cast<bool>(_batch); }
@@ -71,6 +73,8 @@ class BinaryCopyDecoder {
   size_t Walk(std::string_view data, size_t max_rows);
   duckdb::idx_t Decode(duckdb::DataChunk& output, duckdb::idx_t row,
                        size_t rows);
+  duckdb::idx_t DecodeFiltered(duckdb::DataChunk& output, duckdb::idx_t row,
+                               size_t rows);
   void FailRow(uint64_t record, std::exception_ptr error, size_t column);
 
   pg::CopyInTarget _target;
@@ -78,6 +82,9 @@ class BinaryCopyDecoder {
   pg::DeserializeContext _dctx;
   std::vector<std::string_view> _fields;
   std::vector<uint64_t> _failed;
+  duckdb::PushedFilters* _filters = nullptr;
+  duckdb::DataChunk _filtered;
+  std::vector<std::string_view> _gathered;
   CopyRowError _error;
   uint64_t _lines = 0;
   int32_t _bad_fields = -1;

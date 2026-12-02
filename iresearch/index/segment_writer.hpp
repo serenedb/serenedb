@@ -60,6 +60,12 @@ struct SegmentLimits {
   size_t memory = std::numeric_limits<size_t>::max();
 };
 
+struct Attachment {
+  bool columns = false;
+  bool index = false;
+  std::span<const field_id> fields;
+};
+
 struct WrittenSegment {
   SegmentView View() const noexcept {
     return {*segment, deleted.get(), nullptr, 0};
@@ -76,7 +82,7 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
                          std::vector<std::unique_ptr<ColumnReader>> columns,
                          SegmentNorms norms,
                          std::shared_ptr<SegmentIndex> index,
-                         PostingsInputs postings,
+                         const PostingsWriter& postings,
                          std::shared_ptr<const DocumentMask> deleted);
 
 class SegmentWriter {
@@ -123,9 +129,9 @@ class SegmentWriter {
   SegmentWriter& operator=(const SegmentWriter&) = delete;
   ~SegmentWriter();
 
-  void Start(uint64_t id);
-  SegmentPart Keep(const Segment& base, SegmentPart part,
-                   std::span<const field_id> fresh);
+  void Start(uint64_t id, uint64_t number = 0);
+  void Attach(std::shared_ptr<const Segment> base, uint64_t number,
+              Attachment attachment);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
   doc_id_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
@@ -234,15 +240,10 @@ class SegmentWriter {
   void Finish() noexcept;
   void Rollback() noexcept;
   doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
-  bool KeepsColumns() const noexcept {
-    return _kept.from && _kept.part != SegmentPart::Index;
-  }
-  bool KeepsIndex() const noexcept {
-    return _kept.from && _kept.part == SegmentPart::Index;
-  }
   bool Built(field_id id) const noexcept {
-    return _kept.part == SegmentPart::Both && _kept.from &&
-           !absl::c_linear_search(_fresh, id) && _kept.from->Index().Has(id);
+    return _base && (!_attachment.index ||
+                     (!_attachment.fields.empty() &&
+                      !absl::c_linear_search(_attachment.fields, id)));
   }
 
   FieldInverter* Field(field_id id, DictRef dict,
@@ -313,10 +314,9 @@ class SegmentWriter {
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
   std::vector<CopiedRows> _copied_rows;
-  KeptPart _kept;
-  std::span<const field_id> _fresh;
+  std::shared_ptr<const Segment> _base;
+  Attachment _attachment;
   std::string _error;
-  uint64_t _id = 0;
   doc_id_t _docs = 0;
   doc_id_t _batch_first = doc_limits::eof();
   bool _valid = true;

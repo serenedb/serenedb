@@ -165,9 +165,9 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
       }
     }
   }
-  if (const duckdb::InputFile* doc = nullptr;
-      filters.empty() && !terms.empty() &&
-      detail::SharedDoc(terms, field, doc)) {
+  if (filters.empty() && !terms.empty()) {
+    const auto* const doc =
+      detail::DocOf(detail::FieldOf(terms.front(), field));
     const auto docs_count = static_cast<doc_id_t>(segment.Docs());
     if (detail::TakeProbeBitset(terms, doc, docs_count, interrogations)) {
       if constexpr (detail::kScores<Scoring>) {

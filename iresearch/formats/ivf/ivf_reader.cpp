@@ -118,11 +118,10 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
     effort != 0 ? effort
                 : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
                                 tree.Levels() == 1 ? tree.RootSize() : 0);
-  if (!PrepareVectorState(
-        tree, segment.Base().Index().PartOf(opts.ann_id).File(), segment, ctx,
-        opts, nprobe, state, inner, CodebookUse::Search,
-        IvfSearchBeam(nprobe, opts.min_search_fanout,
-                      opts.max_search_fanout))) {
+  if (!PrepareVectorState(tree, *segment.Base().Index().VectorFile(), segment,
+                          ctx, opts, nprobe, state, inner, CodebookUse::Search,
+                          IvfSearchBeam(nprobe, opts.min_search_fanout,
+                                        opts.max_search_fanout))) {
     return QueryBuilder::Empty();
   }
   state.top_k = opts.top_k;
@@ -144,10 +143,9 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   bool inclusive) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  if (!PrepareVectorState(
-        tree, segment.Base().Index().PartOf(opts.ann_id).File(), segment, ctx,
-        opts, std::numeric_limits<uint32_t>::max(), state, inner,
-        CodebookUse::Range)) {
+  if (!PrepareVectorState(tree, *segment.Base().Index().VectorFile(), segment,
+                          ctx, opts, std::numeric_limits<uint32_t>::max(),
+                          state, inner, CodebookUse::Range)) {
     return QueryBuilder::Empty();
   }
 

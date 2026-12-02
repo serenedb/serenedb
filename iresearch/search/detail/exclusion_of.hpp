@@ -50,8 +50,8 @@ bool ExcludeTerms(std::span<const Term> terms,
   if (!filters.empty() || terms.empty()) {
     return false;
   }
-  doc = nullptr;
-  return SharedDoc(terms, field, doc);
+  doc = DocOf(FieldOf(terms.front(), field));
+  return true;
 }
 
 enum class ExcludeForm {
@@ -373,15 +373,10 @@ Result BuildRestExcludes(ExcludeUse use, std::span<const Term> metas,
                          Make&& make) {
   SDB_ASSERT(!metas.empty() || !filters.empty());
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  const duckdb::InputFile* doc = metas.empty() ? SegmentDoc(segment) : nullptr;
-  const bool shared = SharedDoc(metas, field, doc);
+  const auto* const doc = SegmentDoc(segment);
   const ExcludeCosts<Term> costs{metas, costed,     candidates,
                                  span,  docs_count, use};
-  auto form = costs.Probed();
-  if (form == ExcludeForm::Bitset && !shared) {
-    form = ExcludeForm::Window;
-  }
-  switch (form) {
+  switch (costs.Probed()) {
     case ExcludeForm::Probes:
       return BuildExcludeProbes<Result, Input, kConcrete, P>(
         metas, filters, field, segment, candidates, make);
@@ -553,8 +548,7 @@ Result BuildRestWindowExcludes(std::span<const Term> metas,
                                Fold&& fold, Make&& make) {
   SDB_ASSERT(!metas.empty() || !filters.empty());
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  const duckdb::InputFile* doc = metas.empty() ? SegmentDoc(segment) : nullptr;
-  const bool shared = SharedDoc(metas, field, doc);
+  const auto* const doc = SegmentDoc(segment);
   const ExcludeCosts<Term> costs{metas,      costed,     candidates,
                                  candidates, docs_count, ExcludeUse::PerDoc};
   const auto probed = [&]<typename Probe>(auto&& probe) -> Result {
@@ -562,11 +556,7 @@ Result BuildRestWindowExcludes(std::span<const Term> metas,
       std::forward_as_tuple(std::piecewise_construct,
                             std::forward<decltype(probe)>(probe)));
   };
-  auto form = costs.Windowed();
-  if (form == ExcludeForm::Bitset && !shared) {
-    form = ExcludeForm::Window;
-  }
-  switch (form) {
+  switch (costs.Windowed()) {
     case ExcludeForm::Probes:
       return BuildExcludeProbes<Result, void, kConcrete, P>(
         metas, filters, field, segment, candidates, probed);

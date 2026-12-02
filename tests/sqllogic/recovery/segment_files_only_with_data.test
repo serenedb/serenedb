@@ -48,10 +48,6 @@ kind	files
 
 
 statement ok
-SET sdb_faults = 'irs::SegmentFilesPerKind';
-
-
-statement ok
 INSERT INTO sfd_tags SELECT i, 'shared' FROM range(1000, 1010) t(i);
 
 
@@ -65,10 +61,7 @@ FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
 GROUP BY ALL ORDER BY kind;
 ----
 kind	files
-0	2
-col	1
-doc	1
-idx	1
+0	3
 
 
 statement ok

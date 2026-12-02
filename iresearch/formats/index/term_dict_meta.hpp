@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,20 +80,28 @@ struct SpanningBlock {
   uint32_t extra;
 };
 
-struct TermsMeta {
+struct TermsGroup {
+  field_id id = field_limits::invalid();
   uint32_t blocks = 0;
-  uint64_t first_page = 0;
   std::vector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
-  std::vector<FieldHead> fields;
   Section separators;
   uint32_t ordinal_bytes = 1;
 };
 
+struct TermsMeta {
+  std::vector<FieldHead> fields;
+  std::vector<TermsGroup> groups;
+};
+
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in);
 
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept;
+bool PlaceSections(TermsGroup& group, std::span<FieldHead> heads,
+                   uint64_t end) noexcept;
+
+std::span<FieldHead> HeadsOf(std::vector<FieldHead>& fields,
+                             field_id id) noexcept;
 
 }  // namespace irs::term_dict

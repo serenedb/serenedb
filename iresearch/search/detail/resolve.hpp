@@ -100,25 +100,14 @@ struct PhraseHandles {
 };
 
 inline const duckdb::InputFile* SegmentDoc(const SegmentView& segment) {
-  const bool attached = !segment.Base().Files().attached.empty();
-  const duckdb::InputFile* found = nullptr;
   for (const auto id : segment.FieldIds()) {
     for (const auto* reader : segment.Fields(id)) {
-      const auto* doc = reader->Handles().doc;
-      if (!doc) {
-        continue;
-      }
-      if (!attached) {
+      if (const auto* doc = reader->Handles().doc) {
         return doc;
-      }
-      if (!found) {
-        found = doc;
-      } else if (doc->IsMapped() != found->IsMapped()) {
-        return nullptr;
       }
     }
   }
-  return found;
+  return nullptr;
 }
 
 inline bool ResolvePhrase(const TermReader* reader, PhraseHandles& out) {

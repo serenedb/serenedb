@@ -275,18 +275,21 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
 
 constexpr auto kThisBuild = duckdb::StorageVersion::INVALID;
 
-StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index) {
+StoreDelta Added(duckdb::StorageVersion first, duckdb::StorageVersion second) {
   StoreDelta delta;
   auto& added = delta.add.emplace_back();
-  added.files = {.columns = 1,
-                 .index = 2,
-                 .columns_version = columns,
-                 .index_version = index,
-                 .kinds = irs::kColFile | irs::kIdxFile};
-  added.files.sizes[irs::KindIndex(irs::kColFile)] = {.file = 100,
-                                                      .footer = 10};
-  added.files.sizes[irs::KindIndex(irs::kIdxFile)] = {.file = 200,
-                                                      .footer = 20};
+  added.files.id = 1;
+  added.files.files.push_back({
+    .number = 0,
+    .sizes = {.file = 100, .footer = 10},
+    .version = first,
+  });
+  added.files.files.push_back({
+    .number = 7,
+    .sizes = {.file = 200, .footer = 20},
+    .dead = 30,
+    .version = second,
+  });
   added.rows = 5;
   return delta;
 }
@@ -320,7 +323,31 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
   return {};
 }
 
-TEST(SearchLogEntry, APartRecordsItsVersionOnlyWhenItDiffersFromItsFile) {
+TEST(SearchLogEntry, ASegmentFileListRoundTrips) {
+  const sdb::test::FakeBuild build{2, 1, 2};
+  const auto v1 = sdb::test::SdbVersion(1);
+  const auto v2 = sdb::test::SdbVersion(2);
+  const auto delta = Added(v1, v2);
+  const auto files = Replayed(Record(delta), v2);
+  ASSERT_TRUE(files);
+  EXPECT_EQ(*files, delta.add.front().files);
+}
+
+TEST(SearchLogEntry, SegmentFilesOutOfOrderAreCorrupted) {
+  const sdb::test::FakeBuild build{2, 1, 2};
+  for (const uint64_t second : {uint64_t{0}, uint64_t{7}}) {
+    auto delta = Added(kThisBuild, kThisBuild);
+    auto& files = delta.add.front().files.files;
+    files[0].number = 7;
+    files[1].number = second;
+    const auto refusal = Refusal(Record(delta), sdb::test::SdbVersion(2));
+    EXPECT_NE(refusal.find("a segment's files are out of order"),
+              std::string::npos)
+      << refusal;
+  }
+}
+
+TEST(SearchLogEntry, AFileRecordsItsVersionOnlyWhenItDiffersFromTheLog) {
   const sdb::test::FakeBuild build{2, 1, 2};
   const auto v1 = sdb::test::SdbVersion(1);
   const auto v2 = sdb::test::SdbVersion(2);
@@ -331,7 +358,7 @@ TEST(SearchLogEntry, APartRecordsItsVersionOnlyWhenItDiffersFromItsFile) {
   EXPECT_LT(Record(Added(v1, v2)).size(), Record(Added(v1, v1)).size());
 }
 
-TEST(SearchLogEntry, APartWithoutAVersionHasTheVersionOfItsFile) {
+TEST(SearchLogEntry, AFileWithoutAVersionHasTheVersionOfTheLog) {
   const auto v1 = sdb::test::SdbVersion(1);
   std::string record;
   {
@@ -341,11 +368,12 @@ TEST(SearchLogEntry, APartWithoutAVersionHasTheVersionOfItsFile) {
   const sdb::test::FakeBuild next{2, 1, 2};
   const auto files = Replayed(record, v1);
   ASSERT_TRUE(files);
-  EXPECT_EQ(files->columns_version, v1);
-  EXPECT_EQ(files->index_version, v1);
+  ASSERT_EQ(2, files->files.size());
+  EXPECT_EQ(files->files[0].version, v1);
+  EXPECT_EQ(files->files[1].version, v1);
 }
 
-TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
+TEST(SearchLogEntry, AFileKeepsItsVersionWhenANewerBuildRecordsItAgain) {
   const auto v1 = sdb::test::SdbVersion(1);
   const auto v2 = sdb::test::SdbVersion(2);
   std::string record;
@@ -360,53 +388,57 @@ TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
     ASSERT_TRUE(files);
     StoreDelta delta;
     delta.add.push_back({.files = *files, .rows = 5});
-    delta.add.front().files.index = 3;
-    delta.add.front().files.index_version = kThisBuild;
+    delta.add.front().files.files.push_back({
+      .number = 9,
+      .sizes = {.file = 300, .footer = 30},
+      .version = kThisBuild,
+    });
     again = Record(delta);
     const auto read = Replayed(again, v2);
     ASSERT_TRUE(read);
-    EXPECT_EQ(read->columns_version, v1);
-    EXPECT_EQ(read->index_version, v2);
+    ASSERT_EQ(3, read->files.size());
+    EXPECT_EQ(read->files[0].version, v1);
+    EXPECT_EQ(read->files[1].version, v1);
+    EXPECT_EQ(read->files[2].version, v2);
   }
   {
     const sdb::test::FakeBuild newer{2, 2, 2};
     const auto refusal = Refusal(again, v2);
-    EXPECT_NE(refusal.find("the column part of segment 0000000000000001 has "
+    EXPECT_NE(refusal.find("segment file 0000000000000001.0 has "
                            "storage version"),
               std::string::npos)
       << refusal;
   }
 }
 
-TEST(SearchLogEntry, APartIsReadAcrossBuilds) {
+TEST(SearchLogEntry, AFileIsReadAcrossBuilds) {
   for (const auto& c : sdb::test::kVersionCases) {
-    for (const bool column : {true, false}) {
+    for (const bool first : {true, false}) {
       SCOPED_TRACE(
-        absl::StrCat(c.name, column ? ", column part" : ", index part"));
+        absl::StrCat(c.name, first ? ", first file" : ", attached file"));
       const auto data = sdb::test::SdbVersion(c.data);
       const auto readable = sdb::test::SdbVersion(c.newest);
       std::string record;
       {
         const sdb::test::FakeBuild writer{c.data, c.data, c.data};
-        record = Record(column ? Added(kThisBuild, readable)
-                               : Added(readable, kThisBuild));
+        record = Record(first ? Added(kThisBuild, readable)
+                              : Added(readable, kThisBuild));
       }
       const sdb::test::FakeBuild reader{c.written, c.oldest, c.newest};
       if (!c.reads) {
         const auto refusal = Refusal(record, data);
-        EXPECT_NE(refusal.find(absl::StrCat(
-                    column ? "the column part of segment 0000000000000001"
-                           : "the index part of segment 0000000000000002",
-                    " has storage version")),
-                  std::string::npos)
+        EXPECT_NE(
+          refusal.find(absl::StrCat("segment file 0000000000000001.",
+                                    first ? "0" : "7", " has storage version")),
+          std::string::npos)
           << refusal;
         continue;
       }
       const auto files = Replayed(record, data);
       ASSERT_TRUE(files);
-      EXPECT_EQ(column ? files->columns_version : files->index_version, data);
-      EXPECT_EQ(column ? files->index_version : files->columns_version,
-                readable);
+      ASSERT_EQ(2, files->files.size());
+      EXPECT_EQ(files->files[first ? 0 : 1].version, data);
+      EXPECT_EQ(files->files[first ? 1 : 0].version, readable);
     }
   }
 }

@@ -261,6 +261,10 @@ class Store final : public std::enable_shared_from_this<Store>,
     return GetTasksSettings().compaction_floor_segment_bytes.load(
       std::memory_order_relaxed);
   }
+  size_t MaxAttachments() noexcept {
+    return GetTasksSettings().compaction_max_attachments.load(
+      std::memory_order_relaxed);
+  }
   void SyncSegments() const;
   bool RewriteDirtiest();
 
@@ -333,6 +337,9 @@ class Store final : public std::enable_shared_from_this<Store>,
       options.compaction_max_segments_bytes;
     _tasks_settings.compaction_floor_segment_bytes =
       options.compaction_floor_segment_bytes;
+    _tasks_settings.compaction_max_attachments =
+      options.compaction_max_attachments;
+    _tasks_settings.compaction_dead_ratio = options.compaction_dead_ratio;
   }
 
   enum class Scope : uint8_t {

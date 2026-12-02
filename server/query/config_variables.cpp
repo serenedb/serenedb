@@ -1386,6 +1386,44 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      kCompactionMaxAttachmentsSetting,
+      {
+        LogicalTypeId::UINTEGER,
+        "Files a segment of a table holds besides its first, from CREATE "
+        "INDEX and ALTER TABLE on existing rows, before background compaction "
+        "rewrites it into one file. The table's WITH "
+        "(compaction_max_attachments = ...) overrides it. Default 8.",
+        [] {
+          return duckdb::Value::UINTEGER(
+            catalog::InvertedIndexSettings{}.compaction_max_attachments);
+        },
+        RejectZero<"compaction_max_attachments">,
+      },
+    },
+    {
+      kCompactionDeadRatioSetting,
+      {
+        LogicalTypeId::DOUBLE,
+        "Share of the bytes of a segment of a table that later files of the "
+        "segment replaced, at which background compaction rewrites it. The "
+        "table's WITH (compaction_dead_ratio = ...) overrides it. Any value "
+        "in (0, 1]. Default 0.5.",
+        [] {
+          return duckdb::Value::DOUBLE(
+            catalog::InvertedIndexSettings{}.compaction_dead_ratio);
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          const auto ratio = value.GetValue<double>();
+          if (!(ratio > 0.0 && ratio <= 1.0)) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("invalid value for parameter "
+                                    "\"compaction_dead_ratio\": \"",
+                                    value.ToString(), "\""));
+          }
+        },
+      },
+    },
+    {
       "client_encoding",
       {
         LogicalTypeId::VARCHAR,

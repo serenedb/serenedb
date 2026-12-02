@@ -1,7 +1,7 @@
 control substitution on
 
 # CREATE INDEX keeps every whole segment's file and adds a file with only the
-# new index; ALTER keeps both index files and writes only the columns.
+# new index; each ALTER adds a file with only the columns it writes.
 # Deletes and patches made before and after stay, through a log replay and a
 # snapshot.
 
@@ -11,7 +11,8 @@ RESET sdb_faults;
 
 statement ok
 CREATE TABLE prr (id INT PRIMARY KEY, body TEXT, n INT)
-  WITH (compaction_interval = 0, row_group_size = 4096);
+  WITH (compaction_interval = 0, row_group_size = 4096,
+        compaction_floor_segment_bytes = 1);
 
 
 statement ok
@@ -137,7 +138,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+8
 
 
 connection after_log

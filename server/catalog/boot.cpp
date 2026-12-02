@@ -191,7 +191,9 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
             uint64_t id = 0;
             if (!duckdb::FileSystem::IsDirectory(info) &&
                 irs::ParseSegmentId(info.path, id)) {
-              listing.top_segment = std::max(listing.top_segment, id);
+              uint64_t number = 0;
+              irs::ParseSegmentFile(info.path, id, number);
+              listing.top_segment = std::max({listing.top_segment, id, number});
               listing.files.push_back(std::move(info.path));
             }
           },

@@ -53,8 +53,10 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 const Separators& separators, duckdb::ReadStream& in,
+  TermReaderImpl(SegmentIndex& owner, BlockStore& store,
+                 const PostingBases& bases, const FieldHead& head,
+                 bytes_view prefix, const Separators& separators,
+                 duckdb::ReadStream& in,
                  std::span<const TermReaderImpl> levels = {});
 
   SeekTermIterator::ptr iterator() const final;
@@ -115,6 +117,7 @@ class TermReaderImpl final : public TermReader {
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
   const SegmentIndex* _owner;
+  const BlockStore* _store;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;

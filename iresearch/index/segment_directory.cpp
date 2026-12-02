@@ -27,9 +27,9 @@
 namespace irs {
 
 SegmentFileHold::SegmentFileHold(
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t number,
-  uint8_t kinds)
-  : _directory{std::move(directory)}, _number{number}, _kinds{kinds} {
+  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+  SegmentFile file)
+  : _directory{std::move(directory)}, _id{id}, _file{file} {
   if (const auto& released = _directory->Released()) {
     released->Acquire();
   }
@@ -37,8 +37,29 @@ SegmentFileHold::SegmentFileHold(
 
 SegmentFileHold::~SegmentFileHold() {
   if (const auto& released = _directory->Released()) {
-    released->Release(FileName(_number), _kinds);
+    released->Release({Name()});
   }
+}
+
+void SegmentFileHold::Open() const {
+  _once.Call([&] {
+    const auto name = Name();
+    auto input = _directory->Fs().OpenInputFile(
+      _directory->Fs().JoinPath(_directory->Root(), name),
+      duckdb::MappedFileAccess::RANDOM);
+    _meta = format_utils::ReadSegmentFile(*input, name, _file.sizes);
+    _input = std::move(input);
+  });
+}
+
+const duckdb::shared_ptr<duckdb::InputFile>& SegmentFileHold::Input() const {
+  Open();
+  return _input;
+}
+
+const format_utils::SegmentFileMeta& SegmentFileHold::Meta() const {
+  Open();
+  return _meta;
 }
 
 }  // namespace irs

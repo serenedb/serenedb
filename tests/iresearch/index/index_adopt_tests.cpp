@@ -112,7 +112,7 @@ TEST_F(IndexAdoptTest, FlushReportsEveryFlushedSegment) {
   size_t docs = 0;
   for (const auto& [segment, deleted] : flushed) {
     EXPECT_NE(0, segment->Id());
-    EXPECT_NE(0, segment->Files().kinds);
+    EXPECT_FALSE(segment->Files().files.empty());
     docs += segment->Docs();
     for (const auto& file : irs::SegmentFileNames(segment->Files())) {
       EXPECT_TRUE(Exists(file)) << file << " reported but absent";

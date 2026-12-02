@@ -1310,7 +1310,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     return;
   }
 
-  auto& out = index.BlocksOut();
+  auto& out = index.VectorOut(_info.index_id);
   const uint64_t offset = out.Position();
 
   const HnswHeader header{

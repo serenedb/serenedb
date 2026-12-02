@@ -65,8 +65,10 @@ checkpoint_threshold	16.0 MiB	The WAL size threshold at which to automatically t
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
+compaction_dead_ratio	0.5	Share of the bytes of a segment of a table that later files of the segment replaced, at which background compaction rewrites it. The table's WITH (compaction_dead_ratio = ...) overrides it. Any value in (0, 1]. Default 0.5.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
+compaction_max_attachments	8	Files a segment of a table holds besides its first, from CREATE INDEX and ALTER TABLE on existing rows, before background compaction rewrites it into one file. The table's WITH (compaction_max_attachments = ...) overrides it. Default 8.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
@@ -417,8 +419,10 @@ checkpoint_threshold	16.0 MiB	The WAL size threshold at which to automatically t
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
+compaction_dead_ratio	0.5	Share of the bytes of a segment of a table that later files of the segment replaced, at which background compaction rewrites it. The table's WITH (compaction_dead_ratio = ...) overrides it. Any value in (0, 1]. Default 0.5.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
+compaction_max_attachments	8	Files a segment of a table holds besides its first, from CREATE INDEX and ALTER TABLE on existing rows, before background compaction rewrites it into one file. The table's WITH (compaction_max_attachments = ...) overrides it. Default 8.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified

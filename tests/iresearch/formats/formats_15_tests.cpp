@@ -357,6 +357,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   EXPECT_TRUE(scorer);
   irs::PostingsWriter writer;
   irs::PostingMeta posting_meta;
+  dir.Remove(tests::IndexDir::FileOf("segment_name"));
 
   {
     const irs::SegmentNorms no_norms;
@@ -792,13 +793,11 @@ TEST_P(Format15TestCase, AReaderReadsTheBlocksItHintedWithoutTheirPages) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto open = [&](std::string_view ext) {
-    return fs.OpenInputFile(
-      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
-      duckdb::MappedFileAccess::RANDOM);
+  const auto open = [&](irs::StreamKind kind) {
+    return fs.Map(*tests::OpenStream(*dir, "segment_name", kind));
   };
-  const auto pos_in = open(irs::PostingsWriter::kPosExt);
-  const auto doc_in = open(irs::PostingsWriter::kDocExt);
+  const auto pos_in = open(irs::StreamKind::Pos);
+  const auto doc_in = open(irs::StreamKind::Doc);
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
@@ -856,10 +855,8 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto doc_in = fs.OpenInputFile(
-    fs.JoinPath(dir->Root(),
-                irs::FileName("segment_name", irs::PostingsWriter::kDocExt)),
-    duckdb::MappedFileAccess::RANDOM);
+  const auto doc_in =
+    fs.Map(*tests::OpenStream(*dir, "segment_name", irs::StreamKind::Doc));
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
@@ -922,10 +919,8 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   tests::ScriptedFileSystem fs{dir->Fs()};
   irs::PostingsReader scripted;
   scripted.Open({
-    .doc = fs.OpenInputFile(
-      fs.JoinPath(dir->Root(),
-                  irs::FileName("segment_name", irs::PostingsWriter::kDocExt)),
-      duckdb::MappedFileAccess::RANDOM),
+    .doc =
+      fs.Map(*tests::OpenStream(*dir, "segment_name", irs::StreamKind::Doc)),
   });
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
@@ -979,10 +974,8 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto doc_in = fs.OpenInputFile(
-    fs.JoinPath(dir->Root(),
-                irs::FileName("segment_name", irs::PostingsWriter::kDocExt)),
-    duckdb::MappedFileAccess::RANDOM);
+  const auto doc_in =
+    fs.Map(*tests::OpenStream(*dir, "segment_name", irs::StreamKind::Doc));
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
@@ -1056,18 +1049,16 @@ TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
   auto dir = get_directory(*this);
   ASSERT_NE(nullptr, dir);
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto open = [&](std::string_view ext) {
-    return fs.OpenInputFile(
-      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
-      duckdb::MappedFileAccess::RANDOM);
+  const auto open = [&](irs::StreamKind kind) {
+    return fs.Map(*tests::OpenStream(*dir, "segment_name", kind));
   };
   for (size_t blocks = 64;; ++blocks) {
     ASSERT_LT(blocks, 128U);
     const auto docs = GenerateDocs(blocks * block, 8.f, 1.f, 100);
     auto [meta, reader, records] = WriteReadMeta(*dir, docs, &scorer, kPos);
     ASSERT_NE(nullptr, reader);
-    const auto pos_in = open(irs::PostingsWriter::kPosExt);
-    const auto doc_in = open(irs::PostingsWriter::kDocExt);
+    const auto pos_in = open(irs::StreamKind::Pos);
+    const auto doc_in = open(irs::StreamKind::Doc);
     ASSERT_NE(nullptr, fs.mapped);
     auto& doc_pages = *fs.mapped;
     irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
@@ -1120,15 +1111,13 @@ TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto open = [&](std::string_view ext) {
-    return fs.OpenInputFile(
-      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
-      duckdb::MappedFileAccess::RANDOM);
+  const auto open = [&](irs::StreamKind kind) {
+    return fs.Map(*tests::OpenStream(*dir, "segment_name", kind));
   };
-  const auto pos_in = open(irs::PostingsWriter::kPosExt);
+  const auto pos_in = open(irs::StreamKind::Pos);
   ASSERT_NE(nullptr, fs.mapped);
   auto& pos_pages = *fs.mapped;
-  const auto doc_in = open(irs::PostingsWriter::kDocExt);
+  const auto doc_in = open(irs::StreamKind::Doc);
   auto& doc_pages = *fs.mapped;
   irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{
     meta, doc_in.get(), kPos, *pos_in, nullptr};
@@ -1173,15 +1162,13 @@ TEST_P(Format15TestCase, AReaderOfAListWithoutABlockIndexHintsNothing) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  const auto open = [&](std::string_view ext) {
-    return fs.OpenInputFile(
-      fs.JoinPath(dir->Root(), irs::FileName("segment_name", ext)),
-      duckdb::MappedFileAccess::RANDOM);
+  const auto open = [&](irs::StreamKind kind) {
+    return fs.Map(*tests::OpenStream(*dir, "segment_name", kind));
   };
-  const auto pos_in = open(irs::PostingsWriter::kPosExt);
+  const auto pos_in = open(irs::StreamKind::Pos);
   ASSERT_NE(nullptr, fs.mapped);
   auto& pos_pages = *fs.mapped;
-  const auto doc_in = open(irs::PostingsWriter::kDocExt);
+  const auto doc_in = open(irs::StreamKind::Doc);
   auto& doc_pages = *fs.mapped;
   irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{
     meta, doc_in.get(), kPos, *pos_in, nullptr};

@@ -51,13 +51,14 @@ namespace irs::tests {
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 
-// Convenience: construct a new-cs Reader. Returns nullptr if the `.col`
-// file does not exist.
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name);
 
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name);
+SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
+                             std::string_view segment_name,
+                             duckdb::FileSystem& whole);
 uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col);
 
 inline bool NullsInData(const ColumnReader& column) {

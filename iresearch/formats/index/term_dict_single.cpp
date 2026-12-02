@@ -119,7 +119,9 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 
 }  // namespace
 
-SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
+SingleTermReader::SingleTermReader(SegmentIndex& owner,
+                                   const PostingBases& bases,
+                                   const FieldHead& head)
   : _owner{&owner},
     _meta{head.id, head.features},
     _term{ViewCast<byte_type>(std::string_view{head.min})},
@@ -143,7 +145,7 @@ SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
   if (PostingsReader::decode(record.data(), head.features, _single) != size) {
     corrupted();
   }
-  owner.Bases().Apply(_single);
+  bases.Apply(_single);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator() const {

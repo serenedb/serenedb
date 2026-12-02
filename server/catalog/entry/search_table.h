@@ -74,6 +74,8 @@ inline constexpr auto kSearchTableMaintenanceSettings = std::to_array({
   kCompactionMaxSegmentsSetting,
   kCompactionMaxSegmentsBytesSetting,
   kCompactionFloorSegmentBytesSetting,
+  kCompactionMaxAttachmentsSetting,
+  kCompactionDeadRatioSetting,
 });
 
 inline constexpr auto kSearchTableSettings = std::to_array({
@@ -81,6 +83,8 @@ inline constexpr auto kSearchTableSettings = std::to_array({
   kCompactionMaxSegmentsSetting,
   kCompactionMaxSegmentsBytesSetting,
   kCompactionFloorSegmentBytesSetting,
+  kCompactionMaxAttachmentsSetting,
+  kCompactionDeadRatioSetting,
   kRowGroupSizeSetting,
   kSegmentMemoryMaxSetting,
 });
@@ -90,6 +94,8 @@ inline constexpr auto kSearchTableOptions = std::to_array({
   kCompactionMaxSegmentsSetting,
   kCompactionMaxSegmentsBytesSetting,
   kCompactionFloorSegmentBytesSetting,
+  kCompactionMaxAttachmentsSetting,
+  kCompactionDeadRatioSetting,
   kRowGroupSizeSetting,
   kBlockSizeSetting,
   kSegmentMemoryMaxSetting,

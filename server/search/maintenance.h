@@ -36,6 +36,8 @@ struct TasksSettings {
   std::atomic_size_t compaction_max_segments{};
   std::atomic_size_t compaction_max_segments_bytes{};
   std::atomic_size_t compaction_floor_segment_bytes{};
+  std::atomic_size_t compaction_max_attachments{};
+  std::atomic<double> compaction_dead_ratio{};
 };
 
 // Outcome of a best-effort background compaction or cleanup: the *Impl worker

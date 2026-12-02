@@ -85,6 +85,8 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
   tier.max_segments = settings.compaction_max_segments;
   tier.max_segments_bytes = settings.compaction_max_segments_bytes;
   tier.floor_segment_bytes = settings.compaction_floor_segment_bytes;
+  tier.max_attachments = settings.compaction_max_attachments;
+  tier.dead_ratio = settings.compaction_dead_ratio;
   if (small) {
     tier.max_segments_bytes =
       std::max(2 * tier.floor_segment_bytes, tier.max_segments_bytes / 2);

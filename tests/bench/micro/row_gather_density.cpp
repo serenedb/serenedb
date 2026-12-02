@@ -40,10 +40,12 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSegName = "bench_seg";
+constexpr uint64_t kSeg = 1;
 constexpr std::string_view kRoot = "memory://bench";
 constexpr uint64_t kWindow = STANDARD_VECTOR_SIZE;
 constexpr uint64_t kTargetBytes = 48ULL << 20;
@@ -137,7 +139,8 @@ std::string Key(uint64_t i) {
 
 struct Column {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   std::unique_ptr<irs::ReadContext> ctx;
   const irs::ColumnReader* col = nullptr;
   uint64_t windows = 0;
@@ -160,9 +163,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
-  irs::FileSizes sizes;
   {
-    irs::FileTracker tracker{c->fs, kRoot, kSegName};
+    irs::FileTracker tracker{CsDb(), c->fs, kRoot, kSeg};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
     irs::ColumnWriterOptions options;
     options.codec_params.segment_target = SegmentTarget();
@@ -180,12 +182,10 @@ std::unique_ptr<Column> Build(const Shape& shape) {
       cw.Append(pos, v, kWindow);
     }
     writer.Commit(c->windows * kWindow);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    c->segment = ::tests::OpenFinished(tracker, c->windows * kWindow);
   }
   con.Query("SET force_compression = 'auto'");
-  c->reader =
-    std::make_unique<irs::SegmentColumns>(CsDb(), c->fs, kRoot, kSegName, sizes,
-                                          duckdb::MappedFileAccess::SEQUENTIAL);
+  c->reader = &c->segment->Columns();
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);

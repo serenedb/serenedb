@@ -29,7 +29,9 @@
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/formats/column/norms_writer.hpp>
 #include <iresearch/formats/flush_state.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
@@ -86,7 +88,10 @@ class EmptySegment final : private irs::WrittenSegment,
   explicit EmptySegment(irs::doc_id_t docs);
 };
 
-std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);
+std::set<std::string> FilesOf(const irs::SegmentView& segment);
+
+std::shared_ptr<const irs::Segment> OpenFinished(irs::FileTracker& tracker,
+                                                 irs::doc_id_t docs);
 
 class Reader {
  public:
@@ -147,13 +152,29 @@ class IndexDir {
   const std::shared_ptr<irs::ReleasedSegments>& Released() const noexcept {
     return _state->segments->released;
   }
+  static uint64_t IdOf(std::string_view segment) noexcept;
+  static std::string FileOf(std::string_view segment);
   irs::FileTracker& Tracker(std::string_view segment) const;
-  irs::FileSizes Sizes(std::string_view segment, uint8_t kind) const;
-  void Adopt(std::string_view segment, uint8_t kind,
-             irs::FileSizes sizes) const;
-  std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
-  std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
-                                                 irs::WrittenNorms norms) const;
+  irs::FileSizes Sizes(std::string_view segment) const;
+  void Adopt(std::string_view segment, irs::FileSizes sizes) const;
+  irs::format_utils::SegmentFileMeta Meta(std::string_view segment) const;
+  bool HasColumns(std::string_view segment) const;
+  uint64_t FileOffset(std::string_view segment, irs::StreamKey stream,
+                      uint64_t offset) const;
+  std::shared_ptr<const irs::Segment> OpenSegment(
+    std::string_view segment) const;
+  std::shared_ptr<const irs::SegmentIndex> OpenIndex(
+    std::string_view segment) const;
+  std::shared_ptr<const irs::SegmentIndex> CommitNorms(
+    std::string_view segment, const irs::WrittenNorms& norms) const;
+  irs::SegmentNorms OpenNorms(std::string_view segment,
+                              duckdb::FileSystem& whole) const;
+  void RewriteFooter(
+    std::string_view segment,
+    absl::FunctionRef<void(irs::format_utils::SegmentFileMeta&)> mutate) const;
+  irs::ColFooter ColumnMetas(std::string_view segment) const;
+  void RewriteColumns(std::string_view segment,
+                      absl::FunctionRef<void(irs::ColFooter&)> mutate) const;
   size_t RemoveReleased() const;
 
   const std::shared_ptr<const irs::SegmentDirectory>& Directory()
@@ -180,6 +201,8 @@ class IndexDir {
   IndexDir Reopen() const;
 
  private:
+  void Seal(std::string_view name) const;
+
   struct Segments {
     std::shared_ptr<irs::ReleasedSegments> released =
       std::make_shared<irs::ReleasedSegments>();
@@ -205,6 +228,8 @@ class IndexDir {
     absl::Mutex trackers_mutex;
     irs::containers::FlatHashMap<std::string, std::unique_ptr<irs::FileTracker>>
       trackers ABSL_GUARDED_BY(trackers_mutex);
+    irs::containers::FlatHashMap<std::string, irs::FileSizes> sizes
+      ABSL_GUARDED_BY(trackers_mutex);
   };
 
   std::shared_ptr<State> _state;

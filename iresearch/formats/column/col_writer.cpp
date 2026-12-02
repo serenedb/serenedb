@@ -53,7 +53,7 @@ void ColWriter::EnsureOut() {
   if (_out) {
     return;
   }
-  _out = format_utils::PrepareOutput(_tracker, kColFile);
+  _out = _tracker.File().Open({.kind = StreamKind::Col});
   _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_out);
 }
 
@@ -176,19 +176,13 @@ bool ColWriter::Commit(uint64_t target_row,
   for (auto& entry : _columns) {
     footer.columns.push_back(std::move(entry.meta));
   }
-  const auto write = [&](duckdb::BinarySerializer& out) {
-    WriteColMeta(out, footer);
-  };
-  uint32_t footer_len = 0;
-  if (_tracker.UsesFile()) {
-    _tracker.File().SetMeta(kColPart, format_utils::WriteMetaBlob(write));
-  } else {
-    footer_len = format_utils::WriteFooter(*_out, write);
-  }
-  auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
+  auto& file = _tracker.File();
+  file.SetColumns(format_utils::WriteMetaBlob(
+    [&](duckdb::BinarySerializer& out) { WriteColMeta(out, footer); }));
+  file.Close({.kind = StreamKind::Col}, *_out);
   _out.reset();
-  _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
-                                                   std::move(footer));
+  _reader = std::make_shared<const SegmentColumns>(
+    *_db, file.Read({.kind = StreamKind::Col}), std::move(footer));
   _committed = true;
   return true;
 }

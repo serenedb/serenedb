@@ -27,9 +27,12 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/blocking_once.hpp"
 
 namespace irs {
 
@@ -70,7 +73,7 @@ class SegmentDirectory {
 class SegmentFileHold {
  public:
   SegmentFileHold(std::shared_ptr<const SegmentDirectory> directory,
-                  uint64_t number, uint8_t kinds);
+                  uint64_t id, SegmentFile file);
   SegmentFileHold(const SegmentFileHold&) = delete;
   SegmentFileHold& operator=(const SegmentFileHold&) = delete;
   ~SegmentFileHold();
@@ -78,11 +81,20 @@ class SegmentFileHold {
   const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
     return _directory;
   }
+  const SegmentFile& File() const noexcept { return _file; }
+  std::string Name() const { return FileName(_id, _file.number); }
+  const duckdb::shared_ptr<duckdb::InputFile>& Input() const;
+  const format_utils::SegmentFileMeta& Meta() const;
 
  private:
+  void Open() const;
+
   std::shared_ptr<const SegmentDirectory> _directory;
-  uint64_t _number;
-  uint8_t _kinds;
+  uint64_t _id;
+  SegmentFile _file;
+  mutable BlockingOnce _once;
+  mutable duckdb::shared_ptr<duckdb::InputFile> _input;
+  mutable format_utils::SegmentFileMeta _meta;
 };
 
 }  // namespace irs

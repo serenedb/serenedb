@@ -82,8 +82,8 @@ bool ConcreteClauses(std::span<const Term> terms,
       }
     }
   }
-  doc = nullptr;
-  return SharedDoc(terms, field, doc);
+  doc = DocOf(FieldOf(terms.front(), field));
+  return true;
 }
 
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,

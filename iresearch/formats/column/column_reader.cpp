@@ -325,6 +325,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
     .codec = codec.type,
     .shared_offset = m.shared_offset,
     .shared_size = m.shared_size,
+    .base = m.base,
   });
   if (m.byte_size == 0) {
     if (codec.type != COMPRESSION_CONSTANT && codec.type != COMPRESSION_EMPTY)

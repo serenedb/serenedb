@@ -652,7 +652,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
     if (const auto* source_terms = src.reader->Field(id, dict);
         source_terms && field_limits::valid(source_terms->meta().norm)) {
       const auto norm = source_terms->meta().norm;
-      reader = src.reader->Base().Index().NormsOf(norm).Column(norm);
+      reader = src.reader->Base().Index().Norms().Column(norm);
     }
     if (!reader) {
       if (src.alive_count != 0) {
@@ -822,13 +822,9 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
 WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                   const Workers* workers) {
   bool result = false;
-  FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
-                      _directory->Released()};
-  bool one_file = true;
-  SDB_IF_FAILURE("irs::SegmentFilesPerKind") { one_file = false; }
-  if (one_file) {
-    tracker.UseFile(_directory->Db());
-  }
+  FileTracker tracker{
+    _directory->Db(),      _directory->Fs(), _directory->Root(), id, 0,
+    _directory->Released()};
   Finally remove = [&]() noexcept {
     if (!result) [[unlikely]] {
       tracker.Remove();
@@ -876,7 +872,6 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
     return {};
   }
 
-  PostingsInputs postings;
   if (docs != 0) {
     const FlushState state{
       .tracker = tracker,
@@ -893,22 +888,21 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                      KeyedDicts(field_meta_map))) {
       return {};
     }
-    postings = field_writer->TakePostings();
   }
-  auto inputs = idx.Commit(std::move(postings), std::move(norms));
+  idx.Commit(norms);
   if (!progress_callback() || docs == 0) {
     return {};
   }
   WrittenSegment written{
-    .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
-                           std::move(inputs), {}),
+    .segment = OpenWritten(_directory, tracker, docs, nullptr),
   };
-  result = true;
+  result = written.segment != nullptr;
   return written;
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
-  FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id)};
+  FileTracker tracker{_directory->Db(), _directory->Fs(), _directory->Root(),
+                      id};
   const absl::Cleanup remove = [&] { tracker.Remove(); };
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
@@ -941,7 +935,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   }
   return MakePiece(*_directory, tracker, id, docs, std::move(columns),
                    std::move(norms.norms), std::move(index),
-                   field_writer.TakePostings(), nullptr);
+                   field_writer.Postings(), nullptr);
 }
 
 }  // namespace irs

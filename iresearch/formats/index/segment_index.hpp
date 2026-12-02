@@ -45,21 +45,14 @@ namespace irs {
 class CentroidsTree;
 class HnswIndex;
 
-void RebaseIndex(IdxFooter& footer, const SegmentStreams& streams);
-
-IndexInputs OpenIndexPart(duckdb::shared_ptr<duckdb::InputFile> file,
-                          std::string_view blob, const SegmentStreams& streams,
-                          std::string_view filename);
+IdxFooter ReadIdxMeta(duckdb::BinaryDeserializer& in, std::string_view filename,
+                      uint64_t norms_size);
 
 class SegmentIndex final {
  public:
   SegmentIndex();
-  SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-               std::string_view root, std::string_view segment,
-               const SegmentFileSizes& sizes, HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                HnswBases& hnsw);
-  explicit SegmentIndex(std::vector<std::shared_ptr<const SegmentIndex>> parts);
   SegmentIndex(const SegmentIndex&) = delete;
   SegmentIndex& operator=(const SegmentIndex&) = delete;
   ~SegmentIndex();
@@ -71,15 +64,11 @@ class SegmentIndex final {
   }
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
-  const SegmentIndex& PartOf(field_id field) const noexcept;
-  const SegmentNorms& NormsOf(field_id norm) const noexcept;
-  const duckdb::InputFile& File() const noexcept { return *_file; }
-  const PostingsReader& Postings() const noexcept { return _postings; }
-  const PostingBases& Bases() const noexcept { return _bases; }
-  template<typename Self>
-  auto&& Store(this Self&& self) noexcept {
-    return std::forward<Self>(self)._store;
+  const SegmentNorms& Norms() const noexcept { return _norms; }
+  const duckdb::InputFile* VectorFile() const noexcept {
+    return _vectors.get();
   }
+  const PostingsReader& Postings() const noexcept { return _postings; }
 
   PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
@@ -98,11 +87,16 @@ class SegmentIndex final {
   void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, const TermReader& dict);
 
-  duckdb::shared_ptr<duckdb::InputFile> _file;
-  term_dict::BlockStore _store;
-  term_dict::Separators _separators;
+  struct Group {
+    term_dict::BlockStore store;
+    term_dict::Separators separators;
+    PostingBases postings;
+  };
+
+  duckdb::shared_ptr<duckdb::InputFile> _terms;
+  duckdb::shared_ptr<duckdb::InputFile> _vectors;
+  std::deque<Group> _groups;
   PostingsReader _postings;
-  PostingBases _bases;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
   std::deque<term_dict::SingleTermReader> _singles;
@@ -110,8 +104,6 @@ class SegmentIndex final {
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_id;
   std::vector<field_id> _ids;
-  std::vector<std::shared_ptr<const SegmentIndex>> _parts;
-  containers::FlatHashMap<field_id, const SegmentIndex*> _owners;
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
@@ -128,7 +120,7 @@ inline TermPostings::ptr TermReaderImpl::PostingsOf(
 }
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {
-  return _owner->Store();
+  return *_store;
 }
 
 inline uint64_t TermReaderImpl::BlockOffset(size_t block) const noexcept {

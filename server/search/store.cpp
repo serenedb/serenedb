@@ -102,35 +102,34 @@ void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
   }
 }
 
-std::vector<std::string> UnpinnedFiles(
-  const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
+std::vector<std::string> UnpinnedFiles(const std::string& root,
+                                       std::vector<std::string>& released) {
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
-  std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
-    auto names = irs::SegmentFileNames(segment.name, segment.kinds);
+  std::erase_if(released, [&](std::string& name) {
     uint64_t id = 0;
-    if (irs::ParseSegmentId(segment.name, id) &&
-        pins.ParkIfHeld(root, id, names)) {
+    if (irs::ParseSegmentId(name, id) &&
+        pins.ParkIfHeld(root, id, std::span{&name, 1})) {
       return true;
     }
-    absl::c_move(names, std::back_inserter(files));
+    files.push_back(std::move(name));
     return false;
   });
   return files;
 }
 
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
-  auto segments = released.Take();
-  const auto files = UnpinnedFiles(root, segments);
+  auto names = released.Take();
+  auto files = UnpinnedFiles(root, names);
   if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
-    released.Return(std::move(segments));
+    released.Return(std::move(files));
   }
 }
 
 bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment> segments) {
+                    std::vector<std::string> released) {
   auto& fs = catalog::StorageFileSystem();
-  const auto files = UnpinnedFiles(root, segments);
+  const auto files = UnpinnedFiles(root, released);
   SDB_IF_FAILURE("pause_removal_midway") {
     if (!files.empty()) {
       fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
@@ -254,13 +253,11 @@ Store::~Store() {
   _segments.reset();
   if (dropped) {
     catalog::BeginStorageWork();
-    _released->Drop(
-      [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
-        catalog::RemoveStorage(
-          root, [root, segments = std::move(segments)] mutable {
-            return RemoveSegments(root, std::move(segments));
-          });
+    _released->Drop([root = _root](std::vector<std::string> files) noexcept {
+      catalog::RemoveStorage(root, [root, files = std::move(files)] mutable {
+        return RemoveSegments(root, std::move(files));
       });
+    });
   } else {
     _released->Close();
   }
@@ -359,7 +356,7 @@ void Store::Pack() {
   std::vector<uint64_t> laid_out;
   for (const auto& entry : state->entries) {
     const auto& files = entry->segment->Files();
-    if (entry->Piece() || files.kinds == 0) {
+    if (entry->Piece() || files.files.empty()) {
       continue;
     }
     duckdb::vector<std::string> paths;
@@ -898,7 +895,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
       const auto segments = snapshot->Segments();
       if (segments.size() <= target) {
         for (const auto& segment : segments) {
-          if (!segment.Base().Files().attached.empty()) {
+          if (const auto& files = segment.Base().Files();
+              files.Attachments() != 0 || irs::DeadBytes(files) != 0) {
             buckets.push_back({segment.Id()});
           }
         }

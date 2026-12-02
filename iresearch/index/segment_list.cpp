@@ -24,8 +24,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <bit>
-
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -49,34 +47,14 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
   for (const std::string_view line :
        absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     const std::vector<std::string_view> parts = absl::StrSplit(line, ' ');
-    uint32_t kinds = 0;
     auto& segment = segments.emplace_back();
-    if (parts.size() < 4 ||
-        !absl::SimpleAtoi(parts[0], &segment.files.columns) ||
-        !absl::SimpleAtoi(parts[1], &segment.files.index) ||
-        !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
-        !absl::SimpleAtoi(parts[3], &segment.docs) ||
-        parts.size() < 4 + 2 * static_cast<size_t>(std::popcount(kinds)) ||
-        (parts.size() - 4 - 2 * static_cast<size_t>(std::popcount(kinds))) %
-            3 !=
-          0) {
+    if (parts.size() < 5 || (parts.size() - 2) % 3 != 0 ||
+        !absl::SimpleAtoi(parts[0], &segment.files.id) ||
+        !absl::SimpleAtoi(parts[1], &segment.docs)) {
       ThrowMalformed(line);
     }
-    segment.files.kinds = static_cast<uint8_t>(kinds);
-    size_t at = 4;
-    for (size_t kind = 0; kind != kFileKinds; ++kind) {
-      if ((kinds & (1U << kind)) == 0) {
-        continue;
-      }
-      auto& sizes = segment.files.sizes[kind];
-      if (!absl::SimpleAtoi(parts[at], &sizes.file) ||
-          !absl::SimpleAtoi(parts[at + 1], &sizes.footer)) {
-        ThrowMalformed(line);
-      }
-      at += 2;
-    }
-    for (; at != parts.size(); at += 3) {
-      auto& file = segment.files.attached.emplace_back();
+    for (size_t at = 2; at != parts.size(); at += 3) {
+      auto& file = segment.files.files.emplace_back();
       if (!absl::SimpleAtoi(parts[at], &file.number) ||
           !absl::SimpleAtoi(parts[at + 1], &file.sizes.file) ||
           !absl::SimpleAtoi(parts[at + 2], &file.sizes.footer)) {
@@ -91,15 +69,8 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
 
 void AppendSegmentList(std::string& out, const Segment& segment) {
   const auto& files = segment.Files();
-  absl::StrAppend(&out, files.columns, " ", files.index, " ",
-                  static_cast<uint32_t>(files.kinds), " ", segment.Docs());
-  for (size_t kind = 0; kind != kFileKinds; ++kind) {
-    if ((files.kinds & (1U << kind)) != 0) {
-      absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
-                      files.sizes[kind].footer);
-    }
-  }
-  for (const auto& file : files.attached) {
+  absl::StrAppend(&out, files.id, " ", segment.Docs());
+  for (const auto& file : files.files) {
     absl::StrAppend(&out, " ", file.number, " ", file.sizes.file, " ",
                     file.sizes.footer);
   }

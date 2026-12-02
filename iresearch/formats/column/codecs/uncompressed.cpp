@@ -551,7 +551,7 @@ bool ValidEntry(int32_t current, int32_t previous,
 class StringLayout {
  public:
   StringLayout(const ColumnSegment& segment, const_data_ptr_t base)
-    : _ctx{segment.ctx} {
+    : _ctx{segment.ctx}, _base{segment.base} {
     if (segment.size < kDictionaryHeaderSize) [[unlikely]] {
       ThrowCorrupted("uncompressed string", "header exceeds the segment");
     }
@@ -616,10 +616,12 @@ class StringLayout {
     if (block < 0 || block_offset != 0) [[unlikely]] {
       ThrowCorrupted("uncompressed string", "invalid overflow string marker");
     }
-    return _ctx.ReadString(result, block, block_offset);
+    return _ctx.ReadString(
+      result, static_cast<duckdb::block_id_t>(_base + block), block_offset);
   }
 
   ReadContext& _ctx;
+  uint64_t _base;
   const int32_t* _offsets = nullptr;
   const_data_ptr_t _dictionary_end = nullptr;
   uint32_t _dictionary_size = 0;

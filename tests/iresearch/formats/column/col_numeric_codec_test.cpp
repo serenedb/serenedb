@@ -1226,11 +1226,12 @@ TEST_F(ColNumericCodecTest, FrameHeadersWithImpossibleWidthsAreRejected) {
       ASSERT_NE(col, nullptr);
       const auto& block = col->DataBlocks().front();
       ASSERT_EQ(block.codec->type, c.codec);
-      offset = block.file_offset;
+      offset =
+        dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
       size = block.byte_size;
-      sizes = dir.Sizes(kSeg, irs::kColFile);
+      sizes = dir.Sizes(kSeg);
     }
-    const auto file = path / irs::FileName(kSeg, irs::kColFile);
+    const auto file = path / tests::IndexDir::FileOf(kSeg);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -1246,7 +1247,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersWithImpossibleWidthsAreRejected) {
       out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, sizes);
+    dir.Adopt(kSeg, sizes);
     const auto scan = [&] {
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -1278,11 +1279,12 @@ TEST_F(ColNumericCodecTest,
     ASSERT_NE(col, nullptr);
     const auto& block = col->DataBlocks().front();
     ASSERT_EQ(block.codec->type, COMPRESSION_LZ4);
-    offset = block.file_offset;
+    offset =
+      dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
     size = block.byte_size;
-    sizes = dir.Sizes(kSeg, irs::kColFile);
+    sizes = dir.Sizes(kSeg);
   }
-  const auto file = path / irs::FileName(kSeg, irs::kColFile);
+  const auto file = path / tests::IndexDir::FileOf(kSeg);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -1300,7 +1302,7 @@ TEST_F(ColNumericCodecTest,
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   }
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, sizes);
+  dir.Adopt(kSeg, sizes);
   const auto scan = [&] {
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -1347,11 +1349,12 @@ TEST_F(ColNumericCodecTest, FrameHeadersOfBitPackedFloatsAreRejected) {
       ASSERT_NE(col, nullptr);
       const auto& block = col->DataBlocks().front();
       ASSERT_EQ(block.codec->type, codec);
-      offset = block.file_offset;
+      offset =
+        dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
       size = block.byte_size;
-      sizes = dir.Sizes(kSeg, irs::kColFile);
+      sizes = dir.Sizes(kSeg);
     }
-    const auto file = path / irs::FileName(kSeg, irs::kColFile);
+    const auto file = path / tests::IndexDir::FileOf(kSeg);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -1372,7 +1375,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersOfBitPackedFloatsAreRejected) {
       out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, sizes);
+    dir.Adopt(kSeg, sizes);
     const auto scan = [&] {
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -1404,13 +1407,14 @@ TEST_F(ColNumericCodecTest, CorruptedRunCountIsRejected) {
     ASSERT_NE(col, nullptr);
     const auto& block = col->DataBlocks().front();
     ASSERT_TRUE(irs::codecs::IsNumeric(block.codec->type));
-    offset = block.file_offset;
+    offset =
+      dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
     size = block.byte_size;
-    sizes = dir.Sizes(kSeg, irs::kColFile);
+    sizes = dir.Sizes(kSeg);
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg, irs::kColFile);
+  const auto file = path / tests::IndexDir::FileOf(kSeg);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -1428,7 +1432,7 @@ TEST_F(ColNumericCodecTest, CorruptedRunCountIsRejected) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   }
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, sizes);
+  dir.Adopt(kSeg, sizes);
   const auto scan = [&] {
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -1459,13 +1463,14 @@ TEST_F(ColNumericCodecTest, DictBitpackingBaseBeyondTheDictionaryIsRejected) {
     ASSERT_NE(col, nullptr);
     const auto& block = col->DataBlocks().front();
     ASSERT_TRUE(irs::codecs::IsNumeric(block.codec->type));
-    offset = block.file_offset;
+    offset =
+      dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
     size = block.byte_size;
-    sizes = dir.Sizes(kSeg, irs::kColFile);
+    sizes = dir.Sizes(kSeg);
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg, irs::kColFile);
+  const auto file = path / tests::IndexDir::FileOf(kSeg);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -1493,7 +1498,7 @@ TEST_F(ColNumericCodecTest, DictBitpackingBaseBeyondTheDictionaryIsRejected) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   }
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, sizes);
+  dir.Adopt(kSeg, sizes);
   const auto scan = [&] {
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -4227,13 +4232,14 @@ TEST_F(ColNumericCodecTest, CorruptedFrameTableIsRejected) {
     ASSERT_NE(col, nullptr);
     const auto& block = col->DataBlocks().front();
     ASSERT_TRUE(irs::codecs::IsNumeric(block.codec->type));
-    offset = block.file_offset;
+    offset =
+      dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
     size = block.byte_size;
-    sizes = dir.Sizes(kSeg, irs::kColFile);
+    sizes = dir.Sizes(kSeg);
     rows = block.tuple_count;
     block_codec = block.codec->type;
   }
-  const auto file = path / irs::FileName(kSeg, irs::kColFile);
+  const auto file = path / tests::IndexDir::FileOf(kSeg);
   std::string bytes;
   {
     std::ifstream in{file, std::ios::binary};
@@ -4251,7 +4257,7 @@ TEST_F(ColNumericCodecTest, CorruptedFrameTableIsRejected) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   }
   tests::IndexDir dir{Db(), path.string()};
-  dir.Adopt(kSeg, irs::kColFile, sizes);
+  dir.Adopt(kSeg, sizes);
   const auto scan = [&] {
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
@@ -4533,12 +4539,13 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       const auto& block = col->DataBlocks().front();
-      offset = block.file_offset;
+      offset =
+        dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
       size = block.byte_size;
-      sizes = dir.Sizes(kSeg, irs::kColFile);
+      sizes = dir.Sizes(kSeg);
       block_codec = block.codec->type;
     }
-    const auto file = path / irs::FileName(kSeg, irs::kColFile);
+    const auto file = path / tests::IndexDir::FileOf(kSeg);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4557,7 +4564,7 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
       out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, sizes);
+    dir.Adopt(kSeg, sizes);
     const auto read = [&] {
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -4719,11 +4726,12 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
       ASSERT_EQ(col->DataBlocks().size(), 1);
       const auto& block = col->DataBlocks().front();
       ASSERT_EQ(block.codec->type, c.codec);
-      offset = block.file_offset;
+      offset =
+        dir.FileOffset(kSeg, {.kind = irs::StreamKind::Col}, block.file_offset);
       size = block.byte_size;
-      sizes = dir.Sizes(kSeg, irs::kColFile);
+      sizes = dir.Sizes(kSeg);
     }
-    const auto file = path / irs::FileName(kSeg, irs::kColFile);
+    const auto file = path / tests::IndexDir::FileOf(kSeg);
     std::string bytes;
     {
       std::ifstream in{file, std::ios::binary};
@@ -4737,7 +4745,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
       out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     tests::IndexDir dir{Db(), path.string()};
-    dir.Adopt(kSeg, irs::kColFile, sizes);
+    dir.Adopt(kSeg, sizes);
     const auto read = [&] {
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);

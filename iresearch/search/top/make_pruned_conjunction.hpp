@@ -55,10 +55,8 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   if (terms.size() < 2 || uniformity != irs::detail::Terms::Bounded) {
     return {};
   }
-  const duckdb::InputFile* doc = nullptr;
-  if (!irs::detail::SharedDoc(terms, nullptr, doc)) {
-    return {};
-  }
+  const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
+  const auto* const doc = irs::detail::DocOf(lead);
   const auto size = terms.size();
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
@@ -66,7 +64,7 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
     const auto init = [&](auto& leaf, size_t i) {
       const auto& posting = terms[i];
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(!irs::detail::DocOf(own) || irs::detail::DocOf(own) == doc);
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };

@@ -378,7 +378,7 @@ void IvfWriter::Flush(IndexWriter& index) {
   if (!_built) {
     return;
   }
-  auto& out = index.BlocksOut();
+  auto& out = index.VectorOut(_info.index_id);
   const auto tree_span = _result.data.centroids.Serialize(out);
   const uint64_t stats_offset = out.Position();
   _result.qw->Serialize(out);

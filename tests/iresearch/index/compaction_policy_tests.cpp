@@ -101,6 +101,25 @@ void AddSegment(Segments& meta, std::string_view, irs::doc_id_t docs_count,
     tests::MakeSegment(meta.size() + 1, docs_count, live_docs_count, size));
 }
 
+irs::WrittenSegment WriteField(const tests::IndexDir& dir, irs::field_id id,
+                               std::shared_ptr<const irs::Segment> base) {
+  auto session = dir.Session();
+  if (base) {
+    session.Attach(std::move(base),
+                   {.index = true, .fields = std::span{&id, 1}});
+  }
+  for (const auto value : {"a", "b"}) {
+    auto doc = session.Insert();
+    tests::StringField field{"field", value};
+    field.id = id;
+    field.index_features = irs::IndexFeatures::None;
+    EXPECT_TRUE(tests::InsertField(doc, field));
+  }
+  auto written = session.Flush(true).front();
+  session.Abort();
+  return written;
+}
+
 }  // namespace
 
 TEST(CompactionTierTest, MaxCompactSize) {
@@ -1509,24 +1528,49 @@ TEST(CompactionTierTest, SkewedSegments) {
   }
 }
 
+TEST(CompactionTierTest, FoldsSegmentAtTheDeadRatio) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  std::vector<irs::WrittenSegment> segments;
+  for (irs::field_id base = 0; base != 3; ++base) {
+    segments.push_back(WriteField(dir, 100 * (base + 1), nullptr));
+  }
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 1;
+  options.max_attachments = 100;
+  const auto folded = [&] {
+    IndexReaderMock reader{segments};
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader, {});
+    return candidates.size() == 1 && candidates.front() == &reader[0];
+  };
+  options.dead_ratio = 1e-9;
+  EXPECT_FALSE(folded());
+  segments.front() = WriteField(dir, 101, segments.front().segment);
+  EXPECT_EQ(0, irs::DeadBytes(segments.front().segment->Files()));
+  EXPECT_FALSE(folded());
+  segments.front() = WriteField(dir, 100, segments.front().segment);
+  const auto& files = segments.front().segment->Files();
+  ASSERT_EQ(2, files.Attachments());
+  ASSERT_LT(0, files.files.front().dead);
+  EXPECT_EQ(0, files.files[1].dead);
+  EXPECT_EQ(0, files.files[2].dead);
+  const auto ratio = static_cast<double>(irs::DeadBytes(files)) /
+                     static_cast<double>(irs::SegmentBytes(files));
+  options.dead_ratio = ratio * 1.01;
+  EXPECT_FALSE(folded());
+  options.dead_ratio = ratio * 0.99;
+  EXPECT_TRUE(folded());
+  options.max_segments_bytes = segments.front().segment->Bytes() - 1;
+  EXPECT_TRUE(folded());
+}
+
 TEST(CompactionTierTest, FoldsSegmentAtTheAttachmentCap) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  const auto write = [&](irs::field_id id, const irs::Segment* base) {
-    auto session = dir.Session();
-    if (base) {
-      session.Keep(*base, irs::SegmentPart::Both, std::span{&id, 1});
-    }
-    for (const auto value : {"a", "b"}) {
-      auto doc = session.Insert();
-      tests::StringField field{"field", value};
-      field.id = id;
-      field.index_features = irs::IndexFeatures::None;
-      EXPECT_TRUE(tests::InsertField(doc, field));
-    }
-    auto written = session.Flush(true).front();
-    session.Abort();
-    return written;
+  const auto write = [&](irs::field_id id,
+                         std::shared_ptr<const irs::Segment> base) {
+    return WriteField(dir, id, std::move(base));
   };
   std::vector<irs::WrittenSegment> segments;
   for (irs::field_id base = 0; base != 3; ++base) {
@@ -1540,13 +1584,15 @@ TEST(CompactionTierTest, FoldsSegmentAtTheAttachmentCap) {
     irs::index_utils::MakePolicy(options)(candidates, reader, {});
     return candidates.size() == 1 && candidates.front() == &reader[0];
   };
-  for (irs::field_id i = 1; i <= irs::kMaxAttachedFiles; ++i) {
+  const auto id = segments.front().segment->Id();
+  for (irs::field_id i = 1; i <= options.max_attachments; ++i) {
     EXPECT_FALSE(folded()) << i;
-    segments.front() = write(100 + i, segments.front().segment.get());
+    segments.front() = write(100 + i, segments.front().segment);
   }
-  ASSERT_EQ(irs::kMaxAttachedFiles,
-            segments.front().segment->Files().attached.size());
+  ASSERT_EQ(options.max_attachments,
+            segments.front().segment->Files().Attachments());
+  EXPECT_EQ(id, segments.front().segment->Id());
   EXPECT_TRUE(folded());
   options.max_segments_bytes = segments.front().segment->Bytes() - 1;
-  EXPECT_FALSE(folded());
+  EXPECT_TRUE(folded());
 }

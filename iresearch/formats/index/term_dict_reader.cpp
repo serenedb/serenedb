@@ -137,16 +137,18 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
+TermReaderImpl::TermReaderImpl(SegmentIndex& owner, BlockStore& store,
+                               const PostingBases& bases, const FieldHead& head,
                                bytes_view prefix, const Separators& separators,
                                duckdb::ReadStream& in,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
+    _store{&store},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head, prefix, BlocksOf(owner.Store(), head), separators, in},
-    _bases{owner.Bases()},
+    _index{head, prefix, BlocksOf(store, head), separators, in},
+    _bases{bases},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
@@ -156,7 +158,6 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
              " exceeds uint32_t::max");
   _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
-  auto& store = owner.Store();
   const auto corrupted = [&] { Corrupted("record", head.id); };
   SDB_ASSERT(head.term_count > 1);
   if (head.width > kMaxStride) {

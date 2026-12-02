@@ -163,6 +163,14 @@ class ScriptedFileSystem final : public HookFileSystem {
     return mapping;
   }
 
+  duckdb::shared_ptr<duckdb::InputFile> Map(const duckdb::InputFile& file) {
+    irs::bstring bytes(file.GetSize(), 0);
+    file.ReadOnce(0, bytes.data(), bytes.size());
+    auto mapping = duckdb::make_uniq<ScriptedMapping>(std::move(bytes));
+    mapped = mapping.get();
+    return duckdb::make_shared_ptr<duckdb::InputFile>(std::move(mapping));
+  }
+
   ScriptedMapping* mapped = nullptr;
 };
 

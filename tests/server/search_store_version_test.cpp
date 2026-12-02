@@ -131,7 +131,7 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
   const auto reader = dir.Over(fs).Reopen().Read();
   std::set<std::string> columns;
   for (const auto& segment : reader) {
-    columns.merge(::tests::FilesOf(segment, irs::kColPart));
+    columns.merge(::tests::FilesOf(segment));
   }
   const auto version = VersionOf(reader);
   EXPECT_EQ(4, version->Docs());

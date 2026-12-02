@@ -299,7 +299,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
-    ASSERT_NE(0, merged_segment.segment->Files().kinds);
+    ASSERT_FALSE(merged_segment.segment->Files().files.empty());
     ASSERT_EQ(2, merged_segment.segment->Docs());
     ASSERT_EQ(2, merged_segment.View().LiveDocs());
 
@@ -341,7 +341,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress);
     ASSERT_NE(nullptr, merged_segment.segment);
 
-    ASSERT_NE(0, merged_segment.segment->Files().kinds);
+    ASSERT_FALSE(merged_segment.segment->Files().files.empty());
     ASSERT_EQ(2, merged_segment.segment->Docs());
     ASSERT_EQ(2, merged_segment.View().LiveDocs());
 

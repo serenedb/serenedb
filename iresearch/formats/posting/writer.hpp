@@ -171,10 +171,6 @@ struct DocTee {
 
 class PostingsWriter final {
  public:
-  static constexpr std::string_view kDocExt = "doc";
-  static constexpr std::string_view kPosExt = "pos";
-  static constexpr std::string_view kPayExt = "pay";
-
   struct FieldStats {
     bool has_score_bounds;
     doc_id_t docs_count;
@@ -211,11 +207,13 @@ class PostingsWriter final {
             .docs_count = static_cast<doc_id_t>(count)};
   }
 
+  void SetField(field_id field);
   void End();
 
-  PostingsInputs TakeInputs() noexcept { return std::move(_inputs); }
+  PostingsInputs ReadInputs() const;
 
  private:
+  void CloseStreams();
   void AddBlock(const PostingMeta& meta, doc_id_t last);
   void BeginTerm(PostingMeta& meta);
   void EndTerm(PostingMeta& meta);
@@ -237,8 +235,7 @@ class PostingsWriter final {
   void FlushDocBlock(const PostingMeta& meta);
   void BeginDocInTerm(doc_id_t doc, uint32_t freq, PostingMeta& meta,
                       bool has_freq);
-  static duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-    format_utils::LazyOutput& out);
+  static void CloseOutput(format_utils::LazyOutput& out);
 
   uint32_t PosIndex() const noexcept {
     const auto index = _pos_group.Blocks() * pos_limits::kBlockSize + _pos.size;
@@ -277,10 +274,10 @@ class PostingsWriter final {
   bitset _docs;             // Set of all processed documents
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
-  format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
-  format_utils::LazyOutput _pos_out{kPosFile};  // Positions
-  format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
-  PostingsInputs _inputs;
+  format_utils::LazyOutput _doc_out{StreamKind::Doc};
+  format_utils::LazyOutput _pos_out{StreamKind::Pos};
+  format_utils::LazyOutput _pay_out{StreamKind::Pay};
+  FileTracker* _tracker = nullptr;
   DocBuffer _doc;  // Document stream
   PosBuffer _pos;  // Proximity stream
   PayBuffer _pay;  // Payloads and offsets stream
@@ -332,7 +329,10 @@ inline void PostingsWriter::AddBlock(const PostingMeta& meta, doc_id_t last) {
 }
 
 inline void PostingsWriter::Prepare(const FlushState& state) {
-  _inputs = {};
+  _tracker = &state.tracker;
+  _doc_out.SetField(StreamKey{}.field);
+  _pos_out.SetField(StreamKey{}.field);
+  _pay_out.SetField(StreamKey{}.field);
   _doc_out.Prepare(state.tracker);
   _pos_out.Prepare(state.tracker);
   _pay_out.Prepare(state.tracker);
@@ -718,16 +718,14 @@ inline void PostingsWriter::FlushDocBlock(const PostingMeta& meta) {
   AddBlock(meta, _doc.block_last);
 }
 
-inline duckdb::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
-  format_utils::LazyOutput& out) {
-  if (!out.Opened()) {
-    return nullptr;
+inline void PostingsWriter::CloseOutput(format_utils::LazyOutput& out) {
+  if (out.Opened()) {
+    block_io::WriteSlack(out.Get());
+    out.Close();
   }
-  block_io::WriteSlack(out.Get());
-  return out.Close();
 }
 
-inline void PostingsWriter::End() {
+inline void PostingsWriter::CloseStreams() {
   if (_pos.size != 0) {
     FlushTailPos();
   }
@@ -740,9 +738,34 @@ inline void PostingsWriter::End() {
   if (!_pay_group.Empty()) {
     _pay_group.Flush(_pay_out.Get());
   }
-  _inputs.doc = CloseOutput(_doc_out);
-  _inputs.pos = CloseOutput(_pos_out);
-  _inputs.pay = CloseOutput(_pay_out);
+  CloseOutput(_doc_out);
+  CloseOutput(_pos_out);
+  CloseOutput(_pay_out);
+}
+
+inline void PostingsWriter::SetField(field_id field) {
+  if (_doc_out.Key().field == field) {
+    return;
+  }
+  CloseStreams();
+  _doc_out.SetField(field);
+  _pos_out.SetField(field);
+  _pay_out.SetField(field);
+}
+
+inline void PostingsWriter::End() { CloseStreams(); }
+
+inline PostingsInputs PostingsWriter::ReadInputs() const {
+  SDB_ASSERT(_tracker);
+  auto* file = _tracker->OpenedFile();
+  if (!file) {
+    return {};
+  }
+  return {
+    .doc = file->Read(_doc_out.Key()),
+    .pos = file->Read(_pos_out.Key()),
+    .pay = file->Read(_pay_out.Key()),
+  };
 }
 
 IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,

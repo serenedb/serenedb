@@ -23,9 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
+#include <cstdint>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/main/database.hpp>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -121,40 +123,55 @@ ColFooter ReadColMeta(duckdb::DatabaseInstance& db,
   return footer;
 }
 
-std::shared_ptr<const SegmentColumns> OpenColumnsPart(
-  duckdb::DatabaseInstance& db, duckdb::shared_ptr<duckdb::InputFile> file,
-  std::string_view blob, const SegmentStreams& streams) {
-  const auto& col = streams[KindIndex(kColFile)];
-  SDB_ASSERT(col.offset == 0);
-  ColFooter footer;
-  format_utils::ReadMetaBlob(blob, [&](duckdb::BinaryDeserializer& in) {
-    footer = ReadColMeta(db, in, col.size);
-  });
-  return std::make_shared<const SegmentColumns>(db, std::move(file),
-                                                std::move(footer));
+void RebaseColumn(ColumnMeta& meta, uint64_t base) noexcept {
+  const auto rebase = [&](std::vector<ColumnBlockMeta>& blocks) {
+    for (auto& block : blocks) {
+      if (block.byte_size != 0) {
+        block.file_offset += base;
+      }
+      if (block.shared_size != 0) {
+        block.shared_offset += base;
+      }
+      block.base += base;
+    }
+  };
+  rebase(meta.data);
+  rebase(meta.validity);
+  for (auto& child : meta.children) {
+    RebaseColumn(child, base);
+  }
+  for (auto& rg : meta.variant_rgs) {
+    RebaseColumn(*rg.unshredded, base);
+    if (rg.shredded) {
+      RebaseColumn(*rg.shredded, base);
+    }
+  }
 }
 
-SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
-                               duckdb::FileSystem& fs, std::string_view root,
-                               std::string_view segment_name, FileSizes sizes,
-                               duckdb::MappedFileAccess access)
-  : _db{&db},
-    _file{sizes.file != 0
-            ? fs.OpenInputFile(
-                fs.JoinPath(root, FileName(segment_name, kColFile)), access)
-            : nullptr},
-    _ctx{db, _file.get()} {
-  ColFooter footer;
-  if (!_file) {
-    Adopt(std::move(footer));
-    return;
+uint64_t StoredBytes(const ColumnMeta& meta) noexcept {
+  uint64_t bytes = 0;
+  const auto add = [&](const std::vector<ColumnBlockMeta>& blocks) {
+    auto shared = std::numeric_limits<uint64_t>::max();
+    for (const auto& block : blocks) {
+      bytes += block.byte_size;
+      if (block.shared_size != 0 && block.shared_offset != shared) {
+        shared = block.shared_offset;
+        bytes += block.shared_size;
+      }
+    }
+  };
+  add(meta.data);
+  add(meta.validity);
+  for (const auto& child : meta.children) {
+    bytes += StoredBytes(child);
   }
-  format_utils::ReadFooter(
-    *_file, FileName(segment_name, kColFile), sizes,
-    [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
-      footer = ReadColMeta(db, in, data_size);
-    });
-  Adopt(std::move(footer));
+  for (const auto& rg : meta.variant_rgs) {
+    bytes += StoredBytes(*rg.unshredded);
+    if (rg.shredded) {
+      bytes += StoredBytes(*rg.shredded);
+    }
+  }
+  return bytes;
 }
 
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,

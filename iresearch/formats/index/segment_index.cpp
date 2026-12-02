@@ -64,8 +64,10 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 }
 #endif
 
+}  // namespace
+
 IdxFooter ReadIdxMeta(duckdb::BinaryDeserializer& in, std::string_view filename,
-                      uint64_t data_size, uint64_t norms_size) {
+                      uint64_t norms_size) {
   IdxFooter footer;
 #ifndef IRESEARCH_NO_VECTOR
   in.ReadOptionalList(
@@ -105,7 +107,7 @@ IdxFooter ReadIdxMeta(duckdb::BinaryDeserializer& in, std::string_view filename,
 #endif
   in.ReadOptionalObject(kIdxFieldTerms, "terms",
                         [&](duckdb::BinaryDeserializer& terms) {
-                          footer.terms = term_dict::ReadTerms(terms, data_size);
+                          footer.terms = term_dict::ReadTerms(terms);
                         });
   in.ReadOptionalList(
     kIdxFieldNorms, "norms",
@@ -117,147 +119,9 @@ IdxFooter ReadIdxMeta(duckdb::BinaryDeserializer& in, std::string_view filename,
   return footer;
 }
 
-IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
-                        std::string_view filename, FileSizes sizes,
-                        uint64_t norms_size) {
-  IdxFooter footer;
-  format_utils::ReadFooter(
-    file, filename, sizes,
-    [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
-      footer = ReadIdxMeta(in, filename, data_size, norms_size);
-    });
-  return footer;
-}
-
-void RebaseFields(std::vector<term_dict::FieldHead>& heads, uint64_t base) {
-  for (auto& head : heads) {
-    head.index.offset += base;
-    if (head.ivf) {
-      head.ivf->tree += base;
-      head.ivf->stats += base;
-    }
-    RebaseFields(head.levels, base);
-  }
-}
-
-}  // namespace
-
-void RebaseIndex(IdxFooter& footer, const SegmentStreams& streams) {
-  const auto idx = streams[KindIndex(kIdxFile)].offset;
-  SDB_ASSERT(idx % term_dict::kPage == 0);
-#ifndef IRESEARCH_NO_VECTOR
-  for (auto& entry : footer.hnsw) {
-    entry.meta.offset += idx;
-  }
-#endif
-  auto& terms = footer.terms;
-  terms.first_page += idx / term_dict::kPage;
-  terms.blocks_end += idx;
-  terms.separators.offset += idx;
-  RebaseFields(terms.fields, idx);
-  const auto nrm = streams[KindIndex(kNrmFile)].offset;
-  for (auto& spec : footer.norms) {
-    for (auto& region : spec.meta.regions) {
-      if (region.bits != 0) {
-        region.file_offset += nrm;
-      }
-      if (region.exceptions != 0) {
-        region.table_offset += nrm;
-      }
-    }
-  }
-}
-
-IndexInputs OpenIndexPart(duckdb::shared_ptr<duckdb::InputFile> file,
-                          std::string_view blob, const SegmentStreams& streams,
-                          std::string_view filename) {
-  IndexInputs inputs;
-  format_utils::ReadMetaBlob(blob, [&](duckdb::BinaryDeserializer& in) {
-    inputs.footer = ReadIdxMeta(in, filename, streams[KindIndex(kIdxFile)].size,
-                                streams[KindIndex(kNrmFile)].size);
-  });
-  RebaseIndex(inputs.footer, streams);
-  inputs.bases = {
-    .doc = streams[KindIndex(kDocFile)].offset,
-    .pos = streams[KindIndex(kPosFile)].offset,
-    .pay = streams[KindIndex(kPayFile)].offset,
-  };
-  inputs.norms = SegmentNorms{file, inputs.footer.norms};
-  const auto end = [&](uint8_t kind) {
-    return streams[KindIndex(kind)].offset + streams[KindIndex(kind)].size;
-  };
-  const auto present = [&](uint8_t kind) {
-    return streams[KindIndex(kind)].size != 0 ? file : nullptr;
-  };
-  inputs.postings = {
-    .doc = file,
-    .pos = present(kPosFile),
-    .pay = present(kPayFile),
-    .ends = {.doc = end(kDocFile), .pos = end(kPosFile), .pay = end(kPayFile)},
-  };
-  inputs.file = std::move(file);
-  return inputs;
-}
-
-SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                           std::string_view root, std::string_view segment,
-                           const SegmentFileSizes& sizes, HnswBases& hnsw) {
-  const auto open = [&](uint8_t kind) {
-    return sizes[KindIndex(kind)].file == 0
-             ? nullptr
-             : fs.OpenInputFile(fs.JoinPath(root, FileName(segment, kind)),
-                                duckdb::MappedFileAccess::RANDOM);
-  };
-  IndexInputs inputs{
-    .file = open(kIdxFile),
-    .postings =
-      {
-        .doc = open(kDocFile),
-        .pos = open(kPosFile),
-        .pay = open(kPayFile),
-      },
-  };
-  if (inputs.file) {
-    inputs.footer = ReadIdxFooter(*inputs.file, FileName(segment, kIdxFile),
-                                  sizes[KindIndex(kIdxFile)],
-                                  sizes[KindIndex(kNrmFile)].file);
-    inputs.norms = SegmentNorms{open(kNrmFile), inputs.footer.norms};
-  }
-  Adopt(db, std::move(inputs), hnsw);
-}
-
 SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                            HnswBases& hnsw) {
   Adopt(db, std::move(inputs), hnsw);
-}
-
-SegmentIndex::SegmentIndex(
-  std::vector<std::shared_ptr<const SegmentIndex>> parts) {
-  for (auto& part : parts) {
-    if (part->_parts.empty()) {
-      _parts.push_back(std::move(part));
-    } else {
-      _parts.insert(_parts.end(), part->_parts.begin(), part->_parts.end());
-    }
-  }
-  for (const auto& part : _parts | std::views::reverse) {
-    const auto own = [&](field_id id) {
-      return _owners.try_emplace(id, part.get()).second;
-    };
-    for (const auto id : part->_ids) {
-      if (own(id)) {
-        for (const auto* dict : part->Fields(id)) {
-          AddDict(id, *dict);
-        }
-      }
-    }
-#ifndef IRESEARCH_NO_VECTOR
-    for (const auto& [id, hnsw] : part->_hnsw) {
-      own(id);
-    }
-#endif
-  }
-  absl::c_sort(_ids);
 }
 
 SegmentIndex::SegmentIndex() = default;
@@ -266,78 +130,93 @@ SegmentIndex::~SegmentIndex() = default;
 
 void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
                          HnswBases& hnsw) {
-  _bases = inputs.bases;
-  _file = std::move(inputs.file);
+  _terms = std::move(inputs.terms);
+  _vectors = std::move(inputs.vectors);
   OpenNorms(std::move(inputs.norms));
   auto& footer = inputs.footer;
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, meta] : footer.hnsw) {
+    SDB_ENSURE(_vectors, "HNSW of field ", id, " but no vector stream");
     _hnsw.emplace(
-      id, std::make_unique<HnswIndex>(std::move(meta), id, hnsw, *_file));
+      id, std::make_unique<HnswIndex>(std::move(meta), id, hnsw, *_vectors));
   }
 #else
   SDB_ASSERT(footer.hnsw.empty());
 #endif
-  const auto& terms = footer.terms;
-  _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
-  if (!_store.Opened()) {
-    SDB_ENSURE(terms.fields.empty(),
-               "term dictionary: fields but no `.idx` stream");
-    return;
-  }
-  const auto& heads = terms.fields;
-  duckdb::InputFileReader in{_store.Input()};
-  if (!heads.empty()) {
-    _store.Bind(terms);
-    in.Seek(terms.separators.offset);
-    term_dict::ReadArray(in, _separators.offsets);
-    term_dict::ReadArray(in, _separators.arena);
-    _store.Account(term_dict::SeparatorBytes(_separators));
-  }
   OpenPostings(std::move(inputs.postings));
-  _by_id.reserve(heads.size());
-  _dicts.reserve(heads.size());
+  auto& terms = footer.terms;
+  SDB_ASSERT(inputs.bases.size() == terms.groups.size());
+  auto& buffers = duckdb::BufferManager::GetBufferManager(db);
   size_t keyed = 0;
-  for (const auto& head : heads) {
+  for (const auto& head : terms.fields) {
     keyed += head.term_count == 1 ? 0 : 1 + head.levels.size();
   }
   _keyed.reserve(keyed);
+  _by_id.reserve(terms.fields.size());
+  _dicts.reserve(terms.fields.size());
   bstring prefix;
-  uint32_t ordinal = 0;
-  for (const auto& head : heads) {
-    if (head.ivf) {
+  for (size_t g = 0; g != terms.groups.size(); ++g) {
+    const auto& meta = terms.groups[g];
+    const auto& bases = inputs.bases[g];
+    auto& group = _groups.emplace_back();
+    group.postings = bases.postings;
+    const auto heads = term_dict::HeadsOf(terms.fields, meta.id);
+    std::optional<duckdb::InputFileReader> in;
+    if (meta.blocks != 0) {
+      SDB_ENSURE(_terms, "term dictionary of field ", meta.id,
+                 " but no terms stream");
+      group.store.Open(_terms.get(), buffers);
+      group.store.Bind(meta, bases.terms);
+      in.emplace(*_terms);
+      in->Seek(bases.terms + meta.separators.offset);
+      term_dict::ReadArray(*in, group.separators.offsets);
+      term_dict::ReadArray(*in, group.separators.arena);
+      group.store.Account(term_dict::SeparatorBytes(group.separators));
+    }
+    uint32_t ordinal = 0;
+    for (const auto& head : heads) {
+      if (head.ivf) {
 #ifndef IRESEARCH_NO_VECTOR
-      duckdb::InputFileReader body{*_file};
-      body.Seek(head.ivf->tree);
-      auto tree = CentroidsTree::Deserialize(body, head.ivf->root_size);
-      tree.SetQuantStatsOffset(head.ivf->stats);
-      _centroids.emplace(head.id,
-                         std::make_unique<CentroidsTree>(std::move(tree)));
+        SDB_ENSURE(_vectors, "IVF of field ", head.id, " but no vector stream");
+        duckdb::InputFileReader body{*_vectors};
+        body.Seek(head.ivf->tree);
+        auto tree = CentroidsTree::Deserialize(body, head.ivf->root_size);
+        tree.SetQuantStatsOffset(head.ivf->stats);
+        _centroids.emplace(head.id,
+                           std::make_unique<CentroidsTree>(std::move(tree)));
 #else
-      SDB_ASSERT(false);
+        SDB_ASSERT(false);
 #endif
-    }
-    if (head.term_count == 1) {
-      AddDict(head.id, _singles.emplace_back(*this, head));
-      continue;
-    }
-    const uint32_t own = ordinal++;
-    const auto first = _keyed.size();
-    for (const auto& level : head.levels) {
+      }
+      if (head.term_count == 1) {
+        AddDict(head.id, _singles.emplace_back(*this, group.postings, head));
+        continue;
+      }
+      if (!in) {
+        term_dict::Corrupted("dictionary without blocks", head.id);
+      }
+      const uint32_t own = ordinal++;
+      const auto first = _keyed.size();
+      for (const auto& level : head.levels) {
+        prefix.clear();
+        term_dict::AppendOrdinal(prefix, ordinal++, meta.ordinal_bytes);
+        in->Seek(bases.terms + level.index.offset);
+        _keyed.emplace_back(*this, group.store, group.postings, level, prefix,
+                            group.separators, *in);
+      }
+      const std::span<const term_dict::TermReaderImpl> levels{
+        _keyed.data() + first, head.levels.size()};
       prefix.clear();
-      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
-      in.Seek(level.index.offset);
-      _keyed.emplace_back(*this, level, prefix, _separators, in);
+      term_dict::AppendOrdinal(prefix, own, meta.ordinal_bytes);
+      in->Seek(bases.terms + head.index.offset);
+      AddDict(head.id,
+              _keyed.emplace_back(*this, group.store, group.postings, head,
+                                  prefix, group.separators, *in, levels));
     }
-    const std::span<const term_dict::TermReaderImpl> levels{
-      _keyed.data() + first, head.levels.size()};
-    prefix.clear();
-    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
-    in.Seek(head.index.offset);
-    AddDict(head.id,
-            _keyed.emplace_back(*this, head, prefix, _separators, in, levels));
+    if (meta.blocks != 0) {
+      group.store.Finish();
+    }
   }
-  _store.Finish();
 }
 
 void SegmentIndex::AddDict(field_id field, const TermReader& dict) {
@@ -364,10 +243,6 @@ const HnswIndex* SegmentIndex::Hnsw(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  if (!_parts.empty()) {
-    const auto it = _owners.find(field);
-    return it == _owners.end() ? nullptr : it->second->Hnsw(field);
-  }
   const auto it = _hnsw.find(field);
   return it == _hnsw.end() ? nullptr : it->second.get();
 #endif
@@ -378,27 +253,9 @@ const CentroidsTree* SegmentIndex::Centroids(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  if (!_parts.empty()) {
-    const auto it = _owners.find(field);
-    return it == _owners.end() ? nullptr : it->second->Centroids(field);
-  }
   const auto it = _centroids.find(field);
   return it == _centroids.end() ? nullptr : it->second.get();
 #endif
-}
-
-const SegmentIndex& SegmentIndex::PartOf(field_id field) const noexcept {
-  const auto it = _owners.find(field);
-  return it == _owners.end() ? *this : *it->second;
-}
-
-const SegmentNorms& SegmentIndex::NormsOf(field_id norm) const noexcept {
-  for (const auto& part : _parts | std::views::reverse) {
-    if (part->_norms.Column(norm)) {
-      return part->_norms;
-    }
-  }
-  return _norms;
 }
 
 PieceTermReader& SegmentIndex::AddPiece(FieldMeta meta, uint32_t width) {

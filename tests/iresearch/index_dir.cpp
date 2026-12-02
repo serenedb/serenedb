@@ -21,6 +21,7 @@
 #include "index_dir.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database_file_opener.hpp>
@@ -87,12 +88,19 @@ EmptySegment::EmptySegment(irs::doc_id_t docs)
   : irs::WrittenSegment{MakeSegment(0, docs, docs, 0)},
     irs::SegmentView{*segment, nullptr, nullptr, 0} {}
 
-std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds) {
-  auto files = segment.Base().Files();
-  files.kinds = kinds;
-  auto names = irs::SegmentFileNames(files);
+std::set<std::string> FilesOf(const irs::SegmentView& segment) {
+  auto names = irs::SegmentFileNames(segment.Base().Files());
   return {std::make_move_iterator(names.begin()),
           std::make_move_iterator(names.end())};
+}
+
+std::shared_ptr<const irs::Segment> OpenFinished(irs::FileTracker& tracker,
+                                                 irs::doc_id_t docs) {
+  return irs::OpenWritten(
+    std::make_shared<const irs::SegmentDirectory>(
+      tracker.Db(), tracker.Fs(), std::string{tracker.Root()}, nullptr,
+      std::make_shared<irs::HnswBases>(), false),
+    tracker, docs, nullptr);
 }
 
 uint64_t Reader::Docs() const noexcept {
@@ -239,12 +247,30 @@ std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   return irs::format_utils::OpenOutput(Fs(), Root(), name);
 }
 
+void IndexDir::Seal(std::string_view name) const {
+  std::string segment;
+  {
+    absl::MutexLock lock{&_state->trackers_mutex};
+    for (const auto& [key, tracker] : _state->trackers) {
+      if (tracker->Name() == name) {
+        segment = key;
+        break;
+      }
+    }
+  }
+  if (!segment.empty()) {
+    Sizes(segment);
+  }
+}
+
 duckdb::shared_ptr<duckdb::InputFile> IndexDir::Open(
   std::string_view name, duckdb::MappedFileAccess access) const {
+  Seal(name);
   return Fs().OpenInputFile(Fs().JoinPath(Root(), name), access);
 }
 
 irs::bstring IndexDir::ReadWhole(std::string_view name) const {
+  Seal(name);
   return irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, Fs(),
                                       Fs().JoinPath(Root(), name));
 }
@@ -254,6 +280,17 @@ bool IndexDir::Has(std::string_view name) const {
 }
 
 bool IndexDir::Remove(std::string_view name) const {
+  {
+    absl::MutexLock lock{&_state->trackers_mutex};
+    for (auto it = _state->trackers.begin(); it != _state->trackers.end();
+         ++it) {
+      if (it->second->Name() == name) {
+        _state->sizes.erase(it->first);
+        _state->trackers.erase(it);
+        break;
+      }
+    }
+  }
   return Fs().TryRemoveFile(Fs().JoinPath(Root(), name));
 }
 
@@ -285,37 +322,195 @@ std::vector<std::string> IndexDir::Files() const {
   return files;
 }
 
+uint64_t IndexDir::IdOf(std::string_view segment) noexcept {
+  uint64_t hash = 14695981039346656037ULL;
+  for (const auto c : segment) {
+    hash = (hash ^ static_cast<uint8_t>(c)) * 1099511628211ULL;
+  }
+  return (hash >> 1) | (uint64_t{1} << 62);
+}
+
+std::string IndexDir::FileOf(std::string_view segment) {
+  return irs::FileName(IdOf(segment), 0);
+}
+
 irs::FileTracker& IndexDir::Tracker(std::string_view segment) const {
   absl::MutexLock lock{&_state->trackers_mutex};
   auto& tracker = _state->trackers[segment];
   if (!tracker) {
-    tracker = std::make_unique<irs::FileTracker>(Fs(), Root(), segment);
+    tracker =
+      std::make_unique<irs::FileTracker>(Db(), Fs(), Root(), IdOf(segment));
   }
   return *tracker;
 }
 
-irs::FileSizes IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
-  return Tracker(segment).Files()[irs::KindIndex(kind)];
-}
-
-void IndexDir::Adopt(std::string_view segment, uint8_t kind,
-                     irs::FileSizes sizes) const {
+irs::FileSizes IndexDir::Sizes(std::string_view segment) const {
   auto& tracker = Tracker(segment);
-  tracker.Add(kind);
-  tracker.Closed(kind, sizes);
+  absl::MutexLock lock{&_state->trackers_mutex};
+  if (tracker.OpenedFile() && !tracker.Written()) {
+    tracker.Finish();
+    if (tracker.Written()) {
+      tracker.Disown();
+      _state->sizes[segment] = tracker.Sizes();
+    }
+  }
+  const auto it = _state->sizes.find(segment);
+  return it == _state->sizes.end() ? irs::FileSizes{} : it->second;
 }
 
-std::unique_ptr<irs::SegmentIndex> IndexDir::OpenIndex(
+void IndexDir::Adopt(std::string_view segment, irs::FileSizes sizes) const {
+  absl::MutexLock lock{&_state->trackers_mutex};
+  _state->sizes[segment] = sizes;
+}
+
+irs::format_utils::SegmentFileMeta IndexDir::Meta(
   std::string_view segment) const {
-  return std::make_unique<irs::SegmentIndex>(
-    Db(), Fs(), Root(), segment, Tracker(segment).Files(), Directory()->Hnsw());
+  const auto sizes = Sizes(segment);
+  if (sizes.file == 0) {
+    return {};
+  }
+  const auto name = FileOf(segment);
+  return irs::format_utils::ReadSegmentFile(
+    *Open(name, duckdb::MappedFileAccess::RANDOM), name, sizes);
 }
 
-std::unique_ptr<irs::SegmentIndex> IndexDir::CommitNorms(
-  std::string_view segment, irs::WrittenNorms norms) const {
+bool IndexDir::HasColumns(std::string_view segment) const {
+  return !Meta(segment).columns.empty();
+}
+
+uint64_t IndexDir::FileOffset(std::string_view segment, irs::StreamKey stream,
+                              uint64_t offset) const {
+  for (const auto& chunks : Meta(segment).streams) {
+    if (chunks.key == stream) {
+      return chunks.chunks[offset / irs::kChunkBytes] +
+             offset % irs::kChunkBytes;
+    }
+  }
+  SDB_ASSERT(false);
+  return 0;
+}
+
+std::shared_ptr<const irs::Segment> IndexDir::OpenSegment(
+  std::string_view segment) const {
+  const auto sizes = Sizes(segment);
+  if (sizes.file == 0) {
+    return nullptr;
+  }
+  return std::make_shared<const irs::Segment>(
+    Directory(), 0,
+    irs::SegmentFiles{.id = IdOf(segment), .files = {{.sizes = sizes}}});
+}
+
+std::shared_ptr<const irs::SegmentIndex> IndexDir::OpenIndex(
+  std::string_view segment) const {
+  auto opened = OpenSegment(segment);
+  if (!opened) {
+    return std::make_shared<const irs::SegmentIndex>();
+  }
+  const auto* index = &opened->Index();
+  return {std::move(opened), index};
+}
+
+std::shared_ptr<const irs::SegmentIndex> IndexDir::CommitNorms(
+  std::string_view segment, const irs::WrittenNorms& norms) const {
   irs::IndexWriter idx{Tracker(segment)};
-  idx.Commit({}, std::move(norms));
+  idx.Commit(norms);
   return OpenIndex(segment);
+}
+
+irs::SegmentNorms IndexDir::OpenNorms(std::string_view segment,
+                                      duckdb::FileSystem& whole) const {
+  const auto meta = Meta(segment);
+  uint64_t size = 0;
+  for (const auto& stream : meta.streams) {
+    if (stream.key.kind == irs::StreamKind::Nrm) {
+      for (size_t i = 0; i != stream.chunks.size(); ++i) {
+        SDB_ENSURE(stream.chunks[i] == i * irs::kChunkBytes,
+                   "the norms do not lie at the start of their file");
+      }
+      size = stream.size;
+    }
+  }
+  irs::IdxFooter footer;
+  irs::format_utils::ReadMetaBlob(
+    FileOf(segment), meta.index, [&](duckdb::BinaryDeserializer& in) {
+      footer = irs::ReadIdxMeta(in, FileOf(segment), size);
+    });
+  return irs::SegmentNorms{
+    whole.OpenInputFile(whole.JoinPath(Root(), FileOf(segment)),
+                        duckdb::MappedFileAccess::RANDOM),
+    footer.norms};
+}
+
+void IndexDir::RewriteFooter(
+  std::string_view segment,
+  absl::FunctionRef<void(irs::format_utils::SegmentFileMeta&)> mutate) const {
+  const auto sizes = Sizes(segment);
+  const auto name = FileOf(segment);
+  auto meta = Meta(segment);
+  std::string data(sizes.file - sizes.footer - irs::format_utils::kFooterCrcLen,
+                   '\0');
+  {
+    const auto in = Open(name, duckdb::MappedFileAccess::RANDOM);
+    duckdb::InputFileReader reader{*in};
+    reader.ReadData(reinterpret_cast<irs::byte_type*>(data.data()),
+                    data.size());
+  }
+  mutate(meta);
+  const auto staged = absl::StrCat(name, ".footer");
+  uint32_t footer = 0;
+  {
+    auto out = Create(staged);
+    footer = irs::format_utils::WriteSegmentFile(
+      *out, meta.data_crc32c, meta.streams, meta.columns, meta.index);
+    out->Close();
+  }
+  const auto footer_bytes = ReadWhole(staged);
+  Remove(staged);
+  Remove(name);
+  auto out = Create(name);
+  out->WriteData(reinterpret_cast<const irs::byte_type*>(data.data()),
+                 data.size());
+  out->WriteData(footer_bytes.data(), footer_bytes.size());
+  Adopt(segment, {.file = out->Position(), .footer = footer});
+  out->Close();
+}
+
+irs::ColFooter IndexDir::ColumnMetas(std::string_view segment) const {
+  irs::ColFooter footer;
+  const auto meta = Meta(segment);
+  if (meta.columns.empty()) {
+    return footer;
+  }
+  irs::format_utils::ReadMetaBlob(
+    FileOf(segment), meta.columns, [&](duckdb::BinaryDeserializer& in) {
+      in.Set<duckdb::DatabaseInstance&>(Db());
+      in.ReadOptionalList(
+        irs::kColFieldColumns, "columns",
+        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+            footer.columns.emplace_back(irs::DeserializeColumnMeta(obj));
+          });
+        });
+      in.ReadOptionalList(
+        irs::kColFieldRowGroupStarts, "row_group_starts",
+        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+          footer.row_group_starts.push_back(list.ReadElement<uint64_t>());
+        });
+      in.Unset<duckdb::DatabaseInstance>();
+    });
+  return footer;
+}
+
+void IndexDir::RewriteColumns(
+  std::string_view segment,
+  absl::FunctionRef<void(irs::ColFooter&)> mutate) const {
+  auto footer = ColumnMetas(segment);
+  mutate(footer);
+  RewriteFooter(segment, [&](irs::format_utils::SegmentFileMeta& meta) {
+    meta.columns = irs::format_utils::WriteMetaBlob(
+      [&](duckdb::BinarySerializer& out) { irs::WriteColMeta(out, footer); });
+  });
 }
 
 size_t IndexDir::RemoveReleased() const {

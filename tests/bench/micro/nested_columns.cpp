@@ -46,6 +46,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 enum class Shape : uint8_t {
@@ -64,7 +66,7 @@ enum class Shape : uint8_t {
 
 constexpr size_t kShapes = 11;
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSeg = "bench_seg";
+constexpr uint64_t kSeg = 1;
 constexpr std::string_view kRoot = "memory://bench";
 
 uint64_t Rows() {
@@ -208,11 +210,12 @@ struct Seg {
   explicit Seg(Shape shape) : root{SegPath(shape).string()} {}
 
   std::string root;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   const irs::ColumnReader* col = nullptr;
 };
 
-void HashBlocks(const irs::ColumnReader& col, irs::bytes_view file,
+void HashBlocks(const irs::ColumnReader& col, const duckdb::InputFile& file,
                 uint64_t& hash) {
   const auto mix = [&](uint64_t byte) {
     hash = (hash ^ byte) * 0x100000001b3ULL;
@@ -220,8 +223,9 @@ void HashBlocks(const irs::ColumnReader& col, irs::bytes_view file,
   for (const auto& block : col.DataBlocks()) {
     mix(static_cast<uint64_t>(block.codec->type));
     mix(block.tuple_count);
+    const auto pin = file.PinCopy(block.file_offset, block.byte_size);
     for (uint64_t i = 0; i < block.byte_size; ++i) {
-      mix(file[block.file_offset + i]);
+      mix(pin.Ptr()[i]);
     }
   }
   col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
@@ -233,11 +237,8 @@ void PrintHash(Shape shape, const Seg& seg) {
   if (!std::getenv("SDB_BENCH_HASH")) {
     return;
   }
-  const auto file = irs::ReadWhole<irs::bstring>(
-    duckdb::QueryContext{}, duckdb::FileSystem::GetFileSystem(CsDb()),
-    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
-  HashBlocks(*seg.col, file, hash);
+  HashBlocks(*seg.col, *seg.reader->File(), hash);
   std::fprintf(stderr, "hash shape%d %016llx\n", static_cast<int>(shape),
                static_cast<unsigned long long>(hash));
 }
@@ -286,12 +287,10 @@ const Seg& GetSeg(Shape shape) {
   }
   slot = std::make_unique<Seg>(shape);
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
-  irs::FileTracker tracker{fs, slot->root, kSeg};
+  irs::FileTracker tracker{CsDb(), fs, slot->root, kSeg};
   Write(tracker, GetData(shape));
-  slot->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, slot->root, kSeg,
-    tracker.Files()[irs::KindIndex(irs::kColFile)],
-    duckdb::MappedFileAccess::RANDOM);
+  slot->segment = ::tests::OpenFinished(tracker, 0);
+  slot->reader = &slot->segment->Columns();
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {
     std::fprintf(stderr, "column missing\n");
@@ -328,7 +327,7 @@ void WriteSealGap(benchmark::State& state, Shape shape, uint64_t gap) {
   uint64_t bytes = 0;
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
-    irs::FileTracker tracker{fs, kRoot, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, kRoot, kSeg};
     Write(tracker, data, gap);
     bytes = tracker.Bytes();
     benchmark::DoNotOptimize(&fs);
@@ -372,7 +371,7 @@ void Rewrite(benchmark::State& state, Shape shape) {
   uint64_t bytes = 0;
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
-    irs::FileTracker tracker{fs, kRoot, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, seg.col->Type());
     auto st = seg.col->InitScan(ctx);

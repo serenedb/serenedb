@@ -94,6 +94,7 @@ struct ColumnSegment {
     duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
+  uint64_t base = 0;
   SharedScanState* shared_state = nullptr;
 };
 

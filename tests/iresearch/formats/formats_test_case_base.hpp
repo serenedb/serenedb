@@ -119,19 +119,18 @@ class SeekPostingsImpl : public SeekPostings {
   Leaf _leaf;
 };
 
+inline duckdb::shared_ptr<duckdb::InputFile> OpenStream(
+  const IndexDir& dir, std::string_view segment, irs::StreamKind kind) {
+  auto* file = dir.Tracker(segment).OpenedFile();
+  return file ? file->Read({.kind = kind}) : nullptr;
+}
+
 inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
                                         std::string_view segment) {
-  const auto& files = dir.Tracker(segment).Files();
-  const auto open = [&](uint8_t kind) {
-    return files[irs::KindIndex(kind)].file == 0
-             ? nullptr
-             : dir.Open(irs::FileName(segment, kind),
-                        duckdb::MappedFileAccess::RANDOM);
-  };
   return {
-    .doc = open(irs::kDocFile),
-    .pos = open(irs::kPosFile),
-    .pay = open(irs::kPayFile),
+    .doc = OpenStream(dir, segment, irs::StreamKind::Doc),
+    .pos = OpenStream(dir, segment, irs::StreamKind::Pos),
+    .pay = OpenStream(dir, segment, irs::StreamKind::Pay),
   };
 }
 

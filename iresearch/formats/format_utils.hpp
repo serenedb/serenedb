@@ -31,8 +31,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
-#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/store/storage.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace irs::format_utils {
 
@@ -44,6 +47,11 @@ inline constexpr duckdb::field_id_t kMetaFieldPacked =
 inline constexpr duckdb::field_id_t kSegmentFileStreams = 0;
 inline constexpr duckdb::field_id_t kSegmentFileColumns = 1;
 inline constexpr duckdb::field_id_t kSegmentFileIndex = 2;
+
+inline constexpr duckdb::field_id_t kStreamKind = 0;
+inline constexpr duckdb::field_id_t kStreamField = 1;
+inline constexpr duckdb::field_id_t kStreamSize = 2;
+inline constexpr duckdb::field_id_t kStreamChunks = 3;
 
 struct Footer {
   uint64_t data_len = 0;
@@ -63,7 +71,7 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, FooterReader read);
 
 struct SegmentFileMeta {
-  SegmentStreams streams;
+  std::vector<StreamChunks> streams;
   std::string columns;
   std::string index;
   uint32_t data_crc32c = 0;
@@ -71,12 +79,12 @@ struct SegmentFileMeta {
 
 std::string WriteMetaBlob(FooterWriter write);
 
-void ReadMetaBlob(std::string_view blob,
+void ReadMetaBlob(std::string_view name, std::string_view blob,
                   absl::FunctionRef<void(duckdb::BinaryDeserializer&)> read);
 
 uint32_t WriteSegmentFile(duckdb::BufferedFileWriter& out, uint32_t data_crc32c,
-                          const SegmentStreams& streams,
-                          std::span<const std::string> metas);
+                          std::span<const StreamChunks> streams,
+                          std::string_view columns, std::string_view index);
 
 SegmentFileMeta ReadSegmentFile(const duckdb::InputFile& file,
                                 std::string_view name, FileSizes sizes);
@@ -85,25 +93,23 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
                                                        std::string_view name);
 
-std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          uint8_t kind);
-
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind,
-  uint32_t footer);
-
 class LazyOutput {
  public:
-  explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
+  explicit LazyOutput(StreamKind kind) noexcept : _key{.kind = kind} {}
 
   void Prepare(FileTracker& tracker) noexcept {
     SDB_ASSERT(!_out);
     _tracker = &tracker;
   }
+  void SetField(field_id field) noexcept {
+    SDB_ASSERT(!_out);
+    _key.field = field;
+  }
 
+  const StreamKey& Key() const noexcept { return _key; }
   bool Opened() const noexcept { return static_cast<bool>(_out); }
   uint64_t Position() const noexcept { return _out ? _out->Position() : 0; }
 
@@ -114,12 +120,12 @@ class LazyOutput {
     return *_out;
   }
 
-  duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Close();
 
  private:
   void Open();
 
-  uint8_t _kind;
+  StreamKey _key;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
 };

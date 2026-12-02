@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <limits>
 #include <span>
 #include <utility>
@@ -75,26 +73,15 @@ bool CollectConjunctionBuckets(std::span<const Term> terms,
     });
 }
 
-inline bool BucketsDoc(const BitsetBuckets& buckets,
-                       const duckdb::InputFile*& doc) noexcept {
-  return absl::c_all_of(buckets.must,
-                        [&](std::span<const PostingClause> clause) {
-                          return SharedDoc(clause, nullptr, doc);
-                        }) &&
-         SharedDoc(std::span<const PostingClause>{buckets.must_not}, nullptr,
-                   doc);
-}
-
 template<typename Result, typename P = NoPins, typename Term>
 Result MakeConjunctionBitset(std::span<const Term> terms,
                              std::span<const QueryBuilder::ptr> filters,
                              const TermReader* field,
                              const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
-  const duckdb::InputFile* doc = nullptr;
+  const auto* const doc = SegmentDoc(segment);
   BitsetBuckets buckets;
-  if (!CollectConjunctionBuckets(terms, filters, field, buckets) ||
-      !BucketsDoc(buckets, doc)) {
+  if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
     return {};
   }
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
@@ -197,9 +184,8 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
         (!groups.should_filters.empty() && groups.should_fills == nullptr)) {
       return {};
     }
-    const duckdb::InputFile* doc = nullptr;
-    if (!SharedDoc(groups.should, nullptr, doc) ||
-        !TakeBitset<Result>(groups.should, doc, docs_count)) {
+    const auto* const doc = DocOf(FieldOf(groups.should.front(), nullptr));
+    if (!TakeBitset<Result>(groups.should, doc, docs_count)) {
       return {};
     }
     auto buckets = DisjunctionBuckets(groups.should, nullptr);
@@ -214,11 +200,10 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
   }
   SDB_ASSERT(groups.must.size() + groups.must_filters.size() > 1 ||
              !groups.must_not.empty() || !groups.must_not_filters.empty());
-  const duckdb::InputFile* doc = nullptr;
+  const auto* const doc = SegmentDoc(segment);
   BitsetBuckets buckets;
   if (!CollectConjunctionBuckets(groups.must, groups.must_filters, nullptr,
-                                 buckets) ||
-      !BucketsDoc(buckets, doc)) {
+                                 buckets)) {
     return {};
   }
   if (groups.must_not.empty() && groups.must_not_filters.empty()) {
@@ -235,9 +220,6 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
   ExcludeFills fills;
   CollectExcludeBuckets(groups.must_not, split.rest, nullptr, docs_count,
                         buckets, fills);
-  if (!BucketsDoc(buckets, doc)) {
-    return {};
-  }
   if (split.masked) {
     buckets.masked = &segment;
     fills.cost += MaskClauseCost(segment, docs_count).fill;

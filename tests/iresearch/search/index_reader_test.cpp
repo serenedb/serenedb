@@ -108,8 +108,7 @@ TEST(segment_test, open_segment_without_files) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
-  const irs::Segment segment{dir.Directory(), 0,
-                             irs::SegmentFiles{.columns = id, .index = id}};
+  const irs::Segment segment{dir.Directory(), 0, irs::SegmentFiles{.id = id}};
   ASSERT_EQ(0, segment.Docs());
   ASSERT_TRUE(segment.Columns().Columns().empty());
   ASSERT_TRUE(segment.FieldIds().empty());
@@ -127,32 +126,29 @@ TEST(segment_test, writes_only_streams_with_data) {
 
   const auto reader = dir.Read();
   ASSERT_EQ(4, reader.size());
-  EXPECT_EQ(irs::kColPart, reader[0].Base().Files().kinds);
-  for (size_t i = 1; i != reader.size(); ++i) {
-    EXPECT_EQ(irs::kPartFiles, reader[i].Base().Files().kinds) << i;
-  }
+  using Kinds = std::set<irs::StreamKind>;
   const auto streams = [&](const irs::SegmentView& segment) {
     const auto& files = segment.Base().Files();
-    const auto name = *tests::FilesOf(segment, irs::kColPart).begin();
+    EXPECT_EQ(1, files.files.size());
+    const auto name = *tests::FilesOf(segment).begin();
     const auto meta = irs::format_utils::ReadSegmentFile(
       *dir.Open(name, duckdb::MappedFileAccess::NORMAL), name,
-      files.sizes[irs::KindIndex(irs::kColPart)]);
-    uint8_t kinds = 0;
-    for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
-      if (meta.streams[kind].size != 0) {
-        kinds |= static_cast<uint8_t>(1U << kind);
-      }
+      files.files.front().sizes);
+    Kinds kinds;
+    for (const auto& stream : meta.streams) {
+      EXPECT_NE(0, stream.size);
+      kinds.insert(stream.key.kind);
     }
     return kinds;
   };
-  EXPECT_EQ(irs::kColFile, streams(reader[0]));
-  EXPECT_EQ(irs::kColFile | irs::kIdxFile, streams(reader[1]));
-  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kDocFile, streams(reader[2]));
-  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kPosFile, streams(reader[3]));
+  using enum irs::StreamKind;
+  EXPECT_EQ((Kinds{Col}), streams(reader[0]));
+  EXPECT_EQ((Kinds{Col, Terms}), streams(reader[1]));
+  EXPECT_EQ((Kinds{Col, Doc}), streams(reader[2]));
+  EXPECT_EQ((Kinds{Col, Pos, Terms}), streams(reader[3]));
   size_t written = 0;
   for (const auto& segment : reader) {
-    for (const auto& name :
-         tests::FilesOf(segment, segment.Base().Files().kinds)) {
+    for (const auto& name : tests::FilesOf(segment)) {
       EXPECT_TRUE(dir.Has(name)) << name;
       ++written;
     }
@@ -169,7 +165,7 @@ TEST(segment_test, opens_its_file_once_on_first_use) {
   ASSERT_EQ(1, reader.size());
   const auto& written = reader[0];
   const auto files = written.Base().Files();
-  ASSERT_EQ(irs::kPartFiles, files.kinds);
+  ASSERT_EQ(1, files.files.size());
 
   tests::OpenedFiles fs{dir.Fs()};
   const auto segment = Reopen(dir, fs, written, files);
@@ -177,7 +173,7 @@ TEST(segment_test, opens_its_file_once_on_first_use) {
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
   ASSERT_NE(nullptr, segment.Column(kName));
-  EXPECT_EQ(tests::FilesOf(written, irs::kColPart), fs.Take());
+  EXPECT_EQ(tests::FilesOf(written), fs.Take());
 
   const auto* field = segment.Field(kName);
   ASSERT_NE(nullptr, field);
@@ -197,25 +193,23 @@ TEST(segment_test, reads_footers_at_recorded_sizes) {
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
   const auto files = segment.Base().Files();
-  ASSERT_EQ(irs::kPartFiles, files.kinds);
-  const auto name = *tests::FilesOf(segment, irs::kColPart).begin();
-  for (const auto kind : {irs::kColPart, irs::kIdxPart}) {
-    const auto sizes = files.sizes[irs::KindIndex(kind)];
-    EXPECT_EQ(dir.Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize(),
-              sizes.file);
-    EXPECT_LT(0U, sizes.footer);
-    EXPECT_LT(sizes.footer, sizes.file);
-  }
+  ASSERT_EQ(1, files.files.size());
+  const auto name = *tests::FilesOf(segment).begin();
+  const auto sizes = files.files.front().sizes;
+  EXPECT_EQ(dir.Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize(),
+            sizes.file);
+  EXPECT_LT(0U, sizes.footer);
+  EXPECT_LT(sizes.footer, sizes.file);
   EXPECT_EQ("", CorruptionOf(dir, segment, files));
 
   auto longer = files;
-  ++longer.sizes[irs::KindIndex(irs::kColPart)].file;
+  ++longer.files.front().sizes.file;
   const auto size_error = CorruptionOf(dir, segment, longer);
   EXPECT_NE(std::string::npos, size_error.find("but the WAL recorded it as"))
     << size_error;
 
   auto shorter_footer = files;
-  --shorter_footer.sizes[irs::KindIndex(irs::kColPart)].footer;
+  --shorter_footer.files.front().sizes.footer;
   const auto footer_error = CorruptionOf(dir, segment, shorter_footer);
   EXPECT_NE(std::string::npos, footer_error.find("does not match its checksum"))
     << footer_error;
@@ -227,7 +221,7 @@ TEST(segment_test, attaches_new_index_fields_shadowing_older_ones) {
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto before = dir.Read();
   ASSERT_EQ(1, before.size());
-  const auto& base = before[0].Base();
+  const auto& base = *before.Written().front().segment;
   const auto terms = [](const irs::Segment& segment, irs::field_id id) {
     std::vector<std::string> out;
     if (const auto* field = segment.Field(id)) {
@@ -247,9 +241,9 @@ TEST(segment_test, attaches_new_index_fields_shadowing_older_ones) {
        {Round{{kValue}, {"x", "y", "x"}},
         Round{{kValue, kPrefix}, {"p", "q", "p"}}}) {
     auto session = dir.Session();
-    EXPECT_EQ(irs::SegmentPart::Both,
-              session.Keep(written.empty() ? base : *written.back().segment,
-                           irs::SegmentPart::Both, fresh));
+    session.Attach(written.empty() ? before.Written().front().segment
+                                   : written.back().segment,
+                   {.index = true, .fields = fresh});
     for (const auto name : names) {
       auto doc = session.Insert();
       tests::StringField old{"name", name};
@@ -271,23 +265,27 @@ TEST(segment_test, attaches_new_index_fields_shadowing_older_ones) {
 
   const auto& segment = *written.back().segment;
   const auto& files = segment.Files();
-  EXPECT_EQ(base.Files().columns, files.columns);
-  EXPECT_EQ(base.Files().index, files.index);
-  EXPECT_EQ(base.Files().kinds, files.kinds);
-  ASSERT_EQ(2, files.attached.size());
-  EXPECT_EQ(written.front().segment->Files().attached.front(),
-            files.attached.front());
-  EXPECT_LT(base.Id(), files.attached.front().number);
-  EXPECT_LT(files.attached.front().number, files.attached.back().number);
-  EXPECT_EQ(files.attached.back().number, segment.Id());
+  EXPECT_EQ(base.Id(), segment.Id());
+  ASSERT_EQ(3, files.files.size());
+  EXPECT_EQ(base.Files().files.front(), files.files.front());
+  auto first_attached = written.front().segment->Files().files.back();
+  EXPECT_EQ(0, first_attached.dead);
+  EXPECT_LT(0, files.files[1].dead);
+  EXPECT_GT(files.files[1].sizes.file, files.files[1].dead);
+  EXPECT_EQ(0, files.files[2].dead);
+  EXPECT_EQ(files.files[1].dead, irs::DeadBytes(files));
+  first_attached.dead = files.files[1].dead;
+  EXPECT_EQ(first_attached, files.files[1]);
+  EXPECT_LT(files.files[0].number, files.files[1].number);
+  EXPECT_LT(files.files[1].number, files.files[2].number);
   EXPECT_EQ(3, irs::SegmentFileNames(files).size());
   for (const auto& name : irs::SegmentFileNames(files)) {
     EXPECT_TRUE(dir.Has(name)) << name;
   }
   EXPECT_EQ(irs::SegmentBytes(files), segment.Bytes());
-  EXPECT_EQ(base.Bytes() + files.attached.front().sizes.file +
-              files.attached.back().sizes.file,
-            segment.Bytes());
+  EXPECT_EQ(
+    base.Bytes() + files.files[1].sizes.file + files.files[2].sizes.file,
+    segment.Bytes());
 
   const irs::Segment reopened{dir.Directory(), segment.Docs(), files};
   for (const auto* opened : {&segment, &reopened}) {
@@ -301,44 +299,6 @@ TEST(segment_test, attaches_new_index_fields_shadowing_older_ones) {
     ASSERT_NE(nullptr, opened->Column(kName));
   }
 }
-
-#ifdef SDB_FAULT_INJECTION
-TEST(segment_test, reads_segments_of_both_layouts) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-  constexpr auto kPositions =
-    irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
-  {
-    absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-    ASSERT_TRUE(duckdb::FaultPoints::Arm("irs::SegmentFilesPerKind"));
-    CommitNames(dir, {"A", "B", "A"}, kPositions);
-  }
-  CommitNames(dir, {"B", "C", "B"}, kPositions);
-
-  const auto reader = dir.Read();
-  ASSERT_EQ(2, reader.size());
-  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kPosFile,
-            reader[0].Base().Files().kinds);
-  EXPECT_EQ(irs::kPartFiles, reader[1].Base().Files().kinds);
-  for (const auto& written : reader) {
-    const auto segment = Reopen(dir, dir.Fs(), written, written.Base().Files());
-    ASSERT_NE(nullptr, segment.Column(kName));
-    const auto* field = segment.Field(kName);
-    ASSERT_NE(nullptr, field);
-    auto terms = field->iterator();
-    std::vector<size_t> counts;
-    while (terms->next()) {
-      auto docs = ::tests::Docs(terms->postings(kPositions), kPositions);
-      size_t count = 0;
-      while (!irs::doc_limits::eof(docs->Next())) {
-        ++count;
-      }
-      counts.push_back(count);
-    }
-    EXPECT_EQ((std::vector<size_t>{2, 1}), counts);
-  }
-}
-#endif
 
 TEST(segment_test, open) {
   tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),

@@ -1337,10 +1337,23 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
                            : std::make_shared<MovedSegments>();
   const EntryPositions positions{
     entries, {replacement.replaced.begin(), replacement.replaced.end()}};
+  irs::containers::FlatHashSet<uint64_t> swapped;
+  std::erase_if(replacement.added, [&](std::shared_ptr<StoreEntry>& entry) {
+    const auto id = entry->Id();
+    const auto i = positions[id];
+    if (i == entries.size() ||
+        !absl::c_linear_search(replacement.replaced, id)) {
+      return false;
+    }
+    entries[i] = std::move(entry);
+    swapped.insert(id);
+    return true;
+  });
   irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
   auto at = entries.size();
   for (const auto id : replacement.replaced) {
-    if (const auto i = positions[id]; i != entries.size()) {
+    if (const auto i = positions[id];
+        i != entries.size() && !swapped.contains(id)) {
       sources.try_emplace(id, MovedSegment{.tick = tick});
       at = std::min(at, i);
     }

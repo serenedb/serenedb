@@ -67,11 +67,9 @@ struct HnswMeta {
   HnswGraphFrames graph_compression;
 };
 
-inline constexpr std::string_view kIdxFormatExt = "idx";
-
-inline constexpr duckdb::field_id_t kIdxFieldHnsw = 2;
-inline constexpr duckdb::field_id_t kIdxFieldTerms = 3;
-inline constexpr duckdb::field_id_t kIdxFieldNorms = 4;
+inline constexpr duckdb::field_id_t kIdxFieldHnsw = 0;
+inline constexpr duckdb::field_id_t kIdxFieldTerms = 1;
+inline constexpr duckdb::field_id_t kIdxFieldNorms = 2;
 
 inline constexpr duckdb::field_id_t kHnswMetaGraphCompression = 10;
 inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
@@ -96,11 +94,17 @@ struct PostingsInputs {
   PostingEnds ends;
 };
 
+struct FieldBases {
+  uint64_t terms = 0;
+  PostingBases postings;
+};
+
 struct IndexInputs {
-  duckdb::shared_ptr<duckdb::InputFile> file;
+  duckdb::shared_ptr<duckdb::InputFile> terms;
+  duckdb::shared_ptr<duckdb::InputFile> vectors;
   IdxFooter footer;
+  std::vector<FieldBases> bases;
   PostingsInputs postings;
-  PostingBases bases;
   SegmentNorms norms;
 };
 

@@ -13,7 +13,6 @@ from fake_s3 import FakeS3
 from test_tablespaces import _create_secret, _Server, _Store, pytestmark  # noqa: F401
 
 ONE_ROUND_LATENCY = 0.5
-PER_KIND = "irs::SegmentFilesPerKind"
 
 
 def _one_round(log: list[dict], extension: str) -> list[dict]:
@@ -34,10 +33,8 @@ def _rounds(reads: list[dict]) -> int:
     return max(rounds)
 
 
-@pytest.mark.faults
-@pytest.mark.parametrize("per_kind", [False, True])
 def test_cold_top_k_reads_postings_and_columns_in_one_round(
-        tmp_path: Path, per_kind: bool) -> None:
+        tmp_path: Path) -> None:
     location = f"s3://bucket/rounds-{tmp_path.name}"
     segments = 4
     with FakeS3() as fake:
@@ -47,8 +44,6 @@ def test_cold_top_k_reads_postings_and_columns_in_one_round(
             _create_secret(server, _Store(fake.endpoint, "key", "secret",
                                           "bucket"), location)
             with server.connect() as conn:
-                if per_kind:
-                    conn.execute(f"SET sdb_faults = '{PER_KIND}'")
                 conn.execute(
                     "CREATE TEXT SEARCH DICTIONARY words AS "
                     "split_by_non_alpha(case := 'lower') "
@@ -76,10 +71,6 @@ def test_cold_top_k_reads_postings_and_columns_in_one_round(
             server.stop()
     assert sorted(row[0] for row in rows) == [
         i for i in range(segments * 1000) if i % 10 < 2]
-    if per_kind:
-        assert len(_one_round(log, ".doc")) <= segments
-        assert len(_one_round(log, ".col")) == segments
-        return
     reads = sorted((entry for entry in log if entry["key"].endswith(".0")),
                    key=lambda entry: entry["began"])
     assert len({entry["key"] for entry in reads}) == segments, reads
@@ -394,10 +385,7 @@ def test_a_repeated_query_reads_nothing_from_the_store(
     assert reads == []
 
 
-@pytest.mark.faults
-@pytest.mark.parametrize("per_kind", [False, True])
-def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path,
-                                                    per_kind: bool) -> None:
+def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path) -> None:
     location = f"s3://bucket/counts-{tmp_path.name}"
     segments = 4
     with FakeS3() as fake:
@@ -407,8 +395,6 @@ def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path,
             _create_secret(server, _Store(fake.endpoint, "key", "secret",
                                           "bucket"), location)
             with server.connect() as conn:
-                if per_kind:
-                    conn.execute(f"SET sdb_faults = '{PER_KIND}'")
                 conn.execute(
                     "CREATE TEXT SEARCH DICTIONARY words AS "
                     "split_by_non_alpha(case := 'lower') "
@@ -442,24 +428,10 @@ def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path,
             server.stop()
     assert term == segments * 200
     assert phrase == segments * 100
-    if not per_kind:
-        by_file = collections.defaultdict(list)
-        for entry in phrase_log:
-            by_file[entry["key"]].append(entry)
-        assert len(by_file) == segments, phrase_log
-        for reads in by_file.values():
-            assert max(entry["began"] for entry in reads) < min(
-                entry["ended"] for entry in reads), reads
-        return
-    assert not [entry for entry in term_log
-                if entry["key"].endswith((".doc", ".pos"))], term_log
-    by_segment = collections.defaultdict(list)
+    by_file = collections.defaultdict(list)
     for entry in phrase_log:
-        name = entry["key"].rsplit("/", 1)[-1]
-        if name.endswith((".doc", ".pos")):
-            by_segment[name.split(".")[0]].append(entry)
-    assert len(by_segment) == segments, phrase_log
-    for reads in by_segment.values():
-        assert {entry["key"].rsplit(".", 1)[-1] for entry in reads} == {"doc", "pos"}, reads
+        by_file[entry["key"]].append(entry)
+    assert len(by_file) == segments, phrase_log
+    for reads in by_file.values():
         assert max(entry["began"] for entry in reads) < min(
             entry["ended"] for entry in reads), reads

@@ -56,7 +56,7 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
     _writer = std::make_unique<SegmentWriter>(_directory, _options);
   }
   if (_writer->Started()) {
-    if (_hot || _kept) {
+    if (_hot || _attached) {
       return SegmentWriter::Batch{*_writer, batch};
     }
     if (CompatibleFieldOptions(_writer->ActiveFieldOptions(),
@@ -73,8 +73,8 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   return SegmentWriter::Batch{*_writer, batch};
 }
 
-SegmentPart SegmentSession::Keep(const Segment& base, SegmentPart part,
-                                 std::span<const field_id> fresh) {
+void SegmentSession::Attach(std::shared_ptr<const Segment> base,
+                            Attachment attachment) {
   SDB_ASSERT(Valid() && !_hot);
   FlushWriter();
   if (!_writer) {
@@ -82,9 +82,8 @@ SegmentPart SegmentSession::Keep(const Segment& base, SegmentPart part,
   }
   _writer->SetFieldOptions(_field_options);
   _writer->SetDeferredColumns(false);
-  _writer->Start(NextSegmentId(*_ids));
-  _kept = true;
-  return _writer->Keep(base, part, fresh);
+  _writer->Attach(std::move(base), NextSegmentId(*_ids), attachment);
+  _attached = true;
 }
 
 void SegmentSession::CopyRows(const SegmentView& source,
@@ -98,7 +97,7 @@ void SegmentSession::FlushWriter() {
   if (!_writer || !_writer->Started()) {
     return;
   }
-  _kept = false;
+  const bool attached = std::exchange(_attached, false);
   absl::Cleanup clear = [&]() noexcept { _writer->Clear(); };
   if (_writer->Docs() == 0) {
     return;
@@ -108,7 +107,7 @@ void SegmentSession::FlushWriter() {
   }
   auto written = _writer->Flush();
   const auto removed = written.deleted ? written.deleted->Count() : 0;
-  if (written.segment->Docs() != removed) {
+  if (attached || (written.segment && written.segment->Docs() != removed)) {
     _flushed.push_back(std::move(written));
   }
 }
@@ -128,7 +127,7 @@ WrittenSegment SegmentSession::Seal() {
 
 void SegmentSession::Abort() noexcept {
   _flushed.clear();
-  _kept = false;
+  _attached = false;
   if (_writer) {
     _writer->Clear();
   }

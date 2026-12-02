@@ -45,6 +45,8 @@
 #include <string_view>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -173,9 +175,7 @@ struct Data {
   std::vector<bstring> seek;
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
-  irs::SegmentFileSizes files{};
-  irs::HnswBases hnsw;
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::shared_ptr<const irs::Segment> segment;
   const irs::TermReader* field = nullptr;
   std::string error;
 };
@@ -193,7 +193,7 @@ void Write(Data& data) {
   data.root = path.string();
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, data.root, "segment"};
+  irs::FileTracker tracker{db, fs, data.root, 1};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.keys.size(),
@@ -204,17 +204,12 @@ void Write(Data& data) {
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
-  idx.Commit({}, {});
-  data.files = tracker.Files();
+  idx.Commit({});
+  data.segment = ::tests::OpenFinished(
+    tracker, static_cast<irs::doc_id_t>(data.keys.size()));
 }
 
-void Open(Data& data) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
-  data.field = data.fields->Fields(1).front();
-}
+void Open(Data& data) { data.field = data.segment->Fields(1).front(); }
 
 const Data& Load(const std::string& base) {
   static std::unique_ptr<Data> gData;

@@ -56,6 +56,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 enum class Shape {
@@ -76,7 +78,7 @@ uint64_t Rows() {
 }
 
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSeg = "bench_seg";
+constexpr uint64_t kSeg = 1;
 constexpr std::string_view kRoot = "memory://bench";
 
 duckdb::LogicalType TypeOf(Shape s) {
@@ -96,7 +98,8 @@ duckdb::DatabaseInstance& CsDb() {
 
 struct Seg {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
 };
@@ -134,9 +137,8 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   auto seg = std::make_unique<Seg>();
   seg->rows = Rows();
   const auto type = TypeOf(shape);
-  irs::FileSizes sizes;
   {
-    irs::FileTracker tracker{seg->fs, kRoot, kSeg};
+    irs::FileTracker tracker{CsDb(), seg->fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
@@ -150,10 +152,9 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
       pos += take;
     }
     w.Commit(seg->rows);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    seg->segment = ::tests::OpenFinished(tracker, seg->rows);
   }
-  seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), seg->fs, kRoot, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = &seg->segment->Columns();
   seg->col = seg->reader->Column(kField);
   if (seg->col == nullptr) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -267,7 +268,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   const uint64_t n = Rows();
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
-    irs::FileTracker tracker{fs, kRoot, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, kRoot, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;

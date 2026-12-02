@@ -51,6 +51,8 @@
 #include <system_error>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -270,11 +272,12 @@ class TermsReader final : public irs::BasicTermReader {
   bool _ranges;
 };
 
-irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
-                            Ladder ladder, bool ranges, uint64_t rows) {
+std::shared_ptr<const irs::Segment> Write(std::string_view root,
+                                          const Terms& terms, Ladder ladder,
+                                          bool ranges, uint64_t rows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, root, "segment"};
+  irs::FileTracker tracker{db, fs, root, 1};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = rows,
@@ -286,8 +289,8 @@ irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit({}, {});
-  return tracker.Files();
+  idx.Commit({});
+  return ::tests::OpenFinished(tracker, static_cast<irs::doc_id_t>(rows));
 }
 
 std::string MemoryRoot() {
@@ -303,20 +306,12 @@ struct Bytes {
   uint64_t Total() const noexcept { return docs + dict; }
 };
 
-Bytes BytesOf(std::string_view root) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+Bytes BytesOf(const irs::Segment& segment) {
   Bytes bytes;
-  fs.ListFiles(std::string{root},
-               [&](duckdb::OpenFileInfo& info) {
-                 if (!duckdb::FileSystem::IsDirectory(info)) {
-                   (std::string_view{info.path}.ends_with(".doc")
-                      ? bytes.docs
-                      : bytes.dict) +=
-                     fs.OpenInputFile(fs.JoinPath(root, info.path))->GetSize();
-                 }
-               },
-               nullptr, {.strict = true});
+  for (const auto& stream : segment.Holds().front()->Meta().streams) {
+    (stream.key.kind == irs::StreamKind::Doc ? bytes.docs : bytes.dict) +=
+      stream.size;
+  }
   return bytes;
 }
 
@@ -409,9 +404,7 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::SegmentFileSizes files{};
-  irs::HnswBases hnsw;
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::shared_ptr<const irs::Segment> segment;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
   std::string error;
@@ -439,9 +432,9 @@ double Levels(const Data& data) {
 
 irs::TermPostings::ptr OpenDocs(const Data& data,
                                 const irs::PostingMeta& meta) {
-  return data.fields->Postings().Postings(data.field->meta().index_features,
-                                          irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+  return data.segment->Index().Postings().Postings(
+    data.field->meta().index_features, irs::IndexFeatures::None, meta,
+    data.field->HasScoreBounds());
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -518,12 +511,8 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  data.files = Write(data.root, data.terms, data.ladder, true, data.rows);
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
-  data.field = data.fields->Fields(1).front();
+  data.segment = Write(data.root, data.terms, data.ladder, true, data.rows);
+  data.field = data.segment->Fields(1).front();
   data.error = Validate(data);
 }
 
@@ -623,16 +612,16 @@ void Build(benchmark::State& state, const Shape& shape, Ladder ladder) {
     fs.RemoveDirectory(root);
   }
   const auto root = MemoryRoot();
-  Write(root, data.terms, ladder, true, data.rows);
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * data.rows));
   state.counters["terms"] = static_cast<double>(data.terms.keys.size());
   state.counters["postings"] = static_cast<double>(data.terms.docs.size());
-  const auto bytes = BytesOf(root);
+  const auto bytes = BytesOf(*Write(root, data.terms, ladder, true, data.rows));
   CountBytes(state, bytes);
   const auto plain = MemoryRoot();
-  Write(plain, data.terms, ladder, false, data.rows);
-  state.counters["range_bytes"] = static_cast<double>(bytes.Total()) -
-                                  static_cast<double>(BytesOf(plain).Total());
+  state.counters["range_bytes"] =
+    static_cast<double>(bytes.Total()) -
+    static_cast<double>(
+      BytesOf(*Write(plain, data.terms, ladder, false, data.rows)).Total());
   fs.RemoveDirectory(root);
   fs.RemoveDirectory(plain);
   state.counters["levels"] = Levels(data);
@@ -741,7 +730,7 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
     static_cast<double>(state.iterations()) * per_query,
     benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
   state.counters["levels"] = Levels(data);
-  CountBytes(state, BytesOf(data.root));
+  CountBytes(state, BytesOf(*data.segment));
   state.SetLabel(absl::StrJoin(data.shifts, ","));
 }
 

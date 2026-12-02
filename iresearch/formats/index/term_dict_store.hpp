@@ -46,7 +46,7 @@ class BlockStore {
   BlockStore& operator=(const BlockStore&) = delete;
 
   void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
-  void Bind(const TermsMeta& terms);
+  void Bind(const TermsGroup& group, uint64_t base);
   void Finish();
   void Account(uint64_t bytes) {
     if (bytes != 0) {

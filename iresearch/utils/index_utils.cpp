@@ -44,7 +44,7 @@ SegmentInfo Info(const SegmentView& segment) noexcept {
     .id = segment.Id(),
     .docs_count = segment.Docs(),
     .live_docs_count = segment.LiveDocs(),
-    .byte_size = segment.Base().Bytes(),
+    .byte_size = segment.Base().Bytes() - DeadBytes(segment.Base().Files()),
   };
 }
 
@@ -349,12 +349,14 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
   const auto min_score = options.min_score;
   const auto min_singleton_removals = options.min_singleton_removals;
   const auto max_largest_share = options.max_largest_share;
+  const auto max_attachments = std::max<size_t>(1, options.max_attachments);
+  const auto dead_ratio = options.dead_ratio;
 
   return [max_segments_per_tier, min_segments_per_tier, floor_segment_bytes,
           max_segments_bytes, min_score, min_singleton_removals,
-          max_largest_share](Compaction& candidates,
-                             std::span<const SegmentView> reader,
-                             const CompactingSegments& compacting_segments) {
+          max_largest_share, max_attachments, dead_ratio](
+           Compaction& candidates, std::span<const SegmentView> reader,
+           const CompactingSegments& compacting_segments) {
     // total number of documents in index
     size_t total_docs_count = 0;
     // total number of live documents in index
@@ -379,10 +381,14 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
         total_docs_count += meta.live_docs_count;
         continue;
       }
-      if (sub_reader.Base().Files().attached.size() >= kMaxAttachedFiles &&
-          sub_reader.Base().Bytes() <= max_segments_bytes) {
-        candidates.emplace_back(&sub_reader);
-        return;
+      if (const auto& files = sub_reader.Base().Files();
+          files.Attachments() >= max_attachments ||
+          static_cast<double>(DeadBytes(files)) >=
+            dead_ratio * static_cast<double>(SegmentBytes(files))) {
+        if (DeadBytes(files) != 0 || files.Attachments() != 0) {
+          candidates.emplace_back(&sub_reader);
+          return;
+        }
       }
       total_docs_count += meta.docs_count;
       sorted_segments.emplace_back(sub_reader);

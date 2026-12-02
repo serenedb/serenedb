@@ -59,10 +59,12 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSegName = "bench_seg";
+constexpr uint64_t kSeg = 1;
 constexpr std::string_view kRoot = "memory://bench";
 
 duckdb::DatabaseInstance& CsDb() {
@@ -95,7 +97,8 @@ constexpr Shape kShapes[] = {
 // One opened block of ~W rows plus everything keeping it alive.
 struct Blk {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   std::unique_ptr<irs::ReadContext> ctx;
   std::unique_ptr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
@@ -114,9 +117,8 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
     std::abort();
   }
   const auto col_type = qr->GetTypes()[0];
-  irs::FileSizes sizes;
   {
-    irs::FileTracker tracker{blk->fs, kRoot, kSegName};
+    irs::FileTracker tracker{CsDb(), blk->fs, kRoot, kSeg};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw = writer.OpenColumn(kField, col_type);
     uint64_t pos = 0;
@@ -130,11 +132,9 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       pos += take;
     }
     writer.Commit(w);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    blk->segment = ::tests::OpenFinished(tracker, w);
   }
-  blk->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), blk->fs, kRoot, kSegName, sizes,
-    duckdb::MappedFileAccess::SEQUENTIAL);
+  blk->reader = &blk->segment->Columns();
   const auto* col = blk->reader->Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "BuildBlk(%s): column missing\n", shape.name);

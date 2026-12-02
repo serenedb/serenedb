@@ -2306,13 +2306,19 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
       EXPECT_EQ(kTextFeatures, text->meta().index_features & kTextFeatures);
     }
     const auto& files = segment.Base().Files();
-    const auto name = irs::FileName(irs::FileName(files.index), irs::kPartExt);
-    const auto streams = irs::format_utils::ReadSegmentFile(
-                           *dir.Open(name, duckdb::MappedFileAccess::NORMAL),
-                           name, files.sizes[irs::KindIndex(irs::kIdxPart)])
-                           .streams;
-    EXPECT_EQ(text_tokens, streams[irs::KindIndex(irs::kPosFile)].size != 0);
-    EXPECT_EQ(text_tokens, streams[irs::KindIndex(irs::kPayFile)].size != 0);
+    const auto& file = files.files.front();
+    const auto name = irs::FileName(files.id, file.number);
+    const auto streams =
+      irs::format_utils::ReadSegmentFile(
+        *dir.Open(name, duckdb::MappedFileAccess::NORMAL), name, file.sizes)
+        .streams;
+    const auto has = [&](irs::StreamKind kind) {
+      return absl::c_any_of(streams, [&](const irs::StreamChunks& stream) {
+        return stream.key.kind == kind;
+      });
+    };
+    EXPECT_EQ(text_tokens, has(irs::StreamKind::Pos));
+    EXPECT_EQ(text_tokens, has(irs::StreamKind::Pay));
   };
 
   run_case(false);

@@ -81,20 +81,23 @@ void BlockStore::Finish() {
   }
 }
 
-void BlockStore::Bind(const TermsMeta& terms) {
-  _block_count = terms.blocks;
-  _first_page = terms.first_page;
-  _blocks_end = terms.blocks_end;
+void BlockStore::Bind(const TermsGroup& group, uint64_t base) {
+  SDB_ASSERT(base % kPage == 0);
+  _block_count = group.blocks;
+  _first_page = base / kPage;
+  _blocks_end = base + group.blocks_end;
   const auto blocks = _block_count;
-  SDB_ASSERT(_blocks_end <= _in->GetSize());
-  if (terms.spans.size() > blocks) {
+  if (_blocks_end > _in->GetSize()) {
     Corrupted("block directory");
   }
-  if (!terms.spans.empty()) {
+  if (group.spans.size() > blocks) {
+    Corrupted("block directory");
+  }
+  if (!group.spans.empty()) {
     _pages.resize(size_t{blocks} + 1);
     uint64_t extra = 0;
     uint32_t next = 0;
-    for (const auto& span : terms.spans) {
+    for (const auto& span : group.spans) {
       if (span.extra == 0 || span.block >= blocks || span.block < next) {
         Corrupted("block directory");
       }

@@ -44,8 +44,7 @@ class SegmentSession {
   bool Valid() const noexcept { return static_cast<bool>(_ids); }
 
   SegmentWriter::Batch Insert(doc_id_t batch = 1);
-  SegmentPart Keep(const Segment& base, SegmentPart part,
-                   std::span<const field_id> fresh);
+  void Attach(std::shared_ptr<const Segment> base, Attachment attachment);
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
   std::span<const WrittenSegment> Flush(bool sync);
@@ -71,7 +70,7 @@ class SegmentSession {
   std::shared_ptr<const IndexFieldOptions> _field_options;
   uint64_t _hot_id = 0;
   bool _hot = false;
-  bool _kept = false;
+  bool _attached = false;
 };
 
 }  // namespace irs

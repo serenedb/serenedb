@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -76,7 +78,7 @@ uint64_t Rows() {
 }
 
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSeg = "point_seg";
+constexpr uint64_t kSeg = 1;
 constexpr size_t kSample = 1 << 17;
 constexpr size_t kColdRows = 2048;
 
@@ -256,7 +258,8 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -273,9 +276,8 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
-  irs::FileSizes sizes;
   {
-    irs::FileTracker tracker{fs, root, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
     auto& cw =
       w.OpenColumn(kField, type,
@@ -292,10 +294,9 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    seg->segment = ::tests::OpenFinished(tracker, rows);
   }
-  seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = &seg->segment->Columns();
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");

@@ -87,6 +87,7 @@ struct ColumnBlockMeta {
   const codecs::Codec* codec = nullptr;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
+  uint64_t base = 0;
 };
 
 struct ColumnMeta;

@@ -44,6 +44,8 @@ struct InvertedIndexSettings {
   uint32_t compaction_max_segments{10};
   uint64_t compaction_max_segments_bytes{5368709120};
   uint64_t compaction_floor_segment_bytes{2097152};
+  uint32_t compaction_max_attachments{8};
+  double compaction_dead_ratio{0.5};
 
   bool operator==(const InvertedIndexSettings& rhs) const = default;
 };

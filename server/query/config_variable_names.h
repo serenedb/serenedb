@@ -43,6 +43,10 @@ inline constexpr std::string_view kCompactionMaxSegmentsBytesSetting =
   "compaction_max_segments_bytes";
 inline constexpr std::string_view kCompactionFloorSegmentBytesSetting =
   "compaction_floor_segment_bytes";
+inline constexpr std::string_view kCompactionMaxAttachmentsSetting =
+  "compaction_max_attachments";
+inline constexpr std::string_view kCompactionDeadRatioSetting =
+  "compaction_dead_ratio";
 inline constexpr std::string_view kWalReceiverTimeoutSetting =
   "wal_receiver_timeout";
 inline constexpr std::string_view kWalReceiverStatusIntervalSetting =

@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -225,12 +223,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       return {};
     }
   }
-  const duckdb::InputFile* doc = nullptr;
-  if (!absl::c_all_of(clauses, [&](const NestedClause& clause) {
-        return irs::detail::SharedDoc(std::span{clause.terms}, nullptr, doc);
-      })) {
-    return {};
-  }
+  const auto* const doc = irs::detail::DocOf(
+    irs::detail::FieldOf(clauses.front().terms.front(), nullptr));
   const bool posting_lead = clauses.front().terms.size() == 1;
   const auto size = clauses.size();
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
@@ -242,7 +236,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     const auto prepare = [&](auto& leaf,
                              const irs::detail::PostingClause& posting) {
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(!irs::detail::DocOf(own) || irs::detail::DocOf(own) == doc);
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
@@ -318,7 +312,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     if (posting_lead) {
       const auto& posting = first.terms.front();
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(!irs::detail::DocOf(own) || irs::detail::DocOf(own) == doc);
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
       return make.template operator()<PostingPrunedLead<Input>>(
         std::forward_as_tuple(posting.state.cookie, doc,
                               irs::detail::LayoutOf(own), segment, own,

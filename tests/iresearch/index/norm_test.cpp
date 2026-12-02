@@ -314,7 +314,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
     const auto* field = segment.Field(FieldIdFor(kName));
     ASSERT_NE(nullptr, field);
     const auto norm = field->meta().norm;
-    const auto* column = segment.Base().Index().NormsOf(norm).Column(norm);
+    const auto* column = segment.Base().Index().Norms().Column(norm);
     ASSERT_NE(nullptr, column);
     bool exceptions = false;
     for (size_t r = 0; r < column->RegionCount(); ++r) {

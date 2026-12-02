@@ -30,6 +30,7 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_index.hpp"
@@ -55,12 +56,11 @@ class FieldWriter final : public FieldSink {
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 
-  PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
-
  private:
   void WriteClustersBefore(field_id id, DictMember member);
   void WriteTerms(DictRef dict, const BasicTermReader& reader);
-  void Begin(field_id id, DictRef dict) noexcept;
+  void Begin(field_id id, DictRef dict);
+  void EndGroup();
   void BeginSlot(field_id id, DictRef dict);
   void EndSlot(field_id id, const PostingMeta& meta);
   bool OwnsBlock() const noexcept;
@@ -84,6 +84,7 @@ class FieldWriter final : public FieldSink {
   RangeWriter _ranges;
   std::vector<SpanningBlock> _spans;
   std::vector<FieldHead> _heads;
+  std::vector<TermsGroup> _groups;
   DictIndexBuilder _index;
   bstring _key_prefix;
   bstring _min;
@@ -92,12 +93,12 @@ class FieldWriter final : public FieldSink {
   std::vector<DictSections> _sections;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
+  size_t _group_heads = 0;
   PostingMeta _single;
   IndexWriter* _idx = nullptr;
-  duckdb::WriteStream* _out = nullptr;
+  format_utils::LazyOutput _out{StreamKind::Terms};
   uint64_t _docs = 0;
   uint64_t _terms = 0;
-  uint64_t _first_page = 0;
   uint32_t _blocks = 0;
   uint32_t _width = 0;
   uint32_t _ordinal = 0;
@@ -107,6 +108,7 @@ class FieldWriter final : public FieldSink {
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
+  bool _grouped = false;
   const bool _compaction;
 };
 

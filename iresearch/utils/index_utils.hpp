@@ -95,6 +95,8 @@ struct CompactionTier {
   double min_score = 0.;
   double min_singleton_removals = 0.;
   double max_largest_share = 1.;
+  size_t max_attachments = 8;
+  double dead_ratio = 0.5;
 };
 
 CompactionPolicy MakePolicy(const CompactionTier& options);

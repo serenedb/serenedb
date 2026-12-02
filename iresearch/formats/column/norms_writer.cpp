@@ -62,7 +62,8 @@ void SerializeNormColumn(duckdb::BinarySerializer& out,
                 });
 }
 
-SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker) {
+SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker)
+  : _tracker{&tracker} {
   _out.Prepare(tracker);
 }
 
@@ -102,9 +103,13 @@ WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
       written.specs.push_back({.id = writer->Id(), .meta = writer->TakeMeta()});
     }
   }
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  if (_out.Opened()) {
+    _out.Close();
+    file = _tracker->File().Read(_out.Key());
+  }
   if (!written.specs.empty()) {
-    written.norms =
-      SegmentNorms{_out.Opened() ? _out.Close() : nullptr, written.specs};
+    written.norms = SegmentNorms{std::move(file), written.specs};
   }
   _writers.clear();
   _by_id.clear();

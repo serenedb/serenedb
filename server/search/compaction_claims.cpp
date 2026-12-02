@@ -118,7 +118,7 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   if (candidates.empty() ||
       (candidates.size() == 1 && !candidates.front()->HasDeletes() &&
        candidates.front()->PatchedDocs() == 0 &&
-       candidates.front()->Base().Files().attached.empty())) {
+       candidates.front()->Base().Files().Attachments() == 0)) {
     return {};
   }
   for (const auto* candidate : candidates) {

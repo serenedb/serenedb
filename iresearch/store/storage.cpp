@@ -20,21 +20,27 @@
 
 #include "iresearch/store/storage.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/open_file_info.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
+#include <duckdb/storage/buffer_manager.hpp>
 #include <exception>
 #include <iterator>
+#include <magic_enum/magic_enum.hpp>
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -42,27 +48,28 @@
 
 namespace irs {
 
-void ReleasedSegments::Release(std::string name, uint8_t kinds) {
+void ReleasedSegments::Release(std::vector<std::string> files) {
   std::shared_ptr<const Released> released;
-  if (kinds != 0) {
+  if (!files.empty()) {
     absl::MutexLock lock{&_mutex};
     if (!_closed) {
-      _segments.emplace_back(std::move(name), kinds);
+      _files.insert(_files.end(), std::make_move_iterator(files.begin()),
+                    std::make_move_iterator(files.end()));
       released = _released;
     }
   }
   if (_held.fetch_sub(1, std::memory_order_acq_rel) == 1) {
     Dropped dropped;
-    std::vector<ReleasedSegment> segments;
+    std::vector<std::string> dropped_files;
     {
       absl::MutexLock lock{&_mutex};
       dropped = std::exchange(_dropped, nullptr);
       if (dropped) {
-        segments = std::exchange(_segments, {});
+        dropped_files = std::exchange(_files, {});
       }
     }
     if (dropped) {
-      dropped(std::move(segments));
+      dropped(std::move(dropped_files));
       return;
     }
   }
@@ -71,20 +78,20 @@ void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   }
 }
 
-std::vector<ReleasedSegment> ReleasedSegments::Take() {
+std::vector<std::string> ReleasedSegments::Take() {
   absl::MutexLock lock{&_mutex};
-  return std::exchange(_segments, {});
+  return std::exchange(_files, {});
 }
 
-void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
+void ReleasedSegments::Return(std::vector<std::string> files) {
   absl::MutexLock lock{&_mutex};
-  _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
-                   std::make_move_iterator(segments.end()));
+  _files.insert(_files.end(), std::make_move_iterator(files.begin()),
+                std::make_move_iterator(files.end()));
 }
 
 bool ReleasedSegments::Empty() const {
   absl::MutexLock lock{&_mutex};
-  return _segments.empty();
+  return _files.empty();
 }
 
 void ReleasedSegments::Close() {
@@ -93,16 +100,16 @@ void ReleasedSegments::Close() {
 }
 
 void ReleasedSegments::Drop(Dropped dropped) {
-  std::vector<ReleasedSegment> segments;
+  std::vector<std::string> files;
   {
     absl::MutexLock lock{&_mutex};
     if (_held.load(std::memory_order_acquire) != 0) {
       _dropped = std::move(dropped);
       return;
     }
-    segments = std::exchange(_segments, {});
+    files = std::exchange(_files, {});
   }
-  dropped(std::move(segments));
+  dropped(std::move(files));
 }
 
 void ReleasedSegments::OnRelease(Released released) {
@@ -111,53 +118,52 @@ void ReleasedSegments::OnRelease(Released released) {
   _released = std::move(shared);
 }
 
-namespace {
-
-constexpr uint8_t kDirectKinds = kColFile | kDocFile;
-
-class DirectWriter final : public duckdb::FileWriter {
+class ChunkWriter final : public duckdb::FileWriter {
  public:
-  DirectWriter(duckdb::FileWriter& file, uint64_t& written) noexcept
-    : _file{file}, _written{written} {}
+  ChunkWriter(SegmentFileWriter& file, size_t stream)
+    : _file{file}, _stream{stream} {}
 
-  duckdb::FileWriteWindow Window() final { return _file.Window(); }
-  void Commit(duckdb::idx_t nr_bytes, uint32_t crc32c) final {
-    _file.Commit(nr_bytes, crc32c);
-    _written += nr_bytes;
-  }
-  bool Append(duckdb::const_data_ptr_t data, duckdb::idx_t nr_bytes) final {
-    if (!_file.Append(data, nr_bytes)) {
-      return false;
+  duckdb::FileWriteWindow Window() final {
+    if (!_chunk.get()) {
+      _chunk = _file.AllocateChunk();
     }
-    _written += nr_bytes;
-    return true;
+    return {_chunk.get() + _filled, kChunkBytes - _filled};
   }
-  void Close() final {}
-  void Abort() noexcept final {}
 
- private:
-  duckdb::FileWriter& _file;
-  uint64_t& _written;
-};
-
-class StagedWriter final : public duckdb::FileWriter {
- public:
-  explicit StagedWriter(duckdb::shared_ptr<duckdb::InputFile> file)
-    : _appender{std::move(file)} {}
-
-  duckdb::FileWriteWindow Window() final { return _appender.Window(); }
-  void Commit(duckdb::idx_t nr_bytes, uint32_t) final {
-    _appender.Commit(nr_bytes);
+  void Commit(duckdb::idx_t nr_bytes, uint32_t crc32c) final {
+    SDB_ASSERT(_filled + nr_bytes <= kChunkBytes);
+    _crc = static_cast<uint32_t>(absl::ConcatCrc32c(
+      absl::crc32c_t{_crc}, absl::crc32c_t{crc32c}, nr_bytes));
+    _filled += nr_bytes;
+    if (_filled == kChunkBytes) {
+      Flush();
+    }
   }
+
   bool Append(duckdb::const_data_ptr_t, duckdb::idx_t) final { return false; }
-  void Close() final { _appender.Finish(); }
-  void Abort() noexcept final {}
+
+  void Close() final {
+    if (_filled != 0) {
+      Flush();
+    }
+    _chunk.Reset();
+  }
+
+  void Abort() noexcept final { _chunk.Reset(); }
 
  private:
-  duckdb::ExternalFileCacheAppender _appender;
-};
+  void Flush() {
+    _file.AppendChunk(_stream, _chunk.get(), _filled, _crc);
+    _filled = 0;
+    _crc = 0;
+  }
 
-}  // namespace
+  SegmentFileWriter& _file;
+  size_t _stream;
+  duckdb::AllocatedData _chunk;
+  uint64_t _filled = 0;
+  uint32_t _crc = 0;
+};
 
 SegmentFileWriter::SegmentFileWriter(duckdb::DatabaseInstance& db,
                                      duckdb::FileSystem& fs, std::string path)
@@ -169,167 +175,237 @@ SegmentFileWriter::~SegmentFileWriter() {
   }
 }
 
-duckdb::BufferedFileWriter SegmentFileWriter::Tail() {
-  return {_fs, _path, std::make_unique<DirectWriter>(*_file, _written)};
-}
-
-void SegmentFileWriter::Pad(duckdb::BufferedFileWriter& tail, uint64_t base) {
-  for (auto pad = -(base + tail.Position()) & (kStreamAlignment - 1); pad != 0;
-       --pad) {
-    tail.Write<uint8_t>(0);
-  }
-}
-
-void SegmentFileWriter::Checksummed(duckdb::BufferedFileWriter& out,
-                                    uint64_t bytes) {
-  _crc = static_cast<uint32_t>(absl::ConcatCrc32c(
-    absl::crc32c_t{_crc}, absl::crc32c_t{out.Checksum()}, bytes));
+duckdb::AllocatedData SegmentFileWriter::AllocateChunk() {
+  return duckdb::BufferManager::GetBufferManager(_db)
+    .GetBufferAllocator()
+    .Allocate(kChunkBytes);
 }
 
 std::unique_ptr<duckdb::BufferedFileWriter> SegmentFileWriter::Open(
-  uint8_t kind) {
-  SDB_ENSURE(_file && (_used & kind) == 0 && (kind & kPartFiles) == 0,
-             "segment file '", _path, "': stream ", KindIndex(kind),
-             " opened twice");
-  _used |= kind;
-  const bool direct = (kind & kDirectKinds) != 0 && _direct == 0;
-  if (kind == kColFile) {
-    SDB_ENSURE(direct && _written == 0, "segment file '", _path,
-               "': columns opened after other data");
-  }
-  if (!direct) {
-    auto& staged = _staging[KindIndex(kind)];
-    staged = duckdb::ExternalFileCache::Get(_db).CreateUnbackedFile(
-      absl::StrCat(_path, ".", KindIndex(kind)));
-    return std::make_unique<duckdb::BufferedFileWriter>(
-      _fs, _path, std::make_unique<StagedWriter>(staged));
-  }
-  if (_written % kStreamAlignment != 0) {
-    const auto base = _written;
-    auto tail = Tail();
-    Pad(tail, base);
-    Checksummed(tail, tail.Position());
-    tail.Close();
-  }
-  _direct = kind;
-  _streams[KindIndex(kind)].offset = _written;
+  StreamKey key) {
+  SDB_ENSURE(_file, "segment file '", _path, "' is finished");
+  SDB_ENSURE(
+    absl::c_none_of(
+      _streams, [&](const StreamChunks& stream) { return stream.key == key; }),
+    "segment file '", _path, "': stream ", magic_enum::enum_name(key.kind),
+    " of field ", key.field, " opened twice");
+  _streams.push_back({.key = key});
+  _open.push_back(true);
   return std::make_unique<duckdb::BufferedFileWriter>(
-    _fs, _path, std::make_unique<DirectWriter>(*_file, _written));
+    _fs, _path, std::make_unique<ChunkWriter>(*this, _streams.size() - 1));
 }
 
-duckdb::shared_ptr<duckdb::InputFile> SegmentFileWriter::Close(
-  duckdb::BufferedFileWriter& out, uint8_t kind) {
-  SDB_ASSERT((_used & kind) != 0);
+void SegmentFileWriter::Close(StreamKey key, duckdb::BufferedFileWriter& out) {
   const auto size = out.Position();
-  if (_direct != kind) {
-    out.Close();
-    auto file = std::move(_staging[KindIndex(kind)]);
-    SDB_ASSERT(file && file->GetSize() == size);
-    _placing.push_back({.kind = kind, .file = file});
-    Place();
-    return file;
-  }
-  Checksummed(out, size);
   out.Close();
-  _direct = 0;
-  _streams[KindIndex(kind)].size = size;
-  Place();
-  return _fs.OpenInputFile(_path, duckdb::MappedFileAccess::RANDOM);
+  const auto it = absl::c_find_if(
+    _streams, [&](const StreamChunks& stream) { return stream.key == key; });
+  SDB_ENSURE(
+    it != _streams.end() && _open[it - _streams.begin()] && it->size == size,
+    "segment file '", _path, "': closed stream ",
+    magic_enum::enum_name(key.kind), " of field ", key.field, " of ", size,
+    " bytes it did not open");
+  _open[it - _streams.begin()] = false;
 }
 
-void SegmentFileWriter::Place() {
-  if (_direct != 0 || _placing.empty()) {
+void SegmentFileWriter::AppendChunk(size_t stream,
+                                    duckdb::const_data_ptr_t data,
+                                    uint64_t size, uint32_t crc32c) {
+  absl::MutexLock lock{&_mutex};
+  Pad();
+  auto& written = _streams[stream];
+  SDB_ASSERT(written.size % kChunkBytes == 0);
+  written.chunks.push_back(_written);
+  written.size += size;
+  Append(data, size, crc32c);
+}
+
+void SegmentFileWriter::Append(duckdb::const_data_ptr_t data, uint64_t size,
+                               uint32_t crc32c) {
+  _crc = static_cast<uint32_t>(
+    absl::ConcatCrc32c(absl::crc32c_t{_crc}, absl::crc32c_t{crc32c}, size));
+  _written += size;
+  if (_file->Append(data, size)) {
     return;
   }
-  const auto base = _written;
-  auto tail = Tail();
-  for (const auto& [kind, file] : _placing) {
-    Pad(tail, base);
-    auto& stream = _streams[KindIndex(kind)];
-    stream.offset = base + tail.Position();
-    stream.size = file->GetSize();
-    const auto block = file->BlockSize();
-    for (uint64_t at = 0; at < stream.size; at += block) {
-      const auto pin = file->Pin(at, std::min(block, stream.size - at));
-      tail.WriteData(pin.Ptr(), pin.Size());
-    }
+  while (size != 0) {
+    const auto window = _file->Window();
+    const auto n = std::min<uint64_t>(window.size, size);
+    std::memcpy(window.data, data, n);
+    _file->Commit(n, static_cast<uint32_t>(absl::ComputeCrc32c(
+                       {reinterpret_cast<const char*>(data), n})));
+    data += n;
+    size -= n;
   }
-  Checksummed(tail, tail.Position());
-  tail.Close();
-  _placing.clear();
 }
 
-void SegmentFileWriter::SetMeta(uint8_t part, std::string meta) {
-  SDB_ASSERT(part == kColPart || part == kIdxPart);
-  _metas[part == kColPart ? 0 : 1] = std::move(meta);
+void SegmentFileWriter::Pad() {
+  static constexpr duckdb::data_t kZeros[kChunkAlignment] = {};
+  if (const auto pad = -_written & (kChunkAlignment - 1); pad != 0) {
+    Append(kZeros, pad,
+           static_cast<uint32_t>(absl::ComputeCrc32c(
+             {reinterpret_cast<const char*>(kZeros), pad})));
+  }
 }
 
-FileSizes SegmentFileWriter::Finish(FooterWriter footer) {
-  SDB_ENSURE(_file && _direct == 0, "segment file '", _path,
+duckdb::shared_ptr<duckdb::InputFile> SegmentFileWriter::Read(StreamKey key) {
+  const auto it = absl::c_find_if(
+    _streams, [&](const StreamChunks& stream) { return stream.key == key; });
+  if (it == _streams.end() || it->size == 0) {
+    return nullptr;
+  }
+  SDB_ASSERT(!_open[it - _streams.begin()]);
+  const duckdb::shared_ptr<duckdb::InputFile> files[] = {
+    _fs.OpenInputFile(_path, duckdb::MappedFileAccess::RANDOM)};
+  const FileStream streams[] = {{.stream = &*it}};
+  return OpenStreams(_db, files, streams, _path).file;
+}
+
+FileSizes SegmentFileWriter::Finish() {
+  SDB_ENSURE(_file, "segment file '", _path, "' finished twice");
+  SDB_ENSURE(absl::c_none_of(_open, [](bool open) { return open; }),
+             "segment file '", _path,
              "' finished while a stream is written into it");
-  Place();
-  auto tail = Tail();
-  const auto length = footer(tail, _crc);
-  tail.Close();
+  std::erase_if(_streams,
+                [](const StreamChunks& stream) { return stream.size == 0; });
+  absl::c_sort(_streams, [](const StreamChunks& a, const StreamChunks& b) {
+    return a.key < b.key;
+  });
+  _open.assign(_streams.size(), false);
+  absl::MutexLock lock{&_mutex};
+  struct DirectWriter final : duckdb::FileWriter {
+    explicit DirectWriter(SegmentFileWriter& file) noexcept : file{file} {}
+
+    duckdb::FileWriteWindow Window() final {
+      return {buffer.data() + used, buffer.size() - used};
+    }
+    void Commit(duckdb::idx_t nr_bytes, uint32_t crc32c) final {
+      used += nr_bytes;
+      crc = static_cast<uint32_t>(absl::ConcatCrc32c(
+        absl::crc32c_t{crc}, absl::crc32c_t{crc32c}, nr_bytes));
+      if (used == buffer.size()) {
+        Flush();
+      }
+    }
+    bool Append(duckdb::const_data_ptr_t, duckdb::idx_t) final { return false; }
+    void Close() final { Flush(); }
+    void Abort() noexcept final {}
+
+    void Flush() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+      if (used != 0) {
+        file.Append(buffer.data(), used, crc);
+      }
+      used = 0;
+      crc = 0;
+    }
+
+    SegmentFileWriter& file;
+    std::array<duckdb::data_t, 4096> buffer;
+    uint64_t used = 0;
+    uint32_t crc = 0;
+  };
+  const auto data_crc32c = _crc;
+  duckdb::BufferedFileWriter out{_fs, _path,
+                                 std::make_unique<DirectWriter>(*this)};
+  const auto footer = format_utils::WriteSegmentFile(out, data_crc32c, _streams,
+                                                     _columns, _index);
+  out.Close();
   _file->Close();
   _file.reset();
-  return {.file = _written, .footer = length};
+  return {.file = _written, .footer = footer};
 }
 
-FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
-                         std::string_view name, uint8_t kinds,
+FileTracker::FileTracker(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                         std::string_view root, uint64_t id, uint64_t number,
                          std::shared_ptr<ReleasedSegments> released)
-  : _fs{fs},
+  : _db{db},
+    _fs{fs},
     _root{root},
-    _name{name},
-    _released{std::move(released)},
-    _kinds{kinds} {
+    _id{id},
+    _number{number},
+    _released{std::move(released)} {
   if (_released) {
     _released->Acquire();
   }
 }
 
 FileTracker::~FileTracker() {
+  _file.reset();
   if (_released) {
-    _released->Release(std::move(_name),
-                       _kinds | (_file_created ? kColPart : 0));
+    std::vector<std::string> files;
+    if (_created) {
+      files.push_back(Name());
+    }
+    _released->Release(std::move(files));
   }
 }
 
+std::string FileTracker::Path() const { return _fs.JoinPath(_root, Name()); }
+
 SegmentFileWriter& FileTracker::File() {
-  SDB_ASSERT(_db);
   if (!_file) {
-    _file = std::make_unique<SegmentFileWriter>(
-      *_db, _fs, _fs.JoinPath(_root, FileName(_name, kPartExt)));
-    _file_created = true;
+    SDB_ENSURE(!_created, "segment file '", Name(), "' written twice");
+    _file = std::make_unique<SegmentFileWriter>(_db, _fs, Path());
+    _created = true;
   }
   return *_file;
 }
 
-void FileTracker::Finish(SegmentFileWriter::FooterWriter footer) {
-  SDB_ASSERT(_file && !_file->Finished());
-  const auto metas = _file->Metas();
-  const uint8_t parts =
-    (metas[0].empty() ? 0 : kColPart) | (metas[1].empty() ? 0 : kIdxPart);
-  if (parts == 0) {
+void FileTracker::Finish() {
+  if (!_file || _file->Finished()) {
+    return;
+  }
+  if (!_file->HasColumns() && !_file->HasIndex()) {
     Remove();
     return;
   }
-  const auto sizes = _file->Finish(footer);
-  _kinds |= parts;
-  for (const auto part : {kColPart, kIdxPart}) {
-    if ((parts & part) != 0) {
-      _files[KindIndex(part)] = sizes;
-    }
-  }
-  _bytes += sizes.file;
+  _sizes = _file->Finish();
 }
 
 void FileTracker::Remove() noexcept {
   _file.reset();
-  const uint8_t file = std::exchange(_file_created, false) ? kColPart : 0;
-  RemoveIndexFiles(_fs, _root,
-                   SegmentFileNames(_name, std::exchange(_kinds, 0) | file));
+  _sizes = {};
+  if (std::exchange(_created, false)) {
+    const std::string names[] = {Name()};
+    RemoveIndexFiles(_fs, _root, names);
+  }
+}
+
+StreamView OpenStreams(
+  duckdb::DatabaseInstance& db,
+  std::span<const duckdb::shared_ptr<duckdb::InputFile>> files,
+  std::span<const FileStream> streams, std::string_view name) {
+  StreamView view;
+  std::vector<duckdb::FileSlice> slices;
+  for (const auto& [file, stream] : streams) {
+    view.ranges.push_back({
+      .field = stream->key.field,
+      .file = file,
+      .offset = slices.size() * kChunkBytes,
+      .size = stream->size,
+    });
+    for (size_t i = 0; i != stream->chunks.size(); ++i) {
+      slices.push_back({
+        .file = file,
+        .offset = stream->chunks[i],
+        .size = std::min(kChunkBytes, stream->size - i * kChunkBytes),
+      });
+    }
+  }
+  if (!slices.empty()) {
+    view.file = duckdb::ExternalFileCache::Get(db).OpenSlices(
+      files, slices, kChunkBytes,
+      absl::StrCat(name, "#",
+                   magic_enum::enum_name(streams.front().stream->key.kind)));
+  }
+  return view;
+}
+
+const StreamRange* StreamView::Find(field_id field) const noexcept {
+  const auto it = absl::c_lower_bound(
+    ranges, field,
+    [](const StreamRange& range, field_id id) { return range.field < id; });
+  return it == ranges.end() || it->field != field ? nullptr : &*it;
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -413,15 +489,9 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
 
 void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
                     ReleasedSegments& released) {
-  auto segments = released.Take();
-  std::vector<std::string> names;
-  for (const auto& segment : segments) {
-    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
-      names.push_back(std::move(name));
-    }
-  }
-  if (!RemoveIndexFiles(fs, root, names)) {
-    released.Return(std::move(segments));
+  auto files = released.Take();
+  if (!RemoveIndexFiles(fs, root, files)) {
+    released.Return(std::move(files));
   }
 }
 

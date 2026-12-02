@@ -47,6 +47,8 @@
 #include <string_view>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace {
 
 using enum duckdb::CompressionType;
@@ -78,7 +80,7 @@ uint32_t SegmentTarget() {
 }
 
 constexpr irs::field_id kField = 0;
-constexpr std::string_view kSeg = "bench_seg";
+constexpr uint64_t kSeg = 1;
 constexpr std::string_view kRoot = "memory://bench";
 
 duckdb::DatabaseInstance& CsDb() {
@@ -160,7 +162,8 @@ std::string MakeSegDirectory(Corpus corpus, size_t arm) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::shared_ptr<const irs::Segment> segment;
+  const irs::SegmentColumns* reader = nullptr;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
   uint64_t bytes = 0;
@@ -200,11 +203,10 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     slot->rows = Rows();
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = MakeSegDirectory(corpus, arm);
-    irs::FileTracker tracker{fs, root, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, root, kSeg};
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
-    slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root, kSeg, tracker.Files()[irs::KindIndex(irs::kColFile)],
-      duckdb::MappedFileAccess::RANDOM);
+    slot->segment = ::tests::OpenFinished(tracker, slot->rows);
+    slot->reader = &slot->segment->Columns();
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {
       std::fprintf(stderr, "col_codecs: column missing\n");
@@ -237,7 +239,7 @@ void Seal(benchmark::State& state, Corpus corpus, size_t arm) {
   uint64_t bytes = 0;
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
-    irs::FileTracker tracker{fs, kRoot, kSeg};
+    irs::FileTracker tracker{CsDb(), fs, kRoot, kSeg};
     bytes = Build(tracker, corpus, kArms[arm], n);
     benchmark::DoNotOptimize(&fs);
   }

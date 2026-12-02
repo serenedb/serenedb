@@ -40,26 +40,73 @@ std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                      dir.Tracker(segment_name));
 }
 
+namespace {
+
+struct OpenedColumns {
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  ColFooter footer;
+};
+
+OpenedColumns OpenColumns(const ::tests::IndexDir& dir,
+                          std::string_view segment_name,
+                          duckdb::FileSystem* whole = nullptr) {
+  const auto meta = dir.Meta(segment_name);
+  if (meta.columns.empty()) {
+    return {};
+  }
+  OpenedColumns opened;
+  std::vector<FileStream> streams;
+  for (const auto& stream : meta.streams) {
+    if (stream.key.kind == StreamKind::Col) {
+      streams.push_back({.stream = &stream});
+    }
+  }
+  const auto name = ::tests::IndexDir::FileOf(segment_name);
+  if (whole) {
+    for (const auto& [file, stream] : streams) {
+      for (size_t i = 0; i != stream->chunks.size(); ++i) {
+        SDB_ENSURE(stream->chunks[i] == i * kChunkBytes,
+                   "the columns do not lie at the start of their file");
+      }
+    }
+    opened.file = whole->OpenInputFile(whole->JoinPath(dir.Root(), name),
+                                       duckdb::MappedFileAccess::SEQUENTIAL);
+  } else {
+    const duckdb::shared_ptr<duckdb::InputFile> files[] = {
+      dir.Open(name, duckdb::MappedFileAccess::SEQUENTIAL)};
+    opened.file = OpenStreams(dir.Db(), files, streams, name).file;
+  }
+  format_utils::ReadMetaBlob(
+    name, meta.columns, [&](duckdb::BinaryDeserializer& in) {
+      opened.footer = ReadColMeta(
+        dir.Db(), in, streams.empty() ? 0 : streams.front().stream->size);
+    });
+  return opened;
+}
+
+}  // namespace
+
 std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
                                              std::string_view segment_name) {
-  if (!dir.Has(FileName(segment_name, irs::kColFile))) {
+  if (!dir.HasColumns(segment_name)) {
     return nullptr;
   }
-  return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name,
-    dir.Sizes(segment_name, kColFile), duckdb::MappedFileAccess::SEQUENTIAL);
+  auto [file, footer] = OpenColumns(dir, segment_name);
+  return std::make_unique<SegmentColumns>(dir.Db(), std::move(file),
+                                          std::move(footer));
 }
 
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name) {
-  return SegmentColumns{dir.Db(),
-                        dir.Fs(),
-                        dir.Root(),
-                        segment_name,
-                        dir.Has(FileName(segment_name, irs::kColFile))
-                          ? dir.Sizes(segment_name, kColFile)
-                          : FileSizes{},
-                        duckdb::MappedFileAccess::SEQUENTIAL};
+  auto [file, footer] = OpenColumns(dir, segment_name);
+  return SegmentColumns{dir.Db(), std::move(file), std::move(footer)};
+}
+
+SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
+                             std::string_view segment_name,
+                             duckdb::FileSystem& whole) {
+  auto [file, footer] = OpenColumns(dir, segment_name, &whole);
+  return SegmentColumns{dir.Db(), std::move(file), std::move(footer)};
 }
 
 uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col) {

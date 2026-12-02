@@ -119,7 +119,7 @@ class PieceFieldWriter final : public FieldSink {
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 
-  PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
+  const PostingsWriter& Postings() const noexcept { return _pw; }
 
  private:
   PieceTermReader& BeginSlot(field_id id, DictRef dict);

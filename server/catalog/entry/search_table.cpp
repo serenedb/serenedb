@@ -209,6 +209,10 @@ SearchTableOptions ResolveOptions(const WithOptions& options) {
       OptionValue<uint64_t>(options, kCompactionMaxSegmentsBytesSetting),
     .compaction_floor_segment_bytes =
       OptionValue<uint64_t>(options, kCompactionFloorSegmentBytesSetting),
+    .compaction_max_attachments =
+      OptionValue<uint32_t>(options, kCompactionMaxAttachmentsSetting),
+    .compaction_dead_ratio =
+      OptionValue<double>(options, kCompactionDeadRatioSetting),
   };
   if (const auto constant = FindConstant(options, kOptimizeTopKSetting)) {
     result.optimize_top_k =
@@ -741,6 +745,12 @@ duckdb::Value SearchTableEntry::Option(std::string_view name) const {
   }
   if (name == kCompactionFloorSegmentBytesSetting) {
     return duckdb::Value::UBIGINT(_options.compaction_floor_segment_bytes);
+  }
+  if (name == kCompactionMaxAttachmentsSetting) {
+    return duckdb::Value::UINTEGER(_options.compaction_max_attachments);
+  }
+  if (name == kCompactionDeadRatioSetting) {
+    return duckdb::Value::DOUBLE(_options.compaction_dead_ratio);
   }
   if (name == kOptimizeTopKSetting && !_options.optimize_top_k.empty()) {
     return duckdb::Value{_options.optimize_top_k};

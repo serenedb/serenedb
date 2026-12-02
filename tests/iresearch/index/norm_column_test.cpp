@@ -50,7 +50,11 @@ class NormColumnTest : public ::testing::Test {
 };
 
 bool HasNormFile(const tests::IndexDir& dir, std::string_view segment_name) {
-  return dir.Has(irs::FileName(segment_name, irs::kNormExt));
+  const auto* file = dir.Tracker(segment_name).OpenedFile();
+  return file &&
+         absl::c_any_of(file->Streams(), [](const irs::StreamChunks& s) {
+           return s.key.kind == irs::StreamKind::Nrm && s.size != 0;
+         });
 }
 
 void AssertNormReads(const irs::NormColumnReader& col,
@@ -170,7 +174,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
   // implicit zero-padded row (NonZeroCount == 0, Sum == 0).
   {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-    std::unique_ptr<irs::SegmentIndex> index;
+    std::shared_ptr<const irs::SegmentIndex> index;
     {
       irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
       irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
@@ -185,7 +189,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
     }
     irs::SegmentColumns r = irs::tests::OpenColReader(dir, "flush_empty_typed");
     EXPECT_TRUE(r.HasColumn(1));
-    const auto* norm = index->NormsOf(3).Column(3);
+    const auto* norm = index->Norms().Column(3);
     ASSERT_NE(norm, nullptr);
     EXPECT_EQ(norm->RowCount(), 1u);
     EXPECT_EQ(norm->Sum(), 0u);
@@ -213,7 +217,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
       nw.Append(i, /*value=*/0);
     }
     const auto index = dir.CommitNorms("dup_zero", w.Commit(kRowCount));
-    const auto* col = index->NormsOf(9).Column(9);
+    const auto* col = index->Norms().Column(9);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), 0u);
@@ -238,7 +242,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
       nw.Append(i, kRepeatedValue);
     }
     const auto index = dir.CommitNorms("dup_value", w.Commit(kRowCount));
-    const auto* col = index->NormsOf(9).Column(9);
+    const auto* col = index->Norms().Column(9);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kRowCount);
     EXPECT_EQ(col->Sum(), uint64_t{kRepeatedValue} * kRowCount);
@@ -269,7 +273,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
       nw.Append(i, kRepeatedValue);
     }
     const auto index = dir.CommitNorms("dup_rg", w.Commit(kRowCount));
-    const auto* col = index->NormsOf(9).Column(9);
+    const auto* col = index->Norms().Column(9);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RegionCount(), 3u);
     for (size_t r = 0; r < col->RegionCount(); ++r) {
@@ -304,7 +308,7 @@ TEST_F(NormColumnTest, RareLargeValues) {
     nw.Append(i, expected[i]);
   }
   const auto index = dir.CommitNorms("rare", w.Commit(kRowCount));
-  const auto* col = index->NormsOf(9).Column(9);
+  const auto* col = index->Norms().Column(9);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RegionCount(), 3u);
   EXPECT_EQ(col->Region(0).bits, 8u);
@@ -335,7 +339,7 @@ TEST_F(NormColumnTest, RareLargeValuesEveryRowGroup) {
       nw.Append(i, expected[i]);
     }
     const auto index = dir.CommitNorms("rare_all", w.Commit(kRowCount));
-    const auto* col = index->NormsOf(9).Column(9);
+    const auto* col = index->Norms().Column(9);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RegionCount(),
               kRowCount / std::min<uint64_t>(kRowCount, row_group_size));
@@ -365,7 +369,7 @@ TEST_F(NormColumnTest, CrowdedBucketOverflows) {
     nw.Append(i, expected[i]);
   }
   const auto index = dir.CommitNorms("crowded", w.Commit(kRowCount));
-  const auto* col = index->NormsOf(9).Column(9);
+  const auto* col = index->Norms().Column(9);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RegionCount(), 1u);
   const auto& region = col->Region(0);
@@ -396,7 +400,7 @@ TEST_F(NormColumnTest, WideRegions) {
     nw.Append(i, expected[i]);
   }
   const auto index = dir.CommitNorms("wide", w.Commit(kRowCount));
-  const auto* col = index->NormsOf(9).Column(9);
+  const auto* col = index->Norms().Column(9);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RegionCount(), 2u);
   EXPECT_EQ(col->Region(0).bits, 16u);
@@ -415,7 +419,7 @@ TEST_F(NormColumnTest, StreamedColumnsWithoutRegionsPadToTheSegment) {
   auto written = w.Commit(kRowCount);
   ASSERT_FALSE(written.specs.empty());
   const auto index = dir.CommitNorms("padded", std::move(written));
-  const auto* col = index->NormsOf(9).Column(9);
+  const auto* col = index->Norms().Column(9);
   ASSERT_NE(col, nullptr);
   AssertNormReads(*col, std::vector<uint32_t>(kRowCount, 0));
 }
@@ -433,7 +437,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
   constexpr uint64_t kRowCount = 7000;
   std::vector<uint32_t> expected;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  std::unique_ptr<irs::SegmentIndex> index;
+  std::shared_ptr<const irs::SegmentIndex> index;
   {
     irs::SegmentNormsWriter w{dir.Tracker("streamed")};
     auto& nw = w.Stream(9);
@@ -463,7 +467,7 @@ TEST_F(NormColumnTest, StreamedRegions) {
     nw.Finalize();
     index = dir.CommitNorms("streamed", w.Commit(expected.size()));
   }
-  const auto* col = index->NormsOf(9).Column(9);
+  const auto* col = index->Norms().Column(9);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RegionCount(), 3u);
   EXPECT_EQ(col->Region(0).bits, 8u);

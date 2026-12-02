@@ -42,10 +42,8 @@
 
 namespace irs {
 
-inline constexpr std::string_view kFormatExt = "col";
-
 inline constexpr duckdb::field_id_t kColFieldColumns = 0;
-inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
+inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 1;
 
 struct ColFooter {
   std::vector<ColumnMeta> columns;
@@ -57,11 +55,12 @@ void WriteColMeta(duckdb::BinarySerializer& out, const ColFooter& footer);
 ColFooter ReadColMeta(duckdb::DatabaseInstance& db,
                       duckdb::BinaryDeserializer& in, uint64_t data_size);
 
+void RebaseColumn(ColumnMeta& meta, uint64_t base) noexcept;
+
+uint64_t StoredBytes(const ColumnMeta& meta) noexcept;
+
 class SegmentColumns final {
  public:
-  SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                 std::string_view root, std::string_view segment_name,
-                 FileSizes sizes, duckdb::MappedFileAccess access);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
   SegmentColumns(duckdb::DatabaseInstance& db,
@@ -96,9 +95,5 @@ class SegmentColumns final {
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<uint64_t> _row_group_starts;
 };
-
-std::shared_ptr<const SegmentColumns> OpenColumnsPart(
-  duckdb::DatabaseInstance& db, duckdb::shared_ptr<duckdb::InputFile> file,
-  std::string_view blob, const SegmentStreams& streams);
 
 }  // namespace irs

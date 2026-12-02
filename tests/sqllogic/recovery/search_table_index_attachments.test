@@ -3,7 +3,7 @@ control substitution on
 # CREATE INDEX gives each segment one more file holding only the new index,
 # up to eight; queries that combine indexes from different files find the same
 # rows through a log replay and a snapshot. The ninth index rewrites the
-# segment's indexes into one file, and VACUUM (COMPACT_TABLE) folds them.
+# segment into one file, and VACUUM (COMPACT_TABLE) folds later attachments.
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 RESET sdb_faults;
@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE att (
   id INT PRIMARY KEY, a TEXT, b TEXT, c TEXT, d TEXT, e TEXT, f TEXT, g TEXT,
   h TEXT, i TEXT
-) WITH (compaction_interval = 0);
+) WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
 
 
 statement ok
@@ -162,7 +162,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
   AND metric = 'num_files';
 ----
 files
-2
+1
 
 
 connection after_log
@@ -225,7 +225,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
   AND metric = 'num_files';
 ----
 files
-3
+2
 
 
 connection after_snapshot
@@ -293,52 +293,13 @@ rows
 284
 
 
-# A server writing the layout of earlier releases rebuilds the segment's
-# indexes instead, and keeps every one of them.
-
-connection after_snapshot
-statement ok
-SET sdb_faults = 'irs::SegmentFilesPerKind';
-
-
-connection after_snapshot
-statement ok
-DROP INDEX att_g;
-
-
-connection after_snapshot
-statement ok
-CREATE INDEX att_g2 ON att USING inverted(g att_words);
-
-
-connection after_snapshot
-statement ok
-RESET sdb_faults;
-
-
-connection after_snapshot
-query
-SELECT count(*) AS rows FROM att WHERE g @@ 'g1';
-----
-rows
-94
-
-
-connection after_snapshot
-query
-SELECT count(*) AS rows, sum(id) AS ids FROM att
-WHERE a @@ 'a1' AND b @@ 'b2';
-----
-rows	ids
-71	35282
-
-
 # A partial index gives a file to every segment, also to one without rows in
 # it, and finds its rows through a log replay.
 
 connection after_snapshot
 statement ok
-CREATE TABLE att2 (id INT PRIMARY KEY, w TEXT) WITH (compaction_interval = 0);
+CREATE TABLE att2 (id INT PRIMARY KEY, w TEXT)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
 
 
 connection after_snapshot
@@ -412,7 +373,8 @@ rows
 
 connection after_mixed
 statement ok
-CREATE TABLE att3 (id INT PRIMARY KEY, s TEXT) WITH (compaction_interval = 0);
+CREATE TABLE att3 (id INT PRIMARY KEY, s TEXT)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
 
 
 connection after_mixed

@@ -45,13 +45,16 @@ WrittenSegment MakePiece(const SegmentDirectory& directory,
                          std::vector<std::unique_ptr<ColumnReader>> columns,
                          SegmentNorms norms,
                          std::shared_ptr<SegmentIndex> index,
-                         PostingsInputs postings,
+                         const PostingsWriter& postings,
                          std::shared_ptr<const DocumentMask> deleted) {
-  uint64_t bytes = tracker.Bytes() + index->PieceBytes();
+  uint64_t bytes = index->PieceBytes();
   for (const auto& column : columns) {
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
-  index->OpenPostings(std::move(postings));
+  if (auto* file = tracker.OpenedFile()) {
+    bytes += file->Finish().file;
+    index->OpenPostings(postings.ReadInputs());
+  }
   index->OpenNorms(std::move(norms));
   tracker.Remove();
   return {
@@ -118,21 +121,16 @@ bool SegmentWriter::Remove(doc_id_t doc) noexcept {
   return _removed.Add(doc);
 }
 
-void SegmentWriter::Start(uint64_t id) {
+void SegmentWriter::Start(uint64_t id, uint64_t number) {
   ResetState();
-  _id = id;
   if (!_field_writer) {
     _field_writer = std::make_unique<term_dict::FieldWriter>(
       /*compaction=*/false);
   }
   const auto* active = ActiveFieldOptions();
-  auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
-                                   FileName(id), 0, _directory->Released());
-  bool one_file = !_deferred;
-  SDB_IF_FAILURE("irs::SegmentFilesPerKind") { one_file = false; }
-  if (one_file) {
-    tracker.UseFile(_directory->Db());
-  }
+  auto& tracker =
+    _tracker.emplace(_directory->Db(), _directory->Fs(), _directory->Root(), id,
+                     number, _directory->Released());
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
@@ -140,18 +138,18 @@ void SegmentWriter::Start(uint64_t id) {
   _fields.SetFieldOptions(active);
 }
 
-SegmentPart SegmentWriter::Keep(const Segment& base, SegmentPart part,
-                                std::span<const field_id> fresh) {
-  SDB_ASSERT(Started() && _docs == 0 && !_kept.from && !base.InMemory());
-  if (part == SegmentPart::Both && !_tracker->UsesFile()) {
-    part = SegmentPart::Columns;
-  }
-  _kept = {.from = &base, .part = part};
-  _fresh = fresh;
-  if (part != SegmentPart::Index) {
+void SegmentWriter::Attach(std::shared_ptr<const Segment> base, uint64_t number,
+                           Attachment attachment) {
+  SDB_ASSERT(base && !base->InMemory() && number > base->Files().LastNumber());
+  Start(base->Id(), number);
+  _attachment = attachment;
+  if (attachment.columns) {
+    const auto starts = base->Columns().RowGroupStarts();
+    _col_writer->SetRowGroupStarts({starts.begin(), starts.end()});
+  } else {
     _col_writer.reset();
   }
-  return part;
+  _base = std::move(base);
 }
 
 std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
@@ -162,7 +160,8 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
 }
 
 WrittenSegment SegmentWriter::Flush() {
-  SDB_ASSERT(_tracker && (_col_writer || KeepsColumns()));
+  SDB_ASSERT(_tracker && (_col_writer || _base));
+  SDB_ASSERT(!_base || _docs == _base->Docs());
   _fields.FinalizeNorms();
   CopyColumns();
   std::shared_ptr<const SegmentColumns> columns;
@@ -172,17 +171,15 @@ WrittenSegment SegmentWriter::Flush() {
     _col_writer.reset();
   }
 
-  IndexInputs index;
-  if (!KeepsIndex()) {
+  if (!_base || _attachment.index) {
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
     idx.BuildVectors(
-      KeepsColumns() ? _kept.from->Columns() : *columns, ActiveFieldOptions(),
-      {}, _directory->Hnsw(), workers, [] { return true; },
+      _base ? _base->Columns() : *columns, ActiveFieldOptions(), {},
+      _directory->Hnsw(), workers, [] { return true; },
       [&](field_id id) { return Built(id); });
     auto norms = _norms_writer->Commit(_docs);
-    PostingsInputs postings;
     if (_docs != 0) {
       FlushState state{
         .tracker = *_tracker,
@@ -198,13 +195,12 @@ WrittenSegment SegmentWriter::Flush() {
         _field_writer.reset();
         throw;
       }
-      postings = _field_writer->TakePostings();
     }
-    index = idx.Commit(std::move(postings), std::move(norms));
+    idx.Commit(norms);
   }
+  auto segment = OpenWritten(_directory, *_tracker, _docs, _base.get());
   WrittenSegment written{
-    .segment = OpenWritten(_directory, *_tracker, _id, _docs,
-                           std::move(columns), std::move(index), _kept),
+    .segment = segment ? std::move(segment) : _base,
     .deleted = TakeRemoved(),
   };
   ResetState();
@@ -213,7 +209,7 @@ WrittenSegment SegmentWriter::Flush() {
 
 WrittenSegment SegmentWriter::Seal() {
   SDB_ASSERT(_tracker && _col_writer && _docs != 0 && _copied_rows.empty() &&
-             !_kept.from);
+             !_base);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
   std::vector<std::unique_ptr<ColumnReader>> columns;
@@ -227,9 +223,9 @@ WrittenSegment SegmentWriter::Seal() {
   FlushState state{.tracker = *_tracker, .doc_count = _docs};
   _fields.Flush(field_writer, state);
   auto written =
-    MakePiece(*_directory, *_tracker, _id, _docs, std::move(columns),
-              std::move(norms.norms), std::move(index),
-              field_writer.TakePostings(), TakeRemoved());
+    MakePiece(*_directory, *_tracker, _tracker->Id(), _docs, std::move(columns),
+              std::move(norms.norms), std::move(index), field_writer.Postings(),
+              TakeRemoved());
   ResetState();
   return written;
 }
@@ -317,8 +313,8 @@ void SegmentWriter::ResetState() noexcept {
   _norms_writer.reset();
   _copied_columns.clear();
   _copied_rows.clear();
-  _kept = {};
-  _fresh = {};
+  _base.reset();
+  _attachment = {};
   if (_tracker) {
     _tracker->Remove();
     _tracker.reset();

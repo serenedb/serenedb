@@ -641,7 +641,7 @@ TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto handles = reader[0].Field(kField)->Handles();
-  ASSERT_EQ(handles.pos, handles.doc);
+  ASSERT_TRUE(handles.pos);
   ASSERT_FALSE(handles.pos->IsMapped());
   ASSERT_LT(4 * duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE,
             handles.pos->GetSize());

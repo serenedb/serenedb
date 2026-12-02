@@ -93,8 +93,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
   SDB_IF_FAILURE("irs::PruningIterator") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const duckdb::InputFile* shared = nullptr;
-  if (!filters.empty() || !irs::detail::SharedDoc(terms, field, shared)) {
+  if (!filters.empty()) {
     std::vector<UnionMember::ptr> members;
     std::vector<uint32_t> costs;
     members.reserve(terms.size() + filters.size());
@@ -130,14 +129,15 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
     return MakeDisjunctionOf<kExcludes, ErasedUnionLeaf, P>(
       init, members.size(), postings, excludes, exclude_filters, segment, ctx);
   }
-  const auto* const doc = shared;
-  return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
+  const auto& lead = irs::detail::FieldOf(terms.front(), field);
+  const auto* const doc = irs::detail::DocOf(lead);
+  return Resolve<P>(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedDisj<Input>;
     const auto init = [&](Leaf& leaf, size_t i) {
       const auto posting =
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(!irs::detail::DocOf(own) || irs::detail::DocOf(own) == doc);
+      SDB_ASSERT(irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
       return posting.state.cookie.docs_count;

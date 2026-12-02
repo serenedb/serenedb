@@ -588,10 +588,11 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   const auto& segment = (reader)[0];
   const auto& built = segment.Hnsw(kVec)->Header();
 
-  const auto name = irs::FileName(irs::FileName(segment.Id()), irs::kPartExt);
   ASSERT_EQ(1U, reader.size());
   const auto files = segment.Base().Files();
-  const auto sizes = files.sizes[irs::KindIndex(irs::kIdxPart)];
+  ASSERT_EQ(1U, files.files.size());
+  const auto name = irs::FileName(files.id, files.files.front().number);
+  const auto sizes = files.files.front().sizes;
   auto bytes = dir.ReadWhole(name);
   ASSERT_EQ(sizes.file, bytes.size());
   absl::c_fill_n(bytes,
@@ -668,12 +669,17 @@ WideGraph BuildWideGraph(const tests::IndexDir& dir,
   dir.Commit(writer);
   WideGraph built{.reader = dir.Read()};
   const auto& files = built.reader[0].Base().Files();
-  const auto name = irs::FileName(irs::FileName(files.index), irs::kPartExt);
-  built.idx_bytes = irs::format_utils::ReadSegmentFile(
-                      *dir.Open(name, duckdb::MappedFileAccess::NORMAL), name,
-                      files.sizes[irs::KindIndex(irs::kIdxPart)])
-                      .streams[irs::KindIndex(irs::kIdxFile)]
-                      .size;
+  const auto& file = files.files.front();
+  const auto name = irs::FileName(files.id, file.number);
+  built.idx_bytes = 0;
+  for (const auto& stream :
+       irs::format_utils::ReadSegmentFile(
+         *dir.Open(name, duckdb::MappedFileAccess::NORMAL), name, file.sizes)
+         .streams) {
+    if (stream.key.kind == irs::StreamKind::Vec) {
+      built.idx_bytes += stream.size;
+    }
+  }
   return built;
 }
 
@@ -755,11 +761,10 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   constexpr std::string_view kSegment = "corrupted";
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::FileSizes sizes;
   {
-    auto out = dir.Create(irs::FileName(kSegment, irs::kIdxFormatExt));
-    sizes.footer = irs::format_utils::WriteFooter(
-      *out, [](duckdb::BinarySerializer& footer) {
+    auto& file = dir.Tracker(kSegment).File();
+    file.SetIndex(
+      irs::format_utils::WriteMetaBlob([](duckdb::BinarySerializer& footer) {
         footer.WriteList(
           irs::kIdxFieldHnsw, "hnsw", 1,
           [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -792,15 +797,9 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
                 });
             });
           });
-      });
-    sizes.file = out->Position();
-    out->Close();
+      }));
   }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, dir.Directory()->Hnsw()}),
-                   ERRCODE_DATA_CORRUPTED);
+  ASSERT_SQL_ERROR(dir.OpenIndex(kSegment), ERRCODE_DATA_CORRUPTED);
 }
 
 INSTANTIATE_TEST_SUITE_P(

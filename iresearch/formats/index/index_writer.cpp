@@ -61,7 +61,9 @@ void WriteGraphFrames(duckdb::BinarySerializer& graph,
 
 }  // namespace
 
-IndexWriter::IndexWriter(FileTracker& tracker) : _tracker{tracker} {}
+IndexWriter::IndexWriter(FileTracker& tracker) : _tracker{tracker} {
+  _vectors.Prepare(tracker);
+}
 
 IndexWriter::~IndexWriter() = default;
 
@@ -109,15 +111,14 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
   return true;
 }
 
-void IndexWriter::EnsureOut() {
-  if (!_out) {
-    _out = format_utils::PrepareOutput(_tracker, kIdxFile);
+duckdb::WriteStream& IndexWriter::VectorOut(field_id field) {
+  if (_vectors.Key().field != field) {
+    if (_vectors.Opened()) {
+      _vectors.Close();
+    }
+    _vectors.SetField(field);
   }
-}
-
-duckdb::WriteStream& IndexWriter::BlocksOut() {
-  EnsureOut();
-  return *_out;
+  return _vectors.Get();
 }
 
 void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf) {
@@ -141,7 +142,7 @@ bool IndexWriter::Empty() const noexcept {
   return _footer.hnsw.empty() && _footer.terms.fields.empty();
 }
 
-IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
+void IndexWriter::Commit(const WrittenNorms& norms) {
 #ifndef IRESEARCH_NO_VECTOR
   for (const auto& ivf : _ivf) {
     ivf->Flush(*this);
@@ -150,11 +151,12 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
     hnsw->Flush(*this, *_workers);
   }
 #endif
-  if (Empty() && !_out && norms.specs.empty()) {
-    return {.postings = std::move(postings), .norms = std::move(norms.norms)};
+  if (_vectors.Opened()) {
+    _vectors.Close();
   }
-
-  EnsureOut();
+  if (Empty() && norms.specs.empty()) {
+    return;
+  }
 
   const auto& written = _footer;
   const auto write = [&](duckdb::BinarySerializer& footer) {
@@ -195,20 +197,7 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
         });
       });
   };
-  uint32_t footer_len = 0;
-  if (_tracker.UsesFile()) {
-    _tracker.File().SetMeta(kIdxPart, format_utils::WriteMetaBlob(write));
-  } else {
-    footer_len = format_utils::WriteFooter(*_out, write);
-  }
-  auto file = format_utils::CloseOutput(*_out, _tracker, kIdxFile, footer_len);
-  _out.reset();
-  return {
-    .file = std::move(file),
-    .footer = std::move(_footer),
-    .postings = std::move(postings),
-    .norms = std::move(norms.norms),
-  };
+  _tracker.File().SetIndex(format_utils::WriteMetaBlob(write));
 }
 
 }  // namespace irs

@@ -43,6 +43,15 @@ Compaction is on by default, for tables and inverted indexes on views alike: eve
 
 The session settings of the same names hold the defaults a new table or index takes.
 
+`CREATE INDEX` and `ALTER TABLE` on a table with rows add the new index or column data to its existing segments as files of their own, without rewriting what the segments already hold; segments smaller than `compaction_floor_segment_bytes` are rewritten whole instead. Data a later file replaces stays on disk until the segment is rewritten. Two more table options decide when background compaction rewrites such a segment into one file, whatever its size:
+
+| Option | Default | Controls |
+|---|---|---|
+| `compaction_max_attachments` | `8` | Files a segment may hold besides its first |
+| `compaction_dead_ratio` | `0.5` | Share of a segment's bytes that later files replaced, in (0, 1] |
+
+Segments are compared by the bytes they hold that no later file replaced.
+
 The same background task settles a table that received no writes since its previous run: it writes the rows the table holds in memory to segments and merges them, so a table left alone ends up in a few large segments.
 
 A table deletes the files of the segments it no longer uses as soon as no running query or statement reads them, whether or not compaction is enabled: those a merge, a rebuild or a write of in-memory rows replaced, and those a rolled-back transaction wrote. While a [backup](../../../operations/backup.md) runs, they stay until it ends.

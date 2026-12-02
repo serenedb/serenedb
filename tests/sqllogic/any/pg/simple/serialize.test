@@ -114,6 +114,13 @@ kostya
 {"(\\"has\\\\\\\\backslash\\")"}
 
 
+query
+SELECT ARRAY['"' || repeat('a', 40) || chr(92) || repeat('b', 40) || '"cd'] AS kostya;
+----
+kostya
+{"\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\"cd"}
+
+
 # Array of structs: single-field non-trigger struct stays bare.
 query
 SELECT ARRAY[ROW(42)] AS kostya;

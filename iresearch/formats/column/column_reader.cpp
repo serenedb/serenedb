@@ -49,9 +49,9 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
@@ -533,6 +533,23 @@ IRS_NO_INLINE void DropRetired(ColumnReader::ScanState& s) {
   }
 }
 
+template<typename Scan>
+void ScanWithSpare(duckdb::ValidityMask& result, duckdb::ValidityMask& spare,
+                   Scan&& scan) {
+  if (result.GetData()) {
+    scan();
+    return;
+  }
+  spare.Reset(result.Capacity());
+  result = std::move(spare);
+  scan();
+  if (result.GetData()) {
+    spare.Initialize(result);
+    return;
+  }
+  spare = std::move(result);
+}
+
 }  // namespace
 
 void ColumnReader::NewOutputVector(ScanState& s) const {
@@ -603,12 +620,23 @@ duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
                                        duckdb::idx_t count,
                                        duckdb::ScanVectorType scan_type,
                                        duckdb::idx_t result_offset) const {
+  const auto* buffer = result.GetBufferRef().get();
   const auto n = ScanVector(s, result, count, scan_type, result_offset);
-  if (_validity) {
-    SDB_ASSERT(!s.child_states.empty());
+  if (!_validity) {
+    return n;
+  }
+  SDB_ASSERT(!s.child_states.empty());
+  const auto scan = [&] {
     _validity->ScanVector(s.child_states[0], result, count, scan_type,
                           result_offset);
+  };
+  if (result.GetBufferRef().get() == buffer ||
+      result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+    scan();
+    return n;
   }
+  ScanWithSpare(duckdb::FlatVector::ValidityMutable(result), s.validity_spare,
+                scan);
   return n;
 }
 

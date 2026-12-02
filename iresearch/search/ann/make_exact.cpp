@@ -49,7 +49,7 @@ double ScanCost(const QueryBuilder* prefilter, double docs,
 Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
   return RouteOf(
     query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
-      const auto docs = static_cast<double>(query.Segment().docs_count());
+      const auto docs = static_cast<double>(query.Segment().Docs());
       const auto rows_per_decode =
         std::max(1.0, kVectorDecodeFloats /
                         static_cast<double>(query.Column().ArraySize()));
@@ -75,7 +75,7 @@ class ExactChain : public Root {
       _boost{score.boost},
       _k{route.ctx.k},
       _ranked{_codes.bound && !_table && score.boost > 0.f && _k != 0 &&
-              _k < query.Segment().live_docs_count()} {
+              _k < query.Segment().LiveDocs()} {
     _score = irs::detail::PrepareBlockScorer(
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
   }

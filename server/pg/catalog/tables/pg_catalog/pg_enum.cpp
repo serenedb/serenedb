@@ -48,9 +48,7 @@ class PgEnum final : public SystemTableScan<kPgEnumSql> {
       [](const auto& row) { return row.entry.oid * 10000 + row.index + 1; }),
     Col<"enumtypid">([](const auto& row) { return row.entry.oid; }),
     Col<"enumsortorder">([](const auto& row) { return row.index + 1; }),
-    Col<"enumlabel">([](const auto& row) {
-      return std::string_view{row.label.GetData(), row.label.GetSize()};
-    }));
+    Col<"enumlabel">([](const auto& row) { return row.label.AsView(); }));
 
   void Row(const duckdb::TypeCatalogEntry& entry) {
     const auto& type = entry.user_type;

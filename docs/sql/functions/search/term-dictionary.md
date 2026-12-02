@@ -9,7 +9,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-Faceted navigation, distinct-value lists, autocomplete and min/max all ask one question: what values does this field hold and how are they distributed? The `ts_dict_*` aggregates answer it by reading a field's term dictionary straight from an [inverted index](../../indexes/inverted/index.md), with no document scan and no postings, so facet counts over indexed text cost about as much as walking the dictionary. They run against the index relation (`FROM my_index`), and for keyword-analyzed columns the optimizer also serves plain `count(DISTINCT)`, `min`, `max`, `array_agg(DISTINCT)` and `GROUP BY` facets from the same dictionary [automatically](#implicit-rewrites).
+Faceted navigation, distinct-value lists, autocomplete and min/max all ask one question: what values does this field hold and how are they distributed? The `ts_dict_*` aggregates answer it from a field's term dictionary in an [inverted index](../../indexes/inverted/index.md), without reading the documents, so facet counts over indexed text cost about as much as listing the field's distinct terms. They run against the index relation (`FROM my_index`), and for keyword-analyzed columns plain `count(DISTINCT)`, `min`, `max`, `array_agg(DISTINCT)` and `GROUP BY` facets are answered from the same dictionary [automatically](#implicit-rewrites).
 
 For task-oriented walkthroughs see the [Faceted Search](../../../cookbook/search/faceted-search.md), [Autocomplete](../../../cookbook/search/autocomplete.md) and [Spell Correction](../../../cookbook/search/spell-correction.md) cookbook recipes.
 
@@ -32,15 +32,15 @@ The `ts_dict_*` aggregates read an inverted index's on-disk dictionary, so they 
 
 | Function | Description |
 | :--- | :--- |
-| [`ts_dict_agg(column)`](#ts_dict_agg) | `LIST(VARCHAR)` of the field's terms, in byte order per segment. |
+| [`ts_dict_agg(column)`](#ts_dict_agg) | `LIST(VARCHAR)` of the field's terms, in no particular order. |
 | [`ts_dict_raw_agg(column)`](#ts_dict_agg) | `LIST(BLOB)` of the raw term bytes. |
 | [`ts_dict_count(column)`](#ts_dict_agg) | `LIST(INTEGER)`: live documents per term, aligned with `ts_dict_agg`. |
 | [`ts_dict_freq(column)`](#ts_dict_agg) | `LIST(BIGINT)`: total term occurrences, aligned. Needs `frequency = true` on the dictionary. |
-| [`ts_dict_score(column)`](#ts_dict_agg) | `LIST(FLOAT)`: per-term score of the driving `WHERE` acceptor — the fuzzy similarity under `ts_levenshtein`, `1` otherwise. |
+| [`ts_dict_score(column)`](#ts_dict_agg) | `LIST(FLOAT)`: per-term score of the `WHERE` condition that [selects the terms](#where) — the fuzzy similarity under `ts_levenshtein`, `1` otherwise. |
 | [`ts_dict_min(column)`](#ts_dict_min) | The smallest live term. |
 | [`ts_dict_max(column)`](#ts_dict_min) | The greatest live term. |
 
-`ts_dict_agg`, `ts_dict_min` and `ts_dict_max` return text, so they reject a `BYTEA` column and a column whose dictionary emits binary terms, such as [`collate_tokens`](./tokenizers/collate_tokens.md) or [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md), with `column has no text term dictionary`; `ts_dict_raw_agg` lists those terms, and the aligned lists work on them as on text.
+`ts_dict_agg`, `ts_dict_min` and `ts_dict_max` return text, so they reject a column whose terms are binary with `column has no text term dictionary`: a `BYTEA` column, unless its dictionary turns the bytes into text, as an [`sql`](../../statements/create_text_search_dictionary/sql.md) stage returning `VARCHAR` does, and a column whose dictionary emits binary terms, such as [`collate_tokens`](./tokenizers/collate_tokens.md) or [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md). `ts_dict_raw_agg` lists those terms, and the aligned lists work on them as on text.
 
 #### `ts_dict_agg` and the aligned lists {#ts_dict_agg}
 
@@ -48,11 +48,11 @@ All list aggregates over the same column are positionally aligned, so `unnest` z
 
 <SqlLogicTest id="sql/functions/term_dictionary/aligned_lists" />
 
-**How it works.** The scan streams each segment's dictionary as rows and a `GROUP BY` injected by the optimizer merges them: counts and frequencies sum across segments, a term present in several segments appears once. Output order is unspecified — sort or `list_sort` when order matters.
+**How it works.** Each term appears once, with its counts and frequencies summed over the whole index. The order of the terms is unspecified — sort or `list_sort` when order matters.
 
 #### `ts_dict_min`, `ts_dict_max` {#ts_dict_min}
 
-Scalar forms of the same read. A field whose only consumers are `min`/`max` never enumerates the dictionary: `min` stops at the first live term per segment and `max` seeks directly to a clean segment's greatest term.
+Scalar forms of the same read. A query that asks a field only for `min` and `max` finds those terms without listing the dictionary.
 
 <SqlLogicTest id="sql/functions/term_dictionary/min_max" />
 
@@ -60,22 +60,22 @@ Scalar forms of the same read. A field whose only consumers are `min`/`max` neve
 
 A `WHERE` clause splits by what each conjunct means:
 
-- **Term matching** — comparisons on the enumerated field (`=`, `IN`, `LIKE 'x%'`, `BETWEEN`, range comparisons and boolean combinations of them) select terms directly and push into the scan as one fused filter tree: the conjuncts on the field become one dictionary walk — an exact `=` drives it by lookup, as does a pattern that can only match a short list of words, and otherwise up to four patterns (`LIKE` with wildcards, a regex) and one fuzzy match (`@@ ts_levenshtein` on a keyword column) step through the dictionary together, pruning every branch any of them rules out; `=`, prefix and range conjuncts bound the walk to their key range, disjunctions union into one automaton that matches exactly the terms each alternative matches on its own, and the rest are checked per emitted term. On a keyword column this is also exactly document filtering, since each document carries one term.
-- **Document filtering** — any [`@@ ts_*`](./full-text.md#tsquery-constructors) matcher on a tokenized column, and conditions on *other* indexed columns, filter documents: the aggregate returns **all terms of matching documents** with counts over that document set. `ts_dict_agg(cat) ... WHERE body @@ ts_starts_with('err')` is facet counting: category terms over the documents that match. The filter executes once per segment; each candidate term's postings are intersected with the cached result.
-- **Scalar predicates** on the enumerated field the index cannot claim (`length(col) = 5`, expressions over the term text) post-filter the emitted term rows.
+- **Term matching** — comparisons on the enumerated field (`=`, `IN`, `LIKE 'x%'`, `BETWEEN`, range comparisons and boolean combinations of them) select terms directly. An exact `=`, or a pattern that can only match a short list of words, looks its terms up; `=`, prefix and range conditions limit the read to their key range; up to four patterns (`LIKE` with wildcards, a regex) and one fuzzy match (`@@ ts_levenshtein` on a keyword column) are matched together in one pass over the dictionary, and any further condition is checked on each term that pass returns. On a keyword column this is also exactly document filtering, since each document carries one term.
+- **Document filtering** — any [`@@ ts_*`](./full-text.md#tsquery-constructors) matcher on a tokenized column, and conditions on *other* indexed columns, filter documents: the aggregate returns **all terms of matching documents** with counts over that document set. `ts_dict_agg(cat) ... WHERE body @@ ts_starts_with('err')` is facet counting: category terms over the documents that match. The search runs once, not once per term.
+- **Scalar predicates** on the enumerated field that the index can't answer (`length(col) = 5`, expressions over the term text) filter the returned term rows. On a `BYTEA` column they see the terms as bytes; a column whose dictionary emits binary terms rejects them with `ts_dict_agg() WHERE evaluates scalar post-filters over text terms only`.
 
-Filtering the *emitted terms* by arbitrary conditions belongs to the outer query (or a `HAVING` on the term key): `SELECT t FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM idx) sub WHERE t LIKE 'ap%'` pushes down into the enumeration the same way as a claimed term acceptor.
+Filtering the *emitted terms* by arbitrary conditions belongs to the outer query (or a `HAVING` on the term key): `SELECT t FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM idx) sub WHERE t LIKE 'ap%'` is answered from the dictionary like the term-matching conditions above.
 
 <SqlLogicTest id="sql/functions/term_dictionary/where_predicates" />
 
-`EXPLAIN` shows the split: the whole claimed tree renders as `Filter:` inside the `IRESEARCH_SCAN` box and scalar post-filters as a `FILTER` node above the scan.
+`EXPLAIN` shows the split: the conditions the index answers appear as `Filter:` inside the `IRESEARCH_SCAN` box, and the scalar predicates as a `FILTER` node above it.
 
 :::note Filtered enumeration runs in parallel
-An unfiltered enumeration answers from term metadata and costs one dictionary walk, so there is nothing to spread. Once a filter or a pending delete makes the counts document-dependent, a segment large enough to span several row groups is split across worker threads: each counts every term over its own document range, and the thread that finishes the segment's last range emits the summed rows. `min`/`max`-only requests are exempt — they seek to the one term they need instead of walking the dictionary.
+An unfiltered enumeration reads the dictionary alone, in one pass. A filter, or deletes not yet compacted, make the counts depend on the documents; a large index is then counted on several threads at once, each over its own range of documents. Queries that ask only for `min` and `max` read just the terms they return.
 :::
 
-:::note Scores follow the driver
-`ts_dict_score` reflects the driving acceptor only, so scores need a term-driving acceptor — a comparison or a matcher on a keyword column, not a `@@ ts_*` document filter over a tokenized column. In `cat @@ ts_starts_with('p') AND cat @@ ts_levenshtein('phon', 2)` the prefix drives, so every score is `1`; swap the query so the fuzzy matcher drives and the scores become similarities.
+:::note Scores come from the condition that selects the terms
+`ts_dict_score` reflects only the condition that selects the terms: a comparison or a matcher on a keyword column, not a `@@ ts_*` document filter over a tokenized column. Of several such conditions joined by `AND`, an exact term, a list of terms, a prefix or a range selects before a pattern or a fuzzy match does. In `cat @@ ts_starts_with('p') AND cat @@ ts_levenshtein('phon', 2)` the prefix selects, so every score is `1`; without the prefix condition the scores become similarities.
 
 Some ORs score like the `ts_levenshtein` alone and take the top-*k* bound below: those that pair a `ts_levenshtein` with exact matches it already accepts at distance 0. That is its own text, and with `starts_with := true` also a `ts_starts_with` whose text starts with it. So `cat @@ (ts_starts_with('phon') || ts_levenshtein('phon', 1, starts_with := true))` ranks the exact completions first, at `1`. Any other OR scores every term `1`.
 :::
@@ -91,12 +91,12 @@ WHERE cat @@ ts_levenshtein('phon', 2)      -- enumerates: uncapped
 
 Since the aggregate returns terms of *matching* documents, capping the second predicate also narrows the terms returned.
 
-A top-*k* by score bounds the enumeration instead: with `ORDER BY ts_dict_score(...) DESC LIMIT k` over one fuzzy-enumerated field and nothing else filtering its terms, the walk keeps only the terms that can still reach the first *k*, so EXPLAIN shows `Max Terms: k`, or `k with ties` when a later sort key such as `ts_dict_count` has to see every term tied with the *k*-th. The rows are the ones the unbounded query returns; when the score is the only sort key, ties are broken by term.
+A top-*k* by score bounds the enumeration instead: with `ORDER BY ts_dict_score(...) DESC LIMIT k` over one fuzzy-enumerated field and nothing else filtering its terms, the query reads only the terms that can still reach the first *k*, and EXPLAIN shows `Max Terms: k`, or `k with ties` when a later sort key such as `ts_dict_count` has to see every term tied with the *k*-th. The rows are the ones the unbounded query returns; when the score is the only sort key, ties are broken by term.
 :::
 
 ## Standard SQL served from the dictionary {#implicit-rewrites}
 
-For keyword-analyzed columns on the index relation the optimizer rewrites ordinary aggregates onto the dictionary — no `ts_dict_*` spelling required:
+For keyword-analyzed columns on the index relation, ordinary aggregates are answered from the dictionary too — no `ts_dict_*` spelling required:
 
 | Query shape | Requirement |
 | :--- | :--- |
@@ -106,13 +106,13 @@ For keyword-analyzed columns on the index relation the optimizer rewrites ordina
 | `SELECT col ... GROUP BY col` | keyword column |
 | `GROUP BY GROUPING SETS ((a), (b), ...)` | distinct single-column sets over `NOT NULL` keyword columns |
 
-The whole aggregate node must be servable (mixing in `count(*)` without a `GROUP BY`, `sum(id)` or a second group key leaves the dictionary, with unchanged results) and any `WHERE` must reference the grouped column only. `EXPLAIN` shows `TsDict:` on the scan when the rewrite fired.
+Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results), and any `WHERE` must reference the grouped column only. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
 
-`GROUPING SETS` of single-column sets convert together, counting every dimension's marginal in one dictionary pass — the [faceted sidebar](../../../cookbook/search/faceted-search.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot serve, so it stays a document scan.
+`GROUPING SETS` of single-column sets are answered together, counting every dimension's marginal in one pass over the dictionaries — the [faceted sidebar](../../../cookbook/search/faceted-search.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot answer, so that query reads the documents.
 
 <SqlLogicTest id="sql/functions/term_dictionary/facets" />
 
-Facets over a nullable column include the `NULL` group, synthesized from the column's null-marker field — no `NOT NULL` constraint needed. A nullable facet only converts in the bare shape: with a `WHERE` clause or `count(col)` it falls back to the document scan, which handles the NULL semantics.
+Facets over a nullable column include the `NULL` group — no `NOT NULL` constraint needed. A nullable facet is answered from the dictionary only in the bare shape: with a `WHERE` clause or `count(col)` the query reads the documents.
 
 <SqlLogicTest id="sql/functions/term_dictionary/facets_null" />
 
@@ -123,5 +123,5 @@ The index relation reads the same snapshot as the rest of the transaction: it se
 <SqlLogicTest id="sql/functions/term_dictionary/deletes" />
 
 :::note ts_dict_freq is an index statistic
-Like Lucene's `docFreq`, `ts_dict_freq` keeps counting occurrences from deleted documents until compaction rewrites the segment (`VACUUM (COMPACT_TABLE)` or the background task). Everything else on this page is exact.
+`ts_dict_freq` keeps counting occurrences from deleted documents until compaction rewrites the segment (`VACUUM (COMPACT_TABLE)` or the background task). Everything else on this page is exact.
 :::

@@ -22,13 +22,10 @@
 
 #pragma once
 
-#include <bit>
 #include <cmath>
 #include <concepts>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <numeric>
 
 #include "iresearch/utils/assert.hpp"
 
@@ -45,13 +42,6 @@ constexpr uint64_t DivCeil64(uint64_t num, uint64_t den) noexcept {
   SDB_ASSERT(den != 0);
   SDB_ASSERT((num + den) >= num);
   return (num + den - 1) / den;
-}
-
-template<typename Iterator>
-constexpr size_t Popcount(Iterator begin, Iterator end) noexcept {
-  return std::accumulate(begin, end, size_t{0}, [](size_t acc, auto word) {
-    return acc + std::popcount(word);
-  });
 }
 
 }  // namespace irs::math

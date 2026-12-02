@@ -669,7 +669,7 @@ struct Scan {
     for (auto left = whole | heads | sources; left != 0; left &= left - 1) {
       const auto i = static_cast<uint32_t>(std::countr_zero(left));
       if ((sources >> i & 1) != 0) {
-        const auto value = View(s.values[restart + i]);
+        const auto value = s.values[restart + i].AsView();
         prev = value.data();
         prev_len = value.size();
         chained = false;
@@ -724,7 +724,7 @@ struct Scan {
   std::string_view DecodeHead(Frames& s, uint32_t f, uint32_t g) {
     const auto e = s.frames[f].first_entry + g * kChainRestart;
     if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
-      return View(s.values[e]);
+      return s.values[e].AsView();
     }
     std::string_view head;
     WalkInPlace(decoder, s.Data(), s.length_reader, lcps, e, e + 1,
@@ -754,7 +754,7 @@ struct Scan {
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
     if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
       for (auto e = first; e < end; ++e) {
-        if (!before(View(s.values[e]))) {
+        if (!before(s.values[e].AsView())) {
           return e;
         }
       }

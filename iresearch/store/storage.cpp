@@ -25,10 +25,9 @@
 
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/open_file_info.hpp>
+#include <duckdb/common/path.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/main/database_file_opener.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <exception>
 #include <iterator>
 #include <utility>
@@ -128,7 +127,8 @@ FileTracker::~FileTracker() {
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root, SegmentFiles(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(_fs, _root,
+                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -145,15 +145,30 @@ duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  const auto target = durable ? absl::StrCat(path, ".tmp") : path;
-  fs.TryRemoveFile(target);
+  WriteWhole(
+    fs, path,
+    [&](duckdb::FileHandle& handle) {
+      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                   content.size(), 0);
+    },
+    durable);
+}
+
+void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
+                absl::FunctionRef<void(duckdb::FileHandle&)> write,
+                bool durable) {
+  const bool remote = duckdb::Path::IsRemote(path);
+  durable = durable && !remote;
+  const auto target = durable ? absl::StrCat(path, kReplacingSuffix) : path;
+  if (!remote) {
+    fs.TryRemoveFile(target);
+  }
   {
     const auto handle =
       fs.OpenFile(target, duckdb::FileFlags::FILE_FLAGS_WRITE |
                             duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
                             duckdb::FileFlags::FILE_FLAGS_PRIVATE);
-    handle->Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                  content.size(), 0);
+    write(*handle);
     if (durable) {
       handle->Sync();
     }
@@ -173,22 +188,6 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
-}
-
-void ForEach(duckdb::DatabaseInstance& db, bool remote, size_t count,
-             absl::FunctionRef<void(size_t)> visit) {
-  if (count < 2 || !remote) {
-    for (size_t i = 0; i != count; ++i) {
-      visit(i);
-    }
-    return;
-  }
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db),
-                                duckdb::TaskSchedulerType::ASYNC};
-  for (size_t i = 0; i != count; ++i) {
-    executor.ScheduleTask([visit, i] { visit(i); }, "StorageForEach");
-  }
-  executor.WorkOnTasks();
 }
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
@@ -216,7 +215,7 @@ void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
   auto segments = released.Take();
   std::vector<std::string> names;
   for (const auto& segment : segments) {
-    for (auto& name : SegmentFiles(segment.name, segment.kinds)) {
+    for (auto& name : SegmentFileNames(segment.name, segment.kinds)) {
       names.push_back(std::move(name));
     }
   }

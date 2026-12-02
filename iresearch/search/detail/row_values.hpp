@@ -64,7 +64,7 @@ class RowValues {
       visit(value);
       return;
     }
-    const auto leaf = _reader.Read({value.GetData(), value.GetSize()});
+    const auto leaf = _reader.Read(value.AsView());
     if (leaf.kind == JsonLeafKind::String) {
       visit(duckdb::string_t{leaf.string.data(),
                              static_cast<uint32_t>(leaf.string.size())});

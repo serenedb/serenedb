@@ -943,7 +943,7 @@ absl::Mutex& PersistMutex() {
 std::optional<std::string> WriteConfigFile(std::string_view text) {
   const std::string& path = ConfigPath();
   if (path.empty()) {
-    return std::nullopt;  // no data directory (e.g. a unit test): live-only
+    return std::nullopt;  // no server directory (e.g. a unit test): live-only
   }
   auto& fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
   try {
@@ -1068,7 +1068,7 @@ std::vector<RenderedRule> RenderHbaRules() {
 std::string LoadPersistedHba() {
   const std::string& path = ConfigPath();
   if (path.empty()) {
-    return {};  // no data directory configured -> keep the built-in default
+    return {};  // no server directory configured -> keep the built-in default
   }
   auto& fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
   std::string text;

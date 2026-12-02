@@ -66,7 +66,6 @@
 namespace sdb::pg {
 namespace {
 
-using connector::AsView;
 using duckdb::AclMode;
 using duckdb::CatalogType;
 using duckdb::Identifier;
@@ -138,7 +137,7 @@ void AclDefaultFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    const auto type = AsView(objtype.GetValue());
+    const auto type = objtype.GetValue().AsView();
     const auto* it = FindDefaultAcl(type);
     if (!it) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -213,7 +212,7 @@ void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("ACL arrays must not contain null values"));
       }
-      ExplodeAcl(*roles, AsView(item.GetValue()), rows);
+      ExplodeAcl(*roles, item.GetValue().AsView(), rows);
     }
   }
 }
@@ -292,7 +291,7 @@ void MakeAclItemFunction(duckdb::DataChunk& args,
         bool grant_option) {
       auto privs = AclMode::NoRights;
       for (const std::string_view token :
-           absl::StrSplit(AsView(privileges), ',')) {
+           absl::StrSplit(privileges.AsView(), ',')) {
         const auto chunk = absl::StripAsciiWhitespace(token);
         const auto mode = FindPrivilege(chunk);
         if (!mode) {
@@ -413,7 +412,7 @@ struct ObjectPrivileges {
   }
 
   static duckdb::idx_t Role(const ObjectScope& scope, duckdb::string_t name) {
-    const auto text = AsView(name);
+    const auto text = name.AsView();
     if (text == irs::StaticStrings::kPublic) {
       return kPublicGrantee;
     }
@@ -513,10 +512,10 @@ struct ColumnPrivileges : RelationPrivileges<ColumnPrivileges> {
   static std::optional<ObjectTarget> Target(const Session& session,
                                             const RelationAccess& relation,
                                             duckdb::string_t column) {
-    const Identifier name{AsView(column)};
+    const Identifier name{column.AsView()};
     if (OwnerOnly(relation)) {
       if (absl::c_linear_search(RelationAttributeNames(session, relation),
-                                AsView(column))) {
+                                column.AsView())) {
         return ObjectTarget{relation.permissions, {}, true};
       }
     } else if (const auto* columns = TableColumns(relation)) {
@@ -525,7 +524,7 @@ struct ColumnPrivileges : RelationPrivileges<ColumnPrivileges> {
                             {columns->GetColumn(name).Acl()}};
       }
     } else if (RelationType(relation) == CatalogType::SEQUENCE_ENTRY) {
-      if (absl::c_linear_search(kSequenceColumns, AsView(column))) {
+      if (absl::c_linear_search(kSequenceColumns, column.AsView())) {
         return ObjectTarget{relation.permissions};
       }
     } else if (RelationType(relation) == CatalogType::VIEW_ENTRY &&
@@ -536,7 +535,7 @@ struct ColumnPrivileges : RelationPrivileges<ColumnPrivileges> {
       return ObjectTarget{relation.permissions};
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", AsView(column), "\" of relation \"",
+                    ERR_MSG("column \"", column.AsView(), "\" of relation \"",
                             NameOf(*session.transaction, relation).name,
                             "\" does not exist"));
   }
@@ -842,7 +841,7 @@ struct RolePrivileges {
   }
 
   static duckdb::idx_t Role(const Scope& scope, duckdb::string_t name) {
-    return RoleIdByName(*scope.roles, AsView(name));
+    return RoleIdByName(*scope.roles, name.AsView());
   }
 
   static uint64_t Resolve(const Scope& scope, std::string_view name) {
@@ -913,10 +912,10 @@ duckdb::LogicalType PrivilegeArgument() {
 template<typename F, typename... Rest>
 auto FindObject(const typename F::Scope& scope, duckdb::string_t name,
                 Rest... rest) {
-  if constexpr (requires { F::FindNamed(scope, AsView(name), rest...); }) {
-    return F::FindNamed(scope, AsView(name), rest...);
+  if constexpr (requires { F::FindNamed(scope, name.AsView(), rest...); }) {
+    return F::FindNamed(scope, name.AsView(), rest...);
   } else {
-    return F::Find(scope, F::Resolve(scope, AsView(name)), rest...);
+    return F::Find(scope, F::Resolve(scope, name.AsView()), rest...);
   }
 }
 
@@ -980,7 +979,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
 
   const typename F::Modes& Modes(duckdb::string_t text) {
     if (!_modes || text != _modes->text) {
-      _modes = ParsedModes{.text = text, .modes = F::Parse(AsView(text))};
+      _modes = ParsedModes{.text = text, .modes = F::Parse(text.AsView())};
     }
     return _modes->modes;
   }

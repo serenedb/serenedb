@@ -26,7 +26,7 @@
 
 namespace irs {
 
-QueryBuilder::ptr MakeAllQuery(const SubReader& segment,
+QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,
                                const PrepareContext& ctx, score_t boost) {
   auto query =
     memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost * boost);
@@ -34,7 +34,7 @@ QueryBuilder::ptr MakeAllQuery(const SubReader& segment,
   return query;
 }
 
-QueryBuilder::ptr All::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr All::PrepareSegment(const SegmentView& segment,
                                       const PrepareContext& ctx) const {
   return MakeAllQuery(segment, ctx, GetBoost());
 }

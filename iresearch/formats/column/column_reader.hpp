@@ -151,6 +151,7 @@ class ColumnReader {
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
+    duckdb::ValidityMask validity_spare;
     std::unique_ptr<VectorScratch> scanned;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
@@ -294,7 +295,7 @@ class ColumnReader {
 
   class PointReader {
    public:
-    PointReader(const ColReader& col_reader, const ColumnReader& col,
+    PointReader(const SegmentColumns& col_reader, const ColumnReader& col,
                 bool random_access = false);
 
     PointReader(const PointReader&) = delete;

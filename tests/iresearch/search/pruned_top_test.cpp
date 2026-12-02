@@ -409,8 +409,8 @@ class PrunedTopTest : public tests::IndexTestBase {
   void Build(std::string (*text)(doc_id_t) = TermsText,
              Deletes deletes = Deletes::None, doc_id_t docs = kDocs) {
     _docs = docs;
-    irs::IndexWriterOptions options;
-    options.reader_options.scorer = _ranking;
+    tests::IndexOptions options;
+    options.scorer = _ranking;
     auto writer = open_writer(tests::kOmCreate, std::move(options));
     auto body = std::make_shared<tests::TextField<std::string>>(
       "body", false, irs::IndexFeatures::Norm);
@@ -426,19 +426,16 @@ class PrunedTopTest : public tests::IndexTestBase {
     deleted.insert(del, true, false);
     for (doc_id_t i = 0; i != _docs; ++i) {
       body->value(text(i));
-      ASSERT_TRUE(Insert(*writer, Deleted(deletes, i) ? deleted : doc));
+      ASSERT_TRUE(Insert(writer, Deleted(deletes, i) ? deleted : doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
     if (deletes != Deletes::None) {
-      auto batch = writer->GetBatch();
-      batch.Remove(tests::RemovalOfTerms({.field = kDelId, .values = {"x"}}));
-      ASSERT_TRUE(batch.Commit());
-      writer->RefreshCommit();
+      tests::Remove(dir(), {.field = kDelId, .values = {"x"}});
     }
-    _reader = writer->GetSnapshot();
+    _reader = dir().Read();
     ASSERT_EQ(1, _reader.size());
     if (deletes != Deletes::None) {
-      const auto* mask = _reader[0].docs_mask();
+      const auto* mask = _reader[0].Deleted();
       ASSERT_NE(nullptr, mask);
       ASSERT_EQ(magic_enum::enum_name(KindOf(deletes)),
                 magic_enum::enum_name(mask->Kind()));
@@ -873,7 +870,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   irs::BM25 _scorer;
   const irs::Scorer* _ranking = &_scorer;
   irs::StatsArena _stats{duckdb::Allocator::DefaultAllocator()};
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
   irs::QueryProfile* _profile = nullptr;
   AlternateRuns* _table = nullptr;
   bool _cold = false;
@@ -988,7 +985,7 @@ TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
     std::span{&clause, 1}, {},
     kCandidates,           kLeadDocs,
     kSegmentDocs,          irs::detail::ExcludeUse::PerBlock};
-  EXPECT_EQ(costs.Probed(true), irs::detail::ExcludeForm::Probes);
+  EXPECT_EQ(costs.Probed(), irs::detail::ExcludeForm::Probes);
 }
 
 TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {
@@ -997,18 +994,18 @@ TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {
                                   irs::detail::kStepBaseCost, 0.36, 0.97),
     0);
   EXPECT_GT(
-    irs::detail::BoundCheckSaving(8.02, irs::detail::kLeafDocsReadCost,
+    irs::detail::BoundCheckSaving(8.02, irs::detail::kLeafReadCost,
                                   irs::detail::kStepBaseCost, 0.03, 0.7),
     0);
 }
 
 TEST(PrunedPhraseGate, bound_checks_cost_when_cold_leaves_are_read_anyway) {
   EXPECT_LT(
-    irs::detail::BoundCheckSaving(6.54, irs::detail::kLeafDocsReadCost,
+    irs::detail::BoundCheckSaving(6.54, irs::detail::kLeafReadCost,
                                   irs::detail::kStepBaseCost, 0.5, 0.13),
     0);
   EXPECT_LT(
-    irs::detail::BoundCheckSaving(4.78, irs::detail::kLeafDocsReadCost,
+    irs::detail::BoundCheckSaving(4.78, irs::detail::kLeafReadCost,
                                   irs::detail::kStepBaseCost, 0.7, 0.53),
     0);
 }
@@ -1451,7 +1448,7 @@ TEST_P(PrunedTopTest, phrases_with_repeated_terms) {
   }
 }
 
-TEST_P(PrunedTopTest, phrases_defer_positions_of_terms_denser_than_the_lead) {
+TEST_P(PrunedTopTest, phrases_with_terms_denser_than_the_lead) {
   Build(PhrasesText);
   for (const auto& parts : std::vector<std::vector<std::string_view>>{
          {"zephyr", "alpha", "beta"},

@@ -27,6 +27,7 @@
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
+#include "test_resources.hpp"
 #include "utils/write_helpers.hpp"
 
 namespace irs::tests {
@@ -78,7 +79,7 @@ struct GeoField final {
 
   mutable irs::analysis::Tokenizer::ptr stream{
     irs::analysis::GeoJsonTokenizer::Make(
-      irs::analysis::GeoJsonTokenizer::Options{})};
+      irs::analysis::GeoJsonTokenizer::Options{}, ::tests::MakeCtx())};
   std::string_view value;
   std::string_view field_name;
   irs::field_id id{irs::field_limits::invalid()};

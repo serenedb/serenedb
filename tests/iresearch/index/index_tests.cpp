@@ -51,6 +51,8 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 using namespace std::literals;
@@ -64,17 +66,17 @@ namespace {
 inline constexpr irs::field_id kNameColumnId = 1;
 inline constexpr irs::field_id kNameUpper = 2;
 
-inline void CaptureNameLikeFields(irs::IndexWriter::Document& d,
+inline void CaptureNameLikeFields(irs::SegmentWriter::Batch& d,
                                   const tests::Particle& indexed) {
   if (const auto* name =
         dynamic_cast<const tests::StringField*>(indexed.get("name"))) {
-    if (auto* cs = d.GetColWriter(); cs != nullptr) {
+    if (auto* cs = d.Columns(); cs != nullptr) {
       irs::tests::StoreFieldAt(*cs, kNameColumnId, d.DocId(), *name);
     }
   }
   if (const auto* name_upper =
         dynamic_cast<const tests::StringField*>(indexed.get("NAME"))) {
-    if (auto* cs = d.GetColWriter(); cs != nullptr) {
+    if (auto* cs = d.Columns(); cs != nullptr) {
       irs::tests::StoreFieldAt(*cs, kNameUpper, d.DocId(), *name_upper);
     }
   }
@@ -97,128 +99,16 @@ inline bool ProbeWritable(const tests::Particle& indexed) {
 
 // Insert one doc into `writer` and capture per-doc "name"/"NAME"
 // StringField bytes into the cs columns keyed by `kNameColumnId`/`kNameUpper`.
-inline bool InsertWithName(tests::IndexWriter& writer,
+inline bool InsertWithName(irs::SegmentSession& writer,
                            const tests::Document& src) {
-  auto ctx = writer.GetBatch();
-  {
-    auto d = ctx.Insert();
-    if (!tests::InsertFields(d, src.indexed.begin(), src.indexed.end())) {
-      return false;
-    }
-    if (!ProbeWritable(src.indexed)) {
-      d.Writer().rollback();
-      return false;
-    }
-    CaptureNameLikeFields(d, src.indexed);
+  if (!ProbeWritable(src.indexed)) {
+    return false;
   }
-  ctx.Commit();
-  return true;
-}
-
-tests::Terms NameRemoval(std::initializer_list<std::string_view> names) {
-  tests::Terms removal{.field = tests::FieldIdFor("name")};
-  for (const auto name : names) {
-    removal.values.emplace_back(name);
+  auto d = writer.Insert();
+  if (!tests::InsertFields(d, src.indexed.begin(), src.indexed.end())) {
+    return false;
   }
-  return removal;
-}
-
-tests::Terms RemovalOfName(const tests::Document& src) {
-  const auto* name =
-    dynamic_cast<const tests::StringField*>(src.indexed.get("name"));
-  EXPECT_NE(nullptr, name);
-  return NameRemoval({name->value()});
-}
-
-tests::Terms InsertWithNameRemovable(tests::IndexWriter& writer,
-                                     const tests::Document& src) {
-  auto ctx = writer.GetBatch();
-  {
-    auto doc = ctx.Insert();
-    EXPECT_TRUE(
-      tests::InsertFields(doc, src.indexed.begin(), src.indexed.end()));
-    CaptureNameLikeFields(doc, src.indexed);
-  }
-  EXPECT_TRUE(ctx.Commit());
-  return RemovalOfName(src);
-}
-
-tests::Terms UpdateWithNameRemovable(tests::IndexWriter& writer,
-                                     tests::Terms removal,
-                                     const tests::Document& src) {
-  auto ctx = writer.GetBatch();
-  ctx.Remove(tests::RemovalOfTerms(std::move(removal)));
-  {
-    auto doc = ctx.Insert();
-    EXPECT_TRUE(
-      tests::InsertFields(doc, src.indexed.begin(), src.indexed.end()));
-    CaptureNameLikeFields(doc, src.indexed);
-  }
-  EXPECT_TRUE(ctx.Commit());
-  return RemovalOfName(src);
-}
-
-tests::Terms Merged(std::initializer_list<tests::Terms> parts) {
-  tests::Terms merged{.field = tests::FieldIdFor("name")};
-  for (const auto& part : parts) {
-    merged.values.insert(merged.values.end(), part.values.begin(),
-                         part.values.end());
-  }
-  return merged;
-}
-
-// Update analogue of `InsertWithName`: replaces the published docs `terms`
-// names with `src.indexed`, and forwards the "name" StringField (if any) into
-// the per-doc cs column keyed by `kNameColumnId`.
-bool UpdateWithName(tests::IndexWriter& writer, const tests::Terms& terms,
-                    const tests::Document& src) {
-  auto ctx = writer.GetBatch();
-  ctx.Remove(tests::RemovalOf(writer, terms));
-  {
-    auto d = ctx.Insert();
-    if (!tests::InsertFields(d, src.indexed.begin(), src.indexed.end())) {
-      return false;
-    }
-    if (!ProbeWritable(src.indexed)) {
-      d.Writer().rollback();
-      return false;
-    }
-    CaptureNameLikeFields(d, src.indexed);
-  }
-  ctx.Commit();
-  return true;
-}
-
-// Batched variant: drains `gen` in `batch_size`-sized batches, mirrors
-// `tests::InsertBatch`, and additionally captures per-doc "name"
-// StringField bytes into the cs column keyed by `kNameColumnId`.
-template<typename DocGenerator, typename ExpectedSegment>
-bool InsertBatchWithName(tests::IndexWriter& writer, DocGenerator& gen,
-                         ExpectedSegment& segment, size_t batch_size) {
-  auto ctx = writer.GetBatch();
-
-  const tests::Document* src = nullptr;
-  do {
-    auto d = ctx.Insert(false, batch_size);
-    const auto current_last_doc_id = d.Writer().buffered_docs();
-
-    size_t inserted_docs = 0;
-
-    while (inserted_docs < batch_size && (src = gen.next()) != nullptr) {
-      inserted_docs++;
-      segment.insert(*src);
-      if (!tests::InsertFields(d, src->indexed.begin(), src->indexed.end())) {
-        return false;
-      }
-      CaptureNameLikeFields(d, src->indexed);
-      d.NextDocument();
-    }
-    while (inserted_docs < batch_size) {
-      SDB_ASSERT(src == nullptr);
-      d.Writer().remove(current_last_doc_id - batch_size + inserted_docs++);
-    }
-  } while (src != nullptr);
-  ctx.Commit();
+  CaptureNameLikeFields(d, src.indexed);
   return true;
 }
 
@@ -227,7 +117,7 @@ bool InsertBatchWithName(tests::IndexWriter& writer, DocGenerator& gen,
 // name as a `kXxxFieldId` constant for readability; the value comes from a
 // single, project-wide table so shared factories and per-test factories
 // land on the same id (otherwise indexed fields collide on
-// `field_limits::invalid()` and `segment.field(id)` returns nullptr).
+// `field_limits::invalid()` and `segment.Field(id)` returns nullptr).
 inline constexpr irs::field_id kNameFieldId = tests::FieldIdFor("name");
 inline constexpr irs::field_id kName1FieldId = tests::FieldIdFor("name1");
 inline constexpr irs::field_id kSameFieldId = tests::FieldIdFor("same");
@@ -245,76 +135,8 @@ tests::Terms MakeByTerms(irs::field_id field_id,
   return {field_id, {values.begin(), values.end()}};
 }
 
-tests::Terms MakeByTerm(irs::field_id field_id, std::string_view value) {
-  return MakeByTerms(field_id, {value});
-}
-
-class SubReaderMock final : public irs::SubReader {
- public:
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-
-  irs::lead::Node::ptr docs_iterator() const final {
-    EXPECT_FALSE(true);
-    return nullptr;
-  }
-
-  std::span<const irs::field_id> field_ids() const final {
-    EXPECT_FALSE(true);
-    return {};
-  }
-
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    EXPECT_FALSE(true);
-    return {};
-  }
-
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-
- private:
-  irs::SegmentInfo _meta;
-};
-
 }  // namespace
 namespace tests {
-
-irs::IndexWriterOptions CsDefaultWriterOptions() {
-  return irs::tests::DefaultWriterOptions();
-}
-
-irs::IndexWriterOptions EnsureNormColumnId(irs::IndexWriterOptions opts) {
-  // With a cs writer present, a Norm-featured field requires a
-  // norm_column_id callback (FieldsData::emplace asserts it). Provide
-  // the shared monotonic allocator when a fixture didn't set one. This only
-  // affects fields that actually carry the Norm feature.
-  if (!opts.norm_column_id) {
-    opts.norm_column_id = irs::tests::MakeNormColumnIdProvider();
-  }
-  return opts;
-}
-
-irs::IndexReaderOptions CsDefaultReaderOptions() {
-  return irs::tests::DefaultReaderOptions();
-}
-
-void AssertSnapshotEquality(const irs::CompositeReader& lhs,
-                            const irs::CompositeReader& rhs) {
-  ASSERT_EQ(lhs.size(), rhs.size());
-  ASSERT_EQ(lhs.docs_count(), rhs.docs_count());
-  ASSERT_EQ(lhs.live_docs_count(), rhs.live_docs_count());
-  auto rhs_segment = rhs.begin();
-  for (auto& lhs_segment : lhs) {
-    ASSERT_EQ(lhs_segment.size(), rhs_segment->size());
-    ASSERT_EQ(lhs_segment.docs_count(), rhs_segment->docs_count());
-    ASSERT_EQ(lhs_segment.live_docs_count(), rhs_segment->live_docs_count());
-    ASSERT_EQ(lhs_segment.Meta(), rhs_segment->Meta());
-    ASSERT_TRUE(!lhs_segment.docs_mask() && !rhs_segment->docs_mask() ||
-                (lhs_segment.docs_mask() && rhs_segment->docs_mask() &&
-                 *lhs_segment.docs_mask() == *rhs_segment->docs_mask()));
-    ++rhs_segment;
-  }
-}
 
 struct IncompatibleAttribute : irs::Attribute {};
 
@@ -339,12 +161,7 @@ irs::doc_id_t IndexTestBase::GetPostingsBlockSize() const {
   return irs::doc_limits::kBlockSize;
 }
 
-void IndexTestBase::AssertSnapshotEquality(const tests::IndexWriter& writer) {
-  tests::AssertSnapshotEquality(
-    writer.GetSnapshot(), open_reader(irs::tests::DefaultReaderOptions()));
-}
-
-void IndexTestBase::write_segment(tests::IndexWriter& writer,
+void IndexTestBase::write_segment(irs::SegmentSession& writer,
                                   tests::IndexSegment& segment,
                                   tests::DocGeneratorBase& gen,
                                   const StoreHook& store) {
@@ -352,61 +169,49 @@ void IndexTestBase::write_segment(tests::IndexWriter& writer,
   while ((src = gen.next())) {
     segment.insert(*src);
 
-    auto ctx = writer.GetBatch();
-    {
-      auto doc = ctx.Insert();
-      ASSERT_TRUE(
-        tests::InsertFields(doc, src->indexed.begin(), src->indexed.end()));
-      if (store) {
-        store(doc, *src);
-      } else {
-        CaptureNameLikeFields(doc, src->indexed);
-      }
+    auto doc = writer.Insert();
+    ASSERT_TRUE(
+      tests::InsertFields(doc, src->indexed.begin(), src->indexed.end()));
+    if (store) {
+      store(doc, *src);
+    } else {
+      CaptureNameLikeFields(doc, src->indexed);
     }
-    ctx.Commit();
   }
 }
 
-void IndexTestBase::write_segment_batched(tests::IndexWriter& writer,
-                                          tests::IndexSegment& segment,
-                                          tests::DocGeneratorBase& gen,
-                                          size_t batch_size) {
-  ASSERT_TRUE(InsertBatch(writer, gen, segment, batch_size));
-}
-
-void IndexTestBase::add_segment(tests::IndexWriter& writer,
+void IndexTestBase::add_segment(irs::SegmentSession& writer,
                                 tests::DocGeneratorBase& gen,
                                 const StoreHook& store) {
   _index.emplace_back();
   write_segment(writer, _index.back(), gen, store);
-  writer.RefreshCommit();
+  dir().Commit(writer);
 }
 
-void IndexTestBase::add_segments(tests::IndexWriter& writer,
+void IndexTestBase::add_segments(irs::SegmentSession& writer,
                                  std::vector<DocGeneratorBase::ptr>& gens) {
   for (auto& gen : gens) {
     _index.emplace_back();
     write_segment(writer, _index.back(), *gen);
   }
-  writer.RefreshCommit();
+  dir().Commit(writer);
 }
 
-void IndexTestBase::add_segment(tests::DocGeneratorBase& gen,
-                                tests::OpenMode mode /*= tests::kOmCreate*/,
-                                irs::IndexWriterOptions opts /*= {}*/,
-                                const StoreHook& store /*= {}*/) {
-  auto writer = open_writer(mode, std::move(opts));
-  add_segment(*writer, gen, store);
+void IndexTestBase::add_segment(tests::DocGeneratorBase& gen, OpenMode mode,
+                                const IndexOptions& opts,
+                                const StoreHook& store) {
+  auto writer = open_writer(mode, opts);
+  add_segment(writer, gen, store);
 }
 
-void IndexTestBase::add_segment_batched(
-  tests::DocGeneratorBase& gen, size_t batch_size,
-  tests::OpenMode mode /*= tests::kOmCreate*/,
-  irs::IndexWriterOptions opts /*= {}*/) {
-  auto writer = open_writer(mode, std::move(opts));
+void IndexTestBase::add_segment_batched(tests::DocGeneratorBase& gen,
+                                        size_t batch_size, OpenMode mode,
+                                        const IndexOptions& opts) {
+  if (!(mode & kOmAppend)) {
+    dir().Clear();
+  }
   _index.emplace_back();
-  write_segment_batched(*writer, _index.back(), gen, batch_size);
-  writer->RefreshCommit();
+  ASSERT_TRUE(InsertBatch(dir(), opts, gen, _index.back(), batch_size));
 }
 
 }  // namespace tests
@@ -443,8 +248,7 @@ class IndexTestCase : public tests::IndexTestBase {
     }
 
     auto& expected_index = index();
-    auto actual_reader =
-      tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto actual_reader = dir().Read();
     ASSERT_EQ(1, actual_reader.size());
     ASSERT_EQ(expected_index.size(), actual_reader.size());
 
@@ -454,7 +258,7 @@ class IndexTestCase : public tests::IndexTestBase {
     std::vector<irs::SeekTermIterator::ptr> expected_term_itrs;
 
     auto& actual_segment = actual_reader[0];
-    auto actual_terms = actual_segment.field(kNameAnlPayFieldId);
+    auto actual_terms = actual_segment.Field(kNameAnlPayFieldId);
     ASSERT_FALSE(!actual_terms);
 
     for (size_t i = 0; i < thread_count; ++i) {
@@ -610,40 +414,35 @@ class IndexTestCase : public tests::IndexTestBase {
     const tests::Document* doc1 = gen.next();
     const tests::Document* doc2 = gen.next();
     const tests::Document* doc3 = gen.next();
-    auto writer = tests::IndexWriter::Make(dir(), tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
     {
-      auto ctx = writer->GetBatch();
-      auto doc = ctx.Insert(false, 3);
-      doc.NextDocument();
-      doc.NextDocument();
-      doc.NextDocument();
+      auto doc = writer.Insert(3);
       doc.NextFieldBatch();
+      const auto first = doc.DocId();
 
-      ASSERT_TRUE(
-        tests::InsertFields(doc, doc1->stored.begin(), doc1->stored.end()));
-      doc.NextDocument();
-      ASSERT_TRUE(
-        tests::InsertFields(doc, doc2->stored.begin(), doc2->stored.end()));
-      doc.NextDocument();
+      ASSERT_TRUE(tests::InsertFields(doc, first, doc1->stored.begin(),
+                                      doc1->stored.end()));
+      ASSERT_TRUE(tests::InsertFields(doc, first + 1, doc2->stored.begin(),
+                                      doc2->stored.end()));
 
-      ASSERT_TRUE(tests::InsertField(doc, valid_field));
-      ASSERT_FALSE(tests::InsertField(doc, invalid_field));
+      ASSERT_TRUE(tests::InsertField(doc, first + 2, valid_field));
+      ASSERT_FALSE(tests::InsertField(doc, first + 2, invalid_field));
+
       ASSERT_FALSE(doc);
       ASSERT_EQ("the field was created with other index features", doc.Error());
       // entire batch should be rollbacked
     }
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    dir().Commit(writer);
     // should be only one live doc - doc3
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size());
     auto& segment = reader[0];  // assume 0 is id of first/only segment
-    ASSERT_EQ(1, segment.live_docs_count());
+    ASSERT_EQ(1, segment.LiveDocs());
     auto* column = segment.Column(kNameColumnId);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
+    auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -662,16 +461,14 @@ class IndexTestCase : public tests::IndexTestBase {
     std::vector<const tests::Document*> expected_docs;
 
     // write some data into columnstore
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
     for (auto* doc = gen.next(); doc; doc = gen.next()) {
-      ASSERT_TRUE(InsertWithName(*writer, *doc));
+      ASSERT_TRUE(InsertWithName(writer, *doc));
       expected_docs.push_back(doc);
     }
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
 
-    auto reader = open_reader(irs::tests::DefaultReaderOptions());
+    auto reader = open_reader();
 
     // 1-st iteration: noncached
     // 2-nd iteration: cached
@@ -685,7 +482,7 @@ class IndexTestCase : public tests::IndexTestBase {
           }
           irs::tests::BlobPointReader values{segment, *column};
           for (irs::doc_id_t doc = (irs::doc_limits::min)(),
-                             max = segment.docs_count();
+                             max = segment.Docs();
                doc <= max; ++doc) {
             auto* expected_doc = expected_docs[i];
             auto expected_name =
@@ -768,14 +565,13 @@ class IndexTestCase : public tests::IndexTestBase {
 
     // write docs with empty terms
     {
-      auto writer = tests::IndexWriter::Make(
-        dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
+      auto writer = open_writer(tests::kOmCreate);
       // doc0: empty, nullptr
       {
         std::vector<Field> doc;
         doc.emplace_back(kNameFieldId, std::string_view("", 0));
         doc.emplace_back(kNameFieldId, std::string_view{});
-        ASSERT_TRUE(tests::Insert(*writer, doc.begin(), doc.end()));
+        ASSERT_TRUE(tests::Insert(writer, doc.begin(), doc.end()));
       }
       // doc1: nullptr, empty, nullptr
       {
@@ -783,26 +579,24 @@ class IndexTestCase : public tests::IndexTestBase {
         doc.emplace_back(kName1FieldId, std::string_view{});
         doc.emplace_back(kName1FieldId, std::string_view("", 0));
         doc.emplace_back(kNameFieldId, std::string_view{});
-        ASSERT_TRUE(tests::Insert(*writer, doc.begin(), doc.end()));
+        ASSERT_TRUE(tests::Insert(writer, doc.begin(), doc.end()));
       }
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
+      dir().Commit(writer);
     }
 
     // check fields with empty terms
     {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+      auto reader = dir().Read();
       ASSERT_EQ(1, reader.size());
       auto& segment = reader[0];
 
       {
-        const auto ids = segment.field_ids();
+        const auto ids = segment.FieldIds();
         ASSERT_EQ(2u, ids.size());
       }
 
       {
-        auto* field = segment.field(kNameFieldId);
+        auto* field = segment.Field(kNameFieldId);
         ASSERT_NE(nullptr, field);
         ASSERT_EQ(1, field->size());
         ASSERT_EQ(2, field->docs_count());
@@ -813,7 +607,7 @@ class IndexTestCase : public tests::IndexTestBase {
       }
 
       {
-        auto* field = segment.field(kName1FieldId);
+        auto* field = segment.Field(kName1FieldId);
         ASSERT_NE(nullptr, field);
         ASSERT_EQ(1, field->size());
         ASSERT_EQ(1, field->docs_count());
@@ -824,96 +618,6 @@ class IndexTestCase : public tests::IndexTestBase {
       }
     }
   }
-
-  void WriterAtomicityCheck() {
-    if (dir().Kind() != tests::StorageKind::Local) {
-      GTEST_SKIP() << "only a local index syncs its files";
-    }
-
-    struct OverrideSyncFileSystem : tests::HookFileSystem {
-      typedef std::function<bool(std::string_view)> SyncF;
-
-      explicit OverrideSyncFileSystem(SyncF&& sync)
-        : HookFileSystem{tests::DatabaseFileSystem()}, _sync(std::move(sync)) {}
-
-      void OnSync(std::string_view name) final {
-        if (!_sync(name)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
-                          ERR_MSG("injected sync failure"));
-        }
-      }
-
-     private:
-      SyncF _sync;
-    };
-
-    // create empty index
-    {
-      auto writer = tests::IndexWriter::Make(
-        dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
-    }
-
-    // error while commiting index (during sync in index_meta_writer)
-    {
-      OverrideSyncFileSystem override_fs{
-        [](std::string_view) { return false; }};
-      auto override_dir = dir().Over(override_fs);
-
-      tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                                  &tests::GenericJsonFieldFactory);
-      const tests::Document* doc1 = gen.next();
-      const tests::Document* doc2 = gen.next();
-      const tests::Document* doc3 = gen.next();
-      const tests::Document* doc4 = gen.next();
-
-      auto writer = tests::IndexWriter::Make(
-        override_dir, tests::kOmAppend, irs::tests::DefaultWriterOptions());
-
-      ASSERT_TRUE(InsertWithName(*writer, *doc1));
-      ASSERT_TRUE(InsertWithName(*writer, *doc2));
-      ASSERT_TRUE(InsertWithName(*writer, *doc3));
-      ASSERT_TRUE(InsertWithName(*writer, *doc4));
-      ASSERT_SQL_ERROR(writer->RefreshCommit(), ERRCODE_IO_ERROR);
-    }
-
-    // error while commiting index (during sync in index_writer)
-    {
-      OverrideSyncFileSystem override_fs{[](std::string_view name) {
-        uint64_t id = 0;
-        return !irs::ParseSegmentId(name, id);
-      }};
-      auto override_dir = dir().Over(override_fs);
-
-      tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                                  &tests::GenericJsonFieldFactory);
-      const tests::Document* doc1 = gen.next();
-      const tests::Document* doc2 = gen.next();
-      const tests::Document* doc3 = gen.next();
-      const tests::Document* doc4 = gen.next();
-
-      auto writer = tests::IndexWriter::Make(
-        override_dir, tests::kOmAppend, irs::tests::DefaultWriterOptions());
-
-      ASSERT_TRUE(InsertWithName(*writer, *doc1));
-      ASSERT_TRUE(InsertWithName(*writer, *doc2));
-      ASSERT_TRUE(InsertWithName(*writer, *doc3));
-      ASSERT_TRUE(InsertWithName(*writer, *doc4));
-      ASSERT_SQL_ERROR(writer->RefreshCommit(), ERRCODE_IO_ERROR);
-    }
-
-    // check index, it should be empty
-    {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-      ASSERT_EQ(0, reader.live_docs_count());
-      ASSERT_EQ(0, reader.docs_count());
-      ASSERT_EQ(0, reader.size());
-      ASSERT_EQ(reader.begin(), reader.end());
-    }
-  }
 };
 
 TEST_P(IndexTestCase, s2sequence) {
@@ -921,10 +625,7 @@ TEST_P(IndexTestCase, s2sequence) {
   absl::flat_hash_set<std::string> indexed;
 
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
+    auto writer = open_writer(tests::kOmCreate);
     std::ifstream stream{resource("s2sequence"), std::ifstream::in};
     ASSERT_TRUE(static_cast<bool>(stream));
 
@@ -942,7 +643,7 @@ TEST_P(IndexTestCase, s2sequence) {
 
       field->value(str);
       indexed.emplace(std::move(str));
-      ASSERT_TRUE(tests::Insert(*writer, doc));
+      ASSERT_TRUE(tests::Insert(writer, doc));
       expected_segment.insert(doc);
     }
 
@@ -950,16 +651,15 @@ TEST_P(IndexTestCase, s2sequence) {
       sequence.emplace_back(std::move(str));
     }
 
-    ASSERT_TRUE(writer->RefreshCommit());
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   assert_index();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = (reader)[0];
-  auto* field = segment.field(kValueFieldId);
+  auto* field = segment.Field(kValueFieldId);
   ASSERT_NE(nullptr, field);
   auto& expected_field = index().front().fields().at(kValueFieldId);
 
@@ -1045,15 +745,13 @@ TEST_P(IndexTestCase, serene_demo_docs) {
 TEST_P(IndexTestCase, check_attributes_order) {
   // The legacy test exercised `segment.columns()` -- a name-ordered
   // iterator over columnstore attributes. The new typed columnstore
-  // (`irs::ColReader`) addresses columns by `field_id`, not
+  // (`irs::SegmentColumns`) addresses columns by `field_id`, not
   // name, and exposes no equivalent ordered iterator. The original
   // assertion (alphabetical iteration / `seek(name)`) has no analogue
   // in the new API.
   GTEST_SKIP() << "segment.columns() name-ordered iterator removed with "
                   "the new columnstore (columns are addressed by field_id)";
 }
-
-TEST_P(IndexTestCase, writer_atomicity_check) { WriterAtomicityCheck(); }
 
 TEST_P(IndexTestCase, writer_bulk_insert) {
   // The legacy test relied on `doc.Insert<irs::Action::INDEX|STORE>(field)`
@@ -1070,61 +768,6 @@ TEST_P(IndexTestCase, writer_bulk_insert) {
 
 TEST_P(IndexTestCase, writer_batch_rollback) { WriterBatchWithErrorRollback(); }
 
-TEST_P(IndexTestCase, writer_destroy_on_another_thread_with_pending_refresh) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  const auto* doc1 = gen.next();
-  const auto* doc2 = gen.next();
-  const auto* doc3 = gen.next();
-  auto writer = tests::IndexWriter::Make(dir(), tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-  ASSERT_TRUE(writer->RefreshCommit());
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-  ASSERT_TRUE(writer->RefreshBegin());
-  ASSERT_TRUE(InsertWithName(*writer, *doc3));
-
-  std::thread finisher{
-    [owned = std::move(writer)]() mutable { owned.reset(); }};
-  finisher.join();
-
-  writer = tests::IndexWriter::Make(dir(), tests::kOmAppend,
-                                    irs::tests::DefaultWriterOptions());
-  EXPECT_EQ(1, writer->GetSnapshot().live_docs_count());
-  ASSERT_TRUE(InsertWithName(*writer, *doc3));
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(*writer);
-  EXPECT_EQ(2, writer->GetSnapshot().live_docs_count());
-}
-
-TEST_P(IndexTestCase, writer_commit_cleanup_interleaved) {
-  if (dir().Kind() == tests::StorageKind::Memory) {
-    GTEST_SKIP() << "file system hooks need a local index";
-  }
-
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-
-  {
-    std::optional<tests::IndexDir> synced_dir;
-    tests::CallbackFileSystem fs{[&] { synced_dir->RemoveReleased(); }};
-    synced_dir.emplace(dir().Over(fs));
-    auto writer = tests::IndexWriter::Make(*synced_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    const auto* doc1 = gen.next();
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // check index, it should contain expected number of docs
-    auto reader =
-      tests::OpenReader(*synced_dir, irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.live_docs_count());
-    ASSERT_EQ(1, reader.docs_count());
-    ASSERT_NE(reader.begin(), reader.end());
-  }
-}
-
 TEST_P(IndexTestCase, insert_null_empty_term) { InsertDocWithNullEmptyTerm(); }
 
 TEST_P(IndexTestCase, europarl_docs) {
@@ -1140,8 +783,7 @@ TEST_P(IndexTestCase, europarl_docs_batched) {
   {
     tests::EuroparlDocTemplate doc;
     tests::DelimDocGenerator gen(resource("europarl.subset.txt"), doc);
-    add_segment_batched(gen, 100, tests::kOmCreate,
-                        irs::tests::DefaultWriterOptions());
+    add_segment_batched(gen, 100, tests::kOmCreate, tests::IndexOptions{});
   }
   assert_index();
 }
@@ -1226,1253 +868,6 @@ TEST_P(IndexTestCase, concurrent_read_column_mt) {
 
 TEST_P(IndexTestCase, concurrent_read_index_mt) { ConcurrentReadIndex(); }
 
-TEST_P(IndexTestCase, concurrent_add_mt) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  std::vector<const tests::Document*> docs;
-
-  for (const tests::Document* doc; (doc = gen.next()) != nullptr;
-       docs.emplace_back(doc)) {
-  }
-
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-    std::thread thread0([&writer, docs] {
-      for (size_t i = 0, count = docs.size(); i < count; i += 2) {
-        auto& doc = docs[i];
-        ASSERT_TRUE(InsertWithName(*writer, *doc));
-      }
-    });
-    std::thread thread1([&writer, docs] {
-      for (size_t i = 1, count = docs.size(); i < count; i += 2) {
-        auto& doc = docs[i];
-        ASSERT_TRUE(InsertWithName(*writer, *doc));
-      }
-    });
-
-    thread0.join();
-    thread1.join();
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_TRUE(reader.size() == 1 ||
-                reader.size() ==
-                  2);  // can be 1 if thread0 finishes before thread1 starts
-    ASSERT_EQ(docs.size(), reader.docs_count());
-  }
-}
-
-TEST_P(IndexTestCase, concurrent_add_remove_mt) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-  std::vector<const tests::Document*> docs;
-  std::atomic<bool> first_doc(false);
-
-  for (const tests::Document* doc; (doc = gen.next()) != nullptr;
-       docs.emplace_back(doc)) {
-  }
-
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-    std::thread thread0([&writer, docs, &first_doc] {
-      auto& doc = docs[0];
-      InsertWithName(*writer, *doc);
-      writer->RefreshCommit();
-      first_doc = true;
-
-      for (size_t i = 2, count = docs.size(); i < count;
-           i += 2) {  // skip first doc
-        auto& doc = docs[i];
-        InsertWithName(*writer, *doc);
-      }
-    });
-    std::thread thread1([&writer, docs] {
-      for (size_t i = 1, count = docs.size(); i < count; i += 2) {
-        auto& doc = docs[i];
-        InsertWithName(*writer, *doc);
-      }
-    });
-    std::thread thread2([&writer, &query_doc1, &first_doc] {
-      while (!first_doc)
-        ;  // busy-wait until first document loaded
-      tests::Remove(*writer, std::move(query_doc1));
-    });
-
-    thread0.join();
-    thread1.join();
-    thread2.join();
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    std::unordered_set<std::string_view> expected = {
-      "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L",
-      "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W",
-      "X", "Y", "Z", "~", "!", "@", "#", "$", "%"};
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_TRUE(
-      reader.size() == 1 || reader.size() == 2 ||
-      reader.size() ==
-        3);  // can be 1 if thread0 finishes before thread1 starts, can be 2
-             // if thread0 and thread1 finish before thread2 starts
-    ASSERT_TRUE(reader.docs_count() == docs.size() ||
-                reader.docs_count() ==
-                  docs.size() -
-                    1);  // removed doc might have been on its own segment
-
-    for (size_t i = 0, count = reader.size(); i < count; ++i) {
-      auto& segment = reader[i];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      while (!irs::doc_limits::eof(docs_itr->Next())) {
-        ASSERT_EQ(1, expected.erase(irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value())));
-      }
-    }
-
-    ASSERT_TRUE(expected.empty());
-  }
-}
-
-TEST_P(IndexTestCase, concurrent_add_remove_overlap_commit_mt) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-
-  // remove added docs, add same docs again commit separate thread after end of
-  // add
-  {
-    auto query_doc1_doc2 = MakeByTerms(kNameFieldId, {"A", "B"});
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-    // initial add docs
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // remove docs
-    tests::Remove(*writer, query_doc1_doc2);
-
-    // re-add docs into a single segment
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end());
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      {
-        auto doc = ctx.Insert();
-        tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end());
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Commit();
-    }
-
-    std::thread thread([&]() -> void {
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
-    });
-    thread.join();
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.docs_count());
-    ASSERT_EQ(2, reader.live_docs_count());
-  }
-}
-
-TEST_P(IndexTestCase, document_context) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-
-  struct {
-    std::condition_variable cond;
-    std::mutex cond_mutex;
-    std::mutex mutex;
-    std::condition_variable wait_cond;
-    std::atomic<bool> wait;
-
-    std::string_view Name() { return ""; }
-
-    bool Write(duckdb::WriteStream&) {
-      {
-        std::lock_guard cond_lock{cond_mutex};
-      }
-
-      cond.notify_all();
-
-      while (wait) {
-        std::unique_lock lock{mutex};
-        wait_cond.wait_for(lock, 100ms);
-      }
-
-      return true;
-    }
-  } field;
-
-  // holding document_context after insert across commit does not block
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-    auto ctx = writer->GetBatch();
-    // wait for insertion to start
-    auto field_cond_lock = std::unique_lock{field.cond_mutex};
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    std::thread thread1([&]() -> void {
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
-      auto lock = std::lock_guard{field.cond_mutex};
-      field.cond.notify_all();
-    });
-
-    ASSERT_EQ(std::cv_status::no_timeout,
-              field.cond.wait_for(
-                field_cond_lock,
-                std::chrono::milliseconds(10000)));  // verify commit() finishes
-    {
-      ctx.Commit();
-    }  // release ctx before join() in case of test failure
-    thread1.join();
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback empty
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback inserts
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Abort();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback inserts + some more
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback multiple inserts + some more
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc3->indexed.begin(), doc3->indexed.end()));
-        CaptureNameLikeFields(doc, doc3->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc4->indexed.begin(), doc4->indexed.end()));
-        CaptureNameLikeFields(doc, doc4->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback inserts split over multiple segment_writers
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = 1;  // each doc will have its own segment
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc3->indexed.begin(), doc3->indexed.end()));
-        CaptureNameLikeFields(doc, doc3->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc4->indexed.begin(), doc4->indexed.end()));
-        CaptureNameLikeFields(doc, doc4->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of second segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // rollback removals
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc1)));
-      ctx.Abort();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback removals + some more
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc1)));
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback removals split over multiple segment_writers
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = 1;  // each doc will have its own segment
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      auto removal_doc2 = RemovalOfName(*doc2);
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc1)));
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc3->indexed.begin(), doc3->indexed.end()));
-        CaptureNameLikeFields(doc, doc3->indexed);
-      }
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc2)));
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc4->indexed.begin(), doc4->indexed.end()));
-        CaptureNameLikeFields(doc, doc4->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of second segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // rollback remove + insert (single doc)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc1)));
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Abort();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback remove + insert (single doc) + some more
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Remove(tests::RemovalOfTerms(std::move(removal_doc1)));
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc3->indexed.begin(), doc3->indexed.end()));
-        CaptureNameLikeFields(doc, doc3->indexed);
-      }
-      ASSERT_TRUE(ctx.Commit());
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // rollback flushed but not committed doc
-  {
-    constexpr size_t kWordSize = 256;
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = kWordSize + 2;
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      ctx.Commit();
-      for (size_t i = 0; i != kWordSize; ++i) {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    EXPECT_EQ(2 + kWordSize, reader.docs_count());
-    EXPECT_EQ(2, reader.live_docs_count());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      EXPECT_EQ(2 + kWordSize, segment.docs_count());
-      EXPECT_EQ(2, segment.live_docs_count());
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      for (size_t i = 0; i != 2; ++i) {
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next())) << i;
-        // 'name' value in doc1
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()))
-          << i;
-      }
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // rollback remove + insert (single doc) split over multiple segment_writers
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = 1;  // each doc will have its own segment
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-
-    {
-      auto ctx = writer->GetBatch();
-
-      ctx.Remove(tests::RemovalOf(*writer, query_doc1));
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Remove(tests::RemovalOf(*writer, query_doc2));
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc3->indexed.begin(), doc3->indexed.end()));
-        CaptureNameLikeFields(doc, doc3->indexed);
-      }
-      ctx.Abort();
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc4->indexed.begin(), doc4->indexed.end()));
-        CaptureNameLikeFields(doc, doc4->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of second segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // segment flush due to memory bytes limit (same flush_context)
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_memory_max = 1;  // arbitaty size < 1 document (first doc
-                                     // will always aquire a new SegmentWriter)
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of second segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // segment flush due to memory bytes limit (split over different
-  // flush_contexts)
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_memory_max = 1;  // arbitaty size < 1 document (first doc
-                                     // will always aquire a new SegmentWriter)
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    /* FIXME TODO use below once segment_context will not block
-       flush_all()
-        {
-          auto ctx = writer->GetBatch(); // will reuse
-       segment_context from above
-
-          {
-            auto doc = ctx.Insert();
-            ASSERT_TRUE(tests::InsertFields(doc, doc2->indexed.begin(),
-       doc2->indexed.end())); CaptureNameLikeFields(doc, doc2->indexed);
-          }
-          writer->RefreshCommit(); AssertSnapshotEquality(*writer);
-          {
-            auto doc = ctx.Insert();
-            ASSERT_TRUE(tests::InsertFields(doc, doc3->indexed.begin(),
-       doc3->indexed.end())); CaptureNameLikeFields(doc, doc3->indexed);
-          }
-        }
-
-        writer->RefreshCommit(); AssertSnapshotEquality(*writer);
-
-        auto reader = irs::directory_reader::open(dir(), codec());
-        ASSERT_EQ(3, reader.size());
-
-        {
-          auto& segment = reader[0]; // assume 0 is id of first
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       segment.mask(termItr->postings(irs::IndexFeatures::DOCS));
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("A",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc1 ASSERT_FALSE(docsItr->next());
-        }
-
-        {
-          auto& segment = reader[1]; // assume 1 is id of second
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       termItr->postings(irs::IndexFeatures::DOCS);
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("B",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc2 ASSERT_FALSE(docsItr->next());
-        }
-
-        {
-          auto& segment = reader[2]; // assume 2 is id of third
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       termItr->postings(irs::IndexFeatures::DOCS);
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("C",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc3 ASSERT_FALSE(docsItr->next());
-        }
-    */
-  }
-
-  // segment flush due to document count limit (same flush_context)
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = 1;  // each doc will have its own segment
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    {
-      auto ctx = writer->GetBatch();
-
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end()));
-        CaptureNameLikeFields(doc, doc1->indexed);
-      }
-      {
-        auto doc = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(doc, doc2->indexed.begin(), doc2->indexed.end()));
-        CaptureNameLikeFields(doc, doc2->indexed);
-      }
-      ctx.Commit();
-    }
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of first segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of second segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // segment flush due to document count limit (split over different
-  // flush_contexts)
-  {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = 1;  // each doc will have its own segment
-    auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    /* FIXME TODO use below once segment_context will not block
-       flush_all()
-        {
-          auto ctx = writer->GetBatch(); // will reuse
-       segment_context from above
-
-          {
-            auto doc = ctx.Insert();
-            ASSERT_TRUE(tests::InsertFields(doc, doc2->indexed.begin(),
-       doc2->indexed.end())); CaptureNameLikeFields(doc, doc2->indexed);
-          }
-          writer->RefreshCommit(); AssertSnapshotEquality(*writer);
-          {
-            auto doc = ctx.Insert();
-            ASSERT_TRUE(tests::InsertFields(doc, doc3->indexed.begin(),
-       doc3->indexed.end())); CaptureNameLikeFields(doc, doc3->indexed);
-          }
-        }
-
-        writer->RefreshCommit(); AssertSnapshotEquality(*writer);
-
-        auto reader = irs::directory_reader::open(dir(), codec());
-        ASSERT_EQ(3, reader.size());
-
-        {
-          auto& segment = reader[0]; // assume 0 is id of first
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       segment.mask(termItr->postings(irs::IndexFeatures::DOCS));
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("A",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc1 ASSERT_FALSE(docsItr->next());
-        }
-
-        {
-          auto& segment = reader[1]; // assume 1 is id of second
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       termItr->postings(irs::IndexFeatures::DOCS);
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("B",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc2 ASSERT_FALSE(docsItr->next());
-        }
-
-        {
-          auto& segment = reader[2]; // assume 2 is id of third
-       segment const auto* column = segment.Column(kNameColumnId);
-          ASSERT_NE(nullptr, column);
-          auto values = column->iterator(irs::ColumnHint::kNormal);
-          ASSERT_NE(nullptr, values);
-          auto* actual_value = irs::get<irs::PayAttr>(*values);
-          ASSERT_NE(nullptr, actual_value);
-          auto terms = segment.field(kSameFieldId);
-          ASSERT_NE(nullptr, terms);
-          auto termItr = terms->iterator();
-          ASSERT_TRUE(termItr->next());
-          auto docsItr =
-       termItr->postings(irs::IndexFeatures::DOCS);
-          ASSERT_TRUE(docsItr->next());
-          ASSERT_EQ(docsItr->value(),
-       values->seek(docsItr->value())); ASSERT_EQ("C",
-       irs::ToString<std::string_view>(actual_value->value.data()));
-       // 'name' value in doc3 ASSERT_FALSE(docsItr->next());
-        }
-    */
-  }
-}
-
 TEST_P(IndexTestCase, get_term) {
   {
     tests::JsonDocGenerator gen(
@@ -2491,10 +886,10 @@ TEST_P(IndexTestCase, get_term) {
     add_segment(gen);
   }
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = (reader)[0];
-  auto* field = segment.field(kNameFieldId);
+  auto* field = segment.Field(kNameFieldId);
   ASSERT_NE(nullptr, field);
 
   {
@@ -2530,7 +925,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     add_segment(gen);
   }
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = (reader)[0];
 
@@ -2539,7 +934,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 10> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kNameFieldId);
+    auto* field = segment.Field(kNameFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("invalid"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2558,7 +953,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 10> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kNameFieldId);
+    auto* field = segment.Field(kNameFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("A"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2576,7 +971,7 @@ TEST_P(IndexTestCase, ReadDocs) {
   // singleton term declined by acceptor
   {
     size_t calls = 0;
-    auto* field = segment.field(kNameFieldId);
+    auto* field = segment.Field(kNameFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("A"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2592,7 +987,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 10> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kNameFieldId);
+    auto* field = segment.Field(kNameFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("C"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2612,7 +1007,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 10> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kDuplicatedFieldId);
+    auto* field = segment.Field(kDuplicatedFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2637,7 +1032,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 3> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kDuplicatedFieldId);
+    auto* field = segment.Field(kDuplicatedFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2655,7 +1050,7 @@ TEST_P(IndexTestCase, ReadDocs) {
   // regular term, nothing requested
   {
     size_t calls = 0;
-    auto* field = segment.field(kDuplicatedFieldId);
+    auto* field = segment.Field(kDuplicatedFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2672,7 +1067,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     std::array<irs::doc_id_t, 10> docs{};
     auto begin = docs.begin();
     auto end = docs.end();
-    auto* field = segment.field(kDuplicatedFieldId);
+    auto* field = segment.Field(kDuplicatedFieldId);
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
@@ -2694,1065 +1089,28 @@ TEST_P(IndexTestCase, ReadDocs) {
   }
 }
 
-TEST_P(IndexTestCase, doc_removal) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-  const tests::Document* doc6 = gen.next();
-  const tests::Document* doc7 = gen.next();
-  const tests::Document* doc8 = gen.next();
-  const tests::Document* doc9 = gen.next();
-
-  // new segment: add
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add + remove 1st (copy)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    const auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    tests::Remove(*writer, removal_doc1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add + remove 1st (move)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    tests::Remove(*writer, std::move(removal_doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: remove + add
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    tests::Remove(*writer, std::move(query_doc2));  // not present yet
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add + remove + readd
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    tests::Remove(*writer, InsertWithNameRemovable(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add + remove, old segment: remove
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    tests::Remove(*writer, InsertWithNameRemovable(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // document mask with 'doc3' created
-    tests::Remove(*writer, std::move(query_doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // new document mask with 'doc2','doc3' created
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add + add, old segment: remove + remove + add
-  {
-    auto query_doc1_doc2 = MakeByTerms(kNameFieldId, {"A", "B"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment: add, old segment: remove
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    tests::Remove(*writer, std::move(query_doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of old segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of new segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // new segment: add + remove, old segment: remove
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto removal_doc3 = InsertWithNameRemovable(*writer, *doc3);
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"A"}), std::move(removal_doc3)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of old segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of new segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // new segment: add + remove, old segment: add + remove old-old
-  // segment: remove
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));                      // A
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));                      // B
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));                      // C
-    tests::Remove(*writer, InsertWithNameRemovable(*writer, *doc4));  // D
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));                  // E
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));                  // F
-    auto removal_doc7 = InsertWithNameRemovable(*writer, *doc7);  // G
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"C"}), std::move(removal_doc7)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc8));                  // H
-    auto removal_doc9 = InsertWithNameRemovable(*writer, *doc9);  // I
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"B", "F"}), std::move(removal_doc9)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(3, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of old-old segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of old segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc5
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[2];  // assume 2 is id of new segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("H", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc8
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-}
-
-TEST_P(IndexTestCase, doc_update) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-
-  // new segment update (copy)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    const auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-    UpdateWithNameRemovable(*writer, removal_doc1, *doc2);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // new segment update (move)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal_doc1 = InsertWithNameRemovable(*writer, *doc1);
-    UpdateWithNameRemovable(*writer, std::move(removal_doc1), *doc2);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // old segment update
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, std::move(query_doc1), *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of old segment
-      auto terms = segment.field(kSameFieldId);
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of new segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // 3x updates (same segment)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    auto removal = InsertWithNameRemovable(*writer, *doc1);
-    removal = UpdateWithNameRemovable(*writer, std::move(removal), *doc2);
-    removal = UpdateWithNameRemovable(*writer, std::move(removal), *doc3);
-    UpdateWithNameRemovable(*writer, std::move(removal), *doc4);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // 3x updates (different segments)
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, std::move(query_doc1), *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, std::move(query_doc2), *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, std::move(query_doc3), *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // no matching documnts
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, std::move(query_doc2),
-                               *doc2));  // non-existent document
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size()) << reader.live_docs_count();
-
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // update + delete (same segment)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    const auto removal_doc2 = InsertWithNameRemovable(*writer, *doc2);
-    UpdateWithNameRemovable(*writer, removal_doc2, *doc3);
-    tests::Remove(*writer, removal_doc2);  // remove no longer existent
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // update + delete (different segments)
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, query_doc2, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, query_doc2);  // remove no longer existent
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];  // assume 0 is id of old segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];  // assume 1 is id of new segment
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // delete + update (same segment)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    const auto removal_doc2 = InsertWithNameRemovable(*writer, *doc2);
-    tests::Remove(*writer, removal_doc2);
-    UpdateWithNameRemovable(*writer, removal_doc2,
-                            *doc3);  // update no longer existent
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // delete + update (different segments)
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, query_doc2);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, query_doc2,
-                               *doc3));  // update no longer existent
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // delete + update then update (2nd - update of modified doc)
-  // (same segment)
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    const auto removal_doc2 = InsertWithNameRemovable(*writer, *doc2);
-    tests::Remove(*writer, removal_doc2);
-    auto removal_doc3 = UpdateWithNameRemovable(*writer, removal_doc2, *doc3);
-    UpdateWithNameRemovable(*writer, std::move(removal_doc3), *doc4);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // delete + update then update (2nd - update of modified doc)
-  // (different segments)
-  {
-    auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-    auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, query_doc2);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, query_doc2, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(UpdateWithName(*writer, query_doc3, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // new segment failed update (due to field features mismatch or
-  // failed serializer)
-  {
-    class TestField : public tests::FieldBase {
-     public:
-      mutable irs::KeywordTokenizer tokens;
-      bool write_result;
-      bool Write(duckdb::WriteStream& out) const final {
-        out.Write<irs::byte_type>(1);
-        return write_result;
-      }
-      irs::analysis::Tokenizer& GetTokens() const final { return tokens; }
-      std::string_view Value() const final { return "data"; }
-    };
-
-    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                                &tests::GenericJsonFieldFactory);
-    auto doc1 = gen.next();
-    auto doc2 = gen.next();
-    auto doc3 = gen.next();
-    auto doc4 = gen.next();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-
-    auto opts = tests::CsDefaultWriterOptions();
-
-    auto writer = open_writer(tests::kOmCreate, std::move(opts));
-    auto test_field0 = std::make_shared<TestField>();
-    auto test_field1 = std::make_shared<TestField>();
-    auto test_field2 = std::make_shared<TestField>();
-    auto test_field3 = std::make_shared<TestField>();
-    std::string test_field_name("test_field");
-
-    test_field0->index_features =
-      irs::IndexFeatures::Freq | irs::IndexFeatures::Offs;  // feature superset
-    test_field1->index_features =
-      irs::IndexFeatures::Freq;  // feature subset of 'test_field0'
-    test_field2->index_features =
-      irs::IndexFeatures::Freq | irs::IndexFeatures::Offs;
-    test_field3->index_features =
-      irs::IndexFeatures::Freq | irs::IndexFeatures::Norm;
-    test_field0->Name(test_field_name);
-    test_field1->Name(test_field_name);
-    test_field2->Name(test_field_name);
-    test_field3->Name(test_field_name);
-    test_field0->write_result = true;
-    test_field1->write_result = true;
-    test_field2->write_result = false;
-    test_field3->write_result = true;
-
-    const_cast<tests::Document*>(doc1)->insert(test_field0, true,
-                                               true);  // inject field
-    const_cast<tests::Document*>(doc2)->insert(test_field1, true,
-                                               true);  // inject field
-    const_cast<tests::Document*>(doc3)->insert(test_field2, true,
-                                               true);  // inject field
-    const_cast<tests::Document*>(doc4)->insert(test_field3, true,
-                                               true);  // inject field
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));   // index features subset
-    ASSERT_FALSE(InsertWithName(*writer, *doc3));  // serializer returs false
-    ASSERT_FALSE(InsertWithName(*writer, *doc4));  // index features differ
-    ASSERT_FALSE(UpdateWithName(*writer, query_doc1, *doc3));
-    ASSERT_TRUE(writer->RefreshCommit());
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    ASSERT_EQ(5, segment.docs_count());
-    ASSERT_EQ(2, segment.live_docs_count());
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-}
-
 TEST_P(IndexTestCase, reuse_segment_writer) {
   tests::JsonDocGenerator gen0(resource("serene_demo.json"),
                                &tests::GenericJsonFieldFactory);
   tests::JsonDocGenerator gen1(resource("simple_sequential.json"),
                                &tests::GenericJsonFieldFactory);
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+  auto writer = open_writer(tests::kOmCreate);
 
   // populate initial 2 very small segments
   {
     auto& index_ref = const_cast<tests::index_t&>(index());
     index_ref.emplace_back();
     gen0.reset();
-    write_segment(*writer, index_ref.back(), gen0);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    write_segment(writer, index_ref.back(), gen0);
+    dir().Commit(writer);
   }
 
   {
     auto& index_ref = const_cast<tests::index_t&>(index());
     index_ref.emplace_back();
     gen1.reset();
-    write_segment(*writer, index_ref.back(), gen1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    write_segment(writer, index_ref.back(), gen1);
+    dir().Commit(writer);
   }
 
   // populate initial small segment
@@ -3760,11 +1118,10 @@ TEST_P(IndexTestCase, reuse_segment_writer) {
     auto& index_ref = const_cast<tests::index_t&>(index());
     index_ref.emplace_back();
     gen0.reset();
-    write_segment(*writer, index_ref.back(), gen0);
+    write_segment(writer, index_ref.back(), gen0);
     gen1.reset();
-    write_segment(*writer, index_ref.back(), gen1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    write_segment(writer, index_ref.back(), gen1);
+    dir().Commit(writer);
   }
 
   // populate initial large segment
@@ -3774,13 +1131,12 @@ TEST_P(IndexTestCase, reuse_segment_writer) {
 
     for (size_t i = 100; i > 0; --i) {
       gen0.reset();
-      write_segment(*writer, index_ref.back(), gen0);
+      write_segment(writer, index_ref.back(), gen0);
       gen1.reset();
-      write_segment(*writer, index_ref.back(), gen1);
+      write_segment(writer, index_ref.back(), gen1);
     }
 
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   // populate and validate small segments in hopes of triggering SegmentWriter
@@ -3795,29 +1151,27 @@ TEST_P(IndexTestCase, reuse_segment_writer) {
       // add test documents
       if (i % 3 == 0 || i % 3 == 1) {
         gen0.reset();
-        write_segment(*writer, index_ref.back(), gen0);
+        write_segment(writer, index_ref.back(), gen0);
       }
 
       // add different test docs (overlap to make every 3rd segment contain
       // docs from both sources)
       if (i % 3 == 1 || i % 3 == 2) {
         gen1.reset();
-        write_segment(*writer, index_ref.back(), gen1);
+        write_segment(writer, index_ref.back(), gen1);
       }
     }
 
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   assert_index();
 
   // merge all segments
   {
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
+    dir().Commit(writer);
   }
 }
 
@@ -3852,43 +1206,42 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   const tests::Document* doc1 = gen.next();
   const tests::Document* doc2 = gen.next();
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   auto writer = open_writer(tests::kOmCreate, std::move(opts));
 
-  ASSERT_TRUE(Insert(*writer, doc0.indexed.begin(), doc0.indexed.end()));
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0.indexed.begin(), doc0.indexed.end()));
+  ASSERT_TRUE(InsertWithName(writer, *doc1));
+  ASSERT_TRUE(InsertWithName(writer, *doc2));
+  dir().Commit(writer);
 
   std::unordered_set<std::string_view> expected_name = {"A", "B"};
 
   // validate segment
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  auto reader = dir().Read();
   ASSERT_EQ(1, reader.size());
-  auto& segment = reader[0];           // assume 0 is id of first/only segment
-  ASSERT_EQ(3, segment.docs_count());  // total count of documents
+  auto& segment = reader[0];     // assume 0 is id of first/only segment
+  ASSERT_EQ(3, segment.Docs());  // total count of documents
 
   auto* field =
-    segment.field(kTestFieldId);  // 'norm' column added by doc0 above
+    segment.Field(kTestFieldId);  // 'norm' column added by doc0 above
   ASSERT_NE(nullptr, field);
 
   ASSERT_TRUE(
     irs::IsSubsetOf(irs::IndexFeatures::Norm, field->meta().index_features));
   ASSERT_TRUE(irs::field_limits::valid(field->meta().norm));
 
-  // Per-field norm column is exposed through the SubReader::norms()
-  // provider (point reads only -- no iterator). Make sure the segment
+  // Per-field norm column is exposed through SegmentView::Norms()
+  // (point reads only -- no iterator). Make sure the segment
   // actually surfaces it before we move on to the cs read-back path.
-  ASSERT_NE(nullptr, segment.norms(field->meta().norm));
+  ASSERT_NE(nullptr, segment.Norms(field->meta().norm));
 
   const auto* column = segment.Column(kNameColumnId);
   ASSERT_NE(nullptr, column);
   irs::tests::BlobPointReader values{segment, *column};
   ASSERT_EQ(expected_name.size() + 1,
-            segment.docs_count());  // total count of documents (+1 for doc0)
-  auto terms = segment.field(kSameFieldId);
+            segment.Docs());  // total count of documents (+1 for doc0)
+  auto terms = segment.Field(kSameFieldId);
   ASSERT_NE(nullptr, terms);
   auto term_itr = terms->iterator();
   ASSERT_TRUE(term_itr->next());
@@ -3902,4284 +1255,6 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   }
 
   ASSERT_TRUE(expected_name.empty());
-}
-
-static void CompactRange(irs::Compaction& candidates,
-                         const irs::CompactingSegments& segments,
-                         const irs::IndexReader& reader, size_t begin,
-                         size_t end) {
-  if (begin > reader.size() || end > reader.size()) {
-    return;
-  }
-
-  for (; begin < end; ++begin) {
-    auto& r = reader[begin];
-    if (!segments.contains(r.Meta().name)) {
-      candidates.emplace_back(&r);
-    }
-  }
-}
-
-TEST_P(IndexTestCase, concurrent_compaction) {
-  auto writer =
-    open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
-  std::set<std::string> names;
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [&names](tests::Document& doc, const std::string& name,
-             const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-
-        if (name == "name") {
-          names.emplace(data.str.data, data.str.size);
-        }
-      }
-    });
-
-  // insert multiple small segments
-  while (const auto* doc = gen.next()) {
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }
-  ASSERT_EQ(0, dir().RemoveReleased());
-
-  std::mutex mutex;
-  bool ready = false;
-  std::condition_variable ready_cv;
-
-  auto wait_for_all = [&mutex, &ready, &ready_cv] {
-    // wait for all threads to be registered
-    std::unique_lock lock(mutex);
-    while (!ready) {
-      ready_cv.wait(lock);
-    }
-  };
-
-  const auto thread_count = 10;
-  std::vector<std::thread> pool;
-
-  for (size_t i = 0; i < thread_count; ++i) {
-    pool.emplace_back(std::thread([&, i]() mutable {
-      wait_for_all();
-
-      size_t num_segments = std::numeric_limits<size_t>::max();
-
-      while (num_segments > 1) {
-        auto policy = [&i, &num_segments](
-                        irs::Compaction& candidates,
-                        const irs::IndexReader& reader,
-                        const irs::CompactingSegments& segments) mutable {
-          num_segments = reader.size();
-          CompactRange(candidates, segments, reader, i, i + 2);
-        };
-
-        if (writer->Compact(policy)) {
-          writer->RefreshCommit();
-        }
-
-        i = (i + 1) % num_segments;
-      }
-    }));
-  }
-
-  // all threads registered... go, go, go...
-  {
-    std::lock_guard lock{mutex};
-    ready = true;
-    ready_cv.notify_all();
-  }
-
-  for (auto& thread : pool) {
-    thread.join();
-  }
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader =
-    tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-
-  ASSERT_EQ(names.size(), reader.docs_count());
-  ASSERT_EQ(names.size(), reader.live_docs_count());
-
-  size_t removed = 0;
-  auto& segment = reader[0];
-  const auto* column = segment.Column(kNameColumnId);
-  ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
-  auto terms = segment.field(kSameFieldId);
-  ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
-  ASSERT_TRUE(term_itr->next());
-  auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-  while (!irs::doc_limits::eof(docs_itr->Next())) {
-    ASSERT_EQ(1, names.erase(irs::tests::ReadStoredStr<std::string>(
-                   values, docs_itr->Value())));
-    ++removed;
-  }
-  ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-
-  ASSERT_EQ(removed, reader.docs_count());
-  ASSERT_TRUE(names.empty());
-}
-
-TEST_P(IndexTestCase, concurrent_compaction_dedicated_commit) {
-  auto writer =
-    open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
-  std::set<std::string> names;
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [&names](tests::Document& doc, const std::string& name,
-             const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-
-        if (name == "name") {
-          names.emplace(data.str.data, data.str.size);
-        }
-      }
-    });
-
-  // insert multiple small segments
-  while (const auto* doc = gen.next()) {
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }
-  ASSERT_EQ(0, dir().RemoveReleased());
-
-  std::mutex mutex;
-  bool ready = false;
-  std::condition_variable ready_cv;
-
-  auto wait_for_all = [&mutex, &ready, &ready_cv] {
-    // wait for all threads to be registered
-    std::unique_lock lock(mutex);
-    while (!ready) {
-      ready_cv.wait(lock);
-    }
-  };
-
-  const auto thread_count = 10;
-  std::vector<std::thread> pool;
-
-  for (size_t i = 0; i < thread_count; ++i) {
-    pool.emplace_back(std::thread([&wait_for_all, &writer, i]() mutable {
-      wait_for_all();
-
-      size_t num_segments = std::numeric_limits<size_t>::max();
-
-      while (num_segments > 1) {
-        auto policy = [&i, &num_segments](
-                        irs::Compaction& candidates,
-                        const irs::IndexReader& reader,
-                        const irs::CompactingSegments& segments) mutable {
-          num_segments = reader.size();
-          CompactRange(candidates, segments, reader, i, i + 2);
-        };
-
-        writer->Compact(policy);
-
-        i = (i + 1) % num_segments;
-      }
-    }));
-  }
-
-  // add dedicated commit thread
-  std::atomic<bool> shutdown(false);
-  std::thread commit_thread([&] {
-    wait_for_all();
-
-    while (!shutdown.load()) {
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
-      std::this_thread::sleep_for(100ms);
-    }
-  });
-
-  // all threads registered... go, go, go...
-  {
-    std::lock_guard lock{mutex};
-    ready = true;
-    ready_cv.notify_all();
-  }
-
-  for (auto& thread : pool) {
-    thread.join();
-  }
-
-  // wait for commit thread to finish
-  shutdown = true;
-  commit_thread.join();
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader =
-    tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-
-  ASSERT_EQ(names.size(), reader.docs_count());
-  ASSERT_EQ(names.size(), reader.live_docs_count());
-
-  size_t removed = 0;
-  auto& segment = reader[0];
-  const auto* column = segment.Column(kNameColumnId);
-  ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
-  auto terms = segment.field(kSameFieldId);
-  ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
-  ASSERT_TRUE(term_itr->next());
-  auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-  while (!irs::doc_limits::eof(docs_itr->Next())) {
-    ASSERT_EQ(1, names.erase(irs::tests::ReadStoredStr<std::string>(
-                   values, docs_itr->Value())));
-    ++removed;
-  }
-  ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-
-  ASSERT_EQ(removed, reader.docs_count());
-  ASSERT_TRUE(names.empty());
-}
-
-TEST_P(IndexTestCase, concurrent_compaction_two_phase_dedicated_commit) {
-  auto writer =
-    open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
-  std::set<std::string> names;
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [&names](tests::Document& doc, const std::string& name,
-             const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-
-        if (name == "name") {
-          names.emplace(data.str.data, data.str.size);
-        }
-      }
-    });
-
-  // insert multiple small segments
-  while (const auto* doc = gen.next()) {
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }
-  ASSERT_EQ(0, dir().RemoveReleased());
-
-  std::mutex mutex;
-  bool ready = false;
-  std::condition_variable ready_cv;
-
-  auto wait_for_all = [&mutex, &ready, &ready_cv] {
-    // wait for all threads to be registered
-    std::unique_lock lock(mutex);
-    while (!ready) {
-      ready_cv.wait(lock);
-    }
-  };
-
-  const auto thread_count = 10;
-  std::vector<std::thread> pool;
-
-  for (size_t i = 0; i < thread_count; ++i) {
-    pool.emplace_back(std::thread([&wait_for_all, &writer, i]() mutable {
-      wait_for_all();
-
-      size_t num_segments = std::numeric_limits<size_t>::max();
-
-      while (num_segments > 1) {
-        auto policy = [&i, &num_segments](
-                        irs::Compaction& candidates,
-                        const irs::IndexReader& meta,
-                        const irs::CompactingSegments& segments) mutable {
-          num_segments = meta.size();
-          CompactRange(candidates, segments, meta, i, i + 2);
-        };
-
-        writer->Compact(policy);
-
-        i = (i + 1) % num_segments;
-      }
-    }));
-  }
-
-  // add dedicated commit thread
-  std::atomic<bool> shutdown(false);
-  std::thread commit_thread([&] {
-    wait_for_all();
-
-    while (!shutdown.load()) {
-      writer->RefreshBegin();
-      std::this_thread::sleep_for(std::chrono::milliseconds(300));
-      writer->RefreshCommit();
-      AssertSnapshotEquality(*writer);
-      std::this_thread::sleep_for(100ms);
-    }
-  });
-
-  // all threads registered... go, go, go...
-  {
-    std::lock_guard lock{mutex};
-    ready = true;
-    ready_cv.notify_all();
-  }
-
-  for (auto& thread : pool) {
-    thread.join();
-  }
-
-  // wait for commit thread to finish
-  shutdown = true;
-  commit_thread.join();
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader =
-    tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-
-  ASSERT_EQ(names.size(), reader.docs_count());
-  ASSERT_EQ(names.size(), reader.live_docs_count());
-
-  size_t removed = 0;
-  auto& segment = reader[0];
-  const auto* column = segment.Column(kNameColumnId);
-  ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
-  auto terms = segment.field(kSameFieldId);
-  ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
-  ASSERT_TRUE(term_itr->next());
-  auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-  while (!irs::doc_limits::eof(docs_itr->Next())) {
-    ASSERT_EQ(1, names.erase(irs::tests::ReadStoredStr<std::string>(
-                   values, docs_itr->Value())));
-    ++removed;
-  }
-  ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-
-  ASSERT_EQ(removed, reader.docs_count());
-  ASSERT_TRUE(names.empty());
-}
-
-TEST_P(IndexTestCase, concurrent_compaction_cleanup) {
-  auto writer =
-    open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
-  std::set<std::string> names;
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [&names](tests::Document& doc, const std::string& name,
-             const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-
-        if (name == "name") {
-          names.emplace(data.str.data, data.str.size);
-        }
-      }
-    });
-
-  // insert multiple small segments
-  while (const auto* doc = gen.next()) {
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }
-  ASSERT_EQ(0, dir().RemoveReleased());
-
-  std::mutex mutex;
-  bool ready = false;
-  std::condition_variable ready_cv;
-
-  auto wait_for_all = [&mutex, &ready, &ready_cv] {
-    // wait for all threads to be registered
-    std::unique_lock lock(mutex);
-    while (!ready) {
-      ready_cv.wait(lock);
-    }
-  };
-
-  const auto thread_count = 10;
-  std::vector<std::thread> pool;
-
-  for (size_t i = 0; i < thread_count; ++i) {
-    pool.emplace_back(std::thread([&, i]() mutable {
-      wait_for_all();
-
-      size_t num_segments = std::numeric_limits<size_t>::max();
-
-      while (num_segments > 1) {
-        auto policy = [&](irs::Compaction& candidates,
-                          const irs::IndexReader& reader,
-                          const irs::CompactingSegments& segments) mutable {
-          num_segments = reader.size();
-          CompactRange(candidates, segments, reader, i, i + 2);
-        };
-
-        if (writer->Compact(policy)) {
-          writer->RefreshCommit();
-          this->dir().RemoveReleased();
-        }
-
-        i = (i + 1) % num_segments;
-      }
-    }));
-  }
-
-  // all threads registered... go, go, go...
-  {
-    std::lock_guard lock{mutex};
-    ready = true;
-    ready_cv.notify_all();
-  }
-
-  for (auto& thread : pool) {
-    thread.join();
-  }
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  dir().RemoveReleased();
-
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-
-  ASSERT_EQ(names.size(), reader.docs_count());
-  ASSERT_EQ(names.size(), reader.live_docs_count());
-
-  size_t removed = 0;
-  auto& segment = reader[0];
-  const auto* column = segment.Column(kNameColumnId);
-  ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
-  auto terms = segment.field(kSameFieldId);
-  ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
-  ASSERT_TRUE(term_itr->next());
-  auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-  while (!irs::doc_limits::eof(docs_itr->Next())) {
-    ASSERT_EQ(1, names.erase(irs::tests::ReadStoredStr<std::string>(
-                   values, docs_itr->Value())));
-    ++removed;
-  }
-  ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-
-  ASSERT_EQ(removed, reader.docs_count());
-  ASSERT_TRUE(names.empty());
-}
-
-TEST_P(IndexTestCase, compact_single_segment) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-
-  std::vector<size_t> expected_compacting_segments;
-  auto check_compacting_segments =
-    [&expected_compacting_segments](
-      irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-      const irs::CompactingSegments& compacting_segments) {
-      ASSERT_EQ(expected_compacting_segments.size(),
-                compacting_segments.size());
-      for (auto i : expected_compacting_segments) {
-        auto& expected_compacting_segment = reader[i];
-        ASSERT_TRUE(compacting_segments.contains(
-          expected_compacting_segment.Meta().name));
-      }
-    };
-
-  // single segment without deletes
-  {
-    auto writer =
-      open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // nothing to compact
-    ASSERT_TRUE(
-      writer->Compact(check_compacting_segments));  // check segments registered
-                                                    // for compaction
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-  }
-
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-
-  // single segment with deletes
-  {
-    auto writer =
-      open_writer(dir(), tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    tests::Remove(*writer, query_doc1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_EQ(1,
-              tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions())
-                .size());
-
-    // get number of files in 1st segment
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // nothing to compact
-    expected_compacting_segments = {
-      0};  // expect first segment to be marked for compaction
-    ASSERT_TRUE(
-      writer->Compact(check_compacting_segments));  // check segments registered
-                                                    // for compaction
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    tests::AssertIndex(this->dir(), expected, kAllFeatures);
-
-    auto reader =
-      tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-
-    // assume 0 is 'merged' segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-}
-
-TEST_P(IndexTestCase, segment_compact_long_running) {
-  if (dir().Kind() == tests::StorageKind::Memory) {
-    GTEST_SKIP() << "file system hooks need a local index";
-  }
-
-  // The new cs writes `<segment>.col` for every committed segment. Use the
-  // `.col` file of the third segment a writer makes as the BlockingFileSystem
-  // trigger; the test gates compaction on its creation.
-  const auto blocker = [this] {
-    return irs::FileName(irs::FileName(dir().TopSegmentId() + 3), "col");
-  };
-
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-
-  // long running transaction
-  {
-    tests::BlockingFileSystem fs{blocker()};
-    auto dir = this->dir().Over(fs);
-    auto writer =
-      open_writer(dir, tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // retrieve total number of segment files
-    absl::c_for_each(dir.Files(), get_number_of_files_in_segments);
-
-    // acquire file system lock, and block compaction
-    fs.intermediate_commits_lock.lock();
-
-    std::thread compaction_thread([&writer] {
-      // compact
-      ASSERT_TRUE(writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{})));
-
-      const std::vector<size_t> expected_compacting_segments{0, 1};
-      auto check_compacting_segments =
-        [&expected_compacting_segments](
-          irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-          ASSERT_EQ(expected_compacting_segments.size(),
-                    compacting_segments.size());
-          for (auto i : expected_compacting_segments) {
-            const auto& expected_compacting_segment = reader[i];
-            ASSERT_TRUE(compacting_segments.contains(
-              expected_compacting_segment.Meta().name));
-          }
-        };
-      // check segments registered for compaction
-      ASSERT_TRUE(writer->Compact(check_compacting_segments));
-    });
-
-    while (true) {
-      ASSERT_EQ(0, dir.RemoveReleased());
-
-      auto policy_guard = std::unique_lock{fs.policy_lock};
-      if (fs.created) {
-        break;
-      }
-      fs.policy_applied.wait_for(policy_guard, 1000ms);
-    }
-
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // add several segments in background
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // add several segments in background
-    // segment 4
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    fs.intermediate_commits_lock.unlock();  // finish compaction
-    compaction_thread.join();  // wait for the compaction to complete
-
-    ASSERT_EQ(0, dir.RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit compaction
-
-    ASSERT_EQ(count, dir.RemoveReleased());
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.emplace_back();
-    expected.back().insert(*doc4);
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    tests::AssertIndex(this->dir(), expected, kAllFeatures);
-
-    auto reader =
-      tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(3, reader.size());
-
-    // assume 0 is 'segment 3'
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is 'segment 4'
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 2 is merged segment
-    {
-      auto& segment = reader[2];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // long running transaction + segment removal
-  {
-    this->dir().RemoveReleased();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-
-    tests::BlockingFileSystem fs{blocker()};
-    auto dir = this->dir().Over(fs);
-    auto writer =
-      open_writer(dir, tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // retrieve total number of segment files
-    count = 0;
-    absl::c_for_each(dir.Files(), get_number_of_files_in_segments);
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // acquire file system lock, and block compaction
-    fs.intermediate_commits_lock.lock();
-
-    std::thread compaction_thread([&writer] {
-      // A concurrent commit removed a doc from a candidate, so the merge can't
-      // be reconciled against the moved snapshot: transient Busy, not Fail.
-      ASSERT_EQ(tests::CompactionError::Busy,
-                writer
-                  ->Compact(irs::index_utils::MakePolicy(
-                    irs::index_utils::CompactionCount()))
-                  .error);  // compact
-
-      auto check_compacting_segments =
-        [](irs::Compaction& /*candidates*/, const irs::IndexReader& /*meta*/,
-           const irs::CompactingSegments& compacting_segments) {
-          ASSERT_TRUE(compacting_segments.empty());
-        };
-      // check segments registered for compaction
-      ASSERT_TRUE(writer->Compact(check_compacting_segments));
-    });
-
-    while (true) {
-      ASSERT_EQ(0, dir.RemoveReleased());
-
-      auto policy_guard = std::unique_lock{fs.policy_lock};
-      if (fs.created) {
-        break;
-      }
-      fs.policy_applied.wait_for(policy_guard, 1000ms);
-    }
-
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // add several segments in background
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    tests::Remove(*writer, query_doc1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // add several segments in background
-    // segment 4
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    fs.intermediate_commits_lock.unlock();  // finish compaction
-    compaction_thread.join();  // wait for the compaction to complete
-    ASSERT_EQ(2 * count, dir.RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit compaction
-    ASSERT_EQ(0,
-              dir.RemoveReleased());  // compaction failed
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.emplace_back();
-    expected.back().insert(*doc4);
-    tests::AssertIndex(this->dir(), expected, kAllFeatures);
-
-    auto reader =
-      tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(3, reader.size());
-
-    // assume 0 is 'segment 2'
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is 'segment 3'
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is 'segment 4'
-    {
-      auto& segment = reader[2];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // long running transaction + document removal
-  {
-    this->dir().RemoveReleased();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-
-    tests::BlockingFileSystem fs{blocker()};
-    auto dir = this->dir().Over(fs);
-    auto writer =
-      open_writer(dir, tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // retrieve total number of segment files
-    count = 0;
-    absl::c_for_each(dir.Files(), get_number_of_files_in_segments);
-
-    // acquire file system lock, and block compaction
-    fs.intermediate_commits_lock.lock();
-
-    std::thread compaction_thread([&writer] {
-      // compaction will fail because of
-      ASSERT_TRUE(writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-
-      const std::vector<size_t> expected_compacting_segments{0, 1};
-      auto check_compacting_segments =
-        [&expected_compacting_segments](
-          irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-          ASSERT_EQ(expected_compacting_segments.size(),
-                    compacting_segments.size());
-          for (auto i : expected_compacting_segments) {
-            const auto& expected_compacting_segment = reader[i];
-            ASSERT_TRUE(compacting_segments.contains(
-              expected_compacting_segment.Meta().name));
-          }
-        };
-      // check segments registered for compaction
-      ASSERT_TRUE(writer->Compact(check_compacting_segments));
-    });
-
-    while (true) {
-      ASSERT_EQ(0, dir.RemoveReleased());
-
-      auto policy_guard = std::unique_lock{fs.policy_lock};
-      if (fs.created) {
-        break;
-      }
-      fs.policy_applied.wait_for(policy_guard, 1000ms);
-    }
-
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // remove doc1 in background
-    tests::Remove(*writer, query_doc1);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    // No unused column store: a remove-only batch no longer creates a `.col`.
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    fs.intermediate_commits_lock.unlock();  // finish compaction
-    compaction_thread.join();  // wait for the compaction to complete
-    ASSERT_EQ(0, dir.RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit compaction
-    ASSERT_EQ(count, dir.RemoveReleased());
-
-    // validate structure (does not take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    tests::AssertIndex(this->dir(), expected, kAllFeatures);
-
-    auto reader =
-      tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-
-    // assume 0 is 'merged segment'
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(3, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // including deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc1
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // only live docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-  }
-
-  // long running transaction + document removal
-  {
-    this->dir().RemoveReleased();
-    auto query_doc1_doc4 = MakeByTerms(kNameFieldId, {"A", "D"});
-
-    tests::BlockingFileSystem fs{blocker()};
-    auto dir = this->dir().Over(fs);
-    auto writer =
-      open_writer(dir, tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // retrieve total number of segment files
-    count = 0;
-    absl::c_for_each(dir.Files(), get_number_of_files_in_segments);
-
-    fs.intermediate_commits_lock
-      .lock();  // acquire file system lock, and block compaction
-
-    std::thread compaction_thread([&writer] {
-      // compaction will fail because of
-      ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-        irs::index_utils::CompactionCount())));  // compact
-
-      const std::vector<size_t> expected_compacting_segments{0, 1};
-      auto check_compacting_segments =
-        [&expected_compacting_segments](
-          irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-          ASSERT_EQ(expected_compacting_segments.size(),
-                    compacting_segments.size());
-          for (auto i : expected_compacting_segments) {
-            const auto& expected_compacting_segment = reader[i];
-            ASSERT_TRUE(compacting_segments.contains(
-              expected_compacting_segment.Meta().name));
-          }
-        };
-      // check segments registered for compaction
-      ASSERT_TRUE(writer->Compact(check_compacting_segments));
-    });
-
-    while (true) {
-      ASSERT_EQ(0, dir.RemoveReleased());
-
-      auto policy_guard = std::unique_lock{fs.policy_lock};
-      if (fs.created) {
-        break;
-      }
-      fs.policy_applied.wait_for(policy_guard, 1000ms);
-    }
-
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    // remove doc1 in background
-    tests::Remove(*writer, query_doc1_doc4);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-    // No unused column store: a remove-only batch no longer creates a `.col`.
-    ASSERT_EQ(0, dir.RemoveReleased());
-
-    fs.intermediate_commits_lock.unlock();  // finish compaction
-    compaction_thread.join();  // wait for the compaction to complete
-    ASSERT_EQ(0, dir.RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit compaction
-
-    ASSERT_EQ(count, dir.RemoveReleased());
-
-    // validate structure (does not take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(this->dir(), expected, kAllFeatures);
-
-    auto reader =
-      tests::OpenReader(this->dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-
-    // assume 0 is 'merged segment'
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(4, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // including deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc1
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // only live docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-  }
-}
-
-TEST_P(IndexTestCase, segment_compact_commit) {
-  std::vector<size_t> expected_compacting_segments;
-  auto check_compacting_segments =
-    [&expected_compacting_segments](
-      irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-      const irs::CompactingSegments& compacting_segments) {
-      ASSERT_EQ(expected_compacting_segments.size(),
-                compacting_segments.size());
-      for (auto i : expected_compacting_segments) {
-        const auto& expected_compacting_segment = reader[i];
-        ASSERT_TRUE(compacting_segments.contains(
-          expected_compacting_segment.Meta().name));
-      }
-    };
-
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-
-  // compact without deletes
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit nothing)
-    ASSERT_EQ(count, dir().RemoveReleased());
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // nothing to compact
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit nothing)
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // compact without deletes
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction (will commit segment
-                                      // 3 + compaction)
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is the newly created segment (doc3+doc4)
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // compact without deletes
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction (will commit segment
-                                      // 3 + compaction)
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    expected.back().insert(*doc5);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is the newly crated segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(3, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-}
-
-TEST_P(IndexTestCase, compact_check_compacting_segments) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
-  // ensure compacting segments is empty
-  {
-    auto check_compacting_segments =
-      [](irs::Compaction& /*candidates*/, const irs::IndexReader& /*reader*/,
-         const irs::CompactingSegments& compacting_segments) {
-        ASSERT_TRUE(compacting_segments.empty());
-      };
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-  }
-
-  const size_t segments_count = 10;
-  for (size_t i = 0; i < segments_count; ++i) {
-    const auto* doc = gen.next();
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }
-
-  // register 'SEGMENTS_COUNT/2' compactions
-  for (size_t i = 0, j = 0; i < segments_count / 2; ++i) {
-    auto merge_adjacent =
-      [&j](irs::Compaction& candidates, const irs::IndexReader& reader,
-           const irs::CompactingSegments& /*compacting_segments*/) {
-        ASSERT_TRUE(j < reader.size());
-        candidates.emplace_back(&reader[j++]);
-        ASSERT_TRUE(j < reader.size());
-        candidates.emplace_back(&reader[j++]);
-      };
-
-    ASSERT_TRUE(writer->Compact(merge_adjacent));
-  }
-
-  // check all segments registered
-  {
-    auto check_compacting_segments =
-      [](irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-         const irs::CompactingSegments& compacting_segments) {
-        ASSERT_EQ(reader.size(), compacting_segments.size());
-        for (auto& expected_compacting_segment : reader) {
-          ASSERT_TRUE(compacting_segments.contains(
-            expected_compacting_segment.Meta().name));
-        }
-      };
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-  }
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  // commit pending compactions
-
-  // ensure compacting segments is empty
-  {
-    auto check_compacting_segments =
-      [](irs::Compaction& /*candidates*/, const irs::IndexReader& /*reader*/,
-         const irs::CompactingSegments& compacting_segments) {
-        ASSERT_TRUE(compacting_segments.empty());
-      };
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-  }
-
-  // validate structure
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-  gen.reset();
-  tests::index_t expected;
-  for (size_t i = 0; i < segments_count / 2; ++i) {
-    expected.emplace_back();
-    const auto* doc = gen.next();
-    expected.back().insert(*doc);
-    doc = gen.next();
-    expected.back().insert(*doc);
-  }
-  tests::AssertIndex(dir(), expected, kAllFeatures);
-
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(segments_count / 2, reader.size());
-
-  std::string expected_name = "A";
-
-  for (size_t i = 0; i < segments_count / 2; ++i) {
-    auto& segment = reader[i];
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(expected_name,
-              irs::tests::ReadStoredStr<std::string_view>(
-                values, docs_itr->Value()));  // 'name' value in doc1
-    ++expected_name[0];
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(expected_name,
-              irs::tests::ReadStoredStr<std::string_view>(
-                values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    ++expected_name[0];
-  }
-}
-
-TEST_P(IndexTestCase, segment_compact_pending_commit) {
-#ifdef ABSL_HAVE_THREAD_SANITIZER
-  GTEST_SKIP() << "lock-order inversion, serenedb/serenedb#1859";
-#endif
-  std::vector<size_t> expected_compacting_segments;
-  auto check_compacting_segments =
-    [&expected_compacting_segments](
-      irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-      const irs::CompactingSegments& compacting_segments) {
-      ASSERT_EQ(expected_compacting_segments.size(),
-                compacting_segments.size());
-      for (auto i : expected_compacting_segments) {
-        const auto& expected_compacting_segment = reader[i];
-        ASSERT_TRUE(compacting_segments.contains(
-          expected_compacting_segment.Meta().name));
-      }
-    };
-
-  auto check_compacting_segments_name_only =
-    [&expected_compacting_segments](
-      irs::Compaction& /*candidates*/, const irs::IndexReader& reader,
-      const irs::CompactingSegments& compacting_segments) {
-      ASSERT_EQ(expected_compacting_segments.size(),
-                compacting_segments.size());
-      for (auto i : expected_compacting_segments) {
-        const auto& expected_compacting_segment = reader[i];
-        ASSERT_TRUE(compacting_segments.contains(
-          expected_compacting_segment.Meta().name));
-      }
-    };
-
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-  const tests::Document* doc6 = gen.next();
-
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-
-  // compact without deletes
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_FALSE(
-      writer
-        ->RefreshBegin());  // begin transaction (will not start transaction)
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    // Both segments are already registered for compaction, so the policy skips
-    // them and finds nothing to compact (Ok, no candidates) instead of picking
-    // an in-flight segment.
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit compaction)
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // nothing to compact
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit nothing)
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(2, reader.live_docs_count());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // compact without deletes
-  {
-    SetUp();
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit segment 3)
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(4, reader.live_docs_count());
-
-    // assume 0 is the existing segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is merged segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // compact without deletes
-  {
-    SetUp();
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 3
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit segment 3)
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit pending merge, segment 4 (doc5 + doc6)
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.emplace_back();
-    expected.back().insert(*doc5);
-    expected.back().insert(*doc6);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(3, reader.size());
-    ASSERT_EQ(6, reader.live_docs_count());
-
-    // assume 0 is the existing segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc3
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc4
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 1 is merged segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-
-    // assume 2 is the last added segment
-    {
-      auto& segment = reader[2];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-
-  // compact with deletes
-  {
-    SetUp();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    tests::Remove(*writer, query_doc1);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(
-      *writer);  // commit transaction (will commit removal)
-
-    // No unused column store: a remove-only batch no longer creates a `.col`.
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-
-    // Check name only because of removals
-    ASSERT_TRUE(writer->Compact(check_compacting_segments_name_only));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(2, reader.live_docs_count());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(3, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // with deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // without deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-  }
-
-  // compact with deletes
-  {
-    SetUp();
-    auto query_doc1_doc4 = MakeByTerms(kNameFieldId, {"A", "D"});
-
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    tests::Remove(*writer, query_doc1_doc4);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    // commit transaction (will commit removal)
-    AssertSnapshotEquality(*writer);
-    // No unused column store: a remove-only batch no longer creates a `.col`.
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments_name_only));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge
-
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(2, reader.live_docs_count());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(4, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // with deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // without deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-  }
-
-  // compact with delete committed and pending
-  {
-    SetUp();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto query_doc4 = MakeByTerm(kNameFieldId, "D");
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    tests::Remove(*writer, query_doc1);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    auto do_commit_and_compact_count =
-      [&](irs::Compaction& candidates, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-        auto sub_policy =
-          irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
-        sub_policy(candidates, reader, compacting_segments);
-        writer->RefreshCommit();
-        AssertSnapshotEquality(*writer);
-      };
-
-    ASSERT_TRUE(writer->Compact(do_commit_and_compact_count));
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments_name_only));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    tests::Remove(*writer, query_doc4);
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge + delete
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-    {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-      ASSERT_EQ(1, reader.size());
-      ASSERT_EQ(2, reader.live_docs_count());
-      // assume 0 is merged segment
-      {
-        auto& segment = reader[0];
-        const auto* column = segment.Column(kNameColumnId);
-        ASSERT_NE(nullptr, column);
-        ASSERT_EQ(4, segment.docs_count());  // total count of documents
-        ASSERT_EQ(2,
-                  segment.live_docs_count());  // total count of live documents
-        auto terms = segment.field(kSameFieldId);
-        ASSERT_NE(nullptr, terms);
-        auto term_itr = terms->iterator();
-        ASSERT_TRUE(term_itr->next());
-
-        // with deleted docs
-        {
-          irs::tests::BlobPointReader values{segment, *column};
-
-          auto docs_itr =
-            tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc3
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc3
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc4
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc4
-          ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-        }
-
-        // without deleted docs
-        {
-          irs::tests::BlobPointReader values{segment, *column};
-
-          auto docs_itr = tests::MaskPostings(
-            segment, term_itr->postings(irs::IndexFeatures::None));
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc3
-          ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-          ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                           values, docs_itr->Value()));  // 'name' value in doc4
-          ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-        }
-      }
-    }
-
-    // check for dangling old segment versions in writers cache
-    // first create new segment
-    // segment 5
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // remove one doc from new and old segment to make conolidation do
-    // something
-    auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-    auto query_doc5 = MakeByTerm(kNameFieldId, "E");
-    tests::Remove(*writer, query_doc3);
-    tests::Remove(*writer, query_doc5);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // check all old segments are deleted (no old version of segments is
-    // left in cache and blocking )
-    ASSERT_EQ(count, dir().RemoveReleased());
-  }
-
-  // repeatable compaction of already compacted segment
-  {
-    SetUp();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    tests::Remove(*writer, query_doc1);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // this compaction will be postponed
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    // check compacting segments are pending
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    auto do_commit_and_compact_count =
-      [&](irs::Compaction& candidates, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-        writer->RefreshCommit();
-        AssertSnapshotEquality(*writer);
-        writer->RefreshBegin();  // another commit to process pending
-                                 // compacting_segments
-        writer->RefreshCommit();
-        AssertSnapshotEquality(*writer);
-        auto sub_policy =
-          irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
-        sub_policy(candidates, reader, compacting_segments);
-      };
-
-    ASSERT_EQ(tests::CompactionError::Ok,
-              writer->Compact(do_commit_and_compact_count).error);
-    ASSERT_NE(0, dir().RemoveReleased());
-    // check all data is deleted
-    const auto one_segment_count = count;
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-    // files count should be the same as with one segment
-    ASSERT_EQ(one_segment_count, count);
-  }
-
-  // repeatable compaction of already compacted segment during two
-  // phase commit
-  {
-    SetUp();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto query_doc4 = MakeByTerm(kNameFieldId, "D");
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    tests::Remove(*writer, query_doc1);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // this compaction will be postponed
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    // check compacting segments are pending
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    auto do_commit_and_compact_count =
-      [&](irs::Compaction& candidates, const irs::IndexReader& reader,
-          const irs::CompactingSegments& compacting_segments) {
-        writer->RefreshCommit();
-        AssertSnapshotEquality(*writer);
-        writer->RefreshBegin();  // another commit to process pending
-                                 // compacting_segments
-        writer->RefreshCommit();
-        AssertSnapshotEquality(*writer);
-        // new transaction with passed 1st phase
-        tests::Remove(*writer, query_doc4);
-        writer->RefreshBegin();
-        auto sub_policy =
-          irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
-        sub_policy(candidates, reader, compacting_segments);
-      };
-
-    ASSERT_EQ(tests::CompactionError::Ok,
-              writer->Compact(do_commit_and_compact_count).error);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_NE(0, dir().RemoveReleased());
-    // check all data is deleted
-    const auto one_segment_count = count;
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-    // files count should be the same as with one segment
-    ASSERT_EQ(one_segment_count, count);
-  }
-
-  // check commit rollback and compaction
-  {
-    SetUp();
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    tests::Remove(*writer, query_doc1);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    // this compaction will be postponed
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    // check compacting segments are pending
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    writer->RefreshAbort();
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // still pending
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    tests::Remove(*writer, query_doc1);
-    // make next commit
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // now no compacting should be present
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // could compact successfully
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-
-    // cleanup should remove old files
-    ASSERT_NE(0, dir().RemoveReleased());
-
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());  // should be one compacted segment
-    ASSERT_EQ(3, reader.live_docs_count());
-  }
-
-  // compact with deletes + inserts
-  {
-    SetUp();
-    auto query_doc1_doc4 = MakeByTerms(kNameFieldId, {"A", "D"});
-
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    tests::Remove(*writer, query_doc1_doc4);
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    writer->RefreshCommit();
-    // commit transaction (will commit removal)
-    AssertSnapshotEquality(*writer);
-    // No unused column store: a remove-only batch no longer creates a `.col`.
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments_name_only));
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge
-
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    expected.emplace_back();
-    expected.back().insert(*doc5);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(3, reader.live_docs_count());
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(4, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // with deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc1
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // without deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-
-    // assume 1 is the recently added segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());       // total count of documents
-      ASSERT_EQ(1, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-    }
-  }
-
-  // compact with deletes + inserts
-  {
-    SetUp();
-    auto query_doc1_doc4 = MakeByTerms(kNameFieldId, {"A", "D"});
-
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(
-      irs::index_utils::CompactionCount())));  // compact
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    tests::Remove(*writer, query_doc1_doc4);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit pending merge + removal
-
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc5);
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(3, reader.live_docs_count());
-
-    // assume 1 is the recently added segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());       // total count of documents
-      ASSERT_EQ(1, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-    }
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      ASSERT_EQ(4, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      // with deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr =
-          tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc1
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc2
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-
-      // without deleted docs
-      {
-        irs::tests::BlobPointReader values{segment, *column};
-
-        auto docs_itr = tests::MaskPostings(
-          segment, term_itr->postings(irs::IndexFeatures::None));
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc3
-        ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-        ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                         values, docs_itr->Value()));  // 'name' value in doc4
-        ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-      }
-    }
-  }
-
-  // compact with deletes + inserts
-  {
-    SetUp();
-    auto query_doc3_doc4 = MakeByTerms(kNameFieldId, {"C", "D"});
-
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
-    // segment 1
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // segment 2
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // count number of files in segments
-    count = 0;
-    absl::c_for_each(dir().Files(), get_number_of_files_in_segments);
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->RefreshBegin());  // begin transaction
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    // Segments already marked for compaction are skipped by the policy, so
-    // there is nothing left to compact (Ok, no candidates).
-    {
-      const auto result = writer->Compact(
-        irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-      ASSERT_EQ(tests::CompactionError::Ok, result.error);
-      ASSERT_EQ(0, result.size);
-    }
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);  // commit transaction
-
-    ASSERT_EQ(0, dir().RemoveReleased());
-
-    // check compacting segments
-    expected_compacting_segments = {0, 1};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    tests::Remove(*writer, query_doc3_doc4);
-
-    // commit pending merge + removal
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // check compacting segments
-    expected_compacting_segments = {};
-    ASSERT_TRUE(writer->Compact(check_compacting_segments));
-
-    ASSERT_EQ(count, dir().RemoveReleased());
-
-    // validate structure (doesn't take removals into account)
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc5);
-    expected.emplace_back();
-    expected.back().insert(*doc1);
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc3);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(3, reader.live_docs_count());
-
-    // assume 1 is the recently added segment
-    {
-      auto& segment = reader[0];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(1, segment.docs_count());       // total count of documents
-      ASSERT_EQ(1, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc5
-    }
-
-    // assume 0 is merged segment
-    {
-      auto& segment = reader[1];
-      const auto* column = segment.Column(kNameColumnId);
-      ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
-      ASSERT_EQ(4, segment.docs_count());       // total count of documents
-      ASSERT_EQ(2, segment.live_docs_count());  // total count of live documents
-      auto terms = segment.field(kSameFieldId);
-      ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
-      ASSERT_TRUE(term_itr->next());
-
-      auto docs_itr = tests::MaskPostings(
-        segment, term_itr->postings(irs::IndexFeatures::None));
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc1
-      ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-      ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                       values, docs_itr->Value()));  // 'name' value in doc2
-      ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-    }
-  }
-}
-
-TEST_P(IndexTestCase, compact_progress) {
-  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto* doc1 = gen.next();
-  auto* doc2 = gen.next();
-  auto policy =
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
-
-  // test default progress (false)
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();  // create segment0
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();  // create segment1
-
-    auto reader = writer->GetSnapshot();
-    tests::AssertSnapshotEquality(
-      reader, tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(1, reader[0].docs_count());
-    ASSERT_EQ(1, reader[1].docs_count());
-
-    irs::MergeWriter::FlushProgress progress;
-
-    ASSERT_TRUE(writer->Compact(policy, /*field_options=*/nullptr, progress));
-    writer->RefreshCommit();  // write compacted segment
-    reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-
-    tests::AssertSnapshotEquality(writer->GetSnapshot(), reader);
-
-    ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(2, reader[0].docs_count());
-  }
-
-  // test always-false progress
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();  // create segment0
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();  // create segment1
-
-    auto reader = writer->GetSnapshot();
-    tests::AssertSnapshotEquality(
-      reader, tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(1, reader[0].docs_count());
-    ASSERT_EQ(1, reader[1].docs_count());
-
-    irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
-
-    ASSERT_FALSE(writer->Compact(policy, /*field_options=*/nullptr, progress));
-    writer->RefreshCommit();  // write compacted segment
-    reader = writer->GetSnapshot();
-    tests::AssertSnapshotEquality(
-      reader, tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(1, reader[0].docs_count());
-    ASSERT_EQ(1, reader[1].docs_count());
-  }
-
-  size_t progress_call_count = 0;
-
-  const size_t max_docs = 32768;
-
-  // test always-true progress
-  {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-
-    for (size_t size = 0; size < max_docs; ++size) {
-      ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    }
-    writer->RefreshCommit();  // create segment0
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    for (size_t size = 0; size < max_docs; ++size) {
-      ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    }
-    writer->RefreshCommit();  // create segment1
-    auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-    tests::AssertSnapshotEquality(writer->GetSnapshot(), reader);
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(max_docs, reader[0].docs_count());
-    ASSERT_EQ(max_docs, reader[1].docs_count());
-
-    irs::MergeWriter::FlushProgress progress =
-      [&progress_call_count]() -> bool {
-      ++progress_call_count;
-      return true;
-    };
-
-    ASSERT_TRUE(writer->Compact(policy, /*field_options=*/nullptr, progress));
-    writer->RefreshCommit();  // write compacted segment
-    reader = writer->GetSnapshot();
-    tests::AssertSnapshotEquality(
-      reader, tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    ASSERT_EQ(1, reader.size());
-    ASSERT_EQ(2 * max_docs, reader[0].docs_count());
-  }
-
-  // there should have been at least some calls
-  ASSERT_TRUE(progress_call_count);
-
-  // test limited-true progress
-  // +1 for pre-decrement in 'progress'
-  for (size_t i = 1; i < progress_call_count; ++i) {
-    size_t call_count = i;
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    for (size_t size = 0; size < max_docs; ++size) {
-      ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    }
-    writer->RefreshCommit();  // create segment0
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    for (size_t size = 0; size < max_docs; ++size) {
-      ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    }
-    writer->RefreshCommit();  // create segment0
-    auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-    tests::AssertSnapshotEquality(writer->GetSnapshot(), reader);
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(max_docs, reader[0].docs_count());
-    ASSERT_EQ(max_docs, reader[1].docs_count());
-
-    irs::MergeWriter::FlushProgress progress = [&call_count]() -> bool {
-      return --call_count;
-    };
-
-    ASSERT_FALSE(writer->Compact(policy, /*field_options=*/nullptr, progress));
-    writer->RefreshCommit();  // write compacted segment
-
-    reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-    tests::AssertSnapshotEquality(writer->GetSnapshot(), reader);
-
-    ASSERT_EQ(2, reader.size());
-    ASSERT_EQ(max_docs, reader[0].docs_count());
-    ASSERT_EQ(max_docs, reader[1].docs_count());
-  }
-}
-
-TEST_P(IndexTestCase, segment_compact) {
-  tests::JsonDocGenerator gen(
-    resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (data.is_string()) {
-        {
-          auto f = std::make_shared<tests::StringField>(name, data.str);
-          f->id = tests::FieldIdFor(name);
-          doc.insert(std::move(f));
-        }
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-  const tests::Document* doc6 = gen.next();
-
-  auto always_merge =
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
-  constexpr irs::IndexFeatures kAllFeatures = irs::IndexFeatures::Freq |
-                                              irs::IndexFeatures::Pos |
-                                              irs::IndexFeatures::Offs;
-
-  // remove empty new segment
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    tests::Remove(*writer, InsertWithNameRemovable(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(0, reader.size());
-  }
-
-  // remove empty old segment
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(0, reader.size());
-  }
-
-  // remove empty old, defragment new
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto removal_doc2 = InsertWithNameRemovable(*writer, *doc2);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"A"}), std::move(removal_doc2)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // remove empty old, defragment new
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto removal_doc2 = InsertWithNameRemovable(*writer, *doc2);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"A"}), std::move(removal_doc2)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];  // assume 0 is id of first/only segment
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // remove empty old, defragment old
-  {
-    auto query_doc1_doc2 = MakeByTerms(kNameFieldId, {"A", "B"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // remove empty old, defragment old
-  {
-    auto query_doc1_doc2 = MakeByTerms(kNameFieldId, {"A", "B"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc3);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  auto merge_if_masked = [](irs::Compaction& candidates,
-                            const irs::IndexReader& reader,
-                            const irs::CompactingSegments&) -> void {
-    for (auto& segment : reader) {
-      if (segment.Meta().live_docs_count != segment.Meta().docs_count) {
-        candidates.emplace_back(&segment);
-      }
-    }
-  };
-
-  // do defragment old segment with uncommited removal (i.e. do not consider
-  // uncomitted removals)
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(merge_if_masked));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-      ASSERT_EQ(1, reader.size());
-      auto& segment = reader[0];  // assume 0 is id of first/only segment
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    }
-  }
-
-  // do not defragment old segment with uncommited removal (i.e. do not
-  // consider uncomitted removals)
-  {
-    auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1));
-    ASSERT_TRUE(writer->Compact(merge_if_masked));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-      ASSERT_EQ(1, reader.size());
-      auto& segment = reader[0];  // assume 0 is id of first/only segment
-      ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    }
-
-    ASSERT_TRUE(writer->Compact(
-      merge_if_masked));  // previous removal now committed and considered
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    {
-      auto reader =
-        tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-      ASSERT_EQ(1, reader.size());
-      auto& segment = reader[0];  // assume 0 is id of first/only segment
-      ASSERT_EQ(1, segment.docs_count());  // total count of documents
-    }
-  }
-
-  // merge new+old segment
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto removal_doc3 = InsertWithNameRemovable(*writer, *doc3);
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"A"}), std::move(removal_doc3)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge new+old segment
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    auto removal_doc3 = InsertWithNameRemovable(*writer, *doc3);
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    tests::Remove(*writer,
-                  Merged({NameRemoval({"A"}), std::move(removal_doc3)}));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge old+old segment
-  {
-    auto query_doc1_doc3 = MakeByTerms(kNameFieldId, {"A", "C"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge old+old segment
-  {
-    auto query_doc1_doc3 = MakeByTerms(kNameFieldId, {"A", "C"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(2, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge old+old+old segment
-  {
-    auto query_doc1_doc3_doc5 = MakeByTerms(kNameFieldId, {"A", "C", "E"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc3_doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    expected.back().insert(*doc6);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(3, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc6
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge old+old+old segment
-  {
-    auto query_doc1_doc3_doc5 = MakeByTerms(kNameFieldId, {"A", "C", "E"});
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc1_doc3_doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate structure
-    tests::index_t expected;
-    expected.emplace_back();
-    expected.back().insert(*doc2);
-    expected.back().insert(*doc4);
-    expected.back().insert(*doc6);
-    tests::AssertIndex(dir(), expected, kAllFeatures);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(3, segment.docs_count());  // total count of documents
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc6
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge two segments with different fields
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-    // add 1st segment
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // add 2nd segment
-    tests::JsonDocGenerator gen(
-      resource("simple_sequential_upper_case.json"),
-      [](tests::Document& doc, const std::string& name,
-         const tests::JsonDocGenerator::JsonValue& data) {
-        if (data.is_string()) {
-          {
-            auto f = std::make_shared<tests::StringField>(name, data.str);
-            f->id = tests::FieldIdFor(name);
-            doc.insert(std::move(f));
-          }
-        }
-      });
-
-    auto doc1_1 = gen.next();
-    auto doc1_2 = gen.next();
-    auto doc1_3 = gen.next();
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_3));
-
-    // defragment segments
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate merged segment
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(6, segment.docs_count());  // total count of documents
-
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-
-    const auto* upper_case_column = segment.Column(kNameUpper);
-    ASSERT_NE(nullptr, upper_case_column);
-    irs::tests::BlobPointReader upper_case_values{segment, *upper_case_column};
-
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc6
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "C", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
-
-  // merge two segments with different fields
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-    // add 1st segment
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // add 2nd segment
-    tests::JsonDocGenerator gen(
-      resource("simple_sequential_upper_case.json"),
-      [](tests::Document& doc, const std::string& name,
-         const tests::JsonDocGenerator::JsonValue& data) {
-        if (data.is_string()) {
-          {
-            auto f = std::make_shared<tests::StringField>(name, data.str);
-            f->id = tests::FieldIdFor(name);
-            doc.insert(std::move(f));
-          }
-        }
-      });
-
-    auto doc1_1 = gen.next();
-    auto doc1_2 = gen.next();
-    auto doc1_3 = gen.next();
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc1_3));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // defragment segments
-    ASSERT_TRUE(writer->Compact(always_merge));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    // validate merged segment
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(1, reader.size());
-    auto& segment = reader[0];           // assume 0 is id of first/only segment
-    ASSERT_EQ(6, segment.docs_count());  // total count of documents
-
-    const auto* column = segment.Column(kNameColumnId);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
-
-    const auto* upper_case_column = segment.Column(kNameUpper);
-    ASSERT_NE(nullptr, upper_case_column);
-    irs::tests::BlobPointReader upper_case_values{segment, *upper_case_column};
-
-    auto terms = segment.field(kSameFieldId);
-    ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
-    ASSERT_TRUE(term_itr->next());
-    auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc4
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(
-                     values, docs_itr->Value()));  // 'name' value in doc6
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "A", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_1
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "B", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_2
-    ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ(
-      "C", irs::tests::ReadStoredStr<std::string_view>(
-             upper_case_values, docs_itr->Value()));  // 'name' value in doc1_3
-    ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
-  }
 }
 
 TEST_P(IndexTestCase, segment_compact_policy) {
@@ -8205,29 +1280,24 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
   // bytes size policy (merge)
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc6));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc5));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc6));
+    dir().Commit(writer);
     irs::index_utils::CompactionBytes options;
     options.threshold = 1;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing merge
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());  // 1+(2|3)
 
     // check 1st segment
@@ -8238,8 +1308,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8263,8 +1333,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8283,26 +1353,22 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
   // bytes size policy (not modified)
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc5));
+    dir().Commit(writer);
     irs::index_utils::CompactionBytes options;
     options.threshold = 0;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing non-merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing non-merge
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());
 
     {
@@ -8310,8 +1376,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       auto& segment = reader[0];  // assume 0 is id of first segment
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8335,8 +1401,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       auto& segment = reader[1];  // assume 1 is id of second segment
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8358,32 +1424,28 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
   // valid segment bytes_accum policy (merge)
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir().Commit(writer);
     irs::index_utils::CompactionBytesAccum options;
     options.threshold = 1;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing merge
+    dir().Commit(writer);
     // segments merged because segment[0] is a candidate and needs to be
     // merged with something
 
     std::unordered_set<std::string_view> expected_name = {"A", "B"};
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size());
     auto& segment = reader[0];  // assume 0 is id of first/only segment
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -8404,23 +1466,19 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
   // valid segment bytes_accum policy (not modified)
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir().Commit(writer);
     irs::index_utils::CompactionBytesAccum options;
     options.threshold = 0;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing non-merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing non-merge
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());
 
     {
@@ -8428,8 +1486,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       auto& segment = reader[0];  // assume 0 is id of first segment
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8452,8 +1510,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       std::unordered_set<std::string_view> expected_name = {"B"};
 
       auto& segment = reader[1];  // assume 1 is id of second segment
-      ASSERT_EQ(expected_name.size(), segment.docs_count());
-      auto terms = segment.field(kSameFieldId);
+      ASSERT_EQ(expected_name.size(), segment.Docs());
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8476,34 +1534,30 @@ TEST_P(IndexTestCase, segment_compact_policy) {
   // valid docs count policy (merge)
   {
     auto query_doc2_doc3_doc4 = MakeByTerms(kNameFieldId, {"B", "C", "D"});
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc2_doc3_doc4));
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    tests::Remove(dir(), query_doc2_doc3_doc4);
+    ASSERT_TRUE(InsertWithName(writer, *doc5));
+    dir().Commit(writer);
     irs::index_utils::CompactionDocsLive options;
     options.threshold = 1;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing merge
+    dir().Commit(writer);
 
     std::unordered_set<std::string_view> expected_name = {"A", "E"};
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size());
     auto& segment = reader[0];  // assume 0 is id of first/only segment
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -8525,27 +1579,23 @@ TEST_P(IndexTestCase, segment_compact_policy) {
   // valid docs count policy (not modified)
   {
     auto query_doc2_doc3_doc4 = MakeByTerms(kNameFieldId, {"B", "C", "D"});
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc2_doc3_doc4));
-    ASSERT_TRUE(InsertWithName(*writer, *doc5));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    tests::Remove(dir(), query_doc2_doc3_doc4);
+    ASSERT_TRUE(InsertWithName(writer, *doc5));
+    dir().Commit(writer);
     irs::index_utils::CompactionDocsLive options;
     options.threshold = 0;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing non-merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing non-merge
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());
 
     {
@@ -8553,9 +1603,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       auto& segment = reader[0];  // assume 0 is id of first segment
       ASSERT_EQ(expected_name.size() + 3,
-                segment.docs_count());  // total count of documents (+3 ==
-                                        // B, C, D masked)
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents (+3 ==
+                                  // B, C, D masked)
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8579,8 +1629,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       auto& segment = reader[1];  // assume 1 is id of second segment
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8603,35 +1653,30 @@ TEST_P(IndexTestCase, segment_compact_policy) {
   // valid segment fill policy (merge)
   {
     auto query_doc2_doc4 = MakeByTerms(kNameFieldId, {"B", "D"});
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc2_doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    tests::Remove(dir(), query_doc2_doc4);
+    dir().Commit(writer);
     irs::index_utils::CompactionDocsFill options;
     options.threshold = 1;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing merge
+    dir().Commit(writer);
 
     std::unordered_set<std::string_view> expected_name = {"A", "C"};
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size());
     auto& segment = reader[0];  // assume 0 is id of first/only segment
     ASSERT_EQ(expected_name.size(),
-              segment.docs_count());  // total count of documents
-    auto terms = segment.field(kSameFieldId);
+              segment.Docs());  // total count of documents
+    auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
@@ -8653,38 +1698,32 @@ TEST_P(IndexTestCase, segment_compact_policy) {
   // valid segment fill policy (not modified)
   {
     auto query_doc2_doc4 = MakeByTerms(kNameFieldId, {"B", "D"});
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate);
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    ASSERT_TRUE(InsertWithName(*writer, *doc3));
-    ASSERT_TRUE(InsertWithName(*writer, *doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-    tests::Remove(*writer, std::move(query_doc2_doc4));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir().Commit(writer);
+    ASSERT_TRUE(InsertWithName(writer, *doc3));
+    ASSERT_TRUE(InsertWithName(writer, *doc4));
+    dir().Commit(writer);
+    tests::Remove(dir(), query_doc2_doc4);
+    dir().Commit(writer);
     irs::index_utils::CompactionDocsFill options;
     options.threshold = 0;
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(options)));  // value garanteeing non-merge
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(
+      irs::index_utils::MakePolicy(options));  // value garanteeing non-merge
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());
 
     {
       std::unordered_set<std::string_view> expected_name = {"A"};
 
       auto& segment = reader[0];  // assume 0 is id of first segment
-      ASSERT_EQ(
-        expected_name.size() + 1,
-        segment.docs_count());  // total count of documents (+1 == B masked)
-      auto terms = segment.field(kSameFieldId);
+      ASSERT_EQ(expected_name.size() + 1,
+                segment.Docs());  // total count of documents (+1 == B masked)
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8707,10 +1746,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       std::unordered_set<std::string_view> expected_name = {"C"};
 
       auto& segment = reader[1];  // assume 1 is id of second segment
-      ASSERT_EQ(
-        expected_name.size() + 1,
-        segment.docs_count());  // total count of documents (+1 == D masked)
-      auto terms = segment.field(kSameFieldId);
+      ASSERT_EQ(expected_name.size() + 1,
+                segment.Docs());  // total count of documents (+1 == D masked)
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8728,6 +1766,146 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       ASSERT_TRUE(expected_name.empty());
     }
+  }
+}
+
+TEST_P(IndexTestCase, compact_progress) {
+  tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                              &tests::GenericJsonFieldFactory);
+  auto* doc1 = gen.next();
+  auto* doc2 = gen.next();
+  auto policy =
+    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount());
+
+  // test default progress (false)
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    auto writer = dir.Session();
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    dir.Commit(writer);  // create segment0
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir.Commit(writer);  // create segment1
+
+    auto reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(1, reader[0].Docs());
+    ASSERT_EQ(1, reader[1].Docs());
+
+    irs::MergeWriter::FlushProgress progress;
+
+    ASSERT_NE(0, dir.Merge(policy, {}, progress));
+    dir.Commit(writer);  // write compacted segment
+    reader = dir.Read();
+
+    ASSERT_EQ(1, reader.size());
+    ASSERT_EQ(2, reader[0].Docs());
+  }
+
+  // test always-false progress
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    auto writer = dir.Session();
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
+    dir.Commit(writer);  // create segment0
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
+    dir.Commit(writer);  // create segment1
+
+    auto reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(1, reader[0].Docs());
+    ASSERT_EQ(1, reader[1].Docs());
+
+    irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
+
+    ASSERT_EQ(0, dir.Merge(policy, {}, progress));
+    dir.Commit(writer);  // write compacted segment
+    reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(1, reader[0].Docs());
+    ASSERT_EQ(1, reader[1].Docs());
+  }
+
+  size_t progress_call_count = 0;
+
+  const size_t max_docs = 32768;
+
+  // test always-true progress
+  {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    auto writer = dir.Session();
+
+    for (size_t size = 0; size < max_docs; ++size) {
+      ASSERT_TRUE(InsertWithName(writer, *doc1));
+    }
+    dir.Commit(writer);  // create segment0
+
+    for (size_t size = 0; size < max_docs; ++size) {
+      ASSERT_TRUE(InsertWithName(writer, *doc2));
+    }
+    dir.Commit(writer);  // create segment1
+    auto reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(max_docs, reader[0].Docs());
+    ASSERT_EQ(max_docs, reader[1].Docs());
+
+    irs::MergeWriter::FlushProgress progress =
+      [&progress_call_count]() -> bool {
+      ++progress_call_count;
+      return true;
+    };
+
+    ASSERT_NE(0, dir.Merge(policy, {}, progress));
+    dir.Commit(writer);  // write compacted segment
+    reader = dir.Read();
+
+    ASSERT_EQ(1, reader.size());
+    ASSERT_EQ(2 * max_docs, reader[0].Docs());
+  }
+
+  // there should have been at least some calls
+  ASSERT_TRUE(progress_call_count);
+
+  // test limited-true progress
+  // +1 for pre-decrement in 'progress'
+  for (size_t i = 1; i < progress_call_count; ++i) {
+    size_t call_count = i;
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    auto writer = dir.Session();
+    for (size_t size = 0; size < max_docs; ++size) {
+      ASSERT_TRUE(InsertWithName(writer, *doc1));
+    }
+    dir.Commit(writer);  // create segment0
+
+    for (size_t size = 0; size < max_docs; ++size) {
+      ASSERT_TRUE(InsertWithName(writer, *doc2));
+    }
+    dir.Commit(writer);  // create segment0
+    auto reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(max_docs, reader[0].Docs());
+    ASSERT_EQ(max_docs, reader[1].Docs());
+
+    irs::MergeWriter::FlushProgress progress = [&call_count]() -> bool {
+      return --call_count;
+    };
+
+    ASSERT_EQ(0, dir.Merge(policy, {}, progress));
+    dir.Commit(writer);  // write compacted segment
+
+    reader = dir.Read();
+
+    ASSERT_EQ(2, reader.size());
+    ASSERT_EQ(max_docs, reader[0].Docs());
+    ASSERT_EQ(max_docs, reader[1].Docs());
   }
 }
 
@@ -8750,21 +1928,15 @@ TEST_P(IndexTestCase, segment_options) {
 
   // segment_docs_max
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, {.limits = {.docs = 1}});
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
 
-    irs::SegmentOptions options;
-    options.segment_docs_max = 1;
-    writer->Options(options);
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
+    dir().Commit(writer);
 
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());  // 1+2
 
     // check 1st segment
@@ -8775,8 +1947,8 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8800,8 +1972,8 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
-                segment.docs_count());  // total count of documents
-      auto terms = segment.field(kSameFieldId);
+                segment.Docs());  // total count of documents
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8820,21 +1992,15 @@ TEST_P(IndexTestCase, segment_options) {
 
   // segment_memory_max
   {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
+    auto writer = open_writer(tests::kOmCreate, {.limits = {.memory = 1}});
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc1));
+    ASSERT_TRUE(InsertWithName(writer, *doc1));
 
-    irs::SegmentOptions options;
-    options.segment_memory_max = 1;
-    writer->Options(options);
+    ASSERT_TRUE(InsertWithName(writer, *doc2));
 
-    ASSERT_TRUE(InsertWithName(*writer, *doc2));
+    dir().Commit(writer);
 
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(2, reader.size());  // 1+2
 
     // check 1st segment
@@ -8845,8 +2011,8 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       // total count of documents
-      ASSERT_EQ(expected_name.size(), segment.docs_count());
-      auto terms = segment.field(kSameFieldId);
+      ASSERT_EQ(expected_name.size(), segment.Docs());
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8870,8 +2036,8 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       // total count of documents
-      ASSERT_EQ(expected_name.size(), segment.docs_count());
-      auto terms = segment.field(kSameFieldId);
+      ASSERT_EQ(expected_name.size(), segment.Docs());
+      auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
       auto term_itr = terms->iterator();
       ASSERT_TRUE(term_itr->next());
@@ -8889,284 +2055,13 @@ TEST_P(IndexTestCase, segment_options) {
   }
 }
 
-TEST_P(IndexTestCase, writer_close) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto& directory = dir();
-  auto* doc = gen.next();
-
-  {
-    auto writer =
-      open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-    ASSERT_TRUE(InsertWithName(*writer, *doc));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
-  }  // ensure writer is closed
-
-  for (const auto& file : directory.Files()) {
-    ASSERT_TRUE(directory.Remove(file));
-  }
-  ASSERT_TRUE(directory.Files().empty());
-}
-
-TEST_P(IndexTestCase, writer_insert_immediate_remove) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto& directory = dir();
-  auto* doc1 = gen.next();
-  auto* doc2 = gen.next();
-  auto* doc3 = gen.next();
-  auto* doc4 = gen.next();
-
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc3));
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  // index should be non-empty
-
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-  absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-  const auto one_segment_files_count = count;
-
-  // Create segment and immediately do a remove operation
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-
-  auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-  tests::Remove(*writer, query_doc1);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // remove for initial segment to trigger compaction
-  // compaction is needed to force opening all file handles and make
-  // cached readers indeed hold reference to a file
-  auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-  tests::Remove(*writer, query_doc3);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // this compaction should bring us to one compacted segment without
-  // removals.
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // file removal should pass for all files (especially valid for Microsoft
-  // Windows)
-  directory.RemoveReleased();
-
-  // validate that all files from old segments have been removed
-  count = 0;
-  absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-  ASSERT_EQ(count, one_segment_files_count);
-}
-
-TEST_P(IndexTestCase, writer_insert_immediate_remove_all) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto& directory = dir();
-  auto* doc1 = gen.next();
-  auto* doc2 = gen.next();
-  auto* doc3 = gen.next();
-  auto* doc4 = gen.next();
-
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc3));
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  // index should be non-empty
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-  absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-  const auto one_segment_files_count = count;
-
-  // Create segment and immediately do a remove operation for all added
-  // documents
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-
-  auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-  tests::Remove(*writer, query_doc1);
-  auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-  tests::Remove(*writer, query_doc2);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // remove for initial segment to trigger compaction
-  // compaction is needed to force opening all file handles and make
-  // cached readers indeed hold reference to a file
-  auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-  tests::Remove(*writer, query_doc3);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // this compaction should bring us to one compacted segment without
-  // removes.
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // file removal should pass for all files (especially valid for Microsoft
-  // Windows)
-  directory.RemoveReleased();
-
-  // validate that all files from old segments have been removed
-  count = 0;
-  absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-  ASSERT_EQ(count, one_segment_files_count);
-}
-
-TEST_P(IndexTestCase, writer_remove_all_from_last_segment) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto& directory = dir();
-  auto* doc1 = gen.next();
-  auto* doc2 = gen.next();
-
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  // index should be non-empty
-  size_t count = 0;
-  auto get_number_of_files_in_segments =
-    [&count](std::string_view name) noexcept {
-      uint64_t id = 0;
-      count += size_t(irs::ParseSegmentId(name, id));
-    };
-  absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-  ASSERT_GT(count, 0);
-
-  // Remove all documents from segment
-  auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-  tests::Remove(*writer, query_doc1);
-  auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-  tests::Remove(*writer, query_doc2);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  {
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(0, reader.size());
-    // file removal should pass for all files (especially valid for
-    // Microsoft Windows)
-    directory.RemoveReleased();
-
-    // validate that all files from old segments have been removed
-    count = 0;
-    absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-    ASSERT_EQ(count, 0);
-  }
-
-  // this compaction should still be ok
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-}
-
-TEST_P(IndexTestCase, writer_remove_all_from_last_segment_compaction) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  auto& directory = dir();
-  auto* doc1 = gen.next();
-  auto* doc2 = gen.next();
-  auto* doc3 = gen.next();
-  auto* doc4 = gen.next();
-
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc1));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc2));
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  // segment 1
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc3));
-
-  ASSERT_TRUE(InsertWithName(*writer, *doc4));
-
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);  //  segment 2
-
-  auto query_doc1 = MakeByTerm(kNameFieldId, "A");
-  tests::Remove(*writer, query_doc1);
-  auto query_doc3 = MakeByTerm(kNameFieldId, "C");
-  tests::Remove(*writer, query_doc3);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  // this compaction should bring us to one compacted segment without
-  // removes.
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  // Remove all documents from 'new' segment
-  auto query_doc4 = MakeByTerm(kNameFieldId, "D");
-  tests::Remove(*writer, query_doc4);
-  auto query_doc2 = MakeByTerm(kNameFieldId, "B");
-  tests::Remove(*writer, query_doc2);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  {
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-    ASSERT_EQ(0, reader.size());
-    // file removal should pass for all files (especially valid for
-    // Microsoft Windows)
-    directory.RemoveReleased();
-
-    // validate that all files from old segments have been removed
-    size_t count{0};
-    auto get_number_of_files_in_segments =
-      [&count](std::string_view name) noexcept {
-        uint64_t id = 0;
-        count += size_t(irs::ParseSegmentId(name, id));
-      };
-    absl::c_for_each(directory.Files(), get_number_of_files_in_segments);
-    ASSERT_EQ(count, 0);
-  }
-
-  // this compaction should still be ok
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-}
-
 namespace {
 
 struct NoNormsEmptyTokenizer final
-  : irs::analysis::TypedTokenizer<NoNormsEmptyTokenizer> {
+  : tests::MockTokenizer<NoNormsEmptyTokenizer> {
   static constexpr std::string_view type_name() noexcept {
     return "NoNormsEmptyTokenizer";
   }
-  irs::TokenTraits Traits() const noexcept final { return {}; }
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) {
     return true;
@@ -9190,58 +2085,54 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
   } empty;
 
   {
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     auto writer = open_writer(tests::kOmCreate, std::move(opts));
 
     // no norms is written as there is nothing to index
     {
-      auto docs = writer->GetBatch();
+      auto& docs = writer;
       {
         auto doc = docs.Insert();
         ASSERT_TRUE(tests::InsertField(doc, empty));
       }
-      docs.Commit();
     }
 
     // we don't write default norms
     {
       const tests::StringField field(static_cast<std::string>(empty.Name()),
                                      "bar", empty.GetIndexFeatures());
-      auto docs = writer->GetBatch();
+      auto& docs = writer;
       {
         auto doc = docs.Insert();
         ASSERT_TRUE(tests::InsertField(doc, field));
       }
-      docs.Commit();
     }
 
     {
       const tests::StringField field(static_cast<std::string>(empty.Name()),
                                      "bar", empty.GetIndexFeatures());
-      auto docs = writer->GetBatch();
+      auto& docs = writer;
       {
         auto doc = docs.Insert();
         ASSERT_TRUE(tests::InsertField(doc, field));
         ASSERT_TRUE(tests::InsertField(doc, field));
       }
-      docs.Commit();
     }
 
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   {
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     ASSERT_EQ(1, reader.size());
     auto& segment = (reader)[0];
-    ASSERT_EQ(3, segment.docs_count());
-    ASSERT_EQ(3, segment.live_docs_count());
+    ASSERT_EQ(3, segment.Docs());
+    ASSERT_EQ(3, segment.LiveDocs());
 
-    const auto ids = segment.field_ids();
+    const auto ids = segment.FieldIds();
     ASSERT_EQ(1u, ids.size());
-    const auto* field_reader = segment.field(ids.front());
+    const auto* field_reader = segment.Field(ids.front());
     ASSERT_NE(nullptr, field_reader);
     ASSERT_EQ(ids.front(), field_reader->meta().id);
     ASSERT_TRUE(irs::IsSubsetOf(irs::IndexFeatures::Norm,
@@ -9249,7 +2140,7 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
     const auto norm = field_reader->meta().norm;
     ASSERT_TRUE(irs::field_limits::valid(norm));
 
-    auto norm_reader = segment.norms(norm);
+    auto norm_reader = segment.Norms(norm);
     ASSERT_NE(nullptr, norm_reader);
     EXPECT_EQ(norm_reader->Get(1), 0);
     EXPECT_EQ(norm_reader->Get(2), 1);
@@ -9257,234 +2148,9 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
   }
 }
 
-class IndexTestCase11 : public tests::IndexTestBase {};
-
-// Which bucket document `i` lands in. Deliberately scrambled: consecutive doc
-// ids in one bucket would collapse to a single roaring run, and the mask would
-// never reach the sizes the thresholds key on however many documents it holds.
-size_t BucketOf(size_t i, size_t buckets) noexcept {
-  auto h = static_cast<uint64_t>(i) * 0x9E3779B97F4A7C15ULL;
-  h ^= h >> 29;
-  return static_cast<size_t>(h % buckets);
-}
-
-std::string BucketDocName(size_t i) { return absl::StrCat("d", i); }
-
-void InsertBucketDocs(tests::IndexWriter& writer, size_t count) {
-  auto name = std::make_shared<tests::StringField>("name");
-  name->id = kNameFieldId;
-  tests::Document doc;
-  doc.insert(name);
-
-  auto trx = writer.GetBatch();
-  for (size_t i = 0; i < count; ++i) {
-    name->value(BucketDocName(i));
-    auto d = trx.Insert();
-    EXPECT_TRUE(tests::InsertFields(d, doc.indexed.begin(), doc.indexed.end()));
-  }
-  trx.Commit();
-}
-
-size_t RemoveBuckets(tests::IndexWriter& writer, size_t count, size_t buckets,
-                     size_t first, size_t last) {
-  tests::Terms names{kNameFieldId, {}};
-  for (size_t i = 0; i < count; ++i) {
-    const auto bucket = BucketOf(i, buckets);
-    if (first <= bucket && bucket < last) {
-      names.values.emplace_back(BucketDocName(i));
-    }
-  }
-  tests::Remove(writer, names);
-  return names.values.size();
-}
-
-TEST_P(IndexTestCase11, RemovalAfterARefreshMasksItsDoc) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-
-  auto& directory = dir();
-  auto* doc0 = gen.next();
-  auto* doc1 = gen.next();
-
-  auto writer_options = irs::tests::DefaultWriterOptions();
-  auto writer = open_writer(tests::kOmCreate, std::move(writer_options));
-  {
-    auto trx = writer->GetBatch();
-    {
-      auto doc = trx.Insert();
-      tests::InsertFields(doc, doc0->indexed.begin(), doc0->indexed.end());
-      CaptureNameLikeFields(doc, doc0->indexed);
-      tests::InsertFields(doc, doc0->stored.begin(), doc0->stored.end());
-      ASSERT_TRUE(doc);
-    }
-    {
-      auto doc = trx.Insert();
-      tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end());
-      CaptureNameLikeFields(doc, doc1->indexed);
-      tests::InsertFields(doc, doc1->stored.begin(), doc1->stored.end());
-      ASSERT_TRUE(doc);
-    }
-    trx.Commit();
-  }
-  writer->RefreshCommit();
-  {
-    auto trx2 = writer->GetBatch();
-    trx2.Remove(tests::RemovalOf(*writer, MakeByTerm(kNameFieldId, "A")));
-    trx2.Commit();
-  }
-  ASSERT_TRUE(writer->RefreshBegin());
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  auto reader =
-    tests::OpenReader(directory, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-  auto& segment = (reader)[0];
-  ASSERT_EQ(2, segment.docs_count());
-  ASSERT_EQ(1, segment.live_docs_count());
-}
-
-TEST_P(IndexTestCase11, ReaderAfterARemovalHoldsItsFiles) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-
-  auto& directory = dir();
-  auto* doc0 = gen.next();
-  auto* doc1 = gen.next();
-
-  auto writer_options = irs::tests::DefaultWriterOptions();
-  auto writer = open_writer(tests::kOmCreate, std::move(writer_options));
-
-  {
-    tests::IndexWriter::Transaction trx;
-    ASSERT_FALSE(trx.Valid());
-    trx = writer->GetBatch();
-    ASSERT_TRUE(trx.Valid());
-    {
-      auto doc = trx.Insert();
-      tests::InsertFields(doc, doc0->indexed.begin(), doc0->indexed.end());
-      CaptureNameLikeFields(doc, doc0->indexed);
-      ASSERT_TRUE(doc);
-    }
-    {
-      auto doc = trx.Insert();
-      tests::InsertFields(doc, doc1->indexed.begin(), doc1->indexed.end());
-      CaptureNameLikeFields(doc, doc1->indexed);
-      ASSERT_TRUE(doc);
-    }
-    trx.Commit();
-  }
-  writer->RefreshCommit();
-  {
-    auto trx2 = writer->GetBatch();
-    trx2.Remove(tests::RemovalOf(*writer, MakeByTerm(kNameFieldId, "A")));
-    trx2.Commit();
-  }
-  ASSERT_TRUE(writer->RefreshBegin());
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  writer.reset();
-  auto reader =
-    tests::OpenReader(directory, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-  auto& segment = (reader)[0];
-  ASSERT_EQ(2, segment.docs_count());
-  ASSERT_EQ(1, segment.live_docs_count());
-}
-
-TEST_P(IndexTestCase11, RemovesByTermDocsFlushedInTheSameCommit) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  std::vector<const tests::Document*> docs;
-  for (size_t i = 0; i < 5; ++i) {
-    docs.push_back(gen.next());
-  }
-  auto options = tests::CsDefaultWriterOptions();
-  options.segment_docs_max = 2;
-  auto writer = open_writer(tests::kOmCreate, std::move(options));
-
-  const auto insert = [&](const tests::Document& source) {
-    auto trx = writer->GetBatch();
-    auto doc = trx.Insert();
-    ASSERT_TRUE(
-      tests::InsertFields(doc, source.indexed.begin(), source.indexed.end()));
-    CaptureNameLikeFields(doc, source.indexed);
-    ASSERT_TRUE(trx.Commit());
-  };
-  for (const auto* doc : docs) {
-    insert(*doc);
-  }
-  tests::Remove(*writer,
-                Merged({RemovalOfName(*docs[1]), RemovalOfName(*docs[4])}));
-  insert(*docs[4]);
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-  EXPECT_EQ(4, reader.live_docs_count());
-  for (const std::string_view name : {"A", "C", "D", "E"}) {
-    EXPECT_FALSE(
-      tests::RemovalOf(reader, MakeByTerm(kNameFieldId, name))->groups.empty())
-      << name;
-  }
-  EXPECT_TRUE(
-    tests::RemovalOf(reader, MakeByTerm(kNameFieldId, "B"))->groups.empty());
-}
-
-TEST_P(IndexTestCase11, RemovingEveryDocOfAFlushedSegmentByTermDropsIt) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  const auto* doc0 = gen.next();
-  const auto* doc1 = gen.next();
-  auto writer = open_writer(tests::kOmCreate, tests::CsDefaultWriterOptions());
-
-  {
-    auto trx = writer->GetBatch();
-    for (const auto* source : {doc0, doc1}) {
-      auto doc = trx.Insert();
-      ASSERT_TRUE(tests::InsertFields(doc, source->indexed.begin(),
-                                      source->indexed.end()));
-      CaptureNameLikeFields(doc, source->indexed);
-    }
-    ASSERT_TRUE(trx.Commit());
-  }
-  tests::Remove(*writer, Merged({RemovalOfName(*doc0), RemovalOfName(*doc1)}));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-  EXPECT_EQ(0, reader.size());
-  EXPECT_EQ(0, reader.live_docs_count());
-}
-
-TEST_P(IndexTestCase11, PositionalRemovalOfAnUnknownSegmentRemovesNothing) {
-  tests::JsonDocGenerator gen(resource("simple_sequential.json"),
-                              &tests::GenericJsonFieldFactory);
-  const auto* doc0 = gen.next();
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_TRUE(InsertWithName(*writer, *doc0));
-  writer->RefreshCommit();
-
-  irs::DocumentMaskBuilder docs;
-  docs.Add(irs::doc_limits::min());
-  auto removal = std::make_shared<irs::DocRemoval>();
-  removal->groups.push_back({.segment = std::numeric_limits<uint64_t>::max(),
-                             .docs = std::move(docs).Finish()});
-  tests::Remove(*writer, std::move(removal));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(1, reader.size());
-  EXPECT_EQ(1, reader.live_docs_count());
-}
-
 static const auto kTestDirs = ::testing::ValuesIn(tests::kDirParams);
 
 static const auto kTestValues = ::testing::Combine(kTestDirs);
-
-INSTANTIATE_TEST_SUITE_P(index_test_11, IndexTestCase11, kTestValues,
-                         IndexTestCase11::to_string);
 
 INSTANTIATE_TEST_SUITE_P(index_test_15, IndexTestCase, kTestValues,
                          IndexTestCase::to_string);

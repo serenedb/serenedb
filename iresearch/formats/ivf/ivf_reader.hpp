@@ -34,14 +34,14 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
 
 class ReadContext;
-class ColReader;
+class SegmentColumns;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 
@@ -82,40 +82,16 @@ class IvfVectorReader {
   size_t _cap = 0;
 };
 
-class IvfIndex final : public AnnIndex {
- public:
-  IvfIndex(CentroidsTree&& tree, const duckdb::InputFile& file) noexcept
-    : _tree{std::move(tree)}, _file{file} {}
+QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
+                                const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const VectorFilterOptions& opts,
+                                uint32_t effort);
 
-  CentroidsTree& Tree() noexcept { return _tree; }
-  const CentroidsTree& Tree() const noexcept { return _tree; }
-
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
-
-  uint32_t Dim() const noexcept final {
-    return static_cast<uint32_t>(_tree.Dim());
-  }
-
-  bool Empty() const noexcept final { return _tree.Empty(); }
-
-  bool SupportsFilter() const noexcept final { return true; }
-
-  bool SupportsRange() const noexcept final { return true; }
-
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
-                               const PrepareContext& ctx,
-                               const VectorFilterOptions& opts, uint32_t effort,
-                               AnnQueryCache* cache) const final;
-
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
-                                 const PrepareContext& ctx,
-                                 const VectorFilterOptions& opts, float radius,
-                                 bool inclusive, uint32_t effort,
-                                 AnnQueryCache* cache) const final;
-
- private:
-  CentroidsTree _tree;
-  const duckdb::InputFile& _file;
-};
+QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
+                                  const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts, float radius,
+                                  bool inclusive);
 
 }  // namespace irs

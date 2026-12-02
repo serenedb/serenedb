@@ -24,10 +24,6 @@
 
 namespace irs::analysis {
 
-Tokenizer::ptr SplitByNonAlphaTokenizer::Make(Options opts) {
-  return std::make_unique<SplitByNonAlphaTokenizer>(opts);
-}
-
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
                                     ScanSink& sink, BlockTraits known) {
   return ScanWithProgress(value, sink, known);

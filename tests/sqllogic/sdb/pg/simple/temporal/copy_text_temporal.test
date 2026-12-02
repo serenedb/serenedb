@@ -274,6 +274,27 @@ diff
 0
 
 
+# An infinite TIMESTAMPTZ_NS escapes a delimiter it contains, as a column, as an
+# array element and as a record field.
+statement ok
+CREATE TABLE tstzns_lines (line TEXT);
+
+statement ok
+COPY (SELECT 1 AS id, '-infinity'::TIMESTAMPTZ_NS AS v,
+             ARRAY['-infinity'::TIMESTAMPTZ_NS, 'infinity'::TIMESTAMPTZ_NS] AS a,
+             ROW('-infinity'::TIMESTAMPTZ_NS) AS r)
+TO '${__TEST_DIR__}/tstzns_dash.txt' (FORMAT text, DELIMITER '-');
+
+statement ok
+COPY tstzns_lines FROM '${__TEST_DIR__}/tstzns_dash.txt' (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02');
+
+query
+SELECT line FROM tstzns_lines;
+----
+line
+1-\\-infinity-{\\-infinity,infinity}-(\\-infinity)
+
+
 # ---- INTERVAL (mixed, negative, large) ----
 statement ok
 CREATE TABLE s_iv (id INTEGER, v INTERVAL);

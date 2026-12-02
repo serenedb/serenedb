@@ -30,17 +30,14 @@
 
 namespace irs::analysis {
 
-StemmingTokenizer::StemmingTokenizer(const Options& options) {
+StemmingTokenizer::StemmingTokenizer(const Options& options)
+  : TypedTokenizer{kTraits} {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("stem_words: invalid locale"));
   }
   const std::string language{options.locale.GetLanguage()};
   _stemmer = make_stemmer_ptr(language.c_str(), nullptr);
-}
-
-Tokenizer::ptr StemmingTokenizer::Make(Options opts) {
-  return std::make_unique<StemmingTokenizer>(std::move(opts));
 }
 
 template<TokenLayout Layout, typename Sink>
@@ -63,8 +60,7 @@ bool StemmingTokenizer::DoFill(const duckdb::string_t& raw, Sink& sink) {
     sink.template Emit<Layout>(raw);
     return true;
   }
-  const auto stemmed =
-    dict::StemUncached(_stemmer.get(), {raw.GetData(), raw.GetSize()});
+  const auto stemmed = dict::StemUncached(_stemmer.get(), raw.AsView());
   if (!stemmed) {
     sink.template Emit<Layout>(raw);
     return true;

@@ -93,8 +93,7 @@ void StackTraceExecute(duckdb::ClientContext& context,
   for (const auto& stack :
        std::span{state.stacks}.subspan(state.offset, count)) {
     tids.WriteValue(stack.tid);
-    names.WriteValue(duckdb::string_t{
-      stack.name.data(), static_cast<uint32_t>(stack.name.size())});
+    names.WriteValue(duckdb::string_t{stack.name});
     size_t i = 0;
     for (auto& frame : frames.WriteList(stack.frames.size())) {
       frame.WriteValue(static_cast<int64_t>(stack.frames[i++]));

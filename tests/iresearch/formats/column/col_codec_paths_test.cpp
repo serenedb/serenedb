@@ -41,11 +41,11 @@
 #include <iresearch/formats/column/codecs/numeric/alp_primitives.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/codecs/text/string_scan.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <limits>
 #include <optional>
@@ -181,7 +181,7 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckScans(const Case& c, const std::vector<Value>& rows,
-                         irs::ColReader& r, const irs::ColumnReader& col) {
+                         irs::SegmentColumns& r, const irs::ColumnReader& col) {
     {
       auto state = col.InitScan(r.Ctx());
       for (uint64_t pos = 0; pos < c.rows;) {
@@ -193,6 +193,26 @@ class ColCodecPathsTest : public TestBase {
           ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, k, pos + k));
         }
         pos += take;
+      }
+    }
+    {
+      auto state = col.InitScan(r.Ctx());
+      std::vector<duckdb::Vector> kept;
+      kept.reserve((c.rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
+      for (uint64_t pos = 0; pos < c.rows; pos += STANDARD_VECTOR_SIZE) {
+        const auto take =
+          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
+        auto& out = kept.emplace_back(c.type, STANDARD_VECTOR_SIZE);
+        col.Scan(state, out, take);
+        out.Flatten(take);
+      }
+      for (size_t v = 0; v < kept.size(); ++v) {
+        const uint64_t pos = v * STANDARD_VECTOR_SIZE;
+        const auto take =
+          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
+        for (duckdb::idx_t k = 0; k < take; ++k) {
+          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, kept[v], k, pos + k));
+        }
       }
     }
     for (const uint64_t skip : {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
@@ -228,7 +248,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckGathers(const Case& c, const std::vector<Value>& rows,
-                           irs::ColReader& r, const irs::ColumnReader& col) {
+                           irs::SegmentColumns& r,
+                           const irs::ColumnReader& col) {
     for (const uint64_t step :
          {uint64_t{1}, uint64_t{3}, uint64_t{41}, uint64_t{700}}) {
       std::vector<uint64_t> picked;
@@ -253,7 +274,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckSelections(const Case& c, const std::vector<Value>& rows,
-                              irs::ColReader& r, const irs::ColumnReader& col) {
+                              irs::SegmentColumns& r,
+                              const irs::ColumnReader& col) {
     for (const bool dense : {true, false}) {
       for (const duckdb::idx_t stride :
            {duckdb::idx_t{2}, duckdb::idx_t{9}, duckdb::idx_t{20},
@@ -287,7 +309,8 @@ class ColCodecPathsTest : public TestBase {
   }
 
   static void CheckPoints(const Case& c, const std::vector<Value>& rows,
-                          irs::ColReader& r, const irs::ColumnReader& col) {
+                          irs::SegmentColumns& r,
+                          const irs::ColumnReader& col) {
     std::vector<uint64_t> order;
     for (uint64_t g = 0; g < c.rows; g += 3) {
       order.push_back(g);
@@ -313,7 +336,8 @@ class ColCodecPathsTest : public TestBase {
     }
     irs::ColumnReader::PointReader cursor{r, col};
     constexpr duckdb::idx_t kOffset = 5;
-    for (const uint64_t step : {uint64_t{1}, uint64_t{7}, uint64_t{97}}) {
+    for (const uint64_t step :
+         {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
       std::vector<uint32_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
         batch.push_back(static_cast<uint32_t>(g));
@@ -467,7 +491,7 @@ class ColCodecPathsTest : public TestBase {
   }
 
   void CheckFilterForms(const Case& c, const std::vector<Value>& rows,
-                        irs::ColReader& r, const irs::ColumnReader& col) {
+                        irs::SegmentColumns& r, const irs::ColumnReader& col) {
     duckdb::Connection con{_db};
     auto lo = c.value(0);
     auto hi = lo;
@@ -542,7 +566,7 @@ class ColCodecPathsTest : public TestBase {
     }
   }
 
-  void DescribeBlocks(irs::ColReader& r, const irs::ColumnReader& col) {
+  void DescribeBlocks(irs::SegmentColumns& r, const irs::ColumnReader& col) {
     irs::ReadContext ctx{r};
     irs::BlockWindow window{};
     uint64_t row = 0;
@@ -563,7 +587,7 @@ class ColCodecPathsTest : public TestBase {
     const auto rows = Expected(c);
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     ASSERT_NO_FATAL_FAILURE(Write(dir, c, rows));
-    irs::ColReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentColumns r = irs::tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), c.rows);
@@ -1011,7 +1035,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g);
      }},
     {"runs", NullRuns},
+    {"short runs", [](uint64_t g) { return g / 50 % 4 != 0; }},
     {"rare", Rare},
+    {"few", [](uint64_t g) { return g % 700 != 3; }},
     {"frequent", Periodic},
     {"a kind per vector",
      [&](uint64_t g) {
@@ -1035,7 +1061,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g + 1);
      }},
     {"runs", [](uint64_t g) { return g / 211 % 2 == 0; }},
+    {"long runs", [](uint64_t g) { return g / 1500 % 2 == 0; }},
     {"rare", [](uint64_t g) { return g % 61 == 7; }},
+    {"few", [](uint64_t g) { return g % 700 == 0; }},
     {"frequent", [](uint64_t g) { return g % 13 != 5; }},
     {"a kind per vector",
      [&](uint64_t g) {

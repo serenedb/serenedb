@@ -29,7 +29,7 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/index/field_reader.hpp"
+#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -137,7 +137,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(FieldReader& owner, const FieldHead& head,
+TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
                                bytes_view prefix, const Separators& separators,
                                duckdb::ReadStream& in,
                                std::span<const TermReaderImpl> levels)

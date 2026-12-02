@@ -24,8 +24,8 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
@@ -55,7 +55,7 @@ class PrunedPhrase : public Root {
 
  public:
   template<typename... Args>
-  PrunedPhrase(Table table, const SubReader& segment, const TermReader& field,
+  PrunedPhrase(Table table, const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, bool stored, Args&&... slots)
     : _slots{std::forward<Args>(slots)...},
       _bound{segment, field, args, stored},

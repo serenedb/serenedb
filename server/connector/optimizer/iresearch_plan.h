@@ -81,6 +81,10 @@ class SearchClaims {
     uint32_t claimed_parts = 0;
   };
 
+  void VisitColumns(const duckdb::Expression& expr, duckdb::idx_t cte_ref,
+                    absl::FunctionRef<void(const ScanColumn&)> visit);
+  bool BindToScan(duckdb::unique_ptr<duckdb::Expression>& expr,
+                  duckdb::idx_t cte_ref, ScanColumn& source);
   bool OneScoredScan(const duckdb::Expression& conjunct);
   void ClaimEach(std::vector<duckdb::unique_ptr<duckdb::Expression>> copies,
                  absl::FunctionRef<void(size_t)> claimed);
@@ -108,7 +112,7 @@ duckdb::unique_ptr<duckdb::Expression> ColumnFormOf(
   duckdb::unique_ptr<duckdb::Expression> conjunct);
 
 std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
-  duckdb::ClientContext& context, const connector::ScanBindData& scan,
+  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
   connector::ColumnId col_id, bool column_stored);
 
 }  // namespace sdb::optimizer

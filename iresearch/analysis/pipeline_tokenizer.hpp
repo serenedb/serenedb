@@ -40,15 +40,18 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenStage;
-struct TokenizerConfig;
+struct TokenizerOptions;
 
 class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  struct Options {
-    using Owner = PipelineTokenizer;
-    std::vector<std::unique_ptr<TokenizerConfig>> children;
-  };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits ResolveTraits(const Options& options);
+  static void AppendStage(
+    std::vector<std::unique_ptr<TokenizerOptions>>& stages,
+    std::unique_ptr<TokenizerOptions> stage);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
@@ -57,8 +60,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final { return _traits; }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return _wanted_traits;
@@ -85,6 +86,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
+    DiscardLinks();
   }
 
   size_t MemoryUsage() const noexcept final {
@@ -280,10 +282,10 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   };
 
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
+  IRS_NO_INLINE void DiscardLinks() noexcept;
 
   std::vector<Tokenizer::ptr> _pipeline;
   Tokenizer* _front = nullptr;
-  TokenTraits _traits;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
@@ -297,13 +299,5 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TokenLayout _bound_layout{};
   bool _bound_column = false;
 };
-
-inline auto SerdeFields(PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
-
-inline auto SerdeFields(const PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
 
 }  // namespace irs::analysis

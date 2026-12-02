@@ -248,12 +248,12 @@ class ByTermIterator : public TermIterator {
   const PostingMeta& cookie() const final { return _meta; }
 
   PostingPositions positions() const final {
-    if (_meta.docs_count == 0) {
-      return {};
-    }
+    SDB_ASSERT(_meta.docs_count != 0);
     auto it = _reader->iterator();
     SDB_ASSERT(it);
-    return it->seek(_term.value) ? it->positions() : PostingPositions{};
+    [[maybe_unused]] const bool found = it->seek(_term.value);
+    SDB_ASSERT(found);
+    return it->positions();
   }
 
   TermPostings::ptr postings(IndexFeatures features) const final {

@@ -78,18 +78,13 @@ inline size_t PostingsReader::decode(const byte_type* in,
              IndexFeatures::None ==
                (features & (IndexFeatures::Pos | IndexFeatures::Offs)));
 
+  record = {};
   auto& posting_meta = record.meta;
   auto& pos = record.pos;
   const bool has_freq = IsSubsetOf(IndexFeatures::Freq, features);
-  const bool has_pos = IsSubsetOf(IndexFeatures::Pos, features);
-  const uint64_t next = uint64_t{pos.pos_offset} + posting_meta.freq;
-  const auto layout = RecordLayoutOf(has_freq, has_pos);
   const auto head = vread<uint64_t>(p);
   const bool single = (head & 1) != 0;
-  const bool follows = has_pos && (head >> layout.follows & 1) != 0;
-  const auto payload = head >> layout.payload;
-  posting_meta.best = 0;
-  posting_meta.index = 0;
+  const auto payload = head >> RecordPayloadShift(has_freq);
   if (single) {
     posting_meta.docs_count = 1;
     posting_meta.first = static_cast<doc_id_t>(payload);
@@ -110,7 +105,7 @@ inline size_t PostingsReader::decode(const byte_type* in,
     posting_meta.best = vread<uint32_t>(p);
     switch (ShapeOf(posting_meta)) {
       case PostingShape::Stream:
-        posting_meta.doc_start += vread<uint64_t>(p);
+        posting_meta.doc_start = vread<uint64_t>(p);
         break;
       case PostingShape::Pair:
         posting_meta.index = posting_meta.freq > 2 ? 1 + vread<uint32_t>(p)
@@ -120,17 +115,14 @@ inline size_t PostingsReader::decode(const byte_type* in,
         break;
     }
   }
-  if (has_pos) {
-    if (!follows || next >= PosGroup::kPositions) {
-      pos.pos_start += vread<uint64_t>(p);
-      if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-        pos.pay_start += vread<uint64_t>(p);
-      }
+  if (IsSubsetOf(IndexFeatures::Pos, features)) {
+    pos.pos_start = vread<uint64_t>(p);
+    if (IsSubsetOf(IndexFeatures::Offs, features)) {
+      pos.pay_start = vread<uint64_t>(p);
     }
-    pos.pos_offset = static_cast<uint32_t>(follows ? next % PosGroup::kPositions
-                                                   : vread<uint32_t>(p));
-  } else if (IndexFeatures::None != (features & IndexFeatures::Vec)) {
-    pos.pay_start += vread<uint64_t>(p);
+    pos.pos_offset = vread<uint32_t>(p);
+  } else if (IsSubsetOf(IndexFeatures::Vec, features)) {
+    pos.pay_start = vread<uint64_t>(p);
     pos.pos_offset = vread<uint32_t>(p);
   }
 

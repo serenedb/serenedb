@@ -54,16 +54,16 @@ class InlineDocs {
   template<ScoreMergeType M>
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT scores, score_t constant) {
-    const auto add = [&](uint32_t offset) IRS_FORCE_INLINE {
+    SDB_ASSERT(_span.first == _span.last, "a constant scores one document");
+    if (_doc >= max) {
+      return _doc;
+    }
+    if (_doc >= min) {
+      const auto offset = static_cast<uint32_t>(_doc - min);
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       Merge<M>(scores[offset], constant);
-    };
-    return Walk(min, max, add, [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-      roaring::internal::bitset_set_range(mask, lo, hi);
-      for (auto offset = lo; offset != hi; ++offset) {
-        Merge<M>(scores[offset], constant);
-      }
-    });
+    }
+    return _doc = doc_limits::kEOF;
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {

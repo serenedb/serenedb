@@ -149,6 +149,7 @@ add_executable(
     search/idf_test.cpp
     search/index_reader_test.cpp
     search/indri_dirichlet_test.cpp
+    search/inline_posting_test.cpp
     search/levenshtein_filter_test.cpp
     search/lm_test.cpp
     search/masked_leaf_test.cpp

@@ -277,30 +277,19 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto& state = query.State();
   const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  if (ctx.prune && terms.size() > 1 &&
-      query.MergeType() == ScoreMergeType::Max && IsConstantScore(scorer)) {
+  SDB_ASSERT(terms.size() > 1, "one term prepares as a term query");
+  if (ctx.prune && query.MergeType() == ScoreMergeType::Max &&
+      IsConstantScore(scorer)) {
     return irs::detail::PlanConstant<Family>(
       query, irs::detail::AllDocsScoreOf(query, ScoredOf(ctx)), ctx);
   }
-  if (PruneByBounds(ctx)) {
+  if (PruneByBounds(ctx) && query.MergeType() == ScoreMergeType::Sum) {
     const auto* const field = state.Reader();
-    const auto boost = query.Boost();
-    if (terms.size() == 1) {
-      const auto posting =
-        irs::detail::ClauseOf(terms.front(), field, scorer, boost);
-      if (!IsInline(posting.state.cookie)) {
-        if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
-          return pruned;
-        }
-      }
-    } else if (query.MergeType() == ScoreMergeType::Sum) {
-      if (auto pruned =
-            PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
-              terms, {}, irs::detail::UniformityOf(*field, scorer), field,
-              scorer, boost, {}, {}, query.Segment(), ctx,
-              ScoreMergeType::Sum)) {
-        return pruned;
-      }
+    if (auto pruned =
+          PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
+            terms, {}, irs::detail::UniformityOf(*field, scorer), field, scorer,
+            query.Boost(), {}, {}, query.Segment(), ctx, ScoreMergeType::Sum)) {
+      return pruned;
     }
   }
   return irs::detail::MakeQuery<Family>(query, ctx);

@@ -152,17 +152,10 @@ inline uint32_t InlineScores(const SegmentView& segment,
                              const TermReader& field, const PostingMeta& meta,
                              const ScoreArgs& args, doc_id_t* IRS_RESTRICT docs,
                              score_t* IRS_RESTRICT scores) {
+  SDB_ASSERT(args.stats != nullptr, "an unscored term has a constant score");
   uint32_t freqs[doc_limits::kBlockSize];
   const auto n =
     InlineDocs<true>(meta, docs + meta.docs_count, freqs + meta.docs_count);
-  if (args.stats == nullptr) {
-    std::fill_n(scores, n, score_t{0});
-    return n;
-  }
-  if (IndexFeatures::None ==
-      (field.meta().index_features & IndexFeatures::Freq)) {
-    std::fill_n(freqs, n, 1U);
-  }
   LeafProvider provider;
   provider.freq.value = freqs;
   const auto score = PrepareScore(args, segment, field.meta(), provider);

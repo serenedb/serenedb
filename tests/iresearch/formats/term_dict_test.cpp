@@ -2260,6 +2260,12 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     decoder.Reset(swapped.data());
     ASSERT_SQL_ERROR(decoder.Seek(0, meta), ERRCODE_INDEX_CORRUPTED);
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    for (const irs::byte_type bits : {0, 3}) {
+      auto uniform = bytes;
+      uniform[offset(bytes, view.stream_bits)] = bits;
+      ASSERT_SQL_ERROR(irs::term_dict::ParseRun(uniform.data(), features),
+                       ERRCODE_INDEX_CORRUPTED);
+    }
   }
 
   {

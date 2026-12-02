@@ -1894,6 +1894,89 @@ id	score
 1	0
 
 
+query
+SELECT id, round(BM25(score_idx.tableoid)::DOUBLE, 4) AS score
+FROM score_idx WHERE (body @@ 'cat')::score(NULL)
+ORDER BY id;
+----
+id	score
+2	0
+3	0
+
+
+# A column indexed without frequencies scores each match as one occurrence.
+statement ok
+CREATE TEXT SEARCH DICTIONARY score_kw AS keyword();
+
+
+statement ok
+CREATE TABLE score_tags (id INTEGER PRIMARY KEY, tag VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX score_tags_idx ON score_tags USING inverted(id, tag score_kw);
+
+
+statement ok
+INSERT INTO score_tags VALUES (1, 'red'), (2, 'blue'), (3, 'red');
+
+
+query
+SELECT id, round(BM25(score_tags_idx.tableoid)::DOUBLE, 4) AS score
+FROM score_tags_idx WHERE tag @@ 'red' ORDER BY id;
+----
+id	score
+1	0.2136
+3	0.2136
+
+
+statement ok
+DROP TABLE score_tags;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY score_kw;
+
+
+# A one-row term left unscored next to a scored one: doc 1 matches only the
+# unscored 'dog', docs 2 and 3 score 'cat' alone.
+query
+SELECT id, round(BM25(score_idx.tableoid)::DOUBLE, 4) AS score
+FROM score_idx WHERE body @@ 'cat' OR (body @@ 'dog')::score(NULL)
+ORDER BY id;
+----
+id	score
+1	0
+2	0.316
+3	0.238
+
+
+query
+SELECT id, score FROM (
+  SELECT id, round(BM25(score_idx.tableoid)::DOUBLE, 4) AS score
+  FROM score_idx WHERE body @@ 'cat' OR (body @@ 'dog')::score(NULL)
+  ORDER BY BM25(score_idx.tableoid) DESC LIMIT 2
+) t ORDER BY id;
+----
+id	score
+2	0.316
+3	0.238
+
+
+query
+SELECT id, score FROM (
+  SELECT id, round(BM25(score_idx.tableoid)::DOUBLE, 4) AS score
+  FROM score_idx
+  WHERE body @@ 'fox' OR body @@ 'cat' OR (body @@ 'dog')::score(NULL)
+  ORDER BY BM25(score_idx.tableoid) DESC LIMIT 3
+) t ORDER BY id;
+----
+id	score
+1	0.3032
+2	0.316
+3	0.476
+
+
 # Doc 1 matches both 'dog' and the unscored group, and scores 'dog' alone.
 query
 SELECT id, round(BM25(score_idx.tableoid)::DOUBLE, 4) AS score

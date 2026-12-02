@@ -194,13 +194,6 @@ class PostingsWriter final {
 
   void Encode(duckdb::WriteStream& out, const PostingRecord& record);
 
-  void EncodeAbsolute(duckdb::WriteStream& out, const PostingRecord& record) {
-    const auto last = _last_state;
-    _last_state = {};
-    Encode(out, record);
-    _last_state = last;
-  }
-
   FieldStats EndField() {
     if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay &&
         _term_pay->PendingLanes() != 0) {
@@ -284,8 +277,7 @@ class PostingsWriter final {
   }
 
   BlockIndexWriter _index;
-  PostingRecord _last_state;  // Last final term state
-  bitset _docs;               // Set of all processed documents
+  bitset _docs;  // Set of all processed documents
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
   format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
@@ -374,71 +366,50 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
 
   const auto& meta = record.meta;
   const auto& pos = record.pos;
-  const auto& last = _last_state.pos;
   const bool single = meta.docs_count == 1;
   SDB_ASSERT(meta.docs_count != 0);
   const bool same_freq =
     IsSubsetOf(IndexFeatures::Freq, _features) && meta.freq == meta.docs_count;
-  const uint64_t next = uint64_t{last.pos_offset} + _last_state.meta.freq;
-  const bool follows =
-    IsSubsetOf(IndexFeatures::Pos, _features) &&
-    _last_state.meta.docs_count != 0 &&
-    pos.pos_offset == next % PosGroup::kPositions &&
-    (next >= PosGroup::kPositions || pos.pos_start == last.pos_start);
-  const auto layout = RecordLayoutOf(IsSubsetOf(IndexFeatures::Freq, _features),
-                                     IsSubsetOf(IndexFeatures::Pos, _features));
-  const uint64_t flags =
-    uint64_t{follows} << layout.follows | uint64_t{same_freq} << 1;
+  const auto shift =
+    RecordPayloadShift(IsSubsetOf(IndexFeatures::Freq, _features));
+  const uint64_t flags = uint64_t{same_freq} << 1;
   SDB_ASSERT(doc_limits::valid(meta.first));
   SDB_ASSERT(meta.last - meta.first >=
              static_cast<doc_id_t>(meta.docs_count - 1));
   out.WriteVarint<uint64_t>(
-    single ? static_cast<uint64_t>(meta.first) << layout.payload | flags | 1
-           : uint64_t{meta.docs_count} << layout.payload | flags);
+    single ? static_cast<uint64_t>(meta.first) << shift | flags | 1
+           : uint64_t{meta.docs_count} << shift | flags);
   if (IsSubsetOf(IndexFeatures::Freq, _features) && !same_freq) {
     SDB_ASSERT(meta.freq > meta.docs_count);
     out.WriteVarint<uint32_t>(meta.freq - meta.docs_count - 1);
   }
 
-  const auto doc_start = _last_state.meta.doc_start;
-  const auto shape = ShapeOf(meta);
   if (!single) {
     out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.first));
     out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.last - meta.first) -
                               (meta.docs_count - 1));
     out.WriteVarint<uint32_t>(meta.best);
+    const auto shape = ShapeOf(meta);
     if (shape == PostingShape::Stream) {
-      out.WriteVarint<uint64_t>(meta.doc_start - doc_start);
+      out.WriteVarint<uint64_t>(meta.doc_start);
     } else if (shape == PostingShape::Pair && meta.freq > 2) {
       SDB_ASSERT(0 < PairFreq(meta) && PairFreq(meta) < meta.freq);
       out.WriteVarint<uint32_t>(PairFreq(meta) - 1);
     }
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
-    if (!follows || next >= PosGroup::kPositions) {
-      out.WriteVarint<uint64_t>(pos.pos_start - last.pos_start);
-      if (IsSubsetOf(IndexFeatures::Offs, _features)) {
-        out.WriteVarint<uint64_t>(pos.pay_start - last.pay_start);
-      }
-    } else {
-      SDB_ASSERT(!IsSubsetOf(IndexFeatures::Offs, _features) ||
-                 pos.pay_start == last.pay_start);
+    out.WriteVarint<uint64_t>(pos.pos_start);
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      out.WriteVarint<uint64_t>(pos.pay_start);
     }
-    if (!follows) {
-      out.WriteVarint<uint32_t>(pos.pos_offset);
-    }
+    out.WriteVarint<uint32_t>(pos.pos_offset);
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-    out.WriteVarint<uint64_t>(pos.pay_start - last.pay_start);
+    out.WriteVarint<uint64_t>(pos.pay_start);
     out.WriteVarint<uint32_t>(pos.pos_offset);
   }
 
   if (meta.docs_count > doc_limits::kBlockSize) {
     out.WriteVarint<uint32_t>(meta.index);
-  }
-
-  _last_state = record;
-  if (shape != PostingShape::Stream) {
-    _last_state.meta.doc_start = doc_start;
   }
 }
 
@@ -589,7 +560,6 @@ inline void PostingsWriter::BeginField(const FieldProperties& meta) {
   PrepareWriters(meta);
   _docs.clear(_docs_first_word, _docs_end_word);
   ForgetDocs();
-  _last_state = {};
 
   // It's needed because offsets block should be aligned with positions block.
   // But it's possible that fields have different features set.

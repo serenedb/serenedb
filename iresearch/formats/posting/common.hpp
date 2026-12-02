@@ -46,16 +46,8 @@
 
 namespace irs {
 
-struct RecordLayout {
-  uint32_t follows;
-  uint32_t payload;
-};
-
-constexpr RecordLayout RecordLayoutOf(bool freq, bool pos) noexcept {
-  return {
-    .follows = 1 + uint32_t{freq},
-    .payload = 1 + uint32_t{freq} + uint32_t{pos},
-  };
+constexpr uint32_t RecordPayloadShift(bool freq) noexcept {
+  return 1 + uint32_t{freq};
 }
 
 struct BlockLanding {

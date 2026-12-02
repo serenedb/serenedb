@@ -27,12 +27,15 @@
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/explain/stats.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/dfi.hpp>
@@ -142,6 +145,24 @@ const irs::explain::Node* Child(const irs::explain::Node& node,
     }
   }
   return nullptr;
+}
+
+std::vector<irs::bstring> NamedTerms(
+  const std::vector<irs::explain::Node>& rows) {
+  std::vector<irs::bstring> terms;
+  const auto collect = [&](this const auto& self,
+                           const irs::explain::Node& node) -> void {
+    absl::c_copy(node.subject.terms, std::back_inserter(terms));
+    for (const auto& child : node.details) {
+      self(child);
+    }
+  };
+  for (const auto& row : rows) {
+    collect(row);
+  }
+  absl::c_sort(terms);
+  terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
+  return terms;
 }
 
 class ExplainTest : public IndexTestBase {
@@ -606,6 +627,25 @@ TEST_P(ExplainTest,
     EXPECT_EQ("the match has no term frequency, so the clause scores 0",
               row.note);
   }
+}
+
+TEST_P(ExplainTest, a_fused_conjunction_names_the_terms_it_walks) {
+  BuildFixture();
+  irs::BM25 bm25;
+  auto root = std::make_unique<irs::BooleanFilter>();
+  auto prefix = std::make_unique<irs::ByPrefix>();
+  *prefix->mutable_field_id() = kTagId;
+  prefix->mutable_options()->term = Bytes("a");
+  root->Add(std::move(prefix), irs::Occur::Must);
+  auto wildcard = std::make_unique<irs::ByWildcard>();
+  *wildcard->mutable_field_id() = kTagId;
+  wildcard->mutable_options()->term = Bytes("%l");
+  root->Add(std::move(wildcard), irs::Occur::Must);
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {.fuse_acceptor_intersections = true});
+  ASSERT_NE(nullptr, dynamic_cast<const irs::AutomatonFilter*>(filter.get()));
+  EXPECT_EQ((std::vector<irs::bstring>{Bytes("animal")}),
+            NamedTerms(Explain(*filter, bm25, 1e-5f)));
 }
 
 TEST_P(ExplainTest, rows_in_any_order_are_explained) {

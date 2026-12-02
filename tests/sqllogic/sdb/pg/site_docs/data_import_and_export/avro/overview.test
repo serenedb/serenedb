@@ -369,7 +369,7 @@ COPY (SELECT 'happy'::mood::TEXT AS feeling) TO '${__TEST_DIR__}/mood.avro';
 statement error
 COPY fruit TO '${__TEST_DIR__}/fruit_bzip2.avro' (COMPRESSION 'bzip2');
 ----
-db error: ERROR: Unknown codec bzip2, the supported codecs are null, deflate, snappy and zstandard
+db error: ERROR: Unsupported COMPRESSION 'bzip2' for Avro, expected one of: uncompressed, deflate, snappy, zstd, zstandard
 
 
 # DOCS_TEST: name_error

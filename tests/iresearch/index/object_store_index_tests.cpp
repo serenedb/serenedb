@@ -682,8 +682,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   EXPECT_FALSE(words.doc->IsResident(long_list.doc_start, 1));
   irs::PrefetchPostingHeads(*terms_query, 2);
   EXPECT_TRUE(words.doc->IsResident(long_list.doc_start, 1));
-  EXPECT_TRUE(
-    words.doc->IsResident(long_list.doc_start + long_list.doc_delta, 1));
+  EXPECT_TRUE(words.doc->IsResident(long_list.doc_start + long_list.index, 1));
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
   irs::ByPhrase phrase;
@@ -846,7 +845,7 @@ TEST(ObjectStoreIndexTest,
   irs::DocsBuf docs;
   LeafSink sink{.in = &in};
   irs::detail::ReadPosting(meta, in, enc.data, holes.data, docs,
-                           /*has_score_bounds=*/false, /*has_freq=*/true, sink);
+                           /*has_freq=*/true, sink);
 
   auto expected = sparse;
   expected.insert(expected.end(), dense.begin(), dense.end());

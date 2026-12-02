@@ -206,8 +206,11 @@ void AssertSameMeta(const irs::PostingMeta& expected,
                     const irs::PostingMeta& actual) {
   ASSERT_EQ(expected.docs_count, actual.docs_count);
   ASSERT_EQ(expected.freq, actual.freq);
+  ASSERT_EQ(expected.first, actual.first);
+  ASSERT_EQ(expected.last, actual.last);
+  ASSERT_EQ(expected.best, actual.best);
+  ASSERT_EQ(expected.index, actual.index);
   ASSERT_EQ(expected.doc_start, actual.doc_start);
-  ASSERT_EQ(expected.doc_delta, actual.doc_delta);
 }
 
 uint32_t KeyWidth(const std::vector<Entry>& entries) {
@@ -622,12 +625,11 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
                                     const irs::PostingMeta& meta) const {
     std::vector<irs::doc_id_t> docs;
     if (meta.docs_count == 1) {
-      docs.push_back(meta.doc_delta);
+      docs.push_back(meta.first);
       return docs;
     }
     auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta, {},
-                                           reader.HasScoreBounds());
+                                           irs::IndexFeatures::None, meta, {});
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
     while (const auto n = it->NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);
@@ -1279,9 +1281,11 @@ TEST_P(TermDictTest, fsst_codes_only_overflowing_blocks_a_dictionary_owns) {
   for (const auto id : {1, 3}) {
     SCOPED_TRACE(testing::Message("field ") << id);
     const auto& small = Blocks(*Get(id));
-    ASSERT_EQ(1, small.Blocks());
+    ASSERT_GE(2, small.Blocks());
     ASSERT_EQ(nullptr, small.Fsst());
-    ASSERT_EQ(irs::term_dict::BlockKind::Var, kind_of(small, 0));
+    for (uint32_t block = 0; block != small.Blocks(); ++block) {
+      ASSERT_EQ(irs::term_dict::BlockKind::Var, kind_of(small, block));
+    }
   }
   const auto& words = Blocks(*Get(2));
   ASSERT_NE(nullptr, words.Fsst());
@@ -2008,16 +2012,25 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
     auto& pos = record.pos;
     if (percent(shape.singles)) {
       meta.docs_count = 1;
-      meta.doc_delta = static_cast<uint32_t>(below(uint64_t{1} << 31));
+      meta.first = static_cast<irs::doc_id_t>(below(irs::doc_limits::kMaxDocs));
+      meta.last = meta.first;
     } else {
       const bool big = percent(shape.big);
       meta.docs_count = big ? irs::doc_limits::kBlockSize + 1 +
                                 static_cast<uint32_t>(below(1 << 20))
                             : 2 + static_cast<uint32_t>(below(127));
+      meta.first = static_cast<irs::doc_id_t>(below(uint64_t{1} << 30));
+      meta.last =
+        meta.first + static_cast<irs::doc_id_t>(meta.docs_count - 1) +
+        static_cast<irs::doc_id_t>(percent(50) ? 0 : below(uint64_t{1} << 29));
+      if (percent(80)) {
+        meta.best = irs::PackBest(1 + static_cast<uint32_t>(below(1 << 17)),
+                                  static_cast<uint32_t>(below(1 << 17)));
+      }
       doc_start += 1 + below(1 << 20);
       meta.doc_start = doc_start;
       if (big) {
-        meta.doc_delta = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
+        meta.index = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
       }
     }
     if (has(irs::IndexFeatures::Freq)) {
@@ -2057,11 +2070,7 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
 void ExpectRecord(const EncodedRecord& expected,
                   const irs::term_dict::RecordDecoder& decoder,
                   const irs::PostingMeta& actual) {
-  const auto& meta = expected.record.meta;
-  ASSERT_EQ(meta.docs_count, actual.docs_count);
-  ASSERT_EQ(meta.freq, actual.freq);
-  ASSERT_EQ(meta.doc_delta, actual.doc_delta);
-  ASSERT_EQ(meta.doc_start, actual.doc_start);
+  AssertSameMeta(expected.record.meta, actual);
   ASSERT_EQ(expected.record.pos, decoder.Positions());
 }
 
@@ -2158,7 +2167,8 @@ TEST(TermDictRecordsTest, runs_refuse_corruption) {
     meta.docs_count = i == 1 ? 5 : 1;
     meta.freq = meta.docs_count;
     meta.doc_start = 100;
-    meta.doc_delta = static_cast<irs::doc_id_t>(i);
+    meta.first = static_cast<irs::doc_id_t>(i);
+    meta.last = meta.first + static_cast<irs::doc_id_t>(meta.docs_count - 1);
     run.Commit(record, run.Stage(record));
   }
   duckdb::MemoryStream out;
@@ -2203,15 +2213,18 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     constexpr auto features = irs::IndexFeatures::None;
     irs::PostingRecord records[2];
     records[0].meta.docs_count = 5;
+    records[0].meta.last = 4;
     records[0].meta.doc_start = 100;
     records[1].meta.docs_count = irs::doc_limits::kBlockSize + 100;
+    records[1].meta.first = 10;
+    records[1].meta.last = 10 + irs::doc_limits::kBlockSize + 99;
     records[1].meta.doc_start = 200;
-    records[1].meta.doc_delta = 77;
+    records[1].meta.index = 77;
     const auto bytes = encode(irs::IndexFeatures::None, records);
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(1, view.big.count);
     ASSERT_NE(0, view.big.keys.bits);
-    const size_t count = offset(bytes, view.docs.data) - 3;
+    const size_t count = offset(bytes, view.firsts.data) - 3;
     ASSERT_EQ(1, bytes[count]);
     auto wide = bytes;
     wide[count] = 5;
@@ -2221,7 +2234,9 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
     decoder.Seek(1, meta);
-    ASSERT_EQ(77, meta.doc_delta);
+    ASSERT_EQ(77, meta.index);
+    ASSERT_EQ(10, meta.first);
+    ASSERT_EQ(10 + irs::doc_limits::kBlockSize + 99, meta.last);
     auto lost = bytes;
     lost[offset(bytes, view.big.keys.data)] = 0;
     decoder.Reset(lost.data());
@@ -2234,11 +2249,13 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     irs::PostingRecord records[2];
     records[0].meta.docs_count = 2;
     records[0].meta.freq = 2;
+    records[0].meta.last = 1;
     records[0].meta.doc_start = 100;
     records[0].pos.pos_offset = 200;
     records[0].pos.pos_start = 1000;
     records[1].meta.docs_count = 2;
     records[1].meta.freq = irs::pos_limits::kBlockSize + 100;
+    records[1].meta.last = 1;
     records[1].meta.doc_start = 200;
     records[1].pos.pos_offset = 202;
     records[1].pos.pos_start = 1000;
@@ -2246,7 +2263,7 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(200, view.pos_offset);
     const irs::byte_type pos_offset[]{0xC8, 0x01};
-    const auto header = bytes.substr(0, offset(bytes, view.docs.data));
+    const auto header = bytes.substr(0, offset(bytes, view.firsts.data));
     const auto at = header.find(irs::bytes_view{pos_offset, 2});
     ASSERT_NE(irs::bstring::npos, at);
     auto far = bytes;

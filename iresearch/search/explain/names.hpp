@@ -43,8 +43,8 @@ struct PostingKey {
 template<typename H>
 H AbslHashValue(H state, const PostingKey& key) {
   const auto& meta = key.meta;
-  return H::combine(std::move(state), key.reader, meta.doc_start,
-                    meta.doc_delta, meta.docs_count, meta.freq);
+  return H::combine(std::move(state), key.reader, meta.doc_start, meta.first,
+                    meta.last, meta.docs_count, meta.freq);
 }
 
 class TermNames {

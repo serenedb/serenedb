@@ -124,19 +124,12 @@ struct AxisFor<T*> {
   using Type = InputAxis;
 };
 
-template<typename Input>
-void SkipScoreBounds(bool has_score_bounds, Input& in) {
-  if (has_score_bounds) {
-    in.Skip(in.template Read<byte_type>());
-  }
-}
-
 inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
   if (meta.docs_count <= 1) {
     return 0;
   }
   return meta.docs_count > doc_limits::kBlockSize
-           ? static_cast<uint32_t>(meta.doc_delta)
+           ? meta.index
            : duckdb::PageResidency::PAGE_SIZE;
 }
 

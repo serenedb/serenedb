@@ -59,7 +59,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     _leaf.Single();
     _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _doc = meta.doc_delta;
+      _doc = meta.first;
       _last = _doc;
     }
   }

@@ -38,6 +38,12 @@ uint64_t Anchors(uint64_t count) noexcept {
   return count == 0 ? 0 : (count - 1) / kRecordAnchor;
 }
 
+uint64_t Holes(const PostingMeta& meta) noexcept {
+  SDB_ASSERT(meta.last - meta.first >=
+             static_cast<doc_id_t>(meta.docs_count - 1));
+  return static_cast<uint32_t>(meta.last - meta.first) - (meta.docs_count - 1);
+}
+
 }  // namespace
 
 RunView ParseRun(const byte_type* p, IndexFeatures features) {
@@ -66,12 +72,13 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
       }
     }
   };
-  if (singles) {
-    view.single_base = vread<uint64_t>(p);
-    view.singles.bits = bits();
-  }
+  view.first_base = vread<uint64_t>(p);
+  view.firsts.bits = bits();
   if (multis) {
     view.docs.bits = bits();
+    view.holes.bits = bits();
+    view.best_freqs.bits = bits();
+    view.best_norms.bits = bits();
   }
   if (IsSubsetOf(IndexFeatures::Freq, features)) {
     view.excess.bits = bits();
@@ -123,8 +130,11 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
       column(sparse.values[v], sparse.count);
     }
   };
-  column(view.singles, count - view.multis);
+  column(view.firsts, count);
   column(view.docs, view.multis);
+  column(view.holes, view.multis);
+  column(view.best_freqs, view.multis);
+  column(view.best_norms, view.multis);
   column(view.excess, IsSubsetOf(IndexFeatures::Freq, features) ? count : 0);
   column(view.starts, view.multis);
   sparse_data(view.big, view.multis, 1);
@@ -141,8 +151,11 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
 void RecordRun::Clear() noexcept {
   _stats = {};
   _multi_bits.clear();
-  _singles.clear();
+  _firsts.clear();
   _docs.clear();
+  _holes.clear();
+  _best_freqs.clear();
+  _best_norms.clear();
   _excess.clear();
   _starts.clear();
   _freq_anchors.clear();
@@ -158,14 +171,17 @@ RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
   SDB_ASSERT(meta.docs_count != 0);
   Stats s = _stats;
   const uint32_t i = s.count++;
-  if (meta.docs_count == 1) {
-    s.singles.Add(meta.doc_delta);
-  } else {
+  SDB_ASSERT(doc_limits::valid(meta.first));
+  s.firsts.Add(static_cast<uint64_t>(meta.first));
+  if (meta.docs_count != 1) {
     const uint32_t multi = s.multis++;
     s.docs = std::max<uint64_t>(s.docs, meta.docs_count - 2);
+    s.holes = std::max<uint64_t>(s.holes, Holes(meta));
+    s.best_freq = std::max<uint64_t>(s.best_freq, BestFreq(meta.best));
+    s.best_norm = std::max<uint64_t>(s.best_norm, BestNorm(meta.best));
     s.starts.Add(meta.doc_start);
     if (meta.docs_count > doc_limits::kBlockSize) {
-      s.big.Add(multi, meta.doc_delta, 0);
+      s.big.Add(multi, meta.index, 0);
     }
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
@@ -215,13 +231,15 @@ void RecordRun::Commit(const PostingRecord& record, const Stats& staged) {
   const uint32_t i = old.count;
   const bool multi = meta.docs_count != 1;
   _multi_bits.push_back(uint8_t{multi});
-  if (!multi) {
-    _singles.push_back(meta.doc_delta);
-  } else {
+  _firsts.push_back(static_cast<uint64_t>(meta.first));
+  if (multi) {
     _docs.push_back(meta.docs_count - 2);
+    _holes.push_back(Holes(meta));
+    _best_freqs.push_back(BestFreq(meta.best));
+    _best_norms.push_back(BestNorm(meta.best));
     _starts.push_back(meta.doc_start);
     if (s.big.count != old.big.count) {
-      _big.Add(s.big.last_key, meta.doc_delta, 0);
+      _big.Add(s.big.last_key, meta.index, 0);
     }
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
@@ -259,12 +277,13 @@ uint64_t RecordRun::SparseBytes(const SparseStats& stats,
 uint64_t RecordRun::SizeOf(const Stats& s) const noexcept {
   SDB_ASSERT(s.count != 0);
   const uint32_t singles = s.count - s.multis;
-  uint64_t size = VSize(s.count) + 1;
-  if (singles != 0) {
-    size += VSize(s.singles.min) + 1 + PackedBytes(singles, s.singles.Bits());
-  }
+  uint64_t size = VSize(s.count) + 1 + VSize(s.firsts.min) + 1 +
+                  PackedBytes(s.count, s.firsts.Bits());
   if (s.multis != 0) {
-    size += 1 + PackedBytes(s.multis, Bits(s.docs)) + VSize(s.starts.min) + 1 +
+    size += 4 + PackedBytes(s.multis, Bits(s.docs)) +
+            PackedBytes(s.multis, Bits(s.holes)) +
+            PackedBytes(s.multis, Bits(s.best_freq)) +
+            PackedBytes(s.multis, Bits(s.best_norm)) + VSize(s.starts.min) + 1 +
             PackedBytes(s.multis, s.starts.Bits()) + SparseBytes(s.big, 1);
   }
   if (singles != 0 && s.multis != 0) {
@@ -316,12 +335,13 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   out.WriteVarint<uint32_t>(s.count);
   out.Write<byte_type>(static_cast<byte_type>(
     (singles != 0 ? kRunSingles : 0) | (s.multis != 0 ? kRunMultis : 0)));
-  if (singles != 0) {
-    out.WriteVarint<uint64_t>(s.singles.min);
-    out.Write<byte_type>(static_cast<byte_type>(s.singles.Bits()));
-  }
+  out.WriteVarint<uint64_t>(s.firsts.min);
+  out.Write<byte_type>(static_cast<byte_type>(s.firsts.Bits()));
   if (s.multis != 0) {
     out.Write<byte_type>(static_cast<byte_type>(Bits(s.docs)));
+    out.Write<byte_type>(static_cast<byte_type>(Bits(s.holes)));
+    out.Write<byte_type>(static_cast<byte_type>(Bits(s.best_freq)));
+    out.Write<byte_type>(static_cast<byte_type>(Bits(s.best_norm)));
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
     out.Write<byte_type>(static_cast<byte_type>(Bits(s.excess)));
@@ -348,10 +368,16 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   if (singles != 0 && s.multis != 0) {
     WritePacked(out, s.count, 1, [&](uint64_t j) { return _multi_bits[j]; });
   }
-  WritePacked(out, singles, s.singles.Bits(),
-              [&](uint64_t j) { return _singles[j] - s.singles.min; });
+  WritePacked(out, s.count, s.firsts.Bits(),
+              [&](uint64_t j) { return _firsts[j] - s.firsts.min; });
   WritePacked(out, s.multis, Bits(s.docs),
               [&](uint64_t j) { return _docs[j]; });
+  WritePacked(out, s.multis, Bits(s.holes),
+              [&](uint64_t j) { return _holes[j]; });
+  WritePacked(out, s.multis, Bits(s.best_freq),
+              [&](uint64_t j) { return _best_freqs[j]; });
+  WritePacked(out, s.multis, Bits(s.best_norm),
+              [&](uint64_t j) { return _best_norms[j]; });
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
     WritePacked(out, s.count, Bits(s.excess),
                 [&](uint64_t j) { return _excess[j]; });

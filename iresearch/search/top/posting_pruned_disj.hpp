@@ -65,7 +65,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     _masked = false;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
-      _doc = meta.doc_delta;
+      _doc = meta.first;
       _last = _doc;
     }
   }

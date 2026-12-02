@@ -76,7 +76,7 @@ class LiveTermCount : public Root,
                 bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
     if (_docs_count == 1) {
-      _block[0] = meta.doc_delta;
+      _block[0] = meta.first;
       _cached = 1;
       return;
     }

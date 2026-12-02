@@ -207,12 +207,8 @@ inline constexpr uint64_t kFillPrefetch = 512;
 template<typename Input, typename Sink>
 void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
                  uint64_t* IRS_RESTRICT holes, doc_id_t* IRS_RESTRICT docs,
-                 bool has_score_bounds, bool has_freq, Sink& sink) {
+                 bool has_freq, Sink& sink) {
   SDB_ASSERT(meta.docs_count > 1);
-
-  if (meta.docs_count <= doc_limits::kBlockSize) {
-    SkipScoreBounds(has_score_bounds, in);
-  }
 
   [[maybe_unused]] const byte_type* at = nullptr;
   [[maybe_unused]] const byte_type* fetched = nullptr;
@@ -260,7 +256,7 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
     return leaf.max;
   };
 
-  auto prev = doc_limits::kInvalid;
+  auto prev = meta.first - 1;
   for (auto blocks = meta.docs_count / doc_limits::kBlockSize; blocks--;) {
     prev = read_leaf.template operator()<doc_limits::kBlockSize>(
       doc_limits::kBlockSize, prev);
@@ -279,14 +275,12 @@ class PostingReader {
   const duckdb::InputFile& File() const noexcept { return *_in.File().get(); }
 
   template<typename Sink>
-  void Read(const PostingMeta& meta, bool has_score_bounds, bool has_freq,
-            Sink& sink) {
+  void Read(const PostingMeta& meta, bool has_freq, Sink& sink) {
     auto& in = _in;
     PrefetchDocs(File(), meta);
     in.Seek(meta.doc_start);
     in.ReadAheadUntil(meta.doc_start + DocExtent(meta));
-    ReadPosting(meta, in, Enc(), Holes(), Docs(), has_score_bounds, has_freq,
-                sink);
+    ReadPosting(meta, in, Enc(), Holes(), Docs(), has_freq, sink);
   }
 
  private:
@@ -317,11 +311,10 @@ void ReadTerms(std::span<const Term> terms, const TermReader* field,
     const auto& meta = CookieOf(terms[i]);
     SDB_ASSERT(meta.docs_count != 0);
     if (meta.docs_count == 1) {
-      sink.Doc(meta.doc_delta);
+      sink.Doc(meta.first);
       continue;
     }
-    const auto& own = FieldOf(terms[i], field);
-    r.Read(meta, BoundsOf(own), FreqOf(own), sink);
+    r.Read(meta, FreqOf(FieldOf(terms[i], field)), sink);
   }
 }
 

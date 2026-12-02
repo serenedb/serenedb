@@ -47,14 +47,14 @@ class PostingsStream : public TermPostings {
 
   void Prepare(const PostingMeta& meta, const PostingPositions& positions,
                const duckdb::InputFile* doc_in, const duckdb::InputFile* pos_in,
-               const duckdb::InputFile* pay_in, bool has_score_bounds) {
+               const duckdb::InputFile* pay_in) {
     SDB_ASSERT(meta.docs_count != 0);
 
-    _max_in_leaf = doc_limits::kInvalid;
+    _max_in_leaf = meta.first - 1;
     _left_in_leaf = 0;
     _left_in_list = 0;
     if (meta.docs_count == 1) {
-      const auto doc = meta.doc_delta;
+      const auto doc = meta.first;
       *(std::end(_docs) - 1) = doc;
       if constexpr (IteratorTraits::Frequency()) {
         *(std::end(_freqs) - 1) = meta.freq;
@@ -68,12 +68,7 @@ class PostingsStream : public TermPostings {
                                 duckdb::ReadAheadSteps::SCANNING);
       }
       _file_in.Seek(meta.doc_start);
-
-      auto& in = In();
       PrefetchDocs(*doc_in, meta);
-      if (meta.docs_count <= doc_limits::kBlockSize) {
-        SkipScoreBounds(has_score_bounds, in);
-      }
       _left_in_list = meta.docs_count;
     }
 

@@ -634,7 +634,8 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
 
 TEST(ExplainNamesTest, positions_tell_apart_terms_with_equal_postings) {
   const irs::EmptyTermReader reader{1};
-  const irs::PostingMeta meta{.docs_count = 1, .freq = 1, .doc_delta = 7};
+  const irs::PostingMeta meta{
+    .docs_count = 1, .freq = 1, .first = 7, .last = 7};
   const irs::PostingPositions first{};
   const irs::PostingPositions second{.pos_offset = 1};
   const irs::PostingPositions unknown{.pos_start = 42};

@@ -61,6 +61,7 @@ struct DocBuffer {
   doc_id_t docs[doc_limits::kBlockSize]{};
   uint32_t freqs[doc_limits::kBlockSize]{};
   uint32_t size{};
+  doc_id_t first{doc_limits::kInvalid};
   doc_id_t last{doc_limits::kInvalid};        // last buffered document id
   doc_id_t block_last{doc_limits::kInvalid};  // last document id in a block
 };
@@ -262,6 +263,16 @@ class PostingsWriter final {
     }
   }
 
+  uint32_t TakeBest(size_t level) {
+    if (!_valid_writer) {
+      return 0;
+    }
+    uint32_t pair[2];
+    _valid_writer->Take(level, pair);
+    SDB_ASSERT(pair[0] != 0);
+    return PackBest(pair[0], pair[1]);
+  }
+
   void MarkDocs(doc_id_t first, doc_id_t last) noexcept {
     _docs_first_word = std::min(_docs_first_word, bitset::word(first));
     _docs_end_word = std::max(_docs_end_word, bitset::word(last) + 1);
@@ -378,8 +389,11 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
                                      IsSubsetOf(IndexFeatures::Pos, _features));
   const uint64_t flags =
     uint64_t{follows} << layout.follows | uint64_t{same_freq} << 1;
+  SDB_ASSERT(doc_limits::valid(meta.first));
+  SDB_ASSERT(meta.last - meta.first >=
+             static_cast<doc_id_t>(meta.docs_count - 1));
   out.WriteVarint<uint64_t>(
-    single ? static_cast<uint64_t>(meta.doc_delta) << layout.payload | flags | 1
+    single ? static_cast<uint64_t>(meta.first) << layout.payload | flags | 1
            : uint64_t{meta.docs_count} << layout.payload | flags);
   if (IsSubsetOf(IndexFeatures::Freq, _features) && !same_freq) {
     SDB_ASSERT(meta.freq > meta.docs_count);
@@ -388,6 +402,10 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
 
   const auto doc_start = _last_state.meta.doc_start;
   if (!single) {
+    out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.first));
+    out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.last - meta.first) -
+                              (meta.docs_count - 1));
+    out.WriteVarint<uint32_t>(meta.best);
     out.WriteVarint<uint64_t>(meta.doc_start - doc_start);
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
@@ -409,7 +427,7 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
   }
 
   if (meta.docs_count > doc_limits::kBlockSize) {
-    out.WriteVarint<uint32_t>(meta.doc_delta);
+    out.WriteVarint<uint32_t>(meta.index);
   }
 
   _last_state = record;
@@ -439,20 +457,17 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
   const bool has_index = doc_limits::kBlockSize < meta.docs_count;
 
   if (1 == meta.docs_count) {
-    meta.doc_delta = _doc.docs[0];
+    _doc.first = _doc.docs[0];
     MarkDocs(_doc.docs[0], _doc.docs[0]);
-  } else if (!has_index) {
-    UpdateBounds();
-    auto& doc_out = _doc_out.Get();
-    ApplyToWriter([&](auto& writer) {
-      doc_out.Write<byte_type>(writer.SizeRoot());
-      writer.WriteRoot(doc_out);
-    });
-    WriteDocBlock(doc_out);
   } else {
     UpdateBounds();
     WriteDocBlock(_doc_out.Get());
+    if (!has_index) {
+      meta.best = TakeBest(0);
+    }
   }
+  meta.first = _doc.first;
+  meta.last = _doc.last;
 
   if (has_index) {
     AddBlock(record, _doc.last);
@@ -465,8 +480,8 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
                "postings writer: a single term's `.doc` footprint of ",
                index_start, " bytes exceeds the ",
                std::numeric_limits<uint32_t>::max(), " byte limit");
-    meta.doc_delta = static_cast<uint32_t>(index_start);
-    ApplyToWriter([&](auto& writer) { writer.Take(2, _index.Root()); });
+    meta.index = static_cast<uint32_t>(index_start);
+    meta.best = TakeBest(2);
     _index.Write(_doc_out.Get(),
                  {
                    .pos = IsSubsetOf(IndexFeatures::Pos, _features),
@@ -476,6 +491,7 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
   }
 
   _doc.size = 0;
+  _doc.first = doc_limits::kInvalid;
   _doc.last = doc_limits::kInvalid;
   _doc.block_last = doc_limits::kInvalid;
 
@@ -487,6 +503,10 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
 inline void PostingsWriter::WriteDocBlock(duckdb::WriteStream& out) {
   const auto size = _doc.size;
   SDB_ASSERT(size != 0);
+  if (!doc_limits::valid(_doc.first)) {
+    _doc.first = _doc.docs[0];
+    _doc.block_last = _doc.first - 1;
+  }
   MarkDocs(_doc.docs[0], _doc.docs[size - 1]);
   uint32_t enc_buf[block_io::kEncWords];
   block_io::WriteTailDelta(size, out, _doc.docs, _doc.block_last, enc_buf);

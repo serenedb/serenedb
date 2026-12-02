@@ -33,7 +33,7 @@ class SinglePosting : public Root {
   void Prepare(const PostingMeta& meta, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count == 1);
-    _doc = meta.doc_delta;
+    _doc = meta.first;
     _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
   }
 

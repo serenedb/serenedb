@@ -146,7 +146,7 @@ void ReadPostingDocs(const Field& field, const PostingMeta& meta,
     return;
   }
   if (meta.docs_count == 1) {
-    acceptor(meta.doc_delta);
+    acceptor(meta.first);
     return;
   }
   auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {}, {});

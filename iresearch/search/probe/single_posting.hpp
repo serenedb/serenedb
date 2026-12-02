@@ -29,7 +29,7 @@ namespace irs::probe {
 class SinglePostingDocs {
  public:
   explicit SinglePostingDocs(const PostingMeta& meta) noexcept
-    : _doc{meta.doc_delta} {
+    : _doc{meta.first} {
     SDB_ASSERT(meta.docs_count == 1);
   }
 

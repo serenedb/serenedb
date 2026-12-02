@@ -410,7 +410,10 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
     EXPECT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
     EXPECT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
     EXPECT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
-    EXPECT_EQ(posting_meta.meta.doc_delta, read_meta.meta.doc_delta);
+    EXPECT_EQ(posting_meta.meta.first, read_meta.meta.first);
+    EXPECT_EQ(posting_meta.meta.last, read_meta.meta.last);
+    EXPECT_EQ(posting_meta.meta.best, read_meta.meta.best);
+    EXPECT_EQ(posting_meta.meta.index, read_meta.meta.index);
   }
 
   EXPECT_EQ(begin, records.end);
@@ -423,8 +426,8 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingRecord& meta) {
-  auto postings = reader.Postings(field_features, features, meta.meta, meta.pos,
-                                  HasScoreBounds(field_features));
+  auto postings =
+    reader.Postings(field_features, features, meta.meta, meta.pos);
   ASSERT_NE(nullptr, postings);
   auto actual = tests::Docs(std::move(postings), features);
 
@@ -808,7 +811,7 @@ TEST_P(Format15TestCase, AReaderReadsTheBlocksItHintedWithoutTheirPages) {
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = (meta.meta.doc_start / page + 1) * page;
-  const auto to = (meta.meta.doc_start + meta.meta.doc_delta) / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   doc_pages.prefetched.clear();
@@ -865,7 +868,7 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = (meta.meta.doc_start / page + 2) * page;
-  const auto to = (meta.meta.doc_start + meta.meta.doc_delta) / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   const auto drop = [&] {
     ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
@@ -888,7 +891,7 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
     meta.meta, doc_in.get(), kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto index_from =
-    ((meta.meta.doc_start + meta.meta.doc_delta) / page + 1) * page;
+    ((meta.meta.doc_start + meta.meta.index) / page + 1) * page;
   ASSERT_LT(index_from + page, doc_in->GetSize());
   ASSERT_NO_FATAL_FAILURE(
     doc_pages.Drop(index_from, doc_in->GetSize() - index_from));
@@ -933,7 +936,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = (meta.meta.doc_start / page + 2) * page;
-  const auto to = (meta.meta.doc_start + meta.meta.doc_delta) / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   duckdb::PageResidency::Invalidate();
@@ -989,7 +992,7 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = (meta.meta.doc_start / page + 2) * page;
-  const auto to = (meta.meta.doc_start + meta.meta.doc_delta) / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   const auto expected = [&](irs::doc_id_t min) {
     return static_cast<size_t>(absl::c_count_if(docs, [&](const Doc& doc) {
@@ -1078,7 +1081,7 @@ TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
     const auto* index = follower.Blocks();
     ASSERT_NE(nullptr, index);
     const auto last_block = meta.meta.doc_start + index->End(index->Size() - 2);
-    const auto list_end = meta.meta.doc_start + meta.meta.doc_delta;
+    const auto list_end = meta.meta.doc_start + meta.meta.index;
     const auto index_page = list_end / page * page;
     if (last_block >= index_page) {
       continue;
@@ -1137,7 +1140,7 @@ TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = meta.meta.doc_start / page * page;
-  const auto to = (meta.meta.doc_start + meta.meta.doc_delta) / page * page;
+  const auto to = (meta.meta.doc_start + meta.meta.index) / page * page;
   ASSERT_LT(from + 16 * page, to);
   ASSERT_NO_FATAL_FAILURE(doc_pages.Drop(from, to - from));
   ASSERT_NO_FATAL_FAILURE(

@@ -155,7 +155,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _hint_at = 0;
 
     if (meta.docs_count == 1) {
-      *(std::end(_docs) - 1) = meta.doc_delta;
+      *(std::end(_docs) - 1) = meta.first;
       *(std::end(_freqs.data) - 1) = meta.freq;
       _left_in_list = 0;
       _len = 1;
@@ -165,29 +165,18 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
     _in =
       OpenDocInput<InputType>(meta, *doc_in, duckdb::ReadAheadSteps::SKIPPING);
-    auto& in = In();
     *(std::end(_docs) - 1) = doc_limits::kInvalid;
     _left_in_list = meta.docs_count;
+    this->_before = meta.first - 1;
+    _last = doc_limits::kInvalid;
+    if (BestFreq(meta.best) != 0 && BestFreq(meta.best) != kBestFreqMax) {
+      _root_score =
+        BoundScore({.freq = BestFreq(meta.best), .norm = BestNorm(meta.best)});
+    }
 
     if (meta.docs_count > doc_limits::kBlockSize) {
       _walk.Arm(meta, BlockIndexShapeOf(layout, true));
-      _walk.Load(in);
-      _root_score = BoundScore(_walk.Index().Root());
-    } else {
-      const auto size = in.template Read<byte_type>();
-      if constexpr (InputType::CONTIGUOUS) {
-        _bound_source->Read({in.Current(), size});
-        in.Consume(size);
-      } else if (const auto* const view = in.Peek(size)) {
-        _bound_source->Read({view, size});
-        in.Consume(size);
-      } else {
-        byte_type bound[std::numeric_limits<byte_type>::max() +
-                        bytes_io<uint32_t>::kMaxVSize];
-        in.ReadData(bound, size);
-        _bound_source->Read({bound, size});
-      }
-      _root_score = _bound_func.Score();
+      _walk.Load(In());
     }
     return false;
   }
@@ -378,6 +367,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   void ReadLeaf(doc_id_t prev) {
+    prev = this->BaseOf(prev);
     this->ReadLeafDelta(prev);
     _len = _left_in_leaf;
     _base = prev;
@@ -646,6 +636,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
 
   void ReadFill(doc_id_t prev) {
     ++_reads;
+    prev = this->BaseOf(prev);
     auto& in = In();
     in.Advance();
     const auto len = std::min(_left_in_list, kBlock);

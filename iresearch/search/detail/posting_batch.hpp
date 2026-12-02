@@ -173,7 +173,7 @@ class PostingBatch
 
   IRS_FORCE_INLINE void ReadDocs(doc_id_t* IRS_RESTRICT dest, uint32_t len) {
     In().Advance();
-    block_io::ReadTailDeltaAt(len, In(), Enc(), dest, _last);
+    block_io::ReadTailDeltaAt(len, In(), Enc(), dest, this->BaseOf(_last));
     _last = dest[len - 1];
     _left_in_list -= len;
   }

@@ -54,7 +54,6 @@ class PostingsReader final {
                              IndexFeatures required_features,
                              const PostingMeta& meta,
                              const PostingPositions& positions,
-                             bool has_score_bounds,
                              TermPostings::ptr reuse = {}) const;
 
  private:
@@ -89,9 +88,12 @@ inline size_t PostingsReader::decode(const byte_type* in,
   const bool single = (head & 1) != 0;
   const bool follows = has_pos && (head >> layout.follows & 1) != 0;
   const auto payload = head >> layout.payload;
+  posting_meta.best = 0;
+  posting_meta.index = 0;
   if (single) {
     posting_meta.docs_count = 1;
-    posting_meta.doc_delta = static_cast<uint32_t>(payload);
+    posting_meta.first = static_cast<doc_id_t>(payload);
+    posting_meta.last = posting_meta.first;
   } else {
     posting_meta.docs_count = static_cast<uint32_t>(payload);
   }
@@ -101,6 +103,11 @@ inline size_t PostingsReader::decode(const byte_type* in,
   }
 
   if (!single) {
+    posting_meta.first = static_cast<doc_id_t>(vread<uint32_t>(p));
+    posting_meta.last =
+      static_cast<doc_id_t>(static_cast<uint32_t>(posting_meta.first) +
+                            vread<uint32_t>(p) + (posting_meta.docs_count - 1));
+    posting_meta.best = vread<uint32_t>(p);
     posting_meta.doc_start += vread<uint64_t>(p);
   }
   if (has_pos) {
@@ -118,7 +125,7 @@ inline size_t PostingsReader::decode(const byte_type* in,
   }
 
   if (doc_limits::kBlockSize < posting_meta.docs_count) {
-    posting_meta.doc_delta = vread<uint32_t>(p);
+    posting_meta.index = vread<uint32_t>(p);
   }
 
   SDB_ASSERT(p >= in);
@@ -191,7 +198,7 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
 inline TermPostings::ptr PostingsReader::Postings(
   IndexFeatures field_features, IndexFeatures required_features,
   const PostingMeta& meta, const PostingPositions& positions,
-  bool has_score_bounds, TermPostings::ptr reuse) const {
+  TermPostings::ptr reuse) const {
   if (meta.docs_count == 0) {
     return TermPostings::empty();
   }
@@ -206,8 +213,7 @@ inline TermPostings::ptr PostingsReader::Postings(
             reuse = memory::make_managed<Stream>();
           }
           utils::downCast<Stream>(*reuse).Prepare(
-            meta, positions, _doc_file.get(), _pos_file.get(), _pay_file.get(),
-            has_score_bounds);
+            meta, positions, _doc_file.get(), _pos_file.get(), _pay_file.get());
           return std::move(reuse);
         });
     });

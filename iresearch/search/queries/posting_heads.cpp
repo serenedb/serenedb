@@ -107,7 +107,7 @@ class PostingHeads final : public PreparedStateVisitor {
       ++_lists;
       _doc.Add(*handles.doc, meta.doc_start);
       if (meta.docs_count > doc_limits::kBlockSize) {
-        _doc.Add(*handles.doc, meta.doc_start + meta.doc_delta);
+        _doc.Add(*handles.doc, meta.doc_start + meta.index);
       }
     }
     if (positions != nullptr && handles.pos && meta.docs_count != 0) {

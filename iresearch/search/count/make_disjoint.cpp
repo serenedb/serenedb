@@ -60,7 +60,7 @@ TermKey KeyOf(const detail::PostingClause& clause) noexcept {
   if (cookie.docs_count == 1) {
     return {.member = member,
             .kind = TermKey::Kind::Single,
-            .at = static_cast<uint64_t>(cookie.doc_delta)};
+            .at = static_cast<uint64_t>(cookie.first)};
   }
   return {
     .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};

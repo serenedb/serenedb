@@ -78,13 +78,13 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
-      _doc = meta.doc_delta;
+      _doc = meta.first;
     }
     _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
                      ? std::numeric_limits<score_t>::max()
                      : BoundScore({.freq = 1, .norm = 1});
     if (_walk.Armed()) {
-      _most_freq = _walk.Index().Root().freq;
+      _most_freq = BestFreq(meta.best);
     }
   }
 

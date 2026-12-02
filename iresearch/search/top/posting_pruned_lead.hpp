@@ -53,6 +53,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
+    _most_freq = BestFreq(meta.best);
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 1;
     }
@@ -154,7 +155,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     if (!_walk.Armed() || Base::BoundScore({.freq = 1, .norm = 1}) > required) {
       return _least_freq;
     }
-    auto most = _walk.Index().Root().freq + 1;
+    auto most = _most_freq + 1;
     while (_least_freq < most) {
       const auto mid = _least_freq + (most - _least_freq) / 2;
       if (Base::BoundScore({.freq = mid, .norm = mid}) > required) {
@@ -221,6 +222,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
 
   score_t _required = std::numeric_limits<score_t>::lowest();
   uint32_t _least_freq = 1;
+  uint32_t _most_freq = 0;
 };
 
 }  // namespace irs::top

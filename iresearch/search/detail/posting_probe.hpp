@@ -59,7 +59,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
-      _doc = _last = meta.doc_delta;
+      _doc = _last = meta.first;
     }
   }
 
@@ -84,12 +84,13 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
       return _doc = it != end ? *it : doc_limits::kEOF;
     }
 
+    const auto first = _cursor.base + 1;
     if (_kind == Kind::Bitset) {
-      return ProbeBitset(target);
+      return ProbeBitset(std::max(target, first));
     }
 
     SDB_ASSERT(_kind == Kind::Run);
-    return _doc = target;
+    return _doc = std::max(target, first);
   }
 
   uint32_t Drop(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,

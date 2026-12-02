@@ -125,7 +125,10 @@ class Format10TestCase : public tests::FormatTestCase {
           ASSERT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
           ASSERT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
           ASSERT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
-          ASSERT_EQ(posting_meta.meta.doc_delta, read_meta.meta.doc_delta);
+          ASSERT_EQ(posting_meta.meta.first, read_meta.meta.first);
+          ASSERT_EQ(posting_meta.meta.last, read_meta.meta.last);
+          ASSERT_EQ(posting_meta.meta.best, read_meta.meta.best);
+          ASSERT_EQ(posting_meta.meta.index, read_meta.meta.index);
         }
 
         const auto handles = reader.Handles();
@@ -273,7 +276,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       {
         auto& meta = meta0.meta;
         ASSERT_EQ(1, meta.docs_count);
-        ASSERT_EQ(3, meta.doc_delta);
+        ASSERT_EQ(3, meta.first);
+        ASSERT_EQ(3, meta.last);
       }
 
       // write term0 attributes to out
@@ -289,7 +293,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       {
         auto& meta = meta1.meta;
         ASSERT_EQ(1, meta.docs_count);
-        ASSERT_EQ(6, meta.doc_delta);
+        ASSERT_EQ(6, meta.first);
+        ASSERT_EQ(6, meta.last);
       }
 
       // write term0 attributes to out
@@ -339,14 +344,14 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
         ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
-        ASSERT_EQ(meta0.meta.doc_delta, read_meta.meta.doc_delta);
+        ASSERT_EQ(meta0.meta.first, read_meta.meta.first);
+        ASSERT_EQ(meta0.meta.last, read_meta.meta.last);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None,
-                                            read_meta.meta, read_meta.pos,
-                                            /*has_score_bounds=*/false));
+                                            read_meta.meta, read_meta.pos));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -364,14 +369,14 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
         ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
-        ASSERT_EQ(meta1.meta.doc_delta, read_meta.meta.doc_delta);
+        ASSERT_EQ(meta1.meta.first, read_meta.meta.first);
+        ASSERT_EQ(meta1.meta.last, read_meta.meta.last);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None,
-                                            read_meta.meta, read_meta.pos,
-                                            /*has_score_bounds=*/false));
+                                            read_meta.meta, read_meta.pos));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -466,14 +471,14 @@ TEST_P(Format10TestCase, postings_read_write) {
         ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
-        ASSERT_EQ(meta0.meta.doc_delta, read_meta.meta.doc_delta);
+        ASSERT_EQ(meta0.meta.first, read_meta.meta.first);
+        ASSERT_EQ(meta0.meta.last, read_meta.meta.last);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None,
-                                            read_meta.meta, read_meta.pos,
-                                            /*has_score_bounds=*/false));
+                                            read_meta.meta, read_meta.pos));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -490,14 +495,14 @@ TEST_P(Format10TestCase, postings_read_write) {
         ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
         ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
         ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
-        ASSERT_EQ(meta1.meta.doc_delta, read_meta.meta.doc_delta);
+        ASSERT_EQ(meta1.meta.first, read_meta.meta.first);
+        ASSERT_EQ(meta1.meta.last, read_meta.meta.last);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None,
-                                            read_meta.meta, read_meta.pos,
-                                            /*has_score_bounds=*/false));
+                                            read_meta.meta, read_meta.pos));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }

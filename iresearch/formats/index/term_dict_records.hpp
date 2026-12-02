@@ -127,8 +127,11 @@ struct RunView {
   }
 
   const byte_type* multi_bits = nullptr;
-  Packed singles;
+  Packed firsts;
   Packed docs;
+  Packed holes;
+  Packed best_freqs;
+  Packed best_norms;
   Packed excess;
   Packed starts;
   Packed freq_anchors;
@@ -136,7 +139,7 @@ struct RunView {
   Packed lanes;
   Sparse big;
   Sparse crossings;
-  uint64_t single_base = 0;
+  uint64_t first_base = 0;
   uint64_t start_base = 0;
   uint64_t pos_start = 0;
   uint64_t pay_start = 0;
@@ -206,20 +209,25 @@ class RecordDecoder {
     const auto& view = _view;
     meta.clear();
     _was_multi = view.Multi(_i);
+    meta.first = static_cast<doc_id_t>(view.first_base + view.firsts.At(_i));
     if (_was_multi) {
       meta.docs_count = static_cast<uint32_t>(view.docs.At(_multi)) + 2;
+      meta.last =
+        static_cast<doc_id_t>(static_cast<uint64_t>(meta.first) +
+                              (meta.docs_count - 1) + view.holes.At(_multi));
+      meta.best = static_cast<uint32_t>(view.best_freqs.At(_multi) << 16 |
+                                        view.best_norms.At(_multi));
       meta.doc_start = view.start_base + view.starts.At(_multi);
       if (meta.docs_count > doc_limits::kBlockSize) {
         const uint32_t j = view.big.Find(_multi);
         if (j == view.big.count) [[unlikely]] {
           Corrupted("posting record");
         }
-        meta.doc_delta = static_cast<doc_id_t>(view.big.values[0].At(j));
+        meta.index = static_cast<uint32_t>(view.big.values[0].At(j));
       }
     } else {
       meta.docs_count = 1;
-      meta.doc_delta =
-        static_cast<doc_id_t>(view.single_base + view.singles.At(_i - _multi));
+      meta.last = meta.first;
     }
     if (IsSubsetOf(IndexFeatures::Freq, _features)) {
       meta.freq = meta.docs_count + static_cast<uint32_t>(view.excess.At(_i));
@@ -267,12 +275,15 @@ class RecordRun {
   };
 
   struct Stats {
-    Range singles;
+    Range firsts;
     Range starts;
     Range vec_starts;
     SparseStats big;
     SparseStats crossings;
     uint64_t docs = 0;
+    uint64_t holes = 0;
+    uint64_t best_freq = 0;
+    uint64_t best_norm = 0;
     uint64_t excess = 0;
     uint64_t pos_start = 0;
     uint64_t pay_start = 0;
@@ -323,8 +334,11 @@ class RecordRun {
   IndexFeatures _features = IndexFeatures::None;
   Stats _stats;
   std::vector<uint8_t> _multi_bits;
-  std::vector<uint64_t> _singles;
+  std::vector<uint64_t> _firsts;
   std::vector<uint64_t> _docs;
+  std::vector<uint64_t> _holes;
+  std::vector<uint64_t> _best_freqs;
+  std::vector<uint64_t> _best_norms;
   std::vector<uint64_t> _excess;
   std::vector<uint64_t> _starts;
   std::vector<uint64_t> _freq_anchors;

@@ -314,7 +314,7 @@ TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
                                               const PostingPositions& positions,
                                               TermPostings::ptr reuse) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     positions, false, std::move(reuse));
+                                     positions, std::move(reuse));
 }
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {

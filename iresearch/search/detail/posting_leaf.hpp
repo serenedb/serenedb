@@ -295,21 +295,23 @@ class PostingLeaf {
   }
 
   void OpenInput(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-                 bool bounds, bool scans = false) {
+                 bool scans = false) {
     _in = OpenDocInput<InputType>(meta, doc_in,
                                   scans ? duckdb::ReadAheadSteps::SCANNING
                                   : Shape.reads == LeafReads::Grows
                                     ? duckdb::ReadAheadSteps::SKIPPING
                                     : duckdb::ReadAheadSteps::NONE);
-    auto& in = In();
     if constexpr (Shape.reads == LeafReads::Whole) {
       PrefetchDocs(doc_in, meta);
       _hinted_end = 0;
     }
-    if (meta.docs_count <= kBlock) {
-      SkipScoreBounds(bounds, in);
-    }
+    _before = meta.first - 1;
+    _last = doc_limits::kInvalid;
     _left_in_list = meta.docs_count;
+  }
+
+  IRS_FORCE_INLINE doc_id_t BaseOf(doc_id_t prev) const noexcept {
+    return doc_limits::valid(prev) ? prev : _before;
   }
 
   void ArmWalk(const PostingMeta& meta, IndexFeatures layout, bool bounds) {
@@ -324,7 +326,7 @@ class PostingLeaf {
     if (meta.docs_count == 1) {
       return false;
     }
-    OpenInput(meta, *doc_in, bounds, scans);
+    OpenInput(meta, *doc_in, scans);
     ArmWalk(meta, layout, bounds);
     return true;
   }
@@ -380,7 +382,7 @@ class PostingLeaf {
   }
 
   IRS_FORCE_INLINE doc_id_t SetSingle(const PostingMeta& meta) noexcept {
-    const auto doc = meta.doc_delta;
+    const auto doc = meta.first;
     *(std::end(_docs) - 1) = doc;
     if constexpr (Shape.freqs) {
       *(std::end(_freqs.data) - 1) = meta.freq;
@@ -432,6 +434,7 @@ class PostingLeaf {
 
   void ReadLeafDelta(doc_id_t prev) {
     static_assert(Shape.delta);
+    prev = BaseOf(prev);
     if constexpr (Shape.cursor) {
       _cursor.base = prev;
     }
@@ -461,7 +464,7 @@ class PostingLeaf {
   bool ReadLeafBelow(uint32_t len, doc_id_t min) {
     static_assert(Shape.scored && Shape.freqs && Shape.enc);
     auto& in = In();
-    block_io::ReadTailDelta(len, in, _enc.data, _docs, _last);
+    block_io::ReadTailDelta(len, in, _enc.data, _docs, BaseOf(_last));
     _last = *(std::cend(_docs) - 1);
     if (_last < min) {
       block_io::SkipTail(len, in);
@@ -708,6 +711,7 @@ class PostingLeaf {
 
   IRS_FORCE_INLINE FillRead ReadLeafFill(doc_id_t prev) {
     static_assert(Shape.cursor && !Shape.delta);
+    prev = BaseOf(prev);
     auto& in = In();
     in.Advance();
     const auto len = std::min(_left_in_list, kBlock);
@@ -729,6 +733,7 @@ class PostingLeaf {
   InputType _in;
   doc_id_t _doc = doc_limits::kInvalid;
   doc_id_t _last = doc_limits::kInvalid;
+  doc_id_t _before = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
   [[no_unique_address]] utils::Need<!Shape.freqs, FreqLen> _freq_len;

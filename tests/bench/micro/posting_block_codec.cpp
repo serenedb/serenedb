@@ -929,7 +929,7 @@ void BmBiasSink(benchmark::State& state) {
       irs::bytes_view{encoded.data(), encoded.size() - kSlack}};
     Sink sink{words.data()};
     irs::detail::ReadPosting(meta, in, nullptr, holes.data, buf.data(), false,
-                             false, sink);
+                             sink);
     benchmark::DoNotOptimize(words.data());
     benchmark::ClobberMemory();
   }

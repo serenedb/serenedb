@@ -36,9 +36,24 @@ struct PostingMeta {
 
   uint32_t docs_count = 0;  // How many documents a particular term contains
   uint32_t freq = 0;  // How many times a particular term occur in documents
+  doc_id_t first = 0;
+  doc_id_t last = 0;
+  uint32_t best = 0;
+  uint32_t index = 0;
   uint64_t doc_start = 0;  // where this term's postings start in the .doc file
-  doc_id_t doc_delta = 0;
 };
+
+inline constexpr uint32_t kBestFreqMax = 0xFFFF;
+inline constexpr uint32_t kBestNormMax = 0xFFFF;
+
+constexpr uint32_t PackBest(uint32_t freq, uint32_t norm) noexcept {
+  return (freq < kBestFreqMax ? freq : kBestFreqMax) << 16 |
+         (norm < kBestNormMax ? norm : kBestNormMax);
+}
+
+constexpr uint32_t BestFreq(uint32_t best) noexcept { return best >> 16; }
+
+constexpr uint32_t BestNorm(uint32_t best) noexcept { return best & 0xFFFF; }
 
 struct PostingPositions {
   bool operator==(const PostingPositions&) const noexcept = default;

@@ -109,8 +109,7 @@ inline TermPostings::ptr TermReaderImpl::PostingsOf(
   IndexFeatures features, const PostingMeta& meta,
   const PostingPositions& positions, TermPostings::ptr reuse) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     positions, _has_score_bounds,
-                                     std::move(reuse));
+                                     positions, std::move(reuse));
 }
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {

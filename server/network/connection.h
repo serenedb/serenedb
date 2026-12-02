@@ -240,12 +240,18 @@ class Transport : public TransportBase {
 
   // HAProxy PROXY-protocol preface (v1/v2), consumed raw before any
   // TLS/framing; bytes read past the header are injected back into _recv for
-  // the normal read path. Off is a no-op. Returns false to reject
-  // (require-but-absent, malformed, or EOF before the header). Not used on Ssl
-  // listeners (header precedes TLS).
-  yaclib::Task<bool> ReadProxyPreface(ProxyMode mode) {
+  // the normal read path. Off is a no-op. Not used on Ssl listeners (header
+  // precedes TLS).
+  yaclib::Task<bool> ReadProxyPreface(
+    ProxyMode mode, std::span<const pg::hba::AddrMatcher> proxies) {
     if (mode == ProxyMode::Off) {
       co_return true;
+    }
+    if constexpr (Kind != SocketKind::Unix) {
+      const auto peer = ClientAddress();
+      if (!peer || !pg::AddressIn(*peer, proxies)) {
+        co_return mode == ProxyMode::Optional;
+      }
     }
     std::array<uint8_t, 256> tmp;
     size_t have = 0;

@@ -2647,7 +2647,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Negotiate() {
           }
         });
     }
-    if (!co_await this->ReadProxyPreface(_proxy)) {
+    if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
       co_return false;
     }
     // TODO: ssl handshake can be here, but there's no always ssl in pg-wire

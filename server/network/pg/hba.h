@@ -212,6 +212,8 @@ struct ParseError {
 // but expand to nothing unless a file-reader hook is installed.
 std::optional<Ruleset> Parse(std::string_view text, ParseError& error);
 
+std::optional<AddrMatcher> ParseAddressBlock(std::string_view text);
+
 // --- Live ruleset holder (process-global, COW) -------------------------------
 //
 // The single source of truth the pg-wire session consults and the `hba` GUC

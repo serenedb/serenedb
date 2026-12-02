@@ -46,7 +46,9 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 #include <yaclib/algo/wait_group.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
@@ -65,6 +67,7 @@
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
 #include "network/io_executor.h"
+#include "network/pg/hba.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/asio_ns.h"
@@ -101,6 +104,7 @@ struct HttpServerContext {
   // HAProxy PROXY-protocol preface policy (off / optional / require); never
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<pg::hba::AddrMatcher> proxy_from;
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -135,6 +139,7 @@ class HttpSession final
       _database{ctx.database},
       _schema{ctx.schema},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, IoExecutor& exec)
@@ -153,6 +158,7 @@ class HttpSession final
       _database{ctx.database},
       _schema{ctx.schema},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -405,6 +411,7 @@ class HttpSession final
   std::string_view _database;
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
+  std::span<const pg::hba::AddrMatcher> _proxy_from;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
@@ -429,7 +436,7 @@ class HttpSession final
 
 template<SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
-  if (!co_await this->ReadProxyPreface(_proxy)) {
+  if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
     co_return false;
   }
   if constexpr (Kind == SocketKind::Ssl) {

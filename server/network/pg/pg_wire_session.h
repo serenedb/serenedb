@@ -83,6 +83,7 @@
 #include "network/gate.h"
 #include "network/io_executor.h"
 #include "network/pg/frame_reader.h"
+#include "network/pg/hba.h"
 #include "network/pg/pg_frame_codec.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
@@ -129,6 +130,7 @@ struct PgServerContext {
   std::chrono::milliseconds auth_timeout{0};
   // HAProxy PROXY-protocol preface policy (off / optional / require).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<hba::AddrMatcher> proxy_from;
 };
 
 // COPY wire format, from info->format (the lowercased copy-function name).
@@ -182,6 +184,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -200,6 +203,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, IoExecutor& exec)
@@ -218,6 +222,7 @@ class PgWireSession
       _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
       _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
       _frames{this->_recv} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
@@ -453,6 +458,7 @@ class PgWireSession
   uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
   ProxyMode _proxy = ProxyMode::Off;
+  std::span<const hba::AddrMatcher> _proxy_from;
   std::string _system_user;
   FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command

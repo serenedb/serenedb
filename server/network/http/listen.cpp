@@ -201,6 +201,7 @@ class HttpListener final : public AcceptorBase {
     _deps.database = options.database;
     _deps.schema = options.schema;
     _deps.proxy = spec.proxy;
+    _deps.proxy_from = spec.proxy_from;
     if (_ssl) {
       _acceptor = std::make_shared<Acceptor<HttpSession<SocketKind::Ssl>>>(
         context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));

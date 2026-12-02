@@ -23,12 +23,27 @@
 #include <absl/algorithm/container.h>
 #include <sys/socket.h>
 
+#include <array>
 #include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/common/types/timestamp.hpp>
 
 #include "catalog/cluster.h"
 
 namespace sdb::network::pg {
+namespace {
+
+void SetAddress(const asio_ns::ip::address& address, int& family,
+                std::array<uint8_t, 16>& bytes) {
+  if (address.is_v4()) {
+    family = AF_INET;
+    absl::c_copy(address.to_v4().to_bytes(), bytes.begin());
+  } else {
+    family = AF_INET6;
+    absl::c_copy(address.to_v6().to_bytes(), bytes.begin());
+  }
+}
+
+}  // namespace
 
 hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
                           std::string_view database) {
@@ -53,17 +68,21 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
   client.is_local = peer.is_local;
   client.is_ssl = peer.is_ssl;
   if (!peer.address.is_unspecified()) {
-    if (peer.address.is_v4()) {
-      client.family = AF_INET;
-      absl::c_copy(peer.address.to_v4().to_bytes(), client.addr.begin());
-    } else {
-      client.family = AF_INET6;
-      absl::c_copy(peer.address.to_v6().to_bytes(), client.addr.begin());
-    }
+    SetAddress(peer.address, client.family, client.addr);
   }
   client.user = user;
   client.database = database;
   return hba::Decide(*hba::GetHbaRuleset(), client, is_member);
+}
+
+bool AddressIn(const asio_ns::ip::address& address,
+               std::span<const hba::AddrMatcher> blocks) {
+  int family = 0;
+  std::array<uint8_t, 16> bytes{};
+  SetAddress(address, family, bytes);
+  return absl::c_any_of(blocks, [&](const hba::AddrMatcher& block) {
+    return block.Matches(family, bytes);
+  });
 }
 
 RoleLogin ReadRoleLogin(std::string_view user) {

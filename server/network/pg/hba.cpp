@@ -419,18 +419,11 @@ std::optional<Rule> ParseLine(const std::vector<std::vector<Token>>& fields,
         rule.address.hostname.assign(left);
       } else if (slash != std::string_view::npos) {
         // CIDR.
-        const std::string_view pfx = addr_tok.substr(slash + 1);
-        unsigned prefix = 0;
-        const auto [p, ec] =
-          fast_float::from_chars(pfx.data(), pfx.data() + pfx.size(), prefix);
-        if (ec != std::errc{} || p != pfx.data() + pfx.size() ||
-            prefix > static_cast<unsigned>(FamilyWidth(fam))) {
+        auto block = ParseAddressBlock(addr_tok);
+        if (!block) {
           return fail("invalid CIDR mask in address");
         }
-        rule.address.kind = AddrMatcher::Kind::Mask;
-        rule.address.family = fam;
-        rule.address.addr = raw;
-        MaskFromPrefix(prefix, rule.address.mask);
+        rule.address = *std::move(block);
       } else {
         // Bare IP: read a separate netmask column.
         if (fields.size() <= idx) {
@@ -502,6 +495,26 @@ std::optional<Rule> ParseLine(const std::vector<std::vector<Token>>& fields,
 }
 
 }  // namespace
+
+std::optional<AddrMatcher> ParseAddressBlock(std::string_view text) {
+  const auto slash = text.find('/');
+  AddrMatcher block{.kind = AddrMatcher::Kind::Mask};
+  if (!PtonAny(text.substr(0, slash), block.family, block.addr)) {
+    return std::nullopt;
+  }
+  auto prefix = static_cast<unsigned>(FamilyWidth(block.family));
+  if (slash != std::string_view::npos) {
+    const std::string_view digits = text.substr(slash + 1);
+    const auto* end = digits.data() + digits.size();
+    const auto [p, ec] = fast_float::from_chars(digits.data(), end, prefix);
+    if (ec != std::errc{} || p != end ||
+        prefix > static_cast<unsigned>(FamilyWidth(block.family))) {
+      return std::nullopt;
+    }
+  }
+  MaskFromPrefix(prefix, block.mask);
+  return block;
+}
 
 MethodClass MethodExecutability(Method method) {
   switch (method) {

@@ -90,7 +90,7 @@ struct ConnInfo {
 std::string HomeFile(std::string_view name);
 bool FileExists(const std::string& path);
 
-ConnInfo ParseConnInfo(std::string_view conninfo);
+ConnInfo ParseConnInfo(std::string_view conninfo, bool server_defaults);
 
 bool NamesServerFiles(std::string_view conninfo);
 

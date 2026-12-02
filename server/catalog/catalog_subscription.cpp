@@ -295,7 +295,7 @@ void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
                  "role may use the passfile, service and SSL file options."));
   }
   if (must_use_password &&
-      replication::ParseConnInfo(conninfo).password.empty()) {
+      replication::ParseConnInfo(conninfo, false).password.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
                     ERR_MSG("password is required"),
                     ERR_DETAIL("Non-superuser subscriptions must set a "
@@ -313,14 +313,14 @@ std::string PublicationList(const duckdb::vector<std::string>& publications) {
 replication::PublisherResult CallPublisher(
   ConnectionContext& conn_ctx, const duckdb::CreateSubscriptionInfo& info,
   replication::PublisherCall::Body body) {
-  auto conninfo = replication::ParseConnInfo(info.conninfo);
   auto& context = conn_ctx;
   const auto owner = info.permissions.owner;
+  const bool superuser = duckdb::Role(context, owner).is_superuser;
+  auto conninfo = replication::ParseConnInfo(info.conninfo, superuser);
   if (conninfo.user.empty()) {
     conninfo.user = RolesOf(&context)->NameOf(owner);
   }
-  const bool require_password =
-    info.password_required && !duckdb::Role(context, owner).is_superuser;
+  const bool require_password = info.password_required && !superuser;
   return replication::CallPublisher(
     conninfo, info.GetQualifiedName().Name().GetIdentifierName(),
     require_password, std::move(body));

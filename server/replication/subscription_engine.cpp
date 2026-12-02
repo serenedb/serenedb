@@ -110,7 +110,10 @@ ReplicationTarget MakeReplicationTarget(
   const duckdb::CreateSubscriptionInfo& config, duckdb::idx_t subscription,
   std::string_view database) {
   ReplicationTarget target;
-  target.conninfo = ParseConnInfo(config.conninfo);
+  auto roles = catalog::RolesOf(nullptr);
+  const auto owner = roles->Access(config.permissions.owner);
+  const bool superuser = owner && owner->is_superuser;
+  target.conninfo = ParseConnInfo(config.conninfo, superuser);
   target.subscription_oid = subscription;
   target.database_name.assign(database);
   target.subscription_name =
@@ -126,11 +129,8 @@ ReplicationTarget MakeReplicationTarget(
   target.skip_lsn = config.skip_lsn;
   target.relations.assign(config.relations.begin(), config.relations.end());
   target.owner_id = config.permissions.owner;
-  auto roles = catalog::RolesOf(nullptr);
   target.owner_name = roles->NameOf(target.owner_id);
-  const auto owner = roles->Access(target.owner_id);
-  target.require_password =
-    config.password_required && !(owner && owner->is_superuser);
+  target.require_password = config.password_required && !superuser;
   if (target.conninfo.user.empty()) {
     target.conninfo.user = target.owner_name;
   }

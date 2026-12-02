@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/main/client_config.hpp>
+#include <duckdb/main/settings.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
@@ -34,11 +36,14 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/transaction.h"
+#include "pg/catalog/oids.h"
+#include "pg/connection_context.h"
 #include "runtime/runtime.h"
 #include "search/store.h"
 #include "search/task.h"
@@ -67,8 +72,53 @@ SearchEngine::SearchEngine(Runtime& runtime)
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = MaxAnnWorkersPerBuild(),
     },
-    _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())} {
+    _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())},
+    _merge_account{_build_workers.scheduler.CreateAccount(
+      duckdb::SchedulerClass::FOREGROUND)} {
   gInstance = this;
+}
+
+MergeContexts::Lease::Lease(MergeContexts& pool,
+                            const irs::MergeWorkers& workers)
+  : _pool{pool} {
+  {
+    absl::MutexLock lock{&pool._mutex};
+    if (!pool._idle.empty()) {
+      _idle = std::move(pool._idle.back());
+      pool._idle.pop_back();
+    }
+  }
+  if (!_idle.connection) {
+    _idle.connection =
+      MakeConnection(irs::DuckDBEngine::Instance().instance(),
+                     {.user = irs::StaticStrings::kDefaultUser,
+                      .role = pg::kRootUser});
+    auto& context = *_idle.connection->context;
+    duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
+      context, duckdb::SetScope::SESSION, duckdb::Value::BIGINT(0));
+    _idle.account = context.GetSchedulerAccount();
+  }
+  auto& context = **this;
+  context.ClearInterrupt();
+  context.SetSchedulerAccount(workers.account);
+  duckdb::ClientConfig::GetConfig(context).threads = workers.threads;
+}
+
+MergeContexts::Lease::~Lease() {
+  auto& context = **this;
+  context.SetSchedulerAccount(_idle.account);
+  duckdb::ClientConfig::GetConfig(context).threads.SetInvalid();
+  absl::MutexLock lock{&_pool._mutex};
+  if (!_pool._closed) {
+    _pool._idle.push_back(std::move(_idle));
+  }
+}
+
+void MergeContexts::Close() {
+  std::vector<Idle> idle;
+  absl::MutexLock lock{&_mutex};
+  _closed = true;
+  idle.swap(_idle);
 }
 
 void SearchEngine::ParallelSnapshot(size_t count,
@@ -92,16 +142,6 @@ const irs::Workers& ManualCompactionSlot::BuildWorkers() const noexcept {
   return GetSearchEngine().ManualWorkers();
 }
 
-const duckdb::shared_ptr<duckdb::DedicatedPool>& SearchEngine::MergePool() {
-  absl::call_once(_merge_pool_once, [this] {
-    _merge_pool = duckdb::TaskScheduler::GetScheduler(
-                    irs::DuckDBEngine::Instance().instance())
-                    .CreateDedicatedPool(
-                      static_cast<duckdb::idx_t>(MaxConcurrentCompactions()));
-  });
-  return _merge_pool;
-}
-
 void SearchEngine::Start() {
   _loops.Consume(MaintenanceLoop(_loops));
   StartSearchStorageTasks();
@@ -116,6 +156,7 @@ bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
+  _merges.Close();
 }
 
 void SearchEngine::StartTasks(const std::shared_ptr<Store>& store) {

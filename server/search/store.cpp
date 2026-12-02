@@ -45,6 +45,7 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/store/storage.hpp>
@@ -176,6 +177,15 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
                                     : std::span<const irs::FieldPatch>{});
   }
   return folded;
+}
+
+irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
+                             const irs::MergeWriter::FlushProgress& progress,
+                             const irs::Workers& workers,
+                             const irs::MergeWorkers& merge,
+                             bool presorted = true) {
+  const MergeContexts::Lease context{GetSearchEngine().Merges(), merge};
+  return merger.Flush(*context, id, progress, &workers, presorted);
 }
 
 }  // namespace
@@ -522,7 +532,7 @@ bool Store::RewriteDirtiest() {
   bool empty = false;
   const auto folded = CompactUnsafe(
     ClaimMaintenance(), fold, [] { return true; }, empty, options.get(),
-    BuildWorkers());
+    BuildWorkers(), GetSearchEngine().BackgroundMerges());
   return folded.res.ok() && !empty;
 }
 
@@ -543,8 +553,8 @@ bool Store::MergePiecesLocked(
   if (docs < field_options->row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    merger.SetPool(GetSearchEngine().MergePool());
-    written = merger.Flush(id, [] { return true; }, &BuildWorkers());
+    written = RunMerge(merger, id, [] { return true; }, BuildWorkers(),
+                       GetSearchEngine().BackgroundMerges());
     if (written.segment) {
       irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                             irs::SegmentFileNames(written.segment->Files()));
@@ -632,9 +642,9 @@ bool Store::WriteOutLocked() {
   irs::MergeWriter merger{_writes,
                           MergeOptions(field_options.get(), /*to_disk=*/true)};
   merger.Reset(views);
-  merger.SetPool(GetSearchEngine().MergePool());
-  auto written = merger.Flush(id, [] { return true; }, &BuildWorkers(),
-                              /*presorted=*/false);
+  auto written =
+    RunMerge(merger, id, [] { return true; }, BuildWorkers(),
+             GetSearchEngine().BackgroundMerges(), /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     irs::RemoveReleased(catalog::StorageFileSystem(), _root, *_released);
   }
@@ -799,7 +809,8 @@ void Store::RequestCleanup() noexcept {
 ResultWithTime Store::CompactUnsafe(
   utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
   const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-  const irs::IndexFieldOptions* field_options, const irs::Workers& workers) {
+  const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
+  const irs::MergeWorkers& merge) {
   empty_compaction = false;
   if (!maintenance) {
     return ResultWithTime{BackupInProgressError(), 0};
@@ -809,7 +820,7 @@ ResultWithTime Store::CompactUnsafe(
   };
   const auto begin = std::chrono::steady_clock::now();
   auto result = CompactUnsafeImpl(policy, interruptible, empty_compaction,
-                                  field_options, workers);
+                                  field_options, workers, merge);
   const auto time_ms = MillisSince(begin);
   if (result.ok() && empty_compaction && IsBackupActive()) {
     return ResultWithTime{BackupInProgressError(), time_ms};
@@ -821,7 +832,8 @@ ResultWithTime Store::CompactUnsafe(
 absl::Status Store::CompactUnsafeImpl(
   const irs::CompactionPolicy& policy,
   const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-  const irs::IndexFieldOptions* field_options, const irs::Workers& workers) {
+  const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
+  const irs::MergeWorkers& merge) {
   empty_compaction = false;
   _merges.fetch_add(1, std::memory_order_relaxed);
   absl::Cleanup counted = [this] {
@@ -856,8 +868,7 @@ absl::Status Store::CompactUnsafeImpl(
     irs::MergeWriter merger{_writes,
                             MergeOptions(field_options, /*to_disk=*/true)};
     merger.Reset(views);
-    merger.SetPool(GetSearchEngine().MergePool());
-    auto written = merger.Flush(id, progress, &workers);
+    auto written = RunMerge(merger, id, progress, workers, merge);
     if (!written.segment) {
       empty_compaction = true;
       return absl::OkStatus();
@@ -912,6 +923,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   GetSearchEngine().Maintenance().Enter(context).reset();
   WriteOut();
   const ManualCompactionSlot slot;
+  const auto merge = irs::MergeWorkersOf(context);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {
@@ -927,8 +939,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
     }
     std::vector<GroupCompaction> groups(buckets.size());
     irs::ParallelFor(irs::QueryWorkers(context), buckets.size(), [&](size_t b) {
-      groups[b] =
-        CompactGroup(context, buckets[b], progress, slot.BuildWorkers());
+      groups[b] = CompactGroup(context, buckets[b], progress,
+                               slot.BuildWorkers(), merge);
     });
     absl::Status status;
     bool merged = false;
@@ -959,8 +971,8 @@ void Store::AwaitPublished() const {
 
 Store::GroupCompaction Store::CompactGroup(
   duckdb::ClientContext& context, std::span<const uint64_t> ids,
-  const irs::MergeWriter::FlushProgress& progress,
-  const irs::Workers& workers) {
+  const irs::MergeWriter::FlushProgress& progress, const irs::Workers& workers,
+  const irs::MergeWorkers& merge) {
   GroupCompaction result;
   const irs::CompactionPolicy group =
     [ids, &result](irs::Compaction& candidates,
@@ -983,7 +995,7 @@ Store::GroupCompaction Store::CompactGroup(
     const auto field_options = CompactionOptions();
     result.status =
       CompactUnsafe(GetSearchEngine().Maintenance().Enter(context), group,
-                    progress, empty, field_options.get(), workers)
+                    progress, empty, field_options.get(), workers, merge)
         .res;
   } while (absl::IsUnavailable(result.status));
   result.merged = !empty;

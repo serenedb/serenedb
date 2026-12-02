@@ -28,7 +28,7 @@
 #include <span>
 #include <vector>
 
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <duckdb/main/client_context.hpp>
 
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/segment.hpp"
@@ -49,12 +49,12 @@ class MergeWriter : public util::Noncopyable {
 
   void Reset(std::span<const SegmentView> sources);
 
-  void SetPool(duckdb::shared_ptr<duckdb::DedicatedPool> pool) noexcept {
-    _pool = std::move(pool);
-  }
-
   WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
                        const Workers* workers = nullptr,
+                       bool presorted = true);
+
+  WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
+                       const FlushProgress& progress, const Workers* workers,
                        bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);
@@ -73,7 +73,6 @@ class MergeWriter : public util::Noncopyable {
   std::shared_ptr<const SegmentDirectory> _directory;
   MergeDocMap _readers{{IResourceManager::gNoop}};
   SegmentWriterOptions _options;
-  duckdb::shared_ptr<duckdb::DedicatedPool> _pool;
 };
 
 }  // namespace irs

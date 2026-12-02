@@ -817,11 +817,21 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   if (workers) {
     options.workers = workers;
   }
-  auto pool = _pool ? _pool
-                    : duckdb::TaskScheduler::GetScheduler(_directory->Db())
-                        .CreateDedicatedPool(1);
-  return MergeSegments(_directory, id, _readers, options, std::move(pool),
-                       progress, nullptr, presorted);
+  return MergeSegments(
+    _directory, id, _readers, options,
+    duckdb::TaskScheduler::GetScheduler(_directory->Db()).CreateDedicatedPool(1),
+    progress, nullptr, presorted);
+}
+
+WrittenSegment MergeWriter::Flush(duckdb::ClientContext& context, uint64_t id,
+                                  const FlushProgress& progress,
+                                  const Workers* workers, bool presorted) {
+  auto options = _options;
+  if (workers) {
+    options.workers = workers;
+  }
+  return MergeSegments(context, _directory, id, _readers, options, progress,
+                       nullptr, presorted);
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {

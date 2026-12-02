@@ -20,6 +20,9 @@
 
 #include <gtest/gtest.h>
 
+#include <duckdb/main/client_context.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
 
 #include "runtime/runtime.h"
@@ -83,6 +86,32 @@ TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
   for (; busy != 0; --busy) {
     engine.ReleaseCompaction();
   }
+}
+
+TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
+  Runtime runtime{1};
+  SearchEngine engine{runtime};
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
+    irs::DuckDBEngine::Instance().instance());
+  auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
+  const duckdb::ClientContext* leased = nullptr;
+  {
+    const MergeContexts::Lease merge{
+      engine.Merges(),
+      {.scheduler = scheduler, .account = session, .threads = 1}};
+    leased = &*merge;
+    EXPECT_EQ((*merge).GetSchedulerAccount(), session);
+    EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge), 1U);
+    (*merge).Interrupt();
+  }
+  EXPECT_EQ(session.use_count(), 1);
+  const auto background = engine.BackgroundMerges();
+  const MergeContexts::Lease merge{engine.Merges(), background};
+  EXPECT_EQ(&*merge, leased);
+  EXPECT_FALSE((*merge).InterruptPending());
+  EXPECT_EQ((*merge).GetSchedulerAccount(), background.account);
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge),
+            scheduler.NumberOfThreads());
 }
 
 }  // namespace

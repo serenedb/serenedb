@@ -36,6 +36,7 @@
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/keyword_helper.hpp>
 #include <duckdb/planner/binder.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -240,6 +241,7 @@ void CompactInvertedStorage(search::Store& inverted,
     return !context.InterruptPending();
   };
   const search::ManualCompactionSlot slot;
+  const auto merge = irs::MergeWorkersOf(context);
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
@@ -260,7 +262,8 @@ void CompactInvertedStorage(search::Store& inverted,
       res = inverted
               .CompactUnsafe(
                 search::GetSearchEngine().Maintenance().Enter(context), policy,
-                tick, empty_compaction, &field_options, slot.BuildWorkers())
+                tick, empty_compaction, &field_options, slot.BuildWorkers(),
+                merge)
               .res;
     } while (absl::IsUnavailable(res));
     context.InterruptCheck();

@@ -21,16 +21,21 @@
 
 #pragma once
 
-#include <absl/base/call_once.h>
+#include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <duckdb/main/client_context.hpp>
+#include <duckdb/main/connection.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/index/merge/merge_workers.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
+#include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
 #include "utils/drain_gate.h"
@@ -46,6 +51,38 @@ class Store;
 class SearchEngine;
 
 const irs::Workers& BuildWorkers();
+
+class MergeContexts final {
+  struct Idle {
+    duckdb::unique_ptr<duckdb::Connection> connection;
+    duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  };
+
+ public:
+  class [[nodiscard]] Lease {
+   public:
+    Lease(MergeContexts& pool, const irs::MergeWorkers& workers);
+    ~Lease();
+
+    Lease(const Lease&) = delete;
+    Lease& operator=(const Lease&) = delete;
+
+    duckdb::ClientContext& operator*() const noexcept {
+      return *_idle.connection->context;
+    }
+
+   private:
+    MergeContexts& _pool;
+    Idle _idle;
+  };
+
+  void Close();
+
+ private:
+  absl::Mutex _mutex;
+  std::vector<Idle> _idle ABSL_GUARDED_BY(_mutex);
+  bool _closed ABSL_GUARDED_BY(_mutex) = false;
+};
 
 class SearchEngine final {
  public:
@@ -122,15 +159,22 @@ class SearchEngine final {
   bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
   utils::DrainGate& Maintenance() noexcept { return _maintenance; }
 
-  const duckdb::shared_ptr<duckdb::DedicatedPool>& MergePool();
+  irs::MergeWorkers BackgroundMerges() const noexcept {
+    return {
+      .scheduler = _build_workers.scheduler,
+      .account = _merge_account,
+      .threads = _build_workers.scheduler.NumberOfThreads(),
+    };
+  }
+  MergeContexts& Merges() noexcept { return _merges; }
 
  private:
   Runtime& _runtime;
   irs::Workers _build_workers;
   irs::Workers _manual_workers;
+  duckdb::shared_ptr<duckdb::SchedulerAccount> _merge_account;
+  MergeContexts _merges;
   utils::DrainGate _maintenance;
-  absl::once_flag _merge_pool_once;
-  duckdb::shared_ptr<duckdb::DedicatedPool> _merge_pool;
   std::atomic<int> _running_compactions{0};
   // Live loop futures plus one baseline token held for the engine's lifetime:
   // loops come and go with CREATE/DROP, and a transient zero would complete the

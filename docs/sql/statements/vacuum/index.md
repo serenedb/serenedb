@@ -51,7 +51,7 @@ A committed `INSERT`, `UPDATE` or `DELETE` is visible to every snapshot taken af
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_008" />
 
-Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../indexes/inverted/maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time.
+Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../indexes/inverted/maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time. Each merge uses at most `threads` CPU cores and shares them with the session's other work; cancelling the statement or reaching `statement_timeout` stops the merges in progress, and the groups merged before that keep their merged segments.
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_011" />
 

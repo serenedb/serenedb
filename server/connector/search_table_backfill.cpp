@@ -134,16 +134,18 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
     }
   }
   if (kept != irs::SegmentPart::Columns) {
+    irs::containers::FlatHashSet<ColumnId> written{target.column_ids.begin(),
+                                                   target.column_ids.end()};
+    written.insert(target.added_ids.begin(), target.added_ids.end());
     for (const auto column : config.table_columns) {
-      if (!absl::c_linear_search(target.column_ids, column) &&
-          !absl::c_linear_search(target.added_ids, column)) {
+      if (!written.contains(column)) {
         plan.carried.push_back(column);
       }
     }
   }
   if (kept == irs::SegmentPart::Index) {
     for (const auto column : StoredColumns(config)) {
-      if (!absl::c_linear_search(config.table_columns, column)) {
+      if (!config.table_columns.contains(column)) {
         plan.carried.push_back(column);
       }
     }

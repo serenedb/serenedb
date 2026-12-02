@@ -20,17 +20,24 @@
 
 #pragma once
 
+#include <duckdb/formats/row_input.hpp>
 #include <duckdb/function/copy_function.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <memory>
 #include <string>
 
 #include "pg/copy_in_batches.h"
 
 namespace sdb::connector {
 
+std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
+  duckdb::ClientContext& context, const std::string& path);
+
+double CopyFromProgress(const duckdb::GlobalTableFunctionState& state);
+
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
-  duckdb::ClientContext& context, const std::string& path,
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::ScanFile> file,
   pg::CopyInTarget target);
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(

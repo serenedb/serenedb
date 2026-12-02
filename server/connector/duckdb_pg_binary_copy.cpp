@@ -38,6 +38,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -134,9 +135,21 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   std::string source;
   duckdb::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
+  duckdb::idx_t file_size = 0;
+
+  std::unique_ptr<duckdb::ScanFile> TakeFile() const {
+    std::lock_guard guard{file_lock};
+    return std::move(file);
+  }
 
   duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<ReadPgBinaryBindData>(*this);
+    auto result = duckdb::make_uniq<ReadPgBinaryBindData>();
+    result->path = path;
+    result->source = source;
+    result->types = types;
+    result->names = names;
+    result->file_size = file_size;
+    return result;
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -144,6 +157,9 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
     return path == o.path && source == o.source && types == o.types &&
            names == o.names;
   }
+
+  mutable std::mutex file_lock;
+  mutable std::unique_ptr<duckdb::ScanFile> file;
 };
 
 duckdb::unique_ptr<duckdb::FunctionData> BindRead(
@@ -175,13 +191,22 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
   result->source = file_input.copy_rules
                      ? absl::StrCat("COPY ", file_input.copy_rules->table)
                      : absl::StrCat("read_pg_binary '", result->path, "'");
+  auto file = OpenCopyFromFile(context, result->path);
+  result->file_size = file->FileSize();
+  if (!file_input.schema_only || file->Stream()) {
+    result->file = std::move(file);
+  }
   return result;
 }
 
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
-  return InitCopyFromGlobal(context, bind.path,
+  auto file = bind.TakeFile();
+  if (!file) {
+    file = OpenCopyFromFile(context, bind.path);
+  }
+  return InitCopyFromGlobal(context, std::move(file),
                             pg::CopyInTarget{
                               .source = bind.source,
                               .types = {bind.types.begin(), bind.types.end()},
@@ -201,6 +226,16 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
     });
   single.projection_pushdown = true;
   single.filter_pushdown = true;
+  single.cardinality = [](duckdb::ClientContext&,
+                          const duckdb::FunctionData* bind_data) {
+    const auto& bind = bind_data->Cast<ReadPgBinaryBindData>();
+    return duckdb::EstimateRows(bind.file_size, 2 + bind.types.size() * 12);
+  };
+  single.table_scan_progress =
+    [](duckdb::ClientContext&, const duckdb::FunctionData*,
+       const duckdb::GlobalTableFunctionState* state) {
+      return state ? CopyFromProgress(*state) : 0.0;
+    };
   duckdb::TableFunctionMultiFileSettings settings;
   settings.reader_type = "PostgreSQL binary";
   settings.claim_batch = ClaimCopyFromRange;

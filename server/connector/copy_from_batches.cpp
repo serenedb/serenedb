@@ -170,17 +170,13 @@ struct BinaryWalk {
 class BinaryRanges {
  public:
   static std::unique_ptr<BinaryRanges> Open(
-    duckdb::ClientContext& context, const std::string& path,
+    duckdb::ClientContext& context, std::unique_ptr<duckdb::ScanFile> file,
     std::span<const duckdb::LogicalType> types) {
-    duckdb::CSVReaderOptions options;
-    const duckdb::OpenFileInfo info{path};
-    auto manager =
-      duckdb::CSVBufferManager::Open(context, options, info, false);
-    auto file =
-      std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
     return std::unique_ptr<BinaryRanges>{
       new BinaryRanges{context, std::move(file), types}};
   }
+
+  double Progress() const { return _file->Progress(); }
 
   ~BinaryRanges() { _walker.CancelAndDrain(); }
 
@@ -655,10 +651,22 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
 
 }  // namespace
 
+std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
+  duckdb::ClientContext& context, const std::string& path) {
+  duckdb::CSVReaderOptions options;
+  const duckdb::OpenFileInfo info{path};
+  auto manager = duckdb::CSVBufferManager::Open(context, options, info, false);
+  return std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
+}
+
+double CopyFromProgress(const duckdb::GlobalTableFunctionState& state) {
+  return 100.0 * state.Cast<CopyFromGlobalState>().ranges->Progress();
+}
+
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
-  duckdb::ClientContext& context, const std::string& path,
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::ScanFile> file,
   pg::CopyInTarget target) {
-  auto ranges = BinaryRanges::Open(context, path, target.types);
+  auto ranges = BinaryRanges::Open(context, std::move(file), target.types);
   return duckdb::make_uniq<CopyFromGlobalState>(context, std::move(ranges),
                                                 std::move(target));
 }

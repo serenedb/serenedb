@@ -46,10 +46,10 @@ std::string_view StatusCodeName(StatusCode code);
 
 std::string_view TemporalityName(AggregationTemporality temporality);
 
-std::string EventsToJson(const duckdb::ArenaList<SpanEvent>& events);
+std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events);
 
-std::string LinksToJson(const duckdb::ArenaList<SpanLink>& links);
+std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links);
 
-std::string ExemplarsToJson(const duckdb::ArenaList<Exemplar>& exemplars);
+std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars);
 
 }  // namespace sdb::otel

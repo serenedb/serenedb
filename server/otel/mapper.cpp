@@ -247,7 +247,7 @@ std::string_view TemporalityName(AggregationTemporality temporality) {
   return "Unspecified";
 }
 
-std::string EventsToJson(const duckdb::ArenaList<SpanEvent>& events) {
+std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events) {
   std::vector<EventJson> items;
   items.reserve(events.size());
   for (const auto& event : events) {
@@ -259,7 +259,7 @@ std::string EventsToJson(const duckdb::ArenaList<SpanEvent>& events) {
   return ToJson(items);
 }
 
-std::string LinksToJson(const duckdb::ArenaList<SpanLink>& links) {
+std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links) {
   std::vector<LinkJson> items;
   items.reserve(links.size());
   for (const auto& link : links) {
@@ -271,7 +271,7 @@ std::string LinksToJson(const duckdb::ArenaList<SpanLink>& links) {
   return ToJson(items);
 }
 
-std::string ExemplarsToJson(const duckdb::ArenaList<Exemplar>& exemplars) {
+std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars) {
   std::vector<ExemplarJson> items;
   items.reserve(exemplars.size());
   for (const auto& exemplar : exemplars) {

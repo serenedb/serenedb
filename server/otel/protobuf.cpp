@@ -59,7 +59,7 @@ std::string_view ReadHexId(ProtobufReader& reader, ValueArena& arena) {
 }
 
 template<typename T, typename Packed, typename Single>
-void ReadRepeated(ProtobufReader& reader, duckdb::ArenaList<T>& out,
+void ReadRepeated(ProtobufReader& reader, duckdb::ArenaSpan<T>& out,
                   ValueArena& arena, Packed packed, Single single) {
   if (reader.WireType() == duckdb::ProtobufWireType::LENGTH_DELIMITED) {
     const auto items = packed(reader);
@@ -72,21 +72,21 @@ void ReadRepeated(ProtobufReader& reader, duckdb::ArenaList<T>& out,
   arena.Append(out) = single(reader);
 }
 
-void ReadUint64s(ProtobufReader& reader, duckdb::ArenaList<uint64_t>& out,
+void ReadUint64s(ProtobufReader& reader, duckdb::ArenaSpan<uint64_t>& out,
                  ValueArena& arena) {
   ReadRepeated(
     reader, out, arena, [](ProtobufReader& r) { return r.ReadPackedUint64(); },
     [](ProtobufReader& r) { return r.ReadUint64(); });
 }
 
-void ReadFixed64s(ProtobufReader& reader, duckdb::ArenaList<uint64_t>& out,
+void ReadFixed64s(ProtobufReader& reader, duckdb::ArenaSpan<uint64_t>& out,
                   ValueArena& arena) {
   ReadRepeated(
     reader, out, arena, [](ProtobufReader& r) { return r.ReadPackedFixed64(); },
     [](ProtobufReader& r) { return r.ReadFixed64(); });
 }
 
-void ReadDoubles(ProtobufReader& reader, duckdb::ArenaList<double>& out,
+void ReadDoubles(ProtobufReader& reader, duckdb::ArenaSpan<double>& out,
                  ValueArena& arena) {
   ReadRepeated(
     reader, out, arena, [](ProtobufReader& r) { return r.ReadPackedDouble(); },
@@ -97,7 +97,7 @@ void ReadDoubles(ProtobufReader& reader, duckdb::ArenaList<double>& out,
 // list does not move and what its elements point to stays in decode order.
 template<typename T>
 void ReserveFields(ProtobufReader reader, uint32_t tag,
-                   duckdb::ArenaList<T>& list, ValueArena& arena) {
+                   duckdb::ArenaSpan<T>& list, ValueArena& arena) {
   size_t count = 0;
   while (reader.Next()) {
     count += reader.Tag() == tag;
@@ -616,7 +616,7 @@ void DecodeSummaryDataPoint(ProtobufReader reader, SummaryDataPoint& out,
 }
 
 template<typename Point, typename DecodeOne>
-void DecodePoints(ProtobufReader reader, duckdb::ArenaList<Point>& points,
+void DecodePoints(ProtobufReader reader, duckdb::ArenaSpan<Point>& points,
                   AggregationTemporality* temporality, bool* is_monotonic,
                   ValueArena& arena, DecodeOne decode_one) {
   ReserveFields(reader, Tag(MetricShapeTag::DataPoints), points, arena);

@@ -241,7 +241,7 @@ void SerdeRead(Context ctx, HexId<HexLength>& out) {
 }
 
 template<ProtoJsonContext Context, typename T>
-void SerdeRead(Context ctx, duckdb::ArenaList<T>& out) {
+void SerdeRead(Context ctx, duckdb::ArenaSpan<T>& out) {
   ctx.io().ForEachListElement(
     [&] { ReadField(ctx, ctx.arg().arena->Append(out)); });
 }

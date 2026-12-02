@@ -219,10 +219,14 @@ constexpr ColArm kNumArms[] = {
   {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
   {"dict_zstd", COMPRESSION_DICT_ZSTD, 0},
   {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
+  {"best_speed", COMPRESSION_BEST_SPEED, 0},
+  {"best_size", COMPRESSION_BEST_SIZE, 0},
 };
 
 constexpr ColArm kColArms[] = {
   {"auto", COMPRESSION_AUTO, 0},
+  {"best_speed", COMPRESSION_BEST_SPEED, 0},
+  {"best_size", COMPRESSION_BEST_SIZE, 0},
   {"dict_fsst", COMPRESSION_DICT_FSST, 0},
   {"fsst", COMPRESSION_FSST, 0},
   {"dict_fsst_plus", COMPRESSION_COL_DICT_FSST_PLUS, 0},

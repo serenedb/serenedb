@@ -47,23 +47,6 @@ const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
                                                                 : kSpeed;
 }
 
-struct NumberMemo final : State {
-  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
-  preset::AutoMemo memo;
-  preset::FloatMemo floats;
-};
-
-NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
-  auto* memo = dynamic_cast<NumberMemo*>(data.tuning.model.get());
-  if (memo == nullptr || memo->type != codec.type) {
-    auto fresh = std::make_shared<NumberMemo>();
-    fresh->type = codec.type;
-    memo = fresh.get();
-    data.tuning.model = std::move(fresh);
-  }
-  return *memo;
-}
-
 template<typename T, typename V>
 void GatherValues(const WriteRows& rows, std::vector<V>& values,
                   duckdb::BaseStatistics& stats) {
@@ -124,7 +107,6 @@ void GatherValues(const WriteRows& rows, std::vector<V>& values,
 
 template<typename T>
 bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
-  auto& memo = MemoOf(codec, data);
   std::shared_ptr<State> local;
   auto& scratch = preset::ScratchOf(data, local);
   auto& values = scratch.numbers;
@@ -133,8 +115,7 @@ bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
-  preset::EncodeIntsAuto(values, ParamsOf(codec.type), scratch.ints, bytes,
-                         nullptr, &memo.memo);
+  preset::EncodeIntsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;
 }
@@ -145,7 +126,6 @@ constexpr CompressionFunction kCompress{
 };
 
 bool CompressDouble(const Codec& codec, ColumnDataCheckpointData& data) {
-  auto& memo = MemoOf(codec, data);
   std::shared_ptr<State> local;
   auto& scratch = preset::ScratchOf(data, local);
   auto& values = scratch.doubles;
@@ -154,8 +134,7 @@ bool CompressDouble(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
-  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes,
-                           nullptr, &memo.floats);
+  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;
 }

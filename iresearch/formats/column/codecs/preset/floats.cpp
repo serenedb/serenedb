@@ -545,18 +545,8 @@ AutoEstimate Scaled(AutoEstimate e, double factor) {
   return {e.bytes * factor, e.ns * factor, e.access};
 }
 
-AutoMemo* StreamMemo(FloatMemo* memo, bool main, size_t& stream) {
-  if (memo == nullptr) {
-    return nullptr;
-  }
-  if (main) {
-    return &memo->main;
-  }
-  return stream < memo->streams.size() ? &memo->streams[stream++] : nullptr;
-}
-
 FBlock EncodeAuto(std::span<const double> values, const AutoParams& params,
-                  AutoScratch& scratch, AutoChoice& choice, FloatMemo* memo) {
+                  AutoScratch& scratch, AutoChoice& choice) {
   const auto flat = params.Flat();
   const AutoParams screen{params.lambda, 0, {0}, params.direct, params.plain};
   const auto n = static_cast<double>(values.size());
@@ -725,13 +715,11 @@ FBlock EncodeAuto(std::span<const double> values, const AutoParams& params,
       pick.cost *= factor;
     }
   }
-  size_t stream = 0;
   const Writer write = [&](std::span<const int64_t> v, std::string* pick,
                            bool paged) {
     std::string out;
     AutoChoice inner;
-    EncodeIntsAuto(v, paged ? params : flat, scratch, out, &inner,
-                   StreamMemo(memo, pick != nullptr, stream));
+    EncodeIntsAuto(v, paged ? params : flat, scratch, out, &inner);
     if (pick != nullptr) {
       *pick = inner.name;
     }
@@ -1051,65 +1039,12 @@ void FloatReader::Gather(std::span<const uint32_t> rows,
   }
 }
 
-FBlock EncodeKind(FKind kind, std::span<const double> values,
-                  const AutoParams& params, AutoScratch& scratch,
-                  FloatMemo* memo) {
-  const auto flat = params.Flat();
-  size_t stream = 0;
-  const Writer write = [&](std::span<const int64_t> v, std::string* pick,
-                           bool paged) {
-    std::string out;
-    AutoChoice inner;
-    scratch.plans.clear();
-    EncodeIntsAuto(v, paged ? params : flat, scratch, out, &inner,
-                   StreamMemo(memo, pick != nullptr, stream));
-    if (pick != nullptr) {
-      *pick = inner.name;
-    }
-    return out;
-  };
-  switch (kind) {
-    case FKind::Bits:
-      return WriteBits(Keys(values), write);
-    case FKind::Alp:
-      return WriteAlp(MaterializeAlp(values), write);
-    case FKind::Mult:
-      return WriteMult(MaterializeMult(values, ChooseBase(values)), write);
-    case FKind::Dict:
-      return WriteDict(MaterializeDict(Keys(values)), write);
-  }
-  return {};
-}
-
 void EncodeFloatsAuto(std::span<const double> values, const AutoParams& params,
                       AutoScratch& scratch, std::string& out,
-                      AutoChoice* choice, FloatMemo* memo) {
-  constexpr uint32_t kMemoReuses = 15;
-  constexpr double kMemoSlack = 1.1;
+                      AutoChoice* choice) {
   AutoChoice local;
   auto& picked = choice != nullptr ? *choice : local;
-  const auto rows = static_cast<double>(values.size());
-  if (memo != nullptr && memo->valid && memo->reuses < kMemoReuses &&
-      !values.empty()) {
-    const auto kind = static_cast<FKind>(memo->kind);
-    auto block = EncodeKind(kind, values, params, scratch, memo);
-    if (static_cast<double>(block.bytes.size()) / rows <=
-        memo->bytes_per_row * kMemoSlack + 1.0 / 64) {
-      out += block.bytes;
-      ++memo->reuses;
-      picked.name = std::string{FKindName(kind)} + "." + block.pick;
-      picked.actual = static_cast<double>(block.bytes.size());
-      return;
-    }
-  }
-  const auto block = EncodeAuto(values, params, scratch, picked, memo);
-  out += block.bytes;
-  if (memo != nullptr && !values.empty()) {
-    memo->valid = true;
-    memo->kind = static_cast<uint8_t>(block.kind);
-    memo->reuses = 0;
-    memo->bytes_per_row = static_cast<double>(block.bytes.size()) / rows;
-  }
+  out += EncodeAuto(values, params, scratch, picked).bytes;
 }
 
 std::string DescribeFloats(const uint8_t* in) {

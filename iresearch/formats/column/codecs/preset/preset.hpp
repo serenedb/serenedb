@@ -79,19 +79,17 @@ struct AutoPlan {
   std::vector<AutoPick> picks;
 };
 
+struct AutoProfile;
+
 struct AutoScratch {
   std::vector<int64_t> runs;
-  std::vector<int64_t> literals;
   std::vector<int64_t> dict;
   std::vector<uint64_t> lengths;
-  std::vector<uint64_t> sample;
-  std::vector<uint64_t> lows;
-  std::vector<uint64_t> highs;
   std::vector<uint64_t> bitmap;
   std::vector<uint64_t> rows;
-  std::vector<uint64_t> derived;
   std::vector<AutoPlan> plans;
   std::vector<int64_t> sampled;
+  std::shared_ptr<AutoProfile> profile;
 };
 
 struct AutoParams {
@@ -120,24 +118,9 @@ struct AutoChoice {
 
 std::string DescribeInts(const uint8_t* in);
 
-struct AutoMemo {
-  bool valid = false;
-  uint8_t kind = 0;
-  uint8_t first = 0;
-  uint8_t second = 0;
-  uint8_t values = 0;
-  uint8_t frame = 0;
-  uint32_t page = 0;
-  AutoEstimate est;
-  double bytes_per_row = 0;
-  uint32_t reuses = 0;
-  uint8_t span_bits = 0;
-  uint8_t run_bits = 0;
-};
-
 void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     AutoScratch& scratch, std::string& out,
-                    AutoChoice* choice = nullptr, AutoMemo* memo = nullptr);
+                    AutoChoice* choice = nullptr);
 AutoEstimate EstimateIntsAuto(std::span<const int64_t> values,
                               const AutoParams& params, AutoScratch& scratch);
 double DistinctInts(std::span<const int64_t> values, AutoScratch& scratch);
@@ -240,8 +223,6 @@ struct BinsEstimate {
   size_t bins = 0;
 };
 
-BinsEstimate EstimateBins(std::span<uint64_t> sample, uint64_t count,
-                          uint64_t outliers = 0, unsigned width = 0);
 uint64_t BitpackSize(std::span<const uint64_t> lows,
                      std::span<const uint64_t> highs, uint64_t count);
 const uint8_t* GatherLeaf(const uint8_t* in, std::span<const uint32_t> rows,
@@ -452,18 +433,9 @@ class IntReader {
   uint64_t _rle_end = 0;
 };
 
-struct FloatMemo {
-  bool valid = false;
-  uint8_t kind = 0;
-  uint32_t reuses = 0;
-  double bytes_per_row = 0;
-  AutoMemo main;
-  std::array<AutoMemo, 3> streams;
-};
-
 void EncodeFloatsAuto(std::span<const double> values, const AutoParams& params,
                       AutoScratch& scratch, std::string& out,
-                      AutoChoice* choice = nullptr, FloatMemo* memo = nullptr);
+                      AutoChoice* choice = nullptr);
 std::string DescribeFloats(const uint8_t* in);
 
 class FloatReader {

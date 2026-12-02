@@ -283,24 +283,33 @@ struct Miniblocks {
   }
 };
 
-void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
-  PutVarint(out, latents.size());
-  if (latents.empty()) {
+template<typename Get>
+void EncodeBitpackOf(size_t count, Get get, std::string& out) {
+  PutVarint(out, count);
+  if (count == 0) {
     return;
   }
-  const auto min = *absl::c_min_element(latents);
-  PutVarint(out, min);
-  const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
+  const auto minis = (count + kMiniblock - 1) / kMiniblock;
   std::vector<uint64_t> lows(minis);
   std::vector<uint8_t> widths(minis);
-  uint64_t top = 0;
+  auto min = std::numeric_limits<uint64_t>::max();
   for (size_t m = 0; m < minis; ++m) {
     const auto begin = m * kMiniblock;
-    const auto part = latents.subspan(
-      begin, std::min<size_t>(kMiniblock, latents.size() - begin));
-    const auto [lo, hi] = std::ranges::minmax(part);
+    const auto end = std::min<size_t>(count, begin + kMiniblock);
+    auto lo = std::numeric_limits<uint64_t>::max();
+    uint64_t hi = 0;
+    for (auto i = begin; i < end; ++i) {
+      const auto x = get(i);
+      lo = std::min(lo, x);
+      hi = std::max(hi, x);
+    }
     lows[m] = lo;
     widths[m] = static_cast<uint8_t>(PackedWidth(hi - lo));
+    min = std::min(min, lo);
+  }
+  PutVarint(out, min);
+  uint64_t top = 0;
+  for (const auto lo : lows) {
     top = std::max(top, lo - min);
   }
   out.append(reinterpret_cast<const char*>(widths.data()), minis);
@@ -316,9 +325,10 @@ void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
   std::array<uint64_t, kMiniblock> buf;
   for (size_t m = 0; m < minis; ++m) {
     const auto begin = m * kMiniblock;
-    const auto n = std::min<size_t>(kMiniblock, latents.size() - begin);
+    const auto n = std::min<size_t>(kMiniblock, count - begin);
+    const auto lo = lows[m];
     for (size_t j = 0; j < n; ++j) {
-      buf[j] = latents[begin + j] - lows[m];
+      buf[j] = get(begin + j) - lo;
     }
     const auto bytes =
       duckdb::BitpackingPrimitives::GetRequiredSize(n, widths[m]);
@@ -329,6 +339,10 @@ void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
       widths[m]);
   }
   out.append(kPadding, '\0');
+}
+
+void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
+  EncodeBitpackOf(latents.size(), [&](size_t i) { return latents[i]; }, out);
 }
 
 template<typename T>
@@ -361,16 +375,12 @@ size_t DecodeBitpack(const uint8_t* in, std::span<T> latents, uint64_t offset,
   return static_cast<size_t>(p + kPadding - in);
 }
 
-unsigned PatchedWidth(std::span<const uint64_t> latents, uint64_t min) {
-  std::array<uint64_t, 65> hist{};
-  for (const auto v : latents) {
-    ++hist[BitWidth(v - min)];
-  }
+unsigned PatchedWidth(const std::array<uint64_t, 65>& hist, size_t count) {
   unsigned top = 64;
   while (top > 0 && hist[top] == 0) {
     --top;
   }
-  const auto n = static_cast<double>(latents.size());
+  const auto n = static_cast<double>(count);
   const auto row_bits = static_cast<double>(BitWidth(kMiniblock - 1));
   double best = n * top;
   unsigned width = top;
@@ -394,25 +404,46 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
     return;
   }
   const auto min = *absl::c_min_element(latents);
-  const auto width = PatchedWidth(latents, min);
+  std::array<std::array<uint64_t, 65>, 4> hists{};
+  const auto n = latents.size();
+  size_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    ++hists[0][BitWidth(latents[i] - min)];
+    ++hists[1][BitWidth(latents[i + 1] - min)];
+    ++hists[2][BitWidth(latents[i + 2] - min)];
+    ++hists[3][BitWidth(latents[i + 3] - min)];
+  }
+  for (; i < n; ++i) {
+    ++hists[0][BitWidth(latents[i] - min)];
+  }
+  std::array<uint64_t, 65> hist{};
+  for (size_t w = 0; w < hist.size(); ++w) {
+    hist[w] = hists[0][w] + hists[1][w] + hists[2][w] + hists[3][w];
+  }
+  const auto width = PatchedWidth(hist, n);
+  uint64_t exceptions = 0;
+  for (auto w = width + 1; w < hist.size(); ++w) {
+    exceptions += hist[w];
+  }
   PutVarint(out, min);
   out.push_back(static_cast<char>(width));
-  std::vector<uint64_t> lows(latents.size());
-  std::vector<uint64_t> rows;
-  std::vector<uint64_t> highs;
-  for (size_t i = 0; i < latents.size(); ++i) {
-    const auto v = latents[i] - min;
-    lows[i] = LowBits(v, width);
-    if (width < 64 && (v >> width) != 0) {
-      rows.push_back(i);
-      highs.push_back(v >> width);
-    }
-  }
-  PutVarint(out, rows.size());
-  EncodeBitpack(lows, out);
-  if (rows.empty()) {
+  PutVarint(out, exceptions);
+  const auto mask = width >= 64 ? ~uint64_t{0} : (uint64_t{1} << width) - 1;
+  EncodeBitpackOf(n, [&](size_t k) { return (latents[k] - min) & mask; }, out);
+  if (exceptions == 0) {
     return;
   }
+  std::vector<uint64_t> rows(exceptions + 1);
+  std::vector<uint64_t> highs(exceptions + 1);
+  size_t found = 0;
+  for (size_t k = 0; k < n; ++k) {
+    const auto high = (latents[k] - min) >> width;
+    rows[found] = k;
+    highs[found] = high;
+    found += high != 0 ? 1 : 0;
+  }
+  rows.resize(found);
+  highs.resize(found);
   const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
   std::vector<uint64_t> counts(minis, 0);
   for (const auto row : rows) {
@@ -2199,59 +2230,6 @@ void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
       EncodePatched(latents, out);
       break;
   }
-}
-
-BinsEstimate EstimateBins(std::span<uint64_t> sample, uint64_t count,
-                          uint64_t outliers, unsigned width) {
-  BinsEstimate e;
-  const double head = 1 + VarintSize(count);
-  if (sample.empty() || count == 0) {
-    e.huf = e.fse = head;
-    return e;
-  }
-  SortSample(sample);
-  const auto s = static_cast<double>(sample.size());
-  const auto n = static_cast<double>(count);
-  auto bins = BuildBins(sample, n / s);
-  double offsets = 0;
-  double huf = 0;
-  double fse = 0;
-  double table = VarintSize(bins.size());
-  uint64_t prev = 0;
-  const auto hidden = bins.size() == 1 && bins[0].width == 0 && outliers != 0
-                        ? std::min(static_cast<double>(outliers), n / 2)
-                        : 0.0;
-  for (const auto& bin : bins) {
-    const auto p = (static_cast<double>(bin.count) / s) * (1 - hidden / n);
-    offsets += p * n * bin.width;
-    huf += p * n * std::clamp(std::round(-std::log2(p)), 1.0, 11.0);
-    fse += p * n * std::min(-std::log2(p), 12.0);
-    table += VarintSize(bin.lower - prev) + 1;
-    prev = bin.lower;
-  }
-  if (hidden != 0) {
-    const auto p = hidden / n;
-    offsets += hidden * width;
-    huf += hidden * std::clamp(std::round(-std::log2(p)), 1.0, 11.0);
-    fse += hidden * std::min(-std::log2(p), 12.0);
-    table += 10;
-    bins.push_back({});
-  }
-  e.bins = bins.size();
-  const auto base =
-    head + table + std::ceil(offsets / 64) * 8 + static_cast<double>(kPadding);
-  if (bins.size() == 1) {
-    e.huf = e.fse = base;
-    return e;
-  }
-  const auto raw = n + 1 + VarintSize(count);
-  const auto ids = [&](double bits, double table_bytes) {
-    return std::min(raw, 2 + 2 * VarintSize(count) + bits / 8 + table_bytes);
-  };
-  const auto symbols = static_cast<double>(bins.size());
-  e.huf = base + ids(huf, 6 + symbols / 2);
-  e.fse = base + ids(fse, 4 + symbols * 0.6);
-  return e;
 }
 
 const uint8_t* GatherLeaf(const uint8_t* in, std::span<const uint32_t> rows,

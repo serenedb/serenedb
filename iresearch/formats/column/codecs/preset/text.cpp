@@ -255,7 +255,6 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
                       const irs::codecs::text::onpair::Codec* shared = nullptr,
                       const RlzReference* rlz = nullptr,
                       duckdb_fsst_encoder_t* fsst = nullptr,
-                      AutoMemo* offsets_memo = nullptr,
                       DictionaryScratch* scratch = nullptr) {
   DictionaryScratch local;
   auto& s = scratch != nullptr ? *scratch : local;
@@ -291,7 +290,7 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
     }
     s.leaf.clear();
     s.ints.plans.clear();
-    EncodeIntsAuto(offsets, kSpeedInts, s.ints, s.leaf, nullptr, offsets_memo);
+    EncodeIntsAuto(offsets, kSpeedInts, s.ints, s.leaf);
     PutBlob(out, s.leaf);
   };
   const bool paged_tokens =
@@ -1674,7 +1673,7 @@ void DecodeMtf(const uint8_t* p, std::span<uint64_t> codes,
 // within 3%, else the smallest of Huffman bins and MtfRuns.
 std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
                              uint64_t next_new, std::string& out,
-                             AutoMemo* memo = nullptr) {
+                             AutoScratch* ints_scratch = nullptr) {
   if (c.codes == Codes::SpeedAuto || c.codes == Codes::SpeedInts ||
       c.codes == Codes::SizeInts) {
     std::vector<uint64_t> positions;
@@ -1710,11 +1709,13 @@ std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
     static thread_local std::string ints_name;
     if (c.codes == Codes::SpeedInts || c.codes == Codes::SizeInts) {
       ints.push_back(static_cast<char>(Codes::Ints));
-      AutoScratch scratch;
+      AutoScratch local;
+      auto& scratch = ints_scratch != nullptr ? *ints_scratch : local;
+      scratch.plans.clear();
       AutoChoice choice;
       EncodeIntsAuto(std::vector<int64_t>{codes.begin(), codes.end()},
                      c.codes == Codes::SpeedInts ? kSpeedInts : kSizeInts,
-                     scratch, ints, &choice, memo);
+                     scratch, ints, &choice);
       ints_name = "ints:" + choice.name;
     }
     if (!ints.empty() && ints.size() < std::min(bp_size, rep_size)) {
@@ -1913,8 +1914,6 @@ struct TextModel final : codecs::State {
   RlzReference ref;
   std::string exported;
   double bytes_per_raw = 1;
-  AutoMemo codes_memo;
-  AutoMemo offsets_memo;
 
   Config Configure() const noexcept {
     auto config = TextConfig(type);
@@ -1938,10 +1937,10 @@ struct TextModel final : codecs::State {
 
   void Encode(std::span<const std::string_view> values, std::string& out,
               DictionaryScratch* scratch = nullptr) {
-    EncodeDictionary(
-      Configure(), values, out, store == Store::OnPair ? &codec : nullptr,
-      store == Store::Rlz ? &ref : nullptr,
-      store == Store::Fsst ? fsst.get() : nullptr, &offsets_memo, scratch);
+    EncodeDictionary(Configure(), values, out,
+                     store == Store::OnPair ? &codec : nullptr,
+                     store == Store::Rlz ? &ref : nullptr,
+                     store == Store::Fsst ? fsst.get() : nullptr, scratch);
   }
 };
 
@@ -2034,8 +2033,6 @@ std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
         std::ceil(static_cast<double>(by_rlz.size()) * scale)));
     }
   }
-  model->codes_memo = {};
-  model->offsets_memo = {};
   const auto size_of = [](const std::string& bytes) {
     return bytes.empty() ? std::numeric_limits<double>::infinity()
                          : static_cast<double>(bytes.size());
@@ -2131,7 +2128,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     bytes.clear();
     model->Encode(values, dictionary, &scratch.encode);
     PutBlob(bytes, dictionary);
-    EncodeCodes(config, codes, 0, bytes, &model->codes_memo);
+    EncodeCodes(config, codes, 0, bytes, &scratch.ints);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
     stats.Merge(part);
     data.flush(codec, std::move(part), codes.size(), bytes, model->exported);

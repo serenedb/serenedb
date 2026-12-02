@@ -191,6 +191,14 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
       errno = EPERM;
     }
     if (refused || ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0) {
+      if ((status.st_mode & S_IWOTH) != 0) {
+        SDB_FATAL(GENERAL, "Unable to make directory '", path,
+                  "', which every user can write to, private to the "
+                  "server's user: ",
+                  std::strerror(errno),
+                  "; make it accessible to its owner only (chmod 700) or "
+                  "use a directory the server's user owns");
+      }
       SDB_WARN(STARTUP, "directory '", path,
                "' stays accessible to other users: ", std::strerror(errno),
                "; the files the server creates there are private to its "

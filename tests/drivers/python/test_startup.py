@@ -231,8 +231,8 @@ def test_a_directory_open_to_other_users_is_made_private(tmp_path: Path) -> None
 def test_a_directory_the_server_cannot_make_private_still_starts(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"
-    datadir.mkdir(mode=0o755)
-    datadir.chmod(0o755)
+    datadir.mkdir(mode=0o775)
+    datadir.chmod(0o775)
     server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
     try:
         assert server.wait_ready(), server.output()
@@ -240,7 +240,23 @@ def test_a_directory_the_server_cannot_make_private_still_starts(
         server.stop()
     assert f"directory '{datadir}' stays accessible to other users" in \
         server.output(), server.output()
-    assert datadir.stat().st_mode & 0o777 == 0o755
+    assert datadir.stat().st_mode & 0o777 == 0o775
+
+
+@pytest.mark.faults
+def test_a_directory_every_user_can_write_stops_the_start(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+    assert "ready for business" not in server.output(), server.output()
 
 
 @pytest.mark.faults

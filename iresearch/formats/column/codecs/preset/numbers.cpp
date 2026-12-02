@@ -50,6 +50,7 @@ const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
 struct NumberMemo final : State {
   duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
   preset::AutoMemo memo;
+  preset::FloatMemo floats;
 };
 
 NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
@@ -63,34 +64,72 @@ NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
   return *memo;
 }
 
+template<typename T, typename V>
+void GatherValues(const WriteRows& rows, std::vector<V>& values,
+                  duckdb::BaseStatistics& stats) {
+  size_t total = 0;
+  for (const auto& chunk : rows.chunks) {
+    total += chunk.count;
+  }
+  values.resize(total);
+  auto* out = values.data();
+  size_t at = 0;
+  V last = 0;
+  for (const auto& chunk : rows.chunks) {
+    duckdb::UnifiedVectorFormat format;
+    chunk.data.ToUnifiedFormat(format);
+    const auto* source = duckdb::UnifiedVectorFormat::GetData<T>(format);
+    const auto count = chunk.count;
+    if (count != 0 && !format.sel->IsSet() && format.validity.AllValid()) {
+      auto lo = source[0];
+      auto hi = source[0];
+      bool nan = false;
+      for (idx_t i = 0; i < count; ++i) {
+        const auto value = source[i];
+        out[at + i] = static_cast<V>(value);
+        if constexpr (std::is_floating_point_v<T>) {
+          nan |= value != value;
+        }
+        lo = value < lo ? value : lo;
+        hi = value > hi ? value : hi;
+      }
+      stats.SetHasNoNullFast();
+      if (nan) {
+        for (idx_t i = 0; i < count; ++i) {
+          stats.UpdateNumericStats<T>(source[i]);
+        }
+      } else {
+        stats.UpdateNumericStats<T>(lo);
+        stats.UpdateNumericStats<T>(hi);
+      }
+      last = out[at + count - 1];
+      at += count;
+      continue;
+    }
+    for (idx_t i = 0; i < count; ++i) {
+      const auto idx = format.sel->get_index(i);
+      if (!format.validity.RowIsValid(idx)) {
+        stats.SetHasNullFast();
+        out[at++] = last;
+        continue;
+      }
+      const auto value = source[idx];
+      stats.SetHasNoNullFast();
+      stats.UpdateNumericStats<T>(value);
+      last = static_cast<V>(value);
+      out[at++] = last;
+    }
+  }
+}
+
 template<typename T>
 bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& memo = MemoOf(codec, data);
   std::shared_ptr<State> local;
   auto& scratch = preset::ScratchOf(data, local);
   auto& values = scratch.numbers;
-  values.clear();
-  values.reserve(data.rows.count);
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
-  int64_t last = 0;
-  for (const auto& chunk : data.rows.chunks) {
-    duckdb::UnifiedVectorFormat format;
-    chunk.data.ToUnifiedFormat(format);
-    const auto* source = duckdb::UnifiedVectorFormat::GetData<T>(format);
-    for (idx_t i = 0; i < chunk.count; ++i) {
-      const auto idx = format.sel->get_index(i);
-      if (!format.validity.RowIsValid(idx)) {
-        stats.SetHasNullFast();
-        values.push_back(last);
-        continue;
-      }
-      const auto value = source[idx];
-      stats.SetHasNoNullFast();
-      stats.UpdateNumericStats<T>(value);
-      last = static_cast<int64_t>(value);
-      values.push_back(last);
-    }
-  }
+  GatherValues<T>(data.rows, values, stats);
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
@@ -106,35 +145,17 @@ constexpr CompressionFunction kCompress{
 };
 
 bool CompressDouble(const Codec& codec, ColumnDataCheckpointData& data) {
+  auto& memo = MemoOf(codec, data);
   std::shared_ptr<State> local;
   auto& scratch = preset::ScratchOf(data, local);
   auto& values = scratch.doubles;
-  values.clear();
-  values.reserve(data.rows.count);
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
-  double last = 0;
-  for (const auto& chunk : data.rows.chunks) {
-    duckdb::UnifiedVectorFormat format;
-    chunk.data.ToUnifiedFormat(format);
-    const auto* source = duckdb::UnifiedVectorFormat::GetData<double>(format);
-    for (idx_t i = 0; i < chunk.count; ++i) {
-      const auto idx = format.sel->get_index(i);
-      if (!format.validity.RowIsValid(idx)) {
-        stats.SetHasNullFast();
-        values.push_back(last);
-        continue;
-      }
-      const auto value = source[idx];
-      stats.SetHasNoNullFast();
-      stats.UpdateNumericStats<double>(value);
-      last = value;
-      values.push_back(value);
-    }
-  }
+  GatherValues<double>(data.rows, values, stats);
   auto& bytes = scratch.encoded;
   bytes.clear();
   scratch.ints.plans.clear();
-  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
+  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes,
+                           nullptr, &memo.floats);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;
 }

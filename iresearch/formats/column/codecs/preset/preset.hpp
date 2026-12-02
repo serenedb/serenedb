@@ -452,9 +452,18 @@ class IntReader {
   uint64_t _rle_end = 0;
 };
 
+struct FloatMemo {
+  bool valid = false;
+  uint8_t kind = 0;
+  uint32_t reuses = 0;
+  double bytes_per_row = 0;
+  AutoMemo main;
+  std::array<AutoMemo, 3> streams;
+};
+
 void EncodeFloatsAuto(std::span<const double> values, const AutoParams& params,
                       AutoScratch& scratch, std::string& out,
-                      AutoChoice* choice = nullptr);
+                      AutoChoice* choice = nullptr, FloatMemo* memo = nullptr);
 std::string DescribeFloats(const uint8_t* in);
 
 class FloatReader {

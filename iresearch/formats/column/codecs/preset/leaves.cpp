@@ -708,7 +708,7 @@ void FindCuts(const uint64_t* cuts, const uint64_t* x, uint8_t* ids) noexcept {
 
 void SortSample(std::span<uint64_t> sample) {
   constexpr unsigned kDigit = 11;
-  constexpr unsigned kMaxPasses = 3;
+  constexpr unsigned kMaxPasses = 6;
   const auto [lo, hi] = std::ranges::minmax(sample);
   const auto passes = (BitWidth(hi - lo) + kDigit - 1) / kDigit;
   if (passes > kMaxPasses || sample.size() < 64) {

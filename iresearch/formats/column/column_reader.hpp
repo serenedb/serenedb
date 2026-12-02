@@ -535,4 +535,6 @@ uint64_t BlockBytes(std::span<const ColumnBlockMeta> blocks) noexcept;
 
 uint64_t StoredBytes(const ColumnReader& column);
 
+uint64_t LargestBlock(const ColumnReader& column);
+
 }  // namespace irs

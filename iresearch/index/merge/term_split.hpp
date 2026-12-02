@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/file_system.hpp>
@@ -39,6 +40,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -75,6 +77,7 @@ class SplitDict {
     ScorerPtr scorer;
     doc_id_t docs;
     MergedDocOrder order;
+    MergeMemory* memory = nullptr;
   };
 
   SplitDict(DictKey key, FieldProperties props, std::vector<SplitInput> inputs,
@@ -127,9 +130,12 @@ class SplitDict {
     std::unique_ptr<SplitTerms> terms;
     std::unique_ptr<FileTracker> files;
     std::unique_ptr<term_dict::DictPart> writer;
+    uint64_t held = 0;
   };
 
   std::unique_ptr<SplitTerms> MakeTerms(size_t part) const;
+
+  void HoldPart(size_t part) noexcept;
 
   DictKey _key;
   FieldMeta _meta;
@@ -145,6 +151,7 @@ class SplitDict {
   std::vector<PartState> _parts;
   uint64_t _volume = 0;
   uint32_t _key_width = 0;
+  std::atomic_bool _docs_held{false};
 };
 
 }  // namespace irs

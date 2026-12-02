@@ -54,6 +54,10 @@ class MergeOrder {
 
   MergeOrder(size_t inputs, uint64_t rows, IResourceManager& memory);
 
+  static uint64_t InputIdBytes(size_t inputs) noexcept {
+    return inputs > kNarrowInputs ? sizeof(uint16_t) : sizeof(uint8_t);
+  }
+
   void Set(uint64_t row, size_t input) noexcept {
     if (_wide.empty()) {
       _narrow[row] = static_cast<uint8_t>(input);

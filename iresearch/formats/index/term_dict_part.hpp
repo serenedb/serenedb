@@ -51,6 +51,11 @@ class SplitDocs {
 
   explicit SplitDocs(uint64_t docs) noexcept : _docs{docs} {}
 
+  static uint64_t Bytes(uint64_t docs) noexcept {
+    return bitset::bits_to_words(doc_limits::min() + docs) *
+           sizeof(bitset::word_t);
+  }
+
   void Fold(const PostingsWriter& part, size_t first_word, size_t end_word) {
     absl::MutexLock lock{&_mutex};
     if (_bits.size() == 0) {
@@ -109,6 +114,7 @@ class DictPart {
   const PostingsWriter& Postings() const noexcept { return _pw; }
   const PostingsInputs& Inputs() const noexcept { return _inputs; }
   const PostingsBases& Sizes() const noexcept { return _sizes; }
+  uint64_t RetainedBytes() const noexcept;
 
  private:
   void AddTerm(bytes_view term, const PostingMeta& meta);

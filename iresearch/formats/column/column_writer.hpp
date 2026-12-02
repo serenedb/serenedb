@@ -124,6 +124,15 @@ class ColumnSource final {
   std::optional<ColumnReader::VectorScratch> _batch;
 };
 
+class StagingBudget {
+ public:
+  virtual ~StagingBudget() = default;
+
+  [[nodiscard]] virtual bool Grow(uint64_t staged, size_t chunks) = 0;
+
+  virtual void Sealed(uint64_t staged, uint64_t rows) noexcept = 0;
+};
+
 class ColumnWriter final {
  public:
   ColumnWriter(ColWriter& owner, field_id id, duckdb::LogicalType type,
@@ -174,6 +183,8 @@ class ColumnWriter final {
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
+
+  void SetBudget(StagingBudget* budget) noexcept { _budget = budget; }
 
   void Finish() { SealRowGroup(); }
 
@@ -271,6 +282,7 @@ class ColumnWriter final {
   const ReadContext* _shared_source = nullptr;
   uint64_t _shared_from = 0;
   uint64_t _shared_to = 0;
+  StagingBudget* _budget = nullptr;
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;

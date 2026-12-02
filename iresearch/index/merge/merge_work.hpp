@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -31,12 +33,20 @@
 
 namespace irs {
 
+using UnitFits = absl::FunctionRef<bool(size_t unit)>;
+
+using MergeFits = absl::FunctionRef<bool(uint64_t memory)>;
+
+inline bool AnyUnitFits(size_t) noexcept { return true; }
+
+inline bool AlwaysFits(uint64_t) noexcept { return true; }
+
 class MergeWork {
  public:
   MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
             bool shuffled = false);
 
-  std::optional<size_t> Pick() const;
+  std::optional<size_t> Pick(UnitFits fits = AnyUnitFits) const;
   void Start(size_t unit);
   void Finish(size_t unit);
 
@@ -58,6 +68,9 @@ class MergeWork {
   uint64_t CostOf(size_t unit) const noexcept {
     return unit == kNone ? 0 : _units[unit].cost;
   }
+  std::optional<size_t> FirstFitting(std::span<const size_t> ranked,
+                                     size_t next, UnitFits fits) const;
+  void SkipStarted(std::span<const size_t> ranked, size_t& next) const noexcept;
   bool PostingsOpen() const noexcept;
   uint64_t PartsTail() const noexcept;
   uint64_t AfterColumns() const noexcept;
@@ -96,7 +109,7 @@ class PrepWork {
  public:
   explicit PrepWork(std::span<const PrepUnit> units, bool shuffled = false);
 
-  std::optional<size_t> Pick() const;
+  std::optional<size_t> Pick(UnitFits fits = AnyUnitFits) const;
   void Start(size_t unit);
   void Finish(size_t unit);
 
@@ -117,6 +130,7 @@ class PrepWork {
   void Advance(Group& group) noexcept;
 
   std::span<const PrepUnit> _units;
+  std::vector<bool> _started;
   std::vector<Group> _groups;
   size_t _plan = kNone;
   bool _plan_started = false;
@@ -134,9 +148,14 @@ class MergeStages {
  public:
   MergeStages(const MergePlan& plan, size_t threads, bool shuffled = false);
 
-  std::optional<StageUnit> Pick() const;
+  std::optional<StageUnit> Pick(MergeFits fits = AlwaysFits) const;
   void Start(StageUnit unit);
   void Finish(StageUnit unit);
+
+  uint64_t Memory(StageUnit unit) const noexcept {
+    return unit.prep ? _plan.PrepUnits()[unit.unit].memory
+                     : _plan.UnitMemory(unit.unit);
+  }
 
   bool Done() const noexcept { return _work && _work->Done(); }
   bool Running() const noexcept {

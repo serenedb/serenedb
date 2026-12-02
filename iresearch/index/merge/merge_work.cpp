@@ -117,10 +117,32 @@ uint64_t MergeWork::AfterColumns() const noexcept {
          (_ivf ? PartsTail() : CostOf(_index));
 }
 
-std::optional<size_t> MergeWork::Pick() const {
+std::optional<size_t> MergeWork::FirstFitting(std::span<const size_t> ranked,
+                                               size_t next,
+                                               UnitFits fits) const {
+  for (; next != ranked.size(); ++next) {
+    const auto unit = ranked[next];
+    if (Is(unit, State::Waiting) && fits(unit)) {
+      return unit;
+    }
+  }
+  return std::nullopt;
+}
+
+void MergeWork::SkipStarted(std::span<const size_t> ranked,
+                            size_t& next) const noexcept {
+  while (next != ranked.size() && !Is(ranked[next], State::Waiting)) {
+    ++next;
+  }
+}
+
+std::optional<size_t> MergeWork::Pick(UnitFits fits) const {
   std::optional<size_t> best;
   uint64_t best_priority = 0;
   const auto consider = [&](size_t unit, uint64_t priority) {
+    if (!fits(unit)) {
+      return;
+    }
     if (_shuffled) {
       priority = absl::HashOf(unit, this);
     }
@@ -134,10 +156,9 @@ std::optional<size_t> MergeWork::Pick() const {
     consider(_norms[_norm_next],
              _norms_rem + CostOf(_norms_commit) + PartsTail());
   }
-  if (_column_next != _columns.size()) {
-    const auto head = _columns[_column_next];
-    consider(head, std::max(CostOf(head), _columns_rem / _threads) +
-                     AfterColumns());
+  if (const auto column = FirstFitting(_columns, _column_next, fits)) {
+    consider(*column, std::max(CostOf(*column), _columns_rem / _threads) +
+                        AfterColumns());
   }
   if (Is(_footer, State::Waiting) && _columns_left == 0) {
     consider(_footer, AfterColumns());
@@ -149,10 +170,9 @@ std::optional<size_t> MergeWork::Pick() const {
     consider(_ann, CostOf(_ann) + (_ivf ? PartsTail() : CostOf(_index)));
   }
   if (PostingsOpen()) {
-    if (_part_next != _parts.size()) {
-      const auto head = _parts[_part_next];
-      consider(head, std::max(CostOf(head), _parts_rem / _threads) +
-                       _links_rem + CostOf(_index));
+    if (const auto part = FirstFitting(_parts, _part_next, fits)) {
+      consider(*part, std::max(CostOf(*part), _parts_rem / _threads) +
+                        _links_rem + CostOf(_index));
     }
     if (!_link_running && _link_next != _links.size() &&
         (_part_of.empty() || Is(_part_of[_link_next], State::Done))) {
@@ -177,12 +197,10 @@ void MergeWork::Start(size_t unit) {
       break;
     case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
-      SDB_ASSERT(_columns[_column_next] == unit);
-      ++_column_next;
+      SkipStarted(_columns, _column_next);
       break;
     case MergeUnitKind::TermPart:
-      SDB_ASSERT(_parts[_part_next] == unit);
-      ++_part_next;
+      SkipStarted(_parts, _part_next);
       break;
     case MergeUnitKind::Postings:
       SDB_ASSERT(_links[_link_next] == unit);
@@ -230,7 +248,7 @@ void MergeWork::Finish(size_t unit) {
 }
 
 PrepWork::PrepWork(std::span<const PrepUnit> units, bool shuffled)
-  : _units{units}, _shuffled{shuffled} {
+  : _units{units}, _started(units.size(), false), _shuffled{shuffled} {
   for (size_t unit = 0; unit != units.size(); ++unit) {
     const auto& work = units[unit];
     if (work.group == kPlanGroup) {
@@ -282,27 +300,30 @@ void PrepWork::Advance(Group& group) noexcept {
   }
 }
 
-std::optional<size_t> PrepWork::Pick() const {
+std::optional<size_t> PrepWork::Pick(UnitFits fits) const {
   std::optional<size_t> best;
   uint64_t best_priority = 0;
   for (const auto& group : _groups) {
-    if (group.next == group.units.size()) {
-      continue;
-    }
-    const auto unit = group.units[group.next];
-    if (_units[unit].phase != group.phase) {
-      continue;
-    }
-    const uint64_t priority =
-      _shuffled ? absl::HashOf(unit, this) : group.remaining;
-    if (!best || priority > best_priority ||
-        (priority == best_priority && unit < *best)) {
-      best = unit;
-      best_priority = priority;
+    for (auto next = group.next; next != group.units.size(); ++next) {
+      const auto unit = group.units[next];
+      if (_units[unit].phase != group.phase) {
+        break;
+      }
+      if (_started[unit] || !fits(unit)) {
+        continue;
+      }
+      const uint64_t priority =
+        _shuffled ? absl::HashOf(unit, this) : group.remaining;
+      if (!best || priority > best_priority ||
+          (priority == best_priority && unit < *best)) {
+        best = unit;
+        best_priority = priority;
+      }
+      break;
     }
   }
   if (!best && _plan != kNone && !_plan_started &&
-      _finished + 1 == _units.size()) {
+      _finished + 1 == _units.size() && fits(_plan)) {
     return _plan;
   }
   return best;
@@ -315,10 +336,13 @@ void PrepWork::Start(size_t unit) {
     _plan_started = true;
     return;
   }
+  SDB_ASSERT(!_started[unit]);
+  _started[unit] = true;
   auto& group = _groups[_units[unit].group];
-  SDB_ASSERT(group.next < group.units.size() && group.units[group.next] == unit);
   SDB_ASSERT(_units[unit].phase == group.phase);
-  ++group.next;
+  while (group.next != group.units.size() && _started[group.units[group.next]]) {
+    ++group.next;
+  }
 }
 
 void PrepWork::Finish(size_t unit) {
@@ -345,14 +369,17 @@ MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
   }
 }
 
-std::optional<StageUnit> MergeStages::Pick() const {
+std::optional<StageUnit> MergeStages::Pick(MergeFits fits) const {
   if (_work) {
-    if (const auto unit = _work->Pick()) {
+    if (const auto unit = _work->Pick(
+          [&](size_t unit) { return fits(_plan.UnitMemory(unit)); })) {
       return StageUnit{.unit = *unit};
     }
     return std::nullopt;
   }
-  if (const auto unit = _prep->Pick()) {
+  if (const auto unit = _prep->Pick([&](size_t unit) {
+        return fits(_plan.PrepUnits()[unit].memory);
+      })) {
     return StageUnit{.prep = true, .unit = *unit};
   }
   return std::nullopt;

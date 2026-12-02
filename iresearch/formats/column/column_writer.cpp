@@ -619,6 +619,10 @@ WriteChunk& ColumnWriter::OpenChunk() {
       _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
     return _staged[_staged_chunks - 1];
   }
+  if (_budget && _staged_chunks != 0 && !_deferred &&
+      !_budget->Grow(StagedBytes(), _staged_chunks)) {
+    SealRowGroup();
+  }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
     auto& alloc = duckdb::Allocator::Get(_owner->Database());
@@ -1066,6 +1070,9 @@ void ColumnWriter::SealStaged(const WriteRows& rows) {
 void ColumnWriter::SealRowGroup() {
   if (_staged_rows == 0) {
     return;
+  }
+  if (_budget) {
+    _budget->Sealed(StagedBytes(), _staged_rows);
   }
   std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
   DropAllValidMask(chunks.back());

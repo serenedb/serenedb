@@ -51,6 +51,8 @@ struct MergeSource {
 std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
                                            uint64_t row_group_size);
 
+uint64_t DecodedEstimate(const SegmentView& segment, field_id column);
+
 class ColumnMerger {
  public:
   static constexpr uint64_t kPadRowsPerStep = uint64_t{16} * STANDARD_VECTOR_SIZE;
@@ -70,22 +72,31 @@ class ColumnMerger {
 
   uint32_t RowGroupSize() const noexcept { return _row_group_size; }
 
+  uint64_t RowBytes(field_id column) const;
+
+  uint64_t ReadRows(field_id column) const;
+
+  uint64_t LargestBlock(field_id column, size_t input) const;
+
   bool Splittable(field_id column) const;
 
   bool Copyable(field_id column, size_t input) const;
 
   void Open(field_id column, ColWriter& output) const;
 
-  std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output);
+  std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output,
+                                         StagingBudget* budget = nullptr);
 
   std::unique_ptr<MergeItem> MergeRange(field_id column, uint32_t part,
                                         uint64_t begin, uint64_t end,
-                                        ColWriter& output);
+                                        ColWriter& output,
+                                        StagingBudget* budget = nullptr);
 
   std::unique_ptr<MergeItem> CopyRange(field_id column, uint32_t part,
                                        size_t input, uint64_t first,
                                        uint64_t begin, uint64_t end,
-                                       ColWriter& output);
+                                       ColWriter& output,
+                                       StagingBudget* budget = nullptr);
 
  private:
   struct KeptRows {

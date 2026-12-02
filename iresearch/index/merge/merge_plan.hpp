@@ -43,6 +43,7 @@
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
+#include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merge_workers.hpp"
@@ -77,6 +78,10 @@ struct MergeUnit {
   field_id id = field_limits::invalid();
   uint64_t cost = 0;
   uint32_t part = 0;
+  uint64_t memory = 0;
+  uint64_t rows = 0;
+  uint64_t reads = 0;
+  uint32_t slot = 0;
 };
 
 inline constexpr uint32_t kPlanGroup = std::numeric_limits<uint32_t>::max();
@@ -86,6 +91,7 @@ struct PrepUnit {
   uint32_t phase = 0;
   uint32_t index = 0;
   uint64_t cost = 0;
+  uint64_t memory = 0;
 };
 
 class MergeUnitItem final : public MergeItem {
@@ -156,6 +162,8 @@ class MergePlan {
 
   std::span<const MergeUnit> Units() const noexcept { return _units; }
 
+  uint64_t UnitMemory(size_t unit) const noexcept;
+
   bool Ivf() const noexcept { return _ivf; }
 
   std::unique_ptr<MergeUnitItem> StartUnit(size_t unit);
@@ -163,6 +171,8 @@ class MergePlan {
   bool RunUnit(size_t unit);
 
   void Abort() noexcept { _aborted.store(true, std::memory_order_relaxed); }
+
+  MergeMemory& Memory() noexcept { return _memory; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
@@ -268,6 +278,7 @@ class MergePlan {
   MergeProgress _progress;
   size_t _threads = 1;
   std::optional<MergeWorkers> _merge_workers;
+  MergeMemory _memory;
   MergeProfile _profile;
   doc_id_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
@@ -278,6 +289,7 @@ class MergePlan {
   std::vector<std::vector<MergeKeptRange>> _kept;
   std::unique_ptr<ColWriter> _col_writer;
   std::unique_ptr<ColumnMerger> _columns;
+  std::unique_ptr<std::atomic_uint64_t[]> _row_bytes;
   containers::FlatHashMap<field_id, std::vector<ColumnRange>> _ranges;
   MergedNormIdMap _merged_norm_ids;
   std::vector<PrepGroup> _prep_groups;

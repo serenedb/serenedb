@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/term_reader.hpp"
@@ -47,6 +48,7 @@
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -481,9 +483,22 @@ void KeyOrder::Begin(size_t partitions) {
     }
   }
   _isolated.assign(_doc_map.size(), kNotIsolated);
+  uint64_t docs = 0;
   for (const auto& input : _doc_map) {
     _rows += input.reader->LiveDocs();
+    docs += input.reader->Docs();
+    for (const auto& key : _keys) {
+      _key_bytes += DecodedEstimate(*input.reader, key.id);
+    }
   }
+  for (const auto& key : _keys) {
+    const auto width = duckdb::RowSort::KeyWidth(key.type);
+    _key_width = _key_width == duckdb::DConstants::INVALID_INDEX ||
+                     width == duckdb::DConstants::INVALID_INDEX
+                   ? duckdb::DConstants::INVALID_INDEX
+                   : _key_width + width;
+  }
+  _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{.items = inputs + 1, .cost = _rows / (inputs + 1) + 1};
   const Phase finish{.items = 1, .cost = _rows + 1};
@@ -578,6 +593,35 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
   }
 }
 
+KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
+  const auto inputs = _doc_map.size();
+  if (phase == 0) {
+    const auto bytes = index == inputs
+                         ? _rows * MergeOrder::InputIdBytes(inputs)
+                         : IdMapBytes(Reader(index));
+    return {.open = bytes, .held = bytes};
+  }
+  if (phase + 1 == _phases.size()) {
+    return {};
+  }
+  switch (_mode) {
+    case Mode::Concat:
+      return {};
+    case Mode::Runs: {
+      const auto permutation = _rows * sizeof(uint32_t);
+      return {
+        .open = RunsSortBytes(_rows, _key_width, _key_bytes) + 2 * permutation,
+        .held = permutation,
+      };
+    }
+    case Mode::Presorted:
+      return {.open = phase == 4
+                        ? inputs * STANDARD_VECTOR_SIZE * _key_row_bytes
+                        : 0};
+  }
+  SDB_UNREACHABLE();
+}
+
 void KeyOrder::Place(size_t partition, size_t input, uint64_t begin,
                      uint64_t count) {
   SDB_ASSERT(partition < _parts.size());
@@ -649,16 +693,28 @@ SortFootprint InputSortFootprint(const SegmentView& input,
                             : footprint.key_width + width;
     footprint.key_bytes += columns.DecodedBytes(key.column);
   }
+  footprint.widest_term = InputTermBuffer(input);
+  return footprint;
+}
+
+uint64_t InputTermBuffer(const SegmentView& input) {
+  uint64_t widest = 0;
   for (const auto id : input.FieldIds()) {
     for (const auto* field : input.Fields(id)) {
-      footprint.widest_term = std::max(
-        footprint.widest_term,
-        ReorderedPostings::BufferBytes(field->docs_count(),
-                                       field->total_term_freq(),
-                                       field->meta().index_features));
+      widest = std::max(
+        widest, ReorderedPostings::BufferBytes(field->docs_count(),
+                                               field->total_term_freq(),
+                                               field->meta().index_features));
     }
   }
-  return footprint;
+  return widest;
+}
+
+uint64_t RunsSortBytes(uint64_t rows, uint64_t key_width,
+                       uint64_t key_bytes) noexcept {
+  const auto variable = key_width == duckdb::DConstants::INVALID_INDEX;
+  return rows * duckdb::RowSort::KeySize(key_width) +
+         (variable ? 2 * key_bytes : 0);
 }
 
 void AddSortFootprint(SortFootprint& total,
@@ -678,10 +734,9 @@ uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
   if (total.key_width == 0) {
     return 0;
   }
-  const auto variable = total.key_width == duckdb::DConstants::INVALID_INDEX;
   const auto order =
-    total.rows * (duckdb::RowSort::KeySize(total.key_width) + kOrderRowBytes) +
-    (variable ? 2 * total.key_bytes : 0);
+    RunsSortBytes(total.rows, total.key_width, total.key_bytes) +
+    total.rows * kOrderRowBytes;
   const auto kept = total.rows * kKeptRowBytes +
                     std::max(total.widest_column, total.widest_term);
   return std::max(order, kept);

@@ -47,6 +47,8 @@ The same background task settles a table that received no writes since its previ
 
 Background merges and every write of a table's in-memory rows to its segments, including the one `VACUUM (FLUSH_TABLE)` asks for, belong to no session: `statement_timeout` does not stop them, and while queries run they share the CPU with them as one more session would.
 
+Every merge, in the background or asked for with `VACUUM`, and every write of a table's in-memory rows to its segments shares [`memory_limit`](../../../configuration/pragmas.md#memory-limit) with queries. A merge runs as many of its parts at once as fit in the memory the database grants it, and always at least one: with little memory free it runs on fewer threads instead of taking more memory, and a column that needs more memory than granted is written in shorter row groups.
+
 A table deletes the files of the segments it no longer uses as soon as no running query or statement reads them, whether or not compaction is enabled: those a merge, a rebuild or a write of in-memory rows replaced, and those a rolled-back transaction wrote. While a [backup](../../../operations/backup.md) runs, they stay until it ends.
 
 While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows only once a fifth of its rows are deleted. A steady stream of writes therefore does not keep rewriting large segments. A table left alone merges its segments without these limits and drops all of its deleted rows.
@@ -110,7 +112,7 @@ A table holds its committed rows in memory, indexed and searchable, together wit
 
 Lower `segment_memory_max` to cap that peak, raise it for larger segments and less compaction work.
 
-A table with a [sort key](../../statements/create_table/index.md#sort-keys) counts the memory its sorting needs within `segment_memory_max`: a large write to it produces smaller segments than the same write to a table without one, and it writes its rows from memory to disk sooner. The difference is largest for tables with few, narrow columns. Writing those rows to disk in key order runs on the server's merge threads, a quarter of its CPU cores minus one and at least one; each merge thread beyond the first can add the memory of one more column of those rows, or of one more indexed term's occurrences, on top of that limit.
+A table with a [sort key](../../statements/create_table/index.md#sort-keys) counts the memory its sorting needs within `segment_memory_max`: a large write to it produces smaller segments than the same write to a table without one, and it writes its rows from memory to disk sooner. The difference is largest for tables with few, narrow columns. Writing those rows to disk in key order holds, on top of that limit, one column of those rows or one indexed term's occurrences for each part of the write that runs at once; it runs only as many parts at once as fit in the memory it shares with queries ([Background compaction](#background-compaction)), and always at least one.
 
 ```sql
 CREATE TABLE docs (id BIGINT, body TEXT)

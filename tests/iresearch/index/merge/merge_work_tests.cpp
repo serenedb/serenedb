@@ -21,8 +21,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/index/merge/merge_memory.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
+#include <limits>
 #include <random>
 #include <span>
 #include <tuple>
@@ -46,8 +48,10 @@ std::vector<size_t> StartAll(irs::MergeWork& work) {
 
 class Units {
  public:
-  size_t Add(MergeUnitKind kind, uint64_t cost = 0, uint32_t part = 0) {
-    _units.push_back({.kind = kind, .cost = cost, .part = part});
+  size_t Add(MergeUnitKind kind, uint64_t cost = 0, uint32_t part = 0,
+             uint64_t memory = 0) {
+    _units.push_back(
+      {.kind = kind, .cost = cost, .part = part, .memory = memory});
     return _units.size() - 1;
   }
   std::span<const MergeUnit> Get() const noexcept { return _units; }
@@ -171,6 +175,64 @@ TEST(MergeWorkTest, TheIndexWaitsForEveryOtherUnit) {
   EXPECT_FALSE(work.Pick());
 }
 
+TEST(MergeWorkTest, AUnitThatDoesNotFitGivesWayToTheNextRankedOne) {
+  Units units;
+  const auto small = units.Add(MergeUnitKind::Column, 5, 0, 30);
+  const auto large = units.Add(MergeUnitKind::Column, 50, 0, 100);
+  const auto middle = units.Add(MergeUnitKind::Column, 20, 0, 10);
+  const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
+  const auto commit = units.Add(MergeUnitKind::NormsCommit);
+  const auto part0 = units.Add(MergeUnitKind::TermPart, 9, 0, 100);
+  const auto part1 = units.Add(MergeUnitKind::TermPart, 7, 1, 1);
+  units.Add(MergeUnitKind::Postings, 1, 0);
+  units.Add(MergeUnitKind::Postings, 1, 1);
+  units.Add(MergeUnitKind::Index);
+  irs::MergeWork work{units.Get(), false, 4};
+  const auto under = [&](uint64_t limit) {
+    return [&units, limit](size_t unit) {
+      return units.Get()[unit].memory <= limit;
+    };
+  };
+  EXPECT_EQ(middle, work.Pick(under(40)));
+  work.Start(middle);
+  EXPECT_EQ(small, work.Pick(under(40)));
+  work.Start(small);
+  EXPECT_EQ(commit, work.Pick(under(40)));
+  work.Start(commit);
+  EXPECT_FALSE(work.Pick(under(40)));
+  EXPECT_EQ(large, work.Pick());
+  work.Start(large);
+  work.Finish(commit);
+  EXPECT_EQ(part1, work.Pick(under(40)));
+  work.Start(part1);
+  EXPECT_FALSE(work.Pick(under(40)));
+  EXPECT_EQ(part0, work.Pick());
+  work.Start(part0);
+  for (const auto unit : {small, middle, large}) {
+    EXPECT_FALSE(work.Pick());
+    work.Finish(unit);
+  }
+  EXPECT_EQ(footer, work.Pick(under(0)));
+}
+
+TEST(MergeWorkTest, NormsWaitForTheirTurnWhenTheHeadDoesNotFit) {
+  Units units;
+  const auto norm0 = units.Add(MergeUnitKind::Norms, 10, 0, 100);
+  units.Add(MergeUnitKind::Norms, 10, 0, 1);
+  const auto footer = units.Add(MergeUnitKind::ColumnsFooter);
+  units.Add(MergeUnitKind::NormsCommit);
+  units.Add(MergeUnitKind::Postings, 1);
+  units.Add(MergeUnitKind::Index);
+  irs::MergeWork work{units.Get(), false, 4};
+  const auto under = [&](size_t unit) {
+    return units.Get()[unit].memory <= 40;
+  };
+  EXPECT_EQ(footer, work.Pick(under));
+  work.Start(footer);
+  EXPECT_FALSE(work.Pick(under));
+  EXPECT_EQ(norm0, work.Pick());
+}
+
 class Rules {
  public:
   Rules(std::span<const MergeUnit> units, bool ivf)
@@ -249,22 +311,28 @@ std::vector<MergeUnit> RandomUnits(std::mt19937& rng) {
   std::uniform_int_distribution<uint64_t> cost{0, 100};
   std::vector<MergeUnit> units;
   for (size_t n = count(rng); n != 0; --n) {
-    units.push_back({.kind = MergeUnitKind::Norms, .cost = cost(rng)});
+    units.push_back({.kind = MergeUnitKind::Norms,
+                     .cost = cost(rng),
+                     .memory = cost(rng)});
   }
   for (size_t n = count(rng); n != 0; --n) {
     units.push_back({.kind = rng() % 2 ? MergeUnitKind::Column
                                        : MergeUnitKind::ColumnCopy,
-                     .cost = cost(rng)});
+                     .cost = cost(rng),
+                     .memory = cost(rng)});
   }
   units.push_back({.kind = MergeUnitKind::ColumnsFooter, .cost = cost(rng)});
   units.push_back({.kind = MergeUnitKind::NormsCommit, .cost = cost(rng)});
   if (rng() % 2) {
-    units.push_back({.kind = MergeUnitKind::Ann, .cost = cost(rng)});
+    units.push_back(
+      {.kind = MergeUnitKind::Ann, .cost = cost(rng), .memory = cost(rng)});
   }
   const auto parts = count(rng);
   for (uint32_t part = 0; part != parts; ++part) {
-    units.push_back(
-      {.kind = MergeUnitKind::TermPart, .cost = cost(rng) % 3, .part = part});
+    units.push_back({.kind = MergeUnitKind::TermPart,
+                     .cost = cost(rng) % 3,
+                     .part = part,
+                     .memory = cost(rng)});
   }
   for (uint32_t part = 0; part != std::max<size_t>(parts, 1); ++part) {
     units.push_back(
@@ -318,6 +386,53 @@ TEST_P(MergeWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
   }
 }
 
+TEST_P(MergeWorkRulesTest, EveryReadyUnitThatFitsStartsAndNoOtherDoes) {
+  const auto [ivf, shuffled, threads] = GetParam();
+  for (uint32_t seed = 0; seed != 200; ++seed) {
+    std::mt19937 rng{seed};
+    const auto units = RandomUnits(rng);
+    irs::MergeWork work{units, ivf, threads, shuffled};
+    Rules rules{units, ivf};
+    irs::MergeMemory budget;
+    budget.SetReservation(rng() % 150);
+    const auto fits = [&](size_t unit) {
+      return budget.Fits(units[unit].memory);
+    };
+    std::vector<size_t> running;
+    size_t finished = 0;
+    while (!work.Done()) {
+      while (running.size() < threads) {
+        const auto unit = work.Pick(fits);
+        if (!unit) {
+          break;
+        }
+        ASSERT_TRUE(rules.Waiting(*unit)) << seed << " " << *unit;
+        ASSERT_TRUE(rules.Ready(*unit)) << seed << " " << *unit;
+        ASSERT_TRUE(fits(*unit)) << seed << " " << *unit;
+        work.Start(*unit);
+        rules.Start(*unit);
+        budget.Open(units[*unit].memory);
+        running.push_back(*unit);
+      }
+      if (running.size() < threads) {
+        for (size_t unit = 0; unit != units.size(); ++unit) {
+          ASSERT_FALSE(rules.Waiting(unit) && rules.Ready(unit) && fits(unit))
+            << seed << " " << unit;
+        }
+      }
+      ASSERT_FALSE(running.empty()) << seed;
+      const auto at = rng() % running.size();
+      const auto unit = running[at];
+      running.erase(running.begin() + at);
+      work.Finish(unit);
+      rules.Finish(unit);
+      budget.Close(units[unit].memory);
+      ++finished;
+    }
+    EXPECT_EQ(units.size(), finished) << seed;
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(MergeWorkRulesTest, MergeWorkRulesTest,
                          ::testing::Combine(::testing::Bool(),
                                             ::testing::Bool(),
@@ -361,6 +476,27 @@ TEST(PrepWorkTest, PhasesRunInOrderAndTheLongestGroupGoesFirst) {
   EXPECT_FALSE(work.Pick());
 }
 
+TEST(PrepWorkTest, AUnitThatDoesNotFitGivesWayWithinItsPhase) {
+  const std::vector<irs::PrepUnit> units{
+    {.group = 0, .phase = 0, .cost = 9, .memory = 100},
+    {.group = 0, .phase = 0, .cost = 5, .memory = 1},
+    {.group = 0, .phase = 1, .cost = 1, .memory = 1},
+    {.group = irs::kPlanGroup, .cost = 1},
+  };
+  irs::PrepWork work{units};
+  const auto under = [&](size_t unit) { return units[unit].memory <= 10; };
+  EXPECT_EQ(1, work.Pick(under));
+  work.Start(1);
+  EXPECT_FALSE(work.Pick(under));
+  EXPECT_EQ(0, work.Pick());
+  work.Start(0);
+  EXPECT_FALSE(work.Pick());
+  work.Finish(1);
+  EXPECT_FALSE(work.Pick());
+  work.Finish(0);
+  EXPECT_EQ(2, work.Pick(under));
+}
+
 std::vector<irs::PrepUnit> RandomPrepUnits(std::mt19937& rng) {
   std::uniform_int_distribution<uint32_t> count{0, 4};
   std::uniform_int_distribution<uint64_t> cost{0, 100};
@@ -372,7 +508,8 @@ std::vector<irs::PrepUnit> RandomPrepUnits(std::mt19937& rng) {
         units.push_back({.group = group,
                          .phase = phase,
                          .index = index,
-                         .cost = cost(rng)});
+                         .cost = cost(rng),
+                         .memory = cost(rng)});
       }
     }
   }
@@ -382,10 +519,10 @@ std::vector<irs::PrepUnit> RandomPrepUnits(std::mt19937& rng) {
 }
 
 class PrepWorkRulesTest
-  : public ::testing::TestWithParam<std::tuple<bool, size_t>> {};
+  : public ::testing::TestWithParam<std::tuple<bool, size_t, bool>> {};
 
-TEST_P(PrepWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
-  const auto [shuffled, threads] = GetParam();
+TEST_P(PrepWorkRulesTest, EveryReadyUnitThatFitsStartsAndNoOtherDoes) {
+  const auto [shuffled, threads, budgeted] = GetParam();
   for (uint32_t seed = 0; seed != 200; ++seed) {
     std::mt19937 rng{seed};
     const auto units = RandomPrepUnits(rng);
@@ -405,23 +542,32 @@ TEST_P(PrepWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
       return true;
     };
     irs::PrepWork work{units, shuffled};
+    irs::MergeMemory budget;
+    budget.SetReservation(budgeted ? rng() % 150
+                                   : std::numeric_limits<uint64_t>::max());
+    const auto fits = [&](size_t unit) {
+      return budget.Fits(units[unit].memory);
+    };
     std::vector<size_t> active;
     size_t finished = 0;
     while (!work.Done()) {
       while (active.size() < threads) {
-        const auto unit = work.Pick();
+        const auto unit = work.Pick(fits);
         if (!unit) {
           break;
         }
         ASSERT_FALSE(running[*unit] || done[*unit]) << seed << " " << *unit;
         ASSERT_TRUE(ready(*unit)) << seed << " " << *unit;
+        ASSERT_TRUE(fits(*unit)) << seed << " " << *unit;
         work.Start(*unit);
+        budget.Open(units[*unit].memory);
         running[*unit] = true;
         active.push_back(*unit);
       }
       if (active.size() < threads) {
         for (size_t unit = 0; unit != units.size(); ++unit) {
-          ASSERT_FALSE(!running[unit] && !done[unit] && ready(unit))
+          ASSERT_FALSE(!running[unit] && !done[unit] && ready(unit) &&
+                       fits(unit))
             << seed << " " << unit;
         }
       }
@@ -431,6 +577,7 @@ TEST_P(PrepWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
       const auto unit = active[at];
       active.erase(active.begin() + at);
       work.Finish(unit);
+      budget.Close(units[unit].memory);
       running[unit] = false;
       done[unit] = true;
       ++finished;
@@ -442,6 +589,49 @@ TEST_P(PrepWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
 
 INSTANTIATE_TEST_SUITE_P(PrepWorkRulesTest, PrepWorkRulesTest,
                          ::testing::Combine(::testing::Bool(),
-                                            ::testing::Values(1, 3, 8)));
+                                            ::testing::Values(1, 3, 8),
+                                            ::testing::Bool()));
+
+TEST(MergeMemoryTest, AnythingFitsWhileNothingIsOpen) {
+  irs::MergeMemory memory;
+  memory.SetReservation(100);
+  memory.Hold(1000);
+  EXPECT_TRUE(memory.Fits(1000));
+  memory.Release(1000);
+  memory.Hold(10);
+  memory.Open(70);
+  EXPECT_TRUE(memory.Fits(20));
+  EXPECT_FALSE(memory.Fits(21));
+  memory.Hold(21);
+  EXPECT_FALSE(memory.Fits(0));
+  memory.Close(70);
+  EXPECT_TRUE(memory.Fits(1000));
+}
+
+TEST(MergeMemoryTest, DemandFillsTheFreeThreadsWithTheNextUnit) {
+  irs::MergeMemory memory;
+  memory.Hold(5);
+  EXPECT_EQ(5 + 4 * 10, memory.Demand(10, 4));
+  memory.Open(30);
+  EXPECT_EQ(5 + 30 + 3 * 10, memory.Demand(10, 4));
+  for (int unit = 0; unit != 4; ++unit) {
+    memory.Open(1);
+  }
+  EXPECT_EQ(5 + 34 + 10, memory.Demand(10, 4));
+}
+
+TEST(MergeMemoryTest, GrowthStaysWithinTheReservation) {
+  irs::MergeMemory memory;
+  memory.SetReservation(100);
+  memory.Open(60);
+  EXPECT_TRUE(memory.TryHold(40));
+  EXPECT_FALSE(memory.TryHold(1));
+  EXPECT_FALSE(memory.TakeReleased());
+  memory.Release(40);
+  EXPECT_TRUE(memory.TakeReleased());
+  EXPECT_FALSE(memory.TakeReleased());
+  EXPECT_TRUE(memory.TryHold(1));
+  EXPECT_EQ(61, memory.Used());
+}
 
 }  // namespace

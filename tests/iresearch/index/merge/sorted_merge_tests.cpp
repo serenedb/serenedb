@@ -23,7 +23,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
@@ -38,9 +40,11 @@
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -1239,6 +1243,112 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, many, spec);
   EXPECT_FALSE(PreparePlan(plan, MergePool(1)));
+}
+
+uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation,
+                   size_t threads) {
+  struct Running {
+    size_t unit;
+    uint64_t memory;
+    std::unique_ptr<irs::MergeUnitItem> item;
+  };
+  auto& memory = plan.Memory();
+  memory.SetReservation(reservation);
+  irs::MergeWork work{plan.Units(), plan.Ivf(), threads};
+  std::vector<Running> running;
+  while (!work.Done()) {
+    while (running.size() < threads) {
+      const auto unit = work.Pick(
+        [&](size_t unit) { return memory.Fits(plan.UnitMemory(unit)); });
+      if (!unit) {
+        break;
+      }
+      work.Start(*unit);
+      const auto bytes = plan.UnitMemory(*unit);
+      memory.Open(bytes);
+      running.push_back({*unit, bytes, plan.StartUnit(*unit)});
+    }
+    if (running.empty()) {
+      ADD_FAILURE() << "no unit runs";
+      return 0;
+    }
+    for (size_t i = 0; i != running.size();) {
+      auto& unit = running[i];
+      if (unit.item->Step()) {
+        ++i;
+        continue;
+      }
+      EXPECT_FALSE(unit.item->Failed()) << unit.unit;
+      unit.item.reset();
+      work.Finish(unit.unit);
+      memory.Close(unit.memory);
+      running.erase(running.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+  }
+  return memory.Peak();
+}
+
+TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
+  constexpr int64_t kInputs = 4;
+  constexpr uint32_t kRowGroup = 4 * STANDARD_VECTOR_SIZE;
+  for (int64_t input = 0; input != kInputs; ++input) {
+    auto batch = _writer->Session();
+    for (const auto key : Keys(input, kInputs, 6000)) {
+      auto doc = batch.Insert();
+      tests::TextField<std::string> text{"text",
+                                         absl::StrCat("word", key % 5)};
+      text.id = kTextField;
+      tests::InsertField(doc, text);
+      WriteValue(doc, kBigint, duckdb::LogicalType::BIGINT,
+                 duckdb::Value::BIGINT(key));
+      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
+                 duckdb::Value{std::string(200, static_cast<char>(
+                                                  'a' + key % 3))});
+    }
+    _writer->Commit(batch);
+  }
+  const auto inputs = Snapshot();
+  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
+  irs::FunctionFieldOptions options{
+    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kRowGroup, {}};
+  uint64_t id_maps = 0;
+  for (const auto* input : inputs) {
+    id_maps += irs::IdMapBytes(*input);
+  }
+  std::array<uint64_t, 2> peaks{};
+  std::array<size_t, 2> blocks{};
+  for (const auto reservation :
+       {std::numeric_limits<uint64_t>::max(), uint64_t{1}}) {
+    const auto bounded = reservation == 1;
+    SCOPED_TRACE(bounded);
+    const auto out = MemoryDir();
+    _plan.reset();
+    _merged = nullptr;
+    _doc_map.clear();
+    for (const auto* input : inputs) {
+      _doc_map.emplace_back(input, irs::IResourceManager::gNoop);
+    }
+    _planned = PlanMerge(out, {.field_options = &options, .sort = &spec});
+    auto& plan = _plan.emplace(out.Directory(), *_planned.tracker, _doc_map,
+                               _planned.options, irs::MergeProgress{});
+    ASSERT_TRUE(PreparePlan(plan, MergePool(8)));
+    EXPECT_LE(id_maps, plan.Memory().Held());
+    for (size_t unit = 0; unit != plan.Units().size(); ++unit) {
+      const auto kind = plan.Units()[unit].kind;
+      if (kind == MergeUnitKind::Column || kind == MergeUnitKind::ColumnCopy) {
+        EXPECT_LT(0, plan.UnitMemory(unit)) << unit;
+      }
+    }
+    EXPECT_LT(1, CountUnits(plan.Units(), MergeUnitKind::Column, kText));
+    peaks[bounded] = RunWithin(plan, reservation, 8);
+    EXPECT_EQ("", MergedDifference(out, inputs, spec));
+    const auto merged = Merged(out);
+    ASSERT_NE(nullptr, merged);
+    blocks[bounded] =
+      merged->Base().Columns().Column(kText)->DataBlocks().size();
+  }
+  EXPECT_LT(peaks[1], peaks[0]);
+  EXPECT_LT(blocks[0], blocks[1]);
 }
 
 constexpr irs::field_id kVector = 10;

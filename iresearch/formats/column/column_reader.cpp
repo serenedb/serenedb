@@ -1963,4 +1963,15 @@ uint64_t StoredBytes(const ColumnReader& column) {
   return bytes;
 }
 
+uint64_t LargestBlock(const ColumnReader& column) {
+  uint64_t largest = 0;
+  for (const auto& block : column.DataBlocks()) {
+    largest = std::max(largest, block.byte_size);
+  }
+  column.VisitSubColumns([&](const ColumnReader::SubColumn& sub) {
+    largest = std::max(largest, LargestBlock(sub.column));
+  });
+  return largest;
+}
+
 }  // namespace irs

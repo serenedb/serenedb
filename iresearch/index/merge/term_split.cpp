@@ -100,16 +100,6 @@ class PartTerms final : public SplitTerms {
   mutable CompoundTermIterator<Postings> _it;
 };
 
-class PartItem final : public MergeItem {
- public:
-  explicit PartItem(term_dict::DictPart& part) noexcept : _part{part} {}
-
-  bool Step() final { return _part.Step(kMergeStepRows); }
-
- private:
-  term_dict::DictPart& _part;
-};
-
 }  // namespace
 
 uint64_t TermVolume(const TermReader& terms) noexcept {
@@ -206,16 +196,41 @@ std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,
   part.writer = std::make_unique<term_dict::DictPart>(
     state, *part.terms, Stride(_key_width), _fsst, _docs, ordinal_bytes,
     index == 0);
-  return std::make_unique<PartItem>(*part.writer);
+  return std::make_unique<FunctionItem>(
+    [this, index, &writer = *part.writer] {
+      if (writer.Step(kMergeStepRows)) {
+        return true;
+      }
+      HoldPart(index);
+      return false;
+    });
+}
+
+void SplitDict::HoldPart(size_t index) noexcept {
+  auto& part = _parts[index];
+  if (!_target.memory || part.held != 0) {
+    return;
+  }
+  part.held = part.writer->RetainedBytes();
+  _target.memory->Hold(part.held);
+  if (!_docs_held.exchange(true, std::memory_order_relaxed)) {
+    _target.memory->Hold(term_dict::SplitDocs::Bytes(_target.docs));
+  }
 }
 
 void SplitDict::Release() noexcept {
   _docs.Release();
   _fsst = {};
+  if (_target.memory && _docs_held.exchange(false, std::memory_order_relaxed)) {
+    _target.memory->Release(term_dict::SplitDocs::Bytes(_target.docs));
+  }
 }
 
 void SplitDict::ReleasePart(size_t index) noexcept {
   auto& part = _parts[index];
+  if (part.held != 0) {
+    _target.memory->Release(std::exchange(part.held, 0));
+  }
   part.writer.reset();
   part.terms.reset();
   if (part.files) {

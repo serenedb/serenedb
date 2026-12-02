@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/index/term_dict_part.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -127,6 +129,13 @@ void DictPart::AddTerm(bytes_view term, const PostingMeta& meta) {
       _assembler.Append(_key_prefix, term, shifted, owns);
     SDB_ASSERT(appended);
   }
+}
+
+uint64_t DictPart::RetainedBytes() const noexcept {
+  return absl::c_accumulate(_blocks, _sizes.doc + _sizes.pos + _sizes.pay,
+                            [](uint64_t bytes, const Block& block) {
+                              return bytes + block.size + block.records_bytes;
+                            });
 }
 
 void DictPart::Cut() {

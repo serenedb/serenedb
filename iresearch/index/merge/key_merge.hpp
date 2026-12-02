@@ -51,6 +51,11 @@ class KeyOrder {
     uint64_t cost = 0;
   };
 
+  struct ItemMemory {
+    uint64_t open = 0;
+    uint64_t held = 0;
+  };
+
   KeyOrder(MergeDocMap& doc_map, const std::vector<SortKey>& spec,
            duckdb::ObjectCache* cache, bool presorted = true)
     : _doc_map{doc_map}, _spec{spec}, _cache{cache}, _presorted{presorted} {}
@@ -63,6 +68,8 @@ class KeyOrder {
   std::span<const Phase> Phases() const noexcept { return _phases; }
 
   std::unique_ptr<MergeItem> StartItem(size_t phase, size_t index);
+
+  ItemMemory Memory(size_t phase, size_t index) const;
 
   bool Permuted() const noexcept { return _mode == Mode::Runs; }
 
@@ -109,6 +116,9 @@ class KeyOrder {
   bool _presorted;
   Mode _mode = Mode::Concat;
   uint64_t _rows = 0;
+  uint64_t _key_width = 0;
+  uint64_t _key_bytes = 0;
+  uint64_t _key_row_bytes = 0;
   std::vector<KeyColumn> _keys;
   duckdb::vector<duckdb::LogicalType> _types;
   duckdb::vector<duckdb::OrderModifiers> _modifiers;
@@ -130,6 +140,11 @@ struct SortFootprint {
 
 SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec);
+
+uint64_t InputTermBuffer(const SegmentView& input);
+
+uint64_t RunsSortBytes(uint64_t rows, uint64_t key_width,
+                       uint64_t key_bytes) noexcept;
 
 void AddSortFootprint(SortFootprint& total,
                       const SortFootprint& input) noexcept;

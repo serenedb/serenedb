@@ -51,6 +51,7 @@
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
 namespace {
@@ -109,7 +110,35 @@ uint32_t ValuedIn(const std::vector<duckdb::sel_t>& kept, uint64_t take) {
     absl::c_lower_bound(kept, static_cast<duckdb::sel_t>(take)) - kept.begin());
 }
 
+bool FixedRows(const duckdb::LogicalType& type) {
+  switch (type.InternalType()) {
+    case duckdb::PhysicalType::STRUCT:
+      return type.id() != duckdb::LogicalTypeId::VARIANT &&
+             absl::c_all_of(duckdb::StructType::GetChildTypes(type),
+                            [](const auto& child) {
+                              return FixedRows(child.second);
+                            });
+    case duckdb::PhysicalType::ARRAY:
+      return FixedRows(duckdb::ArrayType::GetChildType(type));
+    default:
+      return duckdb::TypeIsConstantSize(type.InternalType());
+  }
+}
+
 }  // namespace
+
+uint64_t DecodedEstimate(const SegmentView& segment, field_id column) {
+  const auto& columns = segment.Base().Columns();
+  if (const auto recorded = columns.DecodedBytes(column); recorded != 0) {
+    return recorded;
+  }
+  const auto* reader = columns.Column(column);
+  if (!reader) {
+    return 0;
+  }
+  const auto fixed = reader->RowCount() * NullRowBytes(reader->Type());
+  return FixedRows(reader->Type()) ? fixed : fixed + StoredBytes(*reader);
+}
 
 std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
                                            uint64_t row_group_size) {
@@ -793,7 +822,8 @@ class ColumnMerger::FillItem final : public MergeItem {
 class ColumnMerger::CopyItem final : public MergeItem {
  public:
   CopyItem(ColumnMerger& merger, field_id column, uint32_t part, size_t input,
-           uint64_t first, uint64_t begin, uint64_t end, ColWriter& output)
+           uint64_t first, uint64_t begin, uint64_t end, ColWriter& output,
+           StagingBudget* budget)
     : _column{column},
       _part{part},
       _first{first},
@@ -808,6 +838,7 @@ class ColumnMerger::CopyItem final : public MergeItem {
       _at{first} {
     _next = static_cast<size_t>(absl::c_upper_bound(_starts, first) -
                                 _starts.begin());
+    _cw->SetBudget(budget);
   }
 
   bool Step() final {
@@ -888,6 +919,38 @@ uint64_t ColumnMerger::StoredBytes(field_id column, size_t input) const {
   return col ? irs::StoredBytes(*col) : 0;
 }
 
+uint64_t ColumnMerger::RowBytes(field_id column) const {
+  uint64_t bytes = 0;
+  uint64_t rows = 0;
+  for (const auto& source : _sources) {
+    if (const auto* col = ColumnOf(source, column)) {
+      bytes += DecodedEstimate(*source.reader, column);
+      rows += col->RowCount();
+    }
+  }
+  const auto null_row = NullRowBytes(First(column).Type());
+  return rows == 0 ? null_row
+                   : std::max(math::DivCeil64(bytes, rows), null_row);
+}
+
+uint64_t ColumnMerger::ReadRows(field_id column) const {
+  if (!_order) {
+    return STANDARD_VECTOR_SIZE;
+  }
+  if (_order->Permuted()) {
+    return _order->Rows();
+  }
+  const auto inputs = absl::c_count_if(_sources, [&](const MergeSource& s) {
+    return ColumnOf(s, column) != nullptr;
+  });
+  return static_cast<uint64_t>(inputs) * OrderedStep(_sources.size());
+}
+
+uint64_t ColumnMerger::LargestBlock(field_id column, size_t input) const {
+  const auto* col = ColumnOf(_sources[input], column);
+  return col ? irs::LargestBlock(*col) : 0;
+}
+
 bool ColumnMerger::Splittable(field_id column) const {
   const auto opts = Options(column);
   return opts.distinct == DistinctStats::None &&
@@ -916,17 +979,19 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeRange(field_id column,
                                                     uint32_t part,
                                                     uint64_t begin,
                                                     uint64_t end,
-                                                    ColWriter& output) {
+                                                    ColWriter& output,
+                                                    StagingBudget* budget) {
   auto& cw = OpenPart(column, part, begin, output);
+  cw.SetBudget(budget);
   return std::make_unique<FillItem>(column, RangeCursor(column, begin, end), cw,
                                     end, output, part);
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::CopyRange(
   field_id column, uint32_t part, size_t input, uint64_t first, uint64_t begin,
-  uint64_t end, ColWriter& output) {
+  uint64_t end, ColWriter& output, StagingBudget* budget) {
   return std::make_unique<CopyItem>(*this, column, part, input, first, begin,
-                                    end, output);
+                                    end, output, budget);
 }
 
 void ColumnMerger::Open(field_id column, ColWriter& output) const {
@@ -934,7 +999,10 @@ void ColumnMerger::Open(field_id column, ColWriter& output) const {
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
-                                                     ColWriter& output) {
+                                                     ColWriter& output,
+                                                     StagingBudget* budget) {
+  auto& cw = output.OpenedColumn(column);
+  cw.SetBudget(budget);
   const auto opts = Options(column);
   std::optional<DistinctMerger> distinct;
   if (opts.distinct != DistinctStats::None) {
@@ -961,9 +1029,9 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
     }
     cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);
   }
-  return std::make_unique<FillItem>(
-    column, std::move(cursor), output.OpenedColumn(column), rows, output,
-    std::nullopt, std::move(distinct), std::move(stored));
+  return std::make_unique<FillItem>(column, std::move(cursor), cw, rows, output,
+                                    std::nullopt, std::move(distinct),
+                                    std::move(stored));
 }
 
 }  // namespace irs

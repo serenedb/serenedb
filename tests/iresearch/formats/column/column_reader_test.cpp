@@ -8818,6 +8818,71 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   }
 }
 
+class CappedStaging final : public irs::StagingBudget {
+ public:
+  explicit CappedStaging(size_t chunks) noexcept : _chunks{chunks} {}
+
+  bool Grow(uint64_t, size_t chunks) final { return chunks < _chunks; }
+
+  void Sealed(uint64_t, uint64_t rows) noexcept final {
+    _sealed.push_back(rows);
+  }
+
+  const std::vector<uint64_t>& SealedRows() const noexcept { return _sealed; }
+
+ private:
+  size_t _chunks;
+  std::vector<uint64_t> _sealed;
+};
+
+TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint64_t kRows = 20000;
+  constexpr uint64_t kChunks = 3;
+  const auto type = duckdb::LogicalType::VARCHAR;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kId, type,
+              absl::StrCat("SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE "
+                           "'staged-value-longer-than-inline-' || i END "
+                           "FROM range(",
+                           kRows, ") t(i)"),
+              DEFAULT_ROW_GROUP_SIZE, expected);
+  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
+                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto segment = written.View();
+  const std::array sources{
+    irs::MergeSource{.reader = &segment,
+                     .col_reader = &written.segment->Columns(),
+                     .alive_count = kRows},
+  };
+  CappedStaging capped{kChunks};
+  for (auto* budget : {static_cast<CappedStaging*>(nullptr), &capped}) {
+    irs::ColWriter out{Db(), dir.Tracker(budget ? "capped" : "plain")};
+    irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+    merger.Open(kId, out);
+    const auto item = merger.MergeColumn(kId, out, budget);
+    while (item->Step()) {
+    }
+    ASSERT_TRUE(out.Commit(kRows));
+  }
+  constexpr uint64_t kSealed = kChunks * STANDARD_VECTOR_SIZE;
+  EXPECT_EQ((std::vector<uint64_t>{kSealed, kSealed, kSealed,
+                                   kRows - 3 * kSealed}),
+            capped.SealedRows());
+  irs::SegmentColumns plain = irs::tests::OpenColReader(dir, "plain");
+  irs::SegmentColumns sealed = irs::tests::OpenColReader(dir, "capped");
+  EXPECT_LT(plain.Column(kId)->DataBlocks().size(),
+            sealed.Column(kId)->DataBlocks().size());
+  EXPECT_TRUE(absl::c_equal(plain.RowGroupStarts(), sealed.RowGroupStarts()));
+  const auto values = ScanValues(*sealed.Column(kId), sealed.Ctx());
+  ASSERT_EQ(kRows, values.size());
+  for (uint64_t row = 0; row != kRows; ++row) {
+    ASSERT_TRUE(duckdb::Value::NotDistinctFrom(values[row], expected[row]))
+      << "row " << row << " got " << values[row].ToString();
+  }
+}
+
 TEST_F(ColumnReaderTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kRows = 3 * kRgSize;

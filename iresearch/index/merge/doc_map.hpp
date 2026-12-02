@@ -56,6 +56,10 @@ struct DocRemap {
   }
 };
 
+inline uint64_t IdMapBytes(const SegmentView& reader) noexcept {
+  return (reader.Docs() + uint64_t{doc_limits::min()}) * sizeof(doc_id_t);
+}
+
 struct MergeInput {
   MergeInput(const SegmentView* reader, IResourceManager& rm) noexcept
     : reader{reader}, remap{rm} {

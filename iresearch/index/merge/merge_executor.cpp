@@ -36,6 +36,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/parser/statement/logical_plan_statement.hpp>
 #include <duckdb/planner/operator/logical_extension_operator.hpp>
+#include <duckdb/storage/temporary_memory_manager.hpp>
 #include <optional>
 #include <utility>
 
@@ -143,25 +144,42 @@ struct StatementRun {
 };
 
 struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
-  MergeWorkGlobalState(StatementRun& run, duckdb::idx_t threads) noexcept
-    : run{run}, threads{threads} {}
+  MergeWorkGlobalState(duckdb::ClientContext& context, StatementRun& run,
+                       duckdb::idx_t threads)
+    : run{run},
+      threads{threads},
+      reservation{
+        duckdb::TemporaryMemoryManager::Get(context).Register(context)} {
+    run.plan.Memory().SetGrow(
+      [&context, &state = *reservation](uint64_t demand) {
+        state.SetRemainingSizeAndUpdateReservation(
+          context, std::max<uint64_t>(demand, state.GetRemainingSize()));
+        return state.GetReservation();
+      });
+  }
+
+  ~MergeWorkGlobalState() final { run.plan.Memory().SetGrow(nullptr); }
 
   duckdb::idx_t MaxThreads() final { return threads; }
 
   StatementRun& run;
   duckdb::idx_t threads;
+  duckdb::unique_ptr<duckdb::TemporaryMemoryState> reservation;
 };
 
 struct MergeWorkLocalState final : duckdb::LocalSourceState {
   std::unique_ptr<MergeUnitItem> item;
   StageUnit unit;
+  uint64_t memory = 0;
 };
 
 using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
 
-void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, bool ok) {
+void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, uint64_t memory,
+                bool ok) {
   Guard guard{global.lock};
   global.run.stages.Finish(unit);
+  global.run.plan.Memory().Close(memory);
   if (!ok) {
     global.run.failed = true;
     global.run.plan.Abort();
@@ -187,8 +205,8 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
   }
 
   duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
-    duckdb::ClientContext&) const final {
-    return duckdb::make_uniq<MergeWorkGlobalState>(_run, _threads);
+    duckdb::ClientContext& context) const final {
+    return duckdb::make_uniq<MergeWorkGlobalState>(context, _run, _threads);
   }
 
   duckdb::unique_ptr<duckdb::LocalSourceState> GetLocalSourceState(
@@ -209,7 +227,7 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
 };
 
 duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
-  duckdb::ExecutionContext&, duckdb::DataChunk&,
+  duckdb::ExecutionContext& context, duckdb::DataChunk&,
   duckdb::OperatorSourceInput& input) const {
   auto& global = input.global_state.Cast<MergeWorkGlobalState>();
   auto& local = input.local_state.Cast<MergeWorkLocalState>();
@@ -218,8 +236,8 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
     if (_run.failed || _run.stages.Done()) {
       return duckdb::SourceResultType::FINISHED;
     }
-    const auto unit = _run.stages.Pick();
-    if (!unit) {
+    const auto next = _run.stages.Pick();
+    if (!next) {
       SDB_ASSERT(_run.stages.Running());
       if (!_run.stages.Running()) [[unlikely]] {
         _run.failed = true;
@@ -227,21 +245,45 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
       }
       return global.BlockSource(input.interrupt_state);
     }
+    auto& memory = _run.plan.Memory();
+    if (const auto demand =
+          memory.Demand(_run.stages.Memory(*next), global.threads);
+        demand != 0) {
+      global.reservation->SetRemainingSizeAndUpdateReservation(context.client,
+                                                               demand);
+    } else {
+      global.reservation->SetZero();
+    }
+    memory.SetReservation(global.reservation->GetReservation());
+    const auto unit = _run.stages.Pick(
+      [&](uint64_t bytes) { return memory.Fits(bytes); });
+    if (!unit) {
+      SDB_ASSERT(memory.Units() != 0);
+      return global.BlockSource(input.interrupt_state);
+    }
     _run.stages.Start(*unit);
     local.unit = *unit;
+    local.memory = _run.stages.Memory(*unit);
+    memory.Open(local.memory);
   }
-  absl::Cleanup failed = [&]() noexcept { FinishUnit(global, local.unit, false); };
+  absl::Cleanup failed = [&]() noexcept {
+    FinishUnit(global, local.unit, local.memory, false);
+  };
   if (!local.item) {
     local.item = StartStageUnit(_run.plan, local.unit);
   }
   const bool more = local.item->Step();
   std::move(failed).Cancel();
+  if (_run.plan.Memory().TakeReleased()) {
+    Guard guard{global.lock};
+    global.UnblockTasks();
+  }
   if (more) {
     return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
   const bool ok = !local.item->Failed();
   local.item.reset();
-  FinishUnit(global, local.unit, ok);
+  FinishUnit(global, local.unit, local.memory, ok);
   return ok ? duckdb::SourceResultType::HAVE_MORE_OUTPUT
             : duckdb::SourceResultType::FINISHED;
 }

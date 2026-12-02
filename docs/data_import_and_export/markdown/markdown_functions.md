@@ -61,6 +61,6 @@ These functions take the rows of [`read_markdown_blocks`](../../data_import_and_
 
 | Function                          | Description                                                                         |
 | :-------------------------------- | :---------------------------------------------------------------------------------- |
-| `duck_blocks_to_md(blocks)`       | A list of blocks, in `element_order`, as a Markdown document.                       |
-| `duck_block_to_md(block)`         | One block as Markdown.                                                              |
-| `duck_blocks_to_sections(blocks)` | The sections of a list of blocks: `section_id`, `section_path`, `level`, `title`, `content`. |
+| `md_blocks_to_md(blocks)`       | A list of blocks, in `element_order`, as a Markdown document.                       |
+| `md_block_to_md(block)`         | One block as Markdown.                                                              |
+| `md_blocks_to_sections(blocks)` | The sections of a list of blocks: `section_id`, `section_path`, `level`, `title`, `content`. |

@@ -123,7 +123,7 @@ SELECT 1;
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_005" />
 
-[`duck_blocks_to_md`](../../data_import_and_export/markdown/markdown_functions.md#blocks) turns blocks back into Markdown.
+[`md_blocks_to_md`](../../data_import_and_export/markdown/markdown_functions.md#blocks) turns blocks back into Markdown.
 
 ## Reading Several Files
 
@@ -178,7 +178,7 @@ A file larger than `maximum_file_size` is an error, with `ignore_errors` as well
 
 | Name                  | Description                                                                                                                              | Type      | Default                        |
 | :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :-------- | :----------------------------- |
-| `markdown_mode`       | `table`, `document`, or `blocks` (also `duck_block`).                                                                                    | `VARCHAR` | `table`                        |
+| `markdown_mode`       | `table`, `document`, or `blocks` (also `md_block`).                                                                                    | `VARCHAR` | `table`                        |
 | `header`              | Write the row of column names and the alignment row. `table` mode.                                                                       | `BOOL`    | `true`                         |
 | `escape_pipes`        | Put a backslash before each pipe character in a value. `table` mode.                                                                     | `BOOL`    | `true`                         |
 | `escape_newlines`     | Write a line break in a value as `<br>`. `table` mode.                                                                                   | `BOOL`    | `true`                         |

@@ -234,6 +234,8 @@ class BinaryRanges {
     return true;
   }
 
+  bool Intake() const { return _ranges->Intake(); }
+
   bool Park(duckdb::idx_t range, duckdb::TableFunctionInput& input) {
     return _ranges->Park(range, input);
   }
@@ -759,7 +761,18 @@ bool ClaimCopyFromRange(duckdb::ClientContext& context,
                      l.filters.Empty() ? nullptr : &l.filters, l.row_number);
   }
   l.read = false;
-  return !g.errors.Failed() && g.ranges->Claim(l.scan);
+  if (g.errors.Failed() || !g.ranges->Claim(l.scan)) {
+    return false;
+  }
+  if (g.ranges->Intake()) {
+    return true;
+  }
+  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
+  g.ranges->Read(l.scan);
+  std::move(fail).Cancel();
+  l.read = true;
+  l.parser->Start(l.scan.batch);
+  return true;
 }
 
 void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,

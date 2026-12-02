@@ -209,16 +209,12 @@ bool CopyInStream::Available(duckdb::idx_t offset) const {
 
 bool CopyInStream::Park(duckdb::idx_t offset,
                         const duckdb::InterruptState& state) {
-  {
-    absl::MutexLock lock{&_lock};
-    if (_pulled > offset || _finished || _batches.Pending() ||
-        !_batches.ParkUntilPush(state)) {
-      return false;
-    }
-  }
-  _batches.Parked();
-  return true;
+  absl::MutexLock lock{&_lock};
+  return _pulled <= offset && !_finished && !_batches.Pending() &&
+         _batches.ParkUntilPush(state);
 }
+
+void CopyInStream::Parked() { _batches.Parked(); }
 
 void CopyInStream::Nudge() {
   bool pulling;

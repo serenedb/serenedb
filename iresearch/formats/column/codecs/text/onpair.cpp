@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/column/codecs/text/onpair.hpp"
 
+#include "iresearch/utils/simd.hpp"
+
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
@@ -444,13 +446,18 @@ void Codec::Finalize() {
     static_cast<uint8_t>(std::max<int>(1, std::bit_width(_tokens.size() - 1)));
   const auto n = static_cast<uint32_t>(_tokens.size());
   _keys.resize(n);
-  _firsts.assign(65537, 0);
+  std::vector<uint32_t> firsts(65537, 0);
   for (uint32_t t = 0; t < n; ++t) {
     _keys[t] = KeyOf(_tokens[t]);
-    ++_firsts[static_cast<uint32_t>(_keys[t] >> 112) + 1];
+    ++firsts[static_cast<uint32_t>(_keys[t] >> 112) + 1];
   }
-  for (uint32_t p = 1; p < _firsts.size(); ++p) {
-    _firsts[p] += _firsts[p - 1];
+  for (uint32_t p = 1; p < firsts.size(); ++p) {
+    firsts[p] += firsts[p - 1];
+  }
+  _buckets.resize(65536);
+  for (uint32_t p = 0; p < 65536; ++p) {
+    const auto lo = firsts[p] == 0 ? 0 : firsts[p] - 1;
+    _buckets[p] = lo | ((firsts[p + 1] - lo - 1) << 16);
   }
   _chains.resize(n);
   _stack.clear();
@@ -486,85 +493,114 @@ Codec::Key Codec::KeyOf(std::string_view bytes) noexcept {
 void Codec::Encode(std::span<const duckdb::string_t> entries,
                    std::span<uint16_t> codes,
                    std::span<uint32_t> counts) const {
-  struct Lane {
-    const char* rest;
-    size_t left;
-    uint16_t* out;
-    uint16_t* begin;
-    size_t entry;
+  constexpr size_t kLanes = 64;
+  constexpr auto kShuffles = [] {
+    std::array<std::array<uint8_t, kMaxToken>, kMaxToken + 1> shuffles{};
+    for (size_t left = 0; left <= kMaxToken; ++left) {
+      shuffles[left].fill(0x80);
+      for (size_t i = 0; i < left; ++i) {
+        shuffles[left][kMaxToken - 1 - i] =
+          static_cast<uint8_t>(kMaxToken - left + i);
+      }
+    }
+    return shuffles;
+  }();
+  struct alignas(kMaxToken) Tail {
+    char bytes[kMaxToken];
   };
-  constexpr size_t kLanes = 4;
-  std::array<Lane, kLanes> lanes{};
+  std::array<Tail, kLanes> tails;
+  std::array<const char*, kLanes> pos;
+  std::array<const char*, kLanes> end;
+  std::array<uint16_t*, kLanes> out;
+  std::array<uint16_t*, kLanes> begin;
+  std::array<uint32_t, kLanes> entry;
+  std::array<Key, kLanes> key;
+  std::array<uint32_t, kLanes> lo;
+  std::array<uint32_t, kLanes> n;
+  const auto* keys = _keys.data();
+  const auto* buckets = _buckets.data();
+  const auto* chains = _chains.data();
   size_t next = 0;
   uint64_t offset = 0;
-  const auto take = [&](Lane& lane) {
+  const auto take = [&](size_t k) {
     while (next < entries.size()) {
-      const auto& entry = entries[next];
-      const auto size = entry.GetSize();
-      auto* out = codes.data() + offset;
+      const auto& value = entries[next];
+      const auto size = value.GetSize();
+      auto* at = codes.data() + offset;
       offset += size;
       if (size == 0) {
         counts[next++] = 0;
         continue;
       }
-      lane = {entry.GetData(), size, out, out, next++};
+      if (size >= kMaxToken) {
+        pos[k] = value.GetData();
+      } else {
+        pos[k] = tails[k].bytes + kMaxToken - size;
+        std::memcpy(tails[k].bytes + kMaxToken - size, value.GetData(), size);
+      }
+      end[k] = pos[k] + size;
+      out[k] = at;
+      begin[k] = at;
+      entry[k] = static_cast<uint32_t>(next++);
       return true;
     }
     return false;
   };
-  size_t active = 0;
-  while (active < kLanes && take(lanes[active])) {
-    ++active;
+  const auto load = [&](size_t k) {
+    const auto left = static_cast<size_t>(end[k] - pos[k]);
+    const auto* from = left < kMaxToken ? end[k] - kMaxToken : pos[k];
+    const auto bytes = std::bit_cast<simd::U64x2>(simd::Lookup16(
+      simd::Load<simd::U8x16>(from),
+      simd::Load<simd::U8x16>(kShuffles[std::min(left, kMaxToken)].data())));
+    key[k] = (Key{bytes[1]} << 64) | bytes[0];
+    const auto bucket = buckets[static_cast<uint32_t>(key[k] >> 112)];
+    lo[k] = bucket & 0xFFFF;
+    n[k] = (bucket >> 16) + 1;
+  };
+  uint64_t active = 0;
+  for (size_t k = 0; k < kLanes; ++k) {
+    if (take(k)) {
+      active |= uint64_t{1} << k;
+      load(k);
+    } else {
+      key[k] = 0;
+      lo[k] = 0;
+      n[k] = 1;
+    }
   }
-  const auto* keys = _keys.data();
-  std::array<Key, kLanes> key{};
-  std::array<uint32_t, kLanes> lo{};
-  std::array<uint32_t, kLanes> n{};
   while (active != 0) {
-    uint32_t widest = 1;
     for (size_t k = 0; k < kLanes; ++k) {
-      if (k >= active) {
-        lo[k] = 0;
-        n[k] = 1;
-        continue;
-      }
-      const auto& lane = lanes[k];
-      key[k] = KeyOf({lane.rest, std::min(lane.left, kMaxToken)});
-      const auto prefix = static_cast<uint32_t>(key[k] >> 112);
-      lo[k] = _firsts[prefix] == 0 ? 0 : _firsts[prefix] - 1;
-      n[k] = _firsts[prefix + 1] - lo[k];
-      widest = std::max(widest, n[k]);
+      const auto half = n[k] / 2;
+      lo[k] = keys[lo[k] + half] <= key[k] ? lo[k] + half : lo[k];
+      n[k] -= half;
     }
-    while (widest > 1) {
-      for (size_t k = 0; k < kLanes; ++k) {
-        const auto half = n[k] / 2;
-        lo[k] = keys[lo[k] + half] <= key[k] ? lo[k] + half : lo[k];
-        n[k] -= half;
-      }
-      widest -= widest / 2;
+    uint64_t done = 0;
+    for (size_t k = 0; k < kLanes; ++k) {
+      done |= uint64_t{n[k] == 1} << k;
     }
-    for (size_t k = 0; k < active;) {
-      auto& lane = lanes[k];
+    done &= active;
+    while (done != 0) {
+      const auto k = static_cast<size_t>(std::countr_zero(done));
+      done &= done - 1;
       const auto diff = keys[lo[k]] ^ key[k];
       const auto common =
         diff == 0 ? kMaxToken : static_cast<size_t>(std::countl_zero(diff) / 8);
-      const auto& chain = _chains[lo[k]];
-      const auto fits = chain.lens & ((1u << std::min(common, lane.left)) - 1);
+      const auto left = static_cast<size_t>(end[k] - pos[k]);
+      const auto& chain = chains[lo[k]];
+      const auto fits = chain.lens & ((1u << std::min(common, left)) - 1);
       const auto len = static_cast<uint32_t>(std::bit_width(fits));
-      *lane.out++ = chain.ids[len - 1];
-      lane.rest += len;
-      lane.left -= len;
-      if (lane.left == 0) {
-        counts[lane.entry] = static_cast<uint32_t>(lane.out - lane.begin);
-        if (!take(lane)) {
-          --active;
-          lane = lanes[active];
-          lo[k] = lo[active];
-          key[k] = key[active];
+      *out[k]++ = chain.ids[len - 1];
+      pos[k] += len;
+      if (pos[k] == end[k]) {
+        counts[entry[k]] = static_cast<uint32_t>(out[k] - begin[k]);
+        if (!take(k)) {
+          active &= ~(uint64_t{1} << k);
+          lo[k] = 0;
+          n[k] = 1;
           continue;
         }
       }
-      ++k;
+      load(k);
     }
   }
 }

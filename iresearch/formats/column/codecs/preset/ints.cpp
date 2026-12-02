@@ -23,8 +23,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -698,8 +702,13 @@ constexpr double kPatchHeadBytes = 4;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kTrialGap = 0.25;
-constexpr size_t kEstimateChunks = 8;
-constexpr size_t kEstimateChunk = 2048;
+static size_t EnvSize(const char* name, size_t fallback) {
+  const char* v = std::getenv(name);
+  return v == nullptr ? fallback : static_cast<size_t>(std::atoll(v));
+}
+static const size_t kEstimateChunks = EnvSize("SDB_EST_CHUNKS", 8);
+static const size_t kEstimateChunk = EnvSize("SDB_EST_CHUNK", 2048);
+static const bool kMemoRelaxed = EnvSize("SDB_MEMO_RELAXED", 0) != 0;
 constexpr bool kEstimateSampled = true;
 
 double VarintBytes(uint64_t v) noexcept {
@@ -2614,13 +2623,47 @@ void IntReader::Gather(std::span<const uint32_t> rows, std::span<int64_t> out) {
 }
 
 
+struct IntsReport {
+  std::atomic<uint64_t> calls{0}, rows{0}, hits{0}, sig{0}, size{0}, cap{0},
+    fresh{0}, nomemo{0}, small{0}, est_ns{0}, trial_ns{0}, hit_ns{0};
+  void Tick() {
+    if (calls.fetch_add(1) % 8192 == 8191) {
+      std::fprintf(stderr,
+                   "INTS calls %lu rows %lu hits %lu sig %lu size %lu cap %lu "
+                   "fresh %lu nomemo %lu small %lu est_ms %.0f trial_ms %.0f "
+                   "hit_ms %.0f\n",
+                   calls.load(), rows.load(), hits.load(), sig.load(),
+                   size.load(), cap.load(), fresh.load(), nomemo.load(),
+                   small.load(), est_ns.load() / 1e6, trial_ns.load() / 1e6,
+                   hit_ns.load() / 1e6);
+    }
+  }
+};
+static IntsReport gIntsReport;
+
+static uint64_t NowNs() {
+  return static_cast<uint64_t>(
+    std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch())
+      .count());
+}
+
 void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     AutoScratch& scratch, std::string& out, AutoChoice* choice,
                     AutoMemo* memo) {
   constexpr uint32_t kMemoReuses = 15;
-  constexpr double kMemoSlack = 1.1;
+  static const double kMemoSlack =
+    1.0 + static_cast<double>(EnvSize("SDB_MEMO_SLACK_PCT", 10)) / 100.0;
   uint8_t span_bits = 0;
   uint8_t run_bits = 0;
+  gIntsReport.Tick();
+  gIntsReport.rows += values.size();
+  const auto t0 = NowNs();
+  if (memo == nullptr) {
+    ++gIntsReport.nomemo;
+  } else if (!memo->valid) {
+    ++gIntsReport.fresh;
+  }
   if (memo != nullptr && !values.empty()) {
     const auto [mn, mx] = std::ranges::minmax(values);
     size_t runs = 1;
@@ -2629,9 +2672,20 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
     span_bits = static_cast<uint8_t>(
       std::bit_width(static_cast<uint64_t>(mx) - static_cast<uint64_t>(mn)));
-    run_bits = static_cast<uint8_t>(std::bit_width(runs));
-    if (memo->valid && memo->reuses < kMemoReuses &&
-        memo->span_bits == span_bits && memo->run_bits == run_bits) {
+    run_bits = static_cast<uint8_t>(kMemoRelaxed
+                                      ? std::bit_width(values.size() / runs)
+                                      : std::bit_width(runs));
+    const auto near = [](uint8_t a, uint8_t b) {
+      return (a > b ? a - b : b - a) <= (kMemoRelaxed ? 1 : 0);
+    };
+    const bool similar =
+      near(memo->span_bits, span_bits) && near(memo->run_bits, run_bits);
+    if (memo->valid && memo->reuses >= kMemoReuses) {
+      ++gIntsReport.cap;
+    } else if (memo->valid && !similar) {
+      ++gIntsReport.sig;
+    }
+    if (memo->valid && memo->reuses < kMemoReuses && similar) {
       const auto first = static_cast<Leaf>(memo->first);
       const auto second = static_cast<Leaf>(memo->second);
       const Plan plan{.first = {&first, 1},
@@ -2645,8 +2699,13 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
         EncodeBlock(static_cast<Kind>(memo->kind), values, plan);
       const auto per_row = static_cast<double>(block.bytes.size()) /
                            static_cast<double>(values.size());
+      if (per_row > memo->bytes_per_row * kMemoSlack + 1.0 / 64) {
+        ++gIntsReport.size;
+      }
       if (per_row <= memo->bytes_per_row * kMemoSlack + 1.0 / 64) {
         out += block.bytes;
+        ++gIntsReport.hits;
+        gIntsReport.hit_ns += NowNs() - t0;
         ++memo->reuses;
         if (choice != nullptr) {
           choice->name = block.Name();
@@ -2694,9 +2753,12 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
     std::ranges::stable_sort(c, {}, &Candidate::cost);
   } else {
+    ++gIntsReport.small;
     c = EstimateAll(values, params, scratch);
     std::ranges::stable_sort(c, {}, &Candidate::cost);
   }
+  const auto t1 = NowNs();
+  gIntsReport.est_ns += t1 - t0;
   std::array<size_t, 2> trials{0, 0};
   size_t count = c.empty() ? 0 : 1;
   for (size_t i = 1; i < c.size() && count < trials.size() &&
@@ -2731,6 +2793,7 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
   }
   out += best.bytes;
+  gIntsReport.trial_ns += NowNs() - t1;
   if (memo != nullptr && !c.empty() && !values.empty()) {
     const auto& x = c[which];
     *memo = {.valid = true,

@@ -242,7 +242,7 @@ class Codec {
   std::vector<uint32_t> _order;
   containers::FlatHashMap<uint32_t, uint8_t> _pairs;
   std::vector<Key> _keys;
-  std::vector<uint32_t> _firsts;
+  std::vector<uint32_t> _buckets;
   std::vector<Chain> _chains;
   std::vector<uint32_t> _stack;
   uint8_t _bits = 8;

@@ -374,6 +374,10 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _scored = false;
   }
 
+  IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
+    return _last - (_base == this->_before ? doc_limits::kInvalid : _base);
+  }
+
   template<typename Visitor>
   IRS_FORCE_INLINE decltype(auto) Emit(doc_id_t* docs, uint32_t len,
                                        Visitor&& visit) {
@@ -570,7 +574,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
     if (!_walk.Armed() || n < 2 || in[n - 1] <= _last ||
         (!_needs_reposition &&
          static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
-           static_cast<uint32_t>(_last - _base))) {
+           static_cast<uint32_t>(this->LeafSpan()))) {
       return 0;
     }
     const auto& index = _walk.Index();

@@ -149,7 +149,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       return false;
     }
     if (block_io::IsDocs(_kind)) {
-      return (cost + 1) * static_cast<uint32_t>(_last - _cursor.base) <=
+      return (cost + 1) * static_cast<uint32_t>(this->LeafSpan()) <=
              uint64_t{_len} * static_cast<uint32_t>(max - min);
     }
     return cost < (static_cast<uint32_t>(max - min) + kBits - 1) / kBits;
@@ -157,9 +157,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 
   IRS_FORCE_INLINE bool Batches() const noexcept {
     return _batches && block_io::IsDocs(_kind) &&
-           (_len < kSparseWindow ||
-            uint64_t{_len} * kBatchInverse <
-              static_cast<uint32_t>(_last - _cursor.base));
+           (_len < kSparseWindow || uint64_t{_len} * kBatchInverse <
+                                      static_cast<uint32_t>(this->LeafSpan()));
   }
 
   IRS_FORCE_INLINE std::span<const doc_id_t> Rest(doc_id_t end) const noexcept {

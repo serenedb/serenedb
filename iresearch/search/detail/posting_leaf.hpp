@@ -314,6 +314,12 @@ class PostingLeaf {
     return doc_limits::valid(prev) ? prev : _before;
   }
 
+  IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
+    static_assert(Shape.cursor);
+    return _last -
+           (_cursor.base == _before ? doc_limits::kInvalid : _cursor.base);
+  }
+
   void ArmWalk(const PostingMeta& meta, IndexFeatures layout, bool bounds) {
     if (meta.docs_count > kBlock) {
       _walk.Arm(meta, BlockIndexShapeOf(layout, bounds));
@@ -565,7 +571,7 @@ class PostingLeaf {
       read(landing.doc);
       return true;
     }
-    const auto span = _last - _cursor.base;
+    const auto span = LeafSpan();
     const bool avoid_seek = target - span <= _last ||
                             target <= _walk.UpperBound() ||
                             target <= doc_limits::kMin;
@@ -608,7 +614,7 @@ class PostingLeaf {
     static_assert(Shape.cursor);
     if (!_walk.Armed() || _walk.Pending() || n < 2 || in[n - 1] <= _last ||
         static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
-          static_cast<uint32_t>(_last - _cursor.base)) {
+          static_cast<uint32_t>(LeafSpan())) {
       return 0;
     }
     const auto block = _walk.NextBlock(_left_in_list);

@@ -92,7 +92,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     }
     if (n > 2 && uint64_t{static_cast<uint32_t>(last - docs[0])} * _leaf.Len() <
                    uint64_t{n - 2} * irs::detail::kProbeSteps *
-                     static_cast<uint32_t>(_last - _base)) {
+                     static_cast<uint32_t>(this->LeafSpan())) {
       return Merge(docs, n, freqs);
     }
     ScoreMask hits = 0;
@@ -157,7 +157,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
 
   IRS_NO_INLINE doc_id_t ProbeSlow(doc_id_t target) {
     if (!_needs_reposition) [[likely]] {
-      if (const auto span = _last - _base;
+      if (const auto span = this->LeafSpan();
           target - span <= _last || target <= _walk.UpperBound()) [[likely]] {
         if (_left_in_list == 0) [[unlikely]] {
           return _doc = doc_limits::kEOF;

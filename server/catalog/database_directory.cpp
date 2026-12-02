@@ -225,8 +225,8 @@ void RequireStoreDir(const std::string& store) {
     ERR_MSG("tablespace location \"", LocationOf(store),
             "\" is missing its directory \"", store, "\""),
     ERR_DETAIL("No table or index can be placed in it."),
-    ERR_HINT("Make sure the location exists, and start the server again: a "
-             "start creates the directory in it."));
+    ERR_HINT("Mount the location if it is a mount point, or create the "
+             "directory if the location was recreated empty."));
 }
 
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {

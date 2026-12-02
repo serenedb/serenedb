@@ -184,6 +184,9 @@ def test_a_missing_location_takes_no_table_until_it_is_back(
         _create_tablespace(server, str(location))
         with server.connect() as conn:
             conn.execute("CREATE DATABASE placed TABLESPACE idx")
+        with server.connect("placed") as conn:
+            conn.execute(
+                "CREATE TABLE t (a INT, body TEXT) TABLESPACE pg_default")
     finally:
         server.stop()
     shutil.rmtree(location)
@@ -197,6 +200,10 @@ def test_a_missing_location_takes_no_table_until_it_is_back(
         with missing.connect("placed") as conn, \
                 pytest.raises(psycopg.Error, match="is missing its directory"):
             conn.execute("CREATE TABLE z (a INT)")
+        with missing.connect("placed") as conn:
+            conn.execute("CREATE INDEX t_body ON t USING inverted (body)")
+            conn.execute("INSERT INTO t VALUES (1, 'kept with its table')")
+            conn.execute("VACUUM (FLUSH_TABLE) t")
     finally:
         missing.stop()
     assert (f"the tablespace location '{location}' does not exist, and no "
@@ -204,20 +211,26 @@ def test_a_missing_location_takes_no_table_until_it_is_back(
         missing.output()
 
     location.mkdir()
-    back = _Server(datadir)
+    empty = _Server(datadir)
     try:
-        assert back.wait_ready(), back.output()
-        with back.connect() as conn:
+        assert empty.wait_ready(), empty.output()
+        with empty.connect() as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+        (location / "segments").mkdir()
+        with empty.connect() as conn:
             conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
             conn.execute("INSERT INTO y VALUES (1)")
             conn.execute("VACUUM (FLUSH_TABLE) y")
-        with back.connect("placed") as conn:
+        with empty.connect("placed") as conn:
             conn.execute("CREATE TABLE z (a INT)")
             conn.execute("INSERT INTO z VALUES (2)")
             conn.execute("VACUUM (FLUSH_TABLE) z")
     finally:
-        back.stop()
-    assert "does not exist" not in back.output(), back.output()
+        empty.stop()
+    assert (f"the tablespace location '{location}' has no directory "
+            "'segments'" in empty.output()), empty.output()
+    assert "does not exist" not in empty.output(), empty.output()
 
     again = _Server(datadir)
     try:
@@ -226,6 +239,7 @@ def test_a_missing_location_takes_no_table_until_it_is_back(
             assert conn.execute("SELECT a FROM y").fetchall() == [(1,)]
         with again.connect("placed") as conn:
             assert conn.execute("SELECT a FROM z").fetchall() == [(2,)]
+            assert conn.execute("SELECT a FROM t").fetchall() == [(1,)]
     finally:
         again.stop()
 

@@ -251,8 +251,9 @@ bool Storage::Close() noexcept {
         catalog::ReleaseServerOwner(_layout);
       } else {
         SDB_ERROR(GENERAL,
-                  "the stop did not hand the server over: files of a dropped "
-                  "table or index could not be removed, so ",
+                  "the stop did not hand the server over: index files no "
+                  "longer in use could not be removed, as the warnings before "
+                  "this one say, so ",
                   catalog::kOwnerFile,
                   " stays and the next start needs this WAL directory");
         closed = false;

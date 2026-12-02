@@ -575,9 +575,11 @@ void InitCatalog(const CatalogStart& start) {
       continue;
     }
     if (!remote && !fs.DirectoryExists(location)) {
-      SDB_WARN(STARTUP, "the tablespace location '", location,
-               "' does not exist, and no table or index can be placed in it "
-               "until it does: create it and start the server again");
+      SDB_WARN(
+        STARTUP, "the tablespace location '", location,
+        "' does not exist, and no table or index can be placed in it "
+        "until it does: mount it, or create it with an empty directory '",
+        kStoreDir, "' in it, and start the server again");
       continue;
     }
     if (const auto kind = layout.KindOf(location); !kind.empty()) {
@@ -588,13 +590,15 @@ void InitCatalog(const CatalogStart& start) {
     }
     try {
       ClaimLocation(location);
-      if (!remote) {
-        fs.CreateDirectoryExtended(
-          StoreDirOf(location),
-          {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
-      }
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    }
+    if (!remote && !fs.DirectoryExists(StoreDirOf(location))) {
+      SDB_WARN(STARTUP, "the tablespace location '", location,
+               "' has no directory '", kStoreDir,
+               "', and no table or index can be placed in it until it does: "
+               "mount the location if it is a mount point, or create '",
+               StoreDirOf(location), "' if the location was recreated empty");
     }
   }
   const bool sweep = !clean || !Pins::Get().Empty();

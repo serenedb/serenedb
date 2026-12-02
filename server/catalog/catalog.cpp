@@ -221,9 +221,9 @@ std::string SereneDBCatalog::StoragePath(duckdb::CatalogTransaction transaction,
     cluster.GetCatalogTransaction(context), tablespace));
 }
 
-void SereneDBCatalog::Place(duckdb::CatalogTransaction transaction,
-                            duckdb::CreateInfo& info,
-                            std::string_view refusal) {
+void SereneDBCatalog::Place(
+  duckdb::CatalogTransaction transaction, duckdb::CreateInfo& info,
+  duckdb::optional_ptr<const SearchTableEntry> table) {
   const auto requested = std::exchange(info.tablespace, duckdb::Identifier{});
   if (info.oid != 0 || !transaction.HasContext()) {
     return;
@@ -232,14 +232,17 @@ void SereneDBCatalog::Place(duckdb::CatalogTransaction transaction,
   auto& context = transaction.GetContext();
   auto& cluster = ClusterOf(context);
   const auto at = cluster.GetCatalogTransaction(context);
-  ChooseTablespace(context, at, info, requested, refusal);
+  ChooseTablespace(context, at, info, requested,
+                   table ? "an index on a table is stored with the table and "
+                           "cannot be placed in a tablespace"
+                         : std::string_view{});
   if (InMemory()) {
     return;
   }
-  RequireStoreDir(
-    info.tablespace_oid == 0
-      ? GetDBPath()
-      : StoreDirOf(cluster.TablespaceDirectoryOf(at, info.tablespace_oid)));
+  const auto tablespace = table ? table->Tablespace() : info.tablespace_oid;
+  RequireStoreDir(tablespace == 0 ? GetDBPath()
+                                  : StoreDirOf(cluster.TablespaceDirectoryOf(
+                                      at, tablespace)));
 }
 
 void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
@@ -485,7 +488,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeTable(
   SDB_IF_FAILURE("unable_to_create") {
     THROW_SQL_ERROR(ERR_MSG("internal error"));
   }
-  Place(transaction, info.Base(), {});
+  Place(transaction, info.Base(), nullptr);
   auto entry =
     duckdb::make_uniq<SearchTableEntry>(*this, schema, info, transaction);
   if (info.Base().oid == 0) {
@@ -506,10 +509,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
   if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
     table = &relation.Cast<duckdb::TableCatalogEntry>();
   }
-  Place(transaction, info,
-        table ? "an index on a table is stored with the table and cannot be "
-                "placed in a tablespace"
-              : std::string_view{});
+  Place(transaction, info, table ? &table->Cast<SearchTableEntry>() : nullptr);
   auto entry =
     duckdb::make_uniq<InvertedIndexEntry>(*this, schema, info, table);
   if (info.oid == 0) {

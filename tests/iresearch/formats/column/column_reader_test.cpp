@@ -2274,25 +2274,6 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
   }
 }
 
-TEST_F(ColumnReaderTest, PatchedRowsAreRefusedOverTheLimit) {
-  std::vector<uint64_t> rows(irs::DocumentMask::kChunkDocs);
-  absl::c_iota(rows, uint64_t{0});
-  const auto patch =
-    MergePatch(nullptr, duckdb::LogicalType::BIGINT, rows, [](uint64_t row) {
-      return duckdb::Value::BIGINT(static_cast<int64_t>(row));
-    });
-  const auto base = TrackedMemory();
-  {
-    irs::DocumentMaskBuilder docs;
-    MemoryLimit limit{0};
-    EXPECT_THROW(patch->AddRows(docs), duckdb::OutOfMemoryException);
-  }
-  EXPECT_EQ(base, TrackedMemory());
-  irs::DocumentMaskBuilder docs;
-  patch->AddRows(docs);
-  EXPECT_EQ(rows.size(), docs.Count());
-}
-
 TEST_F(ColumnReaderTest, NestedGathersMatchScan) {
   duckdb::child_list_t<duckdb::LogicalType> fields;
   fields.emplace_back("a", duckdb::LogicalType::BIGINT);

@@ -2791,8 +2791,8 @@ TEST_P(TermDictTest, walks_are_charged_to_their_account) {
     EXPECT_EQ(1, found);
   }
   EXPECT_EQ(base, TrackedMemory());
-  irs::LocalBudget budget;
-  MemoryLimit limit{0};
+  irs::MemoryBudget session{0};
+  irs::LocalBudget budget{session};
   EXPECT_THROW(reader->iterator(acceptor, irs::TrackedAllocator<>{budget}),
                duckdb::OutOfMemoryException);
 }

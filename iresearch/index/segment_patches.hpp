@@ -49,6 +49,8 @@ class SegmentPatches {
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   doc_id_t Docs() const noexcept { return _docs; }
 
+  void Prepare(const Segment& segment) const { Get(segment); }
+
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
   }

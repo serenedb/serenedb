@@ -26,6 +26,7 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/main/config.hpp>
 #include <duckdb/storage/table/column_segment.hpp>
+#include <vector>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -522,8 +523,7 @@ bool ColumnPatch::SameRows(const ColumnPatch& other) const noexcept {
 }
 
 void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
-  LocalBudget budget;
-  TrackedVector<doc_id_t> rows{TrackedAllocator<>{budget}};
+  std::vector<doc_id_t> rows;
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
     for (const auto offset : chunk.offsets) {
       const auto doc =

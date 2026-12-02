@@ -1110,7 +1110,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
 void Store::MergeAhead(duckdb::ClientContext& context,
                        StoreCommit& commit) const {
   irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
-  irs::TrackedVector<std::shared_ptr<const irs::SegmentPatches>> bases(
+  irs::TrackedVector<std::shared_ptr<const StoreEntry>> bases(
     commit.patches.size(), irs::TrackedAllocator<>{session});
   {
     absl::MutexLock lock{&_state_mutex};
@@ -1121,8 +1121,9 @@ void Store::MergeAhead(duckdb::ClientContext& context,
     }
     const EntryPositions positions{state.entries, std::move(ids)};
     for (size_t p = 0; p != commit.patches.size(); ++p) {
-      if (const auto* entry = positions.Find(commit.patches[p].segment)) {
-        bases[p] = entry->patches;
+      if (const auto i = positions[commit.patches[p].segment];
+          i != state.entries.size()) {
+        bases[p] = state.entries[i];
       }
     }
   }
@@ -1131,11 +1132,16 @@ void Store::MergeAhead(duckdb::ClientContext& context,
     auto& patch = commit.patches[p];
     irs::LocalBudget budget{irs::TrackedAllocator<>{session}};
     irs::TrackedVector<irs::FieldPatch> fields{irs::TrackedAllocator<>{budget}};
-    if (const auto& base = bases[p]) {
-      fields.assign(base->Fields().begin(), base->Fields().end());
+    const auto& base = bases[p];
+    if (base && base->patches) {
+      fields.assign(base->patches->Fields().begin(),
+                    base->patches->Fields().end());
     }
     MergePatches(fields, patch.fields, parallel);
     patch.merged = std::make_shared<const irs::SegmentPatches>(fields);
+    if (base) {
+      patch.merged->Prepare(*base->segment);
+    }
   });
 }
 

@@ -839,6 +839,11 @@ class DictionaryReader {
     return !_all && ((_indexed && _store == Store::OnPair) || _paged_tokens);
   }
 
+  bool Ranged() const noexcept {
+    return !_all && _indexed &&
+           (_store == Store::OnPair || _store == Store::Fsst);
+  }
+
   template<typename Visit>
   void WalkIds(uint64_t e, Visit&& visit) {
     if (_indexed && _store == Store::OnPair) {
@@ -1841,12 +1846,45 @@ Config TextConfig(duckdb::CompressionType type) noexcept {
 
 struct TextModel final : codecs::State {
   duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
+  Store store = Store::OnPair;
   irs::codecs::text::onpair::Codec codec;
+  std::unique_ptr<duckdb_fsst_encoder_t, decltype(&duckdb_fsst_destroy)> fsst{
+    nullptr, &duckdb_fsst_destroy};
+  RlzReference ref;
   std::string exported;
   double bytes_per_raw = 1;
   AutoMemo codes_memo;
   AutoMemo offsets_memo;
+
+  Config Configure() const noexcept {
+    auto config = TextConfig(type);
+    if (store == Store::Fsst) {
+      config.store = Store::Fsst;
+      config.indexed = true;
+      config.token_coding = 0;
+    } else if (store == Store::Rlz) {
+      config.store = Store::Rlz;
+      config.indexed = false;
+      config.token_coding = 0;
+      config.rlz_entropy =
+        type == duckdb::CompressionType::COMPRESSION_BEST_SIZE;
+    }
+    return config;
+  }
+
+  void Encode(std::span<const std::string_view> values, std::string& out) {
+    EncodeDictionary(Configure(), values, out,
+                     store == Store::OnPair ? &codec : nullptr,
+                     store == Store::Rlz ? &ref : nullptr,
+                     store == Store::Fsst ? fsst.get() : nullptr,
+                     &offsets_memo);
+  }
 };
+
+constexpr uint64_t kProbeBytes = 2 << 20;
+constexpr double kFsstSpeedSlack = 1.02;
+constexpr double kRlzSpeedGain = 0.85;
+constexpr uint64_t kRlzMinLength = 32;
 
 std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
                                       std::span<const duckdb::string_t> rows) {
@@ -1859,23 +1897,90 @@ std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
   const auto stride = std::max<uint64_t>(1, total / kSampleBytes);
   absl::flat_hash_set<std::string_view> seen;
   std::vector<duckdb::string_t> sample;
+  std::vector<std::string_view> probe;
   uint64_t raw = 0;
+  uint64_t probe_raw = 0;
   for (size_t i = 0; i < rows.size(); i += stride) {
-    if (seen.emplace(rows[i].GetData(), rows[i].GetSize()).second) {
+    const std::string_view view{rows[i].GetData(), rows[i].GetSize()};
+    if (seen.emplace(view).second) {
       sample.push_back(rows[i]);
-      raw += rows[i].GetSize();
+      raw += view.size();
+      if (probe_raw < kProbeBytes) {
+        probe.push_back(view);
+        probe_raw += view.size();
+      }
     }
   }
   model->codec.Train(sample, raw, 16);
-  model->codec.Export(model->exported);
-  std::vector<uint16_t> tokens(raw + 1);
-  std::vector<uint32_t> counts(sample.size());
-  model->codec.Encode(sample, tokens, counts);
-  const auto used = std::accumulate(counts.begin(), counts.end(), uint64_t{0});
-  model->bytes_per_raw = raw == 0 ? 1.0
-                                  : static_cast<double>(used) *
-                                      model->codec.Bits() / 8 /
-                                      static_cast<double>(raw);
+  std::vector<size_t> lens(sample.size());
+  std::vector<unsigned char*> strs(sample.size());
+  for (size_t i = 0; i < sample.size(); ++i) {
+    lens[i] = sample[i].GetSize();
+    strs[i] = reinterpret_cast<unsigned char*>(
+      const_cast<char*>(sample[i].GetData()));
+  }
+  model->fsst.reset(
+    duckdb_fsst_create(sample.size(), lens.data(), strs.data(), 0));
+  const bool speed = type == duckdb::CompressionType::COMPRESSION_BEST_SPEED;
+  std::string by_onpair;
+  std::string by_fsst;
+  std::string by_rlz;
+  model->store = Store::OnPair;
+  model->Encode(probe, by_onpair);
+  model->store = Store::Fsst;
+  model->Encode(probe, by_fsst);
+  if (raw >= kRlzMinLength * sample.size() && sample.size() > probe.size()) {
+    std::vector<std::string_view> rest;
+    rest.reserve(sample.size() - probe.size());
+    for (size_t i = probe.size(); i < sample.size(); ++i) {
+      rest.emplace_back(sample[i].GetData(), sample[i].GetSize());
+    }
+    RlzParams params;
+    params.entropy = !speed;
+    params.scale = static_cast<double>(stride);
+    model->ref = BuildRlzReference(rest, params);
+    model->store = Store::Rlz;
+    model->Encode(probe, by_rlz);
+  }
+  model->codes_memo = {};
+  model->offsets_memo = {};
+  const auto size_of = [](const std::string& bytes) {
+    return bytes.empty() ? std::numeric_limits<double>::infinity()
+                         : static_cast<double>(bytes.size());
+  };
+  auto store = size_of(by_fsst) <=
+                   size_of(by_onpair) * (speed ? kFsstSpeedSlack : 1.0)
+                 ? Store::Fsst
+                 : Store::OnPair;
+  const auto best = std::min(size_of(by_onpair), size_of(by_fsst));
+  if (size_of(by_rlz) <= best * (speed ? kRlzSpeedGain : 1.0)) {
+    store = Store::Rlz;
+  }
+  model->store = store;
+  model->exported.push_back(static_cast<char>(store));
+  std::string table;
+  switch (store) {
+    case Store::Fsst:
+      table.resize(FSST_MAXHEADER);
+      table.resize(duckdb_fsst_export(
+        model->fsst.get(), reinterpret_cast<unsigned char*>(table.data())));
+      break;
+    case Store::Rlz:
+      model->ref.Export(table);
+      model->fsst.reset();
+      break;
+    default:
+      model->codec.Export(table);
+      model->fsst.reset();
+      break;
+  }
+  model->exported += table;
+  const auto chosen = store == Store::Fsst  ? by_fsst.size()
+                      : store == Store::Rlz ? by_rlz.size()
+                                            : by_onpair.size();
+  model->bytes_per_raw = probe_raw == 0 ? 1.0
+                                        : static_cast<double>(chosen) /
+                                            static_cast<double>(probe_raw);
   return model;
 }
 
@@ -1885,11 +1990,19 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   rows.reserve(data.rows.count);
   valid.reserve(data.rows.count);
   for (const auto& chunk : data.rows.chunks) {
-    for (const auto entry : chunk.data.Values<duckdb::string_t>()) {
-      const bool is_valid = entry.IsValid();
-      rows.push_back(is_valid ? entry.GetValueUnsafe() : duckdb::string_t{});
+    duckdb::UnifiedVectorFormat format;
+    chunk.data.ToUnifiedFormat(format);
+    const auto* source =
+      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
+    for (idx_t i = 0; i < chunk.count; ++i) {
+      const auto idx = format.sel->get_index(i);
+      const bool is_valid = format.validity.RowIsValid(idx);
+      rows.push_back(is_valid ? source[idx] : duckdb::string_t{});
       valid.push_back(is_valid);
     }
+  }
+  if (rows.empty()) {
+    return true;
   }
   auto* model = dynamic_cast<TextModel*>(data.tuning.model.get());
   if (model == nullptr || model->type != codec.type) {
@@ -1897,7 +2010,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     model = trained.get();
     data.tuning.model = std::move(trained);
   }
-  const auto config = TextConfig(codec.type);
+  const auto config = model->Configure();
   const auto target = static_cast<double>(data.params.segment_target);
   absl::flat_hash_map<std::string_view, uint32_t> ids;
   std::vector<std::string_view> values;
@@ -1910,8 +2023,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto seal = [&] {
     dictionary.clear();
     bytes.clear();
-    EncodeDictionary(config, values, dictionary, &model->codec, nullptr,
-                     nullptr, &model->offsets_memo);
+    model->Encode(values, dictionary);
     PutBlob(bytes, dictionary);
     EncodeCodes(config, codes, 0, bytes, &model->codes_memo);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
@@ -2024,9 +2136,21 @@ class Automaton {
 };
 
 struct ModelScan final : SegmentScanState {
+  Store store = Store::OnPair;
   irs::codecs::text::onpair::Table table;
+  duckdb_fsst_decoder_t fsst{};
+  RlzReference ref;
+
+  const RlzReference* Rlz() const noexcept {
+    return store == Store::Rlz ? &ref : nullptr;
+  }
   mutable bool dense = false;
   mutable Automaton contains;
+
+  duckdb_fsst_decoder_t* Fsst() const noexcept {
+    return store == Store::Fsst ? const_cast<duckdb_fsst_decoder_t*>(&fsst)
+                                : nullptr;
+  }
 };
 
 std::shared_ptr<const ModelScan> OpenModel(const ColumnSegment& segment) {
@@ -2053,7 +2177,20 @@ std::shared_ptr<const ModelScan> OpenModel(const ColumnSegment& segment) {
     bytes = copy;
   }
   auto model = std::make_shared<ModelScan>();
-  if (!model->table.Open(bytes)) {
+  model->store = static_cast<Store>(bytes[0]);
+  const auto table = bytes.substr(1);
+  if (model->store == Store::Fsst) {
+    const auto read = duckdb_fsst_import(
+      &model->fsst, reinterpret_cast<const unsigned char*>(table.data()),
+      table.size());
+    if (read == 0 || read > table.size()) {
+      ThrowCorrupted("text", "model is inconsistent");
+    }
+  } else if (model->store == Store::Rlz) {
+    if (!model->ref.Open(table)) {
+      ThrowCorrupted("text", "model is inconsistent");
+    }
+  } else if (model->store != Store::OnPair || !model->table.Open(table)) {
     ThrowCorrupted("text", "model is inconsistent");
   }
   if (slot) {
@@ -2282,11 +2419,36 @@ void MakeStrings(const char* heap, std::span<const uint64_t> offsets,
 
 struct TextScan final : SegmentScanState {
   explicit TextScan(const ColumnSegment& segment)
-    : handle{segment.Pin()}, model{OpenModel(segment)}, type{segment.type} {
+    : TextScan{segment, segment.Pin()} {}
+
+  TextScan(const ColumnSegment& segment, duckdb::BufferHandle pinned)
+    : handle{std::move(pinned)},
+      model{OpenModel(segment)},
+      type{segment.type} {
     const uint8_t* p = handle.Ptr();
-    dict.emplace(GetBlob(p), &model->table);
+    dict.emplace(GetBlob(p), &model->table, model->Rlz(), model->Fsst());
     entries = dict->Size();
     codes.Open(p, segment.count, entries);
+  }
+
+  template<typename RowAt>
+  void WriteRows(duckdb::Vector& result, idx_t count, RowAt&& row_at) {
+    touched += count;
+    if (!full && touched * 4 >= entries) {
+      EnsureDictionary();
+    }
+    EnsureVector();
+    if (!full && ready.empty()) {
+      ready.assign(entries, 0);
+    }
+    irs::codecs::text::ReferenceOnce(heap_reference, dictionary->data, result);
+    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+    for (idx_t i = 0; i < count; ++i) {
+      const auto [row, at] = row_at(i);
+      const auto code = codes.At(row);
+      EnsureEntry(code);
+      out[at] = values[code];
+    }
   }
 
   void EnsureVector() {
@@ -2321,12 +2483,26 @@ struct TextScan final : SegmentScanState {
     }
     constexpr uint64_t kTail = 16;
     auto& heap = duckdb::StringVector::GetStringAllocator(dictionary->data);
-    const auto capacity = dict->RangeCapacity(e, 1);
-    auto* out = duckdb::char_ptr_cast(heap.Allocate(capacity));
     std::array<uint64_t, 2> bounds;
-    dict->DecodeRange(e, 1, out, bounds.data());
-    heap.ShrinkHead(capacity - std::min(capacity, bounds[1] + kTail));
-    MakeStrings(out, bounds, values + e);
+    if (dict->Ranged()) {
+      const auto capacity = dict->RangeCapacity(e, 1);
+      auto* out = duckdb::char_ptr_cast(heap.Allocate(capacity));
+      dict->DecodeRange(e, 1, out, bounds.data());
+      heap.ShrinkHead(capacity - std::min(capacity, bounds[1] + kTail));
+      MakeStrings(out, bounds, values + e);
+    } else {
+      const auto value = dict->Value(e);
+      auto* out =
+        duckdb::char_ptr_cast(heap.Allocate(value.size() + kTail));
+      std::memcpy(out, value.data(), value.size());
+      std::memset(out + value.size(), 0, kTail);
+      bounds = {0, value.size()};
+      MakeStrings(out, bounds, values + e);
+      if (++recycle == kRecycle) {
+        dict->Recycle();
+        recycle = 0;
+      }
+    }
     ready[e] = 1;
   }
 
@@ -2668,6 +2844,8 @@ struct TextScan final : SegmentScanState {
   duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
   duckdb::string_t* values = nullptr;
   bool full = false;
+  uint64_t touched = 0;
+  uint32_t recycle = 0;
   ScratchVector<uint8_t> ready;
   ScratchVector<uint64_t> offsets;
   ScratchVector<char> chunk_bytes;
@@ -2677,6 +2855,7 @@ struct TextScan final : SegmentScanState {
   irs::codecs::text::FilterVerdicts verdicts;
 
   static constexpr size_t kInKeys = 16;
+  static constexpr uint32_t kRecycle = 256;
 };
 
 std::unique_ptr<SegmentScanState> InitTextScan(const ColumnSegment& segment) {
@@ -2704,14 +2883,9 @@ void SelectText(const ColumnSegment&, ColumnScanState& state,
   auto& s = state.scan_state->Cast<TextScan>();
   const auto start = state.GetPositionInSegment();
   if (!s.full && sel_count * 4 < vector_count) {
-    auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(
-      result, sel_count, result_offset);
-    for (idx_t i = 0; i < sel_count; ++i) {
-      const auto value = s.dict->Value(s.codes.At(start + sel.get_index(i)));
-      writer.WriteValue(duckdb::string_t{value.data(),
-                                         static_cast<uint32_t>(value.size())});
-    }
-    s.dict->Recycle();
+    s.WriteRows(result, sel_count, [&](idx_t i) {
+      return std::pair{start + sel.get_index(i), result_offset + i};
+    });
     return;
   }
   s.EnsureDictionary();
@@ -2752,33 +2926,41 @@ void FilterText(const ColumnSegment&, ColumnScanState& state,
   s.ScanFiltered(result, codes, vector_count, sel, sel_count);
 }
 
-struct TextFetch final : SegmentScanState {
-  TextFetch(const ColumnSegment& segment, const duckdb::BufferHandle& handle)
-    : model{OpenModel(segment)} {
-    const uint8_t* p = handle.Ptr();
-    dict.emplace(GetBlob(p), &model->table);
-    codes.Open(p, segment.count, dict->Size());
-  }
-
-  std::shared_ptr<const ModelScan> model;
-  std::optional<DictionaryReader> dict;
-  PartCodes codes;
-};
-
 void FetchText(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t result_offset) {
-  auto& fetch = state.GetOrCreateSegmentState<TextFetch>([&] {
-    return std::make_unique<TextFetch>(segment,
-                                       state.GetOrInsertHandle(segment));
+  auto& fetch = state.GetOrCreateSegmentState<TextScan>(
+    [&] { return std::make_unique<TextScan>(segment); });
+  fetch.WriteRows(result, count, [&](idx_t i) {
+    return std::pair{static_cast<uint64_t>(rows[i]),
+                     result_offset + result_sel.get_index(i)};
   });
-  auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    const auto value = fetch.dict->Value(fetch.codes.At(rows[i]));
-    out[result_offset + result_sel.get_index(i)] =
-      duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
-  }
-  fetch.dict->Recycle();
+}
+
+duckdb::InsertionOrderPreservingMap<std::string> TextInfo(
+  const ColumnSegment& segment) {
+  auto handle = segment.Pin();
+  const uint8_t* p = handle.Ptr();
+  const auto blob = GetBlob(p);
+  const auto* d = reinterpret_cast<const uint8_t*>(blob.data());
+  const auto store = static_cast<Store>(d[0]);
+  const auto* q = d + 1;
+  const auto entries = GetVarint(q);
+  const auto layout = *q;
+  duckdb::InsertionOrderPreservingMap<std::string> info;
+  info["store"] = store == Store::OnPair ? "onpair"
+                  : store == Store::Fsst ? "fsst"
+                  : store == Store::Rlz  ? "rlz"
+                                         : "other";
+  info["layout"] = layout == 1 ? "indexed" : layout == 2 ? "paged" : "packed";
+  info["entries"] = std::to_string(entries);
+  const auto codes = static_cast<Codes>(*p);
+  info["codes"] = codes == Codes::Identity ? "identity"
+                  : codes == Codes::Repeats ? "repeats"
+                  : codes == Codes::Ints    ? "ints_" + DescribeInts(p + 1)
+                  : codes == Codes::Leaf    ? "leaf"
+                                            : "other";
+  return info;
 }
 
 constexpr CompressionFunction kTextCompress{
@@ -2791,6 +2973,7 @@ constexpr DecompressionFunction kTextDecompression{
   .select = SelectText,
   .filter = FilterText,
   .fetch_rows = FetchText,
+  .get_segment_info = TextInfo,
 };
 
 template<duckdb::CompressionType kType>

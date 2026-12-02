@@ -117,6 +117,8 @@ struct AutoChoice {
   bool runner_up = false;
 };
 
+std::string DescribeInts(const uint8_t* in);
+
 struct AutoMemo {
   bool valid = false;
   uint8_t kind = 0;

@@ -253,6 +253,14 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   }
 }
 
+duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
+  const ColumnSegment& segment) {
+  auto handle = segment.Pin();
+  duckdb::InsertionOrderPreservingMap<std::string> info;
+  info["encoding"] = preset::DescribeInts(handle.Ptr());
+  return info;
+}
+
 template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = InitScan,
@@ -260,6 +268,7 @@ constexpr DecompressionFunction kDecompression{
   .select = Select<T>,
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
+  .get_segment_info = SegmentInfo,
 };
 
 template<typename T, duckdb::CompressionType kType>

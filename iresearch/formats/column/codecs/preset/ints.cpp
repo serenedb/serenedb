@@ -2737,6 +2737,10 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
   }
 }
 
+std::string DescribeInts(const uint8_t* in) {
+  return std::string{KindName(static_cast<Kind>(in[0]))};
+}
+
 double DistinctInts(std::span<const int64_t> values, AutoScratch& scratch) {
   return DistinctEstimate(values, scratch);
 }

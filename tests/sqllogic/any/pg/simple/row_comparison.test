@@ -75,6 +75,25 @@ SELECT (1, 2) < (1, 2, 3);
 db error: ERROR: unequal number of entries in row expressions
 
 
+statement error
+SELECT ROW() < ROW();
+----
+db error: ERROR: cannot compare rows of zero length
+
+
+statement error
+SELECT ROW() = ROW();
+----
+db error: ERROR: cannot compare rows of zero length
+
+
+query
+SELECT ROW() IS DISTINCT FROM ROW() AS distinct_rows;
+----
+distinct_rows
+f
+
+
 statement error (column "rc_missing" does not exist|Referenced column "rc_missing" not found)
 SELECT ROW(a, rc_missing) < ROW(1, 2) FROM (VALUES (1, 2)) t(a, b);
 
@@ -222,6 +241,27 @@ SELECT count(*) AS n FROM rc_many WHERE ROW(c, 10 / c, a) < ROW(1, 10, 2000);
 ----
 n
 1400
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, a / c, a) < ROW(1, 501, 600);
+----
+n
+1101
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(c, a) < ROW(1, 1000 / c);
+----
+n
+1200
+
+
+query
+SELECT count(*) AS n FROM rc_many WHERE ROW(3, 2) > ROW(b, c);
+----
+n
+2209
 
 
 statement ok

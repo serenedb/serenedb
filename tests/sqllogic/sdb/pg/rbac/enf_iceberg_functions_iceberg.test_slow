@@ -112,6 +112,24 @@ t
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+SET VARIABLE eifn_manifest_list = (SELECT manifest_list FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t') LIMIT 1);
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement error
+SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t, read_blob(getvariable('eifn_manifest_list'));
+----
+db error: ERROR: permission denied to access "<slt:ignore>"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
+statement ok
+RESET VARIABLE eifn_manifest_list;
+
+
+connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_load_table_response('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----

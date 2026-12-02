@@ -37,16 +37,19 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
   if (merge != ScoreMergeType::Sum || optional.empty()) {
     return {};
   }
-  const auto& lead = irs::detail::FieldOf(required, nullptr);
-  const auto* const doc = irs::detail::DocOf(lead);
+  const duckdb::InputFile* doc = nullptr;
+  if (!irs::detail::SharedDoc(std::span{&required, 1}, nullptr, doc) ||
+      !irs::detail::SharedDoc(optional, nullptr, doc)) {
+    return {};
+  }
   const auto size = optional.size() + 1;
-  return Resolve(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
+  return Resolve(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
     const auto init = [&](auto& leaf, size_t i) {
       const auto& posting = i == 0 ? required : optional[i - 1];
       const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
+      SDB_ASSERT(!irs::detail::DocOf(own) || irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };

@@ -146,6 +146,7 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
     _terms{head.term_count},
     _docs{head.doc_count},
     _index{head, prefix, BlocksOf(owner.Store(), head), separators, in},
+    _bases{owner.Bases()},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;

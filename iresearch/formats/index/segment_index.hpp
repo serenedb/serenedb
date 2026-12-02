@@ -45,6 +45,12 @@ namespace irs {
 class CentroidsTree;
 class HnswIndex;
 
+void RebaseIndex(IdxFooter& footer, const SegmentStreams& streams);
+
+IndexInputs OpenIndexPart(duckdb::shared_ptr<duckdb::InputFile> file,
+                          std::string_view blob, const SegmentStreams& streams,
+                          std::string_view filename);
+
 class SegmentIndex final {
  public:
   SegmentIndex();
@@ -53,17 +59,23 @@ class SegmentIndex final {
                const SegmentFileSizes& sizes, HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                HnswBases& hnsw);
+  explicit SegmentIndex(std::vector<std::shared_ptr<const SegmentIndex>> parts);
   SegmentIndex(const SegmentIndex&) = delete;
   SegmentIndex& operator=(const SegmentIndex&) = delete;
   ~SegmentIndex();
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
+  bool Has(field_id field) const noexcept {
+    return _by_id.contains(field) || Hnsw(field);
+  }
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
+  const SegmentIndex& PartOf(field_id field) const noexcept;
+  const SegmentNorms& NormsOf(field_id norm) const noexcept;
   const duckdb::InputFile& File() const noexcept { return *_file; }
   const PostingsReader& Postings() const noexcept { return _postings; }
-  const SegmentNorms& Norms() const noexcept { return _norms; }
+  const PostingBases& Bases() const noexcept { return _bases; }
   template<typename Self>
   auto&& Store(this Self&& self) noexcept {
     return std::forward<Self>(self)._store;
@@ -90,6 +102,7 @@ class SegmentIndex final {
   term_dict::BlockStore _store;
   term_dict::Separators _separators;
   PostingsReader _postings;
+  PostingBases _bases;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
   std::deque<term_dict::SingleTermReader> _singles;
@@ -97,6 +110,8 @@ class SegmentIndex final {
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_id;
   std::vector<field_id> _ids;
+  std::vector<std::shared_ptr<const SegmentIndex>> _parts;
+  containers::FlatHashMap<field_id, const SegmentIndex*> _owners;
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;

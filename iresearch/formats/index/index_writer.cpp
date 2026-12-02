@@ -69,7 +69,8 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
                                const IndexFieldOptions* options,
                                std::span<const MergeSource> donors,
                                HnswBases& bases, const Workers& workers,
-                               absl::FunctionRef<bool()> progress) {
+                               absl::FunctionRef<bool()> progress,
+                               absl::FunctionRef<bool(field_id)> built) {
   _workers = &workers;
   if (!options) {
     return true;
@@ -79,6 +80,9 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
 #ifdef IRESEARCH_NO_VECTOR
       SDB_UNREACHABLE();
 #else
+      if (built(ann)) {
+        continue;
+      }
       if (!progress()) {
         return false;
       }
@@ -153,47 +157,50 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
   EnsureOut();
 
   const auto& written = _footer;
-  const auto footer_len =
-    format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& footer) {
-      footer.WriteOptionalList(
-        kIdxFieldHnsw, "hnsw", written.hnsw.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          const auto& e = written.hnsw[i];
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            obj.WriteProperty<uint64_t>(0, "id", e.id);
-            obj.WriteProperty<uint64_t>(1, "offset", e.meta.offset);
-            const auto& h = e.meta.header;
-            obj.WriteProperty<uint32_t>(3, "d", h.d);
-            obj.WriteProperty<uint8_t>(4, "metric",
-                                       static_cast<uint8_t>(h.metric));
-            obj.WriteProperty<uint8_t>(5, "quant",
-                                       static_cast<uint8_t>(h.quant));
-            obj.WriteProperty<uint32_t>(6, "ef_construction",
-                                        h.ef_construction);
-            obj.WriteProperty<uint32_t>(7, "record_size", h.record_size);
-            obj.WriteProperty<uint64_t>(8, "rows", h.rows);
-            obj.WriteProperty<bool>(9, "rotated", h.rotated);
-            obj.WriteOptionalObject(
-              kHnswMetaGraphCompression, "graph_compression",
-              e.meta.graph_compression.Packed(),
-              [&](duckdb::BinarySerializer& graph) {
-                WriteGraphFrames(graph, e.meta.graph_compression);
-              });
-          });
+  const auto write = [&](duckdb::BinarySerializer& footer) {
+    footer.WriteOptionalList(
+      kIdxFieldHnsw, "hnsw", written.hnsw.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        const auto& e = written.hnsw[i];
+        list.WriteObject([&](duckdb::BinarySerializer& obj) {
+          obj.WriteProperty<uint64_t>(0, "id", e.id);
+          obj.WriteProperty<uint64_t>(1, "offset", e.meta.offset);
+          const auto& h = e.meta.header;
+          obj.WriteProperty<uint32_t>(3, "d", h.d);
+          obj.WriteProperty<uint8_t>(4, "metric",
+                                     static_cast<uint8_t>(h.metric));
+          obj.WriteProperty<uint8_t>(5, "quant", static_cast<uint8_t>(h.quant));
+          obj.WriteProperty<uint32_t>(6, "ef_construction", h.ef_construction);
+          obj.WriteProperty<uint32_t>(7, "record_size", h.record_size);
+          obj.WriteProperty<uint64_t>(8, "rows", h.rows);
+          obj.WriteProperty<bool>(9, "rotated", h.rotated);
+          obj.WriteOptionalObject(
+            kHnswMetaGraphCompression, "graph_compression",
+            e.meta.graph_compression.Packed(),
+            [&](duckdb::BinarySerializer& graph) {
+              WriteGraphFrames(graph, e.meta.graph_compression);
+            });
         });
-      footer.WriteOptionalObject(kIdxFieldTerms, "terms",
-                                 !written.terms.fields.empty(),
-                                 [&](duckdb::BinarySerializer& terms) {
-                                   term_dict::WriteTerms(terms, written.terms);
-                                 });
-      footer.WriteOptionalList(
-        kIdxFieldNorms, "norms", norms.specs.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeNormColumn(obj, norms.specs[i]);
-          });
+      });
+    footer.WriteOptionalObject(kIdxFieldTerms, "terms",
+                               !written.terms.fields.empty(),
+                               [&](duckdb::BinarySerializer& terms) {
+                                 term_dict::WriteTerms(terms, written.terms);
+                               });
+    footer.WriteOptionalList(
+      kIdxFieldNorms, "norms", norms.specs.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteObject([&](duckdb::BinarySerializer& obj) {
+          SerializeNormColumn(obj, norms.specs[i]);
         });
-    });
+      });
+  };
+  uint32_t footer_len = 0;
+  if (_tracker.UsesFile()) {
+    _tracker.File().SetMeta(kIdxPart, format_utils::WriteMetaBlob(write));
+  } else {
+    footer_len = format_utils::WriteFooter(*_out, write);
+  }
   auto file = format_utils::CloseOutput(*_out, _tracker, kIdxFile, footer_len);
   _out.reset();
   return {

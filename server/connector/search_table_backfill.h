@@ -58,6 +58,7 @@ struct SearchBackfillTarget {
   duckdb::vector<duckdb::LogicalType> column_types;
   std::vector<ColumnId> added_ids;
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> added;
+  std::vector<irs::field_id> fresh;
   // Bytes of existing segments rewritten per swap (§6.3 of the design doc).
   // 0 = no limit: every stale segment goes into one group and one swap.
   uint64_t group_bytes = 0;

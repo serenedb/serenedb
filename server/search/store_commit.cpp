@@ -847,7 +847,7 @@ StoreStats Store::VersionStats() const {
   stats.numBufferedDocs = state->LiveDocs() - cold->LiveDocs();
   for (const auto& entry : state->entries) {
     if (!entry->Piece()) {
-      stats.numFiles += std::popcount(entry->segment->Files().kinds);
+      stats.numFiles += irs::SegmentFileNames(entry->segment->Files()).size();
     }
   }
   return stats;

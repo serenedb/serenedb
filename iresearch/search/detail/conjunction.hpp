@@ -76,8 +76,9 @@ Result BuildConjunction(std::span<const Term> terms,
     }
   };
 
+  const duckdb::InputFile* shared = nullptr;
   const bool concrete =
-    rest_size != 0 && rest_filters.empty() &&
+    rest_size != 0 && rest_filters.empty() && SharedDoc(terms, field, shared) &&
     (!kScored || absl::c_all_of(rest, [&](const Term& term) {
       const auto one = clause(term);
       return one.stats.stats != nullptr && FreqOf(*one.state.reader) &&

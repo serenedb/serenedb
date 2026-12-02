@@ -114,7 +114,10 @@ bool CollectDense(std::span<const Term> terms,
                   const TermReader* field, const duckdb::InputFile*& doc,
                   std::vector<FillNode::ptr>& rest, PlanChild&& plan) {
   if (!terms.empty()) {
-    doc = DocOf(FieldOf(terms.front(), field));
+    doc = nullptr;
+    if (!SharedDoc(terms, field, doc)) {
+      return false;
+    }
   }
   rest.reserve(filters.size());
   for (const auto& child : filters) {
@@ -135,6 +138,7 @@ void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
                   const duckdb::InputFile* doc) {
   const auto& own = FieldOf(term, field);
   const auto& meta = CookieOf(term);
+  SDB_ASSERT(meta.docs_count == 1 || DocOf(own) == doc);
   leaf.Prepare(meta, doc, LayoutOf(own), meta.docs_count != 1 && BoundsOf(own),
                meta.docs_count != 1 && FreqOf(own));
 }
@@ -145,6 +149,7 @@ void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
   const auto clause = ClauseOf(term, field, scoring.scorer, scoring.boost);
   SDB_ASSERT(clause.state.reader != nullptr);
   const auto& meta = clause.state.cookie;
+  SDB_ASSERT(meta.docs_count == 1 || DocOf(*clause.state.reader) == doc);
   leaf.Prepare(meta, doc,
                meta.docs_count != 1 && BoundsOf(*clause.state.reader),
                *scoring.recipe.segment, *clause.state.reader,
@@ -217,6 +222,7 @@ Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
       }
       const auto& own = FieldOf(terms[i], field);
       const auto& meta = CookieOf(terms[i]);
+      SDB_ASSERT(meta.docs_count == 1 || DocOf(own) == doc);
       const auto bounds = meta.docs_count != 1 && BoundsOf(own);
       if constexpr (kScores<Scoring>) {
         const auto clause =

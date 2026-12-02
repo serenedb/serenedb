@@ -73,7 +73,8 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   return SegmentWriter::Batch{*_writer, batch};
 }
 
-void SegmentSession::Keep(const Segment& base, SegmentPart part) {
+SegmentPart SegmentSession::Keep(const Segment& base, SegmentPart part,
+                                 std::span<const field_id> fresh) {
   SDB_ASSERT(Valid() && !_hot);
   FlushWriter();
   if (!_writer) {
@@ -82,8 +83,8 @@ void SegmentSession::Keep(const Segment& base, SegmentPart part) {
   _writer->SetFieldOptions(_field_options);
   _writer->SetDeferredColumns(false);
   _writer->Start(NextSegmentId(*_ids));
-  _writer->Keep(base, part);
   _kept = true;
+  return _writer->Keep(base, part, fresh);
 }
 
 void SegmentSession::CopyRows(const SegmentView& source,

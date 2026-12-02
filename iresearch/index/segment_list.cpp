@@ -56,7 +56,10 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
         !absl::SimpleAtoi(parts[1], &segment.files.index) ||
         !absl::SimpleAtoi(parts[2], &kinds) || kinds >= (1U << kFileKinds) ||
         !absl::SimpleAtoi(parts[3], &segment.docs) ||
-        parts.size() != 4 + 2 * static_cast<size_t>(std::popcount(kinds))) {
+        parts.size() < 4 + 2 * static_cast<size_t>(std::popcount(kinds)) ||
+        (parts.size() - 4 - 2 * static_cast<size_t>(std::popcount(kinds))) %
+            3 !=
+          0) {
       ThrowMalformed(line);
     }
     segment.files.kinds = static_cast<uint8_t>(kinds);
@@ -71,6 +74,14 @@ std::vector<ListedSegment> ReadSegmentList(std::string_view text) {
         ThrowMalformed(line);
       }
       at += 2;
+    }
+    for (; at != parts.size(); at += 3) {
+      auto& file = segment.files.attached.emplace_back();
+      if (!absl::SimpleAtoi(parts[at], &file.number) ||
+          !absl::SimpleAtoi(parts[at + 1], &file.sizes.file) ||
+          !absl::SimpleAtoi(parts[at + 2], &file.sizes.footer)) {
+        ThrowMalformed(line);
+      }
     }
   }
   return segments;
@@ -87,6 +98,10 @@ void AppendSegmentList(std::string& out, const Segment& segment) {
       absl::StrAppend(&out, " ", files.sizes[kind].file, " ",
                       files.sizes[kind].footer);
     }
+  }
+  for (const auto& file : files.attached) {
+    absl::StrAppend(&out, " ", file.number, " ", file.sizes.file, " ",
+                    file.sizes.footer);
   }
   absl::StrAppend(&out, "\n");
 }

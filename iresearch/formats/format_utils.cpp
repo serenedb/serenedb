@@ -22,20 +22,25 @@
 
 #include "format_utils.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
+#include <bit>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/memory_mapped_file.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
+#include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/compression.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -97,7 +102,11 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
 }  // namespace
 
 uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write) {
-  const uint32_t data_crc32c = out.Checksum();
+  return WriteFooter(out, write, out.Checksum());
+}
+
+uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write,
+                     uint32_t data_crc32c) {
   const auto begin = out.Position();
   duckdb::BinarySerializer serializer{out};
   serializer.Begin();
@@ -167,6 +176,111 @@ Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
   return footer;
 }
 
+std::string WriteMetaBlob(FooterWriter write) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  serializer.Begin();
+  write(serializer);
+  serializer.End();
+  return {reinterpret_cast<const char*>(stream.GetData()),
+          stream.GetPosition()};
+}
+
+void ReadMetaBlob(std::string_view blob,
+                  absl::FunctionRef<void(duckdb::BinaryDeserializer&)> read) {
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(blob.data())),
+    blob.size()};
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Begin();
+  read(deserializer);
+  deserializer.End();
+}
+
+uint32_t WriteSegmentFile(duckdb::BufferedFileWriter& out, uint32_t data_crc32c,
+                          const SegmentStreams& streams,
+                          std::span<const std::string> metas) {
+  SDB_ASSERT(metas.size() == 2);
+  const auto write = [&](duckdb::BinarySerializer& meta) {
+    uint8_t kinds = 0;
+    for (size_t kind = 0; kind != kFileKinds; ++kind) {
+      if (streams[kind].size != 0) {
+        kinds |= static_cast<uint8_t>(1U << kind);
+      }
+    }
+    meta.WriteList(
+      kSegmentFileStreams, "streams",
+      static_cast<duckdb::idx_t>(std::popcount(kinds)),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+        const auto kind = std::countr_zero(kinds);
+        kinds &= static_cast<uint8_t>(kinds - 1);
+        list.WriteObject([&](duckdb::BinarySerializer& stream) {
+          stream.WriteProperty<uint8_t>(0, "kind", kind);
+          stream.WriteProperty<uint64_t>(1, "offset", streams[kind].offset);
+          stream.WriteProperty<uint64_t>(2, "size", streams[kind].size);
+        });
+      });
+    meta.WritePropertyWithDefault<std::string>(kSegmentFileColumns, "columns",
+                                               metas[0], std::string{});
+    meta.WritePropertyWithDefault<std::string>(kSegmentFileIndex, "index",
+                                               metas[1], std::string{});
+  };
+  return WriteFooter(out, write, data_crc32c);
+}
+
+SegmentFileMeta ReadSegmentFile(const duckdb::InputFile& file,
+                                std::string_view name, FileSizes sizes) {
+  SegmentFileMeta result;
+  result.data_crc32c =
+    ReadFooter(
+      file, name, sizes,
+      [&](duckdb::BinaryDeserializer& in, uint64_t data_len) {
+        in.ReadList(
+          kSegmentFileStreams, "streams",
+          [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+            list.ReadObject([&](duckdb::BinaryDeserializer& stream) {
+              const auto kind = stream.ReadProperty<uint8_t>(0, "kind");
+              const auto offset = stream.ReadProperty<uint64_t>(1, "offset");
+              const auto size = stream.ReadProperty<uint64_t>(2, "size");
+              if (kind >= KindIndex(kColPart) || size == 0 || size > data_len ||
+                  offset > data_len - size || offset % kStreamAlignment != 0 ||
+                  (kind == KindIndex(kColFile) && offset != 0) ||
+                  result.streams[kind].size != 0) [[unlikely]] {
+                THROW_SQL_ERROR(
+                  ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                  ERR_MSG("segment file '", name, "' lists stream ", kind,
+                          " at ", offset, " of ", size,
+                          " bytes in its data of ", data_len, " bytes"));
+              }
+              result.streams[kind] = {.offset = offset, .size = size};
+            });
+          });
+        std::vector<StreamRange> ranges;
+        for (const auto& range : result.streams) {
+          if (range.size != 0) {
+            ranges.push_back(range);
+          }
+        }
+        absl::c_sort(ranges, [](const StreamRange& a, const StreamRange& b) {
+          return a.offset < b.offset;
+        });
+        for (size_t i = 1; i < ranges.size(); ++i) {
+          if (ranges[i - 1].offset + ranges[i - 1].size > ranges[i].offset)
+            [[unlikely]] {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+              ERR_MSG("segment file '", name, "' lists overlapping streams"));
+          }
+        }
+        result.columns = in.ReadPropertyWithExplicitDefault<std::string>(
+          kSegmentFileColumns, "columns", std::string{});
+        result.index = in.ReadPropertyWithExplicitDefault<std::string>(
+          kSegmentFileIndex, "index", std::string{});
+      })
+      .data_expected_crc32c;
+  return result;
+}
+
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
                                                        std::string_view name) {
@@ -178,6 +292,9 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
 
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
                                                           uint8_t kind) {
+  if (tracker.UsesFile()) {
+    return tracker.File().Open(kind);
+  }
   auto out =
     OpenOutput(tracker.Fs(), tracker.Root(), FileName(tracker.Name(), kind));
   tracker.Add(kind);
@@ -193,6 +310,10 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind,
   uint32_t footer) {
+  if (tracker.UsesFile()) {
+    SDB_ASSERT(footer == 0);
+    return tracker.File().Close(out, kind);
+  }
   tracker.Closed(kind, {.file = out.Position(), .footer = footer});
   return CloseOutput(out);
 }

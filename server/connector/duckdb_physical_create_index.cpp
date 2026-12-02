@@ -309,6 +309,16 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
           backfill.column_types.emplace_back(column.Type());
         }
         backfill.group_bytes = SearchBackfillGroupBytes(context);
+        const auto& built = *index_entry.Config();
+        for (const auto& [id, field] : built.fields) {
+          backfill.fresh.push_back(id);
+          if (irs::field_limits::valid(field.synthetic_column)) {
+            backfill.fresh.push_back(field.synthetic_column);
+          }
+        }
+        for (const auto& key : built.constraint_keys) {
+          backfill.fresh.push_back(key.field);
+        }
         state->search_backfill = std::move(backfill);
       } else {
         const auto options = catalog::ResolveSettings(index_entry.options);

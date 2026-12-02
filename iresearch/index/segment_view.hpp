@@ -64,7 +64,7 @@ class SegmentView {
                     : _segment->Column(field);
   }
   NormReader::ptr Norms(field_id field) const {
-    return _segment->Index().Norms().Reader(field);
+    return _segment->Index().NormsOf(field).Reader(field);
   }
   std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {

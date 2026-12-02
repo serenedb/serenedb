@@ -588,11 +588,10 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   const auto& segment = (reader)[0];
   const auto& built = segment.Hnsw(kVec)->Header();
 
-  const auto name =
-    irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt);
+  const auto name = irs::FileName(irs::FileName(segment.Id()), irs::kPartExt);
   ASSERT_EQ(1U, reader.size());
-  const auto sizes =
-    segment.Base().Files().sizes[irs::KindIndex(irs::kIdxFile)];
+  const auto files = segment.Base().Files();
+  const auto sizes = files.sizes[irs::KindIndex(irs::kIdxPart)];
   auto bytes = dir.ReadWhole(name);
   ASSERT_EQ(sizes.file, bytes.size());
   absl::c_fill_n(bytes,
@@ -605,12 +604,8 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
     out->WriteData(bytes.data(), bytes.size());
     out->Close();
   }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
-                              zeroed.Root(), irs::FileName(segment.Id()),
-                              files,         zeroed.Directory()->Hnsw()};
-  const auto& header = idx.Hnsw(kVec)->Header();
+  const irs::Segment opened{zeroed.Directory(), segment.Docs(), files};
+  const auto& header = opened.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
   EXPECT_EQ(Quant(), header.quant);
@@ -672,11 +667,13 @@ WideGraph BuildWideGraph(const tests::IndexDir& dir,
   }
   dir.Commit(writer);
   WideGraph built{.reader = dir.Read()};
-  built.idx_bytes = dir
-                      .Open(irs::FileName(irs::FileName(built.reader[0].Id()),
-                                          irs::kIdxFormatExt),
-                            duckdb::MappedFileAccess::NORMAL)
-                      ->GetSize();
+  const auto& files = built.reader[0].Base().Files();
+  const auto name = irs::FileName(irs::FileName(files.index), irs::kPartExt);
+  built.idx_bytes = irs::format_utils::ReadSegmentFile(
+                      *dir.Open(name, duckdb::MappedFileAccess::NORMAL), name,
+                      files.sizes[irs::KindIndex(irs::kIdxPart)])
+                      .streams[irs::KindIndex(irs::kIdxFile)]
+                      .size;
   return built;
 }
 

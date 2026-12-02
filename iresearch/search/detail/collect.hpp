@@ -156,8 +156,8 @@ bool WindowTerms(std::span<const Term> terms,
   if (terms.empty() || !filters.empty()) {
     return false;
   }
-  doc = DocOf(FieldOf(terms.front(), field));
-  return true;
+  doc = nullptr;
+  return SharedDoc(terms, field, doc);
 }
 
 }  // namespace irs::detail

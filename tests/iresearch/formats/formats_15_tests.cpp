@@ -359,9 +359,10 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   irs::PostingMeta posting_meta;
 
   {
+    const irs::SegmentNorms no_norms;
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
-      .norms = &irs::SegmentView::Empty().Base().Index().Norms(),
+      .norms = &no_norms,
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,

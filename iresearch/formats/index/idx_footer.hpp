@@ -31,6 +31,7 @@
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
@@ -92,12 +93,14 @@ struct PostingsInputs {
   duckdb::shared_ptr<duckdb::InputFile> doc;
   duckdb::shared_ptr<duckdb::InputFile> pos;
   duckdb::shared_ptr<duckdb::InputFile> pay;
+  PostingEnds ends;
 };
 
 struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
   IdxFooter footer;
   PostingsInputs postings;
+  PostingBases bases;
   SegmentNorms norms;
 };
 

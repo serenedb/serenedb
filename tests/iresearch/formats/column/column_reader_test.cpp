@@ -5689,7 +5689,7 @@ void OpenWithFooter(duckdb::DatabaseInstance& db, std::string_view error,
     irs::tests::OpenColReader(dir, "nseg");
     const auto index = dir.OpenIndex("nseg");
     for (const auto& norm : norms) {
-      EXPECT_NE(index->Norms().Column(norm.id), nullptr);
+      EXPECT_NE(index->NormsOf(norm.id).Column(norm.id), nullptr);
     }
     return;
   }
@@ -6254,7 +6254,7 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   }
 
   const auto index = dir.CommitNorms("seg", w.Commit(kDocs));
-  const auto* nr = index->Norms().Column(kN);
+  const auto* nr = index->NormsOf(kN).Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_EQ(nr->RowCount(), kDocs);
   const auto reader = irs::MakePersistedNormReader(*nr);
@@ -6294,7 +6294,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
                                 mem.Tracker("seg").Files(),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
-  const auto* nr = index.Norms().Column(kN);
+  const auto* nr = index.NormsOf(kN).Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_TRUE(nr->Paged());
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
@@ -6342,7 +6342,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
                                 mem.Tracker("seg").Files(),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
-  const auto* nr = index.Norms().Column(kN);
+  const auto* nr = index.NormsOf(kN).Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_TRUE(nr->Paged());
   ASSERT_GT(nr->RegionCount(), 1);
@@ -6383,7 +6383,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
       nw.Append(d, norm_val(d));
     }
     const auto index = mem.CommitNorms("seg", w.Commit(kDocs));
-    const auto* nr = index->Norms().Column(kN);
+    const auto* nr = index->NormsOf(kN).Column(kN);
     ASSERT_NE(nr, nullptr);
     ASSERT_FALSE(nr->Paged());
     const auto reader = irs::MakePersistedNormReader(*nr);
@@ -6423,7 +6423,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
                                 mem.Tracker("seg").Files(),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
-  const auto* nr = index.Norms().Column(kN);
+  const auto* nr = index.NormsOf(kN).Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_TRUE(nr->Paged());
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
@@ -6467,7 +6467,7 @@ TEST_F(ColumnReaderTest,
                                 mem.Tracker("seg").Files(),
                                 mem.Directory()->Hnsw()};
   ASSERT_NE(fs.mapped, nullptr);
-  const auto* nr = index.Norms().Column(kN);
+  const auto* nr = index.NormsOf(kN).Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_TRUE(nr->Paged());
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));

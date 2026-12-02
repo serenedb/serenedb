@@ -45,6 +45,7 @@ class PostingsReader final {
     _doc_file = std::move(inputs.doc);
     _pos_file = std::move(inputs.pos);
     _pay_file = std::move(inputs.pay);
+    _ends = inputs.ends;
   }
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
@@ -66,6 +67,7 @@ class PostingsReader final {
   duckdb::shared_ptr<duckdb::InputFile> _doc_file;
   duckdb::shared_ptr<duckdb::InputFile> _pos_file;
   duckdb::shared_ptr<duckdb::InputFile> _pay_file;
+  PostingEnds _ends;
 };
 
 inline size_t PostingsReader::decode(const byte_type* in,
@@ -209,7 +211,7 @@ inline TermPostings::ptr PostingsReader::Postings(
             reuse = memory::make_managed<Stream>();
           }
           utils::downCast<Stream>(*reuse).Prepare(
-            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(), _ends,
             has_score_bounds);
           return std::move(reuse);
         });

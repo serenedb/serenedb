@@ -622,7 +622,7 @@ def test_one_block_in_flight_stages_each_block_from_the_write_that_fills_it(
 
 @pytest.mark.faults
 @pytest.mark.parametrize("kind", ["s3", "azure"])
-def test_a_write_out_of_cache_blocks_uploads_every_byte(tmp_path: Path, kind: str) -> None:
+def test_a_write_out_of_cache_blocks_fails_and_can_be_retried(tmp_path: Path, kind: str) -> None:
     datadir = tmp_path / "data"
     with FakeS3() if kind == "s3" else FakeAzure() as fake:
         server = _Server(datadir)
@@ -636,8 +636,11 @@ def test_a_write_out_of_cache_blocks_uploads_every_byte(tmp_path: Path, kind: st
             _fill_docs(server, 20000)
             with server.connect() as conn:
                 conn.execute("SET sdb_faults = 'remote_write_cache_block'")
-                conn.execute(CREATE_INDEX)
+                with pytest.raises(psycopg.errors.OutOfMemory,
+                                   match="Injected failure to get an external file cache block"):
+                    conn.execute(CREATE_INDEX)
                 conn.execute("RESET sdb_faults")
+                conn.execute(CREATE_INDEX)
         finally:
             server.stop()
         again = _Server(datadir)
@@ -733,7 +736,7 @@ def test_a_read_uses_the_first_block_of_a_request_while_the_rest_arrives(
                 expected = conn.execute(query).fetchall()
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
-                fake.hold_read(".doc", block)
+                fake.hold_read(".0", block)
                 rows = conn.execute(query).fetchall()
                 held = fake.read_held.is_set()
         finally:
@@ -754,7 +757,7 @@ def test_reads_refuse_an_object_replaced_after_its_upload(tmp_path: Path) -> Non
             _create_index(server)
             assert _matches(server) == [1]
             columns = [key for key in fake.keys("bucket", f"replaced-{tmp_path.name}/")
-                       if key.endswith(".col")]
+                       if key.endswith(".0")]
             assert columns, fake.keys("bucket")
             for key in columns:
                 with fake.lock:
@@ -829,7 +832,7 @@ def test_reads_refuse_a_blob_replaced_after_its_upload(tmp_path: Path) -> None:
             _create_index(server)
             assert _matches(server) == [1]
             columns = [name for name in fake.names("indexes", f"replaced-{tmp_path.name}/")
-                       if name.endswith(".col")]
+                       if name.endswith(".0")]
             assert columns, fake.names("indexes")
             for name in columns:
                 with fake.lock:
@@ -1202,7 +1205,7 @@ def test_a_crash_during_a_flush_keeps_its_rows_and_leaves_no_files(
                            location)
             _create_index(server)
             stored = _index_files(fake, prefix)
-            fake.stall("PUT", ".idx")
+            fake.stall("PUT", ".0")
 
             def flush(conn: psycopg.Connection) -> None:
                 conn.execute("INSERT INTO docs VALUES (3, 'fox again')")

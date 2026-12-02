@@ -44,7 +44,8 @@ class SegmentSession {
   bool Valid() const noexcept { return static_cast<bool>(_ids); }
 
   SegmentWriter::Batch Insert(doc_id_t batch = 1);
-  void Keep(const Segment& base, SegmentPart part);
+  SegmentPart Keep(const Segment& base, SegmentPart part,
+                   std::span<const field_id> fresh);
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
   std::span<const WrittenSegment> Flush(bool sync);

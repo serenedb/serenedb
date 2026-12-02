@@ -143,6 +143,7 @@ SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
   if (PostingsReader::decode(record.data(), head.features, _single) != size) {
     corrupted();
   }
+  owner.Bases().Apply(_single);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator() const {

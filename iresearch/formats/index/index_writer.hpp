@@ -70,7 +70,8 @@ class IndexWriter final {
   bool BuildVectors(const SegmentColumns& columns,
                     const IndexFieldOptions* options,
                     std::span<const MergeSource> donors, HnswBases& bases,
-                    const Workers& workers, absl::FunctionRef<bool()> progress);
+                    const Workers& workers, absl::FunctionRef<bool()> progress,
+                    absl::FunctionRef<bool(field_id)> built);
 
   std::span<const BasicTermReader* const> Clusters() const noexcept {
     return _clusters;

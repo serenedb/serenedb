@@ -1,0 +1,461 @@
+control substitution on
+
+# CREATE INDEX gives each segment one more file holding only the new index,
+# up to eight; queries that combine indexes from different files find the same
+# rows through a log replay and a snapshot. The ninth index rewrites the
+# segment's indexes into one file, and VACUUM (COMPACT_TABLE) folds them.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE att (
+  id INT PRIMARY KEY, a TEXT, b TEXT, c TEXT, d TEXT, e TEXT, f TEXT, g TEXT,
+  h TEXT, i TEXT
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO att SELECT x, 'a' || (x % 3)::TEXT, 'b' || (x % 4)::TEXT,
+  'c' || (x % 6)::TEXT, 'd' || (x % 5)::TEXT, 'e' || (x % 7)::TEXT,
+  'f' || (x % 8)::TEXT, 'g' || (x % 9)::TEXT, 'h' || (x % 10)::TEXT,
+  'i' || (x % 11)::TEXT
+FROM range(0, 1000) t(x);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) att;
+
+
+statement ok
+DELETE FROM att WHERE id % 7 = 0;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY att_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE INDEX att_a ON att USING inverted(a att_words);
+
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+2
+
+
+statement ok
+CREATE INDEX att_b ON att USING inverted(b att_words);
+
+
+statement ok
+CREATE INDEX att_c ON att USING inverted(c att_words);
+
+
+statement ok
+CREATE INDEX att_d ON att USING inverted(d att_words);
+
+
+statement ok
+CREATE INDEX att_e ON att USING inverted(e att_words);
+
+
+statement ok
+CREATE INDEX att_f ON att USING inverted(f att_words);
+
+
+statement ok
+CREATE INDEX att_g ON att USING inverted(g att_words);
+
+
+statement ok
+CREATE INDEX att_h ON att USING inverted(h att_words);
+
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+9
+
+
+query
+SELECT count(*) AS rows FROM att WHERE a @@ 'a1';
+----
+rows
+285
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM att
+WHERE a @@ 'a1' AND b @@ 'b2';
+----
+rows	ids
+71	35282
+
+
+query
+SELECT count(*) AS rows FROM att WHERE h @@ 'h0' AND NOT c @@ 'c5';
+----
+rows
+85
+
+
+query
+SELECT count(*) AS rows FROM att WHERE e @@ 'e0';
+----
+rows
+0
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_log
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, sum(id) AS ids FROM att
+WHERE a @@ 'a1' AND b @@ 'b2';
+----
+rows	ids
+71	35282
+
+
+connection after_log
+query
+SELECT count(*) AS rows FROM att WHERE h @@ 'h0' AND NOT c @@ 'c5';
+----
+rows
+85
+
+
+connection after_log
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+9
+
+
+connection after_log
+statement ok
+CREATE INDEX att_i ON att USING inverted(i att_words);
+
+
+connection after_log
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+2
+
+
+connection after_log
+query
+SELECT count(*) AS rows FROM att WHERE i @@ 'i1' AND NOT a @@ 'a1';
+----
+rows
+51
+
+
+connection after_log
+statement ok
+CHECKPOINT;
+
+
+connection after_log
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_log
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows FROM att WHERE i @@ 'i1' AND NOT a @@ 'a1';
+----
+rows
+51
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM att
+WHERE a @@ 'a1' AND b @@ 'b2';
+----
+rows	ids
+71	35282
+
+
+# An index created again after DROP INDEX attaches, and a compaction folds the
+# files into one.
+
+connection after_snapshot
+statement ok
+DROP INDEX att_i;
+
+
+connection after_snapshot
+statement ok
+CREATE INDEX att_i2 ON att USING inverted(i att_words);
+
+
+connection after_snapshot
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+3
+
+
+connection after_snapshot
+statement ok
+VACUUM (COMPACT_TABLE) att;
+
+
+connection after_snapshot
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att')
+  AND metric = 'num_files';
+----
+files
+1
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows FROM att WHERE i @@ 'i1' AND NOT a @@ 'a1';
+----
+rows
+51
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows FROM att WHERE h @@ 'h0' AND NOT c @@ 'c5';
+----
+rows
+85
+
+
+# An index on a column added without a default, NULL in every row, finds none
+# of them and leaves deletes working.
+
+connection after_snapshot
+statement ok
+ALTER TABLE att ADD COLUMN z TEXT;
+
+
+connection after_snapshot
+statement ok
+CREATE INDEX att_z ON att USING inverted(z att_words);
+
+
+connection after_snapshot
+statement ok
+DELETE FROM att WHERE id = 1;
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows FROM att WHERE z @@ 'z1';
+----
+rows
+0
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows FROM att WHERE a @@ 'a1';
+----
+rows
+284
+
+
+# A server writing the layout of earlier releases rebuilds the segment's
+# indexes instead, and keeps every one of them.
+
+connection after_snapshot
+statement ok
+SET sdb_faults = 'irs::SegmentFilesPerKind';
+
+
+connection after_snapshot
+statement ok
+DROP INDEX att_g;
+
+
+connection after_snapshot
+statement ok
+CREATE INDEX att_g2 ON att USING inverted(g att_words);
+
+
+connection after_snapshot
+statement ok
+RESET sdb_faults;
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows FROM att WHERE g @@ 'g1';
+----
+rows
+94
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM att
+WHERE a @@ 'a1' AND b @@ 'b2';
+----
+rows	ids
+71	35282
+
+
+# A partial index gives a file to every segment, also to one without rows in
+# it, and finds its rows through a log replay.
+
+connection after_snapshot
+statement ok
+CREATE TABLE att2 (id INT PRIMARY KEY, w TEXT) WITH (compaction_interval = 0);
+
+
+connection after_snapshot
+statement ok
+INSERT INTO att2 SELECT x, 'w' || (x % 4)::TEXT FROM range(0, 100) t(x);
+
+
+connection after_snapshot
+statement ok
+VACUUM (FLUSH_TABLE) att2;
+
+
+connection after_snapshot
+statement ok
+INSERT INTO att2 SELECT x, NULL FROM range(100, 200) t(x);
+
+
+connection after_snapshot
+statement ok
+VACUUM (FLUSH_TABLE) att2;
+
+
+connection after_snapshot
+statement ok
+CREATE INDEX att2_w ON att2 USING inverted(w att_words) WHERE id < 100;
+
+
+connection after_snapshot
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'att2')
+  AND metric = 'num_files';
+----
+files
+4
+
+
+connection after_snapshot
+statement ok
+DELETE FROM att2 WHERE id IN (1, 101);
+
+
+connection after_snapshot
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_snapshot
+statement error connection closed
+SELECT 1;
+
+
+connection after_mixed
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows FROM att2 WHERE w @@ 'w1';
+----
+rows
+24
+
+
+connection after_mixed
+query
+SELECT count(*) AS rows FROM att2;
+----
+rows
+198
+
+
+# An index built after a crash abandoned another one on the same column finds
+# rows by its own definition.
+
+connection after_mixed
+statement ok
+CREATE TABLE att3 (id INT PRIMARY KEY, s TEXT) WITH (compaction_interval = 0);
+
+
+connection after_mixed
+statement ok
+INSERT INTO att3 VALUES (1, 'red apple'), (2, 'green pear'), (3, 'red pear');
+
+
+connection after_mixed
+statement ok
+VACUUM (FLUSH_TABLE) att3;
+
+
+connection after_mixed
+statement ok
+SET sdb_faults = 'crash_before_finish_creation';
+
+
+connection after_mixed
+statement error connection closed
+CREATE INDEX att3_words ON att3 USING inverted(s att_words);
+
+
+connection after_abandoned
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+connection after_abandoned
+statement ok
+CREATE INDEX att3_values ON att3 USING inverted(s);
+
+
+connection after_abandoned
+query
+SELECT count(*) AS rows FROM att3 WHERE s @@ 'red apple';
+----
+rows
+1
+
+
+connection after_abandoned
+query
+SELECT count(*) AS rows FROM att3 WHERE s @@ 'red';
+----
+rows
+0

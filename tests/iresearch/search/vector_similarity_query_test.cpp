@@ -165,7 +165,7 @@ void AssertQuantizedPath(const ::tests::IndexDir& dir,
   ASSERT_NE(nullptr, tree);
   ASSERT_FALSE(tree->Empty());
   const auto idx_file =
-    dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt),
+    dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kPartExt),
              duckdb::MappedFileAccess::RANDOM);
   ASSERT_TRUE(idx_file);
   duckdb::InputFileReader idx_in{*idx_file};

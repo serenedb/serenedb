@@ -176,22 +176,15 @@ bool ColWriter::Commit(uint64_t target_row,
   for (auto& entry : _columns) {
     footer.columns.push_back(std::move(entry.meta));
   }
-  const auto footer_len =
-    format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& out) {
-      out.WriteOptionalList(
-        kColFieldColumns, "columns", footer.columns.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeColumnMeta(obj, footer.columns[i]);
-          });
-        });
-      out.WriteOptionalList(
-        kColFieldRowGroupStarts, "row_group_starts",
-        footer.row_group_starts.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteElement(footer.row_group_starts[i]);
-        });
-    });
+  const auto write = [&](duckdb::BinarySerializer& out) {
+    WriteColMeta(out, footer);
+  };
+  uint32_t footer_len = 0;
+  if (_tracker.UsesFile()) {
+    _tracker.File().SetMeta(kColPart, format_utils::WriteMetaBlob(write));
+  } else {
+    footer_len = format_utils::WriteFooter(*_out, write);
+  }
   auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
   _out.reset();
   _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),

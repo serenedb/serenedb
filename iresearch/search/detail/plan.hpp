@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <concepts>
 #include <cstdint>
 #include <limits>
@@ -97,6 +99,32 @@ const TermReader& FieldOf(const Term& term, const TermReader* field) noexcept {
     return *term.state.reader;
   } else {
     return *field;
+  }
+}
+
+inline bool JoinDoc(const duckdb::InputFile*& doc,
+                    const duckdb::InputFile* own) noexcept {
+  if (own && doc && own != doc) {
+    return false;
+  }
+  if (own) {
+    doc = own;
+  }
+  return true;
+}
+
+template<typename Term>
+bool SharedDoc(std::span<const Term> terms, const TermReader* field,
+               const duckdb::InputFile*& doc) noexcept {
+  if (terms.empty()) {
+    return true;
+  }
+  if constexpr (std::same_as<Term, PostingClause>) {
+    return absl::c_all_of(terms, [&](const Term& term) {
+      return JoinDoc(doc, DocOf(FieldOf(term, field)));
+    });
+  } else {
+    return JoinDoc(doc, DocOf(*field));
   }
 }
 

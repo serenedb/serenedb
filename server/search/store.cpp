@@ -366,7 +366,9 @@ void Store::Pack() {
     for (const auto& name : irs::SegmentFileNames(files)) {
       paths.push_back(fs.JoinPath(_root, name));
     }
-    if (fs.OpenBlockFile(paths.front())) {
+    if (absl::c_any_of(paths, [&](const std::string& path) {
+          return static_cast<bool>(fs.OpenBlockFile(path));
+        })) {
       fs.Compact(paths);
       laid_out.push_back(entry->Id());
     }
@@ -895,11 +897,19 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
       if (segments.size() <= target) {
-        break;
-      }
-      buckets.resize(target);
-      for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % target].push_back(segments[i].Id());
+        for (const auto& segment : segments) {
+          if (!segment.Base().Files().attached.empty()) {
+            buckets.push_back({segment.Id()});
+          }
+        }
+        if (buckets.empty()) {
+          break;
+        }
+      } else {
+        buckets.resize(target);
+        for (size_t i = 0; i < segments.size(); ++i) {
+          buckets[i % target].push_back(segments[i].Id());
+        }
       }
     }
     std::vector<GroupCompaction> groups(buckets.size());

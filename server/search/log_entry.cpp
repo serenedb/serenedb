@@ -559,6 +559,18 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
           105, "columns_version", part_version(files.columns_version), written);
         segment.WritePropertyWithDefault<uint64_t>(
           106, "index_version", part_version(files.index_version), written);
+        segment.WriteOptionalList(
+          107, "attached", files.attached.size(),
+          [&](duckdb::BinarySerializer::List& attached, duckdb::idx_t i) {
+            const auto& file = files.attached[i];
+            attached.WriteObject([&](duckdb::BinarySerializer& object) {
+              object.WriteProperty<uint64_t>(100, "number", file.number);
+              object.WriteProperty<uint64_t>(101, "size", file.sizes.file);
+              object.WriteProperty<uint32_t>(102, "footer", file.sizes.footer);
+              object.WritePropertyWithDefault<uint64_t>(
+                103, "version", part_version(file.version), written);
+            });
+          });
       });
     });
   object.WriteOptionalList(
@@ -627,7 +639,29 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         files.index_version = duckdb::StorageVersionFromDisk(
           segment.ReadPropertyWithExplicitDefault(
             106, "index_version", duckdb::StorageVersionToDisk(version)));
+        segment.ReadOptionalList(
+          107, "attached",
+          [&](duckdb::BinaryDeserializer::List& attached, duckdb::idx_t) {
+            attached.ReadObject([&](duckdb::BinaryDeserializer& object) {
+              auto& file = files.attached.emplace_back();
+              file.number = object.ReadProperty<uint64_t>(100, "number");
+              file.sizes.file = object.ReadProperty<uint64_t>(101, "size");
+              file.sizes.footer = object.ReadProperty<uint32_t>(102, "footer");
+              file.version = duckdb::StorageVersionFromDisk(
+                object.ReadPropertyWithExplicitDefault(
+                  103, "version", duckdb::StorageVersionToDisk(version)));
+            });
+          });
+        if (!files.attached.empty() && (files.kinds & irs::kIndexFiles) == 0) {
+          Corrupted("attached files without an index part");
+        }
         if (replay) {
+          for (const auto& file : files.attached) {
+            catalog::CheckStorageVersion(
+              absl::StrCat("an attached index part of segment ",
+                           irs::FileName(files.index)),
+              file.version);
+          }
           if ((files.kinds & irs::kColumnFiles) != 0) {
             catalog::CheckStorageVersion(
               absl::StrCat("the column part of segment ",

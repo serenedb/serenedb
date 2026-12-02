@@ -28,6 +28,9 @@
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <span>
+#include <string>
+#include <string_view>
 
 #include "iresearch/formats/flush_state.hpp"
 
@@ -37,6 +40,10 @@ inline constexpr uint64_t kFooterCrcLen = sizeof(uint32_t);
 
 inline constexpr duckdb::field_id_t kMetaFieldPacked =
   duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
+
+inline constexpr duckdb::field_id_t kSegmentFileStreams = 0;
+inline constexpr duckdb::field_id_t kSegmentFileColumns = 1;
+inline constexpr duckdb::field_id_t kSegmentFileIndex = 2;
 
 struct Footer {
   uint64_t data_len = 0;
@@ -49,8 +56,30 @@ using FooterReader =
 
 uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write);
 
+uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write,
+                     uint32_t data_crc32c);
+
 Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
                   FileSizes sizes, FooterReader read);
+
+struct SegmentFileMeta {
+  SegmentStreams streams;
+  std::string columns;
+  std::string index;
+  uint32_t data_crc32c = 0;
+};
+
+std::string WriteMetaBlob(FooterWriter write);
+
+void ReadMetaBlob(std::string_view blob,
+                  absl::FunctionRef<void(duckdb::BinaryDeserializer&)> read);
+
+uint32_t WriteSegmentFile(duckdb::BufferedFileWriter& out, uint32_t data_crc32c,
+                          const SegmentStreams& streams,
+                          std::span<const std::string> metas);
+
+SegmentFileMeta ReadSegmentFile(const duckdb::InputFile& file,
+                                std::string_view name, FileSizes sizes);
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,

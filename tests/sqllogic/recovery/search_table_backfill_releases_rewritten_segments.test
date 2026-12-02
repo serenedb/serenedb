@@ -78,16 +78,11 @@ CHECKPOINT;
 
 
 statement ok
-SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.idx';
+SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.0';
 
 
 statement ok
 CREATE TEMP TABLE brs_old AS SELECT file FROM glob(getvariable('brs_dir'));
-
-
-statement ok
-CREATE TEMP TABLE brs_columns AS
-  SELECT file FROM glob('${SDB_DATADIR}/segments/*.col');
 
 
 query
@@ -95,6 +90,13 @@ SELECT count(*) AS segments FROM brs_old;
 ----
 segments
 6
+
+
+# Rewriting whole segments releases the files of each one replaced while the
+# rewriting transaction still runs.
+
+statement ok
+SET sdb_faults = 'search_backfill_rewrites_all';
 
 
 statement ok
@@ -139,18 +141,6 @@ SELECT count(*) AS left_over FROM glob(getvariable('brs_dir')) g WHERE g.file IN
 ----
 left_over
 0
-
-
-query
-SELECT count(*) AS kept FROM glob('${SDB_DATADIR}/segments/*.col') g
-WHERE g.file IN (SELECT file FROM brs_columns);
-----
-kept
-6
-
-
-statement ok
-SET VARIABLE brs_dir = '${SDB_DATADIR}/segments/*.col';
 
 
 statement ok

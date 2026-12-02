@@ -14,12 +14,12 @@ VACUUM (FLUSH_TABLE) sfd_rows;
 
 
 query
-SELECT regexp_extract(file, '[.]([a-z]+)$', 1) AS kind, count(*) AS files
+SELECT regexp_extract(file, '[.]([a-z0-9]+)$', 1) AS kind, count(*) AS files
 FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
 GROUP BY ALL ORDER BY kind;
 ----
 kind	files
-col	1
+0	1
 
 
 statement ok
@@ -39,13 +39,16 @@ VACUUM (FLUSH_TABLE) sfd_tags;
 
 
 query
-SELECT regexp_extract(file, '[.]([a-z]+)$', 1) AS kind, count(*) AS files
+SELECT regexp_extract(file, '[.]([a-z0-9]+)$', 1) AS kind, count(*) AS files
 FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
 GROUP BY ALL ORDER BY kind;
 ----
 kind	files
-col	2
-idx	1
+0	2
+
+
+statement ok
+SET sdb_faults = 'irs::SegmentFilesPerKind';
 
 
 statement ok
@@ -57,14 +60,15 @@ VACUUM (FLUSH_TABLE) sfd_tags;
 
 
 query
-SELECT regexp_extract(file, '[.]([a-z]+)$', 1) AS kind, count(*) AS files
+SELECT regexp_extract(file, '[.]([a-z0-9]+)$', 1) AS kind, count(*) AS files
 FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
 GROUP BY ALL ORDER BY kind;
 ----
 kind	files
-col	3
+0	2
+col	1
 doc	1
-idx	2
+idx	1
 
 
 statement ok

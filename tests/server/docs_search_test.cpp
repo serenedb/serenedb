@@ -341,7 +341,7 @@ TEST_F(DocsIndex, EmbeddedIndexCompressesItsText) {
   }
   const auto files = GetDocsIndex();
   const auto columns = absl::c_find_if(
-    files, [](const IndexFile& file) { return file.name.ends_with(".col"); });
+    files, [](const IndexFile& file) { return file.name.ends_with(".0"); });
   ASSERT_NE(columns, files.end());
   EXPECT_LT(columns->bytes.size() * 2, text);
 }

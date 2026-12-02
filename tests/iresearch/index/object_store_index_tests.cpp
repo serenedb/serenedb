@@ -916,6 +916,41 @@ TEST(ObjectStoreIndexTest, written_files_read_back_from_their_cache_blocks) {
   EXPECT_NE(0, tests::ObjectStore().Requests().get);
 }
 
+TEST(ObjectStoreIndexTest,
+     written_files_read_back_from_their_cache_blocks_with_the_cache_disabled) {
+  tests::ObjectStore();
+  const tests::IndexDir dir{Db(), Root()};
+  auto& cache = duckdb::ExternalFileCache::Get(Db());
+  cache.SetEnabled(false);
+  absl::Cleanup enable = [&] { cache.SetEnabled(true); };
+  uint32_t checksum = 0;
+  {
+    auto out = dir.Create("values");
+    WriteValues(*out, 0, kValues);
+    checksum = out->Checksum();
+    out->Write<uint64_t>(kValues);
+    out->Close();
+  }
+  tests::ObjectStore().ResetRequests();
+  ReadValues(dir, checksum);
+  EXPECT_EQ(0, tests::ObjectStore().Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, a_file_reads_back_while_it_is_written) {
+  tests::ObjectStore();
+  const tests::IndexDir dir{Db(), Root()};
+  auto out = dir.Create("values");
+  WriteValues(*out, 0, kValues);
+  const auto checksum = out->Checksum();
+  out->Write<uint64_t>(kValues);
+  out->Flush();
+  tests::ObjectStore().ResetRequests();
+  ReadValues(dir, checksum);
+  EXPECT_EQ(0, tests::ObjectStore().Requests().get);
+  EXPECT_EQ(0, tests::ObjectStore().Requests().head);
+  out->Close();
+}
+
 TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   constexpr size_t kSegments = 2;
   constexpr size_t kDocs = 150000;
@@ -967,24 +1002,18 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
 }
 
 #ifdef SDB_FAULT_INJECTION
-TEST(ObjectStoreIndexTest, a_write_short_of_cache_blocks_uploads_every_byte) {
+TEST(ObjectStoreIndexTest, a_write_short_of_cache_blocks_fails) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  uint32_t checksum = 0;
   {
     auto out = dir.Create("values");
     WriteValues(*out, 0, kValues / 2);
     ASSERT_TRUE(duckdb::FaultPoints::Arm("remote_write_cache_block"));
-    WriteValues(*out, kValues / 2, kValues);
-    checksum = out->Checksum();
-    out->Write<uint64_t>(kValues);
-    out->Close();
+    EXPECT_THROW(WriteValues(*out, kValues / 2, kValues),
+                 duckdb::OutOfMemoryException);
   }
-  duckdb::FaultPoints::Clear();
-  tests::ObjectStore().ResetRequests();
-  ReadValues(dir, checksum);
-  EXPECT_NE(0, tests::ObjectStore().Requests().get);
+  EXPECT_FALSE(dir.Has("values"));
 }
 #endif
 

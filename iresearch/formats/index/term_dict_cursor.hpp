@@ -175,6 +175,7 @@ class RecordCursor {
       }
       _decoder.Seek(entry - first, _meta);
     }
+    field.Bases().Apply(_meta);
     _entry = entry;
     return _meta;
   }

@@ -47,7 +47,7 @@ class PostingsStream : public TermPostings {
 
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                const duckdb::InputFile* pos_in, const duckdb::InputFile* pay_in,
-               bool has_score_bounds) {
+               const PostingEnds& ends, bool has_score_bounds) {
     SDB_ASSERT(meta.docs_count != 0);
 
     _max_in_leaf = doc_limits::invalid();
@@ -64,7 +64,7 @@ class PostingsStream : public TermPostings {
     } else {
       if (!_file_in) {
         _file_in = InputType{*doc_in};
-        _file_in.ReadAheadUntil(doc_in->GetSize(),
+        _file_in.ReadAheadUntil(std::min(ends.doc, doc_in->GetSize()),
                                 duckdb::ReadAheadSteps::SCANNING);
       }
       _file_in.Seek(meta.doc_start);
@@ -81,6 +81,7 @@ class PostingsStream : public TermPostings {
       const DocState state{
         .pos_in = pos_in,
         .pay_in = pay_in,
+        .ends = ends,
         .term_state = &meta,
         .enc_buf = _enc_buf,
         .scan = true,

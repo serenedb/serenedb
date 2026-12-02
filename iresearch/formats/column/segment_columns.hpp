@@ -52,6 +52,11 @@ struct ColFooter {
   std::vector<uint64_t> row_group_starts;
 };
 
+void WriteColMeta(duckdb::BinarySerializer& out, const ColFooter& footer);
+
+ColFooter ReadColMeta(duckdb::DatabaseInstance& db,
+                      duckdb::BinaryDeserializer& in, uint64_t data_size);
+
 class SegmentColumns final {
  public:
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -91,5 +96,9 @@ class SegmentColumns final {
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<uint64_t> _row_group_starts;
 };
+
+std::shared_ptr<const SegmentColumns> OpenColumnsPart(
+  duckdb::DatabaseInstance& db, duckdb::shared_ptr<duckdb::InputFile> file,
+  std::string_view blob, const SegmentStreams& streams);
 
 }  // namespace irs

@@ -34,6 +34,7 @@
 #include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/formats/index/term_dict_store.hpp"
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -107,6 +108,7 @@ class TermReaderImpl final : public TermReader {
   std::span<const TermReaderImpl> RangeLevels() const noexcept {
     return _range_levels;
   }
+  const PostingBases& Bases() const noexcept { return _bases; }
 
  private:
   bool Excludes(bytes_view term) const noexcept;
@@ -117,6 +119,7 @@ class TermReaderImpl final : public TermReader {
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
+  PostingBases _bases;
   const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;

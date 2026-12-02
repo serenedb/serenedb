@@ -41,11 +41,16 @@ inline constexpr uint8_t kDocFile = 1 << 2;
 inline constexpr uint8_t kPosFile = 1 << 3;
 inline constexpr uint8_t kPayFile = 1 << 4;
 inline constexpr uint8_t kNrmFile = 1 << 5;
-inline constexpr size_t kFileKinds = 6;
+inline constexpr uint8_t kColPart = 1 << 6;
+inline constexpr uint8_t kIdxPart = 1 << 7;
+inline constexpr size_t kFileKinds = 8;
 
-inline constexpr uint8_t kColumnFiles = kColFile;
+inline constexpr uint8_t kPartFiles = kColPart | kIdxPart;
+inline constexpr std::string_view kPartExt = "0";
+inline constexpr uint64_t kStreamAlignment = 4096;
+inline constexpr uint8_t kColumnFiles = kColFile | kColPart;
 inline constexpr uint8_t kIndexFiles =
-  kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
+  kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile | kIdxPart;
 
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
@@ -60,10 +65,35 @@ struct FileSizes {
 
 using SegmentFileSizes = std::array<FileSizes, kFileKinds>;
 
+struct StreamRange {
+  bool operator==(const StreamRange&) const = default;
+
+  uint64_t offset = 0;
+  uint64_t size = 0;
+};
+
+using SegmentStreams = std::array<StreamRange, kFileKinds>;
+
+struct AttachedFile {
+  bool operator==(const AttachedFile&) const = default;
+
+  uint64_t number = 0;
+  FileSizes sizes;
+  duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
+};
+
+inline constexpr size_t kMaxAttachedFiles = 8;
+
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
-  uint64_t Id() const noexcept { return std::max(columns, index); }
+  uint64_t Id() const noexcept {
+    auto id = std::max(columns, index);
+    for (const auto& file : attached) {
+      id = std::max(id, file.number);
+    }
+    return id;
+  }
 
   uint64_t columns = 0;
   uint64_t index = 0;
@@ -71,9 +101,15 @@ struct SegmentFiles {
   duckdb::StorageVersion index_version = duckdb::StorageVersion::INVALID;
   uint8_t kinds = 0;
   SegmentFileSizes sizes;
+  std::vector<AttachedFile> attached;
 };
 
-uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
+constexpr bool SharesPartFile(const SegmentFiles& files) noexcept {
+  return (files.kinds & kPartFiles) == kPartFiles &&
+         files.columns == files.index;
+}
+
+uint64_t SegmentBytes(const SegmentFiles& files) noexcept;
 
 std::vector<std::string> SegmentFileNames(std::string_view segment,
                                           uint8_t kinds);

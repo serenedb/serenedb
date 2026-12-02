@@ -23,6 +23,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
@@ -53,5 +54,23 @@ struct PostingMeta {
 
 // What a query over a term this segment does not have stands on.
 inline constexpr PostingMeta kNoPosting;
+
+struct PostingBases {
+  void Apply(PostingMeta& meta) const noexcept {
+    meta.doc_start += doc;
+    meta.pos_start += pos;
+    meta.pay_start += pay;
+  }
+
+  uint64_t doc = 0;
+  uint64_t pos = 0;
+  uint64_t pay = 0;
+};
+
+struct PostingEnds {
+  uint64_t doc = std::numeric_limits<uint64_t>::max();
+  uint64_t pos = std::numeric_limits<uint64_t>::max();
+  uint64_t pay = std::numeric_limits<uint64_t>::max();
+};
 
 }  // namespace irs

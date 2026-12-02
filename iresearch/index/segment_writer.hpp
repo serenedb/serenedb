@@ -23,6 +23,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 #include <memory>
 #include <optional>
@@ -122,7 +124,8 @@ class SegmentWriter {
   ~SegmentWriter();
 
   void Start(uint64_t id);
-  void Keep(const Segment& base, SegmentPart part);
+  SegmentPart Keep(const Segment& base, SegmentPart part,
+                   std::span<const field_id> fresh);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
   doc_id_t Docs() const noexcept { return _docs; }
   bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
@@ -132,6 +135,9 @@ class SegmentWriter {
   template<typename Func>
   bool WithField(field_id id, DictRef dict, IndexFeatures index_features,
                  Func&& func) {
+    if (Built(id)) {
+      return _valid;
+    }
     auto* slot = Field(id, dict, index_features);
     if (!slot) [[unlikely]] {
       return false;
@@ -143,6 +149,9 @@ class SegmentWriter {
   bool WithMemberDocs(field_id id, DictLayout layout, Func&& func) {
     if (!_valid) [[unlikely]] {
       return false;
+    }
+    if (Built(id)) {
+      return true;
     }
     auto docs = _fields.Docs(id, layout);
     func(docs);
@@ -226,10 +235,14 @@ class SegmentWriter {
   void Rollback() noexcept;
   doc_id_t LastDoc() const noexcept { return doc_limits::min() + _docs - 1; }
   bool KeepsColumns() const noexcept {
-    return _kept.from && _kept.part == SegmentPart::Columns;
+    return _kept.from && _kept.part != SegmentPart::Index;
   }
   bool KeepsIndex() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Index;
+  }
+  bool Built(field_id id) const noexcept {
+    return _kept.part == SegmentPart::Both && _kept.from &&
+           !absl::c_linear_search(_fresh, id) && _kept.from->Index().Has(id);
   }
 
   FieldInverter* Field(field_id id, DictRef dict,
@@ -261,6 +274,9 @@ class SegmentWriter {
   template<typename Target, typename Func>
   bool WithTarget(field_id id, DictRef dict, IndexFeatures index_features,
                   StoreSink* store, Func&& func) {
+    if (Built(id)) {
+      return _valid;
+    }
     auto* slot = Field(id, dict, index_features);
     if (!slot) [[unlikely]] {
       return false;
@@ -298,6 +314,7 @@ class SegmentWriter {
   std::vector<field_id> _copied_columns;
   std::vector<CopiedRows> _copied_rows;
   KeptPart _kept;
+  std::span<const field_id> _fresh;
   std::string _error;
   uint64_t _id = 0;
   doc_id_t _docs = 0;

@@ -25,12 +25,15 @@
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/numeric_utils.hpp>
 #include <duckdb/common/query_context.hpp>
+#include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <duckdb/main/database.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -72,6 +75,51 @@ class ReleasedSegments {
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
 };
 
+class SegmentFileWriter : private util::Noncopyable {
+ public:
+  using FooterWriter = absl::FunctionRef<uint32_t(
+    duckdb::BufferedFileWriter& out, uint32_t data_crc32c)>;
+
+  SegmentFileWriter(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                    std::string path);
+  ~SegmentFileWriter();
+
+  const std::string& Path() const noexcept { return _path; }
+  const SegmentStreams& Streams() const noexcept { return _streams; }
+  std::span<const std::string> Metas() const noexcept { return _metas; }
+  bool Finished() const noexcept { return !_file; }
+
+  std::unique_ptr<duckdb::BufferedFileWriter> Open(uint8_t kind);
+  duckdb::shared_ptr<duckdb::InputFile> Close(duckdb::BufferedFileWriter& out,
+                                              uint8_t kind);
+  void SetMeta(uint8_t part, std::string meta);
+  FileSizes Finish(FooterWriter footer);
+
+ private:
+  struct Staged {
+    uint8_t kind = 0;
+    duckdb::shared_ptr<duckdb::InputFile> file;
+  };
+
+  duckdb::BufferedFileWriter Tail();
+  static void Pad(duckdb::BufferedFileWriter& tail, uint64_t base);
+  void Checksummed(duckdb::BufferedFileWriter& out, uint64_t bytes);
+  void Place();
+
+  duckdb::DatabaseInstance& _db;
+  duckdb::FileSystem& _fs;
+  std::string _path;
+  std::unique_ptr<duckdb::FileWriter> _file;
+  SegmentStreams _streams;
+  std::array<std::string, 2> _metas;
+  std::array<duckdb::shared_ptr<duckdb::InputFile>, kFileKinds> _staging;
+  std::vector<Staged> _placing;
+  uint64_t _written = 0;
+  uint32_t _crc = 0;
+  uint8_t _used = 0;
+  uint8_t _direct = 0;
+};
+
 class FileTracker : private util::Noncopyable {
  public:
   explicit FileTracker(duckdb::FileSystem& fs, std::string_view root,
@@ -86,22 +134,34 @@ class FileTracker : private util::Noncopyable {
   uint64_t Bytes() const noexcept { return _bytes; }
   const SegmentFileSizes& Files() const noexcept { return _files; }
 
+  void UseFile(duckdb::DatabaseInstance& db) noexcept { _db = &db; }
+  bool UsesFile() const noexcept { return _db != nullptr; }
+  SegmentFileWriter& File();
+  SegmentFileWriter* OpenedFile() const noexcept { return _file.get(); }
+  void Finish(SegmentFileWriter::FooterWriter footer);
+
   void Add(uint8_t kind) noexcept { _kinds |= kind; }
   void Closed(uint8_t kind, FileSizes sizes) noexcept {
     _files[KindIndex(kind)] = sizes;
     _bytes += sizes.file;
   }
   void Remove() noexcept;
-  void Disown() noexcept { _kinds = 0; }
+  void Disown() noexcept {
+    _kinds = 0;
+    _file_created = false;
+  }
 
  private:
   duckdb::FileSystem& _fs;
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
+  duckdb::DatabaseInstance* _db = nullptr;
+  std::unique_ptr<SegmentFileWriter> _file;
   SegmentFileSizes _files;
   uint64_t _bytes = 0;
   uint8_t _kinds = 0;
+  bool _file_created = false;
 };
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

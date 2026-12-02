@@ -130,12 +130,8 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
   ::tests::OpenedFiles fs{dir.Fs()};
   const auto reader = dir.Over(fs).Reopen().Read();
   std::set<std::string> columns;
-  std::set<std::string> indexes;
   for (const auto& segment : reader) {
-    columns.merge(::tests::FilesOf(segment, irs::kColFile));
-    indexes.merge(::tests::FilesOf(
-      segment,
-      static_cast<uint8_t>(segment.Base().Files().kinds & ~irs::kColFile)));
+    columns.merge(::tests::FilesOf(segment, irs::kColPart));
   }
   const auto version = VersionOf(reader);
   EXPECT_EQ(4, version->Docs());
@@ -149,7 +145,7 @@ TEST(StoreVersionStatsTest, LoadsStatsOnFirstUse) {
   EXPECT_EQ(irs::ViewCast<char>(terms->min), "A");
   EXPECT_EQ(irs::ViewCast<char>(terms->max), "D");
   EXPECT_EQ(4, terms->docs);
-  EXPECT_EQ(indexes, fs.Take());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
 TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {

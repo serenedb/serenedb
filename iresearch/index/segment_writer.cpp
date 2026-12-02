@@ -25,6 +25,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
 #include <optional>
 #include <utility>
@@ -127,6 +128,11 @@ void SegmentWriter::Start(uint64_t id) {
   const auto* active = ActiveFieldOptions();
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
+  bool one_file = !_deferred;
+  SDB_IF_FAILURE("irs::SegmentFilesPerKind") { one_file = false; }
+  if (one_file) {
+    tracker.UseFile(_directory->Db());
+  }
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
@@ -134,12 +140,18 @@ void SegmentWriter::Start(uint64_t id) {
   _fields.SetFieldOptions(active);
 }
 
-void SegmentWriter::Keep(const Segment& base, SegmentPart part) {
+SegmentPart SegmentWriter::Keep(const Segment& base, SegmentPart part,
+                                std::span<const field_id> fresh) {
   SDB_ASSERT(Started() && _docs == 0 && !_kept.from && !base.InMemory());
+  if (part == SegmentPart::Both && !_tracker->UsesFile()) {
+    part = SegmentPart::Columns;
+  }
   _kept = {.from = &base, .part = part};
-  if (part == SegmentPart::Columns) {
+  _fresh = fresh;
+  if (part != SegmentPart::Index) {
     _col_writer.reset();
   }
+  return part;
 }
 
 std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
@@ -165,9 +177,10 @@ WrittenSegment SegmentWriter::Flush() {
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
-    idx.BuildVectors(KeepsColumns() ? _kept.from->Columns() : *columns,
-                     ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
-                     [] { return true; });
+    idx.BuildVectors(
+      KeepsColumns() ? _kept.from->Columns() : *columns, ActiveFieldOptions(),
+      {}, _directory->Hnsw(), workers, [] { return true; },
+      [&](field_id id) { return Built(id); });
     auto norms = _norms_writer->Commit(_docs);
     PostingsInputs postings;
     if (_docs != 0) {
@@ -305,6 +318,7 @@ void SegmentWriter::ResetState() noexcept {
   _copied_columns.clear();
   _copied_rows.clear();
   _kept = {};
+  _fresh = {};
   if (_tracker) {
     _tracker->Remove();
     _tracker.reset();

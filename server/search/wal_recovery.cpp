@@ -250,6 +250,9 @@ std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
       if ((files.kinds & irs::kIndexFiles) != 0) {
         segments.push_back(files.index);
       }
+      for (const auto& file : files.attached) {
+        segments.push_back(file.number);
+      }
     }
   }
   absl::c_sort(segments);

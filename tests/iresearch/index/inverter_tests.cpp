@@ -2308,14 +2308,14 @@ TEST(InverterEndToEndTest, EmptyPositionalFieldWritesNoStreams) {
     if (text) {
       EXPECT_EQ(kTextFeatures, text->meta().index_features & kTextFeatures);
     }
-    bool has_pos = false;
-    bool has_pay = false;
-    for (const auto& name : dir.Files()) {
-      has_pos |= name.ends_with(".pos");
-      has_pay |= name.ends_with(".pay");
-    }
-    EXPECT_EQ(text_tokens, has_pos);
-    EXPECT_EQ(text_tokens, has_pay);
+    const auto& files = segment.Base().Files();
+    const auto name = irs::FileName(irs::FileName(files.index), irs::kPartExt);
+    const auto streams = irs::format_utils::ReadSegmentFile(
+                           *dir.Open(name, duckdb::MappedFileAccess::NORMAL),
+                           name, files.sizes[irs::KindIndex(irs::kIdxPart)])
+                           .streams;
+    EXPECT_EQ(text_tokens, streams[irs::KindIndex(irs::kPosFile)].size != 0);
+    EXPECT_EQ(text_tokens, streams[irs::KindIndex(irs::kPayFile)].size != 0);
   };
 
   run_case(false);

@@ -316,8 +316,8 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
   const auto assert_escaped = [&](const irs::SegmentView& segment) {
     const auto* field = segment.Field(FieldIdFor(kName));
     ASSERT_NE(nullptr, field);
-    const auto* column =
-      segment.Base().Index().Norms().Column(field->meta().norm);
+    const auto norm = field->meta().norm;
+    const auto* column = segment.Base().Index().NormsOf(norm).Column(norm);
     ASSERT_NE(nullptr, column);
     bool exceptions = false;
     for (size_t r = 0; r < column->RegionCount(); ++r) {

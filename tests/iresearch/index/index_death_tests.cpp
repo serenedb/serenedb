@@ -226,21 +226,7 @@ using index_death_test_formats_15 = IndexDeathTest;
 
 TEST_F(index_death_test_formats_15, open_reader) {
   OpenReader([](FailingFileSystem& fs) {
-    // postings list (documents)
-    fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
-                       "0000000000000001.doc");
-    // columnstore
-    fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
-                       "0000000000000001.col");
-    // term dictionary (.idx: term index + term data)
-    fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
-                       "0000000000000001.idx");
-    // postings list (positions)
-    fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
-                       "0000000000000001.pos");
-    // postings list (offset + payload)
-    fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
-                       "0000000000000001.pay");
+    fs.RegisterFailure(FailingFileSystem::Failure::OPEN, "0000000000000001.0");
   });
 }
 

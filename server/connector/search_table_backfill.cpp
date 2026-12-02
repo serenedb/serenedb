@@ -98,12 +98,17 @@ struct ColumnPlan {
 ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
                        const catalog::InvertedIndexConfig& config,
                        const SearchBackfillTarget& target,
-                       std::optional<irs::SegmentPart> kept) {
+                       std::optional<irs::SegmentPart> kept,
+                       const irs::SegmentIndex* built) {
   ColumnPlan plan;
   const bool index = kept != irs::SegmentPart::Index;
   for (const auto column : target.column_ids) {
     if (kept == irs::SegmentPart::Columns) {
-      if (!sink.TermFieldsForColumn(column).empty()) {
+      if (absl::c_any_of(sink.TermFieldsForColumn(column),
+                         [&](irs::field_id field) {
+                           return !built || !built->Has(field) ||
+                                  absl::c_linear_search(target.fresh, field);
+                         })) {
         plan.scanned.insert(column);
       }
       continue;
@@ -340,7 +345,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
     const auto columns = PartBytes(files, irs::kColumnFiles);
     if (part == irs::SegmentPart::Index) {
       member.kept = columns;
-      member.full = columns + PartBytes(files, irs::kIndexFiles);
+      member.full = irs::SegmentBytes(files);
     } else {
       uint64_t input = 0;
       if (member.keep) {
@@ -436,6 +441,12 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
          });
 }
 
+bool Attaches(const SearchBackfillTarget& target, const irs::Segment& segment) {
+  const auto& files = segment.Files();
+  return !target.fresh.empty() && (files.kinds & irs::kIndexFiles) != 0 &&
+         files.attached.size() < irs::kMaxAttachedFiles;
+}
+
 struct Piece {
   const irs::SegmentView* segment = nullptr;
   const search::StoreEntry* entry = nullptr;
@@ -451,6 +462,8 @@ struct Assignment {
 struct Slice {
   RowSource source;
   RowSource kept_source;
+  std::vector<std::unique_ptr<RowSource>> attach_sources;
+  std::vector<RowSource*> attach_of;
   irs::SegmentSession trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
   Assignment work;
@@ -459,7 +472,8 @@ struct Slice {
 };
 
 void AppendReplacements(const Slice& slice,
-                        std::vector<search::SegmentReplacement>& out) {
+                        std::vector<search::SegmentReplacement>& out,
+                        irs::containers::FlatHashSet<uint64_t>& unchanged) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
   for (const auto& flushed : rewritten) {
@@ -506,6 +520,10 @@ void AppendReplacements(const Slice& slice,
              "index build: a kept segment was not rebuilt");
   for (size_t k = 0; k != kept.size(); ++k) {
     const auto& segment = *slice.work.kept[k].segment;
+    if (kept[k].segment->Id() == segment.Id()) {
+      unchanged.insert(segment.Id());
+      continue;
+    }
     out.push_back({
       .written = kept[k],
       .absorbed = {{
@@ -649,7 +667,7 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
       if (k == 0) {
         slice.rewritten = slice.trx.Flush(false).size();
       }
-      fed = Rebuild(*work.kept[k].segment);
+      fed = Rebuild(k);
     } else {
       SDB_WAIT_ON_FAILURE("pause_search_backfill_fed");
       // On the worker, like SereneDBSearchInsert::Combine: serialising this
@@ -670,11 +688,16 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
 
   std::string TaskType() const final { return "SearchBackfillSlice"; }
 
-  uint64_t Rebuild(const irs::SegmentView& sub) {
-    slice.trx.Keep(sub.Base(), kept);
+  uint64_t Rebuild(size_t k) {
+    const auto& sub = *slice.work.kept[k].segment;
+    auto* attach = k < slice.attach_of.size() ? slice.attach_of[k] : nullptr;
+    const auto part = slice.trx.Keep(
+      sub.Base(), attach ? irs::SegmentPart::Both : kept, target.fresh);
     if (kept == irs::SegmentPart::Columns) {
-      return FeedInPlace(context, sub, slice.kept_source, *slice.sink, target,
-                         slice.trx);
+      return FeedInPlace(
+        context, sub,
+        part == irs::SegmentPart::Both ? *attach : slice.kept_source,
+        *slice.sink, target, slice.trx);
     }
     const irs::SegmentView all{sub.Base(), nullptr, sub.Patches(),
                                sub.FirstRow()};
@@ -694,8 +717,8 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
 // Rewrites one group of stale segments into fresh ones and swaps them in.
 std::shared_ptr<const search::StoreVersion> RebuildGroup(
   duckdb::ClientContext& context, const SearchBackfillTarget& target,
-  std::span<Member> group, const KeepPlan& keep,
-  pg::ProgressMetrics* progress) {
+  std::span<Member> group, const KeepPlan& keep, pg::ProgressMetrics* progress,
+  irs::containers::FlatHashSet<uint64_t>& unchanged) {
   auto& shard = *target.shard;
   uint64_t rows = 0;
   for (const auto& member : group) {
@@ -719,13 +742,13 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
       MakeSearchTableInsertSink(slice->trx, shard, *target.catalog, context)
         .sink;
     if (!plan) {
-      plan = PlanColumns(*slice->sink, *config, target, std::nullopt);
+      plan = PlanColumns(*slice->sink, *config, target, std::nullopt, nullptr);
     }
     InitRowSource(context, target, slice->source, &*plan);
     slices.push_back(std::move(slice));
   }
   const auto kept_plan =
-    PlanColumns(*slices.front()->sink, *config, target, keep.part);
+    PlanColumns(*slices.front()->sink, *config, target, keep.part, nullptr);
   PriceMembers(group, keep.part, kept_plan.scanned, slice_count);
   auto assignment =
     CutPieces(group, slice_count, slices.front()->source.copied);
@@ -737,8 +760,30 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
       continue;
     }
     InitRowSource(context, target, slice.kept_source, &kept_plan);
+    irs::containers::FlatHashMap<std::vector<ColumnId>, RowSource*> by_plan;
     for (const auto& member : slice.work.kept) {
       kept.insert(member.segment);
+      auto& attach = slice.attach_of.emplace_back();
+      if (keep.part != irs::SegmentPart::Columns ||
+          !Attaches(target, member.segment->Base())) {
+        continue;
+      }
+      auto attach_plan = PlanColumns(*slice.sink, *config, target, keep.part,
+                                     &member.segment->Base().Index());
+      if (attach_plan.scanned.empty()) {
+        attach_plan.scanned.insert(target.column_ids.front());
+      }
+      std::vector<ColumnId> scanned{attach_plan.scanned.begin(),
+                                    attach_plan.scanned.end()};
+      absl::c_sort(scanned);
+      auto& shared = by_plan[std::move(scanned)];
+      if (!shared) {
+        shared =
+          slice.attach_sources.emplace_back(std::make_unique<RowSource>())
+            .get();
+        InitRowSource(context, target, *shared, &attach_plan);
+      }
+      attach = shared;
     }
   }
   std::vector<irs::SegmentView> unfolded;
@@ -784,7 +829,15 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 
   std::vector<search::SegmentReplacement> adopted;
   for (const auto& slice : slices) {
-    AppendReplacements(*slice, adopted);
+    AppendReplacements(*slice, adopted, unchanged);
+  }
+  std::erase_if(replaced, [&](const irs::SegmentView* view) {
+    return unchanged.contains(view->Id());
+  });
+  if (replaced.empty()) {
+    SDB_ASSERT(adopted.empty());
+    abort_all();
+    return shard.State();
   }
   std::shared_ptr<const search::StoreVersion> published;
   try {
@@ -914,6 +967,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
     keep.distinct = DistinctColumns(*config, target.column_ids);
   }
   std::shared_ptr<const search::StoreVersion> rebuilt;
+  irs::containers::FlatHashSet<uint64_t> unchanged;
   // One group per pass, and the reader that named it dies with the pass: it
   // references every segment it can see, so holding it across groups would
   // keep the ones already swapped out unreclaimable and make the budget above
@@ -930,7 +984,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
     const auto segments = reader->Segments();
     for (size_t i = 0; i != segments.size(); ++i) {
       const auto& sub = segments[i];
-      if (sub.Id() > floor.Floor()) {
+      if (sub.Id() > floor.Floor() || unchanged.contains(sub.Id())) {
         continue;
       }
       live += sub.LiveDocs();
@@ -955,7 +1009,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
     if (adopt && !rebuilt) {
       transaction.ReleaseVersions(target.shard);
     }
-    rebuilt = RebuildGroup(context, target, group, keep, progress);
+    rebuilt = RebuildGroup(context, target, group, keep, progress, unchanged);
     SDB_IF_FAILURE("crash_after_search_backfill_group") {
       SDB_IMMEDIATE_ABORT();
     }

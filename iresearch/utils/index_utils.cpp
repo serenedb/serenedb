@@ -379,6 +379,11 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
         total_docs_count += meta.live_docs_count;
         continue;
       }
+      if (sub_reader.Base().Files().attached.size() >= kMaxAttachedFiles &&
+          sub_reader.Base().Bytes() <= max_segments_bytes) {
+        candidates.emplace_back(&sub_reader);
+        return;
+      }
       total_docs_count += meta.docs_count;
       sorted_segments.emplace_back(sub_reader);
     }

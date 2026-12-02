@@ -23,6 +23,7 @@
 #include <memory>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/index/segment_index.hpp"
@@ -50,6 +51,9 @@ class LazyPart {
     return _hold;
   }
   bool Opened() const noexcept { return _once.Done(); }
+  std::shared_ptr<const Reader> OpenedReader() const noexcept {
+    return Opened() ? _reader : nullptr;
+  }
 
   template<typename Open>
   const Reader& Get(Open&& open) const {
@@ -63,9 +67,23 @@ class LazyPart {
   mutable std::shared_ptr<const Reader> _reader;
 };
 
+class SharedInput {
+ public:
+  template<typename Open>
+  duckdb::shared_ptr<duckdb::InputFile> Get(Open&& open) const {
+    _once.Call([&] { _file = std::forward<Open>(open)(); });
+    return _file;
+  }
+
+ private:
+  mutable BlockingOnce _once;
+  mutable duckdb::shared_ptr<duckdb::InputFile> _file;
+};
+
 enum class SegmentPart : uint8_t {
   Columns,
   Index,
+  Both,
 };
 
 class Segment;
@@ -83,17 +101,21 @@ class Segment {
  public:
   using ColumnsPart = LazyPart<SegmentColumns>;
   using IndexPart = LazyPart<SegmentIndex>;
+  using AttachedHolds = std::vector<std::shared_ptr<const SegmentFileHold>>;
 
   Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
           SegmentFiles files);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
-  Segment(Private, ColumnsPart columns, IndexPart index, doc_id_t docs,
-          SegmentFiles files, uint64_t bytes) noexcept
+  Segment(Private, ColumnsPart columns, IndexPart index, AttachedHolds attached,
+          doc_id_t docs, SegmentFiles files, uint64_t bytes) noexcept
     : _columns{std::move(columns)},
       _index{std::move(index)},
-      _files{files},
+      _attached{std::move(attached)},
+      _input{SharesPartFile(files) ? std::make_shared<const SharedInput>()
+                                   : nullptr},
+      _files{std::move(files)},
       _bytes{bytes},
       _docs{docs} {}
   Segment(const Segment&) = delete;
@@ -129,13 +151,28 @@ class Segment {
   }
 
  private:
+  struct Holds {
+    std::shared_ptr<const SegmentFileHold> columns;
+    std::shared_ptr<const SegmentFileHold> index;
+    AttachedHolds attached;
+  };
+
+  static Holds HoldsOf(std::shared_ptr<const SegmentDirectory> directory,
+                       const SegmentFiles& files);
+  Segment(Holds holds, doc_id_t docs, SegmentFiles files);
+
   friend std::shared_ptr<const Segment> OpenWritten(
     std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
+  duckdb::shared_ptr<duckdb::InputFile> OpenPartFile(uint64_t number) const;
+  std::shared_ptr<const SegmentIndex> OpenIndex() const;
+
   ColumnsPart _columns;
   IndexPart _index;
+  AttachedHolds _attached;
+  std::shared_ptr<const SharedInput> _input;
   SegmentFiles _files;
   uint64_t _bytes;
   doc_id_t _docs;

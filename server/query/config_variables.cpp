@@ -1219,7 +1219,8 @@ constexpr std::pair<std::string_view, VariableDescription>
         "1 (default) merges every segment into one; a larger N splits the "
         "segments into N disjoint groups, merges each group into one segment "
         "and stops there, so no single merge holds the whole table. A table "
-        "with N segments or fewer is left as it is. Default 1.",
+        "with N segments or fewer keeps them, each rewritten into one file if "
+        "CREATE INDEX added files to it. Default 1.",
         [] { return duckdb::Value::UINTEGER(1); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },

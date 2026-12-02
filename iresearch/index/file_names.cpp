@@ -51,6 +51,8 @@ constexpr std::array kSegmentFileKinds{
   SegmentFileKind{kPosFile, PostingsWriter::kPosExt},
   SegmentFileKind{kPayFile, PostingsWriter::kPayExt},
   SegmentFileKind{kNrmFile, kNormExt},
+  SegmentFileKind{kColPart, kPartExt},
+  SegmentFileKind{kIdxPart, kPartExt},
 };
 
 static_assert([] {
@@ -64,10 +66,16 @@ static_assert([] {
 
 }  // namespace
 
-uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
+uint64_t SegmentBytes(const SegmentFiles& files) noexcept {
   uint64_t bytes = 0;
-  for (const auto& file : files) {
-    bytes += file.file;
+  for (size_t kind = 0; kind != kFileKinds; ++kind) {
+    bytes += files.sizes[kind].file;
+  }
+  if (SharesPartFile(files)) {
+    bytes -= files.sizes[KindIndex(kColPart)].file;
+  }
+  for (const auto& file : files.attached) {
+    bytes += file.sizes.file;
   }
   return bytes;
 }
@@ -76,7 +84,7 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
                                           uint8_t kinds) {
   std::vector<std::string> files;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
-    if ((kinds & kind) != 0) {
+    if ((kinds & kind) != 0 && (kind != kIdxPart || (kinds & kColPart) == 0)) {
       files.push_back(FileName(segment, ext));
     }
   }
@@ -86,12 +94,16 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
 std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
   const auto columns = FileName(files.columns);
   const auto index = FileName(files.index);
+  const bool shared = SharesPartFile(files);
   std::vector<std::string> names;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
-    if ((files.kinds & kind) != 0) {
+    if ((files.kinds & kind) != 0 && (kind != kIdxPart || !shared)) {
       names.push_back(
         FileName((kind & kColumnFiles) != 0 ? columns : index, ext));
     }
+  }
+  for (const auto& file : files.attached) {
+    names.push_back(FileName(FileName(file.number), kPartExt));
   }
   return names;
 }

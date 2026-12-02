@@ -28,6 +28,7 @@
 #include <absl/strings/internal/resize_uninitialized.h>
 
 #include <bit>
+#include <duckdb/common/fault_points.hpp>
 #include <optional>
 #include <span>
 #include <vector>
@@ -650,8 +651,8 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
     const NormColumnReader* reader = nullptr;
     if (const auto* source_terms = src.reader->Field(id, dict);
         source_terms && field_limits::valid(source_terms->meta().norm)) {
-      reader =
-        src.reader->Base().Index().Norms().Column(source_terms->meta().norm);
+      const auto norm = source_terms->meta().norm;
+      reader = src.reader->Base().Index().NormsOf(norm).Column(norm);
     }
     if (!reader) {
       if (src.alive_count != 0) {
@@ -823,6 +824,11 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   bool result = false;
   FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
                       _directory->Released()};
+  bool one_file = true;
+  SDB_IF_FAILURE("irs::SegmentFilesPerKind") { one_file = false; }
+  if (one_file) {
+    tracker.UseFile(_directory->Db());
+  }
   Finally remove = [&]() noexcept {
     if (!result) [[unlikely]] {
       tracker.Remove();
@@ -861,7 +867,8 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
   const auto& build = workers ? *workers : serial;
   IndexWriter idx{tracker};
   if (!idx.BuildVectors(*columns, _field_options, sources, _directory->Hnsw(),
-                        build, progress_callback)) {
+                        build, progress_callback,
+                        [](field_id) { return false; })) {
     return {};
   }
   auto norms = norms_writer.Commit(docs);

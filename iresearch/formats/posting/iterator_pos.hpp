@@ -31,6 +31,7 @@ namespace irs {
 struct DocState {
   const duckdb::InputFile* pos_in;
   const duckdb::InputFile* pay_in;
+  PostingEnds ends;
   const PostingMeta* term_state;
   uint32_t* enc_buf;
   bool scan = false;
@@ -145,11 +146,13 @@ class PositionImpl final : public PosAttr {
         _pay.in = InputType{*state.pay_in};
       }
       if (state.scan) {
-        _pos.in.ReadAheadUntil(state.pos_in->GetSize(),
-                               duckdb::ReadAheadSteps::SCANNING);
+        _pos.in.ReadAheadUntil(
+          std::min(state.ends.pos, state.pos_in->GetSize()),
+          duckdb::ReadAheadSteps::SCANNING);
         if constexpr (IteratorTraits::Offset()) {
-          _pay.in.ReadAheadUntil(state.pay_in->GetSize(),
-                                 duckdb::ReadAheadSteps::SCANNING);
+          _pay.in.ReadAheadUntil(
+            std::min(state.ends.pay, state.pay_in->GetSize()),
+            duckdb::ReadAheadSteps::SCANNING);
         }
       }
     }

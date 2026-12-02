@@ -1,7 +1,7 @@
 control substitution on
 
-# CREATE INDEX keeps every whole segment's column file and writes only its
-# index files; ALTER keeps the index files and writes only the column file.
+# CREATE INDEX keeps every whole segment's file and adds a file with only the
+# new index; ALTER keeps both index files and writes only the columns.
 # Deletes and patches made before and after stay, through a log replay and a
 # snapshot.
 
@@ -46,7 +46,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+2
 
 
 statement ok
@@ -63,7 +63,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
   AND metric = 'num_files';
 ----
 files
-6
+4
 
 
 query
@@ -235,7 +235,7 @@ WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prw')
   AND metric = 'num_files';
 ----
 files
-3
+1
 
 
 connection after_snapshot

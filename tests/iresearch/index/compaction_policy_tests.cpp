@@ -25,10 +25,13 @@
 
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <vector>
 
+#include "index/doc_generator.hpp"
 #include "index_dir.hpp"
+#include "insert_field.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -1504,4 +1507,46 @@ TEST(CompactionTierTest, SkewedSegments) {
       ASSERT_TRUE(candidates.empty());
     }
   }
+}
+
+TEST(CompactionTierTest, FoldsSegmentAtTheAttachmentCap) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  const auto write = [&](irs::field_id id, const irs::Segment* base) {
+    auto session = dir.Session();
+    if (base) {
+      session.Keep(*base, irs::SegmentPart::Both, std::span{&id, 1});
+    }
+    for (const auto value : {"a", "b"}) {
+      auto doc = session.Insert();
+      tests::StringField field{"field", value};
+      field.id = id;
+      field.index_features = irs::IndexFeatures::None;
+      EXPECT_TRUE(tests::InsertField(doc, field));
+    }
+    auto written = session.Flush(true).front();
+    session.Abort();
+    return written;
+  };
+  std::vector<irs::WrittenSegment> segments;
+  for (irs::field_id base = 0; base != 3; ++base) {
+    segments.push_back(write(100 * (base + 1), nullptr));
+  }
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 1;
+  const auto folded = [&] {
+    IndexReaderMock reader{segments};
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader, {});
+    return candidates.size() == 1 && candidates.front() == &reader[0];
+  };
+  for (irs::field_id i = 1; i <= irs::kMaxAttachedFiles; ++i) {
+    EXPECT_FALSE(folded()) << i;
+    segments.front() = write(100 + i, segments.front().segment.get());
+  }
+  ASSERT_EQ(irs::kMaxAttachedFiles,
+            segments.front().segment->Files().attached.size());
+  EXPECT_TRUE(folded());
+  options.max_segments_bytes = segments.front().segment->Bytes() - 1;
+  EXPECT_FALSE(folded());
 }

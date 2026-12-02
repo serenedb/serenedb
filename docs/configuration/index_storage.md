@@ -47,7 +47,8 @@ When a server opens an index on an object store, it loads the term dictionaries 
 - A query reads data in place from a cached block. Data it needs in one piece that spans two blocks, such as a block of a column, is copied out of them once, and later queries read the same copy: the cache counts it in `external_file_cache_used_bytes` and evicts it, before the blocks, when queries need the memory.
 - An open index also keeps part of the term dictionaries of each segment in memory, and more of them for an index on an object store or in memory. This memory counts against `memory_limit` too: opening an index at the limit evicts other memory or fails with an out-of-memory error.
 - A block of a file on an object store keeps a copy in the temporary directory (`temp_directory`) once it is evicted, so reading it again costs a disk read instead of a request. The copy is written once and stays while the file version is cached, and after it too: it is named after the file, the version the store tags it with and the block, so the server reads it again after a restart, and a file the server writes keeps copies under the version the store gave it. Copies of a version the server replaced or removed go with it. `external_file_cache_spill_size` is the disk space the copies may take, all of `max_temp_directory_size` by default: copies no cached block holds make room for new ones, least recently used first, and past it, evicted blocks are dropped and fetched again; `0` drops them all, as `external_file_cache_spill = false` does. Queries that spill come first: when the temporary directory is full, a spill removes copies to make room, the ones no cached block holds first, and their blocks are fetched again when they are read. A file the store does not tag with a version keeps copies only while the server runs, and its last block, when it is shorter than the others, keeps none. Blocks of index files on local disk are dropped, and blocks of in-memory indexes are always kept.
-- `enable_external_file_cache = false` drops the cached blocks of files on object stores and the copies made from them, and flushes and merges stop keeping the files they write in the cache; index files are still read through it.
+- An index file that a flush or a merge is writing to an object store can be read from the cache before its upload completes. Until then its evicted blocks always keep a copy in the temporary directory, whatever `external_file_cache_spill_size` and `external_file_cache_spill` allow, and neither a spill nor other copies remove it; the copies count against `max_temp_directory_size`, and a flush or merge that finds neither memory nor temporary disk space for them fails with an out-of-memory error.
+- `enable_external_file_cache = false` drops the cached blocks of files on object stores and the copies made from them; index files are still read through the cache, and the files flushes and merges write stay in it, so reading them back takes no requests.
 
 The `sdb_metrics` system table reports how the cache and the uploads do, in rows with a `NULL` `relation_id`:
 
@@ -71,10 +72,10 @@ What costs requests to the object store:
 | Operation | Requests |
 | --------- | -------- |
 | A query | reads of the blocks that are not cached |
-| A flush or a merge | the upload of each new index file: one request for a file up to 5 MiB, parts for a larger one; with the external file cache on, the table or index opens the files it wrote without a request |
+| A flush or a merge | the upload of each new index file: one request for a file up to 5 MiB, parts for a larger one; the table or index opens the files it wrote without a request |
 | A checkpoint | none |
 | Opening a table or an index at startup | one check that the `store` directory of its tablespace exists, once for each tablespace |
-| The first statement that reads a segment after startup | for the segment's column file (`.col`) or index file (`.idx`), whichever the statement reads, a check of its size and a read of its footer. A scan reads the footers of the segments it reads in parallel; a statement that needs every segment of a table, such as the key check of an `INSERT` into a table with a primary key or a query that needs the table's statistics, reads the footers of all of them at once |
+| The first statement that reads a segment after startup | a check of the size of the segment's file and a read of its footer, once for the segment whether the statement reads its columns, its index or both; a segment written by an earlier release has a column file (`.col`) and an index file (`.idx`), each checked and read the first time a statement needs it. A scan reads the footers of the segments it reads in parallel; a statement that needs every segment of a table, such as the key check of an `INSERT` into a table with a primary key or a query that needs the table's statistics, reads the footers of all of them at once |
 | Startup after a crash | also a listing of the `store` directory of each tablespace, to remove the files an interrupted write left behind; a listing returns only the entries one level down |
 | Cleanup | one request for up to 1000 files (256 on Azure) that no query uses anymore |
 
@@ -84,7 +85,7 @@ The requests themselves, those of queries and those of background flushes, merge
 
 <SqlLogicTest id="configuration/index_storage_requests/example_001" hideResult />
 
-Reads and listings are `GET`; the check that the `store` directory of a tablespace exists and the size check of each index file a table or an index opens, other than one it wrote with the external file cache on, `HEAD`; uploads and their parts `PUT`; batched deletes, and on S3 the start and completion of a large upload, `POST`.
+Reads and listings are `GET`; the check that the `store` directory of a tablespace exists and the size check of each index file a table or an index opens, other than one it wrote, `HEAD`; uploads and their parts `PUT`; batched deletes, and on S3 the start and completion of a large upload, `POST`.
 
 ## Integrity
 

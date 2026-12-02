@@ -26,6 +26,7 @@
 #include <absl/crc/crc32c.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/file_system.hpp>
@@ -4740,6 +4741,186 @@ TEST_P(DirectoryTestCase, file_tracker) {
   tracker.Remove();
   ASSERT_EQ(0, tracker.Kinds());
   ASSERT_TRUE(dir.Files().empty());
+}
+
+void FillStream(duckdb::BufferedFileWriter& out, uint8_t seed, size_t size) {
+  for (size_t i = 0; i != size; ++i) {
+    out.Write<uint8_t>(static_cast<uint8_t>(seed + i % 7));
+  }
+}
+
+bool HoldsStream(const duckdb::InputFile& file, StreamRange range,
+                 uint8_t seed) {
+  const auto pin = file.Pin(range.offset, range.size);
+  for (size_t i = 0; i != range.size; ++i) {
+    if (pin.Ptr()[i] != static_cast<uint8_t>(seed + i % 7)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+TEST_P(DirectoryTestCase, segment_file) {
+  auto& dir = this->dir();
+  FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
+  tracker.UseFile(dir.Db());
+
+  auto col = format_utils::PrepareOutput(tracker, kColFile);
+  auto nrm = format_utils::PrepareOutput(tracker, kNrmFile);
+  FillStream(*col, 1, 5000);
+  FillStream(*nrm, 2, 100);
+  const auto staged = format_utils::CloseOutput(*nrm, tracker, kNrmFile, 0);
+  ASSERT_EQ(100, staged->GetSize());
+  format_utils::CloseOutput(*col, tracker, kColFile, 0);
+
+  auto doc = format_utils::PrepareOutput(tracker, kDocFile);
+  auto pos = format_utils::PrepareOutput(tracker, kPosFile);
+  FillStream(*doc, 3, 10000);
+  FillStream(*pos, 4, 3000);
+  format_utils::CloseOutput(*pos, tracker, kPosFile, 0);
+  format_utils::CloseOutput(*doc, tracker, kDocFile, 0);
+
+  tracker.File().SetMeta(kColPart, "columns");
+  tracker.File().SetMeta(kIdxPart, "index");
+  const auto streams = tracker.File().Streams();
+  const std::array<std::string, 2> metas{"columns", "index"};
+  tracker.Finish([&](duckdb::BufferedFileWriter& out, uint32_t data_crc32c) {
+    return format_utils::WriteSegmentFile(out, data_crc32c, streams, metas);
+  });
+  ASSERT_EQ(kPartFiles, tracker.Kinds());
+  const auto sizes = tracker.Files()[KindIndex(kColPart)];
+  ASSERT_EQ(sizes, tracker.Files()[KindIndex(kIdxPart)]);
+  ASSERT_EQ(sizes.file, tracker.Bytes());
+
+  const auto name = FileName("seg", kPartExt);
+  ASSERT_EQ(std::vector<std::string>{name}, dir.Files());
+  const auto file = dir.Open(name, duckdb::MappedFileAccess::NORMAL);
+  ASSERT_EQ(sizes.file, file->GetSize());
+  const auto meta = format_utils::ReadSegmentFile(*file, name, sizes);
+  EXPECT_EQ("columns", meta.columns);
+  EXPECT_EQ("index", meta.index);
+  EXPECT_EQ(streams, meta.streams);
+  const auto& read = meta.streams;
+  EXPECT_EQ((StreamRange{.offset = 0, .size = 5000}),
+            read[KindIndex(kColFile)]);
+  EXPECT_EQ((StreamRange{.offset = 8192, .size = 100}),
+            read[KindIndex(kNrmFile)]);
+  EXPECT_EQ((StreamRange{.offset = 12288, .size = 10000}),
+            read[KindIndex(kDocFile)]);
+  EXPECT_EQ((StreamRange{.offset = 24576, .size = 3000}),
+            read[KindIndex(kPosFile)]);
+  EXPECT_TRUE(HoldsStream(*file, read[KindIndex(kColFile)], 1));
+  EXPECT_TRUE(HoldsStream(*file, read[KindIndex(kNrmFile)], 2));
+  EXPECT_TRUE(HoldsStream(*file, read[KindIndex(kDocFile)], 3));
+  EXPECT_TRUE(HoldsStream(*file, read[KindIndex(kPosFile)], 4));
+
+  const auto data =
+    file->Pin(0, sizes.file - sizes.footer - format_utils::kFooterCrcLen);
+  EXPECT_EQ(static_cast<uint32_t>(absl::ComputeCrc32c(
+              {reinterpret_cast<const char*>(data.Ptr()), data.Size()})),
+            meta.data_crc32c);
+
+  tracker.Disown();
+  tracker.Remove();
+  EXPECT_EQ(std::vector<std::string>{name}, dir.Files());
+}
+
+TEST_P(DirectoryTestCase, segment_file_without_parts_is_dropped) {
+  auto& dir = this->dir();
+  FileTracker tracker{dir.Fs(), dir.Root(), "empty"};
+  tracker.UseFile(dir.Db());
+  auto doc = format_utils::PrepareOutput(tracker, kDocFile);
+  FillStream(*doc, 1, 10);
+  format_utils::CloseOutput(*doc, tracker, kDocFile, 0);
+  tracker.Finish([](duckdb::BufferedFileWriter&, uint32_t) -> uint32_t {
+    ADD_FAILURE() << "a file without parts has no footer";
+    return 0;
+  });
+  EXPECT_EQ(0, tracker.Kinds());
+  EXPECT_TRUE(dir.Files().empty());
+
+  FileTracker failed{dir.Fs(), dir.Root(), "failed"};
+  failed.UseFile(dir.Db());
+  auto col = format_utils::PrepareOutput(failed, kColFile);
+  FillStream(*col, 1, 10);
+  format_utils::CloseOutput(*col, failed, kColFile, 0);
+  failed.Remove();
+  EXPECT_TRUE(dir.Files().empty());
+}
+
+TEST_P(DirectoryTestCase, segment_file_refuses_misplaced_streams) {
+  auto& dir = this->dir();
+  const auto refused = [&](std::string_view name, SegmentStreams streams) {
+    FileSizes sizes;
+    {
+      auto out = format_utils::OpenOutput(dir.Fs(), dir.Root(), name);
+      for (size_t i = 0; i != 3 * kStreamAlignment; ++i) {
+        out->Write<uint8_t>(0);
+      }
+      const std::array<std::string, 2> metas{"columns", ""};
+      sizes.footer = format_utils::WriteSegmentFile(*out, 0, streams, metas);
+      sizes.file = out->Position();
+      out->Close();
+    }
+    const auto file = dir.Open(name, duckdb::MappedFileAccess::NORMAL);
+    ASSERT_SQL_ERROR(format_utils::ReadSegmentFile(*file, name, sizes),
+                     ERRCODE_INDEX_CORRUPTED);
+  };
+  SegmentStreams unaligned;
+  unaligned[KindIndex(kColFile)] = {.offset = 0, .size = 10};
+  unaligned[KindIndex(kDocFile)] = {.offset = 100, .size = 10};
+  refused("unaligned.0", unaligned);
+  SegmentStreams overlapping;
+  overlapping[KindIndex(kColFile)] = {.offset = 0,
+                                      .size = 2 * kStreamAlignment};
+  overlapping[KindIndex(kDocFile)] = {.offset = kStreamAlignment, .size = 10};
+  refused("overlapping.0", overlapping);
+  SegmentStreams moved;
+  moved[KindIndex(kColFile)] = {.offset = kStreamAlignment, .size = 10};
+  refused("moved.0", moved);
+  SegmentStreams past_end;
+  past_end[KindIndex(kDocFile)] = {.offset = 0, .size = 4 * kStreamAlignment};
+  refused("past_end.0", past_end);
+}
+
+TEST_P(DirectoryTestCase, segment_file_guards_its_streams) {
+  auto& dir = this->dir();
+  const auto guarded = [&](auto&& misuse, std::string_view error) {
+#ifdef SDB_DEV
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_DEATH(misuse(), error);
+#else
+    static_cast<void>(error);
+    EXPECT_ANY_THROW(misuse());
+#endif
+  };
+  guarded(
+    [&] {
+      FileTracker tracker{dir.Fs(), dir.Root(), "late"};
+      tracker.UseFile(dir.Db());
+      auto doc = format_utils::PrepareOutput(tracker, kDocFile);
+      format_utils::PrepareOutput(tracker, kColFile);
+    },
+    "columns opened after other data");
+  guarded(
+    [&] {
+      FileTracker tracker{dir.Fs(), dir.Root(), "twice"};
+      tracker.UseFile(dir.Db());
+      auto pos = format_utils::PrepareOutput(tracker, kPosFile);
+      format_utils::CloseOutput(*pos, tracker, kPosFile, 0);
+      format_utils::PrepareOutput(tracker, kPosFile);
+    },
+    "opened twice");
+  guarded(
+    [&] {
+      FileTracker tracker{dir.Fs(), dir.Root(), "open"};
+      tracker.UseFile(dir.Db());
+      auto doc = format_utils::PrepareOutput(tracker, kDocFile);
+      tracker.File().SetMeta(kIdxPart, "index");
+      tracker.Finish(
+        [](duckdb::BufferedFileWriter&, uint32_t) -> uint32_t { return 0; });
+    },
+    "finished while a stream is written");
 }
 
 INSTANTIATE_TEST_SUITE_P(

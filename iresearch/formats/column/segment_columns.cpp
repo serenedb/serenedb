@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
+#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/main/database.hpp>
 #include <utility>
 #include <vector>
@@ -77,6 +78,62 @@ void CheckColumnMetaRanges(const ColumnMeta& meta, uint64_t footer_offset) {
 
 }  // namespace
 
+void WriteColMeta(duckdb::BinarySerializer& out, const ColFooter& footer) {
+  out.WriteOptionalList(
+    kColFieldColumns, "columns", footer.columns.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& obj) {
+        SerializeColumnMeta(obj, footer.columns[i]);
+      });
+    });
+  out.WriteOptionalList(
+    kColFieldRowGroupStarts, "row_group_starts", footer.row_group_starts.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteElement(footer.row_group_starts[i]);
+    });
+}
+
+ColFooter ReadColMeta(duckdb::DatabaseInstance& db,
+                      duckdb::BinaryDeserializer& in, uint64_t data_size) {
+  ColFooter footer;
+  in.Set<duckdb::DatabaseInstance&>(db);
+  in.ReadOptionalList(
+    kColFieldColumns, "columns",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        auto& meta = footer.columns.emplace_back(DeserializeColumnMeta(obj));
+        CheckColumnMetaRanges(meta, data_size);
+      });
+    });
+  in.ReadOptionalList(
+    kColFieldRowGroupStarts, "row_group_starts",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      const auto start = list.ReadElement<uint64_t>();
+      if (!(footer.row_group_starts.empty()
+              ? start == 0
+              : start > footer.row_group_starts.back())) [[unlikely]] {
+        ThrowCorruptedFooter(
+          ".col footer: row group starts are not increasing from 0");
+      }
+      footer.row_group_starts.push_back(start);
+    });
+  in.Unset<duckdb::DatabaseInstance>();
+  return footer;
+}
+
+std::shared_ptr<const SegmentColumns> OpenColumnsPart(
+  duckdb::DatabaseInstance& db, duckdb::shared_ptr<duckdb::InputFile> file,
+  std::string_view blob, const SegmentStreams& streams) {
+  const auto& col = streams[KindIndex(kColFile)];
+  SDB_ASSERT(col.offset == 0);
+  ColFooter footer;
+  format_utils::ReadMetaBlob(blob, [&](duckdb::BinaryDeserializer& in) {
+    footer = ReadColMeta(db, in, col.size);
+  });
+  return std::make_shared<const SegmentColumns>(db, std::move(file),
+                                                std::move(footer));
+}
+
 SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
                                duckdb::FileSystem& fs, std::string_view root,
                                std::string_view segment_name, FileSizes sizes,
@@ -95,29 +152,7 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
   format_utils::ReadFooter(
     *_file, FileName(segment_name, kColFile), sizes,
     [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
-      in.Set<duckdb::DatabaseInstance&>(db);
-      in.ReadOptionalList(
-        kColFieldColumns, "columns",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            auto& meta =
-              footer.columns.emplace_back(DeserializeColumnMeta(obj));
-            CheckColumnMetaRanges(meta, data_size);
-          });
-        });
-      in.ReadOptionalList(
-        kColFieldRowGroupStarts, "row_group_starts",
-        [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-          const auto start = list.ReadElement<uint64_t>();
-          if (!(footer.row_group_starts.empty()
-                  ? start == 0
-                  : start > footer.row_group_starts.back())) [[unlikely]] {
-            ThrowCorruptedFooter(
-              ".col footer: row group starts are not increasing from 0");
-          }
-          footer.row_group_starts.push_back(start);
-        });
-      in.Unset<duckdb::DatabaseInstance>();
+      footer = ReadColMeta(db, in, data_size);
     });
   Adopt(std::move(footer));
 }

@@ -171,6 +171,11 @@ Storage::~Storage() { Close(); }
 void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
+  struct stat version{};
+  const bool initialized =
+    !duckdb::Path::IsRemote(directory) &&
+    ::stat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
+      0;
   const auto create = [&](const std::string& path) {
     bool created = false;
     try {
@@ -191,7 +196,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
       errno = EPERM;
     }
     if (refused || ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0) {
-      if ((status.st_mode & S_IWOTH) != 0) {
+      if ((status.st_mode & S_IWOTH) != 0 && !initialized) {
         SDB_FATAL(GENERAL, "Unable to make directory '", path,
                   "', which every user can write to, private to the "
                   "server's user: ",

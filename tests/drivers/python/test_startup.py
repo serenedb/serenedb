@@ -260,6 +260,21 @@ def test_a_directory_every_user_can_write_stops_the_start(
 
 
 @pytest.mark.faults
+def test_a_server_already_in_a_directory_every_user_can_write_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    datadir.chmod(0o777)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
+
+
+@pytest.mark.faults
 @pytest.mark.parametrize("fault", [SEARCH_FAULT, SUBSCRIPTIONS_FAULT,
                                    JOBS_FAULT, LISTENERS_FAULT])
 def test_a_component_failing_to_start_stops_the_ones_before_it(

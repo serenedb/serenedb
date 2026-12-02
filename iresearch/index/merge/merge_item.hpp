@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include <cstdint>
+#include <absl/functional/any_invocable.h>
 
-#include "iresearch/index/merge/merge_progress.hpp"
+#include <cstdint>
+#include <utility>
 
 namespace irs {
 
@@ -35,14 +36,15 @@ class MergeItem {
   virtual bool Step() = 0;
 };
 
-[[nodiscard]] inline bool RunSteps(MergeItem& item,
-                                   const MergeProgress& progress) {
-  do {
-    if (!progress()) {
-      return false;
-    }
-  } while (item.Step());
-  return true;
-}
+class FunctionItem final : public MergeItem {
+ public:
+  explicit FunctionItem(absl::AnyInvocable<bool()> step) noexcept
+    : _step{std::move(step)} {}
+
+  bool Step() final { return _step(); }
+
+ private:
+  absl::AnyInvocable<bool()> _step;
+};
 
 }  // namespace irs

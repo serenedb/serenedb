@@ -92,4 +92,63 @@ class MergeWork {
   bool _link_running = false;
 };
 
+class PrepWork {
+ public:
+  explicit PrepWork(std::span<const PrepUnit> units, bool shuffled = false);
+
+  std::optional<size_t> Pick() const;
+  void Start(size_t unit);
+  void Finish(size_t unit);
+
+  bool Done() const noexcept { return _finished == _units.size(); }
+  bool Running() const noexcept { return _running != 0; }
+
+ private:
+  static constexpr size_t kNone = std::numeric_limits<size_t>::max();
+
+  struct Group {
+    std::vector<size_t> units;
+    std::vector<size_t> left;
+    size_t next = 0;
+    uint32_t phase = 0;
+    uint64_t remaining = 0;
+  };
+
+  void Advance(Group& group) noexcept;
+
+  std::span<const PrepUnit> _units;
+  std::vector<Group> _groups;
+  size_t _plan = kNone;
+  bool _plan_started = false;
+  size_t _running = 0;
+  size_t _finished = 0;
+  bool _shuffled;
+};
+
+struct StageUnit {
+  bool prep = false;
+  size_t unit = 0;
+};
+
+class MergeStages {
+ public:
+  MergeStages(const MergePlan& plan, size_t threads, bool shuffled = false);
+
+  std::optional<StageUnit> Pick() const;
+  void Start(StageUnit unit);
+  void Finish(StageUnit unit);
+
+  bool Done() const noexcept { return _work && _work->Done(); }
+  bool Running() const noexcept {
+    return (_prep && _prep->Running()) || (_work && _work->Running());
+  }
+
+ private:
+  const MergePlan& _plan;
+  size_t _threads;
+  bool _shuffled;
+  std::optional<PrepWork> _prep;
+  std::optional<MergeWork> _work;
+};
+
 }  // namespace irs

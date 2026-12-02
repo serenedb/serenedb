@@ -229,4 +229,152 @@ void MergeWork::Finish(size_t unit) {
   }
 }
 
+PrepWork::PrepWork(std::span<const PrepUnit> units, bool shuffled)
+  : _units{units}, _shuffled{shuffled} {
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    const auto& work = units[unit];
+    if (work.group == kPlanGroup) {
+      SDB_ASSERT(_plan == kNone);
+      _plan = unit;
+      continue;
+    }
+    if (_groups.size() <= work.group) {
+      _groups.resize(work.group + 1);
+    }
+    auto& group = _groups[work.group];
+    group.units.push_back(unit);
+    if (group.left.size() <= work.phase) {
+      group.left.resize(work.phase + 1, 0);
+    }
+    ++group.left[work.phase];
+    group.remaining += work.cost;
+  }
+  absl::BitGen random;
+  for (auto& group : _groups) {
+    absl::c_sort(group.units, [&](size_t lhs, size_t rhs) {
+      const auto& l = _units[lhs];
+      const auto& r = _units[rhs];
+      if (l.phase != r.phase) {
+        return l.phase < r.phase;
+      }
+      if (l.cost != r.cost) {
+        return l.cost > r.cost;
+      }
+      return lhs < rhs;
+    });
+    if (_shuffled) {
+      for (auto begin = group.units.begin(); begin != group.units.end();) {
+        const auto phase = _units[*begin].phase;
+        const auto end = std::find_if(begin, group.units.end(), [&](size_t u) {
+          return _units[u].phase != phase;
+        });
+        std::shuffle(begin, end, random);
+        begin = end;
+      }
+    }
+    Advance(group);
+  }
+}
+
+void PrepWork::Advance(Group& group) noexcept {
+  while (group.phase < group.left.size() && group.left[group.phase] == 0) {
+    ++group.phase;
+  }
+}
+
+std::optional<size_t> PrepWork::Pick() const {
+  std::optional<size_t> best;
+  uint64_t best_priority = 0;
+  for (const auto& group : _groups) {
+    if (group.next == group.units.size()) {
+      continue;
+    }
+    const auto unit = group.units[group.next];
+    if (_units[unit].phase != group.phase) {
+      continue;
+    }
+    const uint64_t priority =
+      _shuffled ? absl::HashOf(unit, this) : group.remaining;
+    if (!best || priority > best_priority ||
+        (priority == best_priority && unit < *best)) {
+      best = unit;
+      best_priority = priority;
+    }
+  }
+  if (!best && _plan != kNone && !_plan_started &&
+      _finished + 1 == _units.size()) {
+    return _plan;
+  }
+  return best;
+}
+
+void PrepWork::Start(size_t unit) {
+  ++_running;
+  if (unit == _plan) {
+    SDB_ASSERT(!_plan_started);
+    _plan_started = true;
+    return;
+  }
+  auto& group = _groups[_units[unit].group];
+  SDB_ASSERT(group.next < group.units.size() && group.units[group.next] == unit);
+  SDB_ASSERT(_units[unit].phase == group.phase);
+  ++group.next;
+}
+
+void PrepWork::Finish(size_t unit) {
+  SDB_ASSERT(_running != 0);
+  --_running;
+  ++_finished;
+  if (unit == _plan) {
+    return;
+  }
+  const auto& work = _units[unit];
+  auto& group = _groups[work.group];
+  group.remaining -= work.cost;
+  SDB_ASSERT(group.left[work.phase] != 0);
+  --group.left[work.phase];
+  Advance(group);
+}
+
+MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
+  : _plan{plan}, _threads{threads}, _shuffled{shuffled} {
+  if (plan.Planned()) {
+    _work.emplace(plan.Units(), plan.Ivf(), threads, shuffled);
+  } else {
+    _prep.emplace(plan.PrepUnits(), shuffled);
+  }
+}
+
+std::optional<StageUnit> MergeStages::Pick() const {
+  if (_work) {
+    if (const auto unit = _work->Pick()) {
+      return StageUnit{.unit = *unit};
+    }
+    return std::nullopt;
+  }
+  if (const auto unit = _prep->Pick()) {
+    return StageUnit{.prep = true, .unit = *unit};
+  }
+  return std::nullopt;
+}
+
+void MergeStages::Start(StageUnit unit) {
+  if (unit.prep) {
+    _prep->Start(unit.unit);
+  } else {
+    _work->Start(unit.unit);
+  }
+}
+
+void MergeStages::Finish(StageUnit unit) {
+  if (!unit.prep) {
+    _work->Finish(unit.unit);
+    return;
+  }
+  _prep->Finish(unit.unit);
+  if (_prep->Done() && _plan.Planned()) {
+    _work.emplace(_plan.Units(), _plan.Ivf(), _threads, _shuffled);
+  }
+}
+
 }  // namespace irs

@@ -87,6 +87,7 @@ class SplitDict {
   DictKey Key() const noexcept { return _key; }
   const FieldMeta& Meta() const noexcept { return _meta; }
   const FieldProperties& Properties() const noexcept { return _props; }
+  void SetProperties(const FieldProperties& props) noexcept { _props = props; }
   uint32_t KeyWidth() const noexcept { return _key_width; }
   uint64_t Volume() const noexcept { return _volume; }
   std::span<const SplitInput> Inputs() const noexcept { return _inputs; }

@@ -25,7 +25,9 @@
 
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/client_config.hpp>
+#include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <utility>
 
 namespace tests::merge {
 namespace {
@@ -85,6 +87,53 @@ irs::MergeWorkers PoolWorkers(size_t pool_threads, size_t threads) {
     .account = scheduler.CreateAccount(MergePool(pool_threads)),
     .threads = threads,
   };
+}
+
+bool RunSteps(irs::MergeItem& item, const irs::MergeProgress& progress) {
+  do {
+    if (!progress()) {
+      return false;
+    }
+  } while (item.Step());
+  return true;
+}
+
+bool RunPrep(irs::MergePlan& plan) {
+  irs::PrepWork work{plan.PrepUnits()};
+  while (const auto unit = work.Pick()) {
+    work.Start(*unit);
+    const auto item = plan.StartPrepUnit(*unit);
+    while (item->Step()) {
+    }
+    if (item->Failed()) {
+      return false;
+    }
+    work.Finish(*unit);
+  }
+  return work.Done() && plan.Planned();
+}
+
+bool PreparePlan(irs::MergePlan& plan,
+                 duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
+  return plan.Prepare(std::move(pool)) && RunPrep(plan);
+}
+
+bool PreparePlan(irs::MergePlan& plan, irs::MergeWorkers workers) {
+  return plan.Prepare(std::move(workers)) && RunPrep(plan);
+}
+
+bool OrderKeys(irs::KeyOrder& order, size_t partitions,
+               const irs::MergeProgress& progress) {
+  order.Begin(partitions);
+  for (size_t phase = 0; phase != order.Phases().size(); ++phase) {
+    for (size_t index = 0; index != order.Phases()[phase].items; ++index) {
+      const auto item = order.StartItem(phase, index);
+      if (item && !RunSteps(*item, progress)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 }  // namespace tests::merge

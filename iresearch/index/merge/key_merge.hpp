@@ -25,21 +25,31 @@
 #include <duckdb/common/sorting/presorted_merge.hpp>
 #include <duckdb/storage/object_cache.hpp>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/merge_workers.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 
 namespace irs {
 
+struct KeyColumn {
+  field_id id;
+  duckdb::LogicalType type;
+};
+
 class KeyOrder {
  public:
   static constexpr uint64_t kNotIsolated = std::numeric_limits<uint64_t>::max();
+
+  struct Phase {
+    uint32_t items = 0;
+    uint64_t cost = 0;
+  };
 
   KeyOrder(MergeDocMap& doc_map, const std::vector<SortKey>& spec,
            duckdb::ObjectCache* cache, bool presorted = true)
@@ -48,8 +58,13 @@ class KeyOrder {
   KeyOrder(const KeyOrder&) = delete;
   KeyOrder& operator=(const KeyOrder&) = delete;
 
-  [[nodiscard]] bool Prepare(size_t partitions, const MergeProgress& progress,
-                             const MergeWorkers& workers);
+  void Begin(size_t partitions);
+
+  std::span<const Phase> Phases() const noexcept { return _phases; }
+
+  std::unique_ptr<MergeItem> StartItem(size_t phase, size_t index);
+
+  bool Permuted() const noexcept { return _mode == Mode::Runs; }
 
   uint64_t IsolatedBegin(size_t input) const noexcept {
     return _isolated[input];
@@ -58,6 +73,12 @@ class KeyOrder {
   const MergeOrder& Order() const noexcept { return *_order; }
 
  private:
+  enum class Mode : uint8_t {
+    Concat,
+    Runs,
+    Presorted,
+  };
+
   class ConcatItem;
   class ExpandItem;
 
@@ -76,7 +97,7 @@ class KeyOrder {
     return *_doc_map[input].reader;
   }
 
-  void PlanParts(const duckdb::PresortedMerge& merge);
+  void PlanParts();
 
   void Place(size_t partition, size_t input, uint64_t begin, uint64_t count);
 
@@ -86,6 +107,14 @@ class KeyOrder {
   const std::vector<SortKey>& _spec;
   duckdb::ObjectCache* _cache;
   bool _presorted;
+  Mode _mode = Mode::Concat;
+  uint64_t _rows = 0;
+  std::vector<KeyColumn> _keys;
+  duckdb::vector<duckdb::LogicalType> _types;
+  duckdb::vector<duckdb::OrderModifiers> _modifiers;
+  std::vector<Phase> _phases;
+  std::optional<duckdb::PresortedMerge> _merge;
+  duckdb::unique_ptr<duckdb::PresortedPartitionState> _partition;
   std::vector<uint64_t> _isolated;
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;

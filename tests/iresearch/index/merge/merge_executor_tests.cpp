@@ -108,13 +108,15 @@ class MergeExecutorTest : public ::testing::Test {
   std::unique_ptr<irs::MergePlan> MakePlan(
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
     duckdb::shared_ptr<duckdb::DedicatedPool> pool = MergePool(1),
-    const irs::MergeProgress& progress = {}) {
+    const irs::MergeProgress& progress = {}, bool planned = true) {
     _id = irs::NextSegmentId(out.SegmentIds());
     _tracker = &out.Tracker(irs::FileName(_id));
     _options = {.field_options = &field_options};
     auto plan = std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
                                                  _doc_map, _options, progress);
-    EXPECT_TRUE(plan->Prepare(std::move(pool)));
+    EXPECT_TRUE(planned ? PreparePlan(*plan, std::move(pool))
+                        : plan->Prepare(std::move(pool)));
+    EXPECT_EQ(planned, plan->Planned());
     return plan;
   }
 
@@ -324,8 +326,9 @@ TEST_F(MergeExecutorTest, NoUnitStartsAfterAFailure) {
     ResetDocMap();
     const auto out = MemoryDir();
     std::atomic_bool prepared{false};
-    const auto plan = MakePlan(out, _plain, MergePool(1),
-                               [&] { return !prepared.load() || progress(); });
+    const auto plan = MakePlan(
+      out, _plain, MergePool(1),
+      [&] { return !prepared.load() || progress(); }, false);
     prepared.store(true);
     return irs::ExecuteMerge(*plan);
   };
@@ -346,10 +349,13 @@ TEST_F(MergeExecutorTest, NoUnitStartsAfterAFailure) {
 TEST_F(MergeExecutorTest, AnAbortedPlanRunsNoUnit) {
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _plain, MergePool(1), [&] {
-    calls.fetch_add(1);
-    return true;
-  });
+  const auto plan = MakePlan(
+    out, _plain, MergePool(1),
+    [&] {
+      calls.fetch_add(1);
+      return true;
+    },
+    false);
   const auto prepared = calls.load();
   plan->Abort();
   EXPECT_FALSE(irs::ExecuteMerge(*plan));
@@ -360,9 +366,9 @@ TEST_F(MergeExecutorTest, StoppedMergeFails) {
   std::atomic_bool executing{false};
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _plain, MergePool(1), [&] {
-    return !executing.load() || calls.fetch_add(1) < 3;
-  });
+  const auto plan = MakePlan(
+    out, _plain, MergePool(1),
+    [&] { return !executing.load() || calls.fetch_add(1) < 3; }, false);
   executing = true;
   EXPECT_FALSE(irs::ExecuteMerge(*plan));
 }
@@ -388,7 +394,7 @@ TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {
     SCOPED_TRACE(threads);
     ResetDocMap();
     const auto out = MemoryDir();
-    const auto plan = MakePlan(out, _plain, MergePool(threads));
+    const auto plan = MakePlan(out, _plain, MergePool(threads), {}, false);
     ASSERT_TRUE(irs::ExecuteMerge(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
@@ -399,7 +405,8 @@ TEST_F(MergeExecutorTest, ShuffledMergesMatchTheInputs) {
     SCOPED_TRACE(seed);
     ResetDocMap();
     const auto out = MemoryDir();
-    const auto plan = MakePlan(out, _plain, MergePool(1 + seed % 4));
+    const auto plan =
+      MakePlan(out, _plain, MergePool(1 + seed % 4), {}, false);
     const ShuffledUnits shuffle;
     ASSERT_TRUE(irs::ExecuteMerge(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
@@ -412,7 +419,7 @@ TEST_F(MergeExecutorTest, SerialShuffledMergesMatchTheInputs) {
     ResetDocMap();
     const auto out = MemoryDir();
     const auto pool = NewMergePool(seed);
-    const auto plan = MakePlan(out, _plain, pool);
+    const auto plan = MakePlan(out, _plain, pool, {}, false);
     pool->SetThreads(1);
     const ShuffledUnits shuffle;
     ASSERT_TRUE(irs::ExecuteMerge(*plan));

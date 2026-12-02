@@ -94,6 +94,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "hook_file_system.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "scripted_file_system.hpp"
 #include "tests_shared.hpp"
@@ -8687,8 +8688,8 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
       irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
       for (const auto id : merger.Columns()) {
         merger.Open(id, out);
-        ASSERT_TRUE(
-          irs::RunSteps(*merger.MergeColumn(id, out), [] { return true; }));
+        ASSERT_TRUE(tests::merge::RunSteps(*merger.MergeColumn(id, out),
+                                           [] { return true; }));
       }
       ASSERT_TRUE(out.Commit(kRows));
     }

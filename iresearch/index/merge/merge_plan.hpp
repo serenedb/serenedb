@@ -46,6 +46,7 @@
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merge_workers.hpp"
+#include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/segment_directory.hpp"
@@ -76,6 +77,15 @@ struct MergeUnit {
   field_id id = field_limits::invalid();
   uint64_t cost = 0;
   uint32_t part = 0;
+};
+
+inline constexpr uint32_t kPlanGroup = std::numeric_limits<uint32_t>::max();
+
+struct PrepUnit {
+  uint32_t group = 0;
+  uint32_t phase = 0;
+  uint32_t index = 0;
+  uint64_t cost = 0;
 };
 
 class MergeUnitItem final : public MergeItem {
@@ -138,6 +148,12 @@ class MergePlan {
   bool Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool);
   bool Prepare(MergeWorkers workers);
 
+  std::span<const PrepUnit> PrepUnits() const noexcept { return _prep_units; }
+
+  std::unique_ptr<MergeUnitItem> StartPrepUnit(size_t unit);
+
+  bool Planned() const noexcept { return _planned; }
+
   std::span<const MergeUnit> Units() const noexcept { return _units; }
 
   bool Ivf() const noexcept { return _ivf; }
@@ -181,6 +197,18 @@ class MergePlan {
     uint32_t part = 0;
   };
 
+  enum class PrepKind : uint8_t {
+    Order,
+    Remap,
+    Norms,
+    Terms,
+  };
+
+  struct PrepGroup {
+    PrepKind kind;
+    uint32_t split = 0;
+  };
+
   const MergeOrder* Order() const noexcept {
     return _key_order ? &_key_order->Order() : nullptr;
   }
@@ -189,9 +217,18 @@ class MergePlan {
     if (!_key_order) {
       return MergedDocOrder::Concatenated;
     }
-    return _key_order->Order().Permuted() ? MergedDocOrder::Permuted
-                                          : MergedDocOrder::Interleaved;
+    return _key_order->Permuted() ? MergedDocOrder::Permuted
+                                  : MergedDocOrder::Interleaved;
   }
+
+  uint32_t AddPrepGroup(PrepGroup group);
+
+  void AddPrepUnits(uint32_t group, uint32_t phase, uint32_t count,
+                    uint64_t cost);
+
+  void PlanPrep(uint64_t live_docs);
+
+  bool Plan();
 
   size_t AddUnit(MergeUnit unit);
 
@@ -203,7 +240,7 @@ class MergePlan {
 
   uint64_t AddColumns();
 
-  bool PlanTermSplits();
+  void PlanTermSplits();
 
   void PlanUnits(std::span<const field_id> norm_fields);
 
@@ -243,6 +280,13 @@ class MergePlan {
   std::unique_ptr<ColumnMerger> _columns;
   containers::FlatHashMap<field_id, std::vector<ColumnRange>> _ranges;
   MergedNormIdMap _merged_norm_ids;
+  std::vector<PrepGroup> _prep_groups;
+  std::vector<PrepUnit> _prep_units;
+  std::vector<size_t> _remapped;
+  std::vector<field_id> _norm_fields;
+  std::vector<LiveNormStats> _norm_stats;
+  std::vector<std::unique_ptr<SplitDict>> _candidates;
+  bool _planned = false;
   std::vector<MergeUnit> _units;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::optional<IndexWriter> _idx;

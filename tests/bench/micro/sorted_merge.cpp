@@ -53,7 +53,6 @@
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
-#include <iresearch/index/merge/merge_workers.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -614,19 +613,20 @@ BENCHMARK(BM_ReadKeys)
 void BM_KeyOrder(benchmark::State& state) {
   const auto& inputs = InputsOf(static_cast<Layout>(state.range(0)));
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
-  const irs::MergeProgress proceed = [] { return true; };
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
-  const irs::MergeWorkers workers{scheduler, scheduler.CreateDedicatedPool(1)};
   for (auto _ : state) {
     irs::MergeDocMap doc_map{{irs::IResourceManager::gNoop}};
     for (const auto& segment : inputs.reader) {
       doc_map.emplace_back(&segment, irs::IResourceManager::gNoop);
     }
     irs::KeyOrder order{doc_map, spec, nullptr};
-    if (!order.Prepare(1, proceed, workers)) {
-      state.SkipWithError("order failed");
-      return;
+    order.Begin(1);
+    for (size_t phase = 0; phase != order.Phases().size(); ++phase) {
+      for (size_t index = 0; index != order.Phases()[phase].items; ++index) {
+        if (const auto item = order.StartItem(phase, index)) {
+          while (item->Step()) {
+          }
+        }
+      }
     }
     benchmark::DoNotOptimize(&order.Order());
   }

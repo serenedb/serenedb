@@ -142,6 +142,62 @@ std::vector<size_t> Drive(irs::MergeWork& work,
   return started;
 }
 
+class StepRecorder {
+ public:
+  irs::MergeProgress Progress() {
+    return [this] {
+      _calls.push_back(_step);
+      return true;
+    };
+  }
+
+  bool Drive(irs::MergePlan& plan) {
+    irs::MergeStages stages{plan, plan.Workers().threads};
+    while (const auto unit = stages.Pick()) {
+      stages.Start(*unit);
+      const auto item = unit->prep ? plan.StartPrepUnit(unit->unit)
+                                   : plan.StartUnit(unit->unit);
+      for (bool more = true; more;) {
+        _step = static_cast<int64_t>(_units.size());
+        _units.push_back(*unit);
+        more = item->Step();
+      }
+      _step = -1;
+      if (item->Failed()) {
+        return false;
+      }
+      stages.Finish(*unit);
+    }
+    return stages.Done();
+  }
+
+  size_t Calls() const noexcept { return _calls.size(); }
+
+  size_t RestOfStep(size_t call) const {
+    if (_calls[call] < 0) {
+      return 0;
+    }
+    return static_cast<size_t>(absl::c_count(
+      std::span{_calls}.subspan(call + 1), _calls[call]));
+  }
+
+  std::vector<size_t> CallsOf(
+    absl::FunctionRef<bool(irs::StageUnit)> unit) const {
+    std::vector<size_t> calls;
+    for (size_t call = 0; call != _calls.size(); ++call) {
+      if (_calls[call] >= 0 && unit(_units[_calls[call]])) {
+        calls.push_back(call);
+      }
+    }
+    return calls;
+  }
+
+ private:
+  int64_t _step = -1;
+  std::vector<int64_t> _calls;
+  std::vector<irs::StageUnit> _units;
+};
+
 class TermSplitTest : public ::testing::Test {
  protected:
   void Open(std::vector<irs::SortKey> sort = {}) {
@@ -272,6 +328,13 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   } else {
     ASSERT_TRUE(plan.Prepare(MergePool(threads)));
   }
+  ASSERT_FALSE(plan.Planned());
+  const ShuffledUnits shuffle{shuffled};
+  if (statement) {
+    ASSERT_TRUE(irs::ExecuteMerge(session.Context(), plan));
+  } else {
+    ASSERT_TRUE(irs::ExecuteMerge(plan));
+  }
   const auto parts = TermParts(plan);
   if (threads == 1) {
     EXPECT_TRUE(parts.empty());
@@ -281,12 +344,6 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
       ASSERT_NE(parts.end(), it) << field;
       EXPECT_LT(1, it->second) << field;
     }
-  }
-  const ShuffledUnits shuffle{shuffled};
-  if (statement) {
-    ASSERT_TRUE(irs::ExecuteMerge(session.Context(), plan));
-  } else {
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
   }
   EXPECT_EQ("", MergedDifference(out, expected));
   const auto merged = Merged(out);
@@ -373,7 +430,7 @@ TEST_F(TermSplitTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
     SCOPED_TRACE(threads);
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, inputs, nullptr, {}, true, &bm25);
-    ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+    ASSERT_TRUE(PreparePlan(plan, MergePool(threads)));
     EXPECT_EQ(threads != 1, !TermParts(plan).empty());
     ASSERT_TRUE(irs::ExecuteMerge(plan));
     const auto merged = Merged(out);
@@ -411,7 +468,7 @@ TEST_P(TermSplitFeaturesTest, EveryPostingsLayoutMatchesAWholeMerge) {
     SCOPED_TRACE(threads);
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, inputs, nullptr, {}, true, &bm25);
-    ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+    ASSERT_TRUE(PreparePlan(plan, MergePool(threads)));
     EXPECT_EQ(threads != 1, TermParts(plan).contains(kTextField));
     ASSERT_TRUE(irs::ExecuteMerge(plan));
     EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
@@ -504,7 +561,7 @@ TEST_F(TermSplitTest, AppendsFollowThePartOrderWhicheverPartEndsFirst) {
   const auto inputs = Snapshot();
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs);
-  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(8)));
   const auto units = plan.Units();
   std::vector<size_t> parts;
   for (size_t unit = 0; unit != units.size(); ++unit) {
@@ -531,7 +588,7 @@ TEST_F(TermSplitTest, EachAppendWaitsOnlyForItsOwnPart) {
   const auto inputs = Snapshot();
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs);
-  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(8)));
   const auto units = plan.Units();
   std::vector<size_t> parts;
   std::vector<size_t> links;
@@ -624,9 +681,11 @@ TEST_F(TermSplitTest, StoppedStatementsFailAndLeaveNoPartFiles) {
   for (const auto stop_at : {size_t{1}, total / 4, total / 2, total * 3 / 4,
                              total - 1}) {
     SCOPED_TRACE(stop_at);
+    const auto out = MemoryDir();
     std::atomic_size_t calls{0};
-    EXPECT_EQ(nullptr, MergeInto(session.Context(), MemoryDir(), inputs,
-                                 options, [&] { return ++calls < stop_at; }));
+    EXPECT_EQ(nullptr, MergeInto(session.Context(), out, inputs, options,
+                                 [&] { return ++calls < stop_at; }));
+    EXPECT_EQ(std::vector<std::string>{}, out.Files());
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
 }
@@ -642,8 +701,9 @@ TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
                                [&] { return ++total != 0; }));
   for (const auto throw_at : {total / 4, total / 2, total * 3 / 4, total - 1}) {
     SCOPED_TRACE(throw_at);
+    const auto out = MemoryDir();
     std::atomic_size_t calls{0};
-    EXPECT_THROW(std::ignore = MergeInto(session.Context(), MemoryDir(), inputs,
+    EXPECT_THROW(std::ignore = MergeInto(session.Context(), out, inputs,
                                          options,
                                          [&] {
                                            if (++calls == throw_at) {
@@ -652,6 +712,7 @@ TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
                                            return true;
                                          }),
                  std::runtime_error);
+    EXPECT_EQ(std::vector<std::string>{}, out.Files());
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
   const auto merged =
@@ -669,10 +730,10 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
   std::atomic_size_t total{0};
   ASSERT_NE(nullptr, MergeInto(session.Context(), MemoryDir(), inputs, options,
                                [&] { return ++total != 0; }));
+  const auto out = MemoryDir();
   std::atomic_size_t calls{0};
   std::atomic_size_t after{0};
-  EXPECT_THROW(std::ignore = MergeInto(session.Context(), MemoryDir(), inputs,
-                                       options,
+  EXPECT_THROW(std::ignore = MergeInto(session.Context(), out, inputs, options,
                                        [&] {
                                          if (++calls == total / 2) {
                                            session.Context().Interrupt();
@@ -683,7 +744,93 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
                                        }),
                duckdb::InterruptException);
   EXPECT_GT(total / 4, after.load());
+  EXPECT_EQ(std::vector<std::string>{}, out.Files());
   EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
+TEST_F(TermSplitTest, AnInterruptStopsTheStatementAtTheEndOfItsStep) {
+  Open();
+  AddSegments(3);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const auto traced = MemoryDir();
+  StepRecorder recorder;
+  {
+    const MergeSession session{1};
+    auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
+    ASSERT_TRUE(plan.Prepare(irs::MergeWorkersOf(session.Context())));
+    ASSERT_EQ(1, plan.Workers().threads);
+    ASSERT_TRUE(recorder.Drive(plan));
+  }
+  ASSERT_LT(10, recorder.Calls());
+  ASSERT_LT(0, recorder.RestOfStep(recorder.Calls() - 2));
+  for (size_t interrupt_at = 2; interrupt_at <= recorder.Calls();
+       ++interrupt_at) {
+    SCOPED_TRACE(interrupt_at);
+    const MergeSession session{1};
+    const auto out = MemoryDir();
+    size_t calls = 0;
+    size_t after = 0;
+    EXPECT_THROW(std::ignore = MergeInto(session.Context(), out, inputs,
+                                         options,
+                                         [&] {
+                                           if (++calls == interrupt_at) {
+                                             session.Context().Interrupt();
+                                           } else if (calls > interrupt_at) {
+                                             ++after;
+                                           }
+                                           return true;
+                                         }),
+                 duckdb::InterruptException);
+    EXPECT_EQ(recorder.RestOfStep(interrupt_at - 1), after);
+    EXPECT_EQ(std::vector<std::string>{}, out.Files());
+  }
+}
+
+TEST_F(TermSplitTest, ParkedTasksWakeWhenTheUnitRunningAloneFails) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const MergeSession session{8};
+  const auto traced = MemoryDir();
+  StepRecorder recorder;
+  auto& plan = MakePlan(traced, inputs, nullptr, recorder.Progress());
+  ASSERT_TRUE(plan.Prepare(irs::MergeWorkersOf(session.Context())));
+  ASSERT_LT(1, plan.Workers().threads);
+  ASSERT_TRUE(recorder.Drive(plan));
+  const auto alone = recorder.CallsOf([&](irs::StageUnit unit) {
+    return unit.prep ? plan.PrepUnits()[unit.unit].group == irs::kPlanGroup
+                     : plan.Units()[unit.unit].kind == MergeUnitKind::Index;
+  });
+  ASSERT_EQ(3, alone.size());
+  ASSERT_FALSE(TermParts(plan).empty());
+  for (const auto at : alone) {
+    for (const bool throws : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(at, throws ? ", throws" : ", stops"));
+      const auto out = MemoryDir();
+      std::atomic_size_t calls{0};
+      const auto merge = [&] {
+        return MergeInto(session.Context(), out, inputs, options, [&] {
+          if (++calls != at + 1) {
+            return true;
+          }
+          if (throws) {
+            throw std::runtime_error{"stop"};
+          }
+          return false;
+        });
+      };
+      if (throws) {
+        EXPECT_THROW(std::ignore = merge(), std::runtime_error);
+      } else {
+        EXPECT_EQ(nullptr, merge());
+      }
+      EXPECT_EQ(at + 1, calls.load());
+      EXPECT_EQ(std::vector<std::string>{}, out.Files());
+      EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+    }
+  }
 }
 
 TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
@@ -693,7 +840,7 @@ TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
   const auto out = MemoryDir();
   {
     auto& plan = MakePlan(out, inputs);
-    ASSERT_TRUE(plan.Prepare(MergePool(4)));
+    ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
     const auto units = plan.Units();
     const auto part = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
       return unit.kind == MergeUnitKind::TermPart && unit.part != 0;
@@ -743,7 +890,7 @@ TEST_F(TermSplitTest, EmptyThinAndLongTermPartsMatchTheOracle) {
   const auto inputs = Snapshot();
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs);
-  ASSERT_TRUE(plan.Prepare(MergePool(8)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(8)));
   EXPECT_LE(8, TermParts(plan)[kIdField]);
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
@@ -771,7 +918,7 @@ TEST_F(TermSplitTest, ASplitFieldLeftWithOneTermMatchesTheOracle) {
   const auto inputs = Snapshot();
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs);
-  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
   EXPECT_LE(2, TermParts(plan)[kIdField]);
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
@@ -798,7 +945,7 @@ TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
   const auto inputs = Snapshot();
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs);
-  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
   auto parts = TermParts(plan);
   EXPECT_FALSE(parts.contains(kRangedField));
   EXPECT_LE(2, parts[kNumberField]);
@@ -837,7 +984,7 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   const auto out = MemoryDir();
   auto& plan =
     MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
-  ASSERT_TRUE(plan.Prepare(MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
   const auto units = plan.Units();
   const auto ann = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
     return unit.kind == MergeUnitKind::Ann;

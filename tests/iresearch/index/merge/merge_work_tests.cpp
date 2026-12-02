@@ -323,4 +323,125 @@ INSTANTIATE_TEST_SUITE_P(MergeWorkRulesTest, MergeWorkRulesTest,
                                             ::testing::Bool(),
                                             ::testing::Values(1, 3, 8)));
 
+std::vector<size_t> StartAll(irs::PrepWork& work) {
+  std::vector<size_t> started;
+  while (const auto unit = work.Pick()) {
+    work.Start(*unit);
+    started.push_back(*unit);
+  }
+  return started;
+}
+
+TEST(PrepWorkTest, PhasesRunInOrderAndTheLongestGroupGoesFirst) {
+  const std::vector<irs::PrepUnit> units{
+    {.group = 0, .phase = 0, .cost = 5},
+    {.group = 0, .phase = 0, .cost = 9},
+    {.group = 0, .phase = 1, .cost = 1},
+    {.group = 1, .phase = 0, .cost = 100},
+    {.group = irs::kPlanGroup, .cost = 1},
+    {.group = 1, .phase = 2, .cost = 1},
+  };
+  irs::PrepWork work{units};
+  EXPECT_EQ((std::vector<size_t>{3, 1, 0}), StartAll(work));
+  work.Finish(0);
+  EXPECT_EQ(std::vector<size_t>{}, StartAll(work));
+  work.Finish(3);
+  EXPECT_EQ(std::vector<size_t>{5}, StartAll(work));
+  work.Finish(1);
+  EXPECT_EQ(std::vector<size_t>{2}, StartAll(work));
+  work.Finish(2);
+  EXPECT_EQ(std::vector<size_t>{}, StartAll(work));
+  EXPECT_TRUE(work.Running());
+  work.Finish(5);
+  EXPECT_FALSE(work.Running());
+  EXPECT_EQ(std::vector<size_t>{4}, StartAll(work));
+  EXPECT_FALSE(work.Done());
+  work.Finish(4);
+  EXPECT_TRUE(work.Done());
+  EXPECT_FALSE(work.Pick());
+}
+
+std::vector<irs::PrepUnit> RandomPrepUnits(std::mt19937& rng) {
+  std::uniform_int_distribution<uint32_t> count{0, 4};
+  std::uniform_int_distribution<uint64_t> cost{0, 100};
+  std::vector<irs::PrepUnit> units;
+  for (uint32_t group = 0, groups = count(rng); group != groups; ++group) {
+    for (uint32_t phase = 0, phases = count(rng); phase != phases; ++phase) {
+      for (uint32_t index = 0, items = count(rng) % 3; index != items;
+           ++index) {
+        units.push_back({.group = group,
+                         .phase = phase,
+                         .index = index,
+                         .cost = cost(rng)});
+      }
+    }
+  }
+  units.push_back({.group = irs::kPlanGroup, .cost = 1});
+  std::shuffle(units.begin(), units.end(), rng);
+  return units;
+}
+
+class PrepWorkRulesTest
+  : public ::testing::TestWithParam<std::tuple<bool, size_t>> {};
+
+TEST_P(PrepWorkRulesTest, EveryReadyUnitStartsAndNoOtherDoes) {
+  const auto [shuffled, threads] = GetParam();
+  for (uint32_t seed = 0; seed != 200; ++seed) {
+    std::mt19937 rng{seed};
+    const auto units = RandomPrepUnits(rng);
+    std::vector<bool> running(units.size());
+    std::vector<bool> done(units.size());
+    const auto ready = [&](size_t unit) {
+      for (size_t u = 0; u != units.size(); ++u) {
+        if (u == unit || done[u]) {
+          continue;
+        }
+        if (units[unit].group == irs::kPlanGroup ||
+            (units[u].group == units[unit].group &&
+             units[u].phase < units[unit].phase)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    irs::PrepWork work{units, shuffled};
+    std::vector<size_t> active;
+    size_t finished = 0;
+    while (!work.Done()) {
+      while (active.size() < threads) {
+        const auto unit = work.Pick();
+        if (!unit) {
+          break;
+        }
+        ASSERT_FALSE(running[*unit] || done[*unit]) << seed << " " << *unit;
+        ASSERT_TRUE(ready(*unit)) << seed << " " << *unit;
+        work.Start(*unit);
+        running[*unit] = true;
+        active.push_back(*unit);
+      }
+      if (active.size() < threads) {
+        for (size_t unit = 0; unit != units.size(); ++unit) {
+          ASSERT_FALSE(!running[unit] && !done[unit] && ready(unit))
+            << seed << " " << unit;
+        }
+      }
+      ASSERT_FALSE(active.empty()) << seed;
+      ASSERT_TRUE(work.Running());
+      const auto at = rng() % active.size();
+      const auto unit = active[at];
+      active.erase(active.begin() + at);
+      work.Finish(unit);
+      running[unit] = false;
+      done[unit] = true;
+      ++finished;
+    }
+    EXPECT_EQ(units.size(), finished) << seed;
+    EXPECT_FALSE(work.Running()) << seed;
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(PrepWorkRulesTest, PrepWorkRulesTest,
+                         ::testing::Combine(::testing::Bool(),
+                                            ::testing::Values(1, 3, 8)));
+
 }  // namespace

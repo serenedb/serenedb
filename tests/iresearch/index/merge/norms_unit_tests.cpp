@@ -204,7 +204,7 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
     map.emplace_back(input.reader, irs::IResourceManager::gNoop);
   }
   irs::KeyOrder order{map, _sort, nullptr, false};
-  ASSERT_TRUE(order.Prepare(1, [] { return true; }, PoolWorkers(1)));
+  ASSERT_TRUE(OrderKeys(order, 1));
   const auto& merged = order.Order();
   ASSERT_TRUE(merged.Permuted());
   std::vector<irs::MergeSource> sources;
@@ -218,7 +218,7 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
   }
   const auto rows = merged.Rows();
   irs::SegmentNormsWriter out{_out.Tracker("permuted")};
-  ASSERT_TRUE(irs::RunSteps(*irs::MergeNormColumn(out.Stream(_column),
+  ASSERT_TRUE(RunSteps(*irs::MergeNormColumn(out.Stream(_column),
                                                   kNormField, sources, &merged),
                             [] { return true; }));
   const auto written = out.Commit(rows);
@@ -351,13 +351,13 @@ TEST_P(MergedNormsTest, LiveStatsMatchTheMergedColumn) {
   const auto run = [] { return true; };
   irs::LiveNormStats stats;
   ASSERT_TRUE(
-    irs::RunSteps(*irs::CountLiveNorms(kNormField, _sources, stats), run));
+    RunSteps(*irs::CountLiveNorms(kNormField, _sources, stats), run));
   EXPECT_TRUE(stats.present);
   EXPECT_EQ(MergedColumn().Sum(), stats.sum);
   EXPECT_EQ(MergedColumn().NonZeroCount(), stats.non_zero);
   irs::LiveNormStats absent;
   ASSERT_TRUE(
-    irs::RunSteps(*irs::CountLiveNorms(kIdField, _sources, absent), run));
+    RunSteps(*irs::CountLiveNorms(kIdField, _sources, absent), run));
   EXPECT_FALSE(absent.present);
 }
 

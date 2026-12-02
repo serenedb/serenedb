@@ -52,10 +52,14 @@ bool Shuffled() {
   return false;
 }
 
+std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit) {
+  return unit.prep ? plan.StartPrepUnit(unit.unit) : plan.StartUnit(unit.unit);
+}
+
 class MergeRun {
  public:
   MergeRun(MergePlan& plan, size_t threads)
-    : _plan{plan}, _work{plan.Units(), plan.Ivf(), threads, Shuffled()} {}
+    : _plan{plan}, _stages{plan, threads, Shuffled()} {}
 
   MergeRun(const MergeRun&) = delete;
   MergeRun& operator=(const MergeRun&) = delete;
@@ -69,37 +73,37 @@ class MergeRun {
 
  private:
   bool Ready() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    return _failed || _work.Done() || _work.Pick() || !_work.Running();
+    return _failed || _stages.Done() || _stages.Pick() || !_stages.Running();
   }
 
-  std::optional<size_t> Take();
-  void Finish(size_t unit, bool ok);
+  std::optional<StageUnit> Take();
+  void Finish(StageUnit unit, bool ok);
 
   MergePlan& _plan;
   mutable absl::Mutex _mutex;
-  MergeWork _work ABSL_GUARDED_BY(_mutex);
+  MergeStages _stages ABSL_GUARDED_BY(_mutex);
   bool _failed ABSL_GUARDED_BY(_mutex) = false;
 };
 
-std::optional<size_t> MergeRun::Take() {
+std::optional<StageUnit> MergeRun::Take() {
   absl::MutexLock lock{&_mutex};
   _mutex.Await(absl::Condition{this, &MergeRun::Ready});
-  if (_failed || _work.Done()) {
+  if (_failed || _stages.Done()) {
     return std::nullopt;
   }
-  const auto unit = _work.Pick();
+  const auto unit = _stages.Pick();
   SDB_ASSERT(unit);
   if (!unit) [[unlikely]] {
     _failed = true;
     return std::nullopt;
   }
-  _work.Start(*unit);
+  _stages.Start(*unit);
   return unit;
 }
 
-void MergeRun::Finish(size_t unit, bool ok) {
+void MergeRun::Finish(StageUnit unit, bool ok) {
   absl::MutexLock lock{&_mutex};
-  _work.Finish(unit);
+  _stages.Finish(unit);
   if (!ok) {
     _failed = true;
     _plan.Abort();
@@ -109,7 +113,10 @@ void MergeRun::Finish(size_t unit, bool ok) {
 void MergeRun::Work() {
   while (const auto unit = Take()) {
     absl::Cleanup failed = [&]() noexcept { Finish(*unit, false); };
-    const bool ok = _plan.RunUnit(*unit);
+    const auto item = StartStageUnit(_plan, *unit);
+    while (item->Step()) {
+    }
+    const bool ok = !item->Failed();
     std::move(failed).Cancel();
     Finish(*unit, ok);
   }
@@ -128,10 +135,10 @@ class UnitTask final : public duckdb::BaseExecutorTask {
 
 struct StatementRun {
   StatementRun(MergePlan& plan, size_t threads)
-    : plan{plan}, work{plan.Units(), plan.Ivf(), threads, Shuffled()} {}
+    : plan{plan}, stages{plan, threads, Shuffled()} {}
 
   MergePlan& plan;
-  MergeWork work;
+  MergeStages stages;
   bool failed = false;
 };
 
@@ -147,10 +154,20 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
 
 struct MergeWorkLocalState final : duckdb::LocalSourceState {
   std::unique_ptr<MergeUnitItem> item;
-  size_t unit = 0;
+  StageUnit unit;
 };
 
 using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
+
+void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, bool ok) {
+  Guard guard{global.lock};
+  global.run.stages.Finish(unit);
+  if (!ok) {
+    global.run.failed = true;
+    global.run.plan.Abort();
+  }
+  global.UnblockTasks();
+}
 
 class PhysicalMergeWork final : public duckdb::PhysicalOperator {
  public:
@@ -197,37 +214,34 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
   auto& global = input.global_state.Cast<MergeWorkGlobalState>();
   auto& local = input.local_state.Cast<MergeWorkLocalState>();
   if (!local.item) {
-    {
-      Guard guard{global.lock};
-      if (_run.failed || _run.work.Done()) {
+    Guard guard{global.lock};
+    if (_run.failed || _run.stages.Done()) {
+      return duckdb::SourceResultType::FINISHED;
+    }
+    const auto unit = _run.stages.Pick();
+    if (!unit) {
+      SDB_ASSERT(_run.stages.Running());
+      if (!_run.stages.Running()) [[unlikely]] {
+        _run.failed = true;
         return duckdb::SourceResultType::FINISHED;
       }
-      const auto unit = _run.work.Pick();
-      if (!unit) {
-        SDB_ASSERT(_run.work.Running());
-        if (!_run.work.Running()) [[unlikely]] {
-          _run.failed = true;
-          return duckdb::SourceResultType::FINISHED;
-        }
-        return global.BlockSource(input.interrupt_state);
-      }
-      _run.work.Start(*unit);
-      local.unit = *unit;
+      return global.BlockSource(input.interrupt_state);
     }
-    local.item = _run.plan.StartUnit(local.unit);
+    _run.stages.Start(*unit);
+    local.unit = *unit;
   }
-  if (local.item->Step()) {
+  absl::Cleanup failed = [&]() noexcept { FinishUnit(global, local.unit, false); };
+  if (!local.item) {
+    local.item = StartStageUnit(_run.plan, local.unit);
+  }
+  const bool more = local.item->Step();
+  std::move(failed).Cancel();
+  if (more) {
     return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
   const bool ok = !local.item->Failed();
   local.item.reset();
-  Guard guard{global.lock};
-  _run.work.Finish(local.unit);
-  if (!ok) {
-    _run.failed = true;
-    _run.plan.Abort();
-  }
-  global.UnblockTasks();
+  FinishUnit(global, local.unit, ok);
   return ok ? duckdb::SourceResultType::HAVE_MORE_OUTPUT
             : duckdb::SourceResultType::FINISHED;
 }
@@ -310,8 +324,7 @@ bool ExecuteMerge(MergePlan& plan) {
   MergeRun run{plan, workers.threads};
   duckdb::TaskExecutor executor{workers.scheduler, workers.account};
   const duckdb::TaskScheduler::BlockingScope blocking;
-  const auto tasks = std::min(std::max<size_t>(workers.threads, 1),
-                              plan.Units().size());
+  const auto tasks = std::max<size_t>(workers.threads, 1);
   for (size_t task = 0; task != tasks; ++task) {
     executor.ScheduleTask(duckdb::make_uniq<UnitTask>(executor, run));
   }

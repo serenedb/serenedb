@@ -501,13 +501,7 @@ void ConnectionContext::OnQueryBegin() {
   if (_internal_statements != 0) {
     return;
   }
-  const bool continues = std::exchange(_query_in_transaction, true);
-  _progress->BeginQuery(
-    GetCurrentQuery(),
-    continues || !transaction.HasActiveTransaction()
-      ? duckdb::Timestamp::GetCurrentTimestamp().value
-      : transaction.ActiveTransaction().start_timestamp.value,
-    continues);
+  ReportQuery(GetCurrentQuery());
   if (pending_copy_command != pg::ProgressCommand::None) {
     auto& metrics = _progress->metrics;
     metrics.SetCommand(pending_copy_command);
@@ -537,6 +531,17 @@ void ConnectionContext::OnQueryEnd() {
 
 void ConnectionContext::ReportIdle() {
   _progress->ReportIdle(pg::IdleState(transaction));
+}
+
+void ConnectionContext::ReportQuery(std::string_view query) {
+  ++_queries_reported;
+  const bool continues = std::exchange(_query_in_transaction, true);
+  _progress->BeginQuery(
+    query,
+    continues || !transaction.HasActiveTransaction()
+      ? duckdb::Timestamp::GetCurrentTimestamp().value
+      : transaction.ActiveTransaction().start_timestamp.value,
+    continues);
 }
 
 void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {

@@ -173,6 +173,24 @@ inline duckdb::unique_ptr<duckdb::QueryResult> FinishDrive(
   return result;
 }
 
+std::string_view StatementText(char type, std::string_view payload) {
+  if (type == PQ_MSG_QUERY) {
+    while (!payload.empty() && payload.back() == '\0') {
+      payload.remove_suffix(1);
+    }
+    return payload;
+  }
+  if (type != PQ_MSG_PARSE) {
+    return {};
+  }
+  const auto name_end = payload.find('\0');
+  if (name_end == std::string_view::npos) {
+    return {};
+  }
+  payload.remove_prefix(name_end + 1);
+  return payload.substr(0, payload.find('\0'));
+}
+
 // Parse/Bind/Describe/Execute/Close/Flush. An error in one of these arms
 // ignore-till-Sync; an error in simple Query (self-syncing) does not.
 inline bool IsExtended(char type) {
@@ -3039,6 +3057,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
     }
 
     _dispatch_consume = frame.recv_consume;
+    const auto reported = _connection_ctx->QueriesReported();
     try {
       switch (type) {
         case PQ_MSG_QUERY:
@@ -3087,6 +3106,12 @@ yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
           co_return {};
       }
     } catch (const std::exception& exception) {
+      if (_connection_ctx->QueriesReported() == reported) {
+        if (const auto text = StatementText(type, frame.payload);
+            !text.empty()) {
+          _connection_ctx->ReportQuery(text);
+        }
+      }
       discard = FunnelError(exception, type);
     }
     DrainNotices();

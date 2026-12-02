@@ -244,6 +244,47 @@ def test_a_missing_location_takes_no_table_until_it_is_back(
         again.stop()
 
 
+def test_a_location_back_after_the_start_is_claimed_by_its_first_table(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    owner = location / "OWNER"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+    shutil.rmtree(location)
+
+    first = _Server(datadir)
+    other = _Server(tmp_path / "other")
+    try:
+        assert first.wait_ready(), first.output()
+        assert other.wait_ready(), other.output()
+        (location / "segments").mkdir(parents=True)
+        with first.connect() as conn:
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+            conn.execute("INSERT INTO y VALUES (1)")
+            conn.execute("VACUUM (FLUSH_TABLE) y")
+        assert _locked(owner)
+        with other.connect() as conn, \
+                pytest.raises(psycopg.Error,
+                              match="belongs to another server"):
+            conn.execute(f"CREATE TABLESPACE theirs LOCATION '{location}'")
+    finally:
+        other.stop()
+        first.stop()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            assert conn.execute("SELECT a FROM y").fetchall() == [(1,)]
+    finally:
+        again.stop()
+
+
 def test_a_tablespace_location_is_never_the_wal_or_temporary_directory(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"

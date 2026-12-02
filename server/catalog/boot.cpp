@@ -579,7 +579,7 @@ void InitCatalog(const CatalogStart& start) {
         STARTUP, "the tablespace location '", location,
         "' does not exist, and no table or index can be placed in it "
         "until it does: mount it, or create it with an empty directory '",
-        kStoreDir, "' in it, and start the server again");
+        kStoreDir, "' in it");
       continue;
     }
     if (const auto kind = layout.KindOf(location); !kind.empty()) {

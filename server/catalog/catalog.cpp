@@ -239,10 +239,25 @@ void SereneDBCatalog::Place(
   if (InMemory()) {
     return;
   }
-  const auto tablespace = table ? table->Tablespace() : info.tablespace_oid;
-  RequireStoreDir(tablespace == 0 ? GetDBPath()
-                                  : StoreDirOf(cluster.TablespaceDirectoryOf(
-                                      at, tablespace)));
+  auto tablespace = table ? table->Tablespace() : info.tablespace_oid;
+  if (tablespace == 0) {
+    tablespace = OwnTablespace(context, at);
+  }
+  const auto location = cluster.TablespaceDirectoryOf(at, tablespace);
+  RequireStoreDir(StoreDirOf(location));
+  if (tablespace != pg::kPgDefaultTablespace &&
+      !duckdb::Path::IsRemote(location)) {
+    ClaimLocation(location);
+  }
+}
+
+duckdb::idx_t SereneDBCatalog::OwnTablespace(duckdb::ClientContext& context,
+                                             duckdb::CatalogTransaction at) {
+  if (const auto database =
+        ClusterOf(context).LookupOid(at, GetAttached().oid)) {
+    return database->Cast<DatabaseCatalogEntry>().Tablespace();
+  }
+  return pg::kPgDefaultTablespace;
 }
 
 void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
@@ -279,11 +294,7 @@ void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("only shared relations can be placed in pg_global tablespace"));
   }
-  duckdb::idx_t own = pg::kPgDefaultTablespace;
-  if (const auto database = cluster.LookupOid(at, GetAttached().oid)) {
-    own = database->Cast<DatabaseCatalogEntry>().Tablespace();
-  }
-  if (tablespace->oid == own) {
+  if (tablespace->oid == OwnTablespace(context, at)) {
     return;
   }
   auth::RequireTablespaceCreate(context, *tablespace);

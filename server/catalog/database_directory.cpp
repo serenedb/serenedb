@@ -261,6 +261,9 @@ void ClaimLocation(const std::string& location) {
   auto& owners = Owners();
   absl::MutexLock lock{&owners.mutex};
   owners.released.erase(location);
+  if (owners.locked.contains(location)) {
+    return;
+  }
   auto& fs = StorageFileSystem();
   const auto owner = fs.JoinPath(location, kOwnerFile);
   const auto self = Owner();

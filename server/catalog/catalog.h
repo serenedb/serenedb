@@ -216,6 +216,8 @@ class SereneDBCatalog final : public BaseCatalog {
                         duckdb::CatalogTransaction at, duckdb::CreateInfo& info,
                         const duckdb::Identifier& requested,
                         std::string_view refusal);
+  duckdb::idx_t OwnTablespace(duckdb::ClientContext& context,
+                              duckdb::CatalogTransaction at);
 
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};

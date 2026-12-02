@@ -13,7 +13,7 @@ Before a connection may act as a role, it must prove it is entitled to. SereneDB
 
 Out of the box, without any configuration:
 
-- The bootstrap superuser `postgres` is **trusted on local connections** (unix socket and loopback TCP) — no password asked. This is the anti-lockout guarantee: whoever administers the machine can always reach the server and can never be locked out by a bad configuration.
+- The bootstrap superuser `postgres` can **always connect locally** (unix socket and loopback TCP): without a password while it has none, with its password once it has one. This is the anti-lockout guarantee: whoever administers the machine can always reach the server and can never be locked out by a bad configuration.
 - **Everyone else authenticates with a password** (SCRAM-SHA-256), locally and remotely alike.
 - A role with **no password cannot log in at all** — a password rule never silently degrades to trust. This also means an unknown role and a wrong password produce the same generic error, so role names cannot be probed from the network.
 
@@ -52,7 +52,7 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 <DocCallout type="tip" title="Forgot the superuser password?">
 
-Connect over loopback — `psql -h 127.0.0.1 -U postgres` is always trusted — and run `ALTER ROLE postgres PASSWORD '...'`. No file editing or restart needed.
+Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of `pg_hba.conf` in the server directory and start the server again. Then connect with `psql -h 127.0.0.1 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and remove the line with `SET hba` or `RESET hba`. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
 
 </DocCallout>
 
@@ -84,7 +84,7 @@ The same rules decide a Basic login to the HTTP APIs, such as the [Elasticsearch
 
 <DocCallout type="attention" title="The superuser cannot be locked out">
 
-Whatever ruleset you install, the bootstrap superuser keeps its trusted local access — an un-droppable safety rule is checked first. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
+Whatever ruleset you install, the bootstrap superuser keeps its local access — an un-droppable safety rule is checked first. It lets `postgres` in without a password while it has none; once it has one, the rule asks for it, unless the first rule of your ruleset that matches the connection is `trust`. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
 
 </DocCallout>
 

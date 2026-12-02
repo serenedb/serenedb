@@ -33,6 +33,7 @@
 #include <duckdb/main/connection.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/database_manager.hpp>
+#include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/attach_info.hpp>
 #include <duckdb/storage/temporary_file_manager.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -354,9 +355,9 @@ void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
     [&](InvertedIndexEntry& index) { open(*index.Storage(), index); });
 }
 
-bool AssignOverloadOids(SereneDBCatalog& catalog) {
+void AssignOverloadOids(duckdb::ClientContext& context, BaseCatalog& catalog) {
   auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
-  bool assigned = false;
+  std::vector<duckdb::unique_ptr<duckdb::CreateInfo>> definitions;
   catalog.ScanSchemas([&](Schema& schema) {
     for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
                             duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
@@ -365,6 +366,14 @@ bool AssignOverloadOids(SereneDBCatalog& catalog) {
           return;
         }
         auto& function = entry.Cast<duckdb::MacroCatalogEntry>();
+        if (!function.internal) {
+          if (absl::c_count_if(function.macros, [](const auto& overload) {
+                return !overload->oid;
+              }) > 1) {
+            definitions.push_back(function.GetInfo());
+          }
+          return;
+        }
         bool entry_oid = true;
         for (auto& overload : function.macros) {
           if (overload->oid || std::exchange(entry_oid, false)) {
@@ -372,12 +381,16 @@ bool AssignOverloadOids(SereneDBCatalog& catalog) {
           }
           overload->oid = manager.NextOid();
           catalog.Oids().Alias({&overload->oid, 1}, function.oid);
-          assigned = true;
         }
       });
     }
   });
-  return assigned;
+  for (auto& definition : definitions) {
+    context.RunFunctionInTransaction([&] {
+      duckdb::ReplaceDefinitionInfo replace{std::move(definition)};
+      catalog.Alter(context, replace);
+    });
+  }
 }
 
 void RequirePresent(std::span<const LiveStorage> live) {
@@ -519,18 +532,17 @@ void InitCatalog(const CatalogStart& start) {
   if (layout.InMemory()) {
     return;
   }
-  const auto attached =
-    SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
-  bool assigned = false;
-  for (const auto& db : attached) {
-    if (!db->IsReadOnly()) {
-      assigned |= AssignOverloadOids(db->GetCatalog().Cast<SereneDBCatalog>());
+  if (!initialized) {
+    if (const auto status = transactions.TruncateLog(); !status.ok()) {
+      SDB_FATAL(STARTUP, "cannot write the first snapshot of '",
+                layout.directory, "': ", status.message());
     }
   }
-  if (!initialized || assigned) {
-    if (const auto status = transactions.TruncateLog(); !status.ok()) {
-      SDB_FATAL(STARTUP, "cannot write a snapshot of '", layout.directory,
-                "': ", status.message());
+  const auto attached =
+    SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
+  for (const auto& db : attached) {
+    if (!db->IsReadOnly()) {
+      AssignOverloadOids(context, db->GetCatalog().Cast<SereneDBCatalog>());
     }
   }
   std::vector<LiveStorage> stores;

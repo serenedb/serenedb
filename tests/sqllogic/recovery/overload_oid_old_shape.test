@@ -1,6 +1,14 @@
 control substitution on
 
 statement ok
+DROP ROLE IF EXISTS ovos_r;
+
+
+statement ok
+CREATE ROLE ovos_r;
+
+
+statement ok
 SET sdb_faults = 'overload_oid_unassigned';
 
 
@@ -13,11 +21,11 @@ CREATE FUNCTION ovos_f(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x';
 
 
 statement ok
-RESET sdb_faults;
+CREATE FUNCTION ovos_f(x INT, y INT) RETURNS INT LANGUAGE sql AS 'SELECT x + y';
 
 
 statement ok
-CREATE TABLE ovos_td (a INT);
+RESET sdb_faults;
 
 
 statement ok
@@ -30,12 +38,22 @@ SELECT 1;
 
 connection after_crash
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-COMMENT ON FUNCTION ovos_f(text) IS 'ovos text overload';
+CREATE TABLE ovos_shift (a INT, b INT, c INT);
 
 
 connection after_crash
 statement ok
-GRANT EXECUTE ON FUNCTION ovos_f(int) TO PUBLIC;
+REVOKE EXECUTE ON FUNCTION ovos_f(text) FROM PUBLIC;
+
+
+connection after_crash
+statement ok
+GRANT EXECUTE ON FUNCTION ovos_f(text) TO ovos_r;
+
+
+connection after_crash
+statement ok
+COMMENT ON FUNCTION ovos_f(text) IS 'ovos text overload';
 
 
 connection after_crash
@@ -50,24 +68,38 @@ SELECT 1;
 
 connection after_second_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT obj_description('ovos_f(text)'::regprocedure, 'pg_proc') AS text_comment,
-       obj_description('ovos_f(int)'::regprocedure, 'pg_proc') AS int_comment;
+SELECT oid::regprocedure::text AS f, proacl, obj_description(oid, 'pg_proc') AS comment
+FROM pg_proc WHERE proname = 'ovos_f' ORDER BY f;
 ----
-text_comment	int_comment
-ovos text overload	NULL
+f	proacl	comment
+ovos_f(integer)	NULL	NULL
+ovos_f(integer,integer)	NULL	NULL
+ovos_f(text)	{postgres=X/postgres,ovos_r=X/postgres}	ovos text overload
 
 
 connection after_second_crash
 query
-SELECT count(DISTINCT oid) AS overloads FROM pg_proc WHERE proname = 'ovos_f';
+SELECT ovos_f(1) AS i, ovos_f('a') AS t, ovos_f(1, 2) AS p, (SELECT count(*) FROM ovos_shift) AS n;
 ----
-overloads
-2
+i	t	p	n
+1	a	3	0
 
 
 connection after_second_crash
-query
-SELECT ovos_f(1) AS i, ovos_f('a') AS t, (SELECT count(*) FROM ovos_td) AS n;
-----
-i	t	n
-1	a	0
+statement ok
+DROP FUNCTION ovos_f(int, int);
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovos_f(text);
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovos_f(int);
+
+
+connection after_second_crash
+statement ok
+DROP ROLE ovos_r;

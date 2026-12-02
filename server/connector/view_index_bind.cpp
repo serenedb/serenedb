@@ -158,9 +158,9 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
                     ERR_MSG("plain indexes on views are not supported; use an "
                             "inverted index instead"));
   }
-  bool created = info->source_index.empty();
-  SDB_IF_FAILURE("view_index_definition_unchecked") { created = false; }
-  if (created && !Consistent(*plan)) {
+  bool checked = info->source_index.empty() || view.immutable_indexes;
+  SDB_IF_FAILURE("view_index_definition_unchecked") { checked = false; }
+  if (checked && !Consistent(*plan)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("functions in the definition of an indexed view must be marked "
@@ -234,7 +234,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();
-    bound_where = created ? where_binder.BindKey(where_copy)
+    bound_where = checked ? where_binder.BindKey(where_copy)
                           : where_binder.Bind(where_copy);
   }
 

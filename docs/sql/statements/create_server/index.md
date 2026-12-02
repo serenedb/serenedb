@@ -281,19 +281,19 @@ Without it, a query through the server fails with `permission denied for foreign
 A superuser lets another role create servers by granting `USAGE` on a wrapper; the grant holds in the database where it is made, and `pg_foreign_data_wrapper.fdwacl` shows it. The role owns the servers it creates, and revoking the grant stops new servers without touching existing ones:
 
 ```sql
-GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO etl;
-REVOKE USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw FROM etl;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO etl;
+REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM etl;
 ```
 
-Without the grant, `CREATE SERVER` fails with `permission denied for foreign-data wrapper clickhouse_fdw`. A role holding a wrapper grant can create servers that connect to any host its options name, so grant it only to roles trusted with that.
+Without the grant, `CREATE SERVER` fails with `permission denied for foreign-data wrapper postgres_fdw`. A role holding a wrapper grant can create servers that connect to any host its options name, so grant it only to roles trusted with that.
 
 ### Servers owned by roles without `SUPERUSER`
 
 A server whose owner is not a superuser connects only with what its own options give:
 
-- Its wrapper is `postgres_fdw` or `clickhouse_fdw`. A `duckdb_fdw` or `serenedb_fdw` server opens files on the server and an `iceberg_fdw` server reads with the server's storage credentials, so only a superuser owns one.
+- Its wrapper is `postgres_fdw`. A `duckdb_fdw` or `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
 - Its options set a `password`; without one the statement fails with `password is required`. A `postgres_fdw` server also requires the remote to authenticate with that password (password, MD5 or SCRAM authentication), so a remote that lets the connection in without asking for it refuses the connection.
-- Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`; for `clickhouse_fdw` also `passwd`, `db`, `secure`, `ssl` and `compression`; for `postgres_fdw` also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `schema`, `isolation_level` and `use_text_protocol`. Any other option, such as `secret` or one naming a file on the server, fails with `permission denied to use option`.
+- Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`, and also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `schema`, `isolation_level` and `use_text_protocol`. Any other option, such as `secret` or one naming a file on the server, fails with `permission denied to use option`.
 - No [secret](../../../configuration/secrets_manager.md), the unnamed default ones included, fills in its options.
 
 These rules are checked when the server is created, when `ALTER SERVER ... OWNER TO` or `REASSIGN OWNED` hands it to such a role, when its owner loses `SUPERUSER`, and each time SereneDB starts. When the owner of a server changes between a superuser and another role, or the owner gains or loses `SUPERUSER`, the statement reconnects the server under the rules for its new owner and fails if the server cannot connect under them; rolling the transaction back restores the previous connection.

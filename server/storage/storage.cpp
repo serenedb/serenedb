@@ -22,7 +22,10 @@
 #include "storage/storage.h"
 
 #include <absl/flags/flag.h>
+#include <sys/stat.h>
 
+#include <cerrno>
+#include <cstring>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
@@ -168,13 +171,23 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   auto& fs = catalog::StorageFileSystem();
   const auto& directory = layout.directory;
   const auto create = [&](const std::string& path) {
+    bool created = false;
     try {
-      return fs.CreateDirectoryExtended(
+      created = fs.CreateDirectoryExtended(
         path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
+    struct stat status{};
+    if (::stat(path.c_str(), &status) != 0 ||
+        ((status.st_mode & (S_IRWXG | S_IRWXO)) != 0 &&
+         ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0)) {
+      SDB_FATAL(GENERAL, "Unable to make directory '", path,
+                "' private to the server's user: ", std::strerror(errno),
+                "; make it accessible to its owner only (chmod 700)");
+    }
+    return created;
   };
   const auto take = [](const std::string& path) {
     auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);

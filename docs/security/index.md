@@ -17,7 +17,7 @@ The model in one picture:
 
 ## The first connection
 
-A freshly initialized server has exactly one role: the superuser `postgres`, with no password. It is always trusted on local connections, so on the machine that runs `serened` this works immediately:
+A freshly initialized server has exactly one role: the superuser `postgres`, with no password. While it has none, it is trusted on local connections, so on the machine that runs `serened` this works immediately:
 
 ```sh
 psql -h 127.0.0.1 -U postgres
@@ -36,6 +36,8 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 ```
 
 From there, create the roles your application needs and grant them exactly the privileges they require — the following pages walk through each layer.
+
+The server directory, the WAL directory and the temporary directory hold passwords, secrets and data, so `serened` keeps them accessible to its own operating-system user only: it creates its files without group or other access, and at start it removes group and other access from these directories. A directory it cannot change stops the start with a message.
 
 ## See also
 

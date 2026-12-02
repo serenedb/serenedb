@@ -9,11 +9,11 @@ INSERT INTO vinos_src VALUES (1, 'one', now());
 
 
 statement ok
-CREATE VIEW vinos_recent AS SELECT id, body FROM vinos_src WHERE ts > now() - INTERVAL '1 day';
+SET sdb_faults = 'view_index_definition_unchecked';
 
 
 statement ok
-SET sdb_faults = 'view_index_definition_unchecked';
+CREATE VIEW vinos_recent AS SELECT id, body FROM vinos_src WHERE ts > now() - INTERVAL '1 day';
 
 
 statement ok
@@ -56,6 +56,34 @@ connection after_crash
 statement error
 CREATE INDEX vinos_new ON vinos_recent USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
+----
+db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE
+DETAIL: View "vinos_recent" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.
+
+
+connection after_crash
+statement ok
+CREATE OR REPLACE VIEW vinos_recent AS SELECT id, body FROM vinos_src WHERE ts > now() - INTERVAL '1 day';
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+INSERT INTO vinos_src VALUES (3, 'three', now());
+
+
+connection after_second_crash
+statement error
+REINDEX INDEX vinos_idx;
 ----
 db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE
 DETAIL: View "vinos_recent" calls a function whose result depends on the session or the query, so its index would hold one reader's rows.

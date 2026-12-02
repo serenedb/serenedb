@@ -26,6 +26,7 @@
 #include <array>
 #include <duckdb/catalog/catalog_entry/role_entry.hpp>
 #include <duckdb/common/types/timestamp.hpp>
+#include <span>
 
 #include "catalog/cluster.h"
 #include "network/credentials.h"
@@ -74,9 +75,12 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
   client.user = user;
   client.database = database;
   const auto ruleset = hba::GetHbaRuleset();
-  auto decision = hba::Decide(*ruleset, client, is_member);
+  const std::span<const hba::Rule> rules = ruleset->rules;
+  auto decision = hba::Decide(rules, client, is_member);
   if (decision.kind == hba::Decision::Kind::Trust && decision.rule &&
-      decision.rule->line_number == 0) {
+      decision.rule->line_number == 0 &&
+      hba::Decide(rules.subspan(decision.rule->seq + 1), client, is_member)
+          .kind != hba::Decision::Kind::Trust) {
     catalog::ReadEntry<duckdb::RoleEntry>(
       user, [&](const duckdb::RoleEntry& role) {
         if (!role.Password().empty()) {

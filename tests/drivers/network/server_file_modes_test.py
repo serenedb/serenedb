@@ -30,6 +30,7 @@ def run(binary: str) -> int:
     old_umask = os.umask(0o022)
     try:
         srv = Serened(binary, prefix="server_file_modes_")
+        os.chmod(srv.datadir, 0o755)
         srv.start()
     finally:
         os.umask(old_umask)
@@ -43,8 +44,8 @@ def run(binary: str) -> int:
             if done.returncode != 0:
                 failures.append(f"{sql}: {done.stderr.strip()}")
         for root, dirs, files in os.walk(srv.datadir):
-            for name in dirs + files:
-                path = os.path.join(root, name)
+            for path in [root] + [os.path.join(root, name)
+                                  for name in dirs + files]:
                 mode = stat.S_IMODE(os.lstat(path).st_mode)
                 if mode & 0o077:
                     failures.append(f"{os.path.relpath(path, srv.datadir)} "

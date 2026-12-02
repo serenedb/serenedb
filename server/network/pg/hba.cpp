@@ -41,7 +41,6 @@
 #include <iresearch/utils/static_strings.hpp>
 #include <iterator>
 #include <memory>
-#include <ranges>
 
 namespace sdb::network::pg::hba {
 namespace {
@@ -726,9 +725,9 @@ bool AddrMatcher::Matches(int client_family,
   return false;
 }
 
-Decision Decide(const Ruleset& ruleset, const ClientInfo& client,
+Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 const MembershipFn& is_member) {
-  for (const auto& rule : ruleset.rules) {
+  for (const auto& rule : rules) {
     // 1. Conn-type + SSL/GSS (hba.c:2352-2387).
     if (rule.conntype == ConnType::Local) {
       if (!client.is_local) {
@@ -916,19 +915,7 @@ std::optional<ParseError> SetHbaFromText(std::string_view text) {
     return std::nullopt;
   }
   Ruleset combined = ParseTrusted(SafetyRules());
-  // Force-prepend the safety rules unless the user's ruleset already begins
-  // with the exact same escape hatch (compare the leading lines verbatim), so
-  // we don't duplicate them.
-  const bool already_safe =
-    parsed->rules.size() >= combined.rules.size() &&
-    absl::c_equal(
-      combined.rules, parsed->rules | std::views::take(combined.rules.size()),
-      [](const Rule& lhs, const Rule& rhs) { return lhs.raw == rhs.raw; });
-  if (already_safe) {
-    combined = std::move(*parsed);
-  } else {
-    absl::c_move(parsed->rules, std::back_inserter(combined.rules));
-  }
+  absl::c_move(parsed->rules, std::back_inserter(combined.rules));
   Renumber(combined);
   SetHbaRuleset(std::make_shared<const Ruleset>(std::move(combined)));
   return std::nullopt;

@@ -772,6 +772,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTable(
 
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateView(
   duckdb::CatalogTransaction transaction, duckdb::CreateViewInfo& info) {
+  if (!info.oid) {
+    info.immutable_indexes = true;
+    SDB_IF_FAILURE("view_index_definition_unchecked") {
+      info.immutable_indexes = false;
+    }
+  }
   if (AlterExisting(transaction, info, info.GetViewName())) {
     return nullptr;
   }

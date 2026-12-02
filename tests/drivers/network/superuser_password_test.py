@@ -65,6 +65,45 @@ def run(binary: str) -> int:
               http_status(srv.http_port, ""), "401")
         check("password set, http with it",
               http_status(srv.http_port, "su_pw"), "200")
+        for name, hba, want in (
+            ("password rule first",
+             "host all all 0.0.0.0/0 scram-sha-256\n"
+             "host all postgres 127.0.0.1/32 trust", AUTH_REQUESTED),
+            ("reject everything", "host all all 0.0.0.0/0 reject",
+             AUTH_REQUESTED),
+            ("the built-in lines copied",
+             "local all postgres trust\n"
+             "host all postgres 127.0.0.1/32 trust\n"
+             "host all postgres ::1/128 trust\n"
+             "host all all 0.0.0.0/0 scram-sha-256", TRUST),
+            ("explicit trust rule", "host all postgres 127.0.0.1/32 trust",
+             TRUST),
+        ):
+            set_hba = psql(srv.port, f"SET hba = '{hba}'", "su_pw")
+            check(f"SET hba, {name}", set_hba.returncode, 0)
+            check(f"password set, {name}, pg without it",
+                  probe("127.0.0.1", srv.port, "127.0.0.1"), want)
+        check("RESET hba",
+              psql(srv.port, "RESET hba", "su_pw").returncode, 0)
+        expire = psql(srv.port,
+                      "ALTER ROLE postgres VALID UNTIL '2020-01-01'", "su_pw")
+        check("ALTER ROLE postgres VALID UNTIL", expire.returncode, 0)
+        check("password expired, psql with it",
+              psql(srv.port, "SELECT 1", "su_pw").returncode == 0, False)
+        srv.graceful_stop()
+        with open(os.path.join(srv.datadir, "pg_hba.conf"), "w") as conf:
+            conf.write("host all postgres 127.0.0.1/32 trust\n")
+        srv.start()
+        check("password expired, trust rule written, pg without it",
+              probe("127.0.0.1", srv.port, "127.0.0.1"), TRUST)
+        renew = psql(srv.port, "ALTER ROLE postgres VALID UNTIL 'infinity'")
+        check("ALTER ROLE postgres VALID UNTIL infinity", renew.returncode, 0)
+        check("RESET hba after the way back",
+              psql(srv.port, "RESET hba").returncode, 0)
+        check("password renewed, pg without it",
+              probe("127.0.0.1", srv.port, "127.0.0.1"), AUTH_REQUESTED)
+        check("password renewed, psql with it",
+              psql(srv.port, "SELECT 1", "su_pw").stdout.strip(), "1")
         reset = psql(srv.port, "ALTER ROLE postgres PASSWORD NULL", "su_pw")
         check("ALTER ROLE postgres PASSWORD NULL", reset.returncode, 0)
         check("password removed, pg",

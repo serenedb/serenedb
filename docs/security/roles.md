@@ -11,7 +11,7 @@ Roles are the identities of the access-control system. A role can own database o
 
 The concept of a role subsumes the classic notions of "user" and "group": a role with `LOGIN` behaves like a user, a role that is granted to other roles behaves like a group, and nothing stops one role from being both.
 
-Every server starts with one predefined role: the superuser `postgres`. It bypasses all permission checks and is always able to connect locally, so it cannot be locked out — use it to create the rest.
+Every server starts with one predefined role: the superuser `postgres`. It bypasses all permission checks and is always able to connect locally, with its password once it has one, so it cannot be locked out — use it to create the rest.
 
 ## Viewing roles
 

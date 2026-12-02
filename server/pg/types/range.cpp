@@ -25,6 +25,7 @@
 #include <absl/strings/match.h>
 
 #include <array>
+#include <duckdb/catalog/default/default_types.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
 
@@ -303,7 +304,8 @@ duckdb::LogicalType INT8RANGE() {
 
 duckdb::LogicalType NUMRANGE() {
   static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3))
+    ranges::RangeStorageType(
+      duckdb::DefaultTypeGenerator::PostgresNumericType())
       .WithAlias(std::string{kNumrangeAlias});
   return kType;
 }

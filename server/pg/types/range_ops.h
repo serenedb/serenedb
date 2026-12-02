@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
+#include <duckdb/common/hugeint.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/date.hpp>
@@ -106,7 +107,7 @@ struct Int8Range {
 };
 
 struct NumRange {
-  using Element = int64_t;
+  using Element = duckdb::hugeint_t;
   static constexpr std::string_view kName = kNumrangeAlias;
   static constexpr std::string_view kMultirangeName = kNummultirangeAlias;
   static constexpr bool kDiscrete = false;

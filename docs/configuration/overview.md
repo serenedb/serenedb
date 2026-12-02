@@ -450,6 +450,7 @@ Defaults for the CSV, Parquet, JSON, Arrow and Iceberg readers and writers.
 | `arrow_output_version` | Whether strings should be produced by SereneDB in Utf8View format instead of Utf8 | `VARCHAR` | `GLOBAL` | `1.0` |
 | `binary_as_string` | In Parquet files, interpret binary data as a string. | `BOOLEAN` | `SESSION` | `false` |
 | `copy_csv_header_default` | Whether COPY ... TO a CSV file writes a header line when HEADER is not specified. | `BOOLEAN` | `SESSION` | `off` |
+| `csv_sniff_rows_per_file` | How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048. Fewer rows make a scan of many small files faster; a row further down a file whose values or column count do not fit the scan's schema is then reported while the file is read instead of before. | `UBIGINT` | `SESSION` | `2048` |
 | `iceberg_default_format_version` | The Iceberg format version of a new table created without a `format-version` property: 2 or 3. | `UBIGINT` | `SESSION` | `2` |
 | `iceberg_equality_delete_fast_filter` | Use the fast path for Iceberg equality deletes on byte-comparable column types; other types, and every type when off, use the general path. | `BOOLEAN` | `GLOBAL` | `on` |
 | `iceberg_logging_post_body_truncate_limit` | Maximum number of characters of a REST catalog POST body included in Iceberg log messages; longer bodies end in `... (truncated)`. 0 omits the body. | `UBIGINT` | `SESSION` | `10000` |

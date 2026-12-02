@@ -51,6 +51,7 @@
 #include "catalog/catalog.h"
 #include "connector/common.h"
 #include "connector/functions/search.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/highlight/highlight_types.h"
 #include "connector/highlight/memory_index.h"
 #include "connector/offsets_collector.hpp"
@@ -82,9 +83,8 @@ class SortingOffsetTokenizer final
   }
 
   explicit SortingOffsetTokenizer(catalog::Tokenizer::TokenizerWrapper inner)
-    : _inner{std::move(inner)} {}
-
-  irs::TokenTraits Traits() const noexcept final { return {.offsets = true}; }
+    : TypedTokenizer{irs::TokenTraits{.offsets = true}},
+      _inner{std::move(inner)} {}
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -168,7 +168,8 @@ auto& EnsureField(duckdb::ClientContext& context,
   auto column_id = kStandaloneColumnId;
   catalog::Tokenizer::TokenizerWrapper wrapper;
   if (bind.IsStandalone()) {
-    wrapper = bind.dict_tokenizer->Acquire(context);
+    wrapper =
+      irs::analysis::TokenizerPool::Acquire(bind.dict_tokenizer, context);
   } else {
     wrapper =
       bind.tokenizers.Acquire(static_cast<irs::field_id>(bind.column_id))
@@ -305,7 +306,8 @@ int64_t EvalOptionalLimit(duckdb::ClientContext& context,
 
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
-  ColumnId column_id, const catalog::TokenizerRef& dict_tokenizer) {
+  ColumnId column_id,
+  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer) {
   static constexpr duckdb::idx_t kSyntheticTableIdx = 0;
   static constexpr duckdb::idx_t kSyntheticColumnIdx = 0;
 
@@ -336,7 +338,8 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
     SearchColumnInfo info;
     info.field_id = static_cast<irs::field_id>(column_id);
     info.logical_type = duckdb::LogicalType::VARCHAR;
-    info.tokenizer.analyzer = dict_tokenizer->Acquire(context);
+    info.tokenizer.analyzer =
+      irs::analysis::TokenizerPool::Acquire(dict_tokenizer, context);
     info.tokenizer.features = irs::IndexFeatures::Freq |
                               irs::IndexFeatures::Pos |
                               irs::IndexFeatures::Offs;
@@ -380,7 +383,8 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   }
 
   auto bind = duckdb::make_uniq<OffsetsBindData>();
-  bind->dict_tokenizer = dict->GetTokenizer();
+  bind->dict_tokenizer = BindDictionaryForCall(
+    context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
     context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;

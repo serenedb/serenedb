@@ -34,9 +34,11 @@
 #include <string>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
 #include "postings_cursor.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -1487,17 +1489,12 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
 }  // namespace
 namespace {
 
-class WhitespaceSyn final : public analysis::TypedTokenizer<WhitespaceSyn> {
+class WhitespaceSyn final
+  : public ::tests::MockTokenizer<
+      WhitespaceSyn, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace_syn";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>
@@ -1622,7 +1619,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   const auto layout = TokenLayout::TermsPosOffs;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1641,7 +1638,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   auto* by_column = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_value->InvertBlock(batch, runs));
@@ -1658,7 +1655,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     std::vector<duckdb::string_t> values;
     for (const auto& v : docs) {
@@ -1684,7 +1681,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   const auto layout = TokenLayout::TermsPos;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1704,7 +1701,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   auto* block = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(per_value->InvertBlock(batch, runs));
     };
@@ -1720,7 +1717,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(block->InvertBlock(batch, runs));
     };
@@ -1866,9 +1863,9 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 }
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
-  analysis::TokenizerConfig cfg;
+  analysis::TokenizerOptions cfg;
   cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = " "};
-  return analysis::CreateTokenizer(std::move(cfg), ::tests::Cache());
+  return ::tests::MakeBound(cfg);
 }
 
 TEST(InverterDictionaryTest, DensePositionsMatchFlat) {

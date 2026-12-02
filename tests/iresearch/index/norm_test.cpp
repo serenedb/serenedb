@@ -32,6 +32,8 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 #include "utils/write_helpers.hpp"
 
@@ -47,20 +49,15 @@ tests::Terms MakeByTerm(irs::field_id id, std::string_view value) {
   return {id, {std::string{value}}};
 }
 
-class Tokenizer : public irs::analysis::TypedTokenizer<Tokenizer> {
+class Tokenizer
+  : public tests::MockTokenizer<
+      Tokenizer, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "NormTestAnalyzer";
   }
 
   Tokenizer(size_t count, size_t stack) : _count{count}, _stack{stack} {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {

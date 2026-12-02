@@ -195,6 +195,26 @@ class ColCodecPathsTest : public TestBase {
         pos += take;
       }
     }
+    {
+      auto state = col.InitScan(r.Ctx());
+      std::vector<duckdb::Vector> kept;
+      kept.reserve((c.rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
+      for (uint64_t pos = 0; pos < c.rows; pos += STANDARD_VECTOR_SIZE) {
+        const auto take =
+          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
+        auto& out = kept.emplace_back(c.type, STANDARD_VECTOR_SIZE);
+        col.Scan(state, out, take);
+        out.Flatten(take);
+      }
+      for (size_t v = 0; v < kept.size(); ++v) {
+        const uint64_t pos = v * STANDARD_VECTOR_SIZE;
+        const auto take =
+          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
+        for (duckdb::idx_t k = 0; k < take; ++k) {
+          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, kept[v], k, pos + k));
+        }
+      }
+    }
     for (const uint64_t skip : {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
                                 uint64_t{c.rg_size + 100}}) {
       auto state = col.InitScan(r.Ctx());
@@ -316,7 +336,8 @@ class ColCodecPathsTest : public TestBase {
     }
     irs::ColumnReader::PointReader cursor{r, col};
     constexpr duckdb::idx_t kOffset = 5;
-    for (const uint64_t step : {uint64_t{1}, uint64_t{7}, uint64_t{97}}) {
+    for (const uint64_t step :
+         {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
       std::vector<irs::doc_id_t> batch;
       for (uint64_t g = step / 2; g < c.rows; g += step) {
         batch.push_back(static_cast<irs::doc_id_t>(g));
@@ -1014,7 +1035,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g);
      }},
     {"runs", NullRuns},
+    {"short runs", [](uint64_t g) { return g / 50 % 4 != 0; }},
     {"rare", Rare},
+    {"few", [](uint64_t g) { return g % 700 != 3; }},
     {"frequent", Periodic},
     {"a kind per vector",
      [&](uint64_t g) {
@@ -1038,7 +1061,9 @@ TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
        return at < 64 || (at >= 640 && at < 704) || irregular(g + 1);
      }},
     {"runs", [](uint64_t g) { return g / 211 % 2 == 0; }},
+    {"long runs", [](uint64_t g) { return g / 1500 % 2 == 0; }},
     {"rare", [](uint64_t g) { return g % 61 == 7; }},
+    {"few", [](uint64_t g) { return g % 700 == 0; }},
     {"frequent", [](uint64_t g) { return g % 13 != 5; }},
     {"a kind per vector",
      [&](uint64_t g) {

@@ -151,6 +151,7 @@ class ColumnReader {
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
+    duckdb::ValidityMask validity_spare;
     std::unique_ptr<VectorScratch> scanned;
     std::unique_ptr<ListScanState> list;
     struct Fetch {

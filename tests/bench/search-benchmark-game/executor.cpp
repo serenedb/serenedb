@@ -57,6 +57,7 @@
 
 #include "index_builder.h"
 #include "server/utils/wyhash.h"
+#include "test_resources.hpp"
 
 namespace bench {
 namespace {
@@ -153,7 +154,7 @@ Command ParseCommand(std::string_view name) {
 Executor::Executor(std::string_view path)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{})},
+      irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
                       duckdb::FileSystem::GetFileSystem(
                         ::irs::DuckDBEngine::Instance().instance()),
@@ -164,7 +165,7 @@ Executor::Executor(std::string_view path)
 Executor::Executor(tests::Reader reader)
   : _scorer{irs::BM25::Make(irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
-      irs::analysis::TextTokenizer::Options{})},
+      irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{std::move(reader)} {
   LoadSeeds();
 }

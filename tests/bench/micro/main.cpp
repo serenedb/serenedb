@@ -22,14 +22,23 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
+#include <duckdb/main/connection.hpp>
 #include <functional>
 #include <iresearch/utils/cpu_features.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "bench_module.h"
+#include "test_resources.hpp"
+
+duckdb::ClientContext& tests::EngineContext() {
+  static duckdb::Connection connection{
+    irs::DuckDBEngine::Instance().instance()};
+  return *connection.context;
+}
 
 namespace sdb::bench {
 namespace {

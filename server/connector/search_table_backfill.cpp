@@ -31,10 +31,13 @@
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
+#include <duckdb/common/vector/vector_writer.hpp>
 #include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <duckdb/planner/expression/bound_case_expression.hpp>
+#include <duckdb/planner/expression/bound_constant_expression.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -84,13 +87,11 @@ struct RowSource {
   std::vector<irs::field_id> copied;
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
   std::optional<duckdb::ExpressionExecutor> executor;
+  duckdb::DataChunk input;
+  duckdb::Vector visible{duckdb::LogicalType::BOOLEAN};
   duckdb::DataChunk added;
   duckdb::DataChunk written;
   duckdb::DataChunk run;
-  duckdb::SelectionVector evaluated{STANDARD_VECTOR_SIZE +
-                                    irs::doc_limits::kDocsSlack};
-  duckdb::DataChunk evaluated_rows;
-  duckdb::DataChunk evaluated_added;
 };
 
 struct ColumnPlan {
@@ -185,11 +186,14 @@ void InitRowSource(duckdb::ClientContext& context,
   }
   source.write_ids.insert(source.write_ids.end(), target.added_ids.begin(),
                           target.added_ids.end());
-  source.evaluated_rows.InitializeEmpty(types);
+  const auto visible = types.size();
+  auto input_types = types;
+  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
   duckdb::vector<duckdb::LogicalType> added_types;
   for (const auto& added : target.added) {
-    auto& expression = source.expressions.emplace_back(added->Copy());
+    auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(
       expression, [&](duckdb::BoundReferenceExpression& reference, auto&) {
@@ -197,12 +201,19 @@ void InitRowSource(duckdb::ClientContext& context,
                    duckdb::DConstants::INVALID_INDEX);
         reference.IndexMutable() = slots[reference.Index()];
       });
-    source.executor->AddExpression(*expression);
-    added_types.push_back(expression->GetReturnType());
-    types.push_back(expression->GetReturnType());
+    const auto type = expression->GetReturnType();
+    auto& guarded = source.expressions.emplace_back(
+      duckdb::make_uniq<duckdb::BoundCaseExpression>(
+        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+          duckdb::LogicalType::BOOLEAN, visible),
+        std::move(expression),
+        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+          duckdb::Value{type})));
+    source.executor->AddExpression(*guarded);
+    added_types.push_back(type);
+    types.push_back(type);
   }
   source.added.Initialize(allocator, added_types);
-  source.evaluated_added.Initialize(allocator, added_types);
   source.written.InitializeEmpty(types);
 }
 
@@ -223,35 +234,18 @@ void CopyLiveRows(irs::SegmentSession& trx, const irs::SegmentView& from,
   }
 }
 
-duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk,
-                             duckdb::idx_t evaluated) {
+duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
   if (!source.executor) {
     return chunk;
   }
-  source.added.Reset();
-  if (evaluated == chunk.size()) {
-    source.executor->Execute(chunk, source.added);
-  } else {
-    source.evaluated_rows.Slice(chunk, source.evaluated, evaluated);
-    source.evaluated_added.Reset();
-    source.executor->Execute(source.evaluated_rows, source.evaluated_added);
-    for (duckdb::idx_t i = 0; i < source.added.ColumnCount(); ++i) {
-      auto& to = source.added.data[i];
-      duckdb::FlatVector::ValidityMutable(to).SetAllInvalid(chunk.size());
-      for (duckdb::idx_t k = 0; k < evaluated;) {
-        auto j = k + 1;
-        while (j < evaluated && source.evaluated.get_index(j) ==
-                                  source.evaluated.get_index(j - 1) + 1) {
-          ++j;
-        }
-        duckdb::VectorOperations::Copy(source.evaluated_added.data[i], to, j, k,
-                                       source.evaluated.get_index(k));
-        k = j;
-      }
-    }
-    source.added.SetCardinality(chunk.size());
-  }
   const auto read = chunk.ColumnCount();
+  for (duckdb::idx_t i = 0; i < read; ++i) {
+    source.input.data[i].Reference(chunk.data[i]);
+  }
+  source.input.data[read].Reference(source.visible);
+  source.input.SetCardinality(chunk.size());
+  source.added.Reset();
+  source.executor->Execute(source.input, source.added);
   for (duckdb::idx_t i = 0; i < read; ++i) {
     source.written.data[i].Reference(chunk.data[i]);
   }
@@ -281,23 +275,18 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
     source.live, source.chunk,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
-      const auto first =
-        static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
-      duckdb::idx_t evaluated = chunk.size();
-      if (mask && live.empty()) {
-        evaluated = mask->FillLive(first, static_cast<uint32_t>(chunk.size()),
-                                   source.evaluated.data());
-      } else if (mask) {
-        evaluated = 0;
-        for (duckdb::idx_t i = 0; i < live.size(); ++i) {
-          if (!mask->Test(first + live[i])) {
-            source.evaluated.set_index(evaluated++, i);
-          }
+      if (source.executor) {
+        const auto first =
+          static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
+        auto flags =
+          duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
+        for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
+          flags.WriteValue(!mask ||
+                           !mask->Test(first + (live.empty() ? i : live[i])));
         }
       }
-      WriteChunkToSearchSink(sink, Rewritten(source, chunk, evaluated),
-                             source.write_ids, target.table_id, context,
-                             source.copied, index);
+      WriteChunkToSearchSink(sink, Rewritten(source, chunk), source.write_ids,
+                             target.table_id, context, source.copied, index);
       if (!source.copied.empty()) {
         SDB_ASSERT(trx);
         CopyLiveRows(*trx, sub, source.copied, row, chunk.size(), live);

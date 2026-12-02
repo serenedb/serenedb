@@ -113,7 +113,7 @@ size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
 
 constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
 constexpr duckdb::idx_t kMaxRangeBytes = duckdb::idx_t{1} << 23;
-constexpr duckdb::idx_t kLookupBytes = duckdb::RowLookup::STREAM_READ_BYTES;
+constexpr duckdb::idx_t kLookupBytes = duckdb::ROW_LOOKUP_BYTES;
 constexpr size_t kProbeBytes = size_t{1} << 16;
 constexpr size_t kNoPos = std::string_view::npos;
 

@@ -173,24 +173,6 @@ inline duckdb::unique_ptr<duckdb::QueryResult> FinishDrive(
   return result;
 }
 
-std::string_view StatementText(char type, std::string_view payload) {
-  if (type == PQ_MSG_QUERY) {
-    while (!payload.empty() && payload.back() == '\0') {
-      payload.remove_suffix(1);
-    }
-    return payload;
-  }
-  if (type != PQ_MSG_PARSE) {
-    return {};
-  }
-  const auto name_end = payload.find('\0');
-  if (name_end == std::string_view::npos) {
-    return {};
-  }
-  payload.remove_prefix(name_end + 1);
-  return payload.substr(0, payload.find('\0'));
-}
-
 // Parse/Bind/Describe/Execute/Close/Flush. An error in one of these arms
 // ignore-till-Sync; an error in simple Query (self-syncing) does not.
 inline bool IsExtended(char type) {
@@ -1316,6 +1298,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
+  _connection_ctx->ReportQuery(query);
   SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
   simple.Parse(query);
   if (simple.Empty()) {
@@ -1861,6 +1844,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   const std::string_view statement_name = payload.substr(0, name_end);
   const std::string_view query =
     payload.substr(name_end + 1, query_end - name_end - 1);
+  _connection_ctx->ReportQuery(query);
   payload.remove_prefix(query_end + 1);
   const auto num_params = absl::big_endian::Load16(payload.data());
   payload.remove_prefix(sizeof(uint16_t));
@@ -2207,6 +2191,7 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
                     ERR_MSG("unnamed prepared statement does not exist"));
   }
+  _connection_ctx->ReportQuery(statement.Text());
   // Aborted transaction block: reject the Bind (no BindComplete) unless the
   // bound statement is COMMIT/ROLLBACK.
   if (!_txn_state->GuardNotAborted(statement)) {
@@ -3057,7 +3042,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
     }
 
     _dispatch_consume = frame.recv_consume;
-    const auto reported = _connection_ctx->QueriesReported();
     try {
       switch (type) {
         case PQ_MSG_QUERY:
@@ -3106,12 +3090,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
           co_return {};
       }
     } catch (const std::exception& exception) {
-      if (_connection_ctx->QueriesReported() == reported) {
-        if (const auto text = StatementText(type, frame.payload);
-            !text.empty()) {
-          _connection_ctx->ReportQuery(text);
-        }
-      }
       discard = FunnelError(exception, type);
     }
     DrainNotices();

@@ -245,6 +245,7 @@ class HttpSession final
     // as an ErrorData result too, not an escaped exception.
     try {
       auto& conn = Connection();
+      _connection_ctx->ReportQuery(sql);
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
       co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});

@@ -534,7 +534,6 @@ void ConnectionContext::ReportIdle() {
 }
 
 void ConnectionContext::ReportQuery(std::string_view query) {
-  ++_queries_reported;
   const bool continues = std::exchange(_query_in_transaction, true);
   _progress->BeginQuery(
     query,

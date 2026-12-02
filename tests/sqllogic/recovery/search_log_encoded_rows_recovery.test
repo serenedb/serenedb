@@ -1,0 +1,329 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE ler (id BIGINT PRIMARY KEY, n BIGINT, body TEXT, tag TEXT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX ler_tag ON ler USING inverted (tag);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(1, 2000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(2001, 4000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(4001, 6000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(6001, 8000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(8001, 10000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(10001, 12000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(12001, 14000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(14001, 16000) s(i);
+
+
+query ok retry 40 backoff 250ms
+SELECT (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_segments') AS pieces,
+       (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_files') AS files;
+----
+pieces	files
+1	0
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(16001, 18000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(18001, 20000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(20001, 22000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(22001, 24000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(24001, 26000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(26001, 28000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(28001, 30000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(30001, 32000) s(i);
+
+
+query ok retry 40 backoff 250ms
+SELECT (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_segments') AS pieces,
+       (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_files') AS files;
+----
+pieces	files
+2	0
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(32001, 34000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(34001, 36000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(36001, 38000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(38001, 40000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(40001, 42000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(42001, 44000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(44001, 46000) s(i);
+
+
+statement ok
+INSERT INTO ler
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(46001, 48000) s(i);
+
+
+query ok retry 40 backoff 250ms
+SELECT (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_segments') AS pieces,
+       (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_files') AS files;
+----
+pieces	files
+3	0
+
+
+statement ok
+DELETE FROM ler WHERE id % 100 = 0;
+
+
+statement ok
+INSERT INTO ler VALUES (50000, 350000, 'late 50000', 'late');
+
+
+statement ok
+SET sdb_faults = 'search_log_chunks';
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE ler_chunks AS
+SELECT size FROM read_blob('${SDB_DATADIR:-/nonexistent-datadir}/snapshot');
+
+
+statement ok
+SET sdb_faults = '-search_log_chunks';
+
+
+statement ok
+UPDATE ler SET n = n + 1 WHERE id = 50000;
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT (SELECT size FROM read_blob('${SDB_DATADIR:-/nonexistent-datadir}/snapshot'))
+       < (SELECT size FROM ler_chunks) AS smaller;
+----
+smaller
+t
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, count(body) AS bodies,
+       count(*) FILTER (WHERE n IS DISTINCT FROM CASE WHEN id = 50000 THEN 350001 ELSE id * 7 END) AS bad_n,
+       count(*) FILTER (WHERE body IS DISTINCT FROM CASE WHEN id >= 50000 THEN 'late ' || id
+                                                         WHEN id % 5 = 1 THEN NULL
+                                                         ELSE 'body of the row number ' || id END) AS bad_body,
+       count(*) FILTER (WHERE tag IS DISTINCT FROM CASE WHEN id >= 50000 THEN 'late'
+                                                        ELSE 'tag' || (id % 10) END) AS bad_tag
+FROM ler;
+----
+rows	bodies	bad_n	bad_body	bad_tag
+47521	37921	0	0	0
+
+
+connection after_snapshot
+query
+SELECT id, n, body FROM ler
+WHERE id IN (1, 2, 100, 2048, 2049, 16000, 16001, 32001, 47999, 48000, 50000) ORDER BY id;
+----
+id	n	body
+1	7	NULL
+2	14	body of the row number 2
+2048	14336	body of the row number 2048
+2049	14343	body of the row number 2049
+16001	112007	NULL
+32001	224007	NULL
+47999	335993	body of the row number 47999
+50000	350001	late 50000
+
+
+connection after_snapshot
+query
+SELECT count(*) FROM ler_tag WHERE tag @@ 'tag3';
+----
+count
+4800
+
+
+connection after_snapshot
+statement ok
+INSERT INTO ler SELECT i, i * 7, 'late ' || i, 'late' FROM generate_series(60001, 60100) s(i);
+
+
+connection after_snapshot
+statement ok
+VACUUM (FLUSH_TABLE) ler;
+
+
+connection after_snapshot
+query
+SELECT value > 0 AS on_disk FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'ler') AND metric = 'num_files';
+----
+on_disk
+t
+
+
+connection after_snapshot
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_snapshot
+statement error connection closed
+SELECT 1;
+
+
+connection after_write_out
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, count(body) AS bodies,
+       count(*) FILTER (WHERE n IS DISTINCT FROM CASE WHEN id = 50000 THEN 350001 ELSE id * 7 END) AS bad_n,
+       count(*) FILTER (WHERE body IS DISTINCT FROM CASE WHEN id >= 50000 THEN 'late ' || id
+                                                         WHEN id % 5 = 1 THEN NULL
+                                                         ELSE 'body of the row number ' || id END) AS bad_body,
+       count(*) FILTER (WHERE tag IS DISTINCT FROM CASE WHEN id >= 50000 THEN 'late'
+                                                        ELSE 'tag' || (id % 10) END) AS bad_tag
+FROM ler;
+----
+rows	bodies	bad_n	bad_body	bad_tag
+47621	38021	0	0	0
+
+
+connection after_write_out
+query
+SELECT count(*) FROM ler_tag WHERE tag @@ 'tag3';
+----
+count
+4800
+
+
+connection after_write_out
+query
+SELECT count(*) FROM ler_tag WHERE tag @@ 'late';
+----
+count
+101

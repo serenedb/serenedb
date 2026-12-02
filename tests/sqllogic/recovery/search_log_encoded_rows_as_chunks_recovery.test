@@ -1,0 +1,126 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE lec (id BIGINT PRIMARY KEY, n BIGINT, body TEXT, tag TEXT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE INDEX lec_tag ON lec USING inverted (tag);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(1, 300) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(301, 600) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(601, 900) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(901, 1200) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(1201, 1500) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(1501, 1800) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(1801, 2100) s(i);
+
+
+statement ok
+INSERT INTO lec
+SELECT i, i * 7, CASE WHEN i % 5 = 1 THEN NULL ELSE 'body of the row number ' || i END, 'tag' || (i % 10)
+FROM generate_series(2101, 2400) s(i);
+
+
+query ok retry 40 backoff 250ms
+SELECT (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'lec') AND metric = 'num_segments') AS pieces,
+       (SELECT value FROM sdb_metrics WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'lec') AND metric = 'num_files') AS files;
+----
+pieces	files
+1	0
+
+
+statement ok
+DELETE FROM lec WHERE id % 100 = 0;
+
+
+statement ok
+SET sdb_faults = 'search_log_chunks';
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = '-search_log_chunks';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_chunks
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, count(body) AS bodies,
+       count(*) FILTER (WHERE n IS DISTINCT FROM id * 7) AS bad_n,
+       count(*) FILTER (WHERE body IS DISTINCT FROM CASE WHEN id % 5 = 1 THEN NULL
+                                                         ELSE 'body of the row number ' || id END) AS bad_body,
+       count(*) FILTER (WHERE tag IS DISTINCT FROM 'tag' || (id % 10)) AS bad_tag
+FROM lec;
+----
+rows	bodies	bad_n	bad_body	bad_tag
+2376	1896	0	0	0
+
+
+connection after_chunks
+query
+SELECT id, n, body FROM lec WHERE id IN (1, 2, 100, 2047, 2048, 2049, 2400) ORDER BY id;
+----
+id	n	body
+1	7	NULL
+2	14	body of the row number 2
+2047	14329	body of the row number 2047
+2048	14336	body of the row number 2048
+2049	14343	body of the row number 2049
+
+
+connection after_chunks
+query
+SELECT count(*) FROM lec_tag WHERE tag @@ 'tag3';
+----
+count
+240

@@ -51,7 +51,7 @@ void StoreReplay::Drop(std::span<const uint64_t> segments,
                id);
   }
   const auto kept = absl::c_find_if(_chunks, [&](const Chunk& chunk) {
-    return chunk.first + chunk.rows->size() > memory_below;
+    return chunk.first + chunk.size > memory_below;
   });
   _chunks.erase(_chunks.begin(), kept);
   SDB_ENSURE(_chunks.empty() || _chunks.front().first >= memory_below,
@@ -66,20 +66,49 @@ void StoreReplay::Add(const LoggedSegment& segment) {
   _segments[id].logged = segment;
 }
 
+bool StoreReplay::Extend(duckdb::Catalog& catalog, uint64_t first,
+                         uint64_t rows) {
+  _replayed = true;
+  SDB_ENSURE(first >= _memory_end, "the WAL appends rows at ", first,
+             ", below the end of the rows before them at ", _memory_end);
+  if (rows == 0) {
+    return false;
+  }
+  _catalog = &catalog;
+  _memory_end = first + rows;
+  return true;
+}
+
 void StoreReplay::Append(
   duckdb::Catalog& catalog, uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
   duckdb::unique_ptr<duckdb::DataChunk> rows) {
-  _replayed = true;
-  SDB_ENSURE(first >= _memory_end, "the WAL appends rows at ", first,
-             ", below the end of the rows before them at ", _memory_end);
-  if (rows->size() == 0) {
+  const uint64_t size = rows->size();
+  if (!Extend(catalog, first, size)) {
     return;
   }
-  _catalog = &catalog;
-  _memory_end = first + rows->size();
-  _chunks.push_back(
-    {.first = first, .rows = std::move(rows), .columns = std::move(columns)});
+  _chunks.push_back({.first = first,
+                     .size = size,
+                     .rows = std::move(rows),
+                     .columns = std::move(columns)});
+}
+
+void StoreReplay::Append(
+  duckdb::Catalog& catalog, uint64_t first,
+  std::shared_ptr<const std::vector<connector::ColumnId>> columns,
+  const ColumnRows& rows) {
+  if (!Extend(catalog, first, rows.rows)) {
+    return;
+  }
+  for (uint64_t offset = 0; offset < rows.rows;
+       offset += STANDARD_VECTOR_SIZE) {
+    _chunks.push_back(
+      {.first = first + offset,
+       .size = std::min<uint64_t>(rows.rows - offset, STANDARD_VECTOR_SIZE),
+       .encoded = rows.file,
+       .offset = offset,
+       .columns = columns});
+  }
 }
 
 void StoreReplay::Delete(uint64_t segment, const irs::DocumentMask& docs) {
@@ -103,7 +132,7 @@ void StoreReplay::DeleteMemory(uint64_t base, const irs::DocumentMask& docs) {
       }
       for (; it != _chunks.end() && it->first < to; ++it) {
         const auto begin = std::max(from, it->first);
-        const auto end = std::min(to, it->first + it->rows->size());
+        const auto end = std::min(to, it->first + it->size);
         if (begin < end) {
           it->deleted.AddRange(static_cast<irs::doc_id_t>(
                                  begin - it->first + irs::doc_limits::min()),
@@ -129,12 +158,12 @@ void StoreReplay::UpdateMemory(std::span<const irs::FieldPatch> patches) {
 std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
   _pieces.clear();
   const auto live = [](const Chunk& chunk) {
-    return chunk.deleted.Count() < chunk.rows->size();
+    return chunk.deleted.Count() < chunk.size;
   };
   uint64_t rows = 0;
   for (const auto& chunk : _chunks) {
     if (live(chunk)) {
-      rows += chunk.rows->size();
+      rows += chunk.size;
     }
   }
   const auto pieces =
@@ -150,13 +179,13 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
       continue;
     }
     if (!open || chunk.first != end || taken >= target ||
-        taken + chunk.rows->size() > irs::doc_limits::kMaxDocs) {
+        taken + chunk.size > irs::doc_limits::kMaxDocs) {
       open = &_pieces.emplace_back(Piece{.begin = i});
       taken = 0;
     }
     open->end = i + 1;
-    taken += chunk.rows->size();
-    end = chunk.first + chunk.rows->size();
+    taken += chunk.size;
+    end = chunk.first + chunk.size;
   }
   return _pieces;
 }
@@ -200,7 +229,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     irs::doc_id_t offset = 0;
     for (auto& chunk : chunks) {
       deleted.AddShifted(chunk.deleted, offset);
-      offset += static_cast<irs::doc_id_t>(chunk.rows->size());
+      offset += static_cast<irs::doc_id_t>(chunk.size);
     }
     std::vector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),

@@ -784,6 +784,25 @@ bool ColumnWriter::LayoutMatches(const ColumnReader& column) const noexcept {
          column.CompressionLevel() == _options.codec_params.compression_level;
 }
 
+const ColumnReader* ColumnWriter::BlocksToCopy(
+  const ColumnReader& column) const {
+  if (_options.distinct != DistinctStats::None) {
+    return nullptr;
+  }
+  const auto* elements =
+    _type.id() == duckdb::LogicalTypeId::ARRAY ? column.Child() : nullptr;
+  if (!elements) {
+    return LayoutMatches(column) ? &column : nullptr;
+  }
+  return !_deferred && column.Type() == _type &&
+             CopyableType(elements->Type()) &&
+             column.CompressionLevel() ==
+               _options.codec_params.compression_level &&
+             CopyableWithoutNulls(column) && CopyableWithoutNulls(*elements)
+           ? elements
+           : nullptr;
+}
+
 duckdb::CompressionType ColumnWriter::ForcedCodec() const {
   auto forced = _options.compression;
   if (forced == COMPRESSION_AUTO) {
@@ -867,6 +886,51 @@ bool ColumnWriter::ValidityCopyable(const ColumnReader& column, uint64_t first,
   return true;
 }
 
+bool ColumnWriter::BlockCopies(const ColumnReader& column,
+                               const ColumnReader& data, size_t block,
+                               duckdb::CompressionType forced) const noexcept {
+  const auto& meta = data.DataBlocks()[block];
+  if (!SelfContained(meta) || !InCodec(forced, meta)) {
+    return false;
+  }
+  if (&data != &column) {
+    return true;
+  }
+  const auto first = data.DataBlockFirstRow(block);
+  return ValidityCopyable(column, first, first + meta.tuple_count);
+}
+
+bool ColumnWriter::CopiesBlocks(const ColumnReader& column, uint64_t first,
+                                uint64_t count) const {
+  SDB_ASSERT(_staged_rows == 0 && count <= _rg_rows);
+  SDB_ASSERT(first + count <= column.RowCount());
+  if (count == 0) {
+    return true;
+  }
+  const auto* data = BlocksToCopy(column);
+  if (!data) {
+    return false;
+  }
+  const auto blocks = data->DataBlocks();
+  if (blocks.empty()) {
+    return false;
+  }
+  const uint64_t row_width =
+    data == &column ? 1 : duckdb::ArrayType::GetSize(_type);
+  const auto forced = ForcedCodec();
+  const auto end = (first + count) * row_width;
+  auto at = first * row_width;
+  for (auto block = data->Locate(at).block; at != end; ++block) {
+    if (block == blocks.size() || data->DataBlockFirstRow(block) != at ||
+        blocks[block].tuple_count > end - at ||
+        !BlockCopies(column, *data, block, forced)) {
+      return false;
+    }
+    at += blocks[block].tuple_count;
+  }
+  return true;
+}
+
 void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
                                 uint64_t first, uint64_t end) {
   if (_options.skip_validity) {
@@ -930,30 +994,18 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
     return true;
   }
 
-  const auto* elements =
-    _type.id() == duckdb::LogicalTypeId::ARRAY ? column.Child() : nullptr;
-  const bool layout_matches =
-    elements ? !_deferred && column.Type() == _type &&
-                 CopyableType(elements->Type()) &&
-                 column.CompressionLevel() ==
-                   _options.codec_params.compression_level &&
-                 CopyableWithoutNulls(column) && CopyableWithoutNulls(*elements)
-             : LayoutMatches(column);
-  const auto& data = elements ? *elements : column;
-  const auto blocks = data.DataBlocks();
-  if (!layout_matches || _options.distinct != DistinctStats::None ||
-      blocks.empty()) {
+  const auto* copied = BlocksToCopy(column);
+  if (!copied || copied->DataBlocks().empty()) {
     return DecodeRows(from, first, count, progress);
   }
+  const auto* elements = copied == &column ? nullptr : copied;
+  const auto& data = *copied;
+  const auto blocks = data.DataBlocks();
 
   const uint64_t row_width = elements ? duckdb::ArrayType::GetSize(_type) : 1;
   const auto forced = ForcedCodec();
   const auto copyable = [&](size_t block) {
-    const auto block_first = data.DataBlockFirstRow(block);
-    return SelfContained(blocks[block]) && InCodec(forced, blocks[block]) &&
-           (elements ||
-            ValidityCopyable(column, block_first,
-                             block_first + blocks[block].tuple_count));
+    return BlockCopies(column, data, block, forced);
   };
   const auto end = first + count;
   const auto first_value = first * row_width;

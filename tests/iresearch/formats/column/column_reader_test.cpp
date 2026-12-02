@@ -748,6 +748,218 @@ TEST_F(ColumnReaderTest, CopiedRowsReadBackLikeTheirSource) {
   }
 }
 
+TEST_F(ColumnReaderTest, RowsCopyAsBlocksExactlyWhenNoneIsDecoded) {
+  constexpr uint32_t kRgSize = 4096;
+  constexpr uint64_t kRows = 10000;
+  constexpr uint32_t kOneGroup = std::numeric_limits<uint32_t>::max();
+  struct Column {
+    irs::field_id id;
+    duckdb::LogicalType type;
+    duckdb::CompressionType compression;
+    std::function<duckdb::Value(uint64_t)> value_of;
+  };
+  const auto array =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::INTEGER, 3);
+  const auto list = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto triple = [](uint64_t g) {
+    const auto at = static_cast<int32_t>(g);
+    return duckdb::Value::ARRAY(
+      duckdb::LogicalType::INTEGER,
+      {duckdb::Value::INTEGER(at), duckdb::Value::INTEGER(at + 1),
+       duckdb::Value::INTEGER(at * 2)});
+  };
+  const std::vector<Column> columns = {
+    {.id = 1,
+     .type = duckdb::LogicalType::BIGINT,
+     .compression = COMPRESSION_BITPACKING,
+     .value_of =
+       [](uint64_t g) {
+         return duckdb::Value::BIGINT(static_cast<int64_t>(g * 3 % 1000));
+       }},
+    {.id = 2,
+     .type = duckdb::LogicalType::BIGINT,
+     .compression = COMPRESSION_AUTO,
+     .value_of =
+       [](uint64_t g) {
+         return g % 7 == 0 ? duckdb::Value{duckdb::LogicalType::BIGINT}
+                           : duckdb::Value::BIGINT(static_cast<int64_t>(g * 3));
+       }},
+    {.id = 3,
+     .type = duckdb::LogicalType::VARCHAR,
+     .compression = COMPRESSION_AUTO,
+     .value_of =
+       [](uint64_t g) {
+         return duckdb::Value{
+           absl::StrCat("a_value_longer_than_inline_", g % 37)};
+       }},
+    {.id = 4,
+     .type = duckdb::LogicalType::VARCHAR,
+     .compression = COMPRESSION_UNCOMPRESSED,
+     .value_of =
+       [](uint64_t g) {
+         return duckdb::Value{absl::StrCat("an_uncompressed_long_value_", g)};
+       }},
+    {.id = 5,
+     .type = array,
+     .compression = COMPRESSION_AUTO,
+     .value_of = triple},
+    {.id = 6,
+     .type = array,
+     .compression = COMPRESSION_AUTO,
+     .value_of =
+       [&](uint64_t g) {
+         return g % 9 == 0 ? duckdb::Value{array} : triple(g);
+       }},
+    {.id = 7,
+     .type = list,
+     .compression = COMPRESSION_AUTO,
+     .value_of =
+       [](uint64_t g) {
+         return duckdb::Value::LIST(
+           duckdb::LogicalType::BIGINT,
+           {duckdb::Value::BIGINT(static_cast<int64_t>(g)),
+            duckdb::Value::BIGINT(static_cast<int64_t>(g + 1))});
+       }},
+  };
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{Db(), dir.Tracker("src")};
+    for (const auto& c : columns) {
+      auto& cw =
+        w.OpenColumn(c.id, c.type,
+                     {.row_group_size = kRgSize, .compression = c.compression});
+      for (uint64_t pos = 0; pos < kRows;) {
+        const auto take =
+          std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+        duckdb::Vector v{c.type, STANDARD_VECTOR_SIZE};
+        for (duckdb::idx_t k = 0; k < take; ++k) {
+          v.SetValue(k, c.value_of(pos + k));
+        }
+        duckdb::FlatVector::SetSize(v, take);
+        cw.Append(v, take);
+        pos += take;
+      }
+    }
+    w.Commit(0);
+  }
+  irs::SegmentColumns src = irs::tests::OpenColReader(dir, "src");
+
+  struct Copy {
+    irs::field_id id;
+    irs::ColumnWriterOptions options;
+    uint64_t first;
+    uint64_t count;
+    bool blocks;
+  };
+  const std::vector<Copy> copies = {
+    {.id = 1, .options = {}, .first = 0, .count = kRows, .blocks = true},
+    {.id = 1, .options = {}, .first = 0, .count = 0, .blocks = true},
+    {.id = 1,
+     .options = {},
+     .first = kRgSize,
+     .count = kRgSize,
+     .blocks = true},
+    {.id = 1,
+     .options = {},
+     .first = 100,
+     .count = kRgSize - 100,
+     .blocks = false},
+    {.id = 1,
+     .options = {},
+     .first = 0,
+     .count = kRgSize - 100,
+     .blocks = false},
+    {.id = 1,
+     .options = {.compression = COMPRESSION_BITPACKING},
+     .first = 0,
+     .count = kRows,
+     .blocks = true},
+    {.id = 1,
+     .options = {.compression = COMPRESSION_UNCOMPRESSED},
+     .first = 0,
+     .count = kRows,
+     .blocks = false},
+    {.id = 1,
+     .options = {.distinct = irs::DistinctStats::Sampled},
+     .first = 0,
+     .count = kRows,
+     .blocks = false},
+    {.id = 1,
+     .options = {.codec_params = {.compression_level = 3}},
+     .first = 0,
+     .count = kRows,
+     .blocks = false},
+    {.id = 2, .options = {}, .first = 0, .count = kRows, .blocks = true},
+    {.id = 2,
+     .options = {.skip_validity = true},
+     .first = 0,
+     .count = kRows,
+     .blocks = false},
+    {.id = 3, .options = {}, .first = 0, .count = kRows, .blocks = true},
+    {.id = 4, .options = {}, .first = 0, .count = kRows, .blocks = false},
+    {.id = 5, .options = {}, .first = 0, .count = kRows, .blocks = true},
+    {.id = 6, .options = {}, .first = 0, .count = kRows, .blocks = false},
+    {.id = 7, .options = {}, .first = 0, .count = kRows, .blocks = false},
+  };
+  const auto check = [&](const irs::ColumnReader& source,
+                         irs::ReadContext& context, const Copy& copy,
+                         std::string_view name) {
+    irs::ColWriter w{Db(), dir.Tracker(name)};
+    auto options = copy.options;
+    options.row_group_size = kOneGroup;
+    auto& cw = w.OpenColumn(source.Id(), source.Type(), options);
+    EXPECT_EQ(copy.blocks, cw.CopiesBlocks(source, copy.first, copy.count));
+    irs::ColumnSource from{source, context};
+    ASSERT_TRUE(
+      cw.CopyRows(0, from, copy.first, copy.count, [] { return true; }));
+    EXPECT_EQ(copy.blocks, cw.StagedBytes() == 0);
+  };
+  for (size_t i = 0; i != copies.size(); ++i) {
+    const auto& copy = copies[i];
+    SCOPED_TRACE(absl::StrCat("copy ", i, " of column ", copy.id));
+    const auto* source = src.Column(copy.id);
+    ASSERT_NE(source, nullptr);
+    irs::ReadContext context{src};
+    check(*source, context, copy, absl::StrCat("dst", i));
+  }
+
+  const Copy whole{.id = 1, .first = 0, .count = kRows, .blocks = false};
+  {
+    SCOPED_TRACE("patched");
+    std::vector<uint64_t> rows{5, kRgSize + 1};
+    duckdb::Vector values{duckdb::LogicalType::BIGINT, rows.size()};
+    values.SetValue(0, duckdb::Value::BIGINT(-1));
+    values.SetValue(1, duckdb::Value::BIGINT(-2));
+    duckdb::FlatVector::SetSize(values, rows.size());
+    irs::ColumnPatch::Builder builder{duckdb::LogicalType::BIGINT};
+    builder.Add(rows, values);
+    const irs::PatchedColumnReader patched{*src.Column(1),
+                                           std::move(builder).Finish()};
+    irs::ReadContext context{src};
+    check(patched, context, whole, "patched");
+  }
+  {
+    SCOPED_TRACE("in memory");
+    irs::StagedColumn staged{.id = 1, .type = duckdb::LogicalType::BIGINT};
+    for (uint64_t first = 0; first < kRows; first += STANDARD_VECTOR_SIZE) {
+      const auto take =
+        std::min<duckdb::idx_t>(kRows - first, STANDARD_VECTOR_SIZE);
+      duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
+      for (duckdb::idx_t k = 0; k < take; ++k) {
+        data[k] = static_cast<int64_t>(first + k);
+      }
+      duckdb::FlatVector::SetSize(v, take);
+      staged.chunks.push_back(irs::WriteChunk{std::move(v), take});
+    }
+    const auto hot =
+      irs::HotColumnReader::Make(Db(), std::move(staged), nullptr);
+    ASSERT_EQ(hot->RowCount(), kRows);
+    irs::ReadContext context{Db()};
+    check(*hot, context, whole, "hot");
+  }
+}
+
 TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kRows = 3 * kRgSize;

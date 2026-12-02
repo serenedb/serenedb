@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -27,14 +28,20 @@
 #include <duckdb.hpp>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/common/allocator.hpp>
+#include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
+#include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
+#include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/formats/column/hot_column_reader.hpp>
+#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -48,6 +55,7 @@
 #include <vector>
 
 #include "catalog/log.h"
+#include "search/column_rows.h"
 #include "search/log_entry.h"
 #include "search/store_commit.h"
 #include "search/store_replay.h"
@@ -271,6 +279,246 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
                                 stream, sdb::catalog::BuildVersions().written);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
+}
+
+struct SourceColumn {
+  irs::field_id id = 0;
+  duckdb::LogicalType type;
+  duckdb::Value (*value_of)(uint64_t row) = nullptr;
+};
+
+duckdb::Value IdOf(uint64_t row) {
+  return row == 0 ? duckdb::Value{duckdb::LogicalType::BIGINT}
+                  : duckdb::Value::BIGINT(static_cast<int64_t>(row * 3));
+}
+
+duckdb::Value TextOf(uint64_t row) {
+  return row >= STANDARD_VECTOR_SIZE && row < 2 * STANDARD_VECTOR_SIZE
+           ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+           : duckdb::Value{absl::StrCat("the text of the row number ", row)};
+}
+
+duckdb::Value ListOf(uint64_t row) {
+  return duckdb::Value::LIST(
+    duckdb::LogicalType::BIGINT,
+    {duckdb::Value::BIGINT(static_cast<int64_t>(row)),
+     duckdb::Value::BIGINT(static_cast<int64_t>(row + 1))});
+}
+
+const std::vector<SourceColumn>& FlatColumns() {
+  static const std::vector<SourceColumn> kColumns{
+    {.id = 1, .type = duckdb::LogicalType::BIGINT, .value_of = &IdOf},
+    {.id = 2, .type = duckdb::LogicalType::VARCHAR, .value_of = &TextOf},
+  };
+  return kColumns;
+}
+
+struct EncodedSource {
+  EncodedSource(duckdb::DatabaseInstance& db, uint64_t rows,
+                std::span<const SourceColumn> columns = FlatColumns()) {
+    irs::FileTracker tracker{fs, "memory://source", "source"};
+    irs::ColWriter writer{db, tracker};
+    for (const auto& column : columns) {
+      auto& out = writer.OpenColumn(column.id, column.type);
+      for (uint64_t at = 0; at < rows;) {
+        const auto take =
+          std::min<duckdb::idx_t>(rows - at, STANDARD_VECTOR_SIZE);
+        duckdb::Vector values{column.type, STANDARD_VECTOR_SIZE};
+        for (duckdb::idx_t k = 0; k != take; ++k) {
+          values.SetValue(k, column.value_of(at + k));
+        }
+        duckdb::FlatVector::SetSize(values, take);
+        out.Append(values, take);
+        at += take;
+      }
+    }
+    writer.Commit(rows);
+    file = writer.TakeReader();
+  }
+
+  sdb::search::ColumnRows Copy(uint64_t rows) const {
+    return sdb::search::CopyColumnRows(*file, file->Columns(), rows);
+  }
+
+  duckdb::MemoryFileSystem fs;
+  std::shared_ptr<const irs::SegmentColumns> file;
+};
+
+LoggedRows Encoded(const EncodedSource& source, uint64_t rows) {
+  LoggedRows logged{
+    .first = 7, .columns = {1, 2}, .encoded = source.Copy(rows)};
+  EXPECT_EQ(logged.encoded.rows, rows);
+  return logged;
+}
+
+std::string EncodedRecord(LoggedRows rows) {
+  StoreDelta delta;
+  delta.rows.push_back(std::move(rows));
+  return PackedRecord(delta);
+}
+
+std::string EncodedRefusal(duckdb::ClientContext& context, std::string record) {
+  sdb::search::StoreReplay replay;
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+  duckdb::BinaryDeserializer object{stream};
+  object.Begin();
+  try {
+    sdb::search::ReplayStoreDelta(
+      context, &replay, &duckdb::Catalog::GetSystemCatalog(context), object,
+      stream, sdb::catalog::BuildVersions().written);
+  } catch (const irs::SqlException& e) {
+    return e.what();
+  }
+  return {};
+}
+
+TEST(SearchLogEntry, EncodedRowsAreReadBackAVectorAtATime) {
+  for (const uint64_t rows :
+       {uint64_t{1}, uint64_t{STANDARD_VECTOR_SIZE},
+        uint64_t{STANDARD_VECTOR_SIZE} + 1, uint64_t{5000}}) {
+    SCOPED_TRACE(rows);
+    duckdb::DuckDB db{nullptr};
+    duckdb::Connection connection{db};
+    auto& context = *connection.context;
+    const EncodedSource source{*db.instance, rows};
+    StoreDelta delta;
+    delta.rows.push_back(Encoded(source, rows));
+    auto record = PackedRecord(delta);
+    const auto& logged = delta.rows.front();
+    EXPECT_FALSE(logged.encoded.file);
+    ASSERT_TRUE(logged.staged.slots);
+    EXPECT_FALSE(irs::compression::IsPlain(logged.staged));
+
+    sdb::search::StoreReplay replay;
+    duckdb::MemoryStream stream{
+      reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+    duckdb::BinaryDeserializer object{stream};
+    object.Begin();
+    sdb::search::ReplayStoreDelta(
+      context, &replay, &duckdb::Catalog::GetSystemCatalog(context), object,
+      stream, sdb::catalog::BuildVersions().written);
+    object.End();
+    EXPECT_EQ(stream.GetPosition(), record.size());
+    absl::c_fill(record, '\0');
+    EXPECT_EQ(replay.MemoryEnd(), 7 + rows);
+
+    auto& pieces = replay.Cut();
+    ASSERT_EQ(pieces.size(), 1u);
+    const auto chunks = replay.Chunks(pieces.front());
+    ASSERT_EQ(chunks.size(),
+              (rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
+    const auto& file = *chunks.front().encoded;
+    sdb::search::RowsScan scan{file, {file.Column(1), file.Column(2)}};
+    for (size_t i = chunks.size(); i-- != 0;) {
+      const auto& chunk = chunks[i];
+      const auto offset = i * uint64_t{STANDARD_VECTOR_SIZE};
+      EXPECT_EQ(chunk.first, 7 + offset);
+      EXPECT_EQ(chunk.size,
+                std::min<uint64_t>(rows - offset, STANDARD_VECTOR_SIZE));
+      EXPECT_FALSE(chunk.rows);
+      EXPECT_EQ(chunk.encoded.get(), &file);
+      EXPECT_EQ(chunk.offset, offset);
+      EXPECT_EQ(*chunk.columns, (std::vector<sdb::connector::ColumnId>{1, 2}));
+      auto& decoded =
+        scan.Scan(chunk.offset, static_cast<duckdb::idx_t>(chunk.size));
+      ASSERT_EQ(decoded.size(), chunk.size);
+      for (duckdb::idx_t k = 0; k != decoded.size(); ++k) {
+        const auto row = offset + k;
+        ASSERT_TRUE(
+          duckdb::Value::NotDistinctFrom(IdOf(row), decoded.GetValue(0, k)))
+          << row;
+        ASSERT_TRUE(
+          duckdb::Value::NotDistinctFrom(TextOf(row), decoded.GetValue(1, k)))
+          << row;
+      }
+    }
+  }
+}
+
+TEST(SearchLogEntry, AReplayWithoutATableSkipsEncodedRows) {
+  duckdb::DuckDB db{nullptr};
+  duckdb::Connection connection{db};
+  const EncodedSource source{*db.instance, 3000};
+  auto record = EncodedRecord(Encoded(source, 3000));
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
+  duckdb::BinaryDeserializer object{stream};
+  object.Begin();
+  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
+                                stream, sdb::catalog::BuildVersions().written);
+  object.End();
+  EXPECT_EQ(stream.GetPosition(), record.size());
+}
+
+TEST(SearchLogEntry, ReplayRefusesEncodedRowsThatDoNotMatchTheirRecord) {
+  constexpr uint64_t kRows = 3000;
+  duckdb::DuckDB db{nullptr};
+  duckdb::Connection connection{db};
+  auto& context = *connection.context;
+  const EncodedSource source{*db.instance, kRows};
+  {
+    auto rows = Encoded(source, kRows);
+    rows.columns = {1, 3};
+    EXPECT_EQ(
+      EncodedRefusal(context, EncodedRecord(std::move(rows))),
+      "search WAL: encoded rows that hold other columns than their record "
+      "names");
+  }
+  {
+    auto rows = Encoded(source, kRows);
+    rows.columns = {1};
+    EXPECT_EQ(
+      EncodedRefusal(context, EncodedRecord(std::move(rows))),
+      "search WAL: encoded rows that hold other columns than their record "
+      "names");
+  }
+  {
+    auto rows = Encoded(source, kRows);
+    ++rows.encoded.rows;
+    EXPECT_EQ(EncodedRefusal(context, EncodedRecord(std::move(rows))),
+              "search WAL: encoded rows with a column of another length");
+  }
+  {
+    auto rows = Encoded(source, kRows);
+    ++rows.encoded.sizes.footer;
+    EXPECT_NE(EncodedRefusal(context, EncodedRecord(std::move(rows))), "");
+  }
+}
+
+TEST(SearchLogEntry, RowsAreEncodedOnlyWhenEveryColumnCopiesAsBlocks) {
+  constexpr uint64_t kRows = 3000;
+  duckdb::DuckDB db{nullptr};
+  const EncodedSource flat{*db.instance, kRows};
+  EXPECT_EQ(flat.Copy(kRows).rows, kRows);
+  EXPECT_EQ(flat.Copy(kRows + 1).rows, 0u);
+  EXPECT_EQ(sdb::search::CopyColumnRows(*flat.file, {}, kRows).rows, 0u);
+
+  const std::vector<SourceColumn> nested{
+    {.id = 1, .type = duckdb::LogicalType::BIGINT, .value_of = &IdOf},
+    {.id = 2,
+     .type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT),
+     .value_of = &ListOf},
+  };
+  const EncodedSource lists{*db.instance, kRows, nested};
+  EXPECT_EQ(lists.Copy(kRows).rows, 0u);
+
+  irs::StagedColumn staged{.id = 1, .type = duckdb::LogicalType::BIGINT};
+  for (uint64_t at = 0; at < kRows;) {
+    const auto take = std::min<duckdb::idx_t>(kRows - at, STANDARD_VECTOR_SIZE);
+    duckdb::Vector values{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+    for (duckdb::idx_t k = 0; k != take; ++k) {
+      values.SetValue(k, IdOf(at + k));
+    }
+    duckdb::FlatVector::SetSize(values, take);
+    staged.chunks.push_back(irs::WriteChunk{std::move(values), take});
+    at += take;
+  }
+  std::vector<std::unique_ptr<irs::ColumnReader>> columns;
+  columns.push_back(
+    irs::HotColumnReader::Make(*db.instance, std::move(staged), nullptr));
+  const irs::SegmentColumns hot{*db.instance, std::move(columns)};
+  EXPECT_EQ(sdb::search::CopyColumnRows(hot, hot.Columns(), kRows).rows, 0u);
 }
 
 constexpr auto kThisBuild = duckdb::StorageVersion::INVALID;

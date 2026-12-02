@@ -141,6 +141,9 @@ class ColumnWriter final {
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
+  bool CopiesBlocks(const ColumnReader& column, uint64_t first,
+                    uint64_t count) const;
+
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
 
@@ -166,9 +169,12 @@ class ColumnWriter final {
   }
 
   bool LayoutMatches(const ColumnReader& column) const noexcept;
+  const ColumnReader* BlocksToCopy(const ColumnReader& column) const;
   duckdb::CompressionType ForcedCodec() const;
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
+  bool BlockCopies(const ColumnReader& column, const ColumnReader& data,
+                   size_t block, duckdb::CompressionType forced) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
                  std::vector<ColumnBlockMeta>& sink);
   void CopyValidity(const ColumnReader& column, ReadContext& source,

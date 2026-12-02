@@ -662,6 +662,15 @@ std::shared_ptr<const StoreVersion> Store::SnapshotState(
 catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
+  bool encode = true;
+  SDB_IF_FAILURE("search_log_plain") { encode = false; }
+  SDB_IF_FAILURE("search_log_chunks") { encode = false; }
+  struct EncodedPiece {
+    size_t rows = 0;
+    const StoreEntry* entry = nullptr;
+    std::vector<const irs::ColumnReader*> columns;
+  };
+  std::vector<EncodedPiece> encoded;
   StoreDelta delta;
   for (const auto& entry : state.entries) {
     const auto deleted =
@@ -684,39 +693,37 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     }
     auto& rows = delta.rows.emplace_back(LoggedRows{.first = entry->first});
     std::vector<const irs::ColumnReader*> readers;
-    duckdb::vector<duckdb::LogicalType> types;
     for (const auto* column : entry->View().Columns()) {
       if (stored.contains(column->Id())) {
         readers.push_back(column);
         rows.columns.push_back(column->Id());
-        types.push_back(column->Type());
       }
+    }
+    if (encode && entry->segment->Columns().File()) {
+      encoded.emplace_back(delta.rows.size() - 1, entry.get(), readers);
     }
     rows.chunks = (uint64_t{entry->Docs()} + STANDARD_VECTOR_SIZE - 1) /
                   STANDARD_VECTOR_SIZE;
-    rows.scan = [entry, readers = std::move(readers),
-                 types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{entry->segment->Columns()};
-      std::vector<irs::ColumnReader::ScanState> scans;
-      scans.reserve(readers.size());
-      for (const auto* reader : readers) {
-        scans.push_back(reader->InitScan(ctx));
-      }
-      duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    rows.scan = [entry, readers = std::move(readers)](ChunkVisit visit) {
+      RowsScan scan{entry->segment->Columns(), readers};
       for (irs::doc_id_t first = 0; first < entry->Docs();) {
         const auto count =
           std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
-        chunk.Reset();
-        for (size_t i = 0; i < readers.size(); ++i) {
-          readers[i]->Scan(scans[i], chunk.data[i], count);
-        }
-        chunk.SetChildCardinality(count);
-        visit(chunk);
+        visit(scan.Scan(first, count));
         first += count;
       }
     };
   }
+  parallel(encoded.size(), [&](size_t i) {
+    const auto& piece = encoded[i];
+    auto& rows = delta.rows[piece.rows];
+    rows.encoded = CopyColumnRows(piece.entry->segment->Columns(),
+                                  piece.columns, piece.entry->Docs());
+    if (rows.encoded.rows != 0) {
+      rows.chunks = 0;
+      rows.scan = nullptr;
+    }
+  });
   PackDelta(delta, irs::compression::kFrameBytes, parallel);
   delta.manifest = state.manifest;
   return catalog::SearchRecord(_db_id, _id, delta);
@@ -1060,10 +1067,27 @@ irs::WrittenSegment Store::ReplayPiece(
     const auto sink = connector::MakeSearchTableInsertSink(
                         piece.session, *this, _replay.RowsCatalog(), context)
                         .sink;
+    const irs::SegmentColumns* scanned = nullptr;
+    std::optional<RowsScan> scan;
     for (const auto& chunk : chunks) {
-      connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns, _id,
-                                        context);
-      rows += chunk.rows->size();
+      rows += chunk.size;
+      if (chunk.rows) {
+        connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns,
+                                          _id, context);
+        continue;
+      }
+      if (scanned != chunk.encoded.get()) {
+        scanned = chunk.encoded.get();
+        std::vector<const irs::ColumnReader*> columns;
+        columns.reserve(chunk.columns->size());
+        for (const auto id : *chunk.columns) {
+          columns.push_back(scanned->Column(id));
+        }
+        scan.emplace(*scanned, std::move(columns));
+      }
+      connector::WriteChunkToSearchSink(
+        *sink, scan->Scan(chunk.offset, static_cast<duckdb::idx_t>(chunk.size)),
+        *chunk.columns, _id, context);
     }
   }
   const auto docs = piece.session.Writer() ? piece.session.Writer()->Docs() : 0;

@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         engine.cpp
         hot_keys.cpp
+        column_rows.cpp
         compaction_claims.cpp
         log_entry.cpp
         store.cpp

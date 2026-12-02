@@ -218,9 +218,14 @@ void PackBlobs(std::span<LoggedRows* const> runs,
   if (blobs == 0) {
     return;
   }
-  std::deque<message::FrameStream> raws;
+  std::deque<message::FrameStream> streams;
+  std::vector<const message::FrameStream*> raws(blobs);
   for (size_t i = 0; i != blobs; ++i) {
-    auto& raw = raws.emplace_back(frame_bytes);
+    if (i < runs.size() && runs[i]->encoded.rows != 0) {
+      continue;
+    }
+    auto& raw = streams.emplace_back(frame_bytes);
+    raws[i] = &raw;
     duckdb::BinarySerializer serializer{raw};
     if (i < runs.size()) {
       WriteChunks(serializer, *runs[i]);
@@ -233,20 +238,28 @@ void PackBlobs(std::span<LoggedRows* const> runs,
   auto staged = irs::compression::Compress(
     irs::compression::kZstd1, frame_bytes, blobs,
     [&](size_t i, irs::compression::FrameVisitor visit) {
-      raws[i].ForEachFrame(visit);
+      if (raws[i]) {
+        raws[i]->ForEachFrame(visit);
+        return;
+      }
+      const auto image = Image(runs[i]->encoded);
+      for (size_t at = 0; at < image.size(); at += frame_bytes) {
+        visit(image.substr(at, frame_bytes));
+      }
     },
     parallel);
   for (size_t i = 0; i != blobs; ++i) {
-    if (!irs::compression::Pays(staged[i])) {
+    if (raws[i] && !irs::compression::Pays(staged[i])) {
       irs::compression::KeepPlain(staged[i],
                                   [&](irs::compression::FrameVisitor visit) {
-                                    raws[i].ForEachFrame(visit);
+                                    raws[i]->ForEachFrame(visit);
                                   });
     }
   }
   for (size_t i = 0; i != runs.size(); ++i) {
     runs[i]->staged = std::move(staged[i]);
     runs[i]->scan = nullptr;
+    runs[i]->encoded.file.reset();
   }
   for (size_t j = 0; j != values.size(); ++j) {
     *values[j].staged = std::make_shared<const irs::compression::Compressed>(
@@ -261,6 +274,17 @@ void WriteRows(duckdb::BinarySerializer& run, catalog::RecordBuffer& out,
                 [&](duckdb::BinarySerializer::List& columns, duckdb::idx_t c) {
                   columns.WriteElement<uint64_t>(rows.columns[c]);
                 });
+  if (rows.encoded.rows != 0) {
+    SDB_ASSERT(rows.staged.slots && !irs::compression::IsPlain(rows.staged));
+    run.WriteObject(104, "encoded", [&](duckdb::BinarySerializer& encoded) {
+      encoded.WriteProperty<uint64_t>(100, "rows", rows.encoded.rows);
+      encoded.WriteProperty<uint32_t>(101, "footer", rows.encoded.sizes.footer);
+      encoded.WriteObject(102, "file", [&](duckdb::BinarySerializer& file) {
+        irs::compression::WritePacked(file, rows.staged);
+      });
+    });
+    return;
+  }
   if (rows.staged.slots) {
     WriteStaged(run, out, {.field = 102, .tag = "chunks"},
                 {.field = 103, .tag = "packed_chunks"}, rows.staged);
@@ -311,10 +335,20 @@ class RowsReader {
     if (plain) {
       return;
     }
-    object.ReadObject(
+    const auto chunks = object.ReadOptionalObject(
       103, "packed_chunks", [&](duckdb::BinaryDeserializer& packed) {
         run.packed = irs::compression::ReadPacked(packed, _stream);
       });
+    if (!chunks) {
+      run.encoded = true;
+      object.ReadObject(104, "encoded", [&](duckdb::BinaryDeserializer& rows) {
+        run.rows = rows.ReadProperty<uint64_t>(100, "rows");
+        run.footer = rows.ReadProperty<uint32_t>(101, "footer");
+        rows.ReadObject(102, "file", [&](duckdb::BinaryDeserializer& file) {
+          run.packed = irs::compression::ReadPacked(file, _stream);
+        });
+      });
+    }
     if (!_replay) {
       return;
     }
@@ -335,6 +369,10 @@ class RowsReader {
     });
     for (size_t i = 0; i != _pending.size(); ++i) {
       const auto& run = _pending[i];
+      if (run.encoded) {
+        AppendEncoded(run, std::move(raw[i]));
+        continue;
+      }
       auto row = run.first;
       duckdb::MemoryStream stream{raw[i].get(), run.packed.frames.raw_bytes};
       duckdb::BinaryDeserializer deserializer{stream};
@@ -355,6 +393,9 @@ class RowsReader {
     uint64_t first = 0;
     std::shared_ptr<std::vector<connector::ColumnId>> columns;
     irs::compression::Packed packed;
+    bool encoded = false;
+    uint64_t rows = 0;
+    uint32_t footer = 0;
   };
 
   void Append(uint64_t& row,
@@ -363,6 +404,25 @@ class RowsReader {
     const auto size = chunk->size();
     _replay->Append(*_catalog, row, columns, std::move(chunk));
     row += size;
+  }
+
+  void AppendEncoded(const Run& run, std::unique_ptr<irs::byte_type[]> image) {
+    const auto rows = OpenColumnRows(
+      *_context.db, std::move(image),
+      {.file = run.packed.frames.raw_bytes, .footer = run.footer}, run.rows);
+    const auto& file = *rows.file;
+    if (file.Columns().size() != run.columns->size() ||
+        !absl::c_all_of(*run.columns, [&](connector::ColumnId id) {
+          return file.HasColumn(id);
+        })) {
+      Corrupted("encoded rows that hold other columns than their record names");
+    }
+    for (const auto* column : file.Columns()) {
+      if (column->RowCount() != run.rows) {
+        Corrupted("encoded rows with a column of another length");
+      }
+    }
+    _replay->Append(*_catalog, run.first, run.columns, rows);
   }
 
   duckdb::ClientContext& _context;

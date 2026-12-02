@@ -40,6 +40,7 @@
 
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
+#include "search/column_rows.h"
 #include "search/store_version.h"
 
 namespace sdb::search {
@@ -73,6 +74,7 @@ struct LoggedRows {
   std::vector<connector::ColumnId> columns;
   size_t chunks = 0;
   absl::AnyInvocable<void(ChunkVisit visit) const> scan;
+  ColumnRows encoded;
   irs::compression::Compressed staged;
 };
 

@@ -1,0 +1,36 @@
+statement error
+SET s3_url_style = NULL;
+----
+db error: ERROR: s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL
+
+
+statement error
+SET iceberg_default_format_version = NULL;
+----
+db error: ERROR: 'iceberg_default_format_version' must be 2 or 3, got NULL
+
+
+statement error
+SET pg_pool_acquire_mode = NULL;
+----
+db error: ERROR: Invalid acquire mode 'NULL': expected 'force', 'wait' or 'try'
+
+
+statement error
+SET pg_pool_acquire_mode = 'sometimes';
+----
+db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
+
+
+statement error
+SET ch_pool_acquire_mode = 'sometimes';
+----
+db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
+
+
+query
+SELECT current_setting('s3_url_style') AS url_style, current_setting('iceberg_default_format_version') AS iceberg,
+       current_setting('pg_pool_acquire_mode') AS pg_mode, current_setting('ch_pool_acquire_mode') AS ch_mode;
+----
+url_style	iceberg	pg_mode	ch_mode
+vhost	2	force	force

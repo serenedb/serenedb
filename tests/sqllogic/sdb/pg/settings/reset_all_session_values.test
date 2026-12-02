@@ -68,3 +68,76 @@ SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
 x
 1
 2
+
+
+statement ok
+CREATE ROLE rasv_alias LOGIN PASSWORD 'rasv';
+
+
+statement ok
+ALTER ROLE rasv_alias SET null_order = 'nulls_first';
+
+
+statement ok
+ALTER ROLE rasv_alias SET streaming_buffer_size = '1MB';
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+SET SESSION null_order = 'nulls_last';
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+RESET ALL;
+
+
+connection rasv user=rasv_alias password=rasv
+query
+SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
+----
+x
+NULL
+1
+2
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+SET streaming_buffer_size = '2MB';
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+RESET streaming_buffer_size;
+
+
+connection rasv user=rasv_alias password=rasv
+query
+SELECT current_setting('max_streaming_buffer_size') AS size;
+----
+size
+976.5 KiB
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+SET max_streaming_buffer_size = '2MB';
+
+
+connection rasv user=rasv_alias password=rasv
+statement ok
+RESET max_streaming_buffer_size;
+
+
+connection rasv user=rasv_alias password=rasv
+query
+SELECT current_setting('max_streaming_buffer_size') AS size;
+----
+size
+976.5 KiB
+
+
+connection default
+statement ok
+DROP ROLE rasv_alias;

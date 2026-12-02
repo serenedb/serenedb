@@ -73,7 +73,6 @@
 #include "icu-datefunc.hpp"
 #include "icu-helpers.hpp"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/datetime_text.h"
 #include "pg/integer_text.h"
 #include "pg/types/char.h"
 #include "pg/types/geometric.h"

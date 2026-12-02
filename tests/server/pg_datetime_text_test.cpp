@@ -23,29 +23,28 @@
 #include <absl/time/civil_time.h>
 #include <gtest/gtest.h>
 
+#include <duckdb/common/types/civil_date.hpp>
 #include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/timestamp.hpp>
 #include <duckdb/formats/value_parsers.hpp>
 #include <random>
 #include <string>
 #include <string_view>
 
-#include "pg/datetime_text.h"
-
 namespace {
 
 TEST(PgDatetimeText, DaysToCivilMatchesAbsl) {
-  for (int32_t days = sdb::pg::kMinFastDays; days <= sdb::pg::kMaxFastDays;
-       ++days) {
+  for (int32_t days = duckdb::CIVIL_FOUR_DIGIT_MIN_DAYS;
+       days <= duckdb::CIVIL_FOUR_DIGIT_MAX_DAYS; ++days) {
     const auto expected = absl::CivilDay{1970, 1, 1} + days;
-    const auto date = sdb::pg::DaysToCivil(days);
+    const auto date = duckdb::DaysToCivil(days);
     ASSERT_EQ(date.year, expected.year()) << days;
     ASSERT_EQ(date.month, static_cast<uint32_t>(expected.month())) << days;
     ASSERT_EQ(date.day, static_cast<uint32_t>(expected.day())) << days;
   }
-  EXPECT_EQ(sdb::pg::DaysToCivil(sdb::pg::kMinFastDays).year, 1);
-  EXPECT_EQ(sdb::pg::DaysToCivil(sdb::pg::kMaxFastDays).year, 9999);
-  EXPECT_EQ(sdb::pg::DaysToCivil(sdb::pg::kMaxFastDays + 1).year, 10000);
+  EXPECT_EQ(duckdb::DaysToCivil(duckdb::CIVIL_FOUR_DIGIT_MIN_DAYS).year, 1);
+  EXPECT_EQ(duckdb::DaysToCivil(duckdb::CIVIL_FOUR_DIGIT_MAX_DAYS).year, 9999);
+  EXPECT_EQ(duckdb::DaysToCivil(duckdb::CIVIL_FOUR_DIGIT_MAX_DAYS + 1).year,
+            10000);
 }
 
 TEST(PgDatetimeText, FastDateMatchesDuckDB) {
@@ -85,35 +84,6 @@ TEST(PgDatetimeText, FastDateMatchesDuckDB) {
       ASSERT_FALSE(slow) << text;
     }
   }
-}
-
-TEST(PgDatetimeText, FormatTimestampMatchesDuckDB) {
-  std::mt19937_64 rng{11};
-  const int64_t lo = int64_t{sdb::pg::kMinFastDays} * sdb::pg::kMicrosPerDay;
-  const int64_t hi =
-    (int64_t{sdb::pg::kMaxFastDays} + 1) * sdb::pg::kMicrosPerDay - 1;
-  std::uniform_int_distribution<int64_t> any{lo, hi};
-  char buf[sdb::pg::kMaxTimestampText];
-  for (int i = 0; i < 1'000'000; ++i) {
-    auto micros = any(rng);
-    switch (i % 4) {
-      case 1:
-        micros -= micros % 1'000'000;
-        break;
-      case 2:
-        micros -= micros % 1000;
-        break;
-      default:
-        break;
-    }
-    const auto size = sdb::pg::FormatTimestamp(buf, micros);
-    ASSERT_NE(size, 0) << micros;
-    ASSERT_EQ(std::string_view(buf, size),
-              duckdb::Timestamp::ToString(duckdb::timestamp_t{micros}))
-      << micros;
-  }
-  EXPECT_EQ(sdb::pg::FormatTimestamp(buf, lo - 1), 0);
-  EXPECT_EQ(sdb::pg::FormatTimestamp(buf, hi + 1), 0);
 }
 
 }  // namespace

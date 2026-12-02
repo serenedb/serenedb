@@ -44,6 +44,7 @@
 #include <duckdb/common/operator/string_cast.hpp>
 #include <duckdb/common/types/bit.hpp>
 #include <duckdb/common/types/cast_helpers.hpp>
+#include <duckdb/common/types/civil_date.hpp>
 #include <duckdb/common/types/hugeint.hpp>
 #include <duckdb/common/types/string_heap.hpp>
 #include <duckdb/common/types/time.hpp>
@@ -69,7 +70,6 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
 #include "pg/connection_context.h"
-#include "pg/datetime_text.h"
 #include "pg/types/char.h"
 #include "pg/types/float.h"
 #include "pg/types/geometric.h"
@@ -1076,8 +1076,8 @@ struct TimestampTextCore {
   static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       Value timestamp) {
-    char buf[kMaxTimestampText];
-    if (const auto size = FormatTimestamp(buf, timestamp.value)) {
+    char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
+    if (const auto size = duckdb::FormatCivilMicros(buf, timestamp.value)) {
       WithWrapIfNested<InContainer>(ctx, true, [&] {
         WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
       });
@@ -1184,10 +1184,10 @@ inline constexpr uint32_t kTimestampTextBound = 64;
 size_t RenderLocalTimestamp(char* buf, int64_t utc_us, int32_t offset_secs) {
   int64_t days = 0;
   int64_t time = 0;
-  SplitDays<kMicrosPerDay>(utc_us, int64_t{offset_secs} * 1'000'000, days,
-                           time);
-  if (const auto size =
-        FormatTimestampParts<6>(buf, days, static_cast<uint64_t>(time))) {
+  duckdb::SplitCivilDays<duckdb::CIVIL_MICROS_PER_DAY>(
+    utc_us, int64_t{offset_secs} * 1'000'000, days, time);
+  if (const auto size = duckdb::FormatCivilTimestamp<6>(
+        buf, days, static_cast<uint64_t>(time))) {
     return size;
   }
   const auto text =
@@ -1215,8 +1215,8 @@ struct TimestampTzTextCore {
       });
       return;
     }
-    char buf[kMaxTimestampText];
-    if (const auto size = FormatTimestamp(buf, ts.value)) {
+    char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
+    if (const auto size = duckdb::FormatCivilMicros(buf, ts.value)) {
       WithWrapIfNested<InContainer>(ctx, true, [&] {
         WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
         WriteText<kCopyDelim>(ctx, "+00");
@@ -1234,7 +1234,7 @@ struct TimestampTzTextCore {
 };
 
 IRS_FORCE_INLINE size_t RenderTimestampText(char* buf, int64_t micros) {
-  if (const auto size = FormatTimestamp(buf, micros)) {
+  if (const auto size = duckdb::FormatCivilMicros(buf, micros)) {
     return size;
   }
   const auto text = duckdb::Timestamp::ToString(duckdb::timestamp_t{micros});
@@ -1293,11 +1293,11 @@ struct TimestampTzNsTextCore {
       const auto offset_secs = SessionOffsetSeconds(ctx, tz.value / 1'000);
       int64_t days = 0;
       int64_t time = 0;
-      SplitDays<kNanosPerDay>(tz.value, int64_t{offset_secs} * 1'000'000'000,
-                              days, time);
-      char buf[kMaxTimestampNsText];
-      if (const auto size =
-            FormatTimestampParts<9>(buf, days, static_cast<uint64_t>(time))) {
+      duckdb::SplitCivilDays<duckdb::CIVIL_NANOS_PER_DAY>(
+        tz.value, int64_t{offset_secs} * 1'000'000'000, days, time);
+      char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
+      if (const auto size = duckdb::FormatCivilTimestamp<9>(
+            buf, days, static_cast<uint64_t>(time))) {
         WithWrapIfNested<InContainer>(ctx, true, [&] {
           WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
           WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
@@ -1432,8 +1432,9 @@ struct DateTextCore {
       std::memcpy(buf, "-infinity", 9);
       return 9;
     }
-    if (date.days >= kMinFastDays && date.days <= kMaxFastDays) {
-      return FormatDate(buf, date.days);
+    if (date.days >= duckdb::CIVIL_FOUR_DIGIT_MIN_DAYS &&
+        date.days <= duckdb::CIVIL_FOUR_DIGIT_MAX_DAYS) {
+      return duckdb::FormatCivilDate(buf, date.days);
     }
     // TODO(mkornaukhov) support BC date and add some validation for dates
     // Format is "%04d-%02d-%02d"

@@ -711,7 +711,7 @@ std::vector<QueryResult> ExecuteAllQueries(
       return std::tie(b.score, a.doc) < std::tie(a.score, b.doc);
     });
     for (const auto& [score, doc_id, segment_idx] : hits) {
-      auto idx = doc_id;
+      const auto idx = static_cast<size_t>(doc_id);
       if (idx >= id_map.size()) {
         ADD_FAILURE() << label << " doc_id=" << doc_id << " score=" << score
                       << " out of range";

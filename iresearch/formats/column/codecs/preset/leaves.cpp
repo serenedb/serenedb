@@ -629,8 +629,9 @@ void PutBins(ByteCoder coder, std::span<const Bin> bins,
   }
   if (page != 0 && !uniform) {
     std::vector<uint64_t> bits(PageCount(latents.size(), page));
+    const auto shift = std::countr_zero(page);
     for (size_t i = 0; i < latents.size(); ++i) {
-      bits[i / page] += bins[ids[i]].width;
+      bits[i >> shift] += bins[ids[i]].width;
     }
     PutSteps(bits, out);
   }
@@ -2150,6 +2151,29 @@ void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
       EncodePatched(latents, out);
       break;
   }
+}
+
+size_t BitpackLeafBytes(std::span<const uint64_t> latents) {
+  const auto varint = [](uint64_t v) {
+    return v < 0x80 ? size_t{1} : (std::bit_width(v) + 6) / 7;
+  };
+  size_t bytes = 1 + varint(latents.size());
+  if (latents.empty()) {
+    return bytes;
+  }
+  const auto min = *std::ranges::min_element(latents);
+  const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
+  bytes += varint(min) + minis + 1 + kPadding;
+  uint64_t top = 0;
+  for (size_t m = 0; m < minis; ++m) {
+    const auto begin = m * kMiniblock;
+    const auto n = std::min<size_t>(kMiniblock, latents.size() - begin);
+    const auto [lo, hi] = std::ranges::minmax(latents.subspan(begin, n));
+    top = std::max(top, lo - min);
+    bytes +=
+      duckdb::BitpackingPrimitives::GetRequiredSize(n, PackedWidth(hi - lo));
+  }
+  return bytes + (minis * BitWidth(top) + 7) / 8;
 }
 
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,

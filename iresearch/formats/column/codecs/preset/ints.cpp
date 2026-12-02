@@ -265,8 +265,9 @@ std::string PutDelta(std::span<const int64_t> values,
   out.push_back(log);
   if (log != 0) {
     std::vector<uint64_t> sums(PageCount(n, page) - 1);
+    const auto shift = std::countr_zero(page);
     for (size_t i = 0; i < sums.size() * page; ++i) {
-      sums[i / page] += static_cast<uint64_t>(UnZigZag(latents[i])) * gcd;
+      sums[i >> shift] += static_cast<uint64_t>(UnZigZag(latents[i])) * gcd;
     }
     PutSteps(sums, out);
   }
@@ -358,8 +359,9 @@ void PutRle(std::span<const int64_t> values, const Plan& plan, Block& b) {
   b.bytes.push_back(log);
   if (log != 0) {
     std::vector<uint64_t> rows(PageCount(runs.size(), page) - 1);
+    const auto shift = std::countr_zero(page);
     for (size_t i = 0; i < rows.size() * page; ++i) {
-      rows[i / page] += lengths[i] + 1;
+      rows[i >> shift] += lengths[i] + 1;
     }
     PutSteps(rows, b.bytes);
   }
@@ -595,15 +597,16 @@ void PutLookback(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<uint64_t> distances(n);
   std::vector<int64_t> literals;
   std::vector<uint64_t> counts(log == 0 ? 0 : PageCount(n, page) - 1);
+  const auto shift = log == 0 ? 0 : std::countr_zero(page);
   for (uint64_t i = 0; i < n; ++i) {
-    const auto start = log == 0 ? 0 : i / page * page;
+    const auto start = log == 0 ? 0 : i >> shift << shift;
     const auto last = recent.Swap(values[i], static_cast<uint32_t>(i));
     if (last != Recent::kMissing && last >= start && i - last <= kWindow) {
       distances[i] = i - last;
     } else {
       literals.push_back(values[i]);
-      if (log != 0 && i / page < counts.size()) {
-        ++counts[i / page];
+      if (log != 0 && (i >> shift) < counts.size()) {
+        ++counts[i >> shift];
       }
     }
   }
@@ -982,17 +985,21 @@ Seq EstimateSeq(std::span<const int64_t> w, AutoScratch& s) {
   q.fo.count = static_cast<double>(m);
   q.fo.bp = static_cast<double>(BitpackSize(lows, highs, m));
   q.fo.width = bits / q.fo.count;
+  const auto scaled = [&](int64_t v) {
+    const auto x = static_cast<uint64_t>(v) - base;
+    return g == 1 ? x : x / g;
+  };
   {
     Histogram hist{};
     for (const auto v : w) {
-      ++hist[std::bit_width((static_cast<uint64_t>(v) - base) / g)];
+      ++hist[std::bit_width(scaled(v))];
     }
     FitPatched(hist, q.fo);
   }
   const auto k = std::min(m, kSampleSize);
   auto sample = Fill(s.sample, k);
   for (size_t i = 0; i < k; ++i) {
-    sample[i] = (static_cast<uint64_t>(w[SampleAt(i, m / k)]) - base) / g;
+    sample[i] = scaled(w[SampleAt(i, m / k)]);
   }
   q.fo.bins = SampledBins(sample, m, lows.first(minis), highs.first(minis));
   const auto d = m - 1;
@@ -1001,9 +1008,9 @@ Seq EstimateSeq(std::span<const int64_t> w, AutoScratch& s) {
     return q;
   }
   const auto delta = [&](size_t j) {
-    return ZigZag(static_cast<int64_t>(static_cast<uint64_t>(w[j + 1]) -
-                                       static_cast<uint64_t>(w[j])) /
-                  static_cast<int64_t>(dg));
+    const auto d = static_cast<int64_t>(static_cast<uint64_t>(w[j + 1]) -
+                                        static_cast<uint64_t>(w[j]));
+    return ZigZag(dg == 1 ? d : d / static_cast<int64_t>(dg));
   };
   const auto dminis = (d + kMini - 1) / kMini;
   lows = Fill(s.lows, dminis);
@@ -1297,7 +1304,7 @@ void EstimateLookback(std::span<const int64_t> values, const AutoParams& params,
     for (size_t j = 0; j < probed; ++j) {
       const auto a = rows[j];
       const auto d = distances[j];
-      const bool ok = d != 0 && (!paged || (a - d) / page == a / page);
+      const bool ok = d != 0 && (!paged || ((a - d) ^ a) < page);
       derived[j] = ok ? d : 0;
       if (!ok) {
         s.literals.push_back(values[a]);

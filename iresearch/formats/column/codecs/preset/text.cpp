@@ -44,6 +44,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
+#include "iresearch/formats/column/codecs/preset/scratch.hpp"
 #include "iresearch/formats/column/codecs/text/dictionary_scan.tpp"
 #include "iresearch/formats/column/codecs/text/onpair.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
@@ -255,8 +256,12 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
                       const irs::codecs::text::onpair::Codec* shared = nullptr,
                       const RlzReference* rlz = nullptr,
                       duckdb_fsst_encoder_t* fsst = nullptr,
-                      AutoMemo* offsets_memo = nullptr) {
-  std::vector<uint64_t> lengths(values.size());
+                      AutoMemo* offsets_memo = nullptr,
+                      DictionaryScratch* scratch = nullptr) {
+  DictionaryScratch local;
+  auto& s = scratch != nullptr ? *scratch : local;
+  auto& lengths = s.lengths;
+  lengths.resize(values.size());
   size_t raw = 0;
   for (size_t i = 0; i < values.size(); ++i) {
     lengths[i] = values[i].size();
@@ -279,14 +284,16 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       EncodeLeaf(Leaf::BinsFse, sizes, out);
       return;
     }
-    std::vector<int64_t> offsets(sizes.size() + 1, 0);
+    auto& offsets = s.offsets;
+    offsets.resize(sizes.size() + 1);
+    offsets[0] = 0;
     for (size_t i = 0; i < sizes.size(); ++i) {
       offsets[i + 1] = offsets[i] + static_cast<int64_t>(sizes[i]);
     }
-    std::string leaf;
-    AutoScratch scratch;
-    EncodeIntsAuto(offsets, kSpeedInts, scratch, leaf, nullptr, offsets_memo);
-    PutBlob(out, leaf);
+    s.leaf.clear();
+    s.ints.plans.clear();
+    EncodeIntsAuto(offsets, kSpeedInts, s.ints, s.leaf, nullptr, offsets_memo);
+    PutBlob(out, s.leaf);
   };
   const bool paged_tokens =
     store == Store::OnPair && !indexed && c.token_coding == kPagedTokens;
@@ -310,8 +317,10 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       PutBlob(out, Lz4Whole(Concat(values), c.level));
       break;
     case Store::Fsst: {
-      std::vector<size_t> lens(values.size());
-      std::vector<unsigned char*> strs(values.size());
+      auto& lens = s.lens;
+      auto& strs = s.strs;
+      lens.resize(values.size());
+      strs.resize(values.size());
       for (size_t i = 0; i < values.size(); ++i) {
         lens[i] = values[i].size();
         strs[i] =
@@ -327,9 +336,12 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
         table.resize(duckdb_fsst_export(
           encoder, reinterpret_cast<unsigned char*>(table.data())));
       }
-      std::string packed(7 + 2 * raw + 8, '\0');
-      std::vector<size_t> out_lens(values.size());
-      std::vector<unsigned char*> out_strs(values.size());
+      auto& packed = s.packed;
+      auto& out_lens = s.out_lens;
+      auto& out_strs = s.out_strs;
+      packed.resize(7 + 2 * raw + 8);
+      out_lens.resize(values.size());
+      out_strs.resize(values.size());
       const auto done = duckdb_fsst_compress(
         encoder, values.size(), lens.data(), strs.data(), packed.size(),
         reinterpret_cast<unsigned char*>(packed.data()), out_lens.data(),
@@ -340,7 +352,8 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       if (done != values.size()) {
         throw std::runtime_error{"fsst: output buffer too small"};
       }
-      std::vector<uint64_t> encoded(out_lens.begin(), out_lens.end());
+      auto& encoded = s.sizes;
+      encoded.assign(out_lens.begin(), out_lens.end());
       const auto bytes =
         std::accumulate(out_lens.begin(), out_lens.end(), size_t{0});
       PutBlob(out, table);
@@ -362,7 +375,8 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       break;
     }
     case Store::OnPair: {
-      std::vector<duckdb::string_t> entries;
+      auto& entries = s.entries;
+      entries.clear();
       entries.reserve(values.size());
       for (const auto& v : values) {
         entries.emplace_back(v.data(), static_cast<uint32_t>(v.size()));
@@ -372,8 +386,10 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
         own.Train(entries, raw, c.onpair_bits);
       }
       const auto& codec = shared != nullptr ? *shared : own;
-      std::vector<uint16_t> codes(raw + 1);
-      std::vector<uint32_t> counts(values.size());
+      auto& codes = s.codes;
+      auto& counts = s.counts;
+      codes.resize(raw + 1);
+      counts.resize(values.size());
       codec.Encode(entries, codes, counts);
       std::string table;
       if (shared == nullptr) {
@@ -383,7 +399,8 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       const auto coding = indexed ? uint8_t{0} : c.token_coding;
       out.push_back(static_cast<char>(coding));
       if (coding == 0) {
-        std::string stream;
+        auto& stream = s.stream;
+        stream.clear();
         BitWriter w{stream};
         uint64_t region = 0;
         for (size_t e = 0; e < values.size(); ++e) {
@@ -396,7 +413,8 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
         if (indexed) {
           PutVarint(out, raw);
         }
-        put_sizes(std::vector<uint64_t>{counts.begin(), counts.end()});
+        s.sizes.assign(counts.begin(), counts.end());
+        put_sizes(s.sizes);
         PutBlob(out, stream);
         break;
       }
@@ -1680,17 +1698,15 @@ std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
       PutVarint(out, next_new);
       return "identity";
     }
-    std::string bp;
-    bp.push_back(static_cast<char>(Codes::Leaf));
-    EncodeLeaf(Leaf::Bitpack, std::vector<uint64_t>{codes.begin(), codes.end()},
-               bp);
-    std::string rep;
+    const auto varint = [](uint64_t v) {
+      return v < 0x80 ? size_t{1} : (std::bit_width(v) + 6) / 7;
+    };
+    const std::vector<uint64_t> wide{codes.begin(), codes.end()};
+    const auto bp_size = 1 + BitpackLeafBytes(wide);
+    auto rep_size = std::numeric_limits<size_t>::max();
     if (fits) {
-      rep.push_back(static_cast<char>(Codes::Repeats));
-      PutVarint(rep, next_new);
-      PutVarint(rep, positions.size());
-      EncodeLeaf(Leaf::Bitpack, positions, rep);
-      EncodeLeaf(Leaf::Bitpack, repeated, rep);
+      rep_size = 1 + varint(next_new) + varint(positions.size()) +
+                 BitpackLeafBytes(positions) + BitpackLeafBytes(repeated);
     }
     std::string ints;
     static thread_local std::string ints_name;
@@ -1703,19 +1719,21 @@ std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
                      scratch, ints, &choice, memo);
       ints_name = "ints:" + choice.name;
     }
-    const std::array<std::pair<const std::string*, std::string_view>, 3>
-      candidates{std::pair{&bp, std::string_view{"bp"}},
-                 std::pair{&rep, std::string_view{"repeats"}},
-                 std::pair{&ints, std::string_view{ints_name}}};
-    const auto* best = &candidates[0];
-    for (const auto& candidate : candidates) {
-      if (!candidate.first->empty() &&
-          candidate.first->size() < best->first->size()) {
-        best = &candidate;
-      }
+    if (!ints.empty() && ints.size() < std::min(bp_size, rep_size)) {
+      out += ints;
+      return ints_name;
     }
-    out += *best->first;
-    return best->second;
+    if (rep_size < bp_size) {
+      out.push_back(static_cast<char>(Codes::Repeats));
+      PutVarint(out, next_new);
+      PutVarint(out, positions.size());
+      EncodeLeaf(Leaf::Bitpack, positions, out);
+      EncodeLeaf(Leaf::Bitpack, repeated, out);
+      return "repeats";
+    }
+    out.push_back(static_cast<char>(Codes::Leaf));
+    EncodeLeaf(Leaf::Bitpack, wide, out);
+    return "bp";
   }
   if (c.codes == Codes::Auto) {
     bool identity = !c.sorted;
@@ -1898,12 +1916,6 @@ struct TextModel final : codecs::State {
   double bytes_per_raw = 1;
   AutoMemo codes_memo;
   AutoMemo offsets_memo;
-  std::vector<duckdb::string_t> rows;
-  std::vector<uint8_t> valid;
-  std::vector<std::string_view> values;
-  std::vector<uint32_t> codes;
-  std::string dictionary;
-  std::string bytes;
 
   Config Configure() const noexcept {
     auto config = TextConfig(type);
@@ -1925,12 +1937,13 @@ struct TextModel final : codecs::State {
     return config;
   }
 
-  void Encode(std::span<const std::string_view> values, std::string& out) {
+  void Encode(std::span<const std::string_view> values, std::string& out,
+              DictionaryScratch* scratch = nullptr) {
     EncodeDictionary(Configure(), values, out,
                      store == Store::OnPair ? &codec : nullptr,
                      store == Store::Rlz ? &ref : nullptr,
                      store == Store::Fsst ? fsst.get() : nullptr,
-                     &offsets_memo);
+                     &offsets_memo, scratch);
   }
 };
 
@@ -2057,14 +2070,19 @@ std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
       table.resize(FSST_MAXHEADER);
       table.resize(duckdb_fsst_export(
         model->fsst.get(), reinterpret_cast<unsigned char*>(table.data())));
+      model->codec = {};
+      model->ref = {};
       break;
     case Store::Rlz:
       model->ref.Export(table);
       model->fsst.reset();
+      model->codec = {};
       break;
     default:
       model->codec.Export(table);
+      model->codec.ReleaseTraining();
       model->fsst.reset();
+      model->ref = {};
       break;
   }
   model->exported += table;
@@ -2093,10 +2111,10 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   if (model != nullptr && model->type != codec.type) {
     model = nullptr;
   }
-  std::vector<duckdb::string_t> first_rows;
-  std::vector<uint8_t> first_valid;
-  auto& rows = model != nullptr ? model->rows : first_rows;
-  auto& valid = model != nullptr ? model->valid : first_valid;
+  std::shared_ptr<codecs::State> local;
+  auto& scratch = ScratchOf(data, local);
+  auto& rows = scratch.rows;
+  auto& valid = scratch.valid;
   rows.clear();
   valid.clear();
   rows.reserve(data.rows.count);
@@ -2140,10 +2158,10 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto config = model->Configure();
   const auto target = static_cast<double>(data.params.segment_target);
   absl::flat_hash_map<std::string_view, uint32_t> ids;
-  auto& values = model->values;
-  auto& codes = model->codes;
-  auto& dictionary = model->dictionary;
-  auto& bytes = model->bytes;
+  auto& values = scratch.values;
+  auto& codes = scratch.codes;
+  auto& dictionary = scratch.dictionary;
+  auto& bytes = scratch.bytes;
   values.clear();
   codes.clear();
   duckdb::StatsWriter<duckdb::string_t> stats{data.type};
@@ -2152,7 +2170,7 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   const auto seal = [&] {
     dictionary.clear();
     bytes.clear();
-    model->Encode(values, dictionary);
+    model->Encode(values, dictionary, &scratch.encode);
     PutBlob(bytes, dictionary);
     EncodeCodes(config, codes, 0, bytes, &model->codes_memo);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);

@@ -214,6 +214,8 @@ class Codec {
 
   void Export(std::string& table) const;
 
+  void ReleaseTraining() noexcept;
+
   uint8_t Bits() const noexcept { return _bits; }
 
  private:

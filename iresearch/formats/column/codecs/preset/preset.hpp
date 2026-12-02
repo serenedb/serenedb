@@ -230,6 +230,7 @@ enum class Leaf : uint8_t {
 
 void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
                 uint32_t page = 0);
+size_t BitpackLeafBytes(std::span<const uint64_t> latents);
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
                        std::string& out, uint32_t page = 0);
 

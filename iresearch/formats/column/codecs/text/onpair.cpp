@@ -325,12 +325,15 @@ bool Table::Open(std::string_view table) {
 
 void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 
-Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}
+Codec::Codec() = default;
 
 void Codec::Reset() {
   _ids.clear();
   _tokens.clear();
   _pairs.clear();
+  if (!_lengths) {
+    _lengths = std::make_unique<std::array<uint16_t, 65536>>();
+  }
   _lengths->fill(0);
   for (uint32_t b = 0; b < kSingles; ++b) {
     const auto byte = static_cast<char>(b);
@@ -603,6 +606,15 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
       load(k);
     }
   }
+}
+
+void Codec::ReleaseTraining() noexcept {
+  _ids = {};
+  _lengths.reset();
+  _tokens = {};
+  _order = {};
+  _pairs = {};
+  _stack = {};
 }
 
 void Codec::Export(std::string& table) const {

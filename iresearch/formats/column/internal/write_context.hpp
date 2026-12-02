@@ -22,6 +22,13 @@
 
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/storage/buffer_manager.hpp>
+#include <memory>
+
+namespace irs::codecs {
+
+struct State;
+
+}  // namespace irs::codecs
 
 namespace irs {
 
@@ -36,10 +43,14 @@ class WriteContext final {
 
   duckdb::BufferManager& BufferManager() noexcept { return *_buffers; }
   duckdb::WriteStream& Out() noexcept { return *_out; }
+  std::shared_ptr<codecs::State>& CodecScratch() noexcept {
+    return _codec_scratch;
+  }
 
  private:
   duckdb::BufferManager* _buffers;
   duckdb::WriteStream* _out;
+  std::shared_ptr<codecs::State> _codec_scratch;
 };
 
 }  // namespace irs

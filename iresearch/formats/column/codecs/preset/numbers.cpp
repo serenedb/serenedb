@@ -32,6 +32,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
+#include "iresearch/formats/column/codecs/preset/scratch.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -49,9 +50,6 @@ const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
 struct NumberMemo final : State {
   duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
   preset::AutoMemo memo;
-  preset::AutoScratch scratch;
-  std::vector<int64_t> values;
-  std::string bytes;
 };
 
 NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
@@ -68,7 +66,9 @@ NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
 template<typename T>
 bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& memo = MemoOf(codec, data);
-  auto& values = memo.values;
+  std::shared_ptr<State> local;
+  auto& scratch = preset::ScratchOf(data, local);
+  auto& values = scratch.numbers;
   values.clear();
   values.reserve(data.rows.count);
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
@@ -91,10 +91,10 @@ bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
       values.push_back(last);
     }
   }
-  auto& bytes = memo.bytes;
+  auto& bytes = scratch.encoded;
   bytes.clear();
-  memo.scratch.plans.clear();
-  preset::EncodeIntsAuto(values, ParamsOf(codec.type), memo.scratch, bytes,
+  scratch.ints.plans.clear();
+  preset::EncodeIntsAuto(values, ParamsOf(codec.type), scratch.ints, bytes,
                          nullptr, &memo.memo);
   data.flush(codec, std::move(stats), values.size(), bytes, {});
   return true;

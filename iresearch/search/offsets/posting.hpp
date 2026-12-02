@@ -65,7 +65,7 @@ class Posting {
   }
 
   Leaf _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   bool _live = false;
 };
 

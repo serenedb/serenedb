@@ -191,7 +191,7 @@ class RawVectorReader {
       return nullptr;
     }
     const auto* child = _column->Child();
-    const uint64_t elem = (static_cast<uint64_t>(doc) - doc_limits::min()) * _d;
+    const uint64_t elem = (static_cast<uint64_t>(doc)) * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
@@ -232,8 +232,7 @@ class RawVectorReader {
       return;
     }
     const auto* child = _column->Child();
-    const uint64_t elem =
-      (static_cast<uint64_t>(first) - doc_limits::min()) * _d;
+    const uint64_t elem = (static_cast<uint64_t>(first)) * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
@@ -258,8 +257,7 @@ class RawVectorReader {
     }
     const auto* child = _column->Child();
     SDB_ASSERT(child);
-    const uint64_t elem =
-      (static_cast<uint64_t>(first) - doc_limits::min()) * _d;
+    const uint64_t elem = (static_cast<uint64_t>(first)) * _d;
     _win = child->Locate(elem, _win);
     const auto window = _win;
     const auto& blocks = child->DataBlocks();
@@ -389,7 +387,7 @@ class VectorCluster {
         }
       }
       if (!Refill()) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
     }
   }
@@ -550,6 +548,9 @@ class VectorClusters {
   VectorClusters& operator=(VectorClusters&&) = delete;
 
   doc_id_t Next(doc_id_t doc) {
+    if (doc_limits::eof(doc)) [[unlikely]] {
+      return doc;
+    }
     const auto target = doc + 1;
     return target <= _doc ? _doc : From(target);
   }
@@ -581,12 +582,12 @@ class VectorClusters {
  private:
   doc_id_t From(doc_id_t target) {
     if (doc_limits::eof(target)) {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
     for (;;) {
       if (!_filled || target >= _min + detail::kWindowDocs) {
         if (_live == 0) {
-          return _doc = doc_limits::eof();
+          return _doc = doc_limits::kEOF;
         }
         Refill(target);
       }
@@ -595,7 +596,7 @@ class VectorClusters {
         return _doc = _min + found;
       }
       if (_live == 0 || !detail::NextWindow(_min, _next, target)) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
     }
   }
@@ -604,7 +605,7 @@ class VectorClusters {
     detail::ClearScored(_mask.data(), _window);
     _min = target;
     _filled = true;
-    _next = doc_limits::eof();
+    _next = doc_limits::kEOF;
     size_t live = 0;
     for (size_t i = 0; i != _live; ++i) {
       const auto slot = _order[i];
@@ -626,8 +627,8 @@ class VectorClusters {
   containers::Fixed<uint32_t> _order;
   size_t _live;
   doc_id_t _min = 0;
-  doc_id_t _next = doc_limits::eof();
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _next = doc_limits::kEOF;
+  doc_id_t _doc = doc_limits::kInvalid;
   bool _filled = false;
 };
 

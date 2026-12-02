@@ -65,7 +65,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     _masked = false;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
-      _doc = doc_limits::min() + meta.doc_delta;
+      _doc = meta.doc_delta;
       _last = _doc;
     }
   }
@@ -84,7 +84,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     AdvanceBlock(target);
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -95,7 +95,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       }
       _left_in_leaf = 0;
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeaf(*(std::end(_docs) - 1));
     }
@@ -135,7 +135,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
                                                    nullptr, mask, window);
       if (_left_in_list == 0) {
         _left_in_leaf = 0;
-        _doc = doc_limits::eof();
+        _doc = doc_limits::kEOF;
         return;
       }
       ReadLeaf(_last);
@@ -204,7 +204,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       return;
     }
     _masked = true;
-    _masked_max = _needs_reposition ? doc_limits::invalid() : _last;
+    _masked_max = _needs_reposition ? doc_limits::kInvalid : _last;
     _lazy = nullptr;
     _leaf.Reset({.bitset = nullptr,
                  .words = 0,
@@ -246,7 +246,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     return *it;
   }
 
-  doc_id_t _masked_max = doc_limits::invalid();
+  doc_id_t _masked_max = doc_limits::kInvalid;
   bool _masked = false;
 };
 

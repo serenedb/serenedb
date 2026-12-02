@@ -33,7 +33,7 @@ class SinglePosting : public Root {
   void Prepare(const PostingMeta& meta, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count == 1);
-    _doc = doc_limits::min() + meta.doc_delta;
+    _doc = meta.doc_delta;
     _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
   }
 
@@ -44,12 +44,12 @@ class SinglePosting : public Root {
     }
     docs[0] = _doc;
     scores[0] = _score;
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
     return 1;
   }
 
  private:
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   score_t _score = 0;
 };
 

@@ -52,7 +52,7 @@ void AssertStemBlock(irs::analysis::StemmingTokenizer& stream,
     ASSERT_EQ(data.size(), batch.offs_end[0]);
   };
   tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::min(),
+  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::kMin,
                           sink.writer, {sink.layout}));
   sink.writer.Finish();
   ASSERT_EQ(1, flushes);

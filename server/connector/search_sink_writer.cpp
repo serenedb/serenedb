@@ -113,8 +113,8 @@ class InetTermWriter {
                              _tokens.terms + _term_count, _next_byte);
     SDB_ASSERT(_run_count < _runs.size());
     SDB_ASSERT(_next_byte <= _bytes.data() + _bytes.size());
-    _runs[_run_count++] =
-      irs::DocRun{.doc = _first_doc + row, .ntokens = written};
+    _runs[_run_count++] = irs::DocRun{
+      .doc = _first_doc + static_cast<irs::doc_id_t>(row), .ntokens = written};
     _term_count += written;
     return true;
   }
@@ -244,7 +244,7 @@ bool SearchSinkInsertBaseImpl::InvertDictionary(
       InvertEntryTokens(field, [&](irs::FieldInverter& fld, irs::TokenSink& w) {
         fld.Configure(field.GetTokens().Traits());
         fld.BeginDictionary(dict.id, dict.size);
-        field.GetTokens().Fill(values, dict.size, irs::doc_limits::min(), w,
+        field.GetTokens().Fill(values, dict.size, irs::doc_limits::kMin, w,
                                {fld.Layout()});
       });
     }
@@ -346,7 +346,7 @@ void SearchSinkInsertBaseImpl::WriteKeywordColumn(const Field& field,
       if (flat && fmt.validity.CheckAllValid(n)) {
         duckdb::Vector blob_view{duckdb::LogicalType::BLOB};
         blob_view.Reinterpret(vec);
-        store_writer->Append(first_doc - irs::doc_limits::min(), blob_view, n);
+        store_writer->Append(first_doc, blob_view, n);
       } else {
         irs::analysis::ForEachValidRow(fmt, n, [&](uint32_t i, uint32_t idx) {
           AppendBlobAt(*store_writer, first_doc + i, data[idx]);
@@ -952,7 +952,7 @@ void SearchSinkInsertBaseImpl::AppendToColumn(irs::field_id field_id,
     return;
   }
   _document->NextFieldBatch();
-  const uint64_t start_row = _document->DocId() - irs::doc_limits::min();
+  const uint64_t start_row = _document->DocId();
   writer->Append(start_row, vec, count);
 }
 
@@ -974,14 +974,14 @@ void SearchSinkInsertBaseImpl::AppendPkColumn(const duckdb::Vector& pk,
   SDB_ASSERT(_pk_column_writer);
   SDB_ASSERT(_document);
   _document->NextFieldBatch();
-  const uint64_t start_row = _document->DocId() - irs::doc_limits::min();
+  const uint64_t start_row = _document->DocId();
   _pk_column_writer->Append(start_row, pk, count);
 }
 
 void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
                                             irs::doc_id_t doc,
                                             duckdb::string_t bytes) {
-  const uint64_t row = doc - irs::doc_limits::min();
+  const uint64_t row = doc;
   writer.PushInStaging(row, [bytes](duckdb::Vector& staging,
                                     duckdb::idx_t slot) {
     auto* slots = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(staging);

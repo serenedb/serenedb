@@ -59,7 +59,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
-      _doc = _last = doc_limits::min() + meta.doc_delta;
+      _doc = _last = meta.doc_delta;
     }
   }
 
@@ -69,7 +69,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
     }
 
     if (_last < target && !ReadTo(target)) [[unlikely]] {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     if (_kind == Kind::DocsBlock) [[likely]] {
@@ -81,7 +81,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
       const auto* const end = std::cend(_docs);
       const auto* const it = ScanNotBelow(end - _len, end, target);
       _len = static_cast<uint32_t>(end - it);
-      return _doc = it != end ? *it : doc_limits::eof();
+      return _doc = it != end ? *it : doc_limits::kEOF;
     }
 
     if (_kind == Kind::Bitset) {
@@ -105,7 +105,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                        [this](doc_id_t prev)
                          IRS_FORCE_INLINE { ReadLeaf(prev); });
         } else if (!ReadTo(docs[i])) {
-          _doc = doc_limits::eof();
+          _doc = doc_limits::kEOF;
           for (; i != n; ++i) {
             docs[kept] = docs[i];
             scores[kept] = scores[i];

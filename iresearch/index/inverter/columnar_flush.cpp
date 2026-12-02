@@ -89,8 +89,9 @@ class LogColumnReader {
   field_id _field;
 };
 
-IRS_FORCE_INLINE void Put(uint32_t** blocks, uint64_t i,
-                          uint32_t value) noexcept {
+template<typename T>
+IRS_FORCE_INLINE void Put(T** blocks, uint64_t i,
+                          std::type_identity_t<T> value) noexcept {
   blocks[i >> ScatterScratch::kBlockShift][i & ScatterScratch::kBlockMask] =
     value;
 }
@@ -270,8 +271,10 @@ uint64_t ScatteredField::PrefixSums() {
   return sum;
 }
 
-uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
-                                        size_t nblocks, size_t& next) {
+template<typename T>
+T** ScatteredField::AssignBlocks(ManagedVector<T*>& col, size_t nblocks,
+                                 size_t& next) {
+  static_assert(sizeof(T) == sizeof(uint32_t));
   auto& pool = _s->blocks;
   col.resize(nblocks);
   for (auto& block : col) {
@@ -279,7 +282,7 @@ uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
       pool.push_back(_mem->allocator.Allocate(ScatterScratch::kBlockValues *
                                               sizeof(uint32_t)));
     }
-    block = reinterpret_cast<uint32_t*>(pool[next++].get());
+    block = reinterpret_cast<T*>(pool[next++].get());
   }
   return col.data();
 }
@@ -287,7 +290,7 @@ uint32_t** ScatteredField::AssignBlocks(ManagedVector<uint32_t*>& col,
 template<typename Log>
 IRS_FORCE_INLINE bool ScatteredField::ScatterEntry(
   const Log& log, const LogEntry& entry, uint32_t ntokens, doc_id_t doc,
-  uint32_t** docs, [[maybe_unused]] uint32_t** positions,
+  doc_id_t** docs, [[maybe_unused]] uint32_t** positions,
   [[maybe_unused]] uint32_t** offs_start,
   [[maybe_unused]] uint32_t** offs_end) {
   constexpr bool kPos = Log::kLayout != TokenLayout::Terms;
@@ -350,7 +353,7 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   const size_t nblocks =
     (nocc + ScatterScratch::kBlockMask) >> ScatterScratch::kBlockShift;
   size_t next = 0;
-  uint32_t** docs = AssignBlocks(_s->docs, nblocks, next);
+  doc_id_t** docs = AssignBlocks(_s->docs, nblocks, next);
   uint32_t** positions = nullptr;
   uint32_t** offs_start = nullptr;
   uint32_t** offs_end = nullptr;

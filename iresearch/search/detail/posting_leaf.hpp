@@ -129,11 +129,11 @@ inline constexpr size_t kMostSpans = 2 * BlockIndex::kRun;
 struct LeafScore {
   ColumnArgsFetcher* fetcher = nullptr;
   ScoreFunction score;
-  doc_id_t next_last = doc_limits::invalid();
+  doc_id_t next_last = doc_limits::kInvalid;
 };
 
 struct LeafCursor {
-  doc_id_t base = 0;
+  doc_id_t base = doc_limits::kInvalid;
 };
 
 template<ScoreMergeType MergeType, bool Counts>
@@ -198,7 +198,7 @@ class PostingLeaf {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
     }
@@ -215,7 +215,7 @@ class PostingLeaf {
 
     if (_last < target && !ReadToDelta(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     if (_left_in_list != 0) [[likely]] {
@@ -236,7 +236,7 @@ class PostingLeaf {
 
     if (_last < target && !ReadToDelta(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     return Scan(target);
@@ -339,7 +339,7 @@ class PostingLeaf {
     _left_in_leaf = 0;
     _left_in_list = left;
     if (left == 0) [[unlikely]] {
-      _doc = doc_limits::eof();
+      _doc = doc_limits::kEOF;
       return;
     }
     const auto landing = walk.Landing();
@@ -351,14 +351,15 @@ class PostingLeaf {
     if (_doc >= max) {
       return false;
     }
-    if (min > _last + doc_limits::kBlockSize && Armed()) [[unlikely]] {
+    if (int64_t{min} > int64_t{_last} + doc_limits::kBlockSize && Armed())
+      [[unlikely]] {
       Land(min);
       if (doc_limits::eof(_doc)) {
         return false;
       }
     }
     if constexpr (Shape.reads == LeafReads::Whole) {
-      if (uint64_t{max} + kHintDocs / 2 > _hinted_end && Armed() &&
+      if (int64_t{max} + kHintDocs / 2 > _hinted_end && Armed() &&
           !_walk.Pending()) [[unlikely]] {
         HintFrom(std::max(min, _hinted_end), max);
       }
@@ -368,7 +369,7 @@ class PostingLeaf {
 
   IRS_NO_INLINE void HintFrom(doc_id_t from, doc_id_t max) {
     _hinted_end = static_cast<doc_id_t>(
-      std::min<uint64_t>(uint64_t{max} + kHintDocs, doc_limits::eof()));
+      std::min<int64_t>(int64_t{max} + kHintDocs, doc_limits::kEOF));
     const DocSpan span{.first = from, .last = _hinted_end - 1};
     HintSpans({&span, 1});
   }
@@ -379,7 +380,7 @@ class PostingLeaf {
   }
 
   IRS_FORCE_INLINE doc_id_t SetSingle(const PostingMeta& meta) noexcept {
-    const auto doc = doc_limits::min() + meta.doc_delta;
+    const auto doc = meta.doc_delta;
     *(std::end(_docs) - 1) = doc;
     if constexpr (Shape.freqs) {
       *(std::end(_freqs.data) - 1) = meta.freq;
@@ -476,7 +477,7 @@ class PostingLeaf {
 
   IRS_FORCE_INLINE doc_id_t NextLast() const noexcept {
     if (_left_in_list == 0 || !_walk.Armed() || _walk.Pending()) {
-      return doc_limits::invalid();
+      return doc_limits::kInvalid;
     }
     return _walk.Index().Last(_walk.NextBlock(_left_in_list));
   }
@@ -562,9 +563,9 @@ class PostingLeaf {
       return true;
     }
     const auto span = _last - _cursor.base;
-    const bool avoid_seek = target - _last <= span ||
+    const bool avoid_seek = int64_t{target} - _last <= span ||
                             target <= _walk.UpperBound() ||
-                            target <= doc_limits::min();
+                            target <= doc_limits::kMin;
 
     if (avoid_seek) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
@@ -603,7 +604,8 @@ class PostingLeaf {
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     static_assert(Shape.cursor);
     if (!_walk.Armed() || _walk.Pending() || n < 2 || in[n - 1] <= _last ||
-        (in[n - 1] - in[0]) / (n - 1) <= _last - _cursor.base) {
+        static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
+          static_cast<uint32_t>(_last - _cursor.base)) {
       return 0;
     }
     const auto block = _walk.NextBlock(_left_in_list);
@@ -725,8 +727,8 @@ class PostingLeaf {
   [[no_unique_address]] utils::Need<Shape.gather, GatherBuf> _gather;
   [[no_unique_address]] utils::Need<Shape.docs, DocsBuf> _docs;
   InputType _in;
-  doc_id_t _doc = doc_limits::invalid();
-  doc_id_t _last = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
+  doc_id_t _last = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
   [[no_unique_address]] utils::Need<!Shape.freqs, FreqLen> _freq_len;

@@ -58,8 +58,9 @@ TermKey KeyOf(const detail::PostingClause& clause) noexcept {
   const auto& cookie = clause.state.cookie;
   const auto member = clause.state.reader->meta().dict.member;
   if (cookie.docs_count == 1) {
-    return {
-      .member = member, .kind = TermKey::Kind::Single, .at = cookie.doc_delta};
+    return {.member = member,
+            .kind = TermKey::Kind::Single,
+            .at = static_cast<uint64_t>(cookie.doc_delta)};
   }
   return {
     .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};

@@ -810,7 +810,7 @@ TEST(ObjectStoreIndexTest,
   uint32_t buf[irs::block_io::kEncWords];
   duckdb::MemoryStream leaves;
   irs::block_io::WriteTailDelta(kLen, leaves, sparse.data(),
-                                irs::doc_limits::invalid(), buf);
+                                irs::doc_limits::kInvalid, buf);
   irs::block_io::WriteTail(kLen, leaves, freqs.data(), buf);
   const auto bitset_at = leaves.GetPosition();
   irs::block_io::WriteTailDelta(kLen, leaves, dense.data(), sparse.back(), buf);

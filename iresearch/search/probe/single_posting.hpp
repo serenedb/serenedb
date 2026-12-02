@@ -29,7 +29,7 @@ namespace irs::probe {
 class SinglePostingDocs {
  public:
   explicit SinglePostingDocs(const PostingMeta& meta) noexcept
-    : _doc{doc_limits::min() + meta.doc_delta} {
+    : _doc{meta.doc_delta} {
     SDB_ASSERT(meta.docs_count == 1);
   }
 
@@ -39,7 +39,7 @@ class SinglePostingDocs {
   SinglePostingDocs& operator=(SinglePostingDocs&&) = delete;
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) const noexcept {
-    return target <= _doc ? _doc : doc_limits::eof();
+    return target <= _doc ? _doc : doc_limits::kEOF;
   }
 
  private:

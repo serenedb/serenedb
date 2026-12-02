@@ -61,8 +61,8 @@ struct DocBuffer {
   doc_id_t docs[doc_limits::kBlockSize]{};
   uint32_t freqs[doc_limits::kBlockSize]{};
   uint32_t size{};
-  doc_id_t last{doc_limits::invalid()};        // last buffered document id
-  doc_id_t block_last{doc_limits::invalid()};  // last document id in a block
+  doc_id_t last{doc_limits::kInvalid};        // last buffered document id
+  doc_id_t block_last{doc_limits::kInvalid};  // last document id in a block
 };
 
 struct PosBuffer {
@@ -206,7 +206,7 @@ class PostingsWriter final {
       _term_pay->Finish(_pay_out.Get());
     }
     const auto count = _docs.count(_docs_first_word, _docs_end_word);
-    SDB_ASSERT(count < doc_limits::eof());
+    SDB_ASSERT(count < doc_limits::kEOF);
     return {.has_score_bounds = _valid_writer != nullptr,
             .docs_count = static_cast<doc_id_t>(count)};
   }
@@ -350,7 +350,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
   _norms = state.norms;
 
   // Prepare documents bitset
-  _docs.reset(doc_limits::min() + state.doc_count);
+  _docs.reset(state.doc_count);
   ForgetDocs();
 }
 
@@ -374,7 +374,7 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
   const uint64_t flags =
     uint64_t{follows} << layout.follows | uint64_t{same_freq} << 1;
   out.WriteVarint<uint64_t>(
-    single ? uint64_t{meta.doc_delta} << layout.payload | flags | 1
+    single ? static_cast<uint64_t>(meta.doc_delta) << layout.payload | flags | 1
            : uint64_t{meta.docs_count} << layout.payload | flags);
   if (IsSubsetOf(IndexFeatures::Freq, _features) && !same_freq) {
     SDB_ASSERT(meta.freq > meta.docs_count);
@@ -441,7 +441,7 @@ inline void PostingsWriter::EndTerm(PostingMeta& meta) {
   const bool has_index = doc_limits::kBlockSize < meta.docs_count;
 
   if (1 == meta.docs_count) {
-    meta.doc_delta = _doc.docs[0] - doc_limits::min();
+    meta.doc_delta = _doc.docs[0];
     MarkDocs(_doc.docs[0], _doc.docs[0]);
   } else if (!has_index) {
     UpdateBounds();
@@ -500,8 +500,8 @@ inline void PostingsWriter::EndTerm(PostingMeta& meta) {
   }
 
   _doc.size = 0;
-  _doc.last = doc_limits::invalid();
-  _doc.block_last = doc_limits::invalid();
+  _doc.last = doc_limits::kInvalid;
+  _doc.block_last = doc_limits::kInvalid;
 
   _pos.last = pos_limits::invalid();
 

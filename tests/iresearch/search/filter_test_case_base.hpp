@@ -125,7 +125,7 @@ class ScoredWrapper : public irs::lead::Node {
   };
 
   irs::lead::Node::ptr _it;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
   std::vector<irs::doc_id_t> _docs;
   Provider _provider;
   const irs::SegmentView& _segment;
@@ -433,16 +433,16 @@ struct FrequencyScore : public irs::ScorerBase<FrequencyScore, StatsT> {
 // can be empty, so the shape it is missing lives here.
 class LeadEmpty : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 };
 
 class ScoredEmpty : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 
   void FetchScoreArgs(uint32_t) final {}
 
@@ -470,7 +470,7 @@ class LeadCursor {
 
  private:
   irs::lead::Node::ptr _node;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 class PreparedFilter {

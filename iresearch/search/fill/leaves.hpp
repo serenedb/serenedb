@@ -155,13 +155,11 @@ class ProbedAndNot {
   static constexpr bool kWords = requires(const Leaf& probe) {
     probe.Words();
     probe.WordCount();
-    Leaf::kMin;
   };
 
   IRS_FORCE_INLINE uint64_t Excluded(doc_id_t min, size_t w) const noexcept {
     return detail::WordAt(_probe.Words(), _probe.WordCount(),
-                          static_cast<int64_t>(min) -
-                            static_cast<int64_t>(Leaf::kMin) +
+                          static_cast<int64_t>(min) +
                             static_cast<int64_t>(w * detail::kWindowBits));
   }
 

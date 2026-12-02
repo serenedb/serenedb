@@ -36,22 +36,22 @@ class BitsetStorage {
  public:
   static constexpr auto kBits = BitsRequired<uint64_t>();
   static constexpr auto kWordShift = std::countr_zero(kBits);
-  static constexpr doc_id_t kMin = doc_limits::min();
 
   static constexpr doc_id_t WindowMin(doc_id_t doc) noexcept {
-    return doc - (doc - kMin) % kWindowDocs;
+    static_assert(std::has_single_bit(static_cast<uint32_t>(kWindowDocs)));
+    return doc & ~(kWindowDocs - 1);
   }
 
   BitsetStorage() = default;
 
   explicit BitsetStorage(doc_id_t docs_count)
-    : _end{kMin + docs_count},
+    : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
       _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
 
   BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
-    : _end{kMin + docs_count},
+    : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
       _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
@@ -68,9 +68,8 @@ class BitsetStorage {
 
   void Trim() noexcept {
     auto* const words = Words();
-    const auto used = _end - kMin;
-    if (const auto tail = used % kBits; tail != 0) {
-      words[used / kBits] &= ~uint64_t{0} >> (kBits - tail);
+    if (const auto tail = _end % kBits; tail != 0) {
+      words[_end / kBits] &= ~uint64_t{0} >> (kBits - tail);
     }
     std::fill(words + _words, words + _alloc, uint64_t{0});
   }
@@ -86,13 +85,12 @@ inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
   SDB_ASSERT(doc_limits::valid(from));
   if (from >= set.End()) {
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
   const auto count = set.WordCount();
-  const auto at = NextSetBit(set.Words(), from - BitsetStorage::kMin, count);
-  return at == uint64_t{count} * kBits
-           ? doc_limits::eof()
-           : BitsetStorage::kMin + static_cast<doc_id_t>(at);
+  const auto at = NextSetBit(set.Words(), from, count);
+  return at == uint64_t{count} * kBits ? doc_limits::kEOF
+                                       : static_cast<doc_id_t>(at);
 }
 
 template<typename Apply>
@@ -103,7 +101,6 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
   const auto stop = std::min(max, set.End());
   SDB_ASSERT(min < stop);
   const auto* const bits = set.Words();
-  const auto base = min - BitsetStorage::kMin;
   const auto at = [&](size_t offset) IRS_FORCE_INLINE {
     const auto word = offset / kBits;
     const auto shift = offset % kBits;
@@ -115,6 +112,7 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
   };
   const uint32_t len = stop - min;
   const uint32_t full = len / kBits;
+  const auto base = static_cast<size_t>(min);
   for (uint32_t w = 0; w != full; ++w) {
     apply(mask[w], at(base + size_t{w} * kBits));
   }

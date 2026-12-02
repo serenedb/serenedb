@@ -355,7 +355,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
   head.features = props.index_features;
   head.term_count = _terms;
   head.doc_count = stats.docs_count;
-  head.single_valued = docs_sum == stats.docs_count;
+  head.single_valued = docs_sum == static_cast<uint64_t>(stats.docs_count);
   const bool text = _dict.member == DictMember::Strings;
   if (text) {
     head.text.total_freq = total_freq;

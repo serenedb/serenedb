@@ -80,7 +80,7 @@ inline uint64_t ExecuteTopK(
     if (!plan) {
       continue;
     }
-    plan->Run(doc_limits::min(), doc_limits::eof(), collector);
+    plan->Run(doc_limits::kMin, doc_limits::kEOF, collector);
   }
 
   collector.SortHits();

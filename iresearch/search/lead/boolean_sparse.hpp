@@ -70,12 +70,12 @@ class BooleanSparse {
   BooleanSparse(BooleanSparse&&) = delete;
   BooleanSparse& operator=(BooleanSparse&&) = delete;
 
-  IRS_FORCE_INLINE doc_id_t Next(doc_id_t max = doc_limits::eof()) {
+  IRS_FORCE_INLINE doc_id_t Next(doc_id_t max = doc_limits::kEOF) {
     return Converge(_lead.Next(), max);
   }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target,
-                                 doc_id_t max = doc_limits::eof()) {
+                                 doc_id_t max = doc_limits::kEOF) {
     return Converge(_lead.Seek(target), max);
   }
 

@@ -36,7 +36,7 @@ class SinglePosting : public Root {
       return 0;
     }
     out[0] = _doc;
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
     return 1;
   }
 

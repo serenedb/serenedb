@@ -44,7 +44,7 @@ struct DocMap {
   std::shared_ptr<const DocumentMask> mask;
   doc_id_t rank_begin = 0;
   doc_id_t rank_end = 0;
-  doc_id_t base = doc_limits::min();
+  doc_id_t base = doc_limits::kMin;
 };
 
 struct DocRemoval {

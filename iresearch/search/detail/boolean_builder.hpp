@@ -282,12 +282,13 @@ Result<Family> MakeScoredLeadWindow(std::span<const PostingClause> must,
     return {};
   }
   const uint64_t lead_docs = CookieOf(lead).docs_count;
-  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < segment.Docs()) {
+  const auto docs = static_cast<uint64_t>(segment.Docs());
+  if (lead_docs * kMaskWordsPerLeadDoc * kWindowBits < docs) {
     return {};
   }
   const auto* const doc = DocOf(FieldOf(lead, nullptr));
-  const uint64_t windows = std::min<uint64_t>(
-    lead_docs, (segment.Docs() + kWindowDocs - 1) / kWindowDocs);
+  const uint64_t windows =
+    std::min<uint64_t>(lead_docs, (docs + kWindowDocs - 1) / kWindowDocs);
   uint64_t scanned = windows * kWindowWords * kWindowPasses;
   uint64_t probed = 0;
   for (const auto& term : should) {

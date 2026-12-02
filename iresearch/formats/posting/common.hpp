@@ -62,7 +62,7 @@ struct BlockLanding {
   // pointer to the beginning of document block
   uint64_t doc_ptr = 0;
   // last document in a previous block
-  doc_id_t doc = doc_limits::invalid();
+  doc_id_t doc = doc_limits::kInvalid;
   uint32_t pos_offset = 0;
   uint64_t pos_ptr = 0;
   uint64_t pay_ptr = 0;
@@ -136,7 +136,7 @@ inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
     return 0;
   }
   return meta.docs_count > doc_limits::kBlockSize
-           ? uint64_t{meta.doc_delta}
+           ? static_cast<uint64_t>(meta.doc_delta)
            : duckdb::PageResidency::PAGE_SIZE;
 }
 

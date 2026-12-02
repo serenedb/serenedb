@@ -155,7 +155,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -187,7 +187,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -214,7 +214,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -240,7 +240,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -269,7 +269,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -298,7 +298,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -325,7 +325,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -351,7 +351,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -380,7 +380,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -409,7 +409,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 5, 7, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 4, 6, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -435,7 +435,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -462,7 +462,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -490,7 +490,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -518,7 +518,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -544,7 +544,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{14, 15, 17};
+      std::vector<irs::doc_id_t> expected{13, 14, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -570,7 +570,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11, 12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -599,8 +599,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = (..;..)
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -619,8 +619,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = ["";..)
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -632,8 +632,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = ("";..]
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -659,8 +659,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;..)
     // result: A .. Z, ~
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
+                14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -675,8 +675,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;..)
     // result: A .. Z, ~
     {
-      Docs docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
+                14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -691,7 +691,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (..;C)
     // result: A, B, !, @, #, $, %
     {
-      Docs docs{1, 2, 28, 29, 30, 31, 32};
+      Docs docs{0, 1, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -706,7 +706,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (..;C]
     // result: A, B, C, !, @, #, $, %
     {
-      Docs docs{1, 2, 3, 28, 29, 30, 31, 32};
+      Docs docs{0, 1, 2, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -721,7 +721,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;C]
     // result: A, B, C
     {
-      Docs docs{1, 2, 3};
+      Docs docs{0, 1, 2};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -739,7 +739,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;B]
     // result: A, B
     {
-      Docs docs{1, 2};
+      Docs docs{0, 1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -757,7 +757,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;B)
     // result: A
     {
-      Docs docs{1};
+      Docs docs{0};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -775,7 +775,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;B]
     // result: A
     {
-      Docs docs{2};
+      Docs docs{1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -808,7 +808,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;C)
     // result: A, B
     {
-      Docs docs{1, 2};
+      Docs docs{0, 1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -826,7 +826,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;C]
     // result: B, C
     {
-      Docs docs{2, 3};
+      Docs docs{1, 2};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -844,7 +844,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;C)
     // result: B
     {
-      Docs docs{2};
+      Docs docs{1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -877,7 +877,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [~;..]
     // result: ~
     {
-      Docs docs{27};
+      Docs docs{26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -907,7 +907,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (a;..]
     // result: ~
     {
-      Docs docs{27};
+      Docs docs{26};
       Costs costs{1};
 
       irs::ByRange filter;
@@ -925,8 +925,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [..;a]
     // result: !, @, #, $, %, A..Z
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -944,8 +944,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [..;a)
     // result: !, @, #, $, %, A..Z
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -985,7 +985,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;..) test collector call count for field/term/finish
     {
-      Docs docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+      Docs docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
       Costs costs{docs.size()};
 
       size_t finish_count = 0;
@@ -1024,7 +1024,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;..)
     {
-      Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
+      Docs docs{0, 4, 6, 8, 9, 2, 3, 7, 10, 1, 5, 11, 12, 13, 14, 15, 16};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -1040,7 +1040,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;100)
     {
-      Docs docs{4, 11, 12, 13, 14, 15, 16, 17};
+      Docs docs{3, 10, 11, 12, 13, 14, 15, 16};
       Costs costs{docs.size()};
       irs::byte_type max_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto max_term =

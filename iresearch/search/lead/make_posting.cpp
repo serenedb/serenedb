@@ -52,8 +52,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
     SDB_ASSERT(posting.state.reader != nullptr);
     if (meta.docs_count == 1) {
       return detail::SingleDocScore(segment, *posting.state.reader,
-                                    doc_limits::min() + meta.doc_delta,
-                                    meta.freq, args);
+                                    meta.doc_delta, meta.freq, args);
     }
     return detail::ConstantOf(segment, *posting.state.reader, args);
   }();

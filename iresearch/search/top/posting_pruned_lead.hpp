@@ -92,7 +92,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -175,7 +175,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     if (!_needs_reposition || _walk.LandingDoc() + 1 != target) {
       return Seek(target);
     }
-    return _left_in_list != 0 ? target : doc_limits::eof();
+    return _left_in_list != 0 ? target : doc_limits::kEOF;
   }
 
   IRS_FORCE_INLINE doc_id_t Scan(doc_id_t target) noexcept {
@@ -190,7 +190,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
 
   IRS_NO_INLINE doc_id_t SeekSlow(doc_id_t target) {
     if (!_needs_reposition && _left_in_list != 0 &&
-        target - _last <= _last - _base) {
+        int64_t{target} - _last <= _last - _base) {
       ReadLeaf(_last);
       if (target <= _last) [[likely]] {
         return _doc = Scan(target);
@@ -199,7 +199,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
     Base::AdvanceBlock(target);
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadLeaf(_doc);
@@ -213,7 +213,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
         }
       }
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeaf(*(std::end(_docs) - 1));
     }

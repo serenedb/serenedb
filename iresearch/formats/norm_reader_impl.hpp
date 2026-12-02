@@ -55,13 +55,15 @@ IRS_FORCE_INLINE inline void ReadNormSlots(const NormRegion& region,
       return;
     case 16:
       for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load16(base + size_t{docs[i]} * 2);
+        values[i] =
+          absl::little_endian::Load16(base + static_cast<size_t>(docs[i]) * 2);
       }
       return;
     default:
       SDB_ASSERT(region.bits == 32);
       for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load32(base + size_t{docs[i]} * 4);
+        values[i] =
+          absl::little_endian::Load32(base + static_cast<size_t>(docs[i]) * 4);
       }
   }
 }
@@ -128,7 +130,7 @@ class NormReaderBase : public NormReader {
     static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
 
   IRS_FORCE_INLINE const byte_type* At(doc_id_t doc) const noexcept {
-    return _region->base + uint64_t{doc} * _bytes;
+    return _region->base + static_cast<uint64_t>(doc) * _bytes;
   }
 
   IRS_FORCE_INLINE const byte_type* End(doc_id_t doc) const noexcept {
@@ -279,7 +281,7 @@ class NormReaderBase : public NormReader {
     Set(_probed_at + _window);
     _probe = _window == _probe_end ? std::min(_probe * 2, kMaxProbe) : 1;
     auto last = _window + _probe - 1;
-    if (n > 1 && (uint64_t{docs[n - 1] - docs[0]} + 1) * _bytes <=
+    if (n > 1 && (static_cast<uint64_t>(docs[n - 1] - docs[0]) + 1) * _bytes <=
                    uint64_t{n} * duckdb::PageResidency::PAGE_SIZE) {
       last = std::max<size_t>(
         last, _region->window +
@@ -364,7 +366,8 @@ class NormReaderBase : public NormReader {
     _window = r.window + local;
     _window_first = r.first_doc + (local << kNormWindowShift);
     _window_end = static_cast<doc_id_t>(std::min<uint64_t>(
-      uint64_t{_window_first} + (uint64_t{1} << kNormWindowShift), r.end_doc));
+      static_cast<uint64_t>(_window_first) + (uint64_t{1} << kNormWindowShift),
+      r.end_doc));
     _window_done = !_seen.empty() && Test(_window);
     if (_dense) {
       Ahead(_window);
@@ -487,7 +490,7 @@ class PersistedNormReader : public NormReaderBase {
   }
 
   uint32_t Get(doc_id_t doc) final {
-    SDB_ASSERT(doc >= doc_limits::min());
+    SDB_ASSERT(doc_limits::valid(doc));
     if constexpr (Multi) {
       if (doc < _region->first_doc || doc >= _region->end_doc) [[unlikely]] {
         Position(_column->Locate(doc));

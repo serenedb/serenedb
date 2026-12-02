@@ -129,7 +129,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) {
     if (!Reach(target, target)) [[unlikely]] {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     if (block_io::IsDocs(_kind)) [[likely]] {
       _at = SeekIn(_at, target);
@@ -156,7 +156,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   IRS_FORCE_INLINE bool Batches() const noexcept {
     return _batches && block_io::IsDocs(_kind) &&
            (_len < kSparseWindow ||
-            uint64_t{_len} * kBatchInverse < _last - _cursor.base);
+            uint64_t{_len} * kBatchInverse <
+              static_cast<uint64_t>(_last - _cursor.base));
   }
 
   IRS_FORCE_INLINE std::span<const doc_id_t> Rest(doc_id_t end) const noexcept {
@@ -256,7 +257,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   IRS_FORCE_INLINE doc_id_t WalkLeaves(doc_id_t min, doc_id_t max, Mark& mark,
                                        OnRun& on_run, OnBits& on_bits) {
     if (!Reach(min, max)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     for (;;) {
       const auto base = _cursor.base;
@@ -277,16 +278,15 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
           return max;
         }
       } else {
-        const doc_id_t lo = std::max<doc_id_t>(min, base + 1);
-        const auto hi =
-          static_cast<doc_id_t>(std::min<uint64_t>(uint64_t{_last} + 1, max));
+        const auto lo = std::max(min, base + 1);
+        const auto hi = std::min(_last + 1, max);
         on_run(lo - min, hi - min);
         if (_last >= max) {
           return max;
         }
       }
       if (_left_in_list == 0) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       Load(_last);
     }
@@ -321,7 +321,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   IRS_FORCE_INLINE uint32_t MarkUntil(uint32_t at, doc_id_t min, doc_id_t max,
                                       Mark& mark) const noexcept {
     for (auto doc = _docs[at]; doc < max; doc = _docs[++at]) {
-      mark(size_t{doc - min});
+      mark(static_cast<uint32_t>(doc - min));
     }
     return at;
   }
@@ -331,13 +331,14 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
                                        uint32_t n, doc_id_t min,
                                        Mark& mark) noexcept {
     for (uint32_t i = 0; i != n; ++i) {
-      mark(size_t{docs[i] - min});
+      mark(static_cast<uint32_t>(docs[i] - min));
     }
   }
 
   IRS_FORCE_INLINE bool Inside(doc_id_t min, doc_id_t max) const noexcept {
     return _cursor.base >= min &&
-           uint64_t{_cursor.base} + 1 + uint64_t{_words} * kBits <= max;
+           static_cast<uint64_t>(_cursor.base) + 1 + uint64_t{_words} * kBits <=
+             static_cast<uint64_t>(max);
   }
 
   IRS_FORCE_INLINE uint64_t LeafWord(int64_t i) const noexcept {
@@ -351,9 +352,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   IRS_FORCE_INLINE void Bits(doc_id_t min, doc_id_t max,
                              Visit&& visit) const noexcept {
     const auto base = _cursor.base;
-    const doc_id_t lo = std::max<doc_id_t>(min, base + 1) - min;
-    const auto hi =
-      static_cast<uint32_t>(std::min<uint64_t>(uint64_t{_last} + 1, max) - min);
+    const auto lo = static_cast<uint32_t>(std::max(min, base + 1) - min);
+    const auto hi = static_cast<uint32_t>(std::min(_last + 1, max) - min);
     SDB_ASSERT(lo < hi);
     const auto first = lo / kBits;
     const auto last = (hi - 1) / kBits;

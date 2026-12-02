@@ -89,8 +89,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       l.doc_cursor += take;
       continue;
     }
-    const auto first =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(l.doc_cursor);
+    const auto first = static_cast<irs::doc_id_t>(l.doc_cursor);
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
     if (l.has_mask) {

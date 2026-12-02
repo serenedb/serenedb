@@ -262,8 +262,7 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
   auto actual_norms = actual.Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min();
-       doc != doc_limits::min() + expected.Docs(); ++doc) {
+  for (doc_id_t doc = doc_limits::kMin; doc != expected.Docs(); ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
@@ -404,8 +403,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   auto actual_norms = piece->Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kDocs;
-       ++doc) {
+  for (doc_id_t doc = doc_limits::kMin; doc != kDocs; ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
@@ -450,7 +448,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     const auto norm = fields.front()->meta().norm;
     auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
-    EXPECT_EQ(3, norms->Get(doc_limits::min()));
+    EXPECT_EQ(3, norms->Get(doc_limits::kMin));
     const ReadContext context{piece.Base().Columns(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }

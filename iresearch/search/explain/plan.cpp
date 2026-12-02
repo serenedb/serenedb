@@ -147,7 +147,7 @@ struct Cursor {
 
   Planner plan;
   probe::Node::ptr node;
-  doc_id_t last = doc_limits::invalid();
+  doc_id_t last = doc_limits::kInvalid;
 };
 
 class LeafPart {

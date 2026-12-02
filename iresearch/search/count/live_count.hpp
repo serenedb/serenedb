@@ -44,7 +44,7 @@ class LiveCount : public Root {
     : _mask{std::move(mask)}, _end{live_end} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    min = std::max(min, doc_limits::min());
+    min = std::max(min, doc_limits::kMin);
     const auto stop = std::min(max, _end);
     if (min >= stop) {
       return 0;
@@ -76,7 +76,7 @@ class LiveTermCount : public Root,
                 bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
     if (_docs_count == 1) {
-      _block[0] = doc_limits::min() + meta.doc_delta;
+      _block[0] = meta.doc_delta;
       _cached = 1;
       return;
     }
@@ -85,7 +85,7 @@ class LiveTermCount : public Root,
   }
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    min = std::max(min, doc_limits::min());
+    min = std::max(min, doc_limits::kMin);
     if (_docs_count <= kBlock) {
       if (_cached == 0) {
         ReadDocs(_block.data(), _docs_count);
@@ -160,7 +160,7 @@ class LiveTermCount : public Root,
 
   bool Far(doc_id_t stop) noexcept {
     return _walk.Armed() &&
-           stop - _last > std::max<doc_id_t>(2 * _width, kBlock);
+           int64_t{stop} - _last > std::max<doc_id_t>(2 * _width, kBlock);
   }
 
   uint32_t Jump(doc_id_t stop) {

@@ -122,7 +122,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
 
     // seek to eof
     ASSERT_TRUE(
-      irs::doc_limits::eof(prepared.Execute(i)->Seek(irs::doc_limits::eof())));
+      irs::doc_limits::eof(prepared.Execute(i)->Seek(irs::doc_limits::kEOF)));
   }
 }
 
@@ -190,7 +190,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     // seek to eof
     irs::ColumnArgsFetcher eof_fetcher;
     ASSERT_TRUE(irs::doc_limits::eof(
-      prepared.ExecuteScored(i, eof_fetcher)->Seek(irs::doc_limits::eof())));
+      prepared.ExecuteScored(i, eof_fetcher)->Seek(irs::doc_limits::kEOF)));
     ++i;
   }
 }

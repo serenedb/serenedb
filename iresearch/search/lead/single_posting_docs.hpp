@@ -37,19 +37,19 @@ class SinglePostingDocs {
   SinglePostingDocs& operator=(SinglePostingDocs&&) = delete;
 
   doc_id_t Next() noexcept {
-    return _doc = _doc < _only ? _only : doc_limits::eof();
+    return _doc = _doc < _only ? _only : doc_limits::kEOF;
   }
 
   doc_id_t Seek(doc_id_t target) noexcept {
     if (target <= _doc) {
       return _doc;
     }
-    return _doc = target <= _only ? _only : doc_limits::eof();
+    return _doc = target <= _only ? _only : doc_limits::kEOF;
   }
 
  private:
   doc_id_t _only;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::lead

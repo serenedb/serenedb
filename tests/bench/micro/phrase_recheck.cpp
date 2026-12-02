@@ -236,7 +236,7 @@ const Index& IndexOf(size_t dictionary) {
         doc.Columns()->OpenColumn(kStoreId, duckdb::LogicalType::VARCHAR);
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(one)[0] =
         duckdb::string_t{docs[i].data(), static_cast<uint32_t>(docs[i].size())};
-      column.Append(doc.DocId() - irs::doc_limits::min(), one, 1);
+      column.Append(doc.DocId(), one, 1);
     }
     dir.Commit(writer);
   }
@@ -334,7 +334,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
       continue;
     }
     if (auto plan = irs::count::MakeRoot(*query)) {
-      hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      hits += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
   }
   return hits;

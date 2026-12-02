@@ -32,7 +32,6 @@ namespace irs::probe {
 class BitsetDocs {
  public:
   static constexpr auto kBits = detail::BitsetStorage::kBits;
-  static constexpr auto kMin = detail::BitsetStorage::kMin;
 
   explicit BitsetDocs(detail::BitsetStorage&& set) noexcept
     : _set{std::move(set)}, _words{_set.Words()}, _count{_set.WordCount()} {}
@@ -42,22 +41,20 @@ class BitsetDocs {
   uint32_t WordCount() const noexcept { return _count; }
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) {
-    const auto offset = target - kMin;
-    const auto word = offset / kBits;
+    const auto word = target / kBits;
     if (word >= _count) [[unlikely]] {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
-    const auto rest = _words[word] & (~uint64_t{0} << (offset % kBits));
-    return kMin + word * kBits + std::countr_zero(rest);
+    const auto rest = _words[word] & (~uint64_t{0} << (target % kBits));
+    return static_cast<doc_id_t>(word * kBits + std::countr_zero(rest));
   }
 
   IRS_FORCE_INLINE bool Test(doc_id_t doc) const noexcept {
-    const auto offset = doc - kMin;
-    const auto word = offset / kBits;
+    const auto word = doc / kBits;
     if (word >= _count) [[unlikely]] {
       return false;
     }
-    return CheckBit(_words[word], offset % kBits);
+    return CheckBit(_words[word], doc % kBits);
   }
 
  private:

@@ -463,11 +463,12 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
       }
       return in + 1 + PackedSize(len, kShape.bits);
     } else {
+      auto* const gaps = reinterpret_cast<uint32_t*>(out);
       const byte_type* end;
       if constexpr (kShape.family == Family::PatchByte) {
-        end = DecodePairs<kShape.bits, 0, Full>(in, len, out);
+        end = DecodePairs<kShape.bits, 0, Full>(in, len, gaps);
       } else {
-        end = DecodePacked<kShape.bits, 0, Full>(in, len, out);
+        end = DecodePacked<kShape.bits, 0, Full>(in, len, gaps);
       }
       if constexpr (Avx512 && Full) {
         ScanDocs16(out, prev);

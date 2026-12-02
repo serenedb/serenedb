@@ -155,7 +155,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _hint_at = 0;
 
     if (meta.docs_count == 1) {
-      *(std::end(_docs) - 1) = doc_limits::min() + meta.doc_delta;
+      *(std::end(_docs) - 1) = meta.doc_delta;
       *(std::end(_freqs.data) - 1) = meta.freq;
       _left_in_list = 0;
       _len = 1;
@@ -166,7 +166,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _in =
       OpenDocInput<InputType>(meta, *doc_in, duckdb::ReadAheadSteps::SKIPPING);
     auto& in = In();
-    *(std::end(_docs) - 1) = doc_limits::invalid();
+    *(std::end(_docs) - 1) = doc_limits::kInvalid;
     _left_in_list = meta.docs_count;
 
     if (meta.docs_count > doc_limits::kBlockSize) {
@@ -200,7 +200,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
 
   doc_id_t AdvanceBlock(doc_id_t target) {
     if (!_walk.Armed()) [[unlikely]] {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     if (_walk.UpperBound() >= target) {
       return _walk.UpperBound();
@@ -209,7 +209,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     if (_needs_reposition || target > _last) {
       _left_in_list = left;
       _left_in_leaf = 0;
-      _last = doc_limits::invalid();
+      _last = doc_limits::kInvalid;
       _needs_reposition = true;
       _doc = _walk.LandingDoc();
     }
@@ -458,7 +458,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       _doc = *(std::end(_docs) - _left_in_leaf);
       --_left_in_leaf;
     } else {
-      _doc = doc_limits::eof();
+      _doc = doc_limits::kEOF;
     }
   }
 
@@ -555,7 +555,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
         if (landed != landings) {
           LandOn(blocks[landed++]);
         } else if (!Reach(docs[i])) {
-          _doc = doc_limits::eof();
+          _doc = doc_limits::kEOF;
           return;
         }
       }
@@ -579,7 +579,8 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     if (!_walk.Armed() || n < 2 || in[n - 1] <= _last ||
         (!_needs_reposition &&
-         (in[n - 1] - in[0]) / (n - 1) <= _last - _base)) {
+         static_cast<uint32_t>(in[n - 1] - in[0]) / (n - 1) <=
+           static_cast<uint32_t>(_last - _base))) {
       return 0;
     }
     const auto& index = _walk.Index();
@@ -589,7 +590,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
       index,
       {.block = block,
        .next = _needs_reposition ? size : block,
-       .upper = _needs_reposition ? doc_limits::invalid() : _last,
+       .upper = _needs_reposition ? doc_limits::kInvalid : _last,
        .cap = n},
       in, n, blocks, [&](uint32_t landed) IRS_FORCE_INLINE {
         if constexpr (InputType::CONTIGUOUS) {

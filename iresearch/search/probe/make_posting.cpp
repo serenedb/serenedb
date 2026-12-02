@@ -51,7 +51,7 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count == 1);
   SDB_ASSERT(posting.state.reader != nullptr);
-  const auto doc = doc_limits::min() + meta.doc_delta;
+  const auto doc = meta.doc_delta;
   const auto value =
     posting.stats.stats != nullptr
       ? detail::SingleDocScore(segment, *posting.state.reader, doc, meta.freq,

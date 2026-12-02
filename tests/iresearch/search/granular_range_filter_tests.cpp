@@ -223,7 +223,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3};
+      std::vector<irs::doc_id_t> expected{0, 1, 2};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -250,7 +250,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -276,7 +276,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5, 6, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -303,7 +303,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -326,7 +326,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -349,7 +349,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -376,7 +376,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -399,7 +399,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -419,8 +419,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4,  5,  6,
-                                          7, 8, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -464,7 +463,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -496,7 +495,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -523,7 +522,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -552,7 +551,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -581,7 +580,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -610,7 +609,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -642,7 +641,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -674,7 +673,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -701,7 +700,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -730,7 +729,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -759,7 +758,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -788,7 +787,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -820,7 +819,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -852,7 +851,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 5, 7, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 4, 6, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -879,7 +878,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -909,7 +908,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -939,7 +938,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -969,7 +968,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1000,7 +999,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1031,7 +1030,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1058,7 +1057,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1088,7 +1087,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{14, 15, 17};
+      std::vector<irs::doc_id_t> expected{13, 14, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1118,7 +1117,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11, 12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1148,7 +1147,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1285,8 +1284,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       auto reader = open_reader();
       std::vector<std::vector<int64_t>> pks;
       for (const auto& segment : reader) {
-        auto& map =
-          pks.emplace_back(segment.Docs() + irs::doc_limits::min(), -1);
+        auto& map = pks.emplace_back(segment.Docs(), -1);
         for (const auto id : kFields) {
           const auto* numeric = segment.Field(id, irs::NumericLayout::kNumbers);
           ASSERT_NE(nullptr, numeric);
@@ -1619,7 +1617,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;..) test collector call count for field/term/finish
   {
-    Docs docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+    Docs docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     Costs costs{docs.size()};
 
     size_t finish_count = 0;
@@ -1660,7 +1658,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;..)
   {
-    Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
+    Docs docs{0, 4, 6, 8, 9, 2, 3, 7, 10, 1, 5, 11, 12, 13, 14, 15, 16};
     Costs costs{docs.size()};
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
@@ -1682,7 +1680,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;100)
   {
-    Docs docs{4, 11, 12, 13, 14, 15, 16, 17};
+    Docs docs{3, 10, 11, 12, 13, 14, 15, 16};
     Costs costs{docs.size()};
     irs::byte_type max_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
     const auto max_term =
@@ -1744,8 +1742,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
   for (int begin = seed, end = begin + int(rdr.Docs()); begin != end; ++begin) {
     Docs docs;
     docs.resize(size_t(end - begin));
-    std::iota(docs.begin(), docs.end(),
-              size_t(begin - seed + irs::doc_limits::min()));
+    std::iota(docs.begin(), docs.end(), size_t(begin - seed));
     Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{

@@ -72,7 +72,7 @@ struct TermPostings : memory::Managed {
 
 struct ScoreDoc {
   score_t score = 0.0f;
-  doc_id_t doc = doc_limits::eof();
+  doc_id_t doc = doc_limits::kEOF;
   uint32_t segment_idx = 0;
 
   bool operator==(const ScoreDoc& other) const = default;
@@ -345,7 +345,7 @@ class LoserScoreCollector {
 // position) occurrence, docs non-decreasing, freq(doc) = run length of
 // equal doc. `pos`/`offs_*` are null when the field lacks the feature.
 struct PostingsSpan {
-  const uint32_t* docs;
+  const doc_id_t* docs;
   const uint32_t* pos;
   const uint32_t* offs_start;
   const uint32_t* offs_end;
@@ -358,7 +358,7 @@ struct PostingsSpan {
 // `span.docs` selects the form.
 struct PostingRows {
   PostingsSpan span;
-  const uint32_t* const* docs_blocks;
+  const doc_id_t* const* docs_blocks;
   const uint32_t* const* pos_blocks;
   const uint32_t* const* offs_start_blocks;
   const uint32_t* const* offs_end_blocks;

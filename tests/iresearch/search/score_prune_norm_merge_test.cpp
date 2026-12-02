@@ -192,8 +192,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
   }
 
   // Read the norms of `field_id` on `segment` and assert each
-  // (doc, expected) pair. doc_id is 1-based per segment
-  // (irs::doc_limits::min()).
+  // (doc, expected) pair.
   void AssertNorms(const irs::SegmentView& segment, irs::field_id field_id,
                    const std::vector<std::pair<irs::doc_id_t, uint32_t>>& exp) {
     const auto* field = segment.Field(field_id);
@@ -258,7 +257,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
     std::vector<irs::score_t> out;
     out.reserve(hits.size());
     for (const auto& h : hits) {
-      if (h.doc != irs::doc_limits::eof()) {
+      if (!irs::doc_limits::eof(h.doc)) {
         out.push_back(h.score);
       }
     }
@@ -294,10 +293,10 @@ TEST_P(ScorePruneNormMergeCase, BasicBM25PruneRoundTripAcrossCompact) {
     ASSERT_EQ(2, reader.size());
     AssertNorms(
       reader[0], kBody,
-      {{1, kCountsA[0]}, {2, kCountsA[1]}, {3, kCountsA[2]}, {4, kCountsA[3]}});
+      {{0, kCountsA[0]}, {1, kCountsA[1]}, {2, kCountsA[2]}, {3, kCountsA[3]}});
     AssertNorms(
       reader[1], kBody,
-      {{1, kCountsB[0]}, {2, kCountsB[1]}, {3, kCountsB[2]}, {4, kCountsB[3]}});
+      {{0, kCountsB[0]}, {1, kCountsB[1]}, {2, kCountsB[2]}, {3, kCountsB[3]}});
     pre_scores = Scores(RunBM25(reader, *bm25, kBody, 8));
   }
 
@@ -309,14 +308,14 @@ TEST_P(ScorePruneNormMergeCase, BasicBM25PruneRoundTripAcrossCompact) {
     auto reader = open_reader();
     ASSERT_EQ(1, reader.size());
     AssertNorms(reader[0], kBody,
-                {{1, kCountsA[0]},
-                 {2, kCountsA[1]},
-                 {3, kCountsA[2]},
-                 {4, kCountsA[3]},
-                 {5, kCountsB[0]},
-                 {6, kCountsB[1]},
-                 {7, kCountsB[2]},
-                 {8, kCountsB[3]}});
+                {{0, kCountsA[0]},
+                 {1, kCountsA[1]},
+                 {2, kCountsA[2]},
+                 {3, kCountsA[3]},
+                 {4, kCountsB[0]},
+                 {5, kCountsB[1]},
+                 {6, kCountsB[2]},
+                 {7, kCountsB[3]}});
     auto post_scores = Scores(RunBM25(reader, *bm25, kBody, 8));
     ASSERT_EQ(pre_scores, post_scores);
   }
@@ -348,7 +347,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
   for (size_t i = 0; i < std::size(kCounts); ++i) {
-    exp.emplace_back(static_cast<irs::doc_id_t>(i + 1), kCounts[i]);
+    exp.emplace_back(static_cast<irs::doc_id_t>(i), kCounts[i]);
   }
   AssertNorms(seg, kBody, exp);
 
@@ -410,7 +409,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgAcrossMerge) {
   ASSERT_EQ(std::size(kA) + std::size(kB), seg.Docs());
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
-  irs::doc_id_t doc = irs::doc_limits::min();
+  irs::doc_id_t doc = irs::doc_limits::kMin;
   for (auto v : kA) {
     exp.emplace_back(doc++, v);
   }
@@ -446,8 +445,8 @@ TEST_P(ScorePruneNormMergeCase, NormMixedWidthsMerge) {
     auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     AssertNorms(reader[0], kBody,
-                {{1, kA[0]}, {2, kA[1]}, {3, kA[2]}, {4, kA[3]}});
-    AssertNorms(reader[1], kBody, {{1, kB[0]}, {2, kB[1]}, {3, kB[2]}});
+                {{0, kA[0]}, {1, kA[1]}, {2, kA[2]}, {3, kA[3]}});
+    AssertNorms(reader[1], kBody, {{0, kB[0]}, {1, kB[1]}, {2, kB[2]}});
   }
 
   const irs::index_utils::CompactionCount all;
@@ -457,13 +456,13 @@ TEST_P(ScorePruneNormMergeCase, NormMixedWidthsMerge) {
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNorms(reader[0], kBody,
-              {{1, kA[0]},
-               {2, kA[1]},
-               {3, kA[2]},
-               {4, kA[3]},
-               {5, kB[0]},
-               {6, kB[1]},
-               {7, kB[2]}});
+              {{0, kA[0]},
+               {1, kA[1]},
+               {2, kA[2]},
+               {3, kA[3]},
+               {4, kB[0]},
+               {5, kB[1]},
+               {6, kB[2]}});
 
   RunBM25(reader, *bm25, kBody, 7);
 }
@@ -518,7 +517,7 @@ TEST_P(ScorePruneNormMergeCase, NormMergeWithMask) {
   //   a_0 (count=1), a_2 (count=3), a_4 (count=5), b_0..b_2.
   AssertNorms(
     reader[0], kBody,
-    {{1, kA[0]}, {2, kA[2]}, {3, kA[4]}, {4, kB[0]}, {5, kB[1]}, {6, kB[2]}});
+    {{0, kA[0]}, {1, kA[2]}, {2, kA[4]}, {3, kB[0]}, {4, kB[1]}, {5, kB[2]}});
 
   RunBM25(reader, *bm25, kBody, 6);
 }
@@ -554,11 +553,11 @@ TEST_P(ScorePruneNormMergeCase, NormTwoFieldsAcrossMerge) {
     auto reader = open_reader();
     ASSERT_EQ(2, reader.size());
     AssertNorms(reader[0], kBody,
-                {{1, kBodyA[0]}, {2, kBodyA[1]}, {3, kBodyA[2]}});
+                {{0, kBodyA[0]}, {1, kBodyA[1]}, {2, kBodyA[2]}});
     AssertNorms(reader[0], kBody2,
-                {{1, kBody2A[0]}, {2, kBody2A[1]}, {3, kBody2A[2]}});
-    AssertNorms(reader[1], kBody, {{1, kBodyB[0]}, {2, kBodyB[1]}});
-    AssertNorms(reader[1], kBody2, {{1, kBody2B[0]}, {2, kBody2B[1]}});
+                {{0, kBody2A[0]}, {1, kBody2A[1]}, {2, kBody2A[2]}});
+    AssertNorms(reader[1], kBody, {{0, kBodyB[0]}, {1, kBodyB[1]}});
+    AssertNorms(reader[1], kBody2, {{0, kBody2B[0]}, {1, kBody2B[1]}});
   }
 
   const irs::index_utils::CompactionCount all;
@@ -568,17 +567,17 @@ TEST_P(ScorePruneNormMergeCase, NormTwoFieldsAcrossMerge) {
   auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNorms(reader[0], kBody,
-              {{1, kBodyA[0]},
-               {2, kBodyA[1]},
-               {3, kBodyA[2]},
-               {4, kBodyB[0]},
-               {5, kBodyB[1]}});
+              {{0, kBodyA[0]},
+               {1, kBodyA[1]},
+               {2, kBodyA[2]},
+               {3, kBodyB[0]},
+               {4, kBodyB[1]}});
   AssertNorms(reader[0], kBody2,
-              {{1, kBody2A[0]},
-               {2, kBody2A[1]},
-               {3, kBody2A[2]},
-               {4, kBody2B[0]},
-               {5, kBody2B[1]}});
+              {{0, kBody2A[0]},
+               {1, kBody2A[1]},
+               {2, kBody2A[2]},
+               {3, kBody2B[0]},
+               {4, kBody2B[1]}});
 
   RunBM25(reader, *bm25, kBody, 5);
   RunBM25(reader, *bm25, kBody2, 5);
@@ -623,7 +622,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
       for (size_t d = 0; d < kDocsPerSeg; ++d) {
-        exp.emplace_back(static_cast<irs::doc_id_t>(d + 1),
+        exp.emplace_back(static_cast<irs::doc_id_t>(d),
                          expected_counts[s * kDocsPerSeg + d]);
       }
       AssertNorms(reader[s], kBody, exp);
@@ -647,7 +646,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentCompact) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i + 1), expected_counts[i]);
+    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected_counts[i]);
   }
   AssertNorms(seg, kBody, exp_all);
 
@@ -689,7 +688,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
     for (size_t s = 0; s < kSegments; ++s) {
       std::vector<std::pair<irs::doc_id_t, uint32_t>> exp;
       for (size_t d = 0; d < kDocsPerSeg; ++d) {
-        exp.emplace_back(static_cast<irs::doc_id_t>(d + 1),
+        exp.emplace_back(static_cast<irs::doc_id_t>(d),
                          expected_counts[s * kDocsPerSeg + d]);
       }
       AssertNorms(reader[s], kBody, exp);
@@ -708,7 +707,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiSegmentMultiRgMixedWidthsCompact) {
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected_counts.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i + 1), expected_counts[i]);
+    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected_counts[i]);
   }
   AssertNorms(seg, kBody, exp_all);
 
@@ -735,8 +734,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   auto opts = MakeOpts(bm25.get());
 
   auto writer = open_writer(tests::kOmCreate, opts);
-  // Record per-doc expected norm value (dl = tf + filler). Per-segment
-  // doc_id is 1-based.
+  // Record per-doc expected norm value (dl = tf + filler).
   struct Expected {
     size_t segment;
     irs::doc_id_t doc;
@@ -750,7 +748,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
       const size_t tf = 1 + (s * kDocsPerSeg + d) % kTfMod;
       const size_t filler = ((s * 31 + d * 7) % kFillerMod);
       const uint32_t dl = static_cast<uint32_t>(tf + filler);
-      expected.push_back({s, static_cast<irs::doc_id_t>(d + 1), dl});
+      expected.push_back({s, static_cast<irs::doc_id_t>(d), dl});
       ASSERT_TRUE(
         InsertMixedDoc(writer, absl::StrCat("s", s, "_d", d), tf, filler));
     }
@@ -787,7 +785,7 @@ TEST_P(ScorePruneNormMergeCase, BenchShape16SegmentsRealisticTfDl) {
   // 5 docs in order, so global doc id i+1 maps to expected[i].
   std::vector<std::pair<irs::doc_id_t, uint32_t>> exp_all;
   for (size_t i = 0; i < expected.size(); ++i) {
-    exp_all.emplace_back(static_cast<irs::doc_id_t>(i + 1), expected[i].norm);
+    exp_all.emplace_back(static_cast<irs::doc_id_t>(i), expected[i].norm);
   }
   AssertNorms(seg, kBody, exp_all);
 

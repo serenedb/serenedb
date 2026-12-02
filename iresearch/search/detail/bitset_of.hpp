@@ -336,7 +336,7 @@ inline bool FoldIsSmaller(size_t terms, const duckdb::InputFile* doc,
   const uint64_t leaf = Resolve(doc, []<typename Input> -> uint64_t {
     return kWindowLeafBytes<PostingFill<Input>>;
   });
-  return terms * leaf >= (uint64_t{docs_count} + doc_limits::min()) / 8;
+  return terms * leaf >= static_cast<uint64_t>(docs_count) / 8;
 }
 
 inline bool TakeFold(bool faster, size_t terms, const duckdb::InputFile* doc,

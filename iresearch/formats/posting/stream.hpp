@@ -50,11 +50,11 @@ class PostingsStream : public TermPostings {
                bool has_score_bounds) {
     SDB_ASSERT(meta.docs_count != 0);
 
-    _max_in_leaf = doc_limits::invalid();
+    _max_in_leaf = doc_limits::kInvalid;
     _left_in_leaf = 0;
     _left_in_list = 0;
     if (meta.docs_count == 1) {
-      const auto doc = doc_limits::min() + meta.doc_delta;
+      const auto doc = meta.doc_delta;
       *(std::end(_docs) - 1) = doc;
       if constexpr (IteratorTraits::Frequency()) {
         *(std::end(_freqs) - 1) = meta.freq;
@@ -163,7 +163,7 @@ class PostingsStream : public TermPostings {
   DocsBuf _docs;
   InputType _file_in;
   [[no_unique_address]] utils::Need<IteratorTraits::Position(), Position> _pos;
-  doc_id_t _max_in_leaf = doc_limits::invalid();
+  doc_id_t _max_in_leaf = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
 };

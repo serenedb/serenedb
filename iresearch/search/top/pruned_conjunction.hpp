@@ -291,8 +291,8 @@ class PrunedConjunction : public Root {
   }
 
   uint32_t WindowMembers(doc_id_t min, doc_id_t last) {
-    const auto max = static_cast<doc_id_t>(std::min<uint64_t>(
-      uint64_t{last} + 1, uint64_t{min} + irs::detail::kWindowDocs));
+    const auto max = static_cast<doc_id_t>(std::min<int64_t>(
+      int64_t{last} + 1, int64_t{min} + irs::detail::kWindowDocs));
     uint32_t n = 0;
     _lead.ForEachDocs(max, [&](const doc_id_t* docs, const uint32_t* freqs,
                                uint32_t len) IRS_FORCE_INLINE {
@@ -317,7 +317,8 @@ class PrunedConjunction : public Root {
         return true;
       }
     };
-    if (uint64_t{n} * irs::detail::kSparseInverse < max - min) {
+    if (uint64_t{n} * irs::detail::kSparseInverse <
+        static_cast<uint64_t>(max - min)) {
       return kExcludes ? keep(included) : n;
     }
     irs::detail::PutDocs(min, _window_docs, n, _mask.data());

@@ -77,7 +77,7 @@ class WalkDocs {
   }
 
   Leaf _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Leaf>
@@ -145,7 +145,7 @@ class WalkScored {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   ScoreMergeType _merge;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Node>

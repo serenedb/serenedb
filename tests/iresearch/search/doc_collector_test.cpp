@@ -76,7 +76,7 @@ struct DocIdScorer : irs::ScorerBase<void> {
     }
 
     irs::doc_id_t divisor;
-    mutable irs::doc_id_t next_doc{irs::doc_limits::min()};
+    mutable irs::doc_id_t next_doc{irs::doc_limits::kMin};
   };
 
   irs::ScoreFunction PrepareScorer(const irs::ScoreContext&) const final {
@@ -511,7 +511,7 @@ TEST_P(DocCollectorTestCase, test_count_negation_skips_deleted) {
       auto count = query->PlanCount({});
       ASSERT_NE(nullptr, count);
       const auto actual =
-        count->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+        count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
       ASSERT_EQ(expected, actual);
       counted += actual;
     }
@@ -552,12 +552,12 @@ TEST_P(DocCollectorTestCase, test_count_all_skips_deleted) {
     auto count = query->PlanCount({});
     ASSERT_NE(nullptr, count);
     ASSERT_EQ(segment.LiveDocs(),
-              count->Run(irs::doc_limits::min(), irs::doc_limits::eof()));
+              count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF));
 
     auto split = query->PlanCount({.partial = true});
     ASSERT_NE(nullptr, split);
-    constexpr irs::doc_id_t kBounds[]{irs::doc_limits::min(), 3, 20,
-                                      irs::doc_limits::eof()};
+    constexpr irs::doc_id_t kBounds[]{irs::doc_limits::kMin, 3, 20,
+                                      irs::doc_limits::kEOF};
     uint64_t total = 0;
     for (size_t i = 1; i != std::size(kBounds); ++i) {
       total += split->Run(kBounds[i - 1], kBounds[i]);
@@ -601,8 +601,7 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   auto query = irs::PrepareMasked(filter, segment, {});
   ASSERT_NE(nullptr, query);
 
-  const auto mid =
-    static_cast<irs::doc_id_t>(irs::doc_limits::min() + kDocs / 2);
+  const auto mid = static_cast<irs::doc_id_t>(kDocs / 2);
   uint64_t expected_front = 0;
   uint64_t expected_back = 0;
   auto lead = query->PlanLead({});
@@ -619,9 +618,9 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
     auto back = query->PlanCount({.partial = partial});
     ASSERT_NE(nullptr, back);
     const auto front_count =
-      front->Run(irs::doc_limits::min(), mid) + front->Finish();
+      front->Run(irs::doc_limits::kMin, mid) + front->Finish();
     const auto back_count =
-      back->Run(mid, irs::doc_limits::eof()) + back->Finish();
+      back->Run(mid, irs::doc_limits::kEOF) + back->Finish();
     EXPECT_EQ(expected_front, front_count);
     EXPECT_EQ(expected_back, back_count);
   }
@@ -698,7 +697,7 @@ TEST_P(DocCollectorTestCase, test_execute_topk_k_equals_one) {
     ASSERT_EQ(1, result_count);
     // The single result should have score equal to doc_id (highest doc_id)
     ASSERT_EQ(results[0].doc, results[0].score);
-    ASSERT_EQ(total_docs, results[0].doc);
+    ASSERT_EQ(total_docs - 1, results[0].doc);
   }
 }
 
@@ -736,9 +735,9 @@ TEST_P(DocCollectorTestCase, test_execute_topk_verifies_top_docs) {
 
     // With DocIdScorer, top 3 should be docs with highest doc_ids
     // Doc IDs start from 1, so for N docs, top 3 are N, N-1, N-2
-    ASSERT_EQ(total_docs, results[0].doc);
-    ASSERT_EQ(total_docs - 1, results[1].doc);
-    ASSERT_EQ(total_docs - 2, results[2].doc);
+    ASSERT_EQ(total_docs - 1, results[0].doc);
+    ASSERT_EQ(total_docs - 2, results[1].doc);
+    ASSERT_EQ(total_docs - 3, results[2].doc);
   }
 }
 

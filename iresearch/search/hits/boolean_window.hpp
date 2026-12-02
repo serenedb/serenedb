@@ -270,7 +270,7 @@ class BooleanWindow
   ABSL_CACHELINE_ALIGNED uint64_t _mask[irs::detail::kWindowWords]{};
   ABSL_CACHELINE_ALIGNED score_t _window[irs::detail::kWindowDocs];
   doc_id_t _min = 0;
-  doc_id_t _next = doc_limits::min();
+  doc_id_t _next = doc_limits::kMin;
   uint32_t _word = 0;
   uint32_t _words_end = 0;
   score_t _constant;

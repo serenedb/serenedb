@@ -216,7 +216,7 @@ void IndexDeathTest::OpenReader(
 
   // validate live docs
   auto live_docs = segment.DocsIterator();
-  ASSERT_EQ(1, live_docs->Next());
+  ASSERT_EQ(0, live_docs->Next());
   ASSERT_TRUE(irs::doc_limits::eof(live_docs->Next()));
 }
 

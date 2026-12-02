@@ -60,7 +60,7 @@ irs::DocumentMask MakeMask(std::span<const doc_id_t> docs) {
 }
 
 constexpr doc_id_t kDocs = 1'000'000;
-constexpr doc_id_t kBegin = irs::doc_limits::min();
+constexpr doc_id_t kBegin = irs::doc_limits::kMin;
 constexpr doc_id_t kEnd = kBegin + kDocs;
 constexpr doc_id_t kTailDocs = 10'000'000;
 constexpr doc_id_t kTailVisible = 2'000'000;
@@ -80,7 +80,7 @@ constexpr size_t kPaddedBits = size_t{kWindows} * irs::detail::kWindowDocs;
 std::vector<doc_id_t> MakeDeletedAt(doc_id_t docs, int64_t per_mille,
                                     int64_t shape) {
   const auto count = static_cast<size_t>(
-    uint64_t{docs} * static_cast<uint64_t>(per_mille) / 1000);
+    static_cast<uint64_t>(docs) * static_cast<uint64_t>(per_mille) / 1000);
   const auto end = kBegin + docs;
   std::vector<doc_id_t> deleted;
   deleted.reserve(count);
@@ -239,8 +239,7 @@ irs::detail::BitsetStorage MakeStorage(std::span<const doc_id_t> deleted) {
   irs::detail::BitsetStorage set{kDocs};
   auto* const words = set.Words();
   for (const auto doc : deleted) {
-    const auto offset =
-      static_cast<size_t>(doc - irs::detail::BitsetStorage::kMin);
+    const auto offset = static_cast<size_t>(doc);
     words[offset / kBits] |= uint64_t{1} << (offset % kBits);
   }
   return set;
@@ -307,13 +306,13 @@ class BitsetExactMask {
     doc_id_t Probe(doc_id_t doc) const noexcept {
       auto word = static_cast<size_t>(doc - kBegin) / kBits;
       if (word >= _count) {
-        return irs::doc_limits::eof();
+        return irs::doc_limits::kEOF;
       }
       auto rest = static_cast<uint64_t>(_words[word]) &
                   (~uint64_t{0} << (static_cast<size_t>(doc - kBegin) % kBits));
       while (rest == 0) {
         if (++word == _count) {
-          return irs::doc_limits::eof();
+          return irs::doc_limits::kEOF;
         }
         rest = static_cast<uint64_t>(_words[word]);
       }
@@ -363,7 +362,8 @@ template<RoaringSeek Policy, bool Optimize = true>
 class RoaringBitmapMask {
  public:
   explicit RoaringBitmapMask(std::span<const doc_id_t> deleted) {
-    _set.addMany(deleted.size(), deleted.data());
+    _set.addMany(deleted.size(),
+                 reinterpret_cast<const uint32_t*>(deleted.data()));
     if constexpr (Optimize) {
       _set.runOptimize();
       _set.shrinkToFit();
@@ -375,7 +375,7 @@ class RoaringBitmapMask {
     explicit Cursor(const roaring::Roaring& set) noexcept {
       roaring::api::roaring_iterator_init(&set.roaring, &_it);
       _value = _it.has_value ? static_cast<doc_id_t>(_it.current_value)
-                             : irs::doc_limits::eof();
+                             : irs::doc_limits::kEOF;
     }
 
     doc_id_t Probe(doc_id_t target) noexcept {
@@ -395,7 +395,7 @@ class RoaringBitmapMask {
       return _value = roaring::api::roaring_uint32_iterator_move_equalorlarger(
                         &_it, target)
                         ? static_cast<doc_id_t>(_it.current_value)
-                        : irs::doc_limits::eof();
+                        : irs::doc_limits::kEOF;
     }
 
     doc_id_t FillOr(doc_id_t min, doc_id_t max,
@@ -413,13 +413,13 @@ class RoaringBitmapMask {
     doc_id_t Advance() noexcept {
       return roaring::api::roaring_uint32_iterator_advance(&_it)
                ? static_cast<doc_id_t>(_it.current_value)
-               : irs::doc_limits::eof();
+               : irs::doc_limits::kEOF;
     }
 
     roaring::api::roaring_uint32_iterator_t _it{};
-    doc_id_t _value = irs::doc_limits::invalid();
+    doc_id_t _value = irs::doc_limits::kInvalid;
 #ifdef SDB_DEV
-    doc_id_t _prev = irs::doc_limits::invalid();
+    doc_id_t _prev = irs::doc_limits::kInvalid;
 #endif
   };
 
@@ -443,7 +443,8 @@ using RoaringPlainMask = RoaringBitmapMask<RoaringSeek::Hybrid, false>;
 class RoaringRangeFillMask {
  public:
   explicit RoaringRangeFillMask(std::span<const doc_id_t> deleted) {
-    _set.addMany(deleted.size(), deleted.data());
+    _set.addMany(deleted.size(),
+                 reinterpret_cast<const uint32_t*>(deleted.data()));
     _set.runOptimize();
     _set.shrinkToFit();
   }
@@ -465,7 +466,7 @@ class RoaringRangeFillMask {
           }
           const auto lo = std::max(range_min, min);
           const auto hi = static_cast<doc_id_t>(
-            std::min<uint64_t>(uint64_t{range_max} + 1, max));
+            std::min<uint64_t>(static_cast<uint64_t>(range_max) + 1, max));
           if (lo < hi) {
             SetRange(words, lo, hi, min);
           }
@@ -763,7 +764,8 @@ void BmMergeRoaringBitmap(benchmark::State& state) {
   const auto parts = SplitChain(Deleted(state.range(0), state.range(1)));
   std::vector<roaring::Roaring> links{kChainLinks};
   for (size_t i = 0; i != kChainLinks; ++i) {
-    links[i].addMany(parts[i].size(), parts[i].data());
+    links[i].addMany(parts[i].size(),
+                     reinterpret_cast<const uint32_t*>(parts[i].data()));
     links[i].runOptimize();
     links[i].shrinkToFit();
   }
@@ -788,7 +790,8 @@ void BmMergeRoaringFastUnion(benchmark::State& state) {
   std::vector<const roaring::Roaring*> refs;
   refs.reserve(kChainLinks);
   for (size_t i = 0; i != kChainLinks; ++i) {
-    links[i].addMany(parts[i].size(), parts[i].data());
+    links[i].addMany(parts[i].size(),
+                     reinterpret_cast<const uint32_t*>(parts[i].data()));
     links[i].runOptimize();
     links[i].shrinkToFit();
     refs.push_back(&links[i]);
@@ -876,7 +879,8 @@ BENCHMARK_TEMPLATE(BmLookupTest, RoaringHybridMask)
 void BmRoaringContainsBulk(benchmark::State& state) {
   const auto& deleted = Deleted(state.range(0), state.range(1));
   roaring::Roaring set;
-  set.addMany(deleted.size(), deleted.data());
+  set.addMany(deleted.size(),
+              reinterpret_cast<const uint32_t*>(deleted.data()));
   set.runOptimize();
   set.shrinkToFit();
   const auto& candidates = Candidates(state.range(2));
@@ -1000,7 +1004,8 @@ void BmFootprint(benchmark::State& state) {
   const auto bits = MakeMask(deleted);
 
   roaring::Roaring set;
-  set.addMany(deleted.size(), deleted.data());
+  set.addMany(deleted.size(),
+              reinterpret_cast<const uint32_t*>(deleted.data()));
   set.runOptimize();
   set.shrinkToFit();
 
@@ -1088,7 +1093,8 @@ BENCHMARK(BmDeserializeFrozen)->Name("Deserialize/frozen")->Apply(RatioShape);
 void BmMaterializeToBitset(benchmark::State& state) {
   const auto& deleted = Deleted(state.range(0), state.range(1));
   roaring::Roaring set;
-  set.addMany(deleted.size(), deleted.data());
+  set.addMany(deleted.size(),
+              reinterpret_cast<const uint32_t*>(deleted.data()));
   set.runOptimize();
   set.shrinkToFit();
 
@@ -1131,7 +1137,8 @@ const ScaleData& Scale(int64_t docs_m, int64_t per_mille, int64_t shape) {
 
   gCache = ScaleData{};
   gCache.docs = docs;
-  gCache.set.addMany(deleted.size(), deleted.data());
+  gCache.set.addMany(deleted.size(),
+                     reinterpret_cast<const uint32_t*>(deleted.data()));
   gCache.set.runOptimize();
   gCache.set.shrinkToFit();
   gCache.hash.reserve(deleted.size());
@@ -1340,7 +1347,7 @@ void DocsRatioShapeStride(benchmark::internal::Benchmark* b) {
 
 template<typename Cursor>
 size_t CountLiveStrided(Cursor& cursor, doc_id_t docs, doc_id_t stride) {
-  const uint64_t count = (uint64_t{docs} + stride - 1) / stride;
+  const uint64_t count = (static_cast<uint64_t>(docs) + stride - 1) / stride;
   size_t live = 0;
   for (uint64_t at = 0; at < count; at += kBlock) {
     const auto len = std::min<uint64_t>(kBlock, count - at);

@@ -78,7 +78,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
-      _doc = doc_limits::min() + meta.doc_delta;
+      _doc = meta.doc_delta;
     }
     _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
                      ? std::numeric_limits<score_t>::max()
@@ -106,20 +106,20 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       if (doc_limits::valid(_doc) && _doc >= min && _doc < max) {
         Emit(std::end(_docs) - 1, 1, emit);
       }
-      _doc = doc_limits::eof();
+      _doc = doc_limits::kEOF;
       _admit.Flush(collector);
       return;
     }
     if (_least_freq != 1 || Blocks<false>(min, max, emit)) {
       FilteredBlocks(min, max, emit);
     }
-    _doc = doc_limits::eof();
+    _doc = doc_limits::kEOF;
     _admit.Flush(collector);
   }
 
   void Seed(uint32_t k, LoserScoreCollector& collector) final {
     if (!_walk.Armed()) {
-      Run(doc_limits::min(), doc_limits::eof(), collector);
+      Run(doc_limits::kMin, doc_limits::kEOF, collector);
       return;
     }
     const auto& index = _walk.Index();

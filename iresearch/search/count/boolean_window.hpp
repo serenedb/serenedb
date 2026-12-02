@@ -85,7 +85,7 @@ class BooleanWindow : public Root,
           continue;
         }
       }
-      SDB_ASSERT(min <= doc_limits::eof() - detail::kWindowDocs);
+      SDB_ASSERT(min <= doc_limits::kEOF - detail::kWindowDocs);
       const doc_id_t max = std::min<doc_id_t>(min + detail::kWindowDocs, end);
 
       auto* const words = _mask.data();

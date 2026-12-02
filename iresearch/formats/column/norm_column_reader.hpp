@@ -65,9 +65,9 @@ struct NormRegion {
       case 8:
         return base[doc];
       case 16:
-        return absl::little_endian::Load16(base + size_t{doc} * 2);
+        return absl::little_endian::Load16(base + static_cast<size_t>(doc) * 2);
       default:
-        return absl::little_endian::Load32(base + size_t{doc} * 4);
+        return absl::little_endian::Load32(base + static_cast<size_t>(doc) * 4);
     }
   }
 

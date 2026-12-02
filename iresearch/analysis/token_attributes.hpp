@@ -139,14 +139,11 @@ class AttrProviderChangeAttr final : public Attribute {
 
 // Denotes a position of a value associated with a document.
 struct ValueIndex final : Attribute {
-  static_assert(std::is_same_v<doc_id_t, uint32_t>);
-  static_assert(doc_limits::invalid() == 0);
-
   static constexpr std::string_view type_name() noexcept {
     return "value_index";
   }
 
-  doc_id_t value = doc_limits::invalid();
+  doc_id_t value = doc_limits::kInvalid;
 };
 
 }  // namespace irs

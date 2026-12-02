@@ -195,9 +195,9 @@ IRS_FORCE_INLINE const UnalignedWord* StableBitset(const FillLeaf& leaf,
   return leaf.bitset;
 }
 
-IRS_FORCE_INLINE inline uint32_t* MaterializeBitset(
-  uint32_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
-  uint32_t* IRS_RESTRICT out) {
+IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
+  doc_id_t* IRS_RESTRICT out) {
   SDB_ASSERT(words != 0);
   constexpr auto kBits = BitsRequired<uint64_t>();
   uint64_t word = bitset[0];
@@ -273,7 +273,7 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
 }
 
 IRS_FORCE_INLINE inline doc_id_t BitsetMax(
-  uint32_t prev, const UnalignedWord* IRS_RESTRICT bitset,
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset,
   uint32_t words) noexcept {
   SDB_ASSERT(words != 0);
   SDB_ASSERT(bitset[words - 1] != 0);
@@ -282,8 +282,8 @@ IRS_FORCE_INLINE inline doc_id_t BitsetMax(
 }
 
 IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
-                                        uint64_t* holes, uint32_t* out,
-                                        uint32_t prev, const byte_type*& end) {
+                                        uint64_t* holes, doc_id_t* out,
+                                        doc_id_t prev, const byte_type*& end) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const bool full = len == kBlock;
   const auto token = begin[0];
@@ -296,7 +296,7 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
   }
   if (token == block_codec::Code(block_codec::DeltaEncoding::Run)) {
     end = begin + 1;
-    return {nullptr, 0, prev + len, FillLeaf::Kind::Run};
+    return {nullptr, 0, prev + static_cast<doc_id_t>(len), FillLeaf::Kind::Run};
   }
   if (holes != nullptr && HoleToken(token)) {
     auto* const bitset = holes;
@@ -318,7 +318,7 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
 template<typename InputType>
 IRS_FORCE_INLINE FillLeaf ReadTailForFill(uint32_t len, InputType& in,
                                           uint32_t* buf, uint64_t* holes,
-                                          uint32_t* out, uint32_t prev) {
+                                          doc_id_t* out, doc_id_t prev) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   const auto encoded = BeginDelta(in, buf, len == kBlock, len);
   const byte_type* end;
@@ -329,8 +329,8 @@ IRS_FORCE_INLINE FillLeaf ReadTailForFill(uint32_t len, InputType& in,
 
 IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
                                           const byte_type*& at, uint32_t len,
-                                          uint64_t* holes, uint32_t* out,
-                                          uint32_t prev, bool freqs) {
+                                          uint64_t* holes, doc_id_t* out,
+                                          doc_id_t prev, bool freqs) {
   const byte_type* end;
   const auto leaf = FillAt(len, at, holes, out, prev, end);
   if (freqs) {
@@ -344,7 +344,7 @@ IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
 
 template<typename InputType>
 IRS_FORCE_INLINE void ReadBlockDelta(InputType& in, uint32_t* buf,
-                                     uint32_t* out, uint32_t prev) {
+                                     doc_id_t* out, doc_id_t prev) {
   const auto encoded = Begin(
     in, buf, [](uint32_t token) { return Codec::DeltaPrefix(token); },
     [](const byte_type* p) { return Codec::DeltaBlockSize(p); });
@@ -353,8 +353,8 @@ IRS_FORCE_INLINE void ReadBlockDelta(InputType& in, uint32_t* buf,
 
 template<typename InputType>
 IRS_FORCE_INLINE void ReadTailDeltaAt(uint32_t len, InputType& in,
-                                      uint32_t* buf, uint32_t* out,
-                                      uint32_t prev) {
+                                      uint32_t* buf, doc_id_t* out,
+                                      doc_id_t prev) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   if (len == kBlock) {
     ReadBlockDelta(in, buf, out, prev);
@@ -366,7 +366,7 @@ IRS_FORCE_INLINE void ReadTailDeltaAt(uint32_t len, InputType& in,
 
 template<typename InputType>
 IRS_FORCE_INLINE void ReadTailDelta(uint32_t len, InputType& in, uint32_t* buf,
-                                    uint32_t* out, uint32_t prev) {
+                                    doc_id_t* out, doc_id_t prev) {
   ReadTailDeltaAt(len, in, buf, out + (kBlock - len), prev);
 }
 

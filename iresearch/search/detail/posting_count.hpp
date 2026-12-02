@@ -77,7 +77,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
         }
       }
       if (_left_in_list == 0) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
       if (_last < min) {

@@ -234,7 +234,7 @@ class FreqNormProducer {
         _norm_it->GetPostingBlock(
           std::span<const doc_id_t, kPostingBlock>{docs.data(), kPostingBlock},
           std::span<uint32_t, kPostingBlock>{norms, kPostingBlock},
-          doc_limits::invalid());
+          doc_limits::kInvalid);
       } else {
         _norm_it->Get(docs, std::span<uint32_t>{norms, docs.size()});
       }

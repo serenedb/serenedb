@@ -161,7 +161,7 @@ std::array<size_t, 3> BlockKinds(const irs::term_dict::TermReaderImpl& reader) {
 Docs MakeDocs(size_t count, uint32_t seed) {
   Docs docs;
   docs.reserve(count);
-  irs::doc_id_t doc = irs::doc_limits::min() + seed % 7;
+  irs::doc_id_t doc = seed % 7;
   for (size_t i = 0; i != count; ++i) {
     docs.emplace_back(doc, 1);
     doc += 1 + (seed + i) % 3;
@@ -336,18 +336,18 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   void Write(std::span<const Field> fields, bool compaction = false,
              uint64_t keyed_bound = 0) {
-    irs::doc_id_t docs = 0;
+    irs::doc_id_t last = irs::doc_limits::kInvalid;
     for (const auto& field : fields) {
       for (const auto& entry : field.entries) {
         for (const auto& [doc, freq] : entry.docs) {
-          docs = std::max(docs, doc);
+          last = std::max(last, doc);
         }
       }
     }
-    _docs = docs;
+    _docs = last + 1;
     irs::FlushState state{
       .tracker = dir().Tracker(kSegment),
-      .doc_count = docs,
+      .doc_count = static_cast<size_t>(_docs),
       .index_features = irs::IndexFeatures::None,
     };
     irs::IndexWriter idx{dir().Tracker(kSegment)};
@@ -616,7 +616,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
                                     const irs::PostingMeta& meta) const {
     std::vector<irs::doc_id_t> docs;
     if (meta.docs_count == 1) {
-      docs.push_back(irs::doc_limits::min() + meta.doc_delta);
+      docs.push_back(meta.doc_delta);
       return docs;
     }
     auto it = _reader->Postings().Postings(reader.meta().index_features,
@@ -1122,15 +1122,14 @@ TEST_P(TermDictTest, fixed_keys_stay_within_their_samples_reach) {
   for (uint64_t i = 0; i != kLists; ++i) {
     Docs docs;
     for (irs::doc_id_t j = 0; j != kListDocs; ++j) {
-      docs.emplace_back(irs::doc_limits::min() + j * kSpread +
-                          static_cast<irs::doc_id_t>(i % kSpread),
+      docs.emplace_back(j * kSpread + static_cast<irs::doc_id_t>(i % kSpread),
                         1);
     }
     entries.push_back({.key = key(i), .docs = std::move(docs)});
   }
   for (uint64_t i = 0; i != kShared; ++i) {
     entries.push_back(
-      {.key = key(kLists + i), .docs = {{irs::doc_limits::min(), 1}}});
+      {.key = key(kLists + i), .docs = {{irs::doc_limits::kMin, 1}}});
   }
   const Field field{.id = 1, .entries = std::move(entries)};
   Write({&field, 1});

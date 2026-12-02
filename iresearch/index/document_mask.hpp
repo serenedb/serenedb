@@ -67,7 +67,8 @@ class DocumentMask final {
 
     size_t Read(std::span<doc_id_t> docs) noexcept {
       return roaring::api::roaring_uint32_iterator_read(
-        &_it, docs.data(), static_cast<uint32_t>(docs.size()));
+        &_it, reinterpret_cast<uint32_t*>(docs.data()),
+        static_cast<uint32_t>(docs.size()));
     }
 
     size_t ReadRuns(std::span<MaskRun> runs) noexcept {
@@ -117,8 +118,9 @@ class DocumentMask final {
   void Ranks(std::span<const doc_id_t> docs,
              std::span<uint64_t> ranks) const noexcept {
     SDB_ASSERT(docs.size() == ranks.size());
-    roaring::api::roaring_bitmap_rank_many(
-      &_set, docs.data(), docs.data() + docs.size(), ranks.data());
+    const auto* values = reinterpret_cast<const uint32_t*>(docs.data());
+    roaring::api::roaring_bitmap_rank_many(&_set, values, values + docs.size(),
+                                           ranks.data());
   }
 
   void Words(uint32_t first_word, std::span<uint64_t> words) const noexcept {
@@ -131,11 +133,11 @@ class DocumentMask final {
   bool Empty() const noexcept { return _count == 0; }
 
   doc_id_t Min() const noexcept {
-    return roaring::api::roaring_bitmap_minimum(&_set);
+    return static_cast<doc_id_t>(roaring::api::roaring_bitmap_minimum(&_set));
   }
 
   doc_id_t Max() const noexcept {
-    return roaring::api::roaring_bitmap_maximum(&_set);
+    return static_cast<doc_id_t>(roaring::api::roaring_bitmap_maximum(&_set));
   }
 
   size_t ByteSize() const noexcept;

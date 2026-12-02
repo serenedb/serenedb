@@ -133,7 +133,7 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
     }
     for (;;) {
       if (_left_in_list == 0) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       const auto len = std::min(_left_in_list, kBlock);
       _left_in_list -= len;

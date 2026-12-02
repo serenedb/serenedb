@@ -87,7 +87,7 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
     }
 
     if (_last < target && !ReadTo(target)) [[unlikely]] {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     return _doc = _leaf.Find(std::begin(_docs), _cursor.base, target);

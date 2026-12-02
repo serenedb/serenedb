@@ -33,8 +33,7 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
   if (meta.docs_count == 1) {
-    return memory::make_managed<SinglePosting>(doc_limits::min() +
-                                               meta.doc_delta);
+    return memory::make_managed<SinglePosting>(meta.doc_delta);
   }
   const auto& own = *posting.state.reader;
   const auto* const in = detail::DocOf(own);

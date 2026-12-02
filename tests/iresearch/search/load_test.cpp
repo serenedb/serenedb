@@ -178,7 +178,7 @@ class WindowFiller {
  private:
   irs::fill::Node::ptr _fill;
   std::vector<uint64_t> _mask;
-  irs::doc_id_t _next = irs::doc_limits::invalid();
+  irs::doc_id_t _next = irs::doc_limits::kInvalid;
 };
 
 // Operation applied to the reference iterator before each window fill. Where
@@ -221,7 +221,7 @@ BeforeWindowFunc Cycle(std::vector<BeforeWindowFunc> ops, size_t num_iters) {
 }
 
 // Walk a lead plan and a fill plan window-by-window over
-// [doc_limits::min(), max_doc). Before each window, `before_window` runs on
+// [doc_limits::kMin, max_doc). Before each window, `before_window` runs on
 // the lead; the window then opens where the lead stands, so both sides see
 // the same range. Returns total number of documents seen.
 size_t CompareWindowByWindow(tests::LeadCursor& reference_iter,
@@ -232,7 +232,7 @@ size_t CompareWindowByWindow(tests::LeadCursor& reference_iter,
   std::vector<irs::doc_id_t> reference_docs;
   std::vector<irs::doc_id_t> test_docs;
 
-  irs::doc_id_t window_min = irs::doc_limits::min();
+  irs::doc_id_t window_min = irs::doc_limits::kMin;
   while (window_min < max_doc) {
     if (before_window) {
       before_window(reference_iter, window_min);
@@ -297,8 +297,8 @@ size_t CompareEmitDocs(tests::LeadCursor& reference_iter, irs::docs::Root& root,
 
   std::vector<irs::doc_id_t> test_docs;
   std::vector<irs::doc_id_t> buf(capacity + irs::doc_limits::kDocsSlack);
-  const auto end = irs::doc_limits::min() + docs_count;
-  for (auto min = irs::doc_limits::min(); min < end; min += capacity) {
+  const auto end = docs_count;
+  for (auto min = irs::doc_limits::kMin; min < end; min += capacity) {
     const auto max = std::min<irs::doc_id_t>(min + capacity, end);
     const auto n = root.Run(min, max, buf.data());
     test_docs.insert(test_docs.end(), buf.begin(), buf.begin() + n);
@@ -334,8 +334,7 @@ void ForEachCombination(const tests::Reader& reader,
   size_t segment_idx = 0;
   for (const auto& segment : reader) {
     SCOPED_TRACE(testing::Message() << "segment=" << segment_idx);
-    const auto max_doc =
-      static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
+    const auto max_doc = segment.Docs();
 
     for (const auto& factory : factories) {
       SCOPED_TRACE(testing::Message() << "query=\"" << factory.name << "\"");
@@ -373,8 +372,7 @@ void TestAdvanceVsFillBlock(const tests::Reader& reader,
         CompareWindowByWindow(reference_iter, filler, max_doc, window_size);
 
       EXPECT_GT(total, 0u) << "query should have matches";
-      EXPECT_EQ(total,
-                count->Run(irs::doc_limits::min(), irs::doc_limits::eof()))
+      EXPECT_EQ(total, count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF))
         << "total docs vs count mismatch";
     });
 }
@@ -402,8 +400,7 @@ void TestAdvanceVsEmitDocs(const tests::Reader& reader,
                                    static_cast<irs::doc_id_t>(segment.Docs()));
 
       EXPECT_GT(total, 0u) << "query should have matches";
-      EXPECT_EQ(total,
-                count->Run(irs::doc_limits::min(), irs::doc_limits::eof()))
+      EXPECT_EQ(total, count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF))
         << "total docs vs count mismatch";
     });
 }
@@ -693,7 +690,7 @@ std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
     irs::tests::VisitBlobColumn(
       segment.Base().Columns(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
-        auto idx = base + doc - irs::doc_limits::min();
+        auto idx = base + doc;
         EXPECT_LT(idx, id_map.size()) << "doc_id out of range";
         id_map[idx] = irs::ToString<std::string>(payload.data());
         return true;
@@ -714,7 +711,7 @@ std::vector<QueryResult> ExecuteAllQueries(
       return std::tie(b.score, a.doc) < std::tie(a.score, b.doc);
     });
     for (const auto& [score, doc_id, segment_idx] : hits) {
-      auto idx = doc_id - irs::doc_limits::min();
+      auto idx = doc_id;
       if (idx >= id_map.size()) {
         ADD_FAILURE() << label << " doc_id=" << doc_id << " score=" << score
                       << " out of range";
@@ -948,7 +945,7 @@ struct ScoredPrepare {
 std::vector<irs::doc_id_t> WindowBounds(irs::doc_id_t max_doc,
                                         irs::doc_id_t window) {
   std::vector<irs::doc_id_t> bounds;
-  for (auto at = irs::doc_limits::min(); at < max_doc; at += window) {
+  for (auto at = irs::doc_limits::kMin; at < max_doc; at += window) {
     bounds.push_back(at);
   }
   bounds.push_back(max_doc);
@@ -966,7 +963,7 @@ void TestCountRangeMatchesWhole(const tests::Reader& reader,
                        auto whole_plan = query->PlanCount({});
                        ASSERT_NE(nullptr, whole_plan);
                        const auto whole = whole_plan->Run(
-                         irs::doc_limits::min(), irs::doc_limits::eof());
+                         irs::doc_limits::kMin, irs::doc_limits::kEOF);
 
                        auto split_plan = query->PlanCount({});
                        ASSERT_NE(nullptr, split_plan);
@@ -988,14 +985,14 @@ void TestDocsRangeMatchesWhole(const tests::Reader& reader,
        auto max_doc, auto window) {
       auto query = factory.prepare(segment);
       ASSERT_NE(nullptr, query);
-      const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
-                        irs::doc_limits::kDocsSlack;
+      const auto span =
+        static_cast<size_t>(max_doc) + irs::doc_limits::kDocsSlack;
 
       std::vector<irs::doc_id_t> whole(span);
       auto whole_plan = query->PlanDocs({});
       ASSERT_NE(nullptr, whole_plan);
       whole.resize(
-        whole_plan->Run(irs::doc_limits::min(), max_doc, whole.data()));
+        whole_plan->Run(irs::doc_limits::kMin, max_doc, whole.data()));
 
       std::vector<irs::doc_id_t> parts;
       std::vector<irs::doc_id_t> buf(static_cast<size_t>(window) +
@@ -1032,10 +1029,9 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc =
-        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
-      const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
-                        irs::doc_limits::kScoresSlack;
+      const auto max_doc = segment.Docs();
+      const auto span =
+        static_cast<size_t>(max_doc) + irs::doc_limits::kScoresSlack;
 
       irs::ColumnArgsFetcher whole_fetcher;
       auto whole_plan =
@@ -1045,7 +1041,7 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
       }
       std::vector<irs::doc_id_t> whole_docs(span);
       std::vector<irs::score_t> whole_scores(span);
-      whole_docs.resize(whole_plan->Run(irs::doc_limits::min(), max_doc,
+      whole_docs.resize(whole_plan->Run(irs::doc_limits::kMin, max_doc,
                                         whole_docs.data(),
                                         whole_scores.data()));
       whole_scores.resize(whole_docs.size());
@@ -1110,8 +1106,7 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc =
-        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
+      const auto max_doc = segment.Docs();
 
       irs::ColumnArgsFetcher whole_fetcher;
       auto whole_plan = query->PlanTop({.scorer = scorer,
@@ -1125,7 +1120,7 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
       std::atomic<irs::score_t> whole_threshold{
         std::numeric_limits<irs::score_t>::lowest()};
       irs::LoserScoreCollector whole_collector{whole_threshold, whole_hits};
-      whole_plan->Run(irs::doc_limits::min(), max_doc, whole_collector);
+      whole_plan->Run(irs::doc_limits::kMin, max_doc, whole_collector);
       const auto whole_total = whole_collector.TotalMatches();
       const auto whole = drain(whole_hits, whole_collector.AcceptedCount());
 

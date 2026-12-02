@@ -64,7 +64,7 @@ class Format10TestCase : public tests::FormatTestCase {
     {
       irs::FlushState state{
         .tracker = dir->Tracker("segment_name"),
-        .doc_count = docs.back().first + 1,
+        .doc_count = static_cast<size_t>(docs.back().first) + 1,
         .index_features = field.index_features,
       };
 
@@ -142,10 +142,9 @@ class Format10TestCase : public tests::FormatTestCase {
             ASSERT_EQ(doc.first, actual->Seek(doc.first));
             ASSERT_EQ(doc.first,
                       actual->Seek(doc.first));  // seek to the same doc
-            ASSERT_EQ(
-              doc.first,
-              actual->Seek(
-                irs::doc_limits::invalid()));  // seek to the smaller doc
+            ASSERT_EQ(doc.first,
+                      actual->Seek(
+                        irs::doc_limits::kInvalid));  // seek to the smaller doc
 
             ASSERT_EQ(doc.first, expected.SeekTo(doc.first));
             AssertFrequencyAndPositions(expected, *actual, features);
@@ -208,25 +207,25 @@ class Format10TestCase : public tests::FormatTestCase {
           }
         }
 
-        // seek to irs::doc_limits::invalid()
+        // seek to irs::doc_limits::kInvalid
         {
           auto it = tests::MakeSeekPostings(
             read_meta, handles, field.index_features, irs::IndexFeatures::None,
             /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
           ASSERT_FALSE(
-            irs::doc_limits::valid(it->Seek(irs::doc_limits::invalid())));
+            irs::doc_limits::valid(it->Seek(irs::doc_limits::kInvalid)));
           ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
           ASSERT_EQ(docs.front().first, it->Value());
         }
 
-        // seek to irs::doc_limits::eof()
+        // seek to irs::doc_limits::kEOF
         {
           auto it = tests::MakeSeekPostings(
             read_meta, handles, field.index_features, irs::IndexFeatures::None,
             /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
-          ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::eof())));
+          ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::kEOF)));
           ASSERT_FALSE(!irs::doc_limits::eof(it->Next()));
           ASSERT_TRUE(irs::doc_limits::eof(it->Value()));
         }
@@ -274,7 +273,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       {
         auto& meta = static_cast<irs::PostingMeta&>(meta0);
         ASSERT_EQ(1, meta.docs_count);
-        ASSERT_EQ(2, meta.doc_delta);
+        ASSERT_EQ(3, meta.doc_delta);
       }
 
       // write term0 attributes to out
@@ -290,7 +289,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       {
         auto& meta = static_cast<irs::PostingMeta&>(meta1);
         ASSERT_EQ(1, meta.docs_count);
-        ASSERT_EQ(5, meta.doc_delta);
+        ASSERT_EQ(6, meta.doc_delta);
       }
 
       // write term0 attributes to out
@@ -508,7 +507,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
   irs::PostingsWriter writer;
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> docs0;
-  irs::doc_id_t i = (irs::doc_limits::min)();
+  irs::doc_id_t i = irs::doc_limits::kMin;
   for (; i < 1000; ++i) {
     docs0.emplace_back(i, 10);
   }
@@ -706,7 +705,7 @@ TEST_P(Format10TestCase, ires336) {
     std::ifstream in(resource("postings.txt").c_str());
     char* pend;
     while (std::getline(in, buf)) {
-      docs.emplace_back(strtol(buf.c_str(), &pend, 10), 10);
+      docs.emplace_back(strtol(buf.c_str(), &pend, 10) - 1, 10);
     }
   }
   std::vector<irs::bytes_view> terms{term};
@@ -753,42 +752,42 @@ TEST_P(Format10TestCase, ires336) {
   // ires-336 sequence
   {
     auto docs = make_docs();
-    ASSERT_EQ(4048, docs->Seek(4048));
-    ASSERT_EQ(6830, docs->Seek(6829));
+    ASSERT_EQ(4047, docs->Seek(4047));
+    ASSERT_EQ(6829, docs->Seek(6828));
   }
 
   // ires-336 extended sequence
   {
     auto docs = make_docs();
-    ASSERT_EQ(1068, docs->Seek(1068));
-    ASSERT_EQ(1875, docs->Seek(1873));
-    ASSERT_EQ(4048, docs->Seek(4048));
-    ASSERT_EQ(6830, docs->Seek(6829));
+    ASSERT_EQ(1067, docs->Seek(1067));
+    ASSERT_EQ(1874, docs->Seek(1872));
+    ASSERT_EQ(4047, docs->Seek(4047));
+    ASSERT_EQ(6829, docs->Seek(6828));
   }
 
   // extended sequence
   {
     auto docs = make_docs();
-    ASSERT_EQ(4048, docs->Seek(4048));
-    ASSERT_EQ(4400, docs->Seek(4400));
-    ASSERT_EQ(6830, docs->Seek(6829));
+    ASSERT_EQ(4047, docs->Seek(4047));
+    ASSERT_EQ(4399, docs->Seek(4399));
+    ASSERT_EQ(6829, docs->Seek(6828));
   }
 
   // ires-336 full sequence
   {
     auto docs = make_docs();
-    ASSERT_EQ(334, docs->Seek(334));
-    ASSERT_EQ(1046, docs->Seek(1046));
-    ASSERT_EQ(1068, docs->Seek(1068));
-    ASSERT_EQ(2307, docs->Seek(2307));
-    ASSERT_EQ(2843, docs->Seek(2843));
-    ASSERT_EQ(3059, docs->Seek(3059));
-    ASSERT_EQ(3564, docs->Seek(3564));
-    ASSERT_EQ(4048, docs->Seek(4048));
-    ASSERT_EQ(7773, docs->Seek(7773));
-    ASSERT_EQ(8204, docs->Seek(8204));
-    ASSERT_EQ(9353, docs->Seek(9353));
-    ASSERT_EQ(9366, docs->Seek(9366));
+    ASSERT_EQ(333, docs->Seek(333));
+    ASSERT_EQ(1045, docs->Seek(1045));
+    ASSERT_EQ(1067, docs->Seek(1067));
+    ASSERT_EQ(2306, docs->Seek(2306));
+    ASSERT_EQ(2842, docs->Seek(2842));
+    ASSERT_EQ(3058, docs->Seek(3058));
+    ASSERT_EQ(3563, docs->Seek(3563));
+    ASSERT_EQ(4047, docs->Seek(4047));
+    ASSERT_EQ(7772, docs->Seek(7772));
+    ASSERT_EQ(8203, docs->Seek(8203));
+    ASSERT_EQ(9352, docs->Seek(9352));
+    ASSERT_EQ(9365, docs->Seek(9365));
   }
 }
 
@@ -796,10 +795,10 @@ TEST_P(Format10TestCase, postings_seek) {
   auto generate_docs = [](size_t count, size_t step) {
     std::vector<std::pair<irs::doc_id_t, uint32_t>> docs;
     docs.reserve(count);
-    irs::doc_id_t i = (irs::doc_limits::min)();
+    irs::doc_id_t i = irs::doc_limits::kMin;
     std::generate_n(std::back_inserter(docs), count, [&i, step] {
       const irs::doc_id_t doc = i;
-      const uint32_t freq = std::max(1U, doc % 7);
+      const auto freq = std::max(1U, static_cast<uint32_t>(doc % 7));
       i += step;
 
       return std::make_pair(doc, freq);
@@ -880,10 +879,10 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
   auto generate_docs = [](size_t count) {
     std::vector<std::pair<irs::doc_id_t, uint32_t>> docs;
     docs.reserve(count);
-    irs::doc_id_t i = (irs::doc_limits::min)();
+    irs::doc_id_t i = irs::doc_limits::kMin;
     std::generate_n(std::back_inserter(docs), count, [&i] {
       const irs::doc_id_t doc = i;
-      const uint32_t freq = std::max(1U, doc % 7);
+      const auto freq = std::max(1U, static_cast<uint32_t>(doc % 7));
       ++i;
       return std::pair{doc, freq};
     });
@@ -904,7 +903,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
       {
         irs::FlushState state{
           .tracker = dir->Tracker("segment_name"),
-          .doc_count = docs.back().first + 1,
+          .doc_count = static_cast<size_t>(docs.back().first) + 1,
           .index_features = field.index_features,
         };
 

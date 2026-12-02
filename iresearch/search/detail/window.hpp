@@ -36,7 +36,7 @@
 namespace irs::detail {
 
 inline constexpr size_t kWindowWords = 64;
-inline constexpr doc_id_t kWindowBits = BitsRequired<uint64_t>();
+inline constexpr uint32_t kWindowBits = BitsRequired<uint64_t>();
 inline constexpr doc_id_t kWindowDocs = kWindowWords * kWindowBits;
 inline constexpr uint32_t kSparseInverse = BitsRequired<doc_id_t>();
 inline constexpr uint32_t kSparseWindow = kWindowDocs / kSparseInverse;
@@ -45,7 +45,7 @@ inline constexpr uint64_t kProbeSteps =
   std::countr_zero(doc_limits::kBlockSize) + 2;
 inline constexpr uint32_t kProbeWindow = kWindowDocs / kProbeSteps;
 
-static_assert(kWindowDocs < doc_limits::eof());
+static_assert(kWindowDocs <= doc_limits::kHeadroom);
 
 struct ABSL_CACHELINE_ALIGNED Scratch {
   uint64_t words[kWindowWords];
@@ -72,11 +72,10 @@ IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,
 
 IRS_FORCE_INLINE constexpr bool NextWindow(doc_id_t min, doc_id_t next,
                                            doc_id_t& target) noexcept {
-  const auto after = min + kWindowDocs;
-  if (after < min) {
+  if (min > doc_limits::kEOF - kWindowDocs) {
     return false;
   }
-  target = std::max(next, after);
+  target = std::max(next, min + kWindowDocs);
   return true;
 }
 

@@ -225,7 +225,7 @@ void Write(Data& data) {
   irs::FileTracker tracker{fs, data.root, "segment"};
   irs::FlushState state{
     .tracker = tracker,
-    .doc_count = data.doc_count,
+    .doc_count = static_cast<size_t>(data.doc_count),
   };
   irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};
@@ -251,7 +251,7 @@ void Open(Data& data) {
 void SingleDocs(Data& data, std::mt19937_64& rng) {
   const size_t terms = data.keys.size();
   data.docs.resize(terms);
-  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::min());
+  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::kMin);
   const auto shape = data.variant.shape;
   if (shape == Shape::Random || shape == Shape::TimestampsShuffled) {
     absl::c_shuffle(data.docs, rng);
@@ -277,7 +277,7 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
   while (next != terms && active.size() != kListWindow) {
     active.push_back(next++);
   }
-  irs::doc_id_t doc = irs::doc_limits::min();
+  irs::doc_id_t doc = irs::doc_limits::kMin;
   for (; !active.empty(); ++doc) {
     const size_t slot = rng() % active.size();
     const uint32_t term = active[slot];

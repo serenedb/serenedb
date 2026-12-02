@@ -163,7 +163,7 @@ class MaskedLeaf {
                                      std::countr_zero(next));
       }
     }
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
 
   const UnalignedWord* _bitset = nullptr;

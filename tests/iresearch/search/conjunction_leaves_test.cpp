@@ -36,7 +36,7 @@ using irs::detail::FirstCommon;
 
 std::vector<doc_id_t> Docs(std::mt19937& rng, size_t len, doc_id_t range) {
   std::vector<doc_id_t> all(range);
-  std::iota(all.begin(), all.end(), irs::doc_limits::min());
+  std::iota(all.begin(), all.end(), irs::doc_limits::kMin);
   std::vector<doc_id_t> docs;
   std::sample(all.begin(), all.end(), std::back_inserter(docs),
               std::min<size_t>(len, range), rng);

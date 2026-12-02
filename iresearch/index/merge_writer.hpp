@@ -36,20 +36,20 @@
 namespace irs {
 
 struct DocRemap {
-  doc_id_t base_id = doc_limits::invalid();
+  doc_id_t base_id = doc_limits::kInvalid;
   std::vector<doc_id_t> id_map;
 
   bool IsMasked(doc_id_t src) const noexcept {
-    SDB_ASSERT(id_map.empty() || src < id_map.size());
+    SDB_ASSERT(id_map.empty() || static_cast<size_t>(src) < id_map.size());
     return !id_map.empty() && doc_limits::eof(id_map[src]);
   }
 
   doc_id_t Remap(doc_id_t src) const noexcept {
     if (!id_map.empty()) {
-      SDB_ASSERT(src < id_map.size());
+      SDB_ASSERT(static_cast<size_t>(src) < id_map.size());
       return id_map[src];
     }
-    return base_id + (src - doc_limits::min());
+    return base_id + src;
   }
 };
 

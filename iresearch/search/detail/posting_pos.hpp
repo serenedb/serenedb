@@ -139,7 +139,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
     }
@@ -158,7 +158,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
     if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     static constexpr uint32_t kGroup = 8;
@@ -197,7 +197,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     }
 
     _left_in_leaf = 0;
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
   IRS_FORCE_INLINE doc_id_t Seek(doc_id_t target) {
@@ -207,7 +207,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
 
     if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     const auto left = _left_in_leaf;
@@ -225,7 +225,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     }
 
     _left_in_leaf = 0;
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
  private:

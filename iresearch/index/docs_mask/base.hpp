@@ -81,7 +81,7 @@ class DocsMaskBase {
   }
 
   IRS_FORCE_INLINE doc_id_t NextLive(doc_id_t doc) noexcept {
-    if (doc - _from < _gap) [[likely]] {
+    if (static_cast<uint32_t>(doc - _from) < _gap) [[likely]] {
       return doc;
     }
     while (!doc_limits::eof(doc) && SpanProbe(doc) == doc) {
@@ -140,7 +140,7 @@ class DocsMaskBase {
 
  private:
   IRS_FORCE_INLINE doc_id_t SpanProbe(doc_id_t doc) noexcept {
-    const doc_id_t offset = doc - _from;
+    const auto offset = static_cast<uint32_t>(doc - _from);
     if (offset < _gap) {
       return _lo;
     }
@@ -172,8 +172,8 @@ class DocsMaskBase {
   doc_id_t _from = 0;
   doc_id_t _lo = 0;
   doc_id_t _hi = 0;
-  doc_id_t _gap = 0;
-  doc_id_t _span = 0;
+  uint32_t _gap = 0;
+  uint32_t _span = 0;
 };
 
 }  // namespace irs

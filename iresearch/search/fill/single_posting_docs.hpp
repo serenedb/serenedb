@@ -54,7 +54,7 @@ class SingleDocs {
       UnsetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
     }
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
  private:
@@ -69,7 +69,7 @@ class SingleDocs {
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       write(offset);
     }
-    return _doc = doc_limits::eof();
+    return _doc = doc_limits::kEOF;
   }
 
   doc_id_t _doc;

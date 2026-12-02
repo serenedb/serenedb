@@ -221,7 +221,7 @@ SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
 
   auto add = [&](irs::doc_id_t i, irs::doc_id_t doc, irs::score_t freq) {
     for (auto& [step, level] : skip_list) {
-      if (level.size() * step < count) {
+      if (level.size() * step < static_cast<size_t>(count)) {
         ASSERT_FALSE(level.empty());
         level.back() = {doc, std::max(level.back().freq, freq)};
         if (0 == (i % step)) {
@@ -236,7 +236,7 @@ SkipList SkipList::Make(tests::FormatTestCase::TestPostings& it,
   }
 
   for (auto& [step, level] : skip_list) {
-    level.back() = {irs::doc_limits::eof(),
+    level.back() = {irs::doc_limits::kEOF,
                     std::numeric_limits<irs::score_t>::max()};
   }
 
@@ -363,7 +363,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SegmentView::Empty().Base().Index().Norms(),
       .scorer = scorer,
-      .doc_count = docs.back().first + 1,
+      .doc_count = static_cast<size_t>(docs.back().first) + 1,
       .index_features = features,
     };
 
@@ -489,7 +489,7 @@ void Format15TestCase::AssertDocsRandom(irs::PostingsReader& reader,
     // Seek to the same doc
     ASSERT_EQ(doc.first, actual->Seek(doc.first));
     // Seek to the smaller doc
-    ASSERT_EQ(doc.first, actual->Seek(irs::doc_limits::invalid()));
+    ASSERT_EQ(doc.first, actual->Seek(irs::doc_limits::kInvalid));
 
     ASSERT_EQ(doc.first, expected.SeekTo(doc.first));
     AssertFrequencyAndPositions(expected, *actual, features);
@@ -524,7 +524,7 @@ void Format15TestCase::AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
     // seek to the same doc
     ASSERT_EQ(expected_doc_id, actual->Seek(expected_doc_id));
     // seek to the smaller doc
-    ASSERT_EQ(expected_doc_id, actual->Seek(irs::doc_limits::invalid()));
+    ASSERT_EQ(expected_doc_id, actual->Seek(irs::doc_limits::kInvalid));
 
     AssertFrequencyAndPositions(expected, *actual, features);
   }
@@ -542,7 +542,7 @@ Format15TestCase::Docs Format15TestCase::GenerateDocs(size_t count, float mean,
   docs.reserve(count);
   std::generate_n(
     std::back_inserter(docs), count,
-    [i = (irs::doc_limits::min)(), gen = std::mt19937{},
+    [i = irs::doc_limits::kMin, gen = std::mt19937{},
      distr = std::normal_distribution<float>{mean, dev}, step]() mutable {
       const irs::doc_id_t doc = i;
       const auto freq = static_cast<uint32_t>(std::roundf(distr(gen)));
@@ -578,20 +578,20 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
     ASSERT_TRUE(irs::doc_limits::eof(it->Seek(docs.back().first + 42)));
   }
 
-  // Seek to irs::doc_limits::invalid()
+  // Seek to irs::doc_limits::kInvalid
   {
     auto it = GetIterator(reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
-    ASSERT_FALSE(irs::doc_limits::valid(it->Seek(irs::doc_limits::invalid())));
+    ASSERT_FALSE(irs::doc_limits::valid(it->Seek(irs::doc_limits::kInvalid)));
     ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
     ASSERT_EQ(docs.front().first, it->Value());
   }
 
-  // Seek to irs::doc_limits::eof()
+  // Seek to irs::doc_limits::kEOF
   {
     auto it = GetIterator(reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
-    ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::eof())));
+    ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::kEOF)));
     ASSERT_FALSE(!irs::doc_limits::eof(it->Next()));
     ASSERT_TRUE(irs::doc_limits::eof(it->Value()));
   }
@@ -670,7 +670,7 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
     static_cast<irs::score_t>(threshold)};
   std::vector<irs::ScoreDoc> hits(k);
   irs::LoserScoreCollector collector{score_threshold, hits};
-  root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+  root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
 
   Docs expected;
   for (const auto& doc : docs) {
@@ -947,7 +947,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
     static_cast<irs::score_t>(kThreshold)};
   std::vector<irs::ScoreDoc> hits(k);
   irs::LoserScoreCollector collector{score_threshold, hits};
-  root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+  root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
 
   Docs expected;
   for (const auto& doc : docs) {

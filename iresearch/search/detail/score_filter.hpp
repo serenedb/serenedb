@@ -37,7 +37,7 @@ IRS_FORCE_INLINE void PackKept(doc_id_t* IRS_RESTRICT docs,
                                score_t* IRS_RESTRICT scores, uint32_t at,
                                simd::F32x8 values, uint32_t mask,
                                uint32_t& out) noexcept {
-  CompressStore(docs + out, simd::Load<simd::U32x8>(docs + at), mask);
+  CompressStore(docs + out, simd::Load<simd::I32x8>(docs + at), mask);
   if constexpr (Freqs) {
     CompressStore(freqs + out, simd::Load<simd::U32x8>(freqs + at), mask);
   }
@@ -178,7 +178,7 @@ inline IRS_FORCE_INLINE uint32_t FilterFreqsPortable(
     if (mask == 0) {
       continue;
     }
-    CompressStore(kept_docs + out, simd::Load<simd::U32x8>(docs + i), mask);
+    CompressStore(kept_docs + out, simd::Load<simd::I32x8>(docs + i), mask);
     out +=
       CompressStore(kept_freqs + out, std::bit_cast<simd::U32x8>(values), mask);
   }
@@ -239,7 +239,7 @@ IRS_FORCE_INLINE uint32_t FilterSpreadPortable(
     if (mask == 0) {
       continue;
     }
-    CompressStore(kept_docs + out, simd::Load<simd::U32x8>(docs + i), mask);
+    CompressStore(kept_docs + out, simd::Load<simd::I32x8>(docs + i), mask);
     CompressStore(kept_scores + out, score, mask);
     out += CompressStore(kept_spread + out, spread, mask);
   }

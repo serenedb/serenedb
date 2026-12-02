@@ -287,7 +287,7 @@ std::vector<Result> FillBlock(irs::analysis::Tokenizer& tokenizer,
                               irs::TokenLayout layout, BlockMode mode,
                               std::string* error) {
   const auto count = static_cast<uint32_t>(rows.size());
-  const auto first_doc = irs::doc_limits::min();
+  const auto first_doc = irs::doc_limits::kMin;
   BlockCollector collector{layout, tokenizer.Traits(), first_doc, rows.size()};
   if (count == 0) {
     return std::move(collector.rows);
@@ -720,7 +720,7 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
     }
     duckdb::UnifiedVectorFormat fmt;
     vec.ToUnifiedFormat(n, fmt);
-    tokenizer.Fill(fmt, n, irs::doc_limits::min(), writer, {layout});
+    tokenizer.Fill(fmt, n, irs::doc_limits::kMin, writer, {layout});
     writer.Finish();
   }
   return counter.tokens;

@@ -54,7 +54,7 @@ class BoostTerm {
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
     _score = _leaf.PrepareScore();
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
   }
 
   void Apply(const doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
@@ -109,7 +109,7 @@ class BoostTerm {
 
   ColumnArgsFetcher& _fetcher;
   irs::detail::PostingLeadScored<InputType> _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   ScoreFunction _score;
   ABSL_CACHELINE_ALIGNED doc_id_t _cand[kScoreBlock];
   ABSL_CACHELINE_ALIGNED score_t _boosts[kScoreBlock];

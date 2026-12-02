@@ -76,7 +76,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       _next = begin[at];
       return n;
     }
-    _next = doc_limits::invalid();
+    _next = doc_limits::kInvalid;
     return Refill(out, n, min, max);
   }
 
@@ -96,7 +96,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       std::memcpy(dest, first, count * sizeof(doc_id_t));
     }
     _at = _len;
-    _next = doc_limits::invalid();
+    _next = doc_limits::kInvalid;
     return Refill(out, 16 + count, min, max);
   }
 
@@ -112,7 +112,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
   IRS_NO_INLINE uint32_t Refill(doc_id_t* IRS_RESTRICT out, uint32_t emitted,
                                 doc_id_t min, doc_id_t max) {
     if (!this->Start(min)) {
-      _next = doc_limits::eof();
+      _next = doc_limits::kEOF;
       return emitted;
     }
     const auto capacity = static_cast<uint32_t>(max - min);
@@ -123,7 +123,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
         _at = 0;
         ReadDocs(_block.data(), _len);
         SkipFreqs(_len);
-        _wide = _block[_len - 1] - _block[0] >= capacity;
+        _wide = static_cast<uint32_t>(_block[_len - 1] - _block[0]) >= capacity;
         _next = _block[0];
         emitted += Drain(out + emitted, min, max);
         if (_at != _len) {
@@ -134,7 +134,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       auto* const dest = out + emitted;
       ReadDocs(dest, len);
       SkipFreqs(len);
-      _wide = dest[len - 1] - dest[0] >= capacity;
+      _wide = static_cast<uint32_t>(dest[len - 1] - dest[0]) >= capacity;
       auto keep = len;
       if (dest[0] < min) [[unlikely]] {
         const auto below = static_cast<uint32_t>(
@@ -154,7 +154,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       _next = _block[0];
       return emitted + stop;
     }
-    _next = doc_limits::eof();
+    _next = doc_limits::kEOF;
     return emitted;
   }
 
@@ -170,7 +170,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
       first = ScanNotBelow(first, last, min);
       if (first == last) [[unlikely]] {
         _at = _len;
-        _next = doc_limits::invalid();
+        _next = doc_limits::kInvalid;
         return 0;
       }
       _at = static_cast<uint32_t>(first - begin);
@@ -181,14 +181,14 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
     }
     const auto n = detail::CopyBelow(first, last, max, out);
     _at = static_cast<uint32_t>(first - begin) + n;
-    _next = _at != _len ? begin[_at] : doc_limits::invalid();
+    _next = _at != _len ? begin[_at] : doc_limits::kInvalid;
     return n;
   }
 
   DocsBuf _block;
   uint32_t _len = 0;
   uint32_t _at = 0;
-  doc_id_t _next = doc_limits::invalid();
+  doc_id_t _next = doc_limits::kInvalid;
   bool _wide = false;
 };
 

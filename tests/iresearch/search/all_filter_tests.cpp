@@ -45,8 +45,8 @@ TEST_P(AllFilterTestCase, all_sequential) {
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
 
-  Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-            17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+  Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
   std::vector<uint64_t> cost{docs.size()};
 
   CheckQuery(irs::All(), docs, cost, rdr);
@@ -78,15 +78,15 @@ TEST_P(AllFilterTestCase, all_order) {
 
   // no order (same as empty order since no score is calculated)
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
     CheckQuery(irs::All(), docs, Costs{docs.size()}, rdr);
   }
 
   // custom order
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
     size_t collector_finish_count = 0;
     size_t collector_field_docs = 0;
     size_t scorer_score_count = 0;
@@ -119,8 +119,8 @@ TEST_P(AllFilterTestCase, all_order) {
 
   // custom order (no scorer)
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     irs::Scorer::ptr bucket{std::make_unique<tests::sort::CustomSort>()};
     auto& sort = static_cast<tests::sort::CustomSort&>(*bucket);
@@ -134,8 +134,8 @@ TEST_P(AllFilterTestCase, all_order) {
 
   // frequency order
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     irs::Scorer::ptr sort{std::make_unique<tests::sort::FrequencySort>()};
 
@@ -144,8 +144,8 @@ TEST_P(AllFilterTestCase, all_order) {
 
   // bm25 order
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     irs::Scorer::ptr sort = irs::BM25::Make(irs::BM25::Options{});
 
@@ -154,8 +154,8 @@ TEST_P(AllFilterTestCase, all_order) {
 
   // tfidf order
   {
-    Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-              17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+              16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     irs::Scorer::ptr sort = irs::TFIDF::Make(irs::TFIDF::Options{});
     CheckQuery(irs::All(), std::span{&sort, 1}, docs, rdr);

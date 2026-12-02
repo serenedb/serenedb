@@ -65,7 +65,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
   std::vector<uint32_t> decoded;
   for (size_t r = 0; r < col.RegionCount(); ++r) {
     const auto& region = col.Region(r);
-    const auto first = region.first_doc - irs::doc_limits::min();
+    const auto first = region.first_doc;
     decoded.assign(region.end_doc - region.first_doc, 0);
     col.Decode(region.first_doc, decoded.size(), decoded.data());
     for (size_t i = 0; i < decoded.size(); ++i) {
@@ -73,9 +73,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
     }
   }
 
-  const auto doc = [](uint64_t row) {
-    return static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
-  };
+  const auto doc = [](uint64_t row) { return static_cast<irs::doc_id_t>(row); };
   auto reader = irs::MakePersistedNormReader(col);
   ASSERT_NE(nullptr, reader);
   for (uint64_t i = 0; i < expected.size(); ++i) {
@@ -90,7 +88,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
       block_docs[i] = doc(first + i);
     }
     reader->GetPostingBlock(block_docs, block_values,
-                            irs::doc_limits::invalid());
+                            irs::doc_limits::kInvalid);
     for (size_t i = 0; i < block_docs.size(); ++i) {
       ASSERT_EQ(block_values[i], expected[first + i])
         << "first=" << first << " i=" << i;
@@ -120,8 +118,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
   std::vector<uint32_t> sparse_values(sparse_docs.size());
   reader->Get(sparse_docs, sparse_values);
   for (size_t i = 0; i < sparse_docs.size(); ++i) {
-    ASSERT_EQ(sparse_values[i],
-              expected[sparse_docs[i] - irs::doc_limits::min()])
+    ASSERT_EQ(sparse_values[i], expected[sparse_docs[i]])
       << "doc=" << sparse_docs[i];
   }
 }
@@ -220,9 +217,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->NonZeroCount(), 0u);
     const auto reader = irs::MakePersistedNormReader(*col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
-      EXPECT_EQ(
-        reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())), 0u)
-        << "i=" << i;
+      EXPECT_EQ(reader->Get(static_cast<irs::doc_id_t>(i)), 0u) << "i=" << i;
     }
   }
 
@@ -245,9 +240,7 @@ TEST_F(NormColumnTest, InsertDuplicates) {
     EXPECT_EQ(col->NonZeroCount(), kRowCount);
     const auto reader = irs::MakePersistedNormReader(*col);
     for (uint64_t i = 0; i < kRowCount; ++i) {
-      EXPECT_EQ(
-        reader->Get(static_cast<irs::doc_id_t>(i + irs::doc_limits::min())),
-        kRepeatedValue)
+      EXPECT_EQ(reader->Get(static_cast<irs::doc_id_t>(i)), kRepeatedValue)
         << "i=" << i;
     }
     // Multi-row-group: with 1024 RG size + 5000 rows we expect 5 row groups.
@@ -502,10 +495,9 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   const auto file = tests::OpenBytes(bytes);
   const irs::NormColumnReader column{1, meta, file.get()};
   const auto reader = irs::MakePersistedNormReader(column);
-  EXPECT_EQ(reader->Get(irs::doc_limits::min() + 1), 2u);
-  EXPECT_ANY_THROW(reader->Get(irs::doc_limits::min()));
-  std::array<irs::doc_id_t, 2> docs{irs::doc_limits::min() + 1,
-                                    irs::doc_limits::min() + kWideEvery};
+  EXPECT_EQ(reader->Get(1), 2u);
+  EXPECT_ANY_THROW(reader->Get(irs::doc_limits::kMin));
+  std::array<irs::doc_id_t, 2> docs{1, kWideEvery};
   std::array<uint32_t, 2> values{};
   EXPECT_ANY_THROW(reader->Get(docs, values));
 }

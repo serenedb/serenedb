@@ -345,7 +345,7 @@ size_t Executor::ExecuteCount(std::string_view query) {
     if (!plan) {
       throw std::runtime_error{"no count plan for this query"};
     }
-    count += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+    count += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
   }
   return count;
 }
@@ -373,9 +373,8 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no docs plan for this query"};
     }
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
+    const auto end = segment.Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n = plan->Run(min, max, _emit_docs.data());
       if (n == 0) {
@@ -425,9 +424,8 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
     if (!plan) {
       throw std::runtime_error{"no scored plan for this query"};
     }
-    const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
-    for (auto min = irs::doc_limits::min(); min < end; min += kEmitWindow) {
+    const auto end = segment.Docs();
+    for (auto min = irs::doc_limits::kMin; min < end; min += kEmitWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kEmitWindow, end);
       const auto n =
         plan->Run(min, max, _emit_docs.data(), _emit_scores.data());

@@ -59,7 +59,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     _leaf.Single();
     _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _doc = doc_limits::min() + meta.doc_delta;
+      _doc = meta.doc_delta;
       _last = _doc;
     }
   }
@@ -91,7 +91,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
       return 0;
     }
     if (n > 2 &&
-        uint64_t{last - docs[0]} * _leaf.Len() <
+        static_cast<uint64_t>(last - docs[0]) * _leaf.Len() <
           uint64_t{n - 2} * irs::detail::kProbeSteps * (_last - _base)) {
       return Merge(docs, n, freqs);
     }
@@ -146,7 +146,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
                                 uint32_t* IRS_RESTRICT freqs) {
     doc_id_t targets[kScoreBlock];
     std::fill(std::copy_n(docs, n, targets), std::end(targets),
-              doc_limits::eof());
+              doc_limits::kEOF);
     ScoreMask hits = 0;
     Matches(targets, n, [&](uint32_t i, uint32_t freq) IRS_FORCE_INLINE {
       freqs[i] = freq;
@@ -158,9 +158,10 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   IRS_NO_INLINE doc_id_t ProbeSlow(doc_id_t target) {
     if (!_needs_reposition) [[likely]] {
       if (const auto span = _last - _base;
-          target - _last <= span || target <= _walk.UpperBound()) [[likely]] {
+          int64_t{target} - _last <= span || target <= _walk.UpperBound())
+        [[likely]] {
         if (_left_in_list == 0) [[unlikely]] {
-          return _doc = doc_limits::eof();
+          return _doc = doc_limits::kEOF;
         }
         ReadFill(_last);
         if (target <= _last) [[likely]] {
@@ -171,14 +172,14 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     AdvanceBlock(target);
     if (_needs_reposition) {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
       ReadFill(_doc);
     }
     while (_last < target) {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadFill(_last);
     }

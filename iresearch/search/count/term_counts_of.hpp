@@ -42,7 +42,7 @@ class TermCountsOf : public TermCounts {
     SDB_ASSERT(term.docs_count != 0);
     detail::CountAgainst sink{_set, min, max};
     if (term.docs_count == 1) {
-      sink.Doc(doc_limits::min() + term.doc_delta);
+      sink.Doc(term.doc_delta);
     } else {
       _reader.Read(term, _bounds, FeaturesHaveFreq(_layout), sink);
     }
@@ -53,7 +53,7 @@ class TermCountsOf : public TermCounts {
            doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
     if (term.docs_count == 1) {
-      const auto doc = doc_limits::min() + term.doc_delta;
+      const auto doc = term.doc_delta;
       return doc >= min && doc < max && _set.Contains(doc);
     }
     if (ordinal == kNoOrdinal) {
@@ -74,10 +74,10 @@ class TermCountsOf : public TermCounts {
   bool Any(const PostingMeta& term) final {
     SDB_ASSERT(term.docs_count != 0);
     if (term.docs_count == 1) {
-      return _set.Contains(doc_limits::min() + term.doc_delta);
+      return _set.Contains(term.doc_delta);
     }
     detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    auto doc = doc_limits::min();
+    auto doc = doc_limits::kMin;
     for (;;) {
       doc = posting.Probe(doc);
       if (doc_limits::eof(doc)) {

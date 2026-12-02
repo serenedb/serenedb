@@ -152,7 +152,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     IRS_FORCE_INLINE void BindValue(duckdb::string_t value) noexcept {
       _value = value;
       _data = nullptr;
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     void SetAscii(bool ascii) noexcept { _ascii = ascii; }
@@ -165,7 +165,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _sel = fmt.sel;
       _data = data;
       _first_doc = first_doc;
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     size_t ScratchBytes() const noexcept {
@@ -243,7 +243,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       if (_brackets) {
         _out->EndValue();
       }
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     std::span<TokenStage* const> _filters;
@@ -264,7 +264,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     Rebase _rebase;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
     TokenLayout _out_layout{};
-    doc_id_t _open_doc = 0;
+    doc_id_t _open_doc = doc_limits::kInvalid;
     uint32_t _cur_parent = 0;
     uint32_t _parent_inc = 0;
     uint32_t _scan = 0;

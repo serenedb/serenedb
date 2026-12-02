@@ -38,7 +38,7 @@ namespace {
 using irs::doc_id_t;
 
 constexpr doc_id_t kDocs = 1 << 20;
-constexpr doc_id_t kBegin = irs::doc_limits::min();
+constexpr doc_id_t kBegin = irs::doc_limits::kMin;
 constexpr doc_id_t kEnd = kBegin + kDocs;
 constexpr doc_id_t kSingleEnd = doc_id_t{1} << 16;
 

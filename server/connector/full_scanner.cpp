@@ -261,7 +261,7 @@ void ScanLiveRows(duckdb::ClientContext& context,
                   absl::FunctionRef<bool(duckdb::DataChunk&, uint64_t,
                                          std::span<const duckdb::sel_t>)>
                     visit) {
-  SDB_ASSERT(begin <= end && end <= segment.Docs());
+  SDB_ASSERT(begin <= end && end <= static_cast<uint64_t>(segment.Docs()));
   FullScanner scanner{segment,  projections,   {},   {},
                       &context, filter_states, false};
   const bool has_mask = static_cast<bool>(segment.Deleted());
@@ -275,7 +275,7 @@ void ScanLiveRows(duckdb::ClientContext& context,
     std::span<const duckdb::sel_t> kept;
     if (has_mask) {
       const duckdb::idx_t keep =
-        mask.FillLive(static_cast<irs::doc_id_t>(row + irs::doc_limits::min()),
+        mask.FillLive(static_cast<irs::doc_id_t>(row),
                       static_cast<uint32_t>(produced), live.data());
       if (keep == 0) {
         continue;

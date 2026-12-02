@@ -43,9 +43,7 @@ struct DocRows {
   std::span<const irs::doc_id_t> docs;
 
   size_t size() const noexcept { return docs.size(); }
-  uint64_t operator[](size_t i) const noexcept {
-    return docs[i] - irs::doc_limits::min();
-  }
+  uint64_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
 struct ColumnstoreProjection {

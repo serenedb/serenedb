@@ -130,7 +130,8 @@ class PostingBatch
   doc_id_t Last() const noexcept { return _last; }
 
   bool Step(doc_id_t live) {
-    if (live - _last <= kBlock || !_walk.Armed()) {
+    if (static_cast<uint32_t>(live) - static_cast<uint32_t>(_last) <= kBlock ||
+        !_walk.Armed()) {
       return true;
     }
     _left_in_list = _walk.Seek(live, In());

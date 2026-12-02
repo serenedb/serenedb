@@ -37,6 +37,7 @@
 #include <arm_sve.h>
 #endif
 
+#include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -300,7 +301,8 @@ IRS_FORCE_INLINE constexpr uint64_t BytePrefixes(uint64_t word) noexcept {
 }
 
 template<typename T>
-IRS_FORCE_INLINE T* MaterializeSparse(T base, uint64_t word,
+IRS_FORCE_INLINE T* MaterializeSparse(std::type_identity_t<T> base,
+                                      uint64_t word,
                                       T* IRS_RESTRICT out) noexcept {
   const auto bits = static_cast<uint32_t>(std::popcount(word));
   for (uint32_t k = 0; k != kUnrolledBits; ++k) {
@@ -318,7 +320,7 @@ IRS_FORCE_INLINE T* MaterializeSparse(T base, uint64_t word,
 }
 
 template<typename T>
-IRS_FORCE_INLINE T* MaterializeBits(T base, uint64_t word,
+IRS_FORCE_INLINE T* MaterializeBits(std::type_identity_t<T> base, uint64_t word,
                                     T* IRS_RESTRICT out) noexcept {
   static_assert(sizeof(T) == sizeof(uint16_t) || sizeof(T) == sizeof(uint32_t));
   using Lanes = simd::Vec<T, std::tuple_size_v<BitsetByteEntry>>;
@@ -334,14 +336,17 @@ IRS_FORCE_INLINE T* MaterializeBits(T base, uint64_t word,
 }
 
 #if defined(__POPCNT__)
-IRS_FORCE_INLINE inline uint32_t* MaterializeBytes(
-  uint32_t base, uint64_t word, uint32_t* IRS_RESTRICT out) noexcept {
-  for (uint32_t b = 0; b != sizeof(word); ++b) {
+template<typename T>
+IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
+                                     uint64_t word,
+                                     T* IRS_RESTRICT out) noexcept {
+  static_assert(sizeof(T) == sizeof(uint32_t));
+  for (T b = 0; b != sizeof(word); ++b) {
     const auto mask = static_cast<uint8_t>(word >> (b * 8));
     simd::Store(out, __builtin_convertvector(
                        simd::Load<simd::U8x8>(kBitsetByteTable[mask].data()),
-                       simd::U32x8) +
-                       (base + b * 8));
+                       simd::Vec<T, 8>) +
+                       static_cast<T>(base + b * 8));
     out += std::popcount(mask);
   }
   return out;
@@ -349,7 +354,8 @@ IRS_FORCE_INLINE inline uint32_t* MaterializeBytes(
 #endif
 
 template<typename T>
-IRS_FORCE_INLINE T* MaterializeWords(T base, const uint64_t* IRS_RESTRICT words,
+IRS_FORCE_INLINE T* MaterializeWords(std::type_identity_t<T> base,
+                                     const uint64_t* IRS_RESTRICT words,
                                      size_t count,
                                      T* IRS_RESTRICT out) noexcept {
   SDB_ASSERT(count <= BitsRequired<uint64_t>());
@@ -368,14 +374,15 @@ IRS_FORCE_INLINE T* MaterializeWords(T base, const uint64_t* IRS_RESTRICT words,
   return out;
 }
 
-inline IRS_FORCE_INLINE uint32_t* MaterializeWord(uint32_t offset,
-                                                  uint64_t word,
-                                                  uint32_t* IRS_RESTRICT out) {
+template<typename T>
+IRS_FORCE_INLINE T* MaterializeWord(std::type_identity_t<T> offset,
+                                    uint64_t word, T* IRS_RESTRICT out) {
+  static_assert(sizeof(T) == sizeof(uint32_t));
   if (word == 0) {
     return out;
   }
   out = MaterializeBits(offset, word, out);
-  simd::Store(out, simd::U32x8{} + offset);
+  simd::Store(out, simd::Vec<T, 8>{} + offset);
   return out;
 }
 
@@ -387,8 +394,10 @@ inline IRS_FORCE_INLINE IRS_TARGET_AVX512 __m512i OpaqueZero() noexcept {
 }
 #endif
 
-inline IRS_FORCE_INLINE IRS_TARGET_AVX512 uint32_t* MaterializeWord16(
-  uint32_t offset, uint64_t word, uint32_t* out) noexcept {
+template<typename T>
+IRS_FORCE_INLINE IRS_TARGET_AVX512 T* MaterializeWord16(
+  std::type_identity_t<T> offset, uint64_t word, T* out) noexcept {
+  static_assert(sizeof(T) == sizeof(uint32_t));
 #ifdef __AVX2__
   const __m512i lanes =
     _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
@@ -412,27 +421,29 @@ template<bool Clear>
 using RangeWord = std::conditional_t<Clear, uint64_t, const uint64_t>;
 
 #ifdef __AVX2__
-template<bool Clear>
-inline IRS_TARGET_AVX512 uint32_t* MaterializeCompressWords(
-  uint32_t base, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
-  uint32_t* IRS_RESTRICT out) noexcept {
+template<bool Clear, typename T>
+IRS_TARGET_AVX512 T* MaterializeCompressWords(
+  std::type_identity_t<T> base, RangeWord<Clear>* IRS_RESTRICT words,
+  size_t count, T* IRS_RESTRICT out) noexcept {
   for (size_t w = 0; w != count; ++w) {
     if (const auto word = words[w]; word != 0) {
       if constexpr (Clear) {
         words[w] = 0;
       }
-      out = MaterializeWord16(
-        base + static_cast<uint32_t>(BitsRequired<uint64_t>(w)), word, out);
+      out = MaterializeWord16(static_cast<T>(base + BitsRequired<uint64_t>(w)),
+                              word, out);
     }
   }
   return out;
 }
 #endif
 
-template<bool Clear = false>
-IRS_FORCE_INLINE uint32_t* MaterializeRange(
-  uint32_t offset, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
-  uint32_t* IRS_RESTRICT out) noexcept {
+template<bool Clear = false, typename T>
+IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
+                                     RangeWord<Clear>* IRS_RESTRICT words,
+                                     size_t count,
+                                     T* IRS_RESTRICT out) noexcept {
+  static_assert(sizeof(T) == sizeof(uint32_t));
 #ifdef __AVX2__
   if (HasAvx512()) {
     out = MaterializeCompressWords<Clear>(offset, words, count, out);
@@ -455,7 +466,7 @@ IRS_FORCE_INLINE uint32_t* MaterializeRange(
 #endif
     }
   }
-  simd::Store(out, simd::U32x8{} + offset);
+  simd::Store(out, simd::Vec<T, 8>{} + offset);
   return out;
 }
 

@@ -47,7 +47,7 @@ Rows MakeRows(std::mt19937& rng, uint32_t len) {
   std::uniform_real_distribution<score_t> score{0.f, 10.f};
   std::uniform_int_distribution<uint32_t> freq{1, 8};
   Rows rows;
-  doc_id_t doc = irs::doc_limits::min();
+  doc_id_t doc = irs::doc_limits::kMin;
   for (uint32_t i = 0; i != len; ++i) {
     doc += 1 + rng() % 5;
     rows.docs.push_back(doc);

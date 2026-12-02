@@ -69,7 +69,7 @@ void CommitNames(const ::tests::IndexDir& dir,
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(value)[0] =
       duckdb::StringVector::AddString(value, name.data(), name.size());
     duckdb::FlatVector::ValidityMutable(value).SetAllValid(1);
-    column.Append(doc.DocId() - irs::doc_limits::min(), value, 1);
+    column.Append(doc.DocId(), value, 1);
   }
   dir.Commit(session);
 }

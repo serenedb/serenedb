@@ -91,8 +91,8 @@ QueryBuilder::ptr MultiTermQuery::Finish(
 
   if (terms.size() == 1) {
     const auto& entry = terms.front();
-    if (!ctx.KeepsTerms() &&
-        entry.cookie.docs_count == query->_segment.Docs()) {
+    if (!ctx.KeepsTerms() && entry.cookie.docs_count ==
+                               static_cast<uint32_t>(query->_segment.Docs())) {
       return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
                                             entry.boost * query->_boost);
     }

@@ -46,8 +46,7 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
 
 Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting) {
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
-  return memory::make_managed<Impl<SingleDocs>>(doc_limits::min() +
-                                                posting.state.cookie.doc_delta);
+  return memory::make_managed<Impl<SingleDocs>>(posting.state.cookie.doc_delta);
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
@@ -96,7 +95,7 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
   SDB_ASSERT(posting.state.cookie.docs_count == 1);
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& meta = posting.state.cookie;
-  const auto doc = doc_limits::min() + meta.doc_delta;
+  const auto doc = meta.doc_delta;
   if (posting.stats.stats == nullptr) {
     return memory::make_managed<Impl<SingleDocs>>(doc);
   }

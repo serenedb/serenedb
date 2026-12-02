@@ -608,8 +608,8 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
   }
   {
-    const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                     ScatteredRows().end()};
+    const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                          ScatteredRows().end()};
     irs::ColumnReader::PointReader fetch{*seg.reader, *seg.col};
     duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
                               STANDARD_VECTOR_SIZE};
@@ -617,7 +617,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       batch.ResetFromCache(cache);
-      fetch.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, batch, 0);
+      fetch.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, batch, 0);
       for (size_t k = 0; k < take; ++k) {
         const auto got = batch.GetValue(k);
         if (!Same(got, SourceAt(rows[i + k]))) {
@@ -1021,8 +1021,8 @@ void ColPoint(benchmark::State& state, const ColArm* arm) {
 
 void ColFetch(benchmark::State& state, const ColArm* arm) {
   auto& seg = GetColSeg(arm);
-  const std::vector<uint32_t> rows{ScatteredRows().begin(),
-                                   ScatteredRows().end()};
+  const std::vector<irs::doc_id_t> rows{ScatteredRows().begin(),
+                                        ScatteredRows().end()};
   for (auto _ : state) {
     state.PauseTiming();
     Evict(seg);
@@ -1034,7 +1034,7 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<size_t>(rows.size() - i, STANDARD_VECTOR_SIZE);
       out.ResetFromCache(cache);
-      cursor.FetchRows(std::span<const uint32_t>{&rows[i], take}, 0, out, 0);
+      cursor.FetchRows(std::span<const irs::doc_id_t>{&rows[i], take}, out, 0);
       benchmark::DoNotOptimize(out);
     }
   }

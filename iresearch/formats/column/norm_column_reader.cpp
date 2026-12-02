@@ -101,7 +101,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   }
   _regions.reserve(meta.regions.size());
   _stats.reserve(meta.regions.size());
-  auto first = doc_limits::min();
+  auto first = doc_limits::kMin;
   for (const auto& m : meta.regions) {
     _stats.push_back(m.stats);
     auto& r = _regions.emplace_back();
@@ -118,7 +118,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     const uint64_t bytes = m.bits / 8;
     const uint64_t size = NormSlotsSize(m);
     const auto* slots = Map(*file, m.file_offset, size);
-    r.base = slots - uint64_t{r.first_doc} * bytes;
+    r.base = slots - static_cast<uint64_t>(r.first_doc) * bytes;
     r.window = _windows.size();
     const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
     for (uint64_t at = 0; at < size; at += window_bytes) {
@@ -168,8 +168,8 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
 }
 
 const NormRegion& NormColumnReader::Locate(doc_id_t doc) const noexcept {
-  SDB_ASSERT(doc >= doc_limits::min());
-  SDB_ASSERT(doc - doc_limits::min() < _row_count);
+  SDB_ASSERT(doc_limits::valid(doc));
+  SDB_ASSERT(static_cast<uint64_t>(doc) < _row_count);
   const auto it = std::upper_bound(
     _regions.begin(), _regions.end(), doc,
     [](doc_id_t d, const NormRegion& r) { return d < r.end_doc; });
@@ -183,7 +183,7 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
     return;
   }
   const auto& r = Locate(first);
-  SDB_ASSERT(first + n <= r.end_doc);
+  SDB_ASSERT(first + n <= static_cast<size_t>(r.end_doc));
   switch (r.bits) {
     case 0:
       std::fill_n(values, n, r.value);
@@ -195,13 +195,13 @@ void NormColumnReader::Decode(doc_id_t first, size_t n,
       }
     } break;
     case 16: {
-      const auto* p = r.base + size_t{first} * 2;
+      const auto* p = r.base + static_cast<size_t>(first) * 2;
       for (size_t i = 0; i != n; ++i) {
         values[i] = absl::little_endian::Load16(p + i * 2);
       }
     } break;
     default: {
-      const auto* p = r.base + size_t{first} * 4;
+      const auto* p = r.base + static_cast<size_t>(first) * 4;
       for (size_t i = 0; i != n; ++i) {
         values[i] = absl::little_endian::Load32(p + i * 4);
       }

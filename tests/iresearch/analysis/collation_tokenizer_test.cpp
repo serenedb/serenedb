@@ -65,7 +65,7 @@ irs::bstring BlockTerm(irs::analysis::Tokenizer& stream,
                t.GetSize());
   };
   tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-  EXPECT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::min(),
+  EXPECT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::kMin,
                           sink.writer, {sink.layout}));
   sink.writer.Finish();
   EXPECT_EQ(1, flushes);
@@ -262,7 +262,7 @@ TEST(collation_token_stream_test, native_fills_match_pull) {
       ASSERT_EQ(values[i].size(), batch.offs_end[0]);
     };
     tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-    ASSERT_TRUE(stream.Fill(values[i], irs::doc_limits::min(), sink.writer,
+    ASSERT_TRUE(stream.Fill(values[i], irs::doc_limits::kMin, sink.writer,
                             {sink.layout}));
     sink.writer.Finish();
     ASSERT_EQ(1, flushes);

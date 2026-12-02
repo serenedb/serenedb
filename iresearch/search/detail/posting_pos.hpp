@@ -77,7 +77,7 @@ class PostingPos : public PostingLeaf<InputType, kPosShape> {
     SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
     _docs_count = meta.docs_count;
     if (!this->OpenList(meta, doc_in, layout, Bounds)) {
-      this->SetSingle(meta);
+      this->SetInline(meta);
     }
     this->Walk().Position(positions);
     PreparePositions(_pos, meta, positions, pos_in, pay_in);

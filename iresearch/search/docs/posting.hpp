@@ -44,7 +44,7 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
  public:
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
-    SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");
+    SDB_ASSERT(!IsInline(meta), "an inline posting has its own root");
     this->SetFreqLen(has_freq);
     this->OpenList(meta, doc_in, layout, has_score_bounds);
   }

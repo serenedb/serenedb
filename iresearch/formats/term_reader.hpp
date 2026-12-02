@@ -145,8 +145,14 @@ void ReadPostingDocs(const Field& field, const PostingMeta& meta,
   if (meta.docs_count == 0) {
     return;
   }
-  if (meta.docs_count == 1) {
-    acceptor(meta.first);
+  if (IsInline(meta)) {
+    const auto span = InlineSpan::Of(meta);
+    for (auto doc = span.first; !doc_limits::eof(doc);
+         doc = span.Seek(doc + 1)) {
+      if (!acceptor(doc)) {
+        return;
+      }
+    }
     return;
   }
   auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {}, {});

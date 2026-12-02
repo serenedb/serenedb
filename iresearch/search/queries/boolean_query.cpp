@@ -39,7 +39,7 @@ namespace irs {
 namespace {
 
 bool SamePosting(const PostingMeta& l, const PostingMeta& r) noexcept {
-  return l.doc_start == r.doc_start && l.docs_count > 1 && r.docs_count > 1;
+  return l.doc_start == r.doc_start && !IsInline(l) && !IsInline(r);
 }
 
 bool SameStats(const detail::StatsRecord& lhs,
@@ -356,8 +356,11 @@ void BooleanBuilder::Order(BooleanQuery::PreparedBucket& bucket,
       return ascending ? lhs.docs_count < rhs.docs_count
                        : lhs.docs_count > rhs.docs_count;
     }
-    return ascending ? lhs.doc_start < rhs.doc_start
-                     : lhs.doc_start > rhs.doc_start;
+    if (lhs.doc_start != rhs.doc_start) {
+      return ascending ? lhs.doc_start < rhs.doc_start
+                       : lhs.doc_start > rhs.doc_start;
+    }
+    return ascending ? lhs.first < rhs.first : lhs.first > rhs.first;
   });
   absl::c_sort(bucket.filters, [=](const auto& l, const auto& r) {
     return ascending ? l->EstimateMax() < r->EstimateMax()

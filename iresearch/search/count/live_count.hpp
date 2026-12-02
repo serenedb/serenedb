@@ -75,9 +75,8 @@ class LiveTermCount : public Root,
                 const duckdb::InputFile* doc, IndexFeatures layout, bool bounds,
                 bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
-    if (_docs_count == 1) {
-      _block[0] = meta.first;
-      _cached = 1;
+    if (IsInline(meta)) {
+      _cached = InlineDocs<false>(meta, _block.data() + _docs_count, nullptr);
       return;
     }
     this->SetFreqLen(freq);

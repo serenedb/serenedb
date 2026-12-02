@@ -32,8 +32,8 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return memory::make_managed<SinglePosting>(meta.first);
+  if (IsInline(meta)) {
+    return memory::make_managed<InlinePosting>(meta);
   }
   const auto& own = *posting.state.reader;
   const auto* const in = detail::DocOf(own);

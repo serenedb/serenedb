@@ -38,7 +38,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
                             const SegmentView& segment,
                             const detail::ScoredCtx& ctx, ScoreMergeType merge);
 
-Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting);
+Node::ptr MakeInlinePostingDocs(const detail::PostingClause& posting);
 Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
                                   const SegmentView& segment,
                                   const detail::ScoredCtx& ctx,

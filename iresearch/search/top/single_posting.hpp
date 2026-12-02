@@ -57,4 +57,42 @@ class SinglePosting : public Root {
   [[no_unique_address]] Admit<Table> _admit;
 };
 
+template<typename Table>
+class InlinePosting : public Root {
+ public:
+  explicit InlinePosting(Table table) noexcept : _admit{table} {}
+
+  void Prepare(const PostingMeta& meta, const SegmentView& segment,
+               const TermReader& field, const irs::detail::ScoreArgs& args) {
+    SDB_ASSERT(IsInline(meta) && meta.docs_count > 1);
+    _len = irs::detail::InlineScores(segment, field, meta, args, _docs.data(),
+                                     _scores);
+    _at = 0;
+  }
+
+  void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
+    const auto* const docs = _docs.data();
+    auto at = _at;
+    while (at != _len && docs[at] < min) {
+      ++at;
+    }
+    auto end = at;
+    while (end != _len && docs[end] < max) {
+      ++end;
+    }
+    _at = end;
+    if (end != at) {
+      _admit.AddDocs(collector, docs + at, end - at, _scores + at);
+      _admit.Flush(collector);
+    }
+  }
+
+ private:
+  DocsBuf _docs;
+  score_t _scores[doc_limits::kBlockSize];
+  uint32_t _len = 0;
+  uint32_t _at = 0;
+  [[no_unique_address]] Admit<Table> _admit;
+};
+
 }  // namespace irs::top

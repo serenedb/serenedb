@@ -37,11 +37,12 @@ class MaskedLeaf {
  public:
   static constexpr uint32_t kBlock = doc_limits::kBlockSize;
 
-  void Single() noexcept {
-    _len = 1;
-    _at = kBlock - 1;
-    _index = kBlock - 1;
-    _kind = Kind::DocsTail;
+  void Inline(uint32_t len, bool run) noexcept {
+    _len = len;
+    _at = kBlock - len;
+    _index = kBlock - len;
+    _words = 0;
+    _kind = run ? Kind::Run : Kind::DocsTail;
   }
 
   void Reset(const block_io::FillLeaf& leaf, const UnalignedWord* bitset,

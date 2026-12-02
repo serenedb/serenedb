@@ -53,14 +53,14 @@ class PostingsStream : public TermPostings {
     _max_in_leaf = meta.first - 1;
     _left_in_leaf = 0;
     _left_in_list = 0;
-    if (meta.docs_count == 1) {
-      const auto doc = meta.first;
-      *(std::end(_docs) - 1) = doc;
+    if (IsInline(meta)) {
       if constexpr (IteratorTraits::Frequency()) {
-        *(std::end(_freqs) - 1) = meta.freq;
+        _left_in_leaf =
+          InlineDocs<true>(meta, std::end(_docs), std::end(_freqs));
+      } else {
+        _left_in_leaf = InlineDocs<false>(meta, std::end(_docs), nullptr);
       }
-      _left_in_leaf = 1;
-      _max_in_leaf = doc;
+      _max_in_leaf = meta.last;
     } else {
       if (!_file_in) {
         _file_in = InputType{*doc_in};

@@ -64,8 +64,8 @@ class PostingWindowScored : public PostingLeaf<InputType, kWindowScoredShape> {
     this->MakeScore(segment, field, args);
     if (!this->OpenList(meta, doc_in, field.meta().index_features,
                         has_score_bounds)) {
-      _doc = this->SetSingle(meta);
-      this->ScoreLeaf(kBlock - 1, 1);
+      _doc = this->SetInline(meta);
+      this->ScoreLeaf(kBlock - meta.docs_count, meta.docs_count);
     }
   }
 

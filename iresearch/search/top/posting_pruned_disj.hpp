@@ -64,9 +64,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
                const TermReader& field, const detail::ScoreArgs& args) {
     _masked = false;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _left_in_leaf = 0;
+      _left_in_leaf = meta.docs_count - 1;
       _doc = meta.first;
-      _last = _doc;
     }
   }
 

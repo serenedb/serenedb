@@ -116,7 +116,7 @@ TEST(segment_test, writes_only_files_with_data) {
     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
   CommitNames(dir, {"A", "B"}, std::nullopt);
   CommitNames(dir, {"A", "B"}, irs::IndexFeatures::None);
-  CommitNames(dir, {"A", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   CommitNames(dir, {"A", "B"}, kPositions);
 
   const auto reader = dir.Read();
@@ -141,7 +141,7 @@ TEST(segment_test, writes_only_files_with_data) {
 TEST(segment_test, opens_files_on_first_use) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& written = reader[0];
@@ -150,7 +150,7 @@ TEST(segment_test, opens_files_on_first_use) {
 
   tests::OpenedFiles fs{dir.Fs()};
   const auto segment = Reopen(dir, fs, written, files);
-  EXPECT_EQ(3, segment.Docs());
+  EXPECT_EQ(5, segment.Docs());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
   ASSERT_NE(nullptr, segment.Column(kName));
@@ -169,7 +169,7 @@ TEST(segment_test, opens_files_on_first_use) {
 TEST(segment_test, reads_footers_at_recorded_sizes) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];

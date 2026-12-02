@@ -26,6 +26,7 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
@@ -54,6 +55,59 @@ constexpr uint32_t PackBest(uint32_t freq, uint32_t norm) noexcept {
 constexpr uint32_t BestFreq(uint32_t best) noexcept { return best >> 16; }
 
 constexpr uint32_t BestNorm(uint32_t best) noexcept { return best & 0xFFFF; }
+
+enum class PostingShape : uint8_t {
+  Single,
+  Pair,
+  Range,
+  Stream,
+};
+
+constexpr bool IsRange(uint32_t docs, doc_id_t first, doc_id_t last,
+                       uint32_t freq) noexcept {
+  return 2 < docs && docs <= doc_limits::kBlockSize &&
+         static_cast<uint32_t>(last - first) == docs - 1 &&
+         (freq == 0 || freq == docs);
+}
+
+constexpr PostingShape ShapeOf(const PostingMeta& meta) noexcept {
+  if (meta.docs_count <= 2) {
+    return meta.docs_count == 2 ? PostingShape::Pair : PostingShape::Single;
+  }
+  return IsRange(meta.docs_count, meta.first, meta.last, meta.freq)
+           ? PostingShape::Range
+           : PostingShape::Stream;
+}
+
+constexpr bool IsInline(const PostingMeta& meta) noexcept {
+  return ShapeOf(meta) != PostingShape::Stream;
+}
+
+constexpr uint32_t PairFreq(const PostingMeta& meta) noexcept {
+  return meta.index;
+}
+
+struct InlineSpan {
+  static constexpr InlineSpan Of(const PostingMeta& meta) noexcept {
+    return {.first = meta.first,
+            .last = meta.last,
+            .pair = ShapeOf(meta) == PostingShape::Pair};
+  }
+
+  constexpr doc_id_t Seek(doc_id_t target) const noexcept {
+    if (target <= first) {
+      return first;
+    }
+    if (target > last) {
+      return doc_limits::kEOF;
+    }
+    return pair ? last : target;
+  }
+
+  doc_id_t first;
+  doc_id_t last;
+  bool pair;
+};
 
 struct PostingPositions {
   bool operator==(const PostingPositions&) const noexcept = default;

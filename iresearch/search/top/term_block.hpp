@@ -47,7 +47,7 @@ class TermBlock : public irs::detail::PostingBatch<InputType, true> {
                const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
-    SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");
+    SDB_ASSERT(!IsInline(meta), "an inline posting has its own root");
     this->OpenList(meta, doc_in, layout, bounds);
     this->MakeScore(segment, field, args);
   }

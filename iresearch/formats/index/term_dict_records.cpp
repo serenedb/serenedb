@@ -52,8 +52,10 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
   const byte_type shape = *p++;
   const bool singles = (shape & kRunSingles) != 0;
   const bool multis = (shape & kRunMultis) != 0;
-  if (view.count == 0 || (shape & ~kRunKinds) != 0 || (!singles && !multis))
-    [[unlikely]] {
+  const bool streams = (shape & kRunStreams) != 0;
+  const bool inlines = (shape & kRunInline) != 0;
+  if (view.count == 0 || (shape & ~kRunKinds) != 0 || (!singles && !multis) ||
+      multis != (streams || inlines)) [[unlikely]] {
     Corrupted("posting run");
   }
   const auto bits = [&] {
@@ -83,10 +85,13 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
   if (IsSubsetOf(IndexFeatures::Freq, features)) {
     view.excess.bits = bits();
   }
-  if (multis) {
+  if (streams) {
     view.start_base = vread<uint64_t>(p);
     view.starts.bits = bits();
     sparse(view.big, 1);
+  }
+  if (inlines && IsSubsetOf(IndexFeatures::Freq, features)) {
+    sparse(view.pair_freqs, 1);
   }
   if (IsSubsetOf(IndexFeatures::Pos, features)) {
     view.pos_start = vread<uint64_t>(p);
@@ -116,6 +121,16 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
   } else {
     view.multis = multis ? count : 0;
   }
+  if (streams && inlines) {
+    view.stream_bits = p;
+    p += PackedBytes(view.multis, 1);
+    view.streams = RankAt(view.stream_bits, view.multis);
+    if (view.streams == 0 || view.streams == view.multis) [[unlikely]] {
+      Corrupted("posting run shapes");
+    }
+  } else {
+    view.streams = streams ? view.multis : 0;
+  }
   const auto column = [&](Packed& packed, uint64_t size) {
     packed.data = p;
     p += PackedBytes(size, packed.bits);
@@ -136,8 +151,9 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
   column(view.best_freqs, view.multis);
   column(view.best_norms, view.multis);
   column(view.excess, IsSubsetOf(IndexFeatures::Freq, features) ? count : 0);
-  column(view.starts, view.multis);
+  column(view.starts, view.streams);
   sparse_data(view.big, view.multis, 1);
+  sparse_data(view.pair_freqs, view.multis, 1);
   if (IsSubsetOf(IndexFeatures::Pos, features)) {
     column(view.freq_anchors, Anchors(count));
     sparse_data(view.crossings, count, PositionValues(features));
@@ -151,6 +167,7 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
 void RecordRun::Clear() noexcept {
   _stats = {};
   _multi_bits.clear();
+  _stream_bits.clear();
   _firsts.clear();
   _docs.clear();
   _holes.clear();
@@ -162,6 +179,7 @@ void RecordRun::Clear() noexcept {
   _vec_starts.clear();
   _lanes.clear();
   _big.Clear();
+  _pair_freqs.Clear();
   _crossings.Clear();
 }
 
@@ -179,9 +197,16 @@ RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
     s.holes = std::max<uint64_t>(s.holes, Holes(meta));
     s.best_freq = std::max<uint64_t>(s.best_freq, BestFreq(meta.best));
     s.best_norm = std::max<uint64_t>(s.best_norm, BestNorm(meta.best));
-    s.starts.Add(meta.doc_start);
-    if (meta.docs_count > doc_limits::kBlockSize) {
-      s.big.Add(multi, meta.index, 0);
+    const auto shape = ShapeOf(meta);
+    if (shape == PostingShape::Stream) {
+      ++s.streams;
+      s.starts.Add(meta.doc_start);
+      if (meta.docs_count > doc_limits::kBlockSize) {
+        s.big.Add(multi, meta.index, 0);
+      }
+    } else if (shape == PostingShape::Pair && meta.freq > 2) {
+      SDB_ASSERT(0 < PairFreq(meta) && PairFreq(meta) < meta.freq);
+      s.pair_freqs.Add(multi, PairFreq(meta) - 1, 0);
     }
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
@@ -237,9 +262,16 @@ void RecordRun::Commit(const PostingRecord& record, const Stats& staged) {
     _holes.push_back(Holes(meta));
     _best_freqs.push_back(BestFreq(meta.best));
     _best_norms.push_back(BestNorm(meta.best));
-    _starts.push_back(meta.doc_start);
+    const bool stream = s.streams != old.streams;
+    _stream_bits.push_back(uint8_t{stream});
+    if (stream) {
+      _starts.push_back(meta.doc_start);
+    }
     if (s.big.count != old.big.count) {
       _big.Add(s.big.last_key, meta.index, 0);
+    }
+    if (s.pair_freqs.count != old.pair_freqs.count) {
+      _pair_freqs.Add(s.pair_freqs.last_key, PairFreq(meta) - 1, 0);
     }
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
@@ -277,17 +309,27 @@ uint64_t RecordRun::SparseBytes(const SparseStats& stats,
 uint64_t RecordRun::SizeOf(const Stats& s) const noexcept {
   SDB_ASSERT(s.count != 0);
   const uint32_t singles = s.count - s.multis;
+  const uint32_t inlines = s.multis - s.streams;
   uint64_t size = VSize(s.count) + 1 + VSize(s.firsts.min) + 1 +
                   PackedBytes(s.count, s.firsts.Bits());
   if (s.multis != 0) {
     size += 4 + PackedBytes(s.multis, Bits(s.docs)) +
             PackedBytes(s.multis, Bits(s.holes)) +
             PackedBytes(s.multis, Bits(s.best_freq)) +
-            PackedBytes(s.multis, Bits(s.best_norm)) + VSize(s.starts.min) + 1 +
-            PackedBytes(s.multis, s.starts.Bits()) + SparseBytes(s.big, 1);
+            PackedBytes(s.multis, Bits(s.best_norm));
+  }
+  if (s.streams != 0) {
+    size += VSize(s.starts.min) + 1 + PackedBytes(s.streams, s.starts.Bits()) +
+            SparseBytes(s.big, 1);
+  }
+  if (inlines != 0 && IsSubsetOf(IndexFeatures::Freq, _features)) {
+    size += SparseBytes(s.pair_freqs, 1);
   }
   if (singles != 0 && s.multis != 0) {
     size += PackedBytes(s.count, 1);
+  }
+  if (s.streams != 0 && inlines != 0) {
+    size += PackedBytes(s.multis, 1);
   }
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
     size += 1 + PackedBytes(s.count, Bits(s.excess));
@@ -321,6 +363,7 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   const auto& s = _stats;
   SDB_ASSERT(s.count != 0);
   const uint32_t singles = s.count - s.multis;
+  const uint32_t inlines = s.multis - s.streams;
   const uint32_t extras = PositionValues(_features);
   const auto sparse_header = [&](const SparseStats& stats, uint32_t values) {
     out.WriteVarint<uint32_t>(stats.count);
@@ -334,7 +377,8 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
 
   out.WriteVarint<uint32_t>(s.count);
   out.Write<byte_type>(static_cast<byte_type>(
-    (singles != 0 ? kRunSingles : 0) | (s.multis != 0 ? kRunMultis : 0)));
+    (singles != 0 ? kRunSingles : 0) | (s.multis != 0 ? kRunMultis : 0) |
+    (s.streams != 0 ? kRunStreams : 0) | (inlines != 0 ? kRunInline : 0)));
   out.WriteVarint<uint64_t>(s.firsts.min);
   out.Write<byte_type>(static_cast<byte_type>(s.firsts.Bits()));
   if (s.multis != 0) {
@@ -346,10 +390,13 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   if (IsSubsetOf(IndexFeatures::Freq, _features)) {
     out.Write<byte_type>(static_cast<byte_type>(Bits(s.excess)));
   }
-  if (s.multis != 0) {
+  if (s.streams != 0) {
     out.WriteVarint<uint64_t>(s.starts.min);
     out.Write<byte_type>(static_cast<byte_type>(s.starts.Bits()));
     sparse_header(s.big, 1);
+  }
+  if (inlines != 0 && IsSubsetOf(IndexFeatures::Freq, _features)) {
+    sparse_header(s.pair_freqs, 1);
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     out.WriteVarint<uint64_t>(s.pos_start);
@@ -368,6 +415,9 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
   if (singles != 0 && s.multis != 0) {
     WritePacked(out, s.count, 1, [&](uint64_t j) { return _multi_bits[j]; });
   }
+  if (s.streams != 0 && inlines != 0) {
+    WritePacked(out, s.multis, 1, [&](uint64_t j) { return _stream_bits[j]; });
+  }
   WritePacked(out, s.count, s.firsts.Bits(),
               [&](uint64_t j) { return _firsts[j] - s.firsts.min; });
   WritePacked(out, s.multis, Bits(s.docs),
@@ -382,9 +432,10 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
     WritePacked(out, s.count, Bits(s.excess),
                 [&](uint64_t j) { return _excess[j]; });
   }
-  WritePacked(out, s.multis, s.starts.Bits(),
+  WritePacked(out, s.streams, s.starts.Bits(),
               [&](uint64_t j) { return _starts[j] - s.starts.min; });
   WriteSparse(out, s.big, _big, 1);
+  WriteSparse(out, s.pair_freqs, _pair_freqs, 1);
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     WritePacked(out, _freq_anchors.size(), Bits(s.freq_anchor),
                 [&](uint64_t j) { return _freq_anchors[j]; });

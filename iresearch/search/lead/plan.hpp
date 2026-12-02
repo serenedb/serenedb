@@ -40,8 +40,8 @@ template<typename Result, typename Make>
 Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return make.template operator()<SinglePostingDocs>(meta.first);
+  if (IsInline(meta)) {
+    return make.template operator()<InlinePostingDocs>(meta);
   }
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;

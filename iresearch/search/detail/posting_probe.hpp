@@ -59,7 +59,9 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
-      _doc = _last = meta.first;
+      this->SetInline(meta);
+      _len = meta.docs_count;
+      _kind = ShapeOf(meta) == PostingShape::Range ? Kind::Run : Kind::DocsTail;
     }
   }
 

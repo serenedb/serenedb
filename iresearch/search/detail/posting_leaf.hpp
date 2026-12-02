@@ -329,7 +329,7 @@ class PostingLeaf {
   bool OpenList(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 IndexFeatures layout, bool bounds, bool scans = false) {
     SDB_ASSERT(meta.docs_count != 0);
-    if (meta.docs_count == 1) {
+    if (IsInline(meta)) {
       return false;
     }
     OpenInput(meta, *doc_in, scans);
@@ -387,15 +387,21 @@ class PostingLeaf {
     _freq_len.value = has_freq ? kBlock : 0;
   }
 
-  IRS_FORCE_INLINE doc_id_t SetSingle(const PostingMeta& meta) noexcept {
-    const auto doc = meta.first;
-    *(std::end(_docs) - 1) = doc;
+  IRS_FORCE_INLINE doc_id_t SetInline(const PostingMeta& meta) noexcept {
+    static_assert(Shape.docs);
     if constexpr (Shape.freqs) {
-      *(std::end(_freqs.data) - 1) = meta.freq;
+      _left_in_leaf =
+        InlineDocs<true>(meta, std::end(_docs), std::end(_freqs.data));
+    } else {
+      _left_in_leaf = InlineDocs<false>(meta, std::end(_docs), nullptr);
     }
-    _last = doc;
-    _left_in_leaf = 1;
-    return doc;
+    _before = meta.first - 1;
+    if constexpr (Shape.cursor) {
+      _cursor.base = _before;
+    }
+    _last = meta.last;
+    _left_in_list = 0;
+    return meta.first;
   }
 
   void MakeScore(const SegmentView& segment, const TermReader& field,

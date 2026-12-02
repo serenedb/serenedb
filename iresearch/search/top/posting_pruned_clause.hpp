@@ -56,11 +56,12 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
-    _leaf.Single();
     _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
+      _leaf.Inline(meta.docs_count, ShapeOf(meta) == PostingShape::Range);
       _doc = meta.first;
-      _last = _doc;
+    } else {
+      _leaf.Inline(1, false);
     }
   }
 

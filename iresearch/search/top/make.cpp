@@ -260,7 +260,7 @@ Root::ptr Family::Make(const TokenPhraseQuery& query, const Context& ctx) {
 }
 
 Root::ptr Family::Make(const TermQuery& query, const Context& ctx) {
-  if (PruneByBounds(ctx) && query.State().cookie.docs_count != 1) {
+  if (PruneByBounds(ctx) && !IsInline(query.State().cookie)) {
     const irs::detail::PostingClause posting{
       .state = query.State(),
       .boost = query.Boost(),
@@ -288,7 +288,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
     if (terms.size() == 1) {
       const auto posting =
         irs::detail::ClauseOf(terms.front(), field, scorer, boost);
-      if (posting.state.cookie.docs_count != 1) {
+      if (!IsInline(posting.state.cookie)) {
         if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
           return pruned;
         }

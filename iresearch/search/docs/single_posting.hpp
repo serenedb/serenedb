@@ -20,28 +20,40 @@
 
 #pragma once
 
+#include <algorithm>
+
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::docs {
 
-class SinglePosting : public Root {
+class InlinePosting : public Root {
  public:
-  explicit SinglePosting(doc_id_t doc) noexcept : _doc{doc} {
-    SDB_ASSERT(doc_limits::valid(doc));
+  explicit InlinePosting(const PostingMeta& meta) noexcept
+    : _span{InlineSpan::Of(meta)}, _next{meta.first} {
+    SDB_ASSERT(IsInline(meta));
   }
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* out) final {
-    if (!doc_limits::valid(_doc) || _doc < min || _doc >= max) {
-      return 0;
+    uint32_t n = 0;
+    auto doc = _span.Seek(std::max(min, _next));
+    if (_span.pair) {
+      for (; doc < max; doc = _span.Seek(doc + 1)) {
+        out[n++] = doc;
+      }
+    } else {
+      for (const auto end = std::min(max, _span.last + 1); doc < end; ++doc) {
+        out[n++] = doc;
+      }
     }
-    out[0] = _doc;
-    _doc = doc_limits::kInvalid;
-    return 1;
+    _next = std::max(_next, max);
+    return n;
   }
 
  private:
-  doc_id_t _doc;
+  InlineSpan _span;
+  doc_id_t _next;
 };
 
 }  // namespace irs::docs

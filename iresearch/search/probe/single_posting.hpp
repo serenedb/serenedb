@@ -26,24 +26,24 @@
 
 namespace irs::probe {
 
-class SinglePostingDocs {
+class InlinePostingDocs {
  public:
-  explicit SinglePostingDocs(const PostingMeta& meta) noexcept
-    : _doc{meta.first} {
-    SDB_ASSERT(meta.docs_count == 1);
+  explicit InlinePostingDocs(const PostingMeta& meta) noexcept
+    : _span{InlineSpan::Of(meta)} {
+    SDB_ASSERT(IsInline(meta));
   }
 
-  SinglePostingDocs(const SinglePostingDocs&) = delete;
-  SinglePostingDocs& operator=(const SinglePostingDocs&) = delete;
-  SinglePostingDocs(SinglePostingDocs&&) = delete;
-  SinglePostingDocs& operator=(SinglePostingDocs&&) = delete;
+  InlinePostingDocs(const InlinePostingDocs&) = delete;
+  InlinePostingDocs& operator=(const InlinePostingDocs&) = delete;
+  InlinePostingDocs(InlinePostingDocs&&) = delete;
+  InlinePostingDocs& operator=(InlinePostingDocs&&) = delete;
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) const noexcept {
-    return target <= _doc ? _doc : doc_limits::kEOF;
+    return _span.Seek(target);
   }
 
  private:
-  doc_id_t _doc;
+  InlineSpan _span;
 };
 
 }  // namespace irs::probe

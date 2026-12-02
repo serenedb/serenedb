@@ -52,6 +52,13 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
+  if (IsInline(meta)) {
+    return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
+      auto root = memory::make_managed<InlinePosting<decltype(table)>>(table);
+      root->Prepare(meta, segment, own, args);
+      return root;
+    });
+  }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
       auto root =

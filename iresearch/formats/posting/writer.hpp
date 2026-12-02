@@ -401,12 +401,18 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
   }
 
   const auto doc_start = _last_state.meta.doc_start;
+  const auto shape = ShapeOf(meta);
   if (!single) {
     out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.first));
     out.WriteVarint<uint32_t>(static_cast<uint32_t>(meta.last - meta.first) -
                               (meta.docs_count - 1));
     out.WriteVarint<uint32_t>(meta.best);
-    out.WriteVarint<uint64_t>(meta.doc_start - doc_start);
+    if (shape == PostingShape::Stream) {
+      out.WriteVarint<uint64_t>(meta.doc_start - doc_start);
+    } else if (shape == PostingShape::Pair && meta.freq > 2) {
+      SDB_ASSERT(0 < PairFreq(meta) && PairFreq(meta) < meta.freq);
+      out.WriteVarint<uint32_t>(PairFreq(meta) - 1);
+    }
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     if (!follows || next >= PosGroup::kPositions) {
@@ -431,13 +437,15 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
   }
 
   _last_state = record;
-  if (single) {
+  if (shape != PostingShape::Stream) {
     _last_state.meta.doc_start = doc_start;
   }
 }
 
 inline void PostingsWriter::BeginTerm(PostingRecord& record) {
   _index.Reset();
+  record.meta.best = 0;
+  record.meta.index = 0;
   record.meta.doc_start = _doc_out.Position();
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     record.pos.pos_start = _pos_out.Position();
@@ -456,13 +464,26 @@ inline void PostingsWriter::EndTerm(PostingRecord& record) {
 
   const bool has_index = doc_limits::kBlockSize < meta.docs_count;
 
-  if (1 == meta.docs_count) {
-    _doc.first = _doc.docs[0];
-    MarkDocs(_doc.docs[0], _doc.docs[0]);
-  } else {
+  if (has_index) {
     UpdateBounds();
     WriteDocBlock(_doc_out.Get());
-    if (!has_index) {
+  } else {
+    SDB_ASSERT(_doc.size == meta.docs_count);
+    meta.first = _doc.docs[0];
+    meta.last = _doc.last;
+    if (1 != meta.docs_count) {
+      UpdateBounds();
+    }
+    if (IsInline(meta)) {
+      _doc.first = meta.first;
+      MarkDocs(meta.first, meta.last);
+      if (meta.docs_count == 2 && IsSubsetOf(IndexFeatures::Freq, _features)) {
+        meta.index = _doc.freqs[0];
+      }
+    } else {
+      WriteDocBlock(_doc_out.Get());
+    }
+    if (1 != meta.docs_count) {
       meta.best = TakeBest(0);
     }
   }

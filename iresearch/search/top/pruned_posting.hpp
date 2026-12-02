@@ -76,10 +76,8 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
-    if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _left_in_leaf = 0;
-      _doc = meta.first;
-    }
+    SDB_ASSERT(!IsInline(meta), "an inline posting has its own root");
+    Base::PrepareCommon(meta, doc_in, layout, segment, field, args);
     _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
                      ? std::numeric_limits<score_t>::max()
                      : BoundScore({.freq = 1, .norm = 1});

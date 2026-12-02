@@ -2018,7 +2018,8 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
       const bool big = percent(shape.big);
       meta.docs_count = big ? irs::doc_limits::kBlockSize + 1 +
                                 static_cast<uint32_t>(below(1 << 20))
-                            : 2 + static_cast<uint32_t>(below(127));
+                        : percent(25) ? 2
+                                      : 2 + static_cast<uint32_t>(below(127));
       meta.first = static_cast<irs::doc_id_t>(below(uint64_t{1} << 30));
       meta.last =
         meta.first + static_cast<irs::doc_id_t>(meta.docs_count - 1) +
@@ -2026,11 +2027,6 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
       if (percent(80)) {
         meta.best = irs::PackBest(1 + static_cast<uint32_t>(below(1 << 17)),
                                   static_cast<uint32_t>(below(1 << 17)));
-      }
-      doc_start += 1 + below(1 << 20);
-      meta.doc_start = doc_start;
-      if (big) {
-        meta.index = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
       }
     }
     if (has(irs::IndexFeatures::Freq)) {
@@ -2043,6 +2039,22 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
           irs::pos_limits::kBlockSize + 1 +
           static_cast<uint32_t>(below(3 * irs::PosGroup::kPositions));
       }
+    }
+    switch (irs::ShapeOf(meta)) {
+      case irs::PostingShape::Stream:
+        doc_start += 1 + below(1 << 20);
+        meta.doc_start = doc_start;
+        if (meta.docs_count > irs::doc_limits::kBlockSize) {
+          meta.index = 1 + static_cast<uint32_t>(below(uint64_t{1} << 31));
+        }
+        break;
+      case irs::PostingShape::Pair:
+        meta.index = meta.freq > 2
+                       ? 1 + static_cast<uint32_t>(below(meta.freq - 1))
+                       : meta.freq / 2;
+        break;
+      default:
+        break;
     }
     if (has(irs::IndexFeatures::Pos)) {
       pos.pos_offset = static_cast<uint32_t>(at % irs::PosGroup::kPositions);
@@ -2214,17 +2226,19 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     irs::PostingRecord records[2];
     records[0].meta.docs_count = 5;
     records[0].meta.last = 4;
-    records[0].meta.doc_start = 100;
     records[1].meta.docs_count = irs::doc_limits::kBlockSize + 100;
     records[1].meta.first = 10;
     records[1].meta.last = 10 + irs::doc_limits::kBlockSize + 99;
     records[1].meta.doc_start = 200;
     records[1].meta.index = 77;
+    ASSERT_EQ(irs::PostingShape::Range, irs::ShapeOf(records[0].meta));
     const auto bytes = encode(irs::IndexFeatures::None, records);
     const auto view = irs::term_dict::ParseRun(bytes.data(), features);
     ASSERT_EQ(1, view.big.count);
     ASSERT_NE(0, view.big.keys.bits);
-    const size_t count = offset(bytes, view.firsts.data) - 3;
+    ASSERT_EQ(1, view.streams);
+    ASSERT_NE(nullptr, view.stream_bits);
+    const size_t count = offset(bytes, view.stream_bits) - 3;
     ASSERT_EQ(1, bytes[count]);
     auto wide = bytes;
     wide[count] = 5;
@@ -2233,13 +2247,18 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     irs::term_dict::RecordDecoder decoder{irs::IndexFeatures::None};
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
+    decoder.Seek(0, meta);
+    AssertSameMeta(records[0].meta, meta);
     decoder.Seek(1, meta);
-    ASSERT_EQ(77, meta.index);
-    ASSERT_EQ(10, meta.first);
-    ASSERT_EQ(10 + irs::doc_limits::kBlockSize + 99, meta.last);
+    AssertSameMeta(records[1].meta, meta);
     auto lost = bytes;
     lost[offset(bytes, view.big.keys.data)] = 0;
     decoder.Reset(lost.data());
+    ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
+    auto swapped = bytes;
+    swapped[offset(bytes, view.stream_bits)] = 1;
+    decoder.Reset(swapped.data());
+    ASSERT_SQL_ERROR(decoder.Seek(0, meta), ERRCODE_INDEX_CORRUPTED);
     ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
   }
 
@@ -2250,13 +2269,13 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     records[0].meta.docs_count = 2;
     records[0].meta.freq = 2;
     records[0].meta.last = 1;
-    records[0].meta.doc_start = 100;
+    records[0].meta.index = 1;
     records[0].pos.pos_offset = 200;
     records[0].pos.pos_start = 1000;
     records[1].meta.docs_count = 2;
     records[1].meta.freq = irs::pos_limits::kBlockSize + 100;
     records[1].meta.last = 1;
-    records[1].meta.doc_start = 200;
+    records[1].meta.index = 100;
     records[1].pos.pos_offset = 202;
     records[1].pos.pos_start = 1000;
     const auto bytes = encode(kIndex, records);
@@ -2273,8 +2292,16 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
     irs::term_dict::RecordDecoder decoder{kIndex};
     irs::PostingMeta meta;
     decoder.Reset(bytes.data());
+    decoder.Seek(0, meta);
+    AssertSameMeta(records[0].meta, meta);
     decoder.Seek(1, meta);
+    AssertSameMeta(records[1].meta, meta);
     ASSERT_EQ(records[1].pos, decoder.Positions());
+    ASSERT_EQ(1, view.pair_freqs.count);
+    auto lost = bytes;
+    lost[offset(bytes, view.pair_freqs.keys.data)] ^= 1;
+    decoder.Reset(lost.data());
+    ASSERT_SQL_ERROR(decoder.Seek(1, meta), ERRCODE_INDEX_CORRUPTED);
   }
 }
 

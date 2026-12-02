@@ -108,7 +108,17 @@ inline size_t PostingsReader::decode(const byte_type* in,
       static_cast<doc_id_t>(static_cast<uint32_t>(posting_meta.first) +
                             vread<uint32_t>(p) + (posting_meta.docs_count - 1));
     posting_meta.best = vread<uint32_t>(p);
-    posting_meta.doc_start += vread<uint64_t>(p);
+    switch (ShapeOf(posting_meta)) {
+      case PostingShape::Stream:
+        posting_meta.doc_start += vread<uint64_t>(p);
+        break;
+      case PostingShape::Pair:
+        posting_meta.index = posting_meta.freq > 2 ? 1 + vread<uint32_t>(p)
+                                                   : posting_meta.freq / 2;
+        break;
+      default:
+        break;
+    }
   }
   if (has_pos) {
     if (!follows || next >= PosGroup::kPositions) {

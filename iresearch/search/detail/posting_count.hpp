@@ -52,7 +52,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
-      _doc = this->SetSingle(meta);
+      _doc = this->SetInline(meta);
     }
   }
 

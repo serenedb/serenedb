@@ -147,7 +147,14 @@ class TermCount : public Root {
     if (from_start && to_end) {
       return count;
     }
-    SDB_ASSERT(count > 1);
+    if (IsInline(meta)) {
+      const auto span = InlineSpan::Of(meta);
+      if (span.pair) {
+        return uint64_t{min <= span.first} + uint64_t{span.last < max};
+      }
+      return static_cast<uint32_t>(std::min(max, span.last + 1) -
+                                   std::max(min, span.first));
+    }
     const auto above = from_start ? count : Rank(min);
     const auto below = to_end ? 0 : Rank(max);
     SDB_ASSERT(above >= below);

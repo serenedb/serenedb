@@ -208,7 +208,7 @@ template<typename Input, typename Sink>
 void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
                  uint64_t* IRS_RESTRICT holes, doc_id_t* IRS_RESTRICT docs,
                  bool has_freq, Sink& sink) {
-  SDB_ASSERT(meta.docs_count > 1);
+  SDB_ASSERT(!IsInline(meta));
 
   [[maybe_unused]] const byte_type* at = nullptr;
   [[maybe_unused]] const byte_type* fetched = nullptr;
@@ -296,6 +296,23 @@ class PostingReader {
   [[no_unique_address]] NeedEnc<Input> _enc;
 };
 
+template<typename Sink>
+IRS_FORCE_INLINE void ReadInline(const PostingMeta& meta, Sink& sink) {
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      sink.Doc(meta.first);
+      break;
+    case PostingShape::Pair:
+      sink.Doc(meta.first);
+      sink.Doc(meta.last);
+      break;
+    default:
+      SDB_ASSERT(ShapeOf(meta) == PostingShape::Range);
+      sink.Run(meta.first - 1, meta.docs_count);
+      break;
+  }
+}
+
 template<typename Term, typename Sink, typename Input>
 void ReadTerms(std::span<const Term> terms, const TermReader* field,
                PostingReader<Input>& r, Sink& sink) {
@@ -310,8 +327,8 @@ void ReadTerms(std::span<const Term> terms, const TermReader* field,
   for (size_t i = 0; i != terms.size(); ++i) {
     const auto& meta = CookieOf(terms[i]);
     SDB_ASSERT(meta.docs_count != 0);
-    if (meta.docs_count == 1) {
-      sink.Doc(meta.first);
+    if (IsInline(meta)) {
+      ReadInline(meta, sink);
       continue;
     }
     r.Read(meta, FreqOf(FieldOf(terms[i], field)), sink);

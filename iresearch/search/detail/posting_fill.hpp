@@ -68,9 +68,10 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {
-      _cursor.base = this->SetSingle(meta) - 1;
-      _at = kBlock - 1;
-      _len = 1;
+      this->SetInline(meta);
+      _len = meta.docs_count;
+      _at = kBlock - _len;
+      _kind = ShapeOf(meta) == PostingShape::Range ? Kind::Run : Kind::DocsTail;
     }
   }
 

@@ -124,8 +124,53 @@ struct AxisFor<T*> {
   using Type = InputAxis;
 };
 
+IRS_FORCE_INLINE inline void InlineFreqs(const PostingMeta& meta,
+                                         uint32_t* freqs_end) noexcept {
+  SDB_ASSERT(IsInline(meta));
+  const auto n = meta.docs_count;
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      freqs_end[-1] = meta.freq;
+      break;
+    case PostingShape::Pair:
+      freqs_end[-2] = PairFreq(meta);
+      freqs_end[-1] = meta.freq - PairFreq(meta);
+      break;
+    default:
+      std::fill_n(freqs_end - n, n, 1U);
+      break;
+  }
+}
+
+template<bool Freqs>
+IRS_FORCE_INLINE uint32_t
+InlineDocs(const PostingMeta& meta, doc_id_t* IRS_RESTRICT docs_end,
+           uint32_t* IRS_RESTRICT freqs_end) noexcept {
+  SDB_ASSERT(IsInline(meta));
+  const auto n = meta.docs_count;
+  auto* const docs = docs_end - n;
+  switch (ShapeOf(meta)) {
+    case PostingShape::Single:
+      docs[0] = meta.first;
+      break;
+    case PostingShape::Pair:
+      docs[0] = meta.first;
+      docs[1] = meta.last;
+      break;
+    default:
+      for (uint32_t i = 0; i != n; ++i) {
+        docs[i] = meta.first + static_cast<doc_id_t>(i);
+      }
+      break;
+  }
+  if constexpr (Freqs) {
+    InlineFreqs(meta, freqs_end);
+  }
+  return n;
+}
+
 inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
-  if (meta.docs_count <= 1) {
+  if (IsInline(meta)) {
     return 0;
   }
   return meta.docs_count > doc_limits::kBlockSize

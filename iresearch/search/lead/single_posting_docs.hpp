@@ -20,35 +20,43 @@
 
 #pragma once
 
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::lead {
 
-class SinglePostingDocs {
+class InlinePostingDocs {
  public:
-  explicit SinglePostingDocs(doc_id_t only) noexcept : _only{only} {
-    SDB_ASSERT(doc_limits::valid(only));
+  explicit InlinePostingDocs(const PostingMeta& meta) noexcept
+    : _span{InlineSpan::Of(meta)} {
+    SDB_ASSERT(IsInline(meta));
   }
 
-  SinglePostingDocs(const SinglePostingDocs&) = delete;
-  SinglePostingDocs& operator=(const SinglePostingDocs&) = delete;
-  SinglePostingDocs(SinglePostingDocs&&) = delete;
-  SinglePostingDocs& operator=(SinglePostingDocs&&) = delete;
+  InlinePostingDocs(const InlinePostingDocs&) = delete;
+  InlinePostingDocs& operator=(const InlinePostingDocs&) = delete;
+  InlinePostingDocs(InlinePostingDocs&&) = delete;
+  InlinePostingDocs& operator=(InlinePostingDocs&&) = delete;
 
   doc_id_t Next() noexcept {
-    return _doc = _doc < _only ? _only : doc_limits::kEOF;
+    if (_doc < _span.first) {
+      return _doc = _span.first;
+    }
+    if (_doc < _span.last) {
+      return _doc = _span.pair ? _span.last : _doc + 1;
+    }
+    return _doc = doc_limits::kEOF;
   }
 
   doc_id_t Seek(doc_id_t target) noexcept {
     if (target <= _doc) {
       return _doc;
     }
-    return _doc = target <= _only ? _only : doc_limits::kEOF;
+    return _doc = _span.Seek(target);
   }
 
  private:
-  doc_id_t _only;
+  InlineSpan _span;
   doc_id_t _doc = doc_limits::kInvalid;
 };
 

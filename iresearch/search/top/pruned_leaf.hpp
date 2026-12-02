@@ -153,12 +153,15 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _root_score = std::numeric_limits<score_t>::max();
     _threshold = std::numeric_limits<score_t>::lowest();
     _hint_at = 0;
+    if (BestFreq(meta.best) != 0 && BestFreq(meta.best) != kBestFreqMax) {
+      _root_score =
+        BoundScore({.freq = BestFreq(meta.best), .norm = BestNorm(meta.best)});
+    }
 
-    if (meta.docs_count == 1) {
-      *(std::end(_docs) - 1) = meta.first;
-      *(std::end(_freqs.data) - 1) = meta.freq;
-      _left_in_list = 0;
-      _len = 1;
+    if (IsInline(meta)) {
+      this->SetInline(meta);
+      _len = meta.docs_count;
+      _base = this->_before;
       _scored = false;
       return true;
     }
@@ -169,10 +172,6 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     _left_in_list = meta.docs_count;
     this->_before = meta.first - 1;
     _last = doc_limits::kInvalid;
-    if (BestFreq(meta.best) != 0 && BestFreq(meta.best) != kBestFreqMax) {
-      _root_score =
-        BoundScore({.freq = BestFreq(meta.best), .norm = BestNorm(meta.best)});
-    }
 
     if (meta.docs_count > doc_limits::kBlockSize) {
       _walk.Arm(meta, BlockIndexShapeOf(layout, true));

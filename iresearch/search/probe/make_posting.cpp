@@ -57,7 +57,7 @@ Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
       ? detail::SingleDocScore(segment, *posting.state.reader, doc, meta.freq,
                                recipe.Args(posting.stats, posting.boost))
       : score_t{0};
-  using Node = ConstantScored<SinglePostingDocs>;
+  using Node = ConstantScored<InlinePostingDocs>;
   return memory::make_managed<Impl<Node>>(value, meta);
 }
 

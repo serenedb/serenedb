@@ -1401,6 +1401,19 @@ TEST_P(PrunedTopTest, prefix_unions_across_block_kinds) {
   }
 }
 
+TEST_P(PrunedTopTest, prefixes_summing_their_terms) {
+  Build();
+  for (const std::string_view prefix : {"pfx", "m", "s", "h", "d"}) {
+    SCOPED_TRACE(prefix);
+    irs::ByPrefix filter;
+    *filter.mutable_field_id() = kBodyId;
+    filter.mutable_options()->term =
+      irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
+    filter.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    CheckRanking(filter);
+  }
+}
+
 TEST_P(PrunedTopTest, phrases_bound_candidates_before_reading_dense_terms) {
   Build(PhrasesText);
   for (const auto& parts : std::vector<std::vector<std::string_view>>{

@@ -317,7 +317,8 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
 }
 
 catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
-  duckdb::ClientContext& context, std::string_view name) {
+  duckdb::ClientContext& context, std::string_view name,
+  const duckdb::LogicalType& input) {
   auto dict = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
     context,
     duckdb::QualifiedName::Parse(
@@ -327,7 +328,8 @@ catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
   if (!dict) {
     return {};
   }
-  return dict->Acquire(context);
+  return irs::analysis::TokenizerPool::Acquire(dict->Bind(context, input),
+                                               context);
 }
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(

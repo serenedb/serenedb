@@ -20,27 +20,15 @@
 
 #pragma once
 
-#include <string>
-#include <string_view>
+#include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/analysis/tokenizer.hpp>
 
-#include "pg/options_parser.h"
-#include "pg/tsdictionary.h"
+namespace tests {
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
-namespace sdb::pg {
-
-struct CompiledTSDictionary {
-  irs::analysis::TokenizerConfig config;
-  std::string definition;
+template<typename Impl, irs::TokenTraits Fixed = irs::TokenTraits{}>
+class MockTokenizer : public irs::analysis::TypedTokenizer<Impl> {
+ public:
+  MockTokenizer() noexcept : irs::analysis::TypedTokenizer<Impl>{Fixed} {}
 };
 
-CompiledTSDictionary CompileTSDictionarySpec(duckdb::ClientContext& context,
-                                             std::string_view spec);
-
-std::string FormatTSDictionaryHelp();
-
-}  // namespace sdb::pg
+}  // namespace tests

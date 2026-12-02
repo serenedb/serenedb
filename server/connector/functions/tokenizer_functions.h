@@ -20,9 +20,51 @@
 
 #pragma once
 
+#include <duckdb/common/types/value.hpp>
+#include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <duckdb/parser/parsed_expression.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
+#include <string>
+#include <string_view>
+
+#include "catalog/entry/tokenizer.h"
+#include "pg/option_help.h"
 
 namespace sdb::connector {
+
+inline constexpr std::string_view kTokenizerValueTypeName = "tokenizer";
+
+const duckdb::LogicalType& TokenizerType();
+
+duckdb::Value DefaultValue(const pg::OptionInfo& info);
+
+duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
+
+irs::analysis::BoundTokenizerOptions BindOptions(
+  duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
+  const duckdb::LogicalType& input,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema = nullptr);
+
+duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::TokenizerCatalogEntry& dictionary,
+  const duckdb::LogicalType& input);
+
+duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+  duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
+  const catalog::TokenizerCatalogEntry& dictionary);
+
+struct CompiledTokenizer {
+  irs::analysis::TokenizerOptions options;
+  std::string definition;
+};
+
+CompiledTokenizer CompileTokenizerDefinition(
+  duckdb::ClientContext& context, const duckdb::Identifier& catalog,
+  std::string_view definition,
+  duckdb::unique_ptr<duckdb::ParsedExpression> parsed);
 
 void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader);
 

@@ -101,6 +101,7 @@ class CopyInBatches {
   size_t Capacity() const noexcept { return _capacity; }
 
   CopyBatchLease Next();
+  bool ParkUntilPush(const duckdb::InterruptState& state);
   void Done(uint64_t seq);
 
  private:

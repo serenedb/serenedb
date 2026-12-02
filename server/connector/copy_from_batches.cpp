@@ -222,7 +222,7 @@ class BinaryRanges {
 
   ~BinaryRanges() { _walker.CancelAndDrain(); }
 
-  bool Next(BinaryRangeScan& scan) {
+  bool Claim(BinaryRangeScan& scan) {
     duckdb::idx_t range;
     if (!_ranges->Claim(range)) {
       return false;
@@ -231,6 +231,15 @@ class BinaryRanges {
     scan.error = nullptr;
     scan.batch = {};
     scan.batch.seq = range;
+    return true;
+  }
+
+  bool Park(duckdb::idx_t range, duckdb::TableFunctionInput& input) {
+    return _ranges->Park(range, input);
+  }
+
+  bool Read(BinaryRangeScan& scan) {
+    const auto range = scan.range;
     if (_ranges->Intake()) {
       return NextPiece(scan, range);
     }
@@ -688,6 +697,7 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
 };
 
 struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
+  bool read = false;
   std::vector<duckdb::column_t> outputs;
   size_t row_number = formats::kNoColumn;
   std::string lookup_bytes;
@@ -748,14 +758,8 @@ bool ClaimCopyFromRange(duckdb::ClientContext& context,
     l.parser.emplace(context, g.target, l.outputs,
                      l.filters.Empty() ? nullptr : &l.filters, l.row_number);
   }
-  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
-  const bool claimed = !g.errors.Failed() && g.ranges->Next(l.scan);
-  std::move(fail).Cancel();
-  if (!claimed) {
-    return false;
-  }
-  l.parser->Start(l.scan.batch);
-  return true;
+  l.read = false;
+  return !g.errors.Failed() && g.ranges->Claim(l.scan);
 }
 
 void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
@@ -766,6 +770,20 @@ void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   auto& parser = *l.parser;
   auto& scan = l.scan;
   absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
+  if (!l.read) {
+    if (g.ranges->Park(scan.range, input)) {
+      std::move(fail).Cancel();
+      output.SetChildCardinality(0);
+      return;
+    }
+    l.read = true;
+    if (!g.ranges->Read(scan)) {
+      std::move(fail).Cancel();
+      output.SetChildCardinality(0);
+      return;
+    }
+    parser.Start(scan.batch);
+  }
   duckdb::idx_t row = 0;
   while (parser.Active() && row < STANDARD_VECTOR_SIZE) {
     row = parser.Parse(output, row);

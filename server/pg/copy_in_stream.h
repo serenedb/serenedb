@@ -51,6 +51,7 @@ class CopyInStream final : public duckdb::RowSource {
   duckdb::optional_idx End() const final;
   bool Live() const final { return true; }
   bool Available(duckdb::idx_t offset) const final;
+  bool Park(duckdb::idx_t offset, const duckdb::InterruptState& state) final;
   void Nudge() final;
 
  private:

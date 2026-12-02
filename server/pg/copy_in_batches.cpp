@@ -113,6 +113,19 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
   Wake(waiters);
 }
 
+bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
+  {
+    Guard guard{_waiters.lock};
+    if (_taken != _pushed || _finished || _aborted || _nudged || _error) {
+      return false;
+    }
+    _waiters.BlockTask(state);
+    ++_parked;
+  }
+  Starve();
+  return true;
+}
+
 void CopyInBatches::Release(message::Chain released) {
   if (!released.head) {
     return;

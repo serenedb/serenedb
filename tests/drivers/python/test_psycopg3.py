@@ -524,6 +524,20 @@ def test_binder_error_sqlstates():
         c.close()
 
 
+def test_recursive_query_error_sqlstates():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("SET statement_timeout = '5s'")
+        cases = [
+            ("WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n IN (SELECT * FROM x)) "
+             "SELECT * FROM x", "42P19"),
+            ("WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT sum(n) FROM x) SELECT * FROM x", "42P19"),
+        ]
+        for sql, code in cases:
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute(sql)
+            assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+
+
 @pytest.mark.parametrize("storage", [""])
 def test_commit_time_index_error_keeps_its_sqlstate(storage):
     table = f"rfq_commit_{os.getpid()}"

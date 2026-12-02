@@ -1,0 +1,372 @@
+statement ok
+SET statement_timeout = '5s'
+
+
+statement ok
+CREATE TABLE rcte_y (a INTEGER)
+
+
+statement ok
+INSERT INTO rcte_y SELECT * FROM generate_series(1, 10)
+
+
+statement ok
+CREATE TYPE rcte_bits AS (b varbit)
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n IN (SELECT * FROM x)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(id) AS (VALUES (1) UNION ALL SELECT (SELECT * FROM x) FROM x WHERE id < 5) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (WITH x1 AS (SELECT 1 FROM x) SELECT 0 UNION SELECT * FROM x1) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT n FROM x UNION ALL SELECT 1) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within its non-recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS ((WITH x1 AS (SELECT 1 FROM x) SELECT * FROM x1) UNION SELECT 0) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within its non-recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM rcte_y LEFT JOIN x ON x.n = rcte_y.a WHERE n < 10) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM x RIGHT JOIN rcte_y ON x.n = rcte_y.a WHERE n < 10) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM x FULL JOIN rcte_y ON x.n = rcte_y.a WHERE n < 10) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM x WHERE n < 3 INTERSECT ALL SELECT a FROM rcte_y)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within INTERSECT
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM x WHERE n < 3 EXCEPT ALL SELECT 100)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within EXCEPT
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT a FROM rcte_y WHERE a < 3 EXCEPT SELECT n + 1 FROM x)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within EXCEPT
+
+
+statement error
+WITH RECURSIVE foo(i) AS (VALUES (1) UNION ALL (SELECT i + 1 FROM foo WHERE i < 10 EXCEPT SELECT i + 1 FROM foo WHERE i < 5)) SELECT * FROM foo
+----
+db error: ERROR: recursive reference to query "foo" must not appear within EXCEPT
+
+
+statement error
+WITH RECURSIVE foo(i) AS (VALUES (1) UNION ALL (SELECT i + 1 FROM foo WHERE i < 10 UNION ALL SELECT i + 1 FROM foo WHERE i < 5)) SELECT * FROM foo
+----
+db error: ERROR: recursive reference to query "foo" must not appear more than once
+
+
+statement error
+WITH RECURSIVE foo(i) AS (VALUES (1) UNION ALL SELECT * FROM (SELECT i + 1 FROM foo WHERE i < 10 UNION ALL SELECT i + 1 FROM foo WHERE i < 5) AS t) SELECT * FROM foo
+----
+db error: ERROR: recursive reference to query "foo" must not appear more than once
+
+
+statement error
+WITH RECURSIVE foo(i) AS (VALUES (1) UNION ALL (SELECT i + 1 FROM foo WHERE i < 10 INTERSECT SELECT i + 1 FROM foo WHERE i < 5)) SELECT * FROM foo
+----
+db error: ERROR: recursive reference to query "foo" must not appear more than once
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a.n + 1 FROM x AS a JOIN x AS b ON a.n = b.n WHERE a.n < 3) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear more than once
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT sum(n) FROM x) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT count(*) FROM x) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT s FROM (SELECT sum(n) AS s FROM x) AS t) SELECT * FROM x
+----
+db error: ERROR: aggregate functions are not allowed in a recursive query's recursive term
+
+
+skipif serenedb
+statement error
+WITH RECURSIVE t(n) AS (VALUES ('01'::varbit) UNION SELECT n || '10'::varbit FROM t WHERE n < '100'::varbit) SELECT n FROM t
+----
+db error: ERROR: could not implement recursive UNION
+DETAIL: All column datatypes must be hashable.
+
+
+onlyif serenedb
+statement error
+WITH RECURSIVE t(n) AS (VALUES ('01'::varbit) UNION SELECT n || '10'::varbit FROM t WHERE n < '100'::varbit) SELECT n FROM t
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+skipif serenedb
+statement error
+WITH RECURSIVE t(m) AS (VALUES ('1'::money) UNION SELECT m FROM t) SELECT m FROM t
+----
+db error: ERROR: could not implement recursive UNION
+DETAIL: All column datatypes must be hashable.
+
+
+onlyif serenedb
+query
+WITH RECURSIVE t(m) AS (VALUES ('1'::money) UNION SELECT m FROM t) SELECT m FROM t
+----
+m
+$1.00
+
+
+skipif serenedb
+statement error
+WITH RECURSIVE t(a) AS (VALUES (ARRAY['01'::varbit]) UNION SELECT a FROM t) SELECT a FROM t
+----
+db error: ERROR: could not implement recursive UNION
+DETAIL: All column datatypes must be hashable.
+
+
+onlyif serenedb
+query
+WITH RECURSIVE t(a) AS (VALUES (ARRAY['01'::varbit]) UNION SELECT a FROM t) SELECT count(*) AS n FROM t
+----
+n
+1
+
+
+skipif serenedb
+statement error
+WITH RECURSIVE t(r) AS (VALUES (ROW('01'::varbit)::rcte_bits) UNION SELECT r FROM t) SELECT r FROM t
+----
+db error: ERROR: could not implement recursive UNION
+DETAIL: All column datatypes must be hashable.
+
+
+onlyif serenedb
+query
+WITH RECURSIVE t(r) AS (VALUES (ROW('01'::varbit)::rcte_bits) UNION SELECT r FROM t) SELECT count(*) AS n FROM t
+----
+n
+1
+
+
+query
+WITH RECURSIVE t(i, n) AS (VALUES (1, '01'::varbit) UNION ALL SELECT i + 1, n || '10'::varbit FROM t WHERE i < 3) SELECT i, n FROM t ORDER BY i
+----
+i	n
+1	01
+2	0110
+3	011010
+
+
+query
+WITH RECURSIVE t(n) AS (SELECT 1 UNION SELECT 10 - n FROM t) SELECT n FROM t ORDER BY n
+----
+n
+1
+9
+
+
+query
+WITH RECURSIVE t(n) AS (SELECT 0.5::numeric UNION SELECT n + 1 FROM t WHERE n < 2) SELECT count(*) AS c FROM t
+----
+c
+3
+
+
+query
+WITH RECURSIVE t(a) AS (SELECT ARRAY[1] UNION SELECT array_append(a, 1) FROM t WHERE array_length(a, 1) < 3) SELECT count(*) AS c FROM t
+----
+c
+3
+
+
+query
+WITH RECURSIVE x(n) AS (WITH x1 AS (SELECT 1 AS n) SELECT 0 UNION SELECT * FROM x1) SELECT n FROM x ORDER BY n
+----
+n
+0
+1
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM (SELECT n FROM x) AS s WHERE n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT x.n + 1 FROM x LEFT JOIN rcte_y ON rcte_y.a = x.n + 100 WHERE x.n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < (SELECT min(a) FROM rcte_y WHERE a > 2) AND EXISTS (SELECT 1 FROM rcte_y WHERE rcte_y.a = x.n)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 GROUP BY n) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION SELECT (sum(n) + 1)::int FROM (SELECT n FROM x) AS s HAVING sum(n) < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM x WHERE n < 3 EXCEPT SELECT 100)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM x WHERE n < 3 INTERSECT SELECT a FROM rcte_y)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM rcte_y FULL JOIN x ON x.n = rcte_y.a WHERE n < 10) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < (WITH d AS (DELETE FROM rcte_y WHERE a > 100 RETURNING a) SELECT count(*) FROM d)) SELECT * FROM x
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+WITH RECURSIVE x(n) AS ((SELECT 1 INTERSECT SELECT 1 EXCEPT SELECT 2) UNION ALL SELECT n + 1 FROM x WHERE n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 AND n + 1 IN (WITH RECURSIVE x(m) AS (SELECT 2 UNION ALL SELECT m + 1 FROM x WHERE m < 3), y AS (SELECT m FROM x) SELECT m FROM y)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 AND n + 1 IN (WITH RECURSIVE z(m) AS (SELECT 2 UNION ALL SELECT m + 1 FROM z WHERE m < 3) SELECT m FROM z)) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+skipif serenedb
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 QUALIFY row_number() OVER () = 1) SELECT n FROM x ORDER BY n
+----
+db error: ERROR: syntax error at or near "QUALIFY"
+
+
+onlyif serenedb
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x WHERE n < 3 QUALIFY row_number() OVER () = 1) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+skipif serenedb
+statement error collation "nocase"
+WITH RECURSIVE x(s) AS (SELECT 'a' COLLATE NOCASE UNION ALL SELECT s || 'a' FROM x WHERE length(s) < 3 GROUP BY s) SELECT s FROM x ORDER BY s
+
+
+onlyif serenedb
+query
+WITH RECURSIVE x(s) AS (SELECT 'a' COLLATE NOCASE UNION ALL SELECT s || 'a' FROM x WHERE length(s) < 3 GROUP BY s) SELECT s FROM x ORDER BY s
+----
+s
+a
+aa
+aaa
+
+
+statement ok
+DROP TYPE rcte_bits
+
+
+statement ok
+DROP TABLE rcte_y

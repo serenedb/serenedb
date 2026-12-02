@@ -139,6 +139,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "CARDINALITY_VIOLATION") {
     return ERRCODE_CARDINALITY_VIOLATION;
   }
+  if (subtype == "INVALID_RECURSION") {
+    return ERRCODE_INVALID_RECURSION;
+  }
   if (error.Type() == duckdb::ExceptionType::CATALOG) {
     if (subtype == "WRONG_OBJECT_TYPE") {
       return ERRCODE_WRONG_OBJECT_TYPE;

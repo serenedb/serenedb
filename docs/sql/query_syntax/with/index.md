@@ -65,6 +65,8 @@ Generally, it is not recommended to use explicit materialization hints, as Seren
 
 `WITH RECURSIVE` allows the definition of CTEs which can refer to themselves. Note that the query must be formulated in a way that ensures termination, otherwise, it may run into an infinite loop.
 
+The recursive term, the query after `UNION` or `UNION ALL`, may name its CTE only once, and not inside a subquery, on the nullable side of an outer join, in `INTERSECT ALL` or `EXCEPT ALL`, or on the right of `EXCEPT`; such a query fails with `recursive reference to query "<name>" must not appear ...`. An aggregate in the recursive term fails with `aggregate functions are not allowed in a recursive query's recursive term` when its query reads the CTE, and the non-recursive term can't name the CTE at all. A reference through [`recurring`](#accessing-the-union-table-with-recurring) has none of these limits, and neither does a CTE with [`USING KEY`](#recursive-ctes-with-using-key).
+
 ### Example: Fibonacci Sequence
 
 `WITH RECURSIVE` can be used to make recursive calculations. For example, here is how `WITH RECURSIVE` could be used to calculate the first ten Fibonacci numbers:
@@ -108,7 +110,7 @@ Note that the result of this query is not restricted to shortest paths, e.g., fo
 
 #### Enumerate Unweighted Shortest Paths from a Node
 
-In most cases, enumerating all paths is not practical or feasible. Instead, only the **(unweighted) shortest paths** are of interest. To find these, the second half of the `WITH RECURSIVE` query should be adjusted such that it only includes a node if it has not yet been visited. This is implemented by using a subquery that checks if any of the previous paths includes the node:
+In most cases, enumerating all paths is not practical or feasible. Instead, only the **(unweighted) shortest paths** are of interest. To find these, the second half of the `WITH RECURSIVE` query should be adjusted such that it only includes a node if it has not yet been visited. A subquery over `recurring.paths`, which holds every path found so far (see [Accessing the Union Table with `recurring`](#accessing-the-union-table-with-recurring)), checks that no previous path includes the node:
 
 <SqlLogicTest id="sql/query_syntax/with/index/example_013" />
 

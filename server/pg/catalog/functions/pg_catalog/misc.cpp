@@ -1542,6 +1542,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();
     function.SetRequiresOrderedExecution(true);
+    function.SetParallelUnsafe(true);
     ExtendScalar(loader, "set_config", VOLATILE, nullptr, {function});
   }
 

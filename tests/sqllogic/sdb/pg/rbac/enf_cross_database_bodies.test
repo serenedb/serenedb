@@ -239,7 +239,7 @@ CREATE TEMP MACRO ecdb_shout(x) AS upper(x);
 
 connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db
 statement ok
-INSERT INTO ecdb_victim_db.public.ecdb_items VALUES (ecdb_shout('item from tenant'));
+INSERT INTO ecdb_victim_db.public.ecdb_items VALUES (pg_temp.ecdb_shout('item from tenant'));
 
 
 connection c_ecdb_own user=ecdb_tenant password=ecdb_pw database=ecdb_tenant_db

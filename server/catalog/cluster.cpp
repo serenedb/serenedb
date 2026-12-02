@@ -633,7 +633,14 @@ void ClusterCatalog::ApplyAlter(duckdb::CatalogTransaction transaction,
   switch (const auto type = info.GetCatalogType()) {
     case duckdb::CatalogType::ROLE_ENTRY:
       if (info.type == duckdb::AlterType::ALTER_ROLE) {
-        PrepareRoleAlter(transaction, info.Cast<duckdb::AlterRoleInfo>());
+        auto& alter = info.Cast<duckdb::AlterRoleInfo>();
+        if (alter.bind_mode != duckdb::AlterBindMode::SKIP_BINDING) {
+          alter.grantor_specific = true;
+          SDB_IF_FAILURE("role_membership_unscoped") {
+            alter.grantor_specific = false;
+          }
+        }
+        PrepareRoleAlter(transaction, alter);
       }
       AlterIn(Set(type), transaction, info);
       return;

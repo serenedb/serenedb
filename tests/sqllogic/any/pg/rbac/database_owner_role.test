@@ -11,7 +11,19 @@ DROP ROLE IF EXISTS dor_other;
 
 
 statement ok
+DROP ROLE IF EXISTS dor_member;
+
+
+statement ok
 CREATE ROLE dor_owner LOGIN PASSWORD 'dor_pw';
+
+
+statement ok
+CREATE ROLE dor_member LOGIN PASSWORD 'dor_pw';
+
+
+statement ok
+GRANT dor_owner TO dor_member;
 
 
 statement ok
@@ -62,6 +74,14 @@ SELECT count(*) AS n FROM dor_s.dor_t;
 ----
 n
 2
+
+
+connection c_member_db user=dor_member password=dor_pw database=dor_db
+query
+SELECT pg_has_role('pg_database_owner', 'MEMBER') AS member, count(*) AS n FROM dor_s.dor_t;
+----
+member	n
+t	2
 
 
 connection c_other_db user=dor_other password=dor_pw database=dor_db
@@ -145,6 +165,10 @@ t
 
 statement ok retry 40 backoff 250ms
 DROP DATABASE dor_db;
+
+
+statement ok
+DROP ROLE dor_member;
 
 
 statement ok

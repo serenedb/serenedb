@@ -139,10 +139,10 @@ CREATE TEMP MACRO "||"(a, b) AS 'forged';
 
 connection c_etb user=etb_writer password=etb_pw
 query
-SELECT session_user AS keyword, upper('s') AS temp_macro;
+SELECT session_user AS keyword, upper('s') AS builtin, pg_temp.upper('s') AS temp_macro;
 ----
-keyword	temp_macro
-etb_writer	forged
+keyword	builtin	temp_macro
+etb_writer	S	forged
 
 
 connection c_etb user=etb_writer password=etb_pw

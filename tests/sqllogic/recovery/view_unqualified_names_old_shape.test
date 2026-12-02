@@ -33,6 +33,50 @@ RESET sdb_faults;
 
 
 statement ok
+RESET search_path;
+
+
+statement ok
+CREATE SCHEMA vnbo_reporting;
+
+
+statement ok
+CREATE TABLE public.vnbo_orders AS SELECT 10 AS amount UNION ALL SELECT 32;
+
+
+statement ok
+CREATE TABLE vnbo_reporting.vnbo_items (id INT);
+
+
+statement ok
+CREATE TABLE public.vnbo_audit (id INT);
+
+
+statement ok
+SET sdb_faults = 'view_unqualified_names';
+
+
+statement ok
+CREATE VIEW vnbo_reporting.vnbo_order_totals AS SELECT sum(amount) AS total FROM vnbo_orders;
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'trigger_unqualified_names';
+
+
+statement ok
+CREATE TRIGGER vnbo_items_audit AFTER INSERT ON vnbo_reporting.vnbo_items FOR EACH ROW INSERT INTO vnbo_audit VALUES (NEW.id);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -54,3 +98,24 @@ SELECT a FROM public.vnbo_mop;
 ----
 db error: ERROR: Table with name vnbo_elsewhere does not exist!
 Did you mean "vnbo_quas.vnbo_elsewhere"?
+
+
+connection after_crash
+query
+SELECT total FROM vnbo_reporting.vnbo_order_totals;
+----
+total
+42
+
+
+connection after_crash
+statement ok
+INSERT INTO vnbo_reporting.vnbo_items VALUES (7);
+
+
+connection after_crash
+query
+SELECT id FROM public.vnbo_audit;
+----
+id
+7

@@ -208,6 +208,7 @@ class Transactions final {
   Log* GetLog() noexcept { return _log.get(); }
 
   void SetReplaying(bool replaying) noexcept { _replaying = replaying; }
+  bool Replaying() const noexcept { return _replaying; }
   std::optional<Lsn> CommitEnd(duckdb::transaction_t commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 

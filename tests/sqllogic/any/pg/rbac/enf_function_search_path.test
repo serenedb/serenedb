@@ -310,7 +310,7 @@ skipif postgres
 statement error
 SELECT efsp_echo(v) OVER () FROM efsp_a.t;
 ----
-db error: ERROR: a function with SET search_path cannot be called as a window function
+db error: ERROR: Window function macro bodies must contain exactly one aggregate function
 
 
 onlyif postgres
@@ -324,7 +324,7 @@ skipif postgres
 statement error
 SELECT efsp_definer() OVER () FROM efsp_a.t;
 ----
-db error: ERROR: a SECURITY DEFINER function cannot be called as a window function
+db error: ERROR: Window function macro bodies must contain exactly one aggregate function
 
 
 onlyif postgres

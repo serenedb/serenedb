@@ -1,0 +1,73 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'overload_oid_unassigned';
+
+
+statement ok
+CREATE FUNCTION ovos_f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION ovos_f(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE ovos_td (a INT);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+COMMENT ON FUNCTION ovos_f(text) IS 'ovos text overload';
+
+
+connection after_crash
+statement ok
+GRANT EXECUTE ON FUNCTION ovos_f(int) TO PUBLIC;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT obj_description('ovos_f(text)'::regprocedure, 'pg_proc') AS text_comment,
+       obj_description('ovos_f(int)'::regprocedure, 'pg_proc') AS int_comment;
+----
+text_comment	int_comment
+ovos text overload	NULL
+
+
+connection after_second_crash
+query
+SELECT count(DISTINCT oid) AS overloads FROM pg_proc WHERE proname = 'ovos_f';
+----
+overloads
+2
+
+
+connection after_second_crash
+query
+SELECT ovos_f(1) AS i, ovos_f('a') AS t, (SELECT count(*) FROM ovos_td) AS n;
+----
+i	t	n
+1	a	0

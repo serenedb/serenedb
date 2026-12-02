@@ -302,10 +302,11 @@ CREATE TEMP MACRO "||"(a, b) AS 'pwned-op';
 
 connection c_edb user=edb_probe password=edb_pw
 query
-SELECT upper('a') AS caller_upper, 'a' || 'b' AS caller_op, edb_def_upper('a') AS body, v FROM edb_rows('-x');
+SELECT upper('a') AS caller_upper, pg_temp.upper('a') AS temp_upper, 'a' || 'b' AS caller_op,
+       pg_temp."||"('a', 'b') AS temp_op, edb_def_upper('a') AS body, v FROM edb_rows('-x');
 ----
-caller_upper	caller_op	body	v
-pwned:edb_probe	pwned-op	A-1	real-secret-x
+caller_upper	temp_upper	caller_op	temp_op	body	v
+A	pwned:edb_probe	ab	pwned-op	A-1	real-secret-x
 
 
 connection c_edb user=edb_probe password=edb_pw

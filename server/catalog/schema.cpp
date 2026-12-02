@@ -39,6 +39,7 @@
 #include <duckdb/catalog/catalog_entry/window_function_catalog_entry.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/attached_database.hpp>
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/database_manager.hpp>
@@ -73,6 +74,7 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/tokenizer.h"
 #include "catalog/record.h"
+#include "catalog/transaction.h"
 #include "jobs/scheduler.h"
 #include "pg/connection_context.h"
 #include "pg/tsdictionary.h"
@@ -502,9 +504,10 @@ void Schema::CheckRoutineName(
   const duckdb::Identifier& name,
   const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
-  if (!catalog.IsCaseSensitive()) {
+  if (!catalog.IsCaseSensitive() || Transactions::Get().Replaying()) {
     return;
   }
+  SDB_IF_FAILURE("routine_signature_clash_unchecked") { return; }
   auto& sibling = Set(type == MACRO_ENTRY ? TABLE_MACRO_ENTRY : MACRO_ENTRY);
   sibling.CheckNameWritable(transaction, name);
   const auto taken = sibling.Get(transaction, name);

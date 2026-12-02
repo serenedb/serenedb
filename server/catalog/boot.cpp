@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
@@ -353,6 +354,32 @@ void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
     [&](InvertedIndexEntry& index) { open(*index.Storage(), index); });
 }
 
+bool AssignOverloadOids(SereneDBCatalog& catalog) {
+  auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
+  bool assigned = false;
+  catalog.ScanSchemas([&](Schema& schema) {
+    for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
+                            duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
+      schema.Scan(type, [&](duckdb::CatalogEntry& entry) {
+        if (entry.type != type || &entry.ParentCatalog() != &catalog) {
+          return;
+        }
+        auto& function = entry.Cast<duckdb::MacroCatalogEntry>();
+        bool entry_oid = true;
+        for (auto& overload : function.macros) {
+          if (overload->oid || std::exchange(entry_oid, false)) {
+            continue;
+          }
+          overload->oid = manager.NextOid();
+          catalog.Oids().Alias({&overload->oid, 1}, function.oid);
+          assigned = true;
+        }
+      });
+    }
+  });
+  return assigned;
+}
+
 void RequirePresent(std::span<const LiveStorage> live) {
   irs::containers::FlatHashSet<std::string_view> seen;
   std::vector<const LiveStorage*> first;
@@ -492,14 +519,20 @@ void InitCatalog(const CatalogStart& start) {
   if (layout.InMemory()) {
     return;
   }
-  if (!initialized) {
-    if (const auto status = transactions.TruncateLog(); !status.ok()) {
-      SDB_FATAL(STARTUP, "cannot write the first snapshot of '",
-                layout.directory, "': ", status.message());
-    }
-  }
   const auto attached =
     SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
+  bool assigned = false;
+  for (const auto& db : attached) {
+    if (!db->IsReadOnly()) {
+      assigned |= AssignOverloadOids(db->GetCatalog().Cast<SereneDBCatalog>());
+    }
+  }
+  if (!initialized || assigned) {
+    if (const auto status = transactions.TruncateLog(); !status.ok()) {
+      SDB_FATAL(STARTUP, "cannot write a snapshot of '", layout.directory,
+                "': ", status.message());
+    }
+  }
   std::vector<LiveStorage> stores;
   for (const auto& db : attached) {
     OpenStorages(db->GetCatalog().Cast<SereneDBCatalog>(), stores);

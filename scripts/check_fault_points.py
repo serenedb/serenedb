@@ -33,13 +33,17 @@ DUCKDB_CHECKOUT = "third_party/duckdb/.git"
 DUCKDB_DIRS = ("third_party/duckdb/src", "third_party/duckdb/extension")
 DUCKDB_FAULTS = frozenset(
     {
+        "generated_column_unchecked",
         "grant_first_grantor_with_an_option",
+        "overload_oid_unassigned",
+        "public_grant_option_unchecked",
         "recursive_cte_task_lost",
         "remote_write_cache_block",
         "scheduler_enqueue_finds_no_free_slot",
         "slow_expression_bind",
         "slow_expression_rewrite",
         "slow_statistics_propagation",
+        "trigger_unqualified_names",
         "view_unqualified_names",
     }
 )

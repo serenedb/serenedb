@@ -50,7 +50,12 @@ CREATE TABLE see_defaulted (a int DEFAULT see_seven(), b int);
 
 connection c_owner user=see_owner password=see_pw
 statement ok
-GRANT INSERT, SELECT ON see_checked, see_defaulted TO see_user;
+CREATE TABLE see_twice (a int DEFAULT see_seven(), b int DEFAULT see_seven());
+
+
+connection c_owner user=see_owner password=see_pw
+statement ok
+GRANT INSERT, SELECT ON see_checked, see_defaulted, see_twice TO see_user;
 
 
 connection c_owner user=see_owner password=see_pw
@@ -77,6 +82,13 @@ statement ok
 INSERT INTO see_defaulted (a, b) VALUES (3, 1);
 
 
+connection c_user user=see_user password=see_pw
+statement error
+INSERT INTO see_twice (a) VALUES (1);
+----
+db error: ERROR: permission denied for function see_seven
+
+
 connection c_owner user=see_owner password=see_pw
 statement ok
 GRANT EXECUTE ON FUNCTION see_positive(int), see_seven() TO see_user;
@@ -90,6 +102,19 @@ INSERT INTO see_checked VALUES (2);
 connection c_user user=see_user password=see_pw
 statement ok
 INSERT INTO see_defaulted (b) VALUES (2);
+
+
+connection c_user user=see_user password=see_pw
+statement ok
+INSERT INTO see_twice (a) VALUES (1);
+
+
+connection c_user user=see_user password=see_pw
+query
+SELECT a, b FROM see_twice;
+----
+a	b
+1	7
 
 
 connection c_user user=see_user password=see_pw

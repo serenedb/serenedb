@@ -104,9 +104,9 @@ db error: ERROR: invalid value for normalize_tokens() parameter "accent": "maybe
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err12 AS
-    remove_stopwords(hex := 'yes')
+    remove_stopwords(hex := 'perhaps')
 ----
-db error: ERROR: invalid value for remove_stopwords() parameter "hex": "yes"
+db error: ERROR: invalid value for remove_stopwords() parameter "hex": "perhaps"
 
 
 statement error
@@ -1737,9 +1737,9 @@ db error: ERROR: invalid value for encode_geopoint() parameter "max_cells": "man
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err4 AS
-    encode_geopoint('lat', 'lng', optimize_for_space := 'yes')
+    encode_geopoint('lat', 'lng', optimize_for_space := 'perhaps')
 ----
-db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_space": "yes"
+db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_space": "perhaps"
 
 
 # --- Error: option not applicable to geopoint ---

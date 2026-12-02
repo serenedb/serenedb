@@ -16,7 +16,7 @@ The `TIME` and `TIMETZ` types specify the hour, minute, second, microsecond of a
 
 Instances can be created using the type names as a keyword, where the data must be formatted according to the ISO 8601 format (`hh:mm:ss[.zzzzzz[zzz]][+-TT[:tt]]`).
 
-A time can be followed by `AM` or `PM` to read it on a 12-hour clock: `12:30 AM` is `00:30:00`, `02:30 PM` is `14:30:00`, and an hour past 12 with `AM` or `PM` is an error. Any other text after the time and its offset is an error. A `TIMETZ` written with a date, such as `2024-01-02 02:30:00+04`, keeps its time and offset as written.
+A time can be followed by `AM` or `PM` to read it on a 12-hour clock: `12:30 AM` is `00:30:00`, `02:30 PM` is `14:30:00`, and an hour past 12 with `AM` or `PM` is an error. A `TIME` ignores a time zone name after the time, such as `12:00:00 UTC`, as a `TIMESTAMP` does; any other text after the time and its offset is an error. A `TIMETZ` written with a date, such as `2024-01-02 02:30:00+04`, keeps its time and offset as written.
 
 <SqlLogicTest id="sql/data_types/time/example_001" />
 

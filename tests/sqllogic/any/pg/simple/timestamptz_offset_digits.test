@@ -40,5 +40,60 @@ statement error (invalid input syntax for type time with time zone|time field va
 SELECT '10:11:12+05 xx'::timetz;
 
 
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+999'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+160'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+16'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+0575'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+999'::timestamp;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 -16'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +2359'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16:30'::timestamptz;
+
+
+statement error (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16'::timestamp;
+
+
+statement error (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:00:00+5:75'::timetz;
+
+
+statement error (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:00:00+5:30:99'::timetz;
+
+
+query
+SELECT '10:00:00+15:59:59'::timetz AS widest;
+----
+widest
+10:00:00+15:59:59
+
+
 statement ok
 RESET TimeZone;

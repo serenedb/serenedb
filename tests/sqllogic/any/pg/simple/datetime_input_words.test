@@ -42,8 +42,24 @@ statement error (invalid input syntax for type time|time field value out of rang
 SELECT '02:30:00xx'::time
 
 
+query
+SELECT '12:00:00 UTC'::time AS utc, '04:05:06 PST'::time AS pst, '04:05:06 GMT'::time AS gmt, '12:00:00z'::time AS zulu, TIME '12:00:00 UTC' AS literal
+----
+utc	pst	gmt	zulu	literal
+12:00:00	04:05:06	04:05:06	12:00:00	12:00:00
+
+
+onlyif postgres
 statement error (invalid input syntax for type time|time field value out of range)
 SELECT '02:30:00 America/New_York'::time
+
+
+skipif postgres
+query
+SELECT '02:30:00 America/New_York'::time AS ignored_zone
+----
+ignored_zone
+02:30:00
 
 
 query
@@ -62,3 +78,26 @@ half_day	tz_half_day	from_timestamp
 
 statement error (inconsistent use of year|invalid date field format|date/time field value out of range)
 SELECT '0000-01-01 BC'::date
+
+
+statement error (invalid input syntax for type timestamp|timestamp field value out of range|invalid timestamp field format)
+SELECT '2024-01-02 AD 10:00:00 BC'::timestamp
+
+
+statement error (invalid input syntax for type date|date field value out of range|invalid date field format)
+SELECT '2024-01-02 AD BC'::date
+
+
+statement error (date/time field value out of range|invalid timestamp field format)
+SELECT '0000-01-01 10:00:00 BC'::timestamp
+
+
+statement error (date/time field value out of range|timestamp out of range|timestamp field value out of range)
+SELECT '5881580-01-01 10:00:00 BC'::timestamp
+
+
+query
+SELECT 'epoch BC'::timestamp AS epoch, '2024-01-02 10:00:00+03 BC'::date = '2024-01-02 BC'::date AS bc_date
+----
+epoch	bc_date
+1970-01-01 00:00:00	t

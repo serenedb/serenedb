@@ -87,8 +87,8 @@ inline ScoreFunction PrepareScore(const ScoreArgs& args,
   });
 }
 
-template<typename Out>
-void AppendScorer(Out& out, ScoreFunction&& score) {
+inline void AppendScorer(memory::ArenaVector<ScoreFunction>& out,
+                         ScoreFunction&& score) {
   if (!score.IsDefault()) {
     out.emplace_back(std::move(score));
   }

@@ -197,10 +197,10 @@ struct WideValues final : State {
   static constexpr StateId kId = StateId::WideValues;
 
   explicit WideValues(ColumnDataCheckpointData& data)
-    : sample{data.Allocator()},
-      lows{data.Allocator()},
-      highs{data.Allocator()},
-      out{data.Allocator()} {}
+    : sample{data.alloc},
+      lows{data.alloc},
+      highs{data.alloc},
+      out{data.alloc} {}
 
   void Sample(ColumnDataCheckpointData& data) {
     if (!started) {
@@ -211,7 +211,7 @@ struct WideValues final : State {
 
   bool FewInSample(double cap, const ColumnDataCheckpointData& data) {
     if (sample_distinct == 0) {
-      containers::TrackedFlatHashSet<absl::uint128> distinct{data.Allocator()};
+      containers::TrackedFlatHashSet<absl::uint128> distinct{data.alloc};
       distinct.insert(sample.begin(), sample.end());
       sample_distinct = distinct.size();
     }
@@ -290,8 +290,8 @@ struct WideValues final : State {
 
   bool ReadRuns(ColumnDataCheckpointData& data) {
     const size_t limit = data.rows.count / kWideRunRows * 2;
-    TrackedScratchVector<absl::uint128> keys(limit, data.Allocator());
-    TrackedScratchVector<uint32_t> rows(limit, data.Allocator());
+    TrackedScratchVector<absl::uint128> keys(limit, data.alloc);
+    TrackedScratchVector<uint32_t> rows(limit, data.alloc);
     absl::uint128 last = 0;
     size_t count = 0;
     size_t row = 0;
@@ -330,7 +330,7 @@ struct WideValues final : State {
              : least;
     lows.resize(data.rows.count);
     low.emplace(data, lows);
-    TrackedScratchVector<uint64_t> values(count, data.Allocator());
+    TrackedScratchVector<uint64_t> values(count, data.alloc);
     rows.resize(count);
     for (size_t r = 0; r < count; ++r) {
       const uint64_t value = absl::Uint128Low64(keys[r] - base);
@@ -591,9 +591,9 @@ struct WideEntries final : State {
   static constexpr StateId kId = StateId::WideEntries;
 
   explicit WideEntries(ColumnDataCheckpointData& data)
-    : values{data.Allocator()}, out{data.Allocator()} {
+    : values{data.alloc}, out{data.alloc} {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
-    TrackedScratchVector<uint32_t> codes{data.Allocator()};
+    TrackedScratchVector<uint32_t> codes{data.alloc};
     if (Few(data) && Collect(data, codes)) {
       Pack(codes);
     }
@@ -623,9 +623,8 @@ struct WideEntries final : State {
   bool Collect(const ColumnDataCheckpointData& data,
                TrackedScratchVector<uint32_t>& codes) {
     const auto cap = Cap(data);
-    containers::TrackedFlatHashMap<absl::uint128, uint32_t> index{
-      data.Allocator()};
-    TrackedVector<absl::uint128> keys{data.Allocator()};
+    containers::TrackedFlatHashMap<absl::uint128, uint32_t> index{data.alloc};
+    TrackedVector<absl::uint128> keys{data.alloc};
     codes.resize(data.rows.count);
     uint64_t at = 0;
     absl::uint128 last = 0;

@@ -486,7 +486,6 @@ void FieldWriter::end() {
     _idx->SetTerms(std::move(terms));
   }
   Reset();
-  _alloc.Budget().Trim();
   _idx = nullptr;
   _out = nullptr;
 }

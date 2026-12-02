@@ -805,10 +805,11 @@ void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
 
 void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
   if (!hit_batcher) {
+    const irs::TrackedAllocator<> alloc{fetch_budget};
     hit_batcher = irs::MakeTrackedUnique<irs::HitBatcher>(
-      fetch_alloc, g.cs_projections,
+      alloc, g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.remote, fetch_alloc);
+      g.ScanScore(), g.remote, alloc);
   }
 }
 
@@ -901,7 +902,7 @@ void FetchLocalState::BindOffsets(const ScanGlobalState& g) {
       .output_idx = output.slot,
       .id = output.field,
       .limit = output.limit,
-      .state = {.memory = std::make_unique<irs::PlanMemory>(g.Account())},
+      .state = FieldState{g.Account()},
     });
   }
 }

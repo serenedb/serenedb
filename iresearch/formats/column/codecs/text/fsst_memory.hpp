@@ -22,34 +22,21 @@
 
 #include <fsst_allocator.h>
 
-#include <cstddef>
-#include <duckdb/common/exception.hpp>
-
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::fsst {
 
 inline duckdb_fsst_allocator_t TrackedFsst(TrackedAllocator<> alloc) noexcept {
   return {
-    .alloc =
-      [](void* opaque, size_t size) {
-        return TrackedMalloc(
-          TrackedAllocator<>{*static_cast<LocalBudget*>(opaque)}, size);
-      },
-    .free =
-      [](void* opaque, void* p) {
-        TrackedFree(TrackedAllocator<>{*static_cast<LocalBudget*>(opaque)}, p);
-      },
+    .alloc = TrackedMallocHook,
+    .free = TrackedFreeHook,
     .opaque = &alloc.Budget(),
   };
 }
 
 template<typename Encoding>
 Encoding* Created(Encoding* encoder) {
-  if (!encoder) {
-    throw duckdb::OutOfMemoryException("fsst: cannot allocate a symbol table");
-  }
-  return encoder;
+  return irs::Created(encoder, "fsst: cannot allocate a symbol table");
 }
 
 }  // namespace irs::codecs::text::fsst

@@ -376,7 +376,7 @@ class BlockRecords {
     }
     _bytes += run.Bytes();
     if (++_closed == _runs.size()) {
-      _runs.emplace_back(TrackedAllocator<>{_runs.get_allocator()});
+      _runs.emplace_back(_runs.get_allocator());
     }
     _runs[_closed].Start(_features);
   }

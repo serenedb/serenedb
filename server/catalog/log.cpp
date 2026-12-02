@@ -810,7 +810,7 @@ void Log::PrepareNext() {
 RecordBuffer::RecordBuffer()
   : _buffer{std::make_unique<message::Buffer>(
       kRecordMinGrowth, kRecordMaxGrowth, std::numeric_limits<size_t>::max(),
-      nullptr, irs::DuckDBEngine::TrackingAllocator())},
+      nullptr, &irs::DuckDBEngine::TrackingAllocator())},
     _writer{std::make_unique<message::Writer>(*_buffer)},
     _frame{_writer->Alloc(kFrameBytes)} {}
 

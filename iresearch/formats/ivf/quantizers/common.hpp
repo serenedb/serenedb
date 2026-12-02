@@ -470,9 +470,6 @@ TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
                                                      VectorMetric metric);
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> blob);
-size_t PanoramaTrainSamples(VectorMetric metric, uint32_t d,
-                            size_t rows) noexcept;
-uint32_t PanoramaTrainedRecordSize(VectorMetric metric, uint32_t d) noexcept;
 
 TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
                                                    uint32_t d,
@@ -480,8 +477,6 @@ TrackedUniquePtr<QuantizerWriter> MakeScalarWriter(TrackedAllocator<> alloc,
 std::shared_ptr<const QuantizerStats> MakeScalarStats(
   VectorMetric metric, uint32_t d, VectorQuantization quant,
   std::span<const byte_type> stats);
-size_t ScalarTrainSamples(VectorQuantization quant) noexcept;
-uint32_t ScalarRecordSize(uint32_t d, VectorQuantization quant);
 
 TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
                                                VectorMetric metric, uint32_t d,
@@ -490,9 +485,6 @@ TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
 std::shared_ptr<const QuantizerStats> MakePqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major, TrackedAllocator<> alloc);
-size_t PqTrainSamples(size_t rows, bool row_major) noexcept;
-uint32_t PqRecordSize(VectorMetric metric, uint32_t pq_m,
-                      bool row_major) noexcept;
 
 TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
   TrackedAllocator<> alloc, VectorMetric metric, uint32_t d, uint32_t nb_bits,
@@ -500,8 +492,6 @@ TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
 std::shared_ptr<const QuantizerStats> MakeTurboQuantStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major);
-uint32_t TurboQuantRecordSize(VectorMetric metric, uint32_t d, uint32_t nb_bits,
-                              bool half_bit, bool row_major) noexcept;
 
 TrackedUniquePtr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
                                                    VectorMetric metric,
@@ -510,8 +500,6 @@ TrackedUniquePtr<QuantizerWriter> MakeRaBitQWriter(TrackedAllocator<> alloc,
 std::shared_ptr<const QuantizerStats> MakeRaBitQStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
   bool row_major);
-uint32_t RaBitQRecordSize(uint32_t d, uint32_t nb_bits,
-                          bool row_major) noexcept;
 
 TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
                                                    VectorMetric metric,
@@ -520,7 +508,6 @@ TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
                                                    uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeBinaryStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats);
-uint32_t BinaryRecordSize(uint32_t d, uint32_t nb_bits, bool half_bit) noexcept;
 
 TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
                                                 VectorMetric metric, uint32_t d,
@@ -528,6 +515,5 @@ TrackedUniquePtr<QuantizerWriter> MakeOsqWriter(TrackedAllocator<> alloc,
                                                 uint32_t query_bits);
 std::shared_ptr<const QuantizerStats> MakeOsqStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats);
-uint32_t OsqRecordSize(uint32_t d, uint32_t nb_bits) noexcept;
 
 }  // namespace irs::quantizers

@@ -102,7 +102,7 @@ struct ColumnSegment {
 using SegmentScanStatePtr = TrackedUniquePtr<SegmentScanState>;
 
 template<typename T, typename... Args>
-SegmentScanStatePtr MakeScanState(TrackedAllocator<> alloc, Args&&... args) {
+TrackedUniquePtr<T> MakeScanState(TrackedAllocator<> alloc, Args&&... args) {
   auto state = MakeTrackedUnique<T>(alloc, std::forward<Args>(args)...);
   SDB_ASSERT(static_cast<void*>(static_cast<SegmentScanState*>(state.get())) ==
              static_cast<void*>(state.get()));
@@ -225,8 +225,6 @@ struct ColumnDataCheckpointData {
     }
     return static_cast<S&>(*state);
   }
-
-  TrackedAllocator<> Allocator() const noexcept { return alloc; }
 
   template<typename S>
   S* Find() noexcept {

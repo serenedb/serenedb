@@ -63,18 +63,11 @@ class ListKeys {
   static constexpr size_t kSource = 0;
   static constexpr size_t kStore = 1;
 
-  explicit ListKeys(TrackedAllocator<> alloc)
-    : _chunks{Node::Empty(alloc), Node::Empty(alloc)} {}
-
   void SetChunk(size_t index, const duckdb::Vector& child) {
     _chunks[index].Assign(child);
   }
 
-  void Clear() noexcept {
-    for (auto& chunk : _chunks) {
-      chunk = Node::Empty(chunk.children.get_allocator());
-    }
-  }
+  void Clear() noexcept { _chunks = {}; }
 
   inline uint64_t Hash(uint64_t offset, uint64_t length) const;
 
@@ -99,15 +92,9 @@ class ListKeys {
     bool flat = false;
     bool all_valid = false;
     duckdb::idx_t width = 0;
-    TrackedVector<Node> children;
-
-    static Node Empty(const TrackedAllocator<Node>& alloc) {
-      return {.children = TrackedVector<Node>{alloc}};
-    }
+    std::vector<Node> children;
 
     void Assign(const duckdb::Vector& vec);
-
-    void Resize(size_t size);
 
     duckdb::idx_t Index(uint64_t e) const {
       return flat ? e : format.sel->get_index(e);

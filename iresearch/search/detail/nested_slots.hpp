@@ -46,11 +46,6 @@ struct FetcherDestroy {
 
 using ArenaFetcher = std::unique_ptr<ColumnArgsFetcher, FetcherDestroy>;
 
-inline ArenaFetcher MakeArenaFetcher(PlanMemory& memory) {
-  return ArenaFetcher{::new (static_cast<void*>(
-    memory.Arena().Allocate<ColumnArgsFetcher>(1))) ColumnArgsFetcher{}};
-}
-
 class PlainChild {
  public:
   explicit PlainChild(lead::Node::ptr child) noexcept

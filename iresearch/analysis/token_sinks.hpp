@@ -42,25 +42,11 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
   explicit ValueTokens(TrackedAllocator<> alloc)
     requires(L == TokenLayout::Terms)
-    : _allocator{DuckAllocator(alloc)},
-      _arena{_allocator},
-      _terms{alloc},
-      _pos{alloc},
-      _offs_start{alloc},
-      _offs_end{alloc},
-      _store{alloc} {}
+    : ValueTokens{alloc, TokenTraits{}} {}
 
   ValueTokens(TokenTraits producer, TrackedAllocator<> alloc)
     requires(L != TokenLayout::Terms)
-    : _allocator{DuckAllocator(alloc)},
-      _arena{_allocator},
-      _terms{alloc},
-      _pos{alloc},
-      _offs_start{alloc},
-      _offs_end{alloc},
-      _store{alloc},
-      _dense{!producer.explicit_pos},
-      _offsets{producer.offsets} {}
+    : ValueTokens{alloc, producer} {}
 
   ValueTokens(const ValueTokens&) = delete;
   ValueTokens& operator=(const ValueTokens&) = delete;
@@ -181,6 +167,17 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
  private:
   static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
+
+  ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
+    : _allocator{DuckAllocator(alloc)},
+      _arena{_allocator},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc},
+      _dense{!producer.explicit_pos},
+      _offsets{producer.offsets} {}
 
   IRS_NO_INLINE duckdb::string_t Intern(const char* data, uint32_t size) {
     _interned = true;

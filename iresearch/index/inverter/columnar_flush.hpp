@@ -33,8 +33,6 @@ struct ScatterScratch {
   static constexpr size_t kBlockShift = 16;
   static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
   static constexpr size_t kBlockMask = kBlockValues - 1;
-  static constexpr size_t kRadixBuckets = 65536;
-  static constexpr size_t kRadixPasses = sizeof(uint64_t) / 2;
 
   struct RankedTerm {
     uint64_t key;

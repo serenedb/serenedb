@@ -253,10 +253,9 @@ std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
 
 duckdb::Vector PatchValues(const duckdb::LogicalType& type,
                            duckdb::idx_t capacity) {
-  auto* allocator = DuckDBEngine::TrackingAllocator();
-  return duckdb::Vector{duckdb::VectorCache{
-    allocator ? *allocator : duckdb::Allocator::DefaultAllocator(), type,
-    std::max<duckdb::idx_t>(capacity, 1)}};
+  return duckdb::Vector{
+    duckdb::VectorCache{DuckDBEngine::TrackingAllocator(), type,
+                        std::max<duckdb::idx_t>(capacity, 1)}};
 }
 
 }  // namespace

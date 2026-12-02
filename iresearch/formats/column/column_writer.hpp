@@ -137,7 +137,7 @@ class ColumnWriter final {
 
   void PadNullsTo(uint64_t target_row);
 
-  void Finish();
+  void Finish() { SealRowGroup(); }
 
   [[nodiscard]] bool CopyRows(uint64_t start_row, ColumnSource& source,
                               uint64_t first, uint64_t count,
@@ -222,7 +222,6 @@ class ColumnWriter final {
                   std::span<const TrackedUniquePtr<ListIngest>> ingest = {});
 
   WriteContext& WriteCtx() const noexcept;
-  TrackedAllocator<> SealAllocator() const noexcept;
 
   ColWriter* _owner;
   field_id _id;

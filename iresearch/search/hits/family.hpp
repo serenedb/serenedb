@@ -43,10 +43,6 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
   using Result = Root::ptr;
   using ScoredContext = Context;
 
-  static PlanMemory& MemoryOf(const Context& ctx) noexcept {
-    return ctx.memory;
-  }
-
   template<typename Node, typename... Args>
   static Result Constant(const Context& ctx, score_t value, Args&&... args) {
     return MakeShape<ConstantWalk, Node>(ctx, value,

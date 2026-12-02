@@ -28,12 +28,9 @@
 #include <atomic>
 #include <cstdio>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <filesystem>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -115,19 +112,6 @@ class TestEnv {
     gResDir;  // output_dir_/test_name_YYYY_mm_dd_HH_mm_ss_XXXXXX
   static std::filesystem::path gResPath;  // res_dir_/test_detail.xml
 };
-
-inline int64_t TrackedMemory() {
-  auto* manager = irs::DuckDBEngine::TrackingBufferManager();
-  if (!manager) {
-    return 0;
-  }
-  for (const auto& info : manager->GetMemoryUsageInfo()) {
-    if (info.tag == irs::kMemoryTag) {
-      return static_cast<int64_t>(info.size);
-    }
-  }
-  return 0;
-}
 
 class TestBase : public TestEnv, public ::testing::Test {
  public:

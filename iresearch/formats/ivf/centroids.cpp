@@ -57,28 +57,6 @@ constexpr size_t kLeafClusterIters = 8;
 constexpr size_t kClusterRedos = 1;
 constexpr size_t kLayerRanges = 64;
 
-struct TrainShape {
-  size_t sample_size;
-  size_t tau;
-};
-
-TrainShape ShapeOf(size_t rows, const CentroidsBuildParams& params) noexcept {
-  const size_t t = params.posting_size;
-  SDB_ASSERT(t > 0);
-  size_t sample_size = params.sample_factor > 0
-                         ? static_cast<size_t>(params.sample_factor * rows)
-                         : (rows / t) * kTrainPointsPerLeaf;
-  sample_size = std::max<size_t>(sample_size, params.min_train_sample);
-  sample_size = std::min<size_t>(sample_size, kMaxTrainSample);
-  sample_size = std::min<size_t>(sample_size, rows);
-  const size_t tau =
-    rows == 0
-      ? t
-      : std::max<size_t>(
-          1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
-  return {.sample_size = sample_size, .tau = tau};
-}
-
 struct LayerLayout {
   size_t n_total;
   size_t body_start;
@@ -187,7 +165,6 @@ struct BuildSettings {
   size_t max_fanout;
   VectorMetric metric;
   size_t niter;
-  TrackedAllocator<> alloc;
 
   bool IsLeaf(size_t sample_size) const noexcept {
     return sample_size <= posting_size;
@@ -249,15 +226,15 @@ void ForEachGroup(std::span<const size_t> ids, size_t n_groups, Fn&& fn) {
 
 void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
            size_t d, std::span<size_t> ids, const BuildSettings& settings) {
-  TrackedVector<float> rotation{settings.alloc};
+  const TrackedAllocator<> alloc{nodes.get_allocator()};
+  TrackedVector<float> rotation{alloc};
   const auto rotation_for = [&](size_t n, size_t k) -> const float* {
     if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
                          static_cast<uint32_t>(d))) {
       return nullptr;
     }
     if (rotation.empty()) {
-      rotation =
-        MakeRotation(settings.alloc, static_cast<uint32_t>(d), kTrainSeed);
+      rotation = MakeRotation(alloc, static_cast<uint32_t>(d), kTrainSeed);
     }
     return rotation.data();
   };
@@ -272,15 +249,6 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     .ids = ids,
   }};
 
-  const auto node_centroids = [&](const std::vector<float>& centroids) {
-    return TrackedVector<float>{centroids.begin(), centroids.end(),
-                                settings.alloc};
-  };
-  const auto node_children = [&](size_t rows) {
-    TrackedVector<size_t> children{settings.alloc};
-    children.reserve(rows);
-    return children;
-  };
   while (!centroids_build.empty()) {
     const auto entry = centroids_build.front();
     size_t sample_size = entry.sample.size() / d;
@@ -291,17 +259,16 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
         nodes[entry.parent].children.emplace_back(0);
       } else if (sample_size > 0) {
         auto centroids = TrainCentroids(
-          settings.alloc, settings.metric, entry.sample.data(), sample_size,
+          alloc, settings.metric, entry.sample.data(), sample_size,
           /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
           static_cast<uint32_t>(kLeafClusterIters),
           static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto,
           rotation_for(sample_size, 1));
-        auto& node = nodes.emplace_back(CentroidsBuilder::Node{
-          .centroids = node_centroids(centroids),
-          .children = node_children(1),
+        nodes.emplace_back(CentroidsBuilder::Node{
+          .centroids = {centroids.begin(), centroids.end(), alloc},
+          .children = TrackedVector<size_t>(1, 0, alloc),
           .leafs = 1,
         });
-        node.children.push_back(0);
       }
       // centroid from parent will route to this posting
       continue;
@@ -309,7 +276,7 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     const size_t n_clusters = settings.Fanout(sample_size);
     auto centroids = BuildAndSplit(
       entry.sample, d, entry.ids, n_clusters, settings.metric, settings.niter,
-      rotation_for(sample_size, n_clusters), settings.alloc);
+      rotation_for(sample_size, n_clusters), alloc);
     size_t n_built = centroids.size() / d;
 
     if (n_built == 1) {
@@ -335,8 +302,8 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
       nodes[entry.parent].children.emplace_back(nodes.size());
     }
     nodes.emplace_back(CentroidsBuilder::Node{
-      .centroids = node_centroids(centroids),
-      .children = node_children(n_built),
+      .centroids = {centroids.begin(), centroids.end(), alloc},
+      .children = TrackedVector<size_t>{alloc},
     });
     ForEachGroup(entry.ids, n_built, [&](size_t, size_t start, size_t count) {
       centroids_build.emplace_back(CentroidsEntry{
@@ -517,9 +484,9 @@ void CentroidsTree::Search(std::span<const float> query,
   std::vector<LayerBuffers> layers;
   std::vector<CentroidsNode::Candidate> leaves;
   Resolve(_head.metric, [&]<VectorMetric Metric>() {
-    CentroidsNode::Search<Metric>(
-      query, in, width, _root.level, std::span{&root_view, 1}, 0, _root.size,
-      layers, leaves, TrackedAllocator<>{out_ids.get_allocator()});
+    CentroidsNode::Search<Metric>(query, in, width, _root.level,
+                                  std::span{&root_view, 1}, 0, _root.size,
+                                  layers, leaves, out_ids.get_allocator());
     const auto k = std::min<size_t>(nprobe, leaves.size());
     const auto mid = leaves.begin() + k;
     const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
@@ -542,37 +509,36 @@ void CentroidsTree::Search(std::span<const float> query,
 }
 
 void CentroidsBuilder::BuildTree(TrackedVector<float> sample, size_t leaf_size,
-                                 size_t max_fanout, TrackedAllocator<> alloc) {
-  const size_t n = sample.size() / _d;
-  const auto posting_size = std::max<size_t>(1, leaf_size);
+                                 size_t max_fanout) {
   BuildSettings settings{
-    .posting_size = posting_size,
+    .posting_size = std::max<size_t>(1, leaf_size),
     .max_fanout = max_fanout,
     .metric = _metric,
     .niter = kClusterIters,
-    .alloc = alloc,
   };
-  TrackedVector<size_t> ids(n, alloc);
+  const size_t n = sample.size() / _d;
+  TrackedVector<size_t> ids(n, sample.get_allocator());
   if (_metric == VectorMetric::Cosine) {
     NormalizeRows(sample.data(), n, _d);
   }
-  _nodes.clear();
   Build(_nodes, sample, _d, ids, settings);
-  _row_bases.assign(_nodes.size(), 0);
+  _row_bases.resize(_nodes.size());
   for (size_t j = 0; j < _nodes.size(); ++j) {
     _row_bases[j] = _n_rows;
     _n_rows += _nodes[j].Rows(_d);
   }
 }
 
-CentroidsBuilder CentroidsBuilder::BuildFromSample(
-  TrackedVector<float> sample, uint32_t d, VectorMetric metric,
-  size_t leaf_size, size_t max_fanout, TrackedAllocator<> alloc) {
-  CentroidsBuilder builder{alloc};
+CentroidsBuilder CentroidsBuilder::BuildFromSample(TrackedVector<float> sample,
+                                                   uint32_t d,
+                                                   VectorMetric metric,
+                                                   size_t leaf_size,
+                                                   size_t max_fanout) {
+  CentroidsBuilder builder{sample.get_allocator()};
   builder._metric = metric;
   builder._d = d;
   builder.BuildTree(std::move(sample), leaf_size,
-                    max_fanout != 0 ? max_fanout : kMaxFanout, alloc);
+                    max_fanout != 0 ? max_fanout : kMaxFanout);
   return builder;
 }
 
@@ -581,20 +547,32 @@ CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
                                           VectorMetric metric, uint32_t d,
                                           const CentroidsBuildParams& params,
                                           TrackedAllocator<> alloc) {
-  const auto shape = ShapeOf(rows, params);
-  auto sample = GatherTrainingSample(vector_column, rows, d, ctx,
-                                     shape.sample_size, kTrainSeed, alloc);
-  return BuildFromSample(std::move(sample), d, metric, shape.tau,
-                         params.max_fanout, alloc);
+  const size_t t = params.posting_size;
+  SDB_ASSERT(t > 0);
+
+  size_t sample_size = params.sample_factor > 0
+                         ? static_cast<size_t>(params.sample_factor * rows)
+                         : (rows / t) * kTrainPointsPerLeaf;
+  sample_size = std::max<size_t>(sample_size, params.min_train_sample);
+  sample_size = std::min<size_t>(sample_size, kMaxTrainSample);
+  sample_size = std::min<size_t>(sample_size, rows);
+
+  const size_t tau =
+    rows == 0
+      ? t
+      : std::max<size_t>(
+          1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
+  auto sample = GatherTrainingSample(vector_column, rows, d, ctx, sample_size,
+                                     kTrainSeed, alloc);
+  return BuildFromSample(std::move(sample), d, metric, tau, params.max_fanout);
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
   TrackedVector<float> sample, uint32_t d, VectorMetric metric,
   const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
-  const TrackedAllocator<> alloc{sample.get_allocator()};
   return BuildFromSample(std::move(sample), d, metric, params.posting_size,
-                         params.max_fanout, alloc);
+                         params.max_fanout);
 }
 
 CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
@@ -682,8 +660,8 @@ void CentroidsBuilder::AssignCentroidsImpl(
   std::span<size_t> perm,
   std::span<std::span<const float>> centroids_out) const {
   const auto& node = _nodes[node_index];
-  AssignNearestGrouped(TrackedAllocator<>{_nodes.get_allocator()}, _metric,
-                       node.centroids, d, data, ids, perm, centroids_out);
+  AssignNearestGrouped(_nodes.get_allocator(), _metric, node.centroids, d, data,
+                       ids, perm, centroids_out);
   ForEachGroup(ids, node.Rows(d), [&](size_t i, size_t start, size_t count) {
     if (node.children[i] == 0) {
       absl::c_fill(ids.subspan(start, count), _row_bases[node_index] + i);

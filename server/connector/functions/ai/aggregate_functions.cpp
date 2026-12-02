@@ -91,7 +91,7 @@ struct AggBindData final : public duckdb::FunctionData {
 
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& o = other.Cast<AggBindData>();
-    return &session == &o.session && endpoint == o.endpoint && chat == o.chat &&
+    return endpoint == o.endpoint && chat == o.chat &&
            final_system == o.final_system &&
            partial_system == o.partial_system && max_context == o.max_context;
   }
@@ -246,7 +246,7 @@ irs::TrackedVector<Part> Pack(std::span<const std::string_view> values,
   auto flush = [&] {
     if (!current.empty()) {
       parts.push_back(std::move(current));
-      current = Part{alloc};
+      current.clear();
       size = 0;
     }
   };
@@ -301,8 +301,7 @@ class AggWork final : public AIWork {
                               bind.final_system)},
       _partial{MakeChatTemplate(exec.target.endpoint.model, bind.chat,
                                 bind.partial_system)},
-      _tasks{alloc},
-      _alloc{alloc} {}
+      _tasks{alloc} {}
 
   void Plan() {
     for (size_t g = 0; g != groups.size(); ++g) {
@@ -310,7 +309,8 @@ class AggWork final : public AIWork {
       if (group.values.empty()) {
         continue;
       }
-      auto parts = Pack(group.values, _bind.max_context, _alloc);
+      auto parts =
+        Pack(group.values, _bind.max_context, _tasks.get_allocator());
       const bool final = parts.size() <= 1;
       for (auto& part : parts) {
         _tasks.push_back({
@@ -393,7 +393,6 @@ class AggWork final : public AIWork {
   ChatTemplate _final;
   ChatTemplate _partial;
   irs::TrackedVector<Task> _tasks;
-  irs::TrackedAllocator<> _alloc;
   size_t _level = 0;
 };
 
@@ -413,11 +412,7 @@ void AggFinalize(duckdb::Vector& states,
   const irs::TrackedAllocator<> alloc{budget};
   AggWork work{bind, exec, alloc};
   auto& groups = work.groups;
-  const size_t group_count = constant ? 1 : count;
-  groups.reserve(group_count);
-  while (groups.size() != group_count) {
-    groups.emplace_back(alloc);
-  }
+  groups.assign(constant ? 1 : count, Group{alloc});
   for (size_t g = 0; g != groups.size(); ++g) {
     if (const auto* values = data[g]->values) {
       groups[g].size = values->data.size();

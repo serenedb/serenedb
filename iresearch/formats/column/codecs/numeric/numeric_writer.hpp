@@ -258,13 +258,12 @@ class SegmentWriter {
  public:
   using U = Bits<sizeof(T)>;
 
-  SegmentWriter(TrackedAllocator<> alloc, Shape shape, const Geometry& geometry,
-                uint64_t direct_bytes, std::span<const uint8_t> dictionary,
-                TrackedString& out)
+  SegmentWriter(Shape shape, const Geometry& geometry, uint64_t direct_bytes,
+                std::span<const uint8_t> dictionary, TrackedString& out)
     : _shape{shape},
       _geometry{geometry},
       _out{out},
-      _metas(geometry.frames, alloc) {
+      _metas(geometry.frames, out.get_allocator()) {
     _out.clear();
     if (direct_bytes != 0) {
       _out.reserve(geometry.off_data + direct_bytes);
@@ -509,10 +508,9 @@ class Frames final : public State {
     const auto geometry = GeometryOf(Transform::kShape, items, sizeof(T), leaf,
                                      _data.Get<Values<T>>().Scale() > 1);
     const uint64_t raw_bytes = uint64_t{items.count} * item;
-    SegmentWriter<T> writer{
-      _data.alloc,      Transform::kShape,
-      geometry,         leaf == ByteCodec::None ? raw_bytes : 0,
-      items.dictionary, scratch.out};
+    SegmentWriter<T> writer{Transform::kShape, geometry,
+                            leaf == ByteCodec::None ? raw_bytes : 0,
+                            items.dictionary, scratch.out};
     const auto* samples = leaf != ByteCodec::None && analysis.leaf == leaf
                             ? &analysis.samples
                             : nullptr;
@@ -667,8 +665,8 @@ class Blocks final : public State {
     SDB_ASSERT(items.stored != 0);
     auto& out = _data.Get<NumericScratch>().out;
     const auto geometry = GeometryOf(items);
-    SegmentWriter<T> writer{_data.alloc,        Transform::kShape, geometry,
-                            _transform.Bytes(), items.dictionary,  out};
+    SegmentWriter<T> writer{Transform::kShape, geometry, _transform.Bytes(),
+                            items.dictionary, out};
     for (uint32_t f = 0; f < geometry.frames; ++f) {
       const auto begin = f * geometry.per;
       const auto count = std::min(items.count - begin, geometry.per);

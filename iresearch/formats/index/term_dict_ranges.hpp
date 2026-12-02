@@ -46,7 +46,7 @@ class RangeWriter final {
 
   bool Active() const noexcept { return _pw != nullptr; }
   DocTee Tee() noexcept;
-  void Begin(PostingsWriter& pw, uint64_t docs);
+  void Begin(PostingsWriter& pw, uint64_t docs) noexcept;
   void Add(bytes_view term, const PostingMeta& meta);
   void Finish(uint64_t terms);
   size_t Height() const noexcept { return _height; }

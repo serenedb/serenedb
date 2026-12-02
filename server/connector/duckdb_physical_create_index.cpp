@@ -62,6 +62,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 
 #include "catalog/catalog.h"

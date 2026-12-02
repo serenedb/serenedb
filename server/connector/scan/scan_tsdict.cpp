@@ -714,8 +714,8 @@ void BuildTsDictCounts(ScanGlobalState& g) {
       const auto* terms = reader[seg].Field(
         reqs[i].field_id,
         {.layout = reqs[i].layout, .member = irs::DictMember::Strings});
-      per_field.emplace_back(irs::TrackedAllocator<>{g.shared_budget})
-        .Reset(!terms ? 0 : static_cast<uint32_t>(terms->size()));
+      per_field.emplace_back(g.Account(),
+                             !terms ? 0 : static_cast<uint32_t>(terms->size()));
     }
   }
 }

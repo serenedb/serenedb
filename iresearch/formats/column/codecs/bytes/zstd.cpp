@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/codecs/bytes/zstd.hpp"
 
 #include <algorithm>
-#include <duckdb/common/exception.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/lz4.hpp"
@@ -32,40 +31,18 @@
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
-namespace {
-
-[[noreturn]] void ThrowOutOfMemory(const char* what) {
-  throw duckdb::OutOfMemoryException("zstd: cannot allocate %s", what);
-}
-
-template<typename T>
-T* Created(T* created, const char* what) {
-  if (!created) {
-    ThrowOutOfMemory(what);
-  }
-  return created;
-}
-
-}  // namespace
 
 ZSTD_customMem ZstdMemory(TrackedAllocator<> alloc) noexcept {
   return {
-    .customAlloc =
-      [](void* opaque, size_t size) {
-        return TrackedMalloc(
-          TrackedAllocator<>{*static_cast<LocalBudget*>(opaque)}, size);
-      },
-    .customFree =
-      [](void* opaque, void* p) {
-        TrackedFree(TrackedAllocator<>{*static_cast<LocalBudget*>(opaque)}, p);
-      },
+    .customAlloc = TrackedMallocHook,
+    .customFree = TrackedFreeHook,
     .opaque = &alloc.Budget(),
   };
 }
 
 size_t ZstdChecked(size_t n) {
   if (ZSTD_isError(n) && ZSTD_getErrorCode(n) == ZSTD_error_memory_allocation) {
-    ThrowOutOfMemory("its working memory");
+    ThrowAllocationFailure("zstd: cannot allocate its working memory");
   }
   return n;
 }
@@ -74,7 +51,7 @@ Zstd::Compressor::Compressor(TrackedAllocator<> alloc, uint8_t level)
   : DictionaryCompressor{alloc, kDictionaryCap},
     _level{EffectiveLevel<Zstd>(level)},
     _ctx{Created(ZSTD_createCCtx_advanced(ZstdMemory(alloc)),
-                 "a compression context")} {}
+                 "zstd: cannot allocate a compression context")} {}
 
 size_t Zstd::Compressor::StoredBound(size_t size) noexcept {
   return Lz4::Bound(size);
@@ -94,7 +71,7 @@ void Zstd::Compressor::Attach() {
       dictionary.data(), dictionary.size(), ZSTD_dlm_byRef, ZSTD_dct_rawContent,
       ZSTD_getCParams(_level, kFrameDictionaryBytes, dictionary.size()),
       ZstdMemory(Allocator())),
-    "a compression dictionary"));
+    "zstd: cannot allocate a compression dictionary"));
 }
 
 size_t Zstd::Compressor::Compress(const char* src, size_t size, char* dst,
@@ -121,7 +98,7 @@ size_t Zstd::Compressor::Plain(const char* src, size_t size, char* dst,
 Zstd::Decompressor::Decompressor(TrackedAllocator<> alloc)
   : DictionaryDecompressor{alloc},
     _ctx{Created(ZSTD_createDCtx_advanced(ZstdMemory(alloc)),
-                 "a decompression context")} {}
+                 "zstd: cannot allocate a decompression context")} {}
 
 bool Zstd::Decompressor::Decompress(const char* src, size_t size, char* dst,
                                     size_t raw_size) {
@@ -156,7 +133,7 @@ const ZSTD_DDict* Zstd::Decompressor::Attached() {
       Created(ZSTD_createDDict_advanced(dictionary.data(), dictionary.size(),
                                         ZSTD_dlm_byRef, ZSTD_dct_rawContent,
                                         ZstdMemory(Allocator())),
-              "a decompression dictionary"));
+              "zstd: cannot allocate a decompression dictionary"));
     _attached_bytes = dictionary;
   }
   return _attached.get();

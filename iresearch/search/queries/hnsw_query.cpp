@@ -567,17 +567,16 @@ auto IndexDocs(PlanMemory& memory, const QueryBuilder& inner,
   };
 }
 
-inline constexpr size_t kHnswScanBatch = 256;
+constexpr size_t kHnswScanBatch = 256;
 
 template<typename Dist, typename Docs>
 void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
                   HnswSearchScratch& s) {
-  constexpr size_t kBatch = kHnswScanBatch;
   s.nearest.clear();
   s.batch.clear();
   s.nearest.reserve(size_t{ef} + 1);
-  s.batch.reserve(kBatch);
-  size_t limit = std::min<size_t>(kBatch, ef);
+  s.batch.reserve(kHnswScanBatch);
+  size_t limit = std::min<size_t>(kHnswScanBatch, ef);
   docs([&](doc_id_t doc) {
     const auto node = static_cast<uint32_t>(doc - doc_limits::min());
     SDB_ASSERT(node < graph.Size());
@@ -585,7 +584,7 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
       s.batch.push_back(node);
       if (s.batch.size() == limit) {
         HnswAdmit(dist, ef, s);
-        limit = std::min(kBatch, 2 * limit);
+        limit = std::min(kHnswScanBatch, 2 * limit);
       }
     }
   });
@@ -631,22 +630,6 @@ HnswQuery::HnswQuery(QueryMemory& memory, const SegmentView& segment,
   if (_metric == VectorMetric::Cosine) {
     duckdb::L2NormalizeOp::Operation(_query.data(), _query.data(), _d);
   }
-}
-
-void HnswQuery::PrepareDistance() const {
-  _prepared.Call([&] {
-    std::span<const float> query = _query;
-    if (_data->rotation) {
-      _panorama =
-        RotateQuery(_cache, _data->rotation, _data->byte_rotation, _query);
-      query = _panorama->rotated;
-    }
-    if (_data->stats) {
-      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(query)
-                           : QueryCodebook(_cache, *_data->stats, query);
-      SDB_ASSERT(_codebook);
-    }
-  });
 }
 
 template<typename Dist>
@@ -789,6 +772,22 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
   } else {
     HnswScanTopK(SetDocs(set), graph, dist, _ef, scratch);
   }
+}
+
+void HnswQuery::PrepareDistance() const {
+  _distance_prepared.Call([&] {
+    std::span<const float> query = _query;
+    if (_data->rotation) {
+      _panorama =
+        RotateQuery(_cache, _data->rotation, _data->byte_rotation, _query);
+      query = _panorama->rotated;
+    }
+    if (_data->stats) {
+      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(query)
+                           : QueryCodebook(_cache, *_data->stats, query);
+      SDB_ASSERT(_codebook);
+    }
+  });
 }
 
 bool HnswQuery::ScansByColumn() const {

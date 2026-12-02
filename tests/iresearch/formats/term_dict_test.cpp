@@ -2675,8 +2675,7 @@ TEST_P(TermDictTest, ordinal_limit_refuses_more_keyed_dictionaries) {
     irs::term_dict::OrdinalLimit(irs::term_dict::kMaxOrdinalBytes);
   ASSERT_EQ(irs::term_dict::kMaxOrdinalBytes,
             irs::term_dict::OrdinalBytes(kLimit));
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
+  const auto alloc = TestAlloc();
   irs::FlushState state{
     .tracker = dir().Tracker(kSegment),
     .doc_count = 10,
@@ -4323,8 +4322,8 @@ TEST(TermDictRootTest, art_matches_upper_bound) {
 
 template<bool Fixed>
 struct ChosenRoot : irs::term_dict::Root {
-  ChosenRoot(irs::term_dict::SeparatorsView separators,
-             irs::TrackedAllocator<> alloc)
+  explicit ChosenRoot(irs::term_dict::SeparatorsView separators,
+                      irs::TrackedAllocator<> alloc)
     : Root{separators, Fixed, alloc} {}
 };
 
@@ -4335,8 +4334,8 @@ TEST(TermDictRootTest, root_matches_upper_bound) {
 
 template<bool Fixed>
 struct ReadRoot : irs::term_dict::Root {
-  ReadRoot(irs::term_dict::SeparatorsView separators,
-           irs::TrackedAllocator<> alloc)
+  explicit ReadRoot(irs::term_dict::SeparatorsView separators,
+                    irs::TrackedAllocator<> alloc)
     : Root{Reread(separators, alloc)} {}
 
   static Root Reread(irs::term_dict::SeparatorsView separators,

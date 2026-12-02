@@ -165,9 +165,7 @@ struct Runs final : State {
   using U = Bits<sizeof(T)>;
 
   explicit Runs(ColumnDataCheckpointData& data)
-    : values{data.Allocator()},
-      lengths{data.Allocator()},
-      rows{data.Allocator()} {
+    : values{data.alloc}, lengths{data.alloc}, rows{data.alloc} {
     if constexpr (!std::is_integral_v<T>) {
       if (!data.Find<Values<T>>() && EveryRowDiffers<T>(data.rows.chunks)) {
         return;
@@ -184,7 +182,7 @@ struct Runs final : State {
   Runs(ColumnDataCheckpointData& data, TrackedScratchVector<U>&& located,
        TrackedScratchVector<uint32_t>&& located_rows)
     : values{std::move(located)},
-      lengths{data.Allocator()},
+      lengths{data.alloc},
       rows{std::move(located_rows)} {
     MeasureRuns(data.Get<Values<T>>(), *this);
   }

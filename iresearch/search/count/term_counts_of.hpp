@@ -35,8 +35,7 @@ class TermCountsOf : public TermCounts {
  public:
   TermCountsOf(PlanMemory& memory, detail::LazyBitset& set,
                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds)
-    : _scratch{memory.Scratch()},
-      _set{set},
+    : _set{set},
       _probes{memory.Scratch()},
       _reader{doc},
       _doc{doc},
@@ -70,9 +69,10 @@ class TermCountsOf : public TermCounts {
     }
     auto& slot = _probes[ordinal];
     if (!slot) {
-      slot = Probe{
-        std::construct_at(_scratch.Allocate<detail::PostingProbe<Input>>(1),
-                          term, _doc, _layout, _bounds)};
+      MemoryArena& arena = _probes.get_allocator().Arena();
+      slot =
+        Probe{std::construct_at(arena.Allocate<detail::PostingProbe<Input>>(1),
+                                term, _doc, _layout, _bounds)};
     }
     return Scan(*slot, min, max);
   }
@@ -127,7 +127,6 @@ class TermCountsOf : public TermCounts {
   };
   using Probe = std::unique_ptr<detail::PostingProbe<Input>, DestroyProbe>;
 
-  MemoryArena& _scratch;
   detail::LazyBitset& _set;
   memory::ArenaVector<Probe> _probes;
   detail::PostingReader<Input> _reader;

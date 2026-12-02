@@ -52,17 +52,9 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   return state;
 }
 
-struct LookupBudget {
-  explicit LookupBudget(irs::TrackedAllocator<> account) : budget{account} {}
-
-  irs::LocalBudget budget;
-};
-
 struct LookupLocalState final : duckdb::LocalTableFunctionState,
-                                LookupBudget,
                                 FetchLocalState {
-  explicit LookupLocalState(irs::TrackedAllocator<> account)
-    : LookupBudget{account}, FetchLocalState{irs::TrackedAllocator<>{budget}} {}
+  using FetchLocalState::FetchLocalState;
 
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;

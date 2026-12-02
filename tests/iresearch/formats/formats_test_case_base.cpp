@@ -350,8 +350,7 @@ TEST_P(FormatTestCase, fields_read_write) {
 
   // write fields
   {
-    irs::LocalBudget budget;
-    const irs::TrackedAllocator<> alloc{budget};
+    const auto alloc = TestAlloc();
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 100,

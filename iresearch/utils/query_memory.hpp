@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/config.h>
+
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -36,13 +38,7 @@
 
 namespace irs {
 
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-inline constexpr bool kArenaRewindFrees = true;
-#else
-inline constexpr bool kArenaRewindFrees = false;
-#endif
-#elif defined(__SANITIZE_ADDRESS__)
+#ifdef ABSL_HAVE_ADDRESS_SANITIZER
 inline constexpr bool kArenaRewindFrees = true;
 #else
 inline constexpr bool kArenaRewindFrees = false;
@@ -136,21 +132,27 @@ using ArenaVector = std::vector<T, ArenaStlAllocator<T>>;
 
 }  // namespace memory
 
-class QueryMemory {
- public:
-  QueryMemory() : _queries{Allocator()}, _scratch{Allocator()} {}
-  explicit QueryMemory(TrackedAllocator<> account)
-    : _budget{account}, _queries{Allocator()}, _scratch{Allocator()} {}
+enum class ArenaKind : uint8_t {
+  Query,
+  Plan,
+};
 
-  QueryMemory(const QueryMemory&) = delete;
-  QueryMemory& operator=(const QueryMemory&) = delete;
+template<ArenaKind>
+class ArenaMemory {
+ public:
+  ArenaMemory() : _objects{Allocator()}, _scratch{Allocator()} {}
+  explicit ArenaMemory(TrackedAllocator<> account)
+    : _budget{account}, _objects{Allocator()}, _scratch{Allocator()} {}
+
+  ArenaMemory(const ArenaMemory&) = delete;
+  ArenaMemory& operator=(const ArenaMemory&) = delete;
 
   template<typename Base, typename Derived = Base, typename... Args>
   memory::managed_ptr<Base> Make(Args&&... args) {
-    return _queries.Make<Base, Derived>(std::forward<Args>(args)...);
+    return _objects.Make<Base, Derived>(std::forward<Args>(args)...);
   }
 
-  MemoryArena& Arena() noexcept { return _queries; }
+  MemoryArena& Arena() noexcept { return _objects; }
 
   MemoryArena& Scratch() noexcept { return _scratch; }
 
@@ -159,47 +161,17 @@ class QueryMemory {
   }
 
   void Rewind() noexcept {
-    _queries.Rewind();
+    _objects.Rewind();
     _scratch.Rewind();
   }
 
  private:
   LocalBudget _budget;
-  MemoryArena _queries;
+  MemoryArena _objects;
   MemoryArena _scratch;
 };
 
-class PlanMemory {
- public:
-  PlanMemory() : _nodes{Allocator()}, _scratch{Allocator()} {}
-  explicit PlanMemory(TrackedAllocator<> account)
-    : _budget{account}, _nodes{Allocator()}, _scratch{Allocator()} {}
-
-  PlanMemory(const PlanMemory&) = delete;
-  PlanMemory& operator=(const PlanMemory&) = delete;
-
-  template<typename Base, typename Derived = Base, typename... Args>
-  memory::managed_ptr<Base> Make(Args&&... args) {
-    return _nodes.Make<Base, Derived>(std::forward<Args>(args)...);
-  }
-
-  MemoryArena& Arena() noexcept { return _nodes; }
-
-  MemoryArena& Scratch() noexcept { return _scratch; }
-
-  TrackedAllocator<> Allocator() noexcept {
-    return TrackedAllocator<>{_budget};
-  }
-
-  void Rewind() noexcept {
-    _nodes.Rewind();
-    _scratch.Rewind();
-  }
-
- private:
-  LocalBudget _budget;
-  MemoryArena _nodes;
-  MemoryArena _scratch;
-};
+using QueryMemory = ArenaMemory<ArenaKind::Query>;
+using PlanMemory = ArenaMemory<ArenaKind::Plan>;
 
 }  // namespace irs

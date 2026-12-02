@@ -75,7 +75,7 @@ enum class HnswWalks : uint8_t {
 };
 
 // NOLINTBEGIN
-template<typename T>
+template<typename T = void>
 class HnswScratchAllocator {
  public:
   using value_type = T;
@@ -84,9 +84,9 @@ class HnswScratchAllocator {
   using propagate_on_container_swap = std::false_type;
   using is_always_equal = std::false_type;
 
-  explicit HnswScratchAllocator(TrackedAllocator<> alloc) noexcept
+  HnswScratchAllocator(TrackedAllocator<> alloc) noexcept
     : _budget{&alloc.Budget()} {}
-  explicit HnswScratchAllocator(MemoryArena& arena) noexcept : _arena{&arena} {}
+  HnswScratchAllocator(MemoryArena& arena) noexcept : _arena{&arena} {}
 
   template<typename U>
   HnswScratchAllocator(const HnswScratchAllocator<U>& other) noexcept
@@ -124,17 +124,8 @@ using TrackedHnswScratchVector = std::vector<T, HnswScratchAllocator<T>>;
 
 class HnswVisited {
  public:
-  explicit HnswVisited(TrackedAllocator<> alloc) noexcept
-    : _words{HnswScratchAllocator<uint64_t>{alloc}},
-      _dirty{HnswScratchAllocator<uint32_t>{alloc}},
-      _slots{HnswScratchAllocator<uint32_t>{alloc}},
-      _used{HnswScratchAllocator<uint32_t>{alloc}} {}
-
-  explicit HnswVisited(MemoryArena& arena) noexcept
-    : _words{HnswScratchAllocator<uint64_t>{arena}},
-      _dirty{HnswScratchAllocator<uint32_t>{arena}},
-      _slots{HnswScratchAllocator<uint32_t>{arena}},
-      _used{HnswScratchAllocator<uint32_t>{arena}} {}
+  explicit HnswVisited(HnswScratchAllocator<> alloc) noexcept
+    : _words{alloc}, _dirty{alloc}, _slots{alloc}, _used{alloc} {}
 
   void Reset(size_t n, size_t visits, HnswWalks walks) {
     _n = n;
@@ -292,27 +283,16 @@ struct HnswFrontierOrder {
 };
 
 struct HnswSearchScratch {
-  explicit HnswSearchScratch(TrackedAllocator<> alloc) noexcept
+  explicit HnswSearchScratch(HnswScratchAllocator<> alloc) noexcept
     : visited{alloc},
       visited_hop2{alloc},
-      nearest{HnswScratchAllocator<HnswCandidate>{alloc}},
-      frontier{HnswScratchAllocator<HnswCandidate>{alloc}},
-      batch{HnswScratchAllocator<uint32_t>{alloc}},
-      hop{HnswScratchAllocator<uint32_t>{alloc}},
-      bridges{HnswScratchAllocator<uint32_t>{alloc}},
-      hop2{HnswScratchAllocator<uint32_t>{alloc}},
-      scores{HnswScratchAllocator<score_t>{alloc}} {}
-
-  explicit HnswSearchScratch(MemoryArena& arena) noexcept
-    : visited{arena},
-      visited_hop2{arena},
-      nearest{HnswScratchAllocator<HnswCandidate>{arena}},
-      frontier{HnswScratchAllocator<HnswCandidate>{arena}},
-      batch{HnswScratchAllocator<uint32_t>{arena}},
-      hop{HnswScratchAllocator<uint32_t>{arena}},
-      bridges{HnswScratchAllocator<uint32_t>{arena}},
-      hop2{HnswScratchAllocator<uint32_t>{arena}},
-      scores{HnswScratchAllocator<score_t>{arena}} {}
+      nearest{alloc},
+      frontier{alloc},
+      batch{alloc},
+      hop{alloc},
+      bridges{alloc},
+      hop2{alloc},
+      scores{alloc} {}
 
   HnswVisited visited;
   HnswVisited visited_hop2;
@@ -417,7 +397,7 @@ class HnswGraphWriter {
     : _graph{alloc}, _proc_offsets{alloc}, _processed{alloc} {}
 
   TrackedAllocator<> Allocator() const noexcept {
-    return TrackedAllocator<>{_processed.get_allocator()};
+    return _processed.get_allocator();
   }
 
   void Reset(size_t nodes, uint32_t m);

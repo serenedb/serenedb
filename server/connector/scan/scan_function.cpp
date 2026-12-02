@@ -44,7 +44,6 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "connector/column_id.h"
@@ -525,8 +524,7 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
   }
-  auto& local = result->Cast<ScanLocalState>();
-  local.worker = worker;
+  result->Cast<ScanLocalState>().worker = worker;
   return result;
 }
 

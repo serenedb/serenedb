@@ -91,9 +91,8 @@ QueryBuilder::ptr PrepareCells(const SegmentView& segment,
                                const TermReader* reader) {
   SDB_ASSERT(!geo_terms.empty());
 
-  memory::ArenaVector<std::string_view> sorted_terms{ctx.memory.Scratch()};
-  sorted_terms.reserve(geo_terms.size());
-  sorted_terms.assign(geo_terms.begin(), geo_terms.end());
+  memory::ArenaVector<std::string_view> sorted_terms{
+    geo_terms.begin(), geo_terms.end(), ctx.memory.Scratch()};
   absl::c_sort(sorted_terms);
   SDB_ASSERT(std::unique(sorted_terms.begin(), sorted_terms.end()) ==
              sorted_terms.end());

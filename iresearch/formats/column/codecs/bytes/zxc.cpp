@@ -24,10 +24,9 @@
 #include <zxc_constants.h>
 #include <zxc_error.h>
 
-#include <duckdb/common/exception.hpp>
-
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -46,30 +45,15 @@ zxc_allocator_t ZxcMemory(TrackedAllocator<> alloc) noexcept {
         return alignment ? TrackedAlignedMalloc(alloc, size, alignment)
                          : TrackedMalloc(alloc, size);
       },
-    .free =
-      [](void* opaque, void* p) {
-        TrackedFree(TrackedAllocator<>{*static_cast<LocalBudget*>(opaque)}, p);
-      },
+    .free = TrackedFreeHook,
     .opaque = &alloc.Budget(),
   };
-}
-
-[[noreturn]] void ThrowOutOfMemory(const char* what) {
-  throw duckdb::OutOfMemoryException("zxc: cannot allocate %s", what);
-}
-
-template<typename T>
-T* Created(T* created, const char* what) {
-  if (!created) {
-    ThrowOutOfMemory(what);
-  }
-  return created;
 }
 
 template<typename T>
 T Checked(T rc) {
   if (rc == ZXC_ERROR_MEMORY) {
-    ThrowOutOfMemory("its working memory");
+    ThrowAllocationFailure("zxc: cannot allocate its working memory");
   }
   return rc;
 }
@@ -79,7 +63,8 @@ std::unique_ptr<zxc_cctx, ZxcFree> NewContext(TrackedAllocator<> alloc,
   level = EffectiveLevel<Zxc>(level);
   const auto memory = ZxcMemory(alloc);
   std::unique_ptr<zxc_cctx, ZxcFree> ctx{
-    Created(zxc_create_cctx_advanced(&memory), "a compression context")};
+    Created(zxc_create_cctx_advanced(&memory),
+            "zxc: cannot allocate a compression context")};
   const auto rc = zxc_cctx_set_param(ctx.get(), ZXC_C_LEVEL, level);
   SDB_ENSURE(rc == ZXC_OK, "zxc: cannot set level ", level, ": ", rc);
   return ctx;
@@ -87,7 +72,8 @@ std::unique_ptr<zxc_cctx, ZxcFree> NewContext(TrackedAllocator<> alloc,
 
 zxc_dctx* NewDecoder(TrackedAllocator<> alloc) {
   const auto memory = ZxcMemory(alloc);
-  return Created(zxc_create_dctx_advanced(&memory), "a decompression context");
+  return Created(zxc_create_dctx_advanced(&memory),
+                 "zxc: cannot allocate a decompression context");
 }
 
 }  // namespace

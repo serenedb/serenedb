@@ -154,7 +154,7 @@ class DictIndex {
 
  private:
   DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-            TrackedAllocator<> alloc, Root root, PrefixTrie trie);
+            TrackedAllocator<> alloc);
 
   TrackedBstring _min_key;
   TrackedBstring _max_key;

@@ -870,21 +870,16 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
   }
   absl::MutexLock lock{&w.mutex};
   for (auto& keys : removed) {
-    auto it =
+    const auto it =
       absl::c_find_if(w.removed_keys, [&](const StoreWrites::RemovedKeys& own) {
         return own.field == keys.field;
       });
     if (it == w.removed_keys.end()) {
-      it = w.removed_keys.insert(
-        w.removed_keys.end(),
-        StoreWrites::RemovedKeys{
-          .field = keys.field,
-          .keys = irs::TrackedVector<duckdb::string_t>{irs::TrackedAllocator<>{
-            w.budget}},
-          .complete = !w.removed_rows,
-        });
+      keys.complete = !w.removed_rows;
+      w.removed_keys.push_back(std::move(keys));
+    } else {
+      absl::c_copy(keys.keys, std::back_inserter(it->keys));
     }
-    absl::c_copy(keys.keys, std::back_inserter(it->keys));
   }
   if (!removed.empty()) {
     w.removed_heaps.push_back(std::move(box));
@@ -1162,7 +1157,7 @@ class TableRows {
 };
 
 // The keys of the rows of `w` under `field` that are not committed yet.
-irs::TrackedVector<duckdb::string_t> OwnKeys(const StoreWrites& w,
+irs::TrackedVector<duckdb::string_t> OwnKeys(StoreWrites& w,
                                              irs::field_id field,
                                              const LiveSegments& live,
                                              duckdb::StringHeap& heap) {
@@ -1320,11 +1315,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   const bool replica =
     duckdb::GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA;
   duckdb::StringHeap heap{w.allocator};
-  std::vector<irs::TrackedVector<duckdb::string_t>> fresh;
-  fresh.reserve(w.keys.size());
-  for (size_t spec = 0; spec != w.keys.size(); ++spec) {
-    fresh.emplace_back(irs::TrackedAllocator<>{w.budget});
-  }
+  std::vector<irs::TrackedVector<duckdb::string_t>> fresh(
+    w.keys.size(),
+    irs::TrackedVector<duckdb::string_t>{irs::TrackedAllocator<>{w.budget}});
   irs::TrackedVector<KeyedRow> keyed{irs::TrackedAllocator<>{w.budget}};
   const duckdb::idx_t rows =
     w.changes.HasBufferedRows() ? w.changes.collection->Count() : 0;

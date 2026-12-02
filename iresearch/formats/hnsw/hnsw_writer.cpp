@@ -583,7 +583,7 @@ struct HnswInsertJob {
       _rows{rows},
       _nodes{nodes},
       _sync{workers * graph.M()},
-      _slots{workers} {}
+      _slots(workers) {}
 
   void SetWindow(const float* base, uint32_t first, uint32_t count) noexcept {
     _window = {.base = base, .first = first, .count = count};
@@ -923,10 +923,9 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
     ParallelFor(workers, want, [&job](size_t w) { job.RunWorker(w); });
   };
 
-  const auto window_rows =
-    static_cast<size_t>(std::min<uint64_t>(kHnswOriginalsWindow, rows));
   TrackedVector<float> window{graph.Allocator()};
-  window.reserve(window_rows * d);
+  window.reserve(
+    static_cast<size_t>(std::min<uint64_t>(kHnswOriginalsWindow, rows)) * d);
   TrackedVector<float> batch_buf{graph.Allocator()};
   size_t next = 0;
   uint64_t warmed = 0;
@@ -954,15 +953,15 @@ void BuildGraphStreamed(HnswGraphWriter& graph, const Factory& factory,
   ScanVectors(*src.col, *src.ctx, rows, d, src.normalize, batch_buf,
               [&](const float* src_rows, size_t n, uint64_t first,
                   const duckdb::ValidityMask&) {
-                if (const auto have = window.size() / d;
-                    have != 0 && have + n > window_rows) {
-                  flush_window(win_first, static_cast<uint32_t>(have));
-                  window.clear();
-                }
                 if (window.empty()) {
                   win_first = static_cast<uint32_t>(first);
                 }
                 window.insert(window.end(), src_rows, src_rows + n * d);
+                const auto have = static_cast<uint32_t>(window.size() / d);
+                if (have >= kHnswOriginalsWindow) {
+                  flush_window(win_first, have);
+                  window.clear();
+                }
               });
   if (!window.empty()) {
     flush_window(win_first, static_cast<uint32_t>(window.size() / d));

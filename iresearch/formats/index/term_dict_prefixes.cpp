@@ -38,15 +38,7 @@ constexpr size_t kWindow = kTrieMaxSpan + 1;
 }  // namespace
 
 PrefixTrie::PrefixTrie(const TrieShape& shape, TrackedAllocator<> alloc)
-  : _dense_words{alloc},
-    _dense_first{alloc},
-    _chain{alloc},
-    _labels{alloc},
-    _inner{alloc},
-    _inner_rank{alloc},
-    _first{alloc},
-    _terminal{alloc},
-    _open{alloc} {
+  : PrefixTrie{alloc} {
   const auto nodes = static_cast<uint32_t>(shape.flags.size());
   SDB_ASSERT(nodes != 0 && shape.labels.size() == nodes &&
              shape.depths.size() == nodes &&
@@ -290,7 +282,7 @@ void PrefixTrieBuilder::Add(bytes_view term) {
 
 PrefixTrie PrefixTrieBuilder::Finish() {
   if (_nodes.empty()) {
-    return PrefixTrie{TrackedAllocator<>{_nodes.get_allocator()}};
+    return PrefixTrie{_nodes.get_allocator()};
   }
   const auto chain = bytes_view{_first}.substr(0, _origin);
   uint32_t root = 0;

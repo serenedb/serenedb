@@ -18,9 +18,41 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/tracked.hpp>
 
 inline irs::TrackedAllocator<> TestAlloc() {
   static irs::LocalBudget budget;
   return irs::TrackedAllocator<>{budget};
 }
+
+inline int64_t TrackedMemory() {
+  auto* manager = irs::DuckDBEngine::TrackingBufferManager();
+  if (!manager) {
+    return 0;
+  }
+  for (const auto& info : manager->GetMemoryUsageInfo()) {
+    if (info.tag == irs::kMemoryTag) {
+      return static_cast<int64_t>(info.size);
+    }
+  }
+  return 0;
+}
+
+class MemoryLimit {
+ public:
+  explicit MemoryLimit(size_t headroom)
+    : _manager{duckdb::BufferManager::GetBufferManager(
+        irs::DuckDBEngine::Instance().instance())},
+      _old{_manager.GetMaxMemory()} {
+    _manager.SetMemoryLimit(_manager.GetUsedMemory() + headroom);
+  }
+  ~MemoryLimit() { _manager.SetMemoryLimit(_old); }
+
+ private:
+  duckdb::BufferManager& _manager;
+  size_t _old;
+};

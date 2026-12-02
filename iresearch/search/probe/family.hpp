@@ -61,7 +61,7 @@ struct Family {
   }
 
   static DocsContext DocsOf(const ScoredContext& ctx) noexcept {
-    return {ctx.scored.memory, ctx.interrogations};
+    return {.memory = ctx.scored.memory, .interrogations = ctx.interrogations};
   }
 
   static const detail::ScoredCtx& Scoring(const ScoredContext& ctx) noexcept {

@@ -53,6 +53,10 @@ int sgemm_(const char* transa, const char* transb, const int* m, const int* n,
            const int* k, const float* alpha, const float* a, const int* lda,
            const float* b, const int* ldb, const float* beta, float* c,
            const int* ldc);
+
+int sgemv_(const char* trans, const int* m, const int* n, const float* alpha,
+           const float* a, const int* lda, const float* x, const int* incx,
+           const float* beta, float* y, const int* incy);
 }
 
 namespace irs {
@@ -92,7 +96,8 @@ faiss::MemoryAllocator ClusteringMemory(LocalBudget& budget) noexcept {
 std::vector<float> RunSuperKMeans(const faiss::MemoryAllocator& memory,
                                   const float* data, size_t n, uint32_t k,
                                   uint32_t d, uint32_t seed, uint32_t niter,
-                                  uint32_t nredo, const float* rotation) {
+                                  uint32_t nredo,
+                                  const float* rotation = nullptr) {
   faiss::SuperKMeansParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.rotation = rotation;
@@ -105,7 +110,7 @@ std::vector<float> RunSuperKMeans(const faiss::MemoryAllocator& memory,
 std::vector<float> RunLloyd(const faiss::MemoryAllocator& memory,
                             const float* data, size_t n, uint32_t k, uint32_t d,
                             uint32_t seed, uint32_t niter, uint32_t nredo,
-                            bool spherical) {
+                            bool spherical = false) {
   faiss::ClusteringParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.spherical = spherical;
@@ -203,13 +208,17 @@ void RotateVector(const float* rotation, const float* in, float* out,
 void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
                    size_t n, float* out) {
   SDB_ASSERT(rotation.size() == size_t{d} * d);
-  if (n == 0) {
-    return;
-  }
+  SDB_ASSERT(n != 0);
   const int dim = static_cast<int>(d);
   const int rows = static_cast<int>(n);
   const float one = 1.f;
   const float zero = 0.f;
+  if (n == 1) {
+    const int inc = 1;
+    sgemv_("Transposed", &dim, &dim, &one, rotation.data(), &dim, in, &inc,
+           &zero, out, &inc);
+    return;
+  }
   sgemm_("Transposed", "Not transposed", &dim, &rows, &dim, &one,
          rotation.data(), &dim, in, &dim, &zero, out, &dim);
 }
@@ -321,9 +330,8 @@ uint32_t NearestCentroidT(const float* v, const float* centroids, uint32_t k,
 }
 
 template<VectorMetric Metric>
-void AssignNearestT(TrackedAllocator<> alloc, const float* data, size_t n,
-                    const float* centroids, uint32_t k, uint32_t d,
-                    TrackedVector<uint32_t>& out) {
+void AssignNearestT(const float* data, size_t n, const float* centroids,
+                    uint32_t k, uint32_t d, TrackedVector<uint32_t>& out) {
   const size_t base = out.size();
   out.resize(base + n);
   if (n == 0) {
@@ -334,9 +342,9 @@ void AssignNearestT(TrackedAllocator<> alloc, const float* data, size_t n,
       out[base + i] = NearestCentroidT<Metric>(data + i * d, centroids, k, d);
     }
   } else {
-    TrackedVector<int64_t> indexes(n, alloc);
-    TrackedVector<float> distances(n, alloc);
-    LocalBudget budget{alloc};
+    TrackedVector<int64_t> indexes(n, out.get_allocator());
+    TrackedVector<float> distances(n, out.get_allocator());
+    LocalBudget budget{out.get_allocator()};
     const auto memory = ClusteringMemory(budget);
     if constexpr (Metric == VectorMetric::InnerProduct ||
                   Metric == VectorMetric::Cosine) {
@@ -352,11 +360,11 @@ void AssignNearestT(TrackedAllocator<> alloc, const float* data, size_t n,
   }
 }
 
-void AssignNearest(TrackedAllocator<> alloc, VectorMetric metric,
-                   const float* data, size_t n, const float* centroids,
-                   uint32_t k, uint32_t d, TrackedVector<uint32_t>& out) {
+void AssignNearest(VectorMetric metric, const float* data, size_t n,
+                   const float* centroids, uint32_t k, uint32_t d,
+                   TrackedVector<uint32_t>& out) {
   Resolve(metric, [&]<VectorMetric Metric>() {
-    AssignNearestT<Metric>(alloc, data, n, centroids, k, d, out);
+    AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }
 
@@ -377,7 +385,7 @@ void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
     return;
   }
   TrackedVector<uint32_t> assign{alloc};
-  AssignNearest(alloc, metric, data.data(), n, centroids.data(),
+  AssignNearest(metric, data.data(), n, centroids.data(),
                 static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
 
   TrackedVector<size_t> cursor(k, 0, alloc);

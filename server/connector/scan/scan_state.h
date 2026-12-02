@@ -530,17 +530,11 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool Ordered() const noexcept { return ordered; }
 
   struct TsDictCounts {
-    explicit TsDictCounts(irs::TrackedAllocator<> alloc) : slots{alloc} {}
+    TsDictCounts(irs::TrackedAllocator<> alloc, uint32_t n)
+      : slots(n + 1, alloc), terms{n} {}
 
     irs::TrackedVector<std::atomic_uint64_t> slots;
     uint32_t terms = 0;
-
-    void Reset(uint32_t n) {
-      irs::TrackedVector<std::atomic_uint64_t> fresh(n + 1,
-                                                     slots.get_allocator());
-      slots.swap(fresh);
-      terms = n;
-    }
 
     template<typename Self>
     auto& Term(this Self& self, uint32_t i) noexcept {
@@ -582,7 +576,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     duckdb::idx_t offset = 0;
     duckdb::idx_t limit = 0;
   };
-  TopKState topk{irs::TrackedAllocator<>{shared_budget}};
+  TopKState topk{Account()};
 
   struct AnnState {
     explicit AnnState(irs::TrackedAllocator<> alloc)
@@ -596,7 +590,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::TrackedVector<irs::ScoreDoc> best ABSL_GUARDED_BY(best_mutex);
     irs::TrackedVector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
   };
-  AnnState ann{irs::TrackedAllocator<>{shared_budget}};
+  AnnState ann{Account()};
 
   std::unique_ptr<ScanProfile> profile;
 
@@ -684,10 +678,10 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
 duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 
 struct FetchLocalState {
-  explicit FetchLocalState(irs::TrackedAllocator<> alloc)
-    : fetch_alloc{alloc} {}
+  explicit FetchLocalState(irs::TrackedAllocator<> account)
+    : fetch_budget{account} {}
 
-  irs::TrackedAllocator<> fetch_alloc;
+  irs::LocalBudget fetch_budget;
   irs::TrackedUniquePtr<irs::HitBatcher> hit_batcher;
   std::vector<FieldEntry> offsets_entries;
   std::vector<highlight::HitRange> offsets_doc_scratch;
@@ -728,7 +722,7 @@ struct ColScanLocalState final : public ScanLocalState {
 
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   explicit StreamLocalState(irs::TrackedAllocator<> account)
-    : ScanLocalState{account}, FetchLocalState{plan_memory.Allocator()} {}
+    : ScanLocalState{account}, FetchLocalState{account} {}
 
   irs::memory::managed_ptr<irs::memory::Managed> root;
   bool scored = false;
@@ -745,7 +739,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
 
 struct RankedLocalState : public ScanLocalState, FetchLocalState {
   explicit RankedLocalState(irs::TrackedAllocator<> account)
-    : ScanLocalState{account}, FetchLocalState{plan_memory.Allocator()} {}
+    : ScanLocalState{account}, FetchLocalState{account} {}
 
   irs::ColumnArgsFetcher score_fetcher;
   ColFilterVerify col_verify;

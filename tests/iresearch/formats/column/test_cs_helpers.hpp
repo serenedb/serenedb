@@ -137,10 +137,8 @@ void AssertBlobColumn(const SegmentColumns& cs_reader,
 // legacy `Get(doc) -> bytes_view` shape callers were using.
 class BlobPointReader {
  public:
-  BlobPointReader(const SegmentView& segment, const ColumnReader& column)
-    : BlobPointReader{segment, column, ::TestAlloc()} {}
   BlobPointReader(const SegmentView& segment, const ColumnReader& column,
-                  TrackedAllocator<> alloc)
+                  TrackedAllocator<> alloc = ::TestAlloc())
     : _impl(segment.Base().Columns(), column, alloc) {}
 
   BlobPointReader(const BlobPointReader&) = delete;

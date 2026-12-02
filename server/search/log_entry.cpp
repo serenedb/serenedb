@@ -220,7 +220,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     return;
   }
   std::deque<message::FrameStream> raws;
-  auto* allocator = irs::DuckDBEngine::TrackingAllocator();
+  auto* allocator = &irs::DuckDBEngine::TrackingAllocator();
   for (size_t i = 0; i != blobs; ++i) {
     auto& raw = raws.emplace_back(frame_bytes, allocator);
     duckdb::BinarySerializer serializer{raw};

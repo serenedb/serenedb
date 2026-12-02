@@ -335,7 +335,7 @@ class SegmentRemoves {
 }  // namespace
 
 irs::DocRemovalBuilder ResolveRemoves(
-  irs::TrackedAllocator<> account, const search::StoreVersion& snapshot,
+  irs::TrackedAllocator<> alloc, const search::StoreVersion& snapshot,
   std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
   std::span<const std::pair<uint64_t, int64_t>> eq_rows) {
@@ -355,10 +355,8 @@ irs::DocRemovalBuilder ResolveRemoves(
   }
   snapshot.OpenColumns();
   const auto segments = snapshot.Segments();
-  irs::LocalBudget budget{account};
   for (uint32_t index = 0; index != segments.size(); ++index) {
-    SegmentRemoves{deletes, index, removal, irs::TrackedAllocator<>{budget}}
-      .Resolve(segments[index]);
+    SegmentRemoves{deletes, index, removal, alloc}.Resolve(segments[index]);
   }
   return removal;
 }

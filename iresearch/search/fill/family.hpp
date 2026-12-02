@@ -63,7 +63,7 @@ struct Family {
   static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
 
   static DocsContext DocsOf(const ScoredContext& ctx) noexcept {
-    return {ctx.scored.memory};
+    return {.memory = ctx.scored.memory};
   }
 
   static const detail::ScoredCtx& Scoring(const ScoredContext& ctx) noexcept {

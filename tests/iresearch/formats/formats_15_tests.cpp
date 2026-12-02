@@ -365,14 +365,13 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   irs::PostingMeta posting_meta;
 
   {
-    irs::LocalBudget budget;
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
       .norms = &irs::SegmentView::Empty().Base().Index().Norms(),
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out = dir.Create("attributes");

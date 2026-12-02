@@ -199,8 +199,8 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
 #ifndef IRESEARCH_NO_VECTOR
       duckdb::InputFileReader body{*_file};
       body.Seek(head.ivf->tree);
-      auto tree = CentroidsTree::Deserialize(body, head.ivf->root_size,
-                                             TrackedAllocator<>{_budget});
+      auto tree =
+        CentroidsTree::Deserialize(body, head.ivf->root_size, Allocator());
       tree.SetQuantStatsOffset(head.ivf->stats);
       _centroids.emplace(head.id,
                          std::make_unique<CentroidsTree>(std::move(tree)));

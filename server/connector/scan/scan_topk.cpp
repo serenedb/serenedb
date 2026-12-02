@@ -252,19 +252,14 @@ class FetchTask final : public duckdb::BaseExecutorTask {
  public:
   FetchTask(duckdb::TaskExecutor& executor, duckdb::ClientContext& ctx,
             ScanGlobalState& g, std::span<const FieldEntry> offsets)
-    : BaseExecutorTask{executor},
-      _ctx{ctx},
-      _g{g},
-      _budget{g.Account()},
-      _fetch{irs::TrackedAllocator<>{_budget}} {
+    : BaseExecutorTask{executor}, _ctx{ctx}, _g{g}, _fetch{g.Account()} {
     _fetch.offsets_entries.reserve(offsets.size());
     for (const auto& entry : offsets) {
       _fetch.offsets_entries.push_back({
         .output_idx = entry.output_idx,
         .id = entry.id,
         .limit = entry.limit,
-        .state = {.memory = std::make_unique<irs::PlanMemory>(
-                    irs::TrackedAllocator<>{_budget})},
+        .state = FieldState{g.Account()},
       });
     }
   }
@@ -279,7 +274,6 @@ class FetchTask final : public duckdb::BaseExecutorTask {
  private:
   duckdb::ClientContext& _ctx;
   ScanGlobalState& _g;
-  irs::LocalBudget _budget;
   FetchLocalState _fetch;
   duckdb::DataChunk _tmp;
 };

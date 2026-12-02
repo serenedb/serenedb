@@ -263,8 +263,7 @@ Ptr ProfilePlan(PlanMemory& memory, const QueryBuilder& query, Ptr node) {
 }
 
 template<typename Context, typename Make>
-auto ProfileRoot(PlanMemory& memory, const QueryBuilder& query,
-                 const Context& ctx, Make&& make) {
+auto ProfileRoot(const QueryBuilder& query, const Context& ctx, Make&& make) {
   auto* profile = query.Profile();
   if (!profile) [[likely]] {
     return make(ctx);
@@ -283,19 +282,16 @@ auto ProfileRoot(PlanMemory& memory, const QueryBuilder& query,
   const auto start = duckdb::TimePoint::Now();
   auto root = make(profiled);
   const auto ticks = static_cast<uint64_t>(duckdb::TimePoint::Now() - start);
-  return profile->WrapRoot(memory, std::move(root), node, ticks,
+  return profile->WrapRoot(ctx.memory, std::move(root), node, ticks,
                            std::move(checks));
-}
-
-template<typename Context, typename Make>
-auto ProfileRoot(const QueryBuilder& query, const Context& ctx, Make&& make) {
-  return ProfileRoot(ctx.memory, query, ctx, std::forward<Make>(make));
 }
 
 template<typename Make>
 auto ProfileRoot(PlanMemory& memory, const QueryBuilder& query, Make&& make) {
-  struct NoContext {};
-  return ProfileRoot(memory, query, NoContext{},
+  struct NoContext {
+    PlanMemory& memory;
+  };
+  return ProfileRoot(query, NoContext{.memory = memory},
                      [&](const NoContext&) { return make(); });
 }
 

@@ -363,8 +363,11 @@ void ReadStoredFields(std::span<const irs::SegmentView> reader) {
       continue;
     }
 
-    irs::ColumnReader::PointReader title_cursor{col_reader, *title_col};
-    irs::ColumnReader::PointReader body_cursor{col_reader, *body_col};
+    irs::LocalBudget budget;
+    irs::ColumnReader::PointReader title_cursor{
+      col_reader, *title_col, irs::TrackedAllocator<>{budget}};
+    irs::ColumnReader::PointReader body_cursor{col_reader, *body_col,
+                                               irs::TrackedAllocator<>{budget}};
     duckdb::Vector title_vec{duckdb::LogicalType::BLOB, 1};
     duckdb::Vector body_vec{duckdb::LogicalType::BLOB, 1};
 

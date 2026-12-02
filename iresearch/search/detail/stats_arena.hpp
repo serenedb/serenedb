@@ -32,13 +32,8 @@ namespace irs {
 
 class StatsArena {
  public:
-  StatsArena()
-    : _allocator{DuckAllocator(Allocator())},
-      _arena{_allocator, kInitialCapacity} {}
-  explicit StatsArena(TrackedAllocator<> account)
-    : _budget{account},
-      _allocator{DuckAllocator(Allocator())},
-      _arena{_allocator, kInitialCapacity} {}
+  StatsArena() = default;
+  explicit StatsArena(TrackedAllocator<> account) : _budget{account} {}
 
   StatsArena(const StatsArena&) = delete;
   StatsArena& operator=(const StatsArena&) = delete;
@@ -58,8 +53,8 @@ class StatsArena {
   static constexpr duckdb::idx_t kInitialCapacity = 128;
 
   LocalBudget _budget;
-  duckdb::Allocator _allocator;
-  duckdb::ArenaAllocator _arena;
+  duckdb::Allocator _allocator{DuckAllocator(Allocator())};
+  duckdb::ArenaAllocator _arena{_allocator, kInitialCapacity};
 };
 
 }  // namespace irs

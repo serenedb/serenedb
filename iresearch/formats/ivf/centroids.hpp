@@ -221,9 +221,9 @@ class CentroidsBuilder {
                                  const CentroidsBuildParams& params,
                                  TrackedAllocator<> alloc);
 
-  static CentroidsBuilder CreateFromSample(TrackedVector<float> sample,
-                                           uint32_t d, VectorMetric metric,
-                                           const CentroidsBuildParams& params);
+  static CentroidsBuilder CreateFromSample(
+    TrackedVector<float> sample, uint32_t d, VectorMetric metric,
+    const CentroidsBuildParams& params = {});
 
   CentroidsSpan Serialize(duckdb::WriteStream& out) const;
 
@@ -236,11 +236,10 @@ class CentroidsBuilder {
  private:
   static CentroidsBuilder BuildFromSample(TrackedVector<float> sample,
                                           uint32_t d, VectorMetric metric,
-                                          size_t leaf_size, size_t max_fanout,
-                                          TrackedAllocator<> alloc);
+                                          size_t leaf_size, size_t max_fanout);
 
   void BuildTree(TrackedVector<float> sample, size_t leaf_size,
-                 size_t max_fanout, TrackedAllocator<> alloc);
+                 size_t max_fanout);
 
   void AssignCentroidsImpl(
     size_t node_index, std::span<float> data, size_t d, std::span<size_t> ids,

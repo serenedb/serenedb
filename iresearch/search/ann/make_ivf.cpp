@@ -95,7 +95,6 @@ class VectorChain : public Root {
     : _clusters{memory, count, std::forward<Args>(args)},
       _fetcher{fetcher},
       _table{table},
-      _candidates{state.estimation},
       _boost{score.boost},
       _width{state.rescore_width} {
     _score = irs::detail::PrepareBlockScorer(score, segment, field.meta(),
@@ -106,7 +105,6 @@ class VectorChain : public Root {
   }
 
   void Run(Collector& collector) final {
-    collector.Reserve(_candidates);
     Resolve(_width > 0.f, [&]<bool Width> { Scan<Width>(collector); });
   }
 
@@ -201,7 +199,6 @@ class VectorChain : public Root {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   irs::detail::TableFilter* _table;
-  uint64_t _candidates;
   score_t _boost;
   float _width;
 };

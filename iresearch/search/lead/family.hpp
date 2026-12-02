@@ -58,7 +58,7 @@ struct Family {
   static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
 
   static DocsContext DocsOf(const ScoredContext& ctx) noexcept {
-    return {ctx.memory};
+    return {.memory = ctx.memory};
   }
 
   static PlanMemory& MemoryOf(const DocsContext& ctx) noexcept {

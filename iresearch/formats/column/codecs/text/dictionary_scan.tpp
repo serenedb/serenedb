@@ -164,8 +164,7 @@ struct DictionaryFetch final : SegmentScanState {
 
   RowCodes& Numeric(data_ptr_t base) {
     if (!code_frames) {
-      code_frames.emplace(base, frames.header,
-                          TrackedAllocator<>{frames.order.get_allocator()});
+      code_frames.emplace(base, frames.header, frames.order.get_allocator());
     }
     return *code_frames;
   }

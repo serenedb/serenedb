@@ -114,9 +114,8 @@ irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   auto& e = Find(filter);
   if (!e.scratch) {
-    const TrackedAllocator<> alloc{_budget};
     e.scratch =
-      MakeTrackedUnique<irs::ColumnReader::VectorScratch>(alloc, type);
+      MakeTrackedUnique<irs::ColumnReader::VectorScratch>(Allocator(), type);
   }
   SDB_ASSERT(e.scratch->vector.GetType() == type,
              "one pushed filter evaluates one column, whose type is fixed");

@@ -64,8 +64,8 @@ namespace sdb::search {
 
 struct StoreWrites {
   mutable absl::Mutex mutex;
-  mutable irs::LocalBudget budget;
-  mutable duckdb::Allocator allocator =
+  irs::LocalBudget budget;
+  duckdb::Allocator allocator =
     irs::DuckAllocator(irs::TrackedAllocator<>{budget});
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;

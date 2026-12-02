@@ -21,7 +21,6 @@
 #include "iresearch/search/scorers/make_conjunction.hpp"
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -34,13 +33,9 @@ class ConjunctionScore
   static_assert(Inner != ScoreMergeType::Noop);
 
  public:
-  explicit ConjunctionScore(PlanMemory& memory, score_t constant,
-                            std::span<ScoreFunction> children)
-    : _constant{constant},
-      _children{memory.Arena(), children.size(),
-                [&](ScoreFunction& slot, size_t i) noexcept {
-                  slot = std::move(children[i]);
-                }} {
+  explicit ConjunctionScore(
+    score_t constant, memory::ArenaVector<ScoreFunction>&& children) noexcept
+    : _constant{constant}, _children{std::move(children)} {
     SDB_ASSERT(_children.size() > (HasConst ? 0 : 1));
   }
 
@@ -117,32 +112,26 @@ class ConjunctionScore
   }
 
   [[no_unique_address]] utils::Need<HasConst, score_t> _constant;
-  containers::Fixed<ScoreFunction> _children;
+  memory::ArenaVector<ScoreFunction> _children;
 };
 
-std::span<ScoreFunction> DropDefaults(std::span<ScoreFunction> children) {
-  size_t live = 0;
-  for (auto& child : children) {
-    if (!child.IsDefault()) {
-      children[live++] = std::move(child);
-    }
-  }
-  return children.first(live);
+void DropDefaults(memory::ArenaVector<ScoreFunction>& children) {
+  std::erase_if(children, [](const ScoreFunction& s) { return s.IsDefault(); });
 }
 
 }  // namespace
 
-ScoreFunction MakeConjunctionScore(PlanMemory& memory, ScoreMergeType inner,
-                                   std::span<ScoreFunction> children,
-                                   score_t constant) {
-  children = DropDefaults(children);
+ScoreFunction MakeConjunctionScore(
+  PlanMemory& memory, ScoreMergeType inner,
+  memory::ArenaVector<ScoreFunction>&& children, score_t constant) {
+  DropDefaults(children);
   if (constant != 0) {
     if (children.empty()) {
       return ScoreFunction::Constant(memory, constant);
     }
     return Resolve(inner, [&]<ScoreMergeType M> {
-      return ScoreFunction::Make<ConjunctionScore<M, true>>(memory, memory,
-                                                            constant, children);
+      return ScoreFunction::Make<ConjunctionScore<M, true>>(
+        memory, constant, std::move(children));
     });
   }
   if (children.empty()) {
@@ -152,8 +141,8 @@ ScoreFunction MakeConjunctionScore(PlanMemory& memory, ScoreMergeType inner,
     return std::move(children.front());
   }
   return Resolve(inner, [&]<ScoreMergeType M> {
-    return ScoreFunction::Make<ConjunctionScore<M, false>>(memory, memory,
-                                                           constant, children);
+    return ScoreFunction::Make<ConjunctionScore<M, false>>(memory, constant,
+                                                           std::move(children));
   });
 }
 

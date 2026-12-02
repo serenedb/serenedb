@@ -33,11 +33,11 @@
 namespace irs::term_dict {
 
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     TrackedAllocator<> alloc, Root root, PrefixTrie trie)
+                     TrackedAllocator<> alloc)
   : _min_key{alloc},
     _max_key{alloc},
-    _root{std::move(root)},
-    _trie{std::move(trie)},
+    _root{alloc},
+    _trie{alloc},
     _link_nodes{alloc},
     _link_depths{alloc},
     _masks{alloc},
@@ -56,19 +56,15 @@ DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                      const Separators& separators, duckdb::ReadStream& in,
                      TrackedAllocator<> alloc)
-  : DictIndex{
-      head,
-      prefix,
-      blocks,
-      alloc,
-      blocks == 1
-        ? Root{alloc}
-        : Root{Slice(separators, head.first_block, blocks - 1), in, alloc},
-      blocks != 1 && GatesTerms(head.member, head.width) ? PrefixTrie{in, alloc}
-                                                         : PrefixTrie{alloc}} {
-  if (blocks == 1 || !_gated) {
+  : DictIndex{head, prefix, blocks, alloc} {
+  if (blocks == 1) {
     return;
   }
+  _root = Root{Slice(separators, head.first_block, blocks - 1), in, alloc};
+  if (!_gated) {
+    return;
+  }
+  _trie = PrefixTrie{in, alloc};
   ReadArray(in, _link_nodes);
   ReadArray(in, _link_depths);
   ReadArray(in, _masks);
@@ -100,22 +96,17 @@ void DictIndex::Write(duckdb::WriteStream& out) const {
 DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
                      const Separators& separators, DictSections sections,
                      TrackedAllocator<> alloc)
-  : DictIndex{head,
-              prefix,
-              blocks,
-              alloc,
-              blocks == 1
-                ? Root{alloc}
-                : Root{Slice(separators, head.first_block, blocks - 1),
-                       head.width != 0, alloc},
-              blocks != 1 && GatesTerms(head.member, head.width)
-                ? std::move(sections.trie)
-                : PrefixTrie{alloc}} {
-  SDB_ASSERT(blocks == 1 ||
-             size_t{head.first_block} + blocks <= separators.offsets.size());
-  if (blocks == 1 || !_gated) {
+  : DictIndex{head, prefix, blocks, alloc} {
+  if (blocks == 1) {
     return;
   }
+  SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
+  _root = Root{Slice(separators, head.first_block, blocks - 1), head.width != 0,
+               alloc};
+  if (!_gated) {
+    return;
+  }
+  _trie = std::move(sections.trie);
   SDB_ASSERT(!_trie.Empty());
   _link_nodes.reserve(blocks);
   _link_depths.reserve(blocks);

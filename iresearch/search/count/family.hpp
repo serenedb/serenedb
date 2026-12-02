@@ -41,10 +41,6 @@ struct Family : detail::RootFamily<Context> {
   using Result = Root::ptr;
   using DocsContext = Context;
 
-  static PlanMemory& MemoryOf(const Context& ctx) noexcept {
-    return ctx.memory;
-  }
-
   template<typename Node, typename... Args>
   static Result Docs(const Context& ctx, Args&&... args) {
     return MakeShape<Walk, Node>(ctx, std::forward<Args>(args)...);

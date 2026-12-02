@@ -62,17 +62,21 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
  public:
   PanoramaQuantizerWriter(uint32_t d, VectorMetric metric,
                           TrackedAllocator<> alloc)
-    : _alloc{alloc}, _d{d}, _metric{metric}, _rotation{alloc} {}
+    : _d{d}, _metric{metric}, _rotation{alloc} {}
 
   size_t TrainSamples(size_t rows) const noexcept final {
-    return PanoramaTrainSamples(_metric, _d, rows);
+    if (!PanoramaApplies(_metric, _d) ||
+        rows < std::max<size_t>(kPcaMinRows, size_t{8} * _d)) {
+      return 0;
+    }
+    return std::max<size_t>(kPcaTrainRows, size_t{8} * _d);
   }
 
   void Train(const float* vecs, size_t n) final {
     if (!PanoramaApplies(_metric, _d) || n < _d) {
       return;
     }
-    _rotation = TrainPcaRotation(_alloc, vecs, n, _d);
+    _rotation = TrainPcaRotation(_rotation.get_allocator(), vecs, n, _d);
     SDB_ASSERT(!_rotation.empty());
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
@@ -157,7 +161,6 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
                   _codes.size() * sizeof(float));
   }
 
-  TrackedAllocator<> _alloc;
   uint32_t _d;
   VectorMetric _metric;
   TrackedVector<float> _rotation;
@@ -380,20 +383,6 @@ TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
                                                      uint32_t d,
                                                      VectorMetric metric) {
   return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
-}
-
-size_t PanoramaTrainSamples(VectorMetric metric, uint32_t d,
-                            size_t rows) noexcept {
-  if (!PanoramaApplies(metric, d) ||
-      rows < std::max<size_t>(kPcaMinRows, size_t{8} * d)) {
-    return 0;
-  }
-  return std::max<size_t>(kPcaTrainRows, size_t{8} * d);
-}
-
-uint32_t PanoramaTrainedRecordSize(VectorMetric metric, uint32_t d) noexcept {
-  return PanoramaRecordSize(d,
-                            PanoramaApplies(metric, d) ? PanoramaLevels(d) : 0);
 }
 
 }  // namespace irs::quantizers

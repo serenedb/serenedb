@@ -156,7 +156,7 @@ class BooleanSparse {
     }
   }
 
-  void CollectScorers(auto& out)
+  void CollectScorers(memory::ArenaVector<ScoreFunction>& out)
     requires(kScored || kInherited)
   {
     detail::AppendScorer(out, PrepareScore());
@@ -177,7 +177,7 @@ class BooleanSparse {
         detail::AppendScorer(scorers, _optional.PrepareScore());
       }
       return detail::MakeConjunctionScore(
-        memory, _score.inner, scorers,
+        memory, _score.inner, std::move(scorers),
         kOptional && !kDecides ? score_t{0} : _score.absorbed);
     } else {
       return _lead.PrepareScore();

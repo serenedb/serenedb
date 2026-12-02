@@ -23,7 +23,6 @@
 
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -41,21 +40,6 @@ namespace {
 duckdb::DatabaseInstance& Db() {
   return irs::DuckDBEngine::Instance().instance();
 }
-
-duckdb::BufferManager& Manager() {
-  return duckdb::BufferManager::GetBufferManager(Db());
-}
-
-class NoMemoryHeadroom {
- public:
-  NoMemoryHeadroom() : _old{Manager().GetMaxMemory()} {
-    Manager().SetMemoryLimit(Manager().GetUsedMemory());
-  }
-  ~NoMemoryHeadroom() { Manager().SetMemoryLimit(_old); }
-
- private:
-  size_t _old;
-};
 
 constexpr irs::field_id kTermFieldId = tests::FieldIdFor("budget_terms");
 constexpr irs::field_id kMarkId = tests::FieldIdFor("budget_mark");
@@ -207,7 +191,7 @@ TEST(MergeBudgetTest, CompactionWithoutHeadroomFailsAndKeepsItsSegments) {
     irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{});
   const auto before = files();
   {
-    NoMemoryHeadroom limit;
+    MemoryLimit limit{0};
     EXPECT_THROW(dir.Merge(policy), duckdb::OutOfMemoryException);
   }
   EXPECT_EQ(before, files());

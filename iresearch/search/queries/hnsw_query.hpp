@@ -71,9 +71,9 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  bool ScansByColumn() const;
-
   void PrepareDistance() const;
+
+  bool ScansByColumn() const;
 
   void ScanColumn(PlanMemory& memory, HnswSearchScratch& scratch) const;
 
@@ -81,9 +81,9 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
              memory::ArenaVector<score_t>& spreads) const;
 
   std::shared_ptr<const HnswData> _data;
-  mutable BlockingOnce _prepared;
   mutable std::shared_ptr<const QuantizerCodebook> _codebook;
   mutable std::shared_ptr<const PanoramaQuery> _panorama;
+  mutable BlockingOnce _distance_prepared;
   AnnQueryCache* _cache;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;

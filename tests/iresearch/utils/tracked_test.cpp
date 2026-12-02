@@ -99,22 +99,6 @@ struct Counted : irs::memory::Managed {
   int& destroyed;
 };
 
-duckdb::BufferManager& Manager() {
-  return duckdb::BufferManager::GetBufferManager(
-    irs::DuckDBEngine::Instance().instance());
-}
-
-class MemoryLimit {
- public:
-  explicit MemoryLimit(size_t headroom) : _old{Manager().GetMaxMemory()} {
-    Manager().SetMemoryLimit(Manager().GetUsedMemory() + headroom);
-  }
-  ~MemoryLimit() { Manager().SetMemoryLimit(_old); }
-
- private:
-  size_t _old;
-};
-
 TEST(TrackedTest, VectorChargesItsCapacity) {
   const auto base = TrackedMemory();
   {

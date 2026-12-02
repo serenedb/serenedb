@@ -56,7 +56,7 @@ struct Scanned final : SegmentScanState {
 SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
   auto scanned = MakeScanState<Scanned>(segment.ctx.Allocator());
   if (segment.size != 0) {
-    scanned->Cast<Scanned>().bytes = segment.Pin();
+    scanned->bytes = segment.Pin();
   }
   return scanned;
 }

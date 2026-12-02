@@ -214,9 +214,7 @@ struct ListScanState {
 
 ColumnReader::VectorScratch::VectorScratch(const duckdb::LogicalType& type,
                                            duckdb::idx_t capacity)
-  : cache{duckdb::BufferAllocator::Get(DuckDBEngine::Instance().instance()),
-          type, capacity},
-    vector{cache} {}
+  : cache{DuckDBEngine::TrackingAllocator(), type, capacity}, vector{cache} {}
 
 ColumnReader::ScanState::ScanState() = default;
 ColumnReader::ScanState::ScanState(ScanState&&) = default;

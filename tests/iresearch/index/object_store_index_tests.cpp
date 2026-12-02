@@ -961,9 +961,8 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
-  irs::LocalBudget budget;
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{},
-                          irs::TrackedAllocator<>{budget}};
+                          TestAlloc()};
   merger.Reset(reader);
   ASSERT_NE(nullptr,
             merger.Flush(irs::NextSegmentId(merged.SegmentIds())).segment);

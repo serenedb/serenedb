@@ -124,7 +124,7 @@ class Delta {
   Delta(ColumnDataCheckpointData& data, double)
     : _values{data.Get<Values<T>>()},
       _steps{_values.Usable() ? &data.Get<Steps<T>>() : nullptr},
-      _deltas{data.Allocator()} {}
+      _deltas{data.alloc} {}
 
   Items GetItems() const noexcept {
     return {
@@ -500,7 +500,7 @@ class Dict {
   using Value = T;
 
   Dict(ColumnDataCheckpointData& data, double bound)
-    : _entries{data.Get<Entries<T>>(bound)}, _codes{data.Allocator()} {
+    : _entries{data.Get<Entries<T>>(bound)}, _codes{data.alloc} {
     if (_entries.fits) {
       const auto width = BytesFor(_entries.values.size() - 1);
       _stored = width <= kDictionaryCodeBytes<T> ? width : uint8_t{0};
@@ -1219,8 +1219,8 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_NO_INLINE SegmentScanStatePtr NewFetchCache(const ColumnSegment& segment,
-                                                ColumnFetchState& state) {
+IRS_NO_INLINE TrackedUniquePtr<FetchCache<R>> NewFetchCache(
+  const ColumnSegment& segment, ColumnFetchState& state) {
   return MakeScanState<FetchCache<R>>(
     segment.ctx.Allocator(), state.GetOrInsertHandle(segment).Ptr(), segment);
 }

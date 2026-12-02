@@ -62,33 +62,6 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   using Clauses = std::array<PreparedBucket, kNumOccur>;
 
-  static Clauses MakeClauses(MemoryArena& arena) {
-    static_assert(kNumOccur == 3);
-    return {PreparedBucket{arena}, PreparedBucket{arena},
-            PreparedBucket{arena}};
-  }
-
-  static PreparedBucket ExactBucket(MemoryArena& arena, PreparedBucket& from) {
-    PreparedBucket out{arena};
-    out.postings.reserve(from.postings.size());
-    out.postings.assign(from.postings.begin(), from.postings.end());
-    out.all_docs.reserve(from.all_docs.size());
-    out.all_docs.assign(from.all_docs.begin(), from.all_docs.end());
-    out.filters.reserve(from.filters.size());
-    for (auto& filter : from.filters) {
-      out.filters.emplace_back(std::move(filter));
-    }
-    out.uniformity = from.uniformity;
-    out.disjoint = from.disjoint;
-    return out;
-  }
-
-  static Clauses ExactClauses(MemoryArena& arena, Clauses& from) {
-    static_assert(kNumOccur == 3);
-    return {ExactBucket(arena, from[0]), ExactBucket(arena, from[1]),
-            ExactBucket(arena, from[2])};
-  }
-
   BooleanQuery(const SegmentView& segment, Clauses&& clauses,
                uint32_t declared_msm, uint32_t min_should_match, score_t boost,
                uint32_t estimate_min, uint32_t estimate_matches,
@@ -176,7 +149,9 @@ class BooleanBuilder {
                  ScoreMergeType merge_type,
                  PrepareCollector* collector = nullptr,
                  bool needs_terms = false)
-    : _clauses{BooleanQuery::MakeClauses(memory.Scratch())},
+    : _clauses{BooleanQuery::PreparedBucket{memory.Scratch()},
+               BooleanQuery::PreparedBucket{memory.Scratch()},
+               BooleanQuery::PreparedBucket{memory.Scratch()}},
       _memory{memory},
       _segment{segment},
       _collector{collector},

@@ -680,7 +680,6 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
              id);
   auto& writer = norms.Stream(out_id);
   TrackedVector<uint32_t> values{alloc};
-  values.reserve(kNormMergeChunk);
   for (size_t i = 0; i != pieces.size();) {
     auto planned = pieces[i].planned;
     const auto layout = PickNormLayout(planned);

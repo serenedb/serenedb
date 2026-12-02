@@ -100,7 +100,7 @@ class For {
   static_assert(sizeof(T) > 1);
 
   For(ColumnDataCheckpointData& data, double)
-    : _values{data.Get<Values<T>>()}, _narrowed{data.Allocator()} {
+    : _values{data.Get<Values<T>>()}, _narrowed{data.alloc} {
     if (_values.Usable()) {
       const auto reference = _values.GetReference();
       _lo = reference.lo;

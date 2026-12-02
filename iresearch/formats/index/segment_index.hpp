@@ -92,8 +92,8 @@ class SegmentIndex final {
 
   LocalBudget _budget;
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  term_dict::BlockStore _store{TrackedAllocator<>{_budget}};
-  term_dict::Separators _separators{TrackedAllocator<>{_budget}};
+  term_dict::BlockStore _store{Allocator()};
+  term_dict::Separators _separators{Allocator()};
   PostingsReader _postings;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;

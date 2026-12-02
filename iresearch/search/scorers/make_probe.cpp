@@ -40,7 +40,8 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
 
  public:
   ProbeScore(PlanMemory& memory, ScoreFunction&& required,
-             std::span<ScoreFunction> probed, ScoreMask* held, score_t constant)
+             memory::ArenaVector<ScoreFunction>&& probed, ScoreMask* held,
+             score_t constant)
     : _required{std::move(required)},
       _probed{memory.Arena(), probed.size(),
               [&](ScoreFunction& slot, size_t i) noexcept {
@@ -132,7 +133,7 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
   ABSL_CACHELINE_ALIGNED mutable score_t _scratch[kScoreBlock];
 };
 
-bool AnyProbed(std::span<const ScoreFunction> probed) noexcept {
+bool AnyProbed(const memory::ArenaVector<ScoreFunction>& probed) noexcept {
   return absl::c_any_of(probed,
                         [](const ScoreFunction& s) { return !s.IsDefault(); });
 }
@@ -141,10 +142,10 @@ bool AnyProbed(std::span<const ScoreFunction> probed) noexcept {
 
 ScoreFunction MakeProbeScore(PlanMemory& memory, ScoreMergeType inner,
                              ScoreFunction&& required,
-                             std::span<ScoreFunction> probed, ScoreMask* held,
-                             score_t constant) {
+                             memory::ArenaVector<ScoreFunction>&& probed,
+                             ScoreMask* held, score_t constant) {
   if (!AnyProbed(probed)) {
-    probed = {};
+    probed.clear();
     if (constant == 0) {
       return std::move(required);
     }
@@ -155,7 +156,7 @@ ScoreFunction MakeProbeScore(PlanMemory& memory, ScoreMergeType inner,
   return Resolve(constant != 0, [&]<bool HasConst> {
     return Resolve(inner, [&]<ScoreMergeType M> {
       return ScoreFunction::Make<ProbeScore<M, HasConst>>(
-        memory, memory, std::move(required), probed, held, constant);
+        memory, memory, std::move(required), std::move(probed), held, constant);
     });
   });
 }

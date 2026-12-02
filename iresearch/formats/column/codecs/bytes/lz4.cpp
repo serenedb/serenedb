@@ -34,6 +34,14 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs {
+namespace {
+
+struct HighStream {
+  LZ4_streamHC_t stream;
+  std::byte workspace[LZ4_STREAMHC_EXTSIZE - sizeof(LZ4_streamHC_t)];
+};
+
+}  // namespace
 
 size_t Lz4::Bound(size_t raw_size) noexcept {
   SDB_ASSERT(raw_size <= static_cast<size_t>(LZ4_MAX_INPUT_SIZE));
@@ -44,12 +52,14 @@ Lz4::Compressor::Compressor(TrackedAllocator<> alloc, uint8_t level)
   : DictionaryCompressor{alloc, kDictionaryCap},
     _level{EffectiveLevel<Lz4>(level)} {
   if (HighCompression<Lz4>(level)) {
-    _high = MakeTrackedUnique<LZ4_streamHC_t>(alloc);
-    SDB_ENSURE(LZ4_initStreamHC(_high.get(), sizeof(LZ4_streamHC_t)),
+    auto high = MakeTrackedUniqueForOverwrite<HighStream>(alloc);
+    const auto deleter = high.get_deleter();
+    _high = TrackedUniquePtr<LZ4_streamHC_t>{&high.release()->stream, deleter};
+    SDB_ENSURE(LZ4_initStreamHC(_high.get(), sizeof(HighStream)),
                "lz4: cannot create a compression stream");
     return;
   }
-  _fast = MakeTrackedUnique<LZ4_stream_t>(alloc);
+  _fast = MakeTrackedUniqueForOverwrite<LZ4_stream_t>(alloc);
   SDB_ENSURE(LZ4_initStream(_fast.get(), sizeof(LZ4_stream_t)),
              "lz4: cannot initialize a compression stream");
 }
@@ -59,7 +69,8 @@ void Lz4::Compressor::Attach() {
   SDB_ASSERT(dictionary.size() <= static_cast<size_t>(LZ4_MAX_INPUT_SIZE));
   if (_high) {
     if (!_high_attached) {
-      _high_attached = MakeTrackedUnique<LZ4_streamHC_t>(Allocator());
+      _high_attached =
+        MakeTrackedUniqueForOverwrite<LZ4_streamHC_t>(Allocator());
     }
     LZ4_setCompressionLevel(_high_attached.get(), _level);
     LZ4_favorDecompressionSpeed(_high_attached.get(), 0);
@@ -69,7 +80,7 @@ void Lz4::Compressor::Attach() {
     return;
   }
   if (!_fast_attached) {
-    _fast_attached = MakeTrackedUnique<LZ4_stream_t>(Allocator());
+    _fast_attached = MakeTrackedUniqueForOverwrite<LZ4_stream_t>(Allocator());
   }
   LZ4_loadDict(_fast_attached.get(), dictionary.data(),
                static_cast<int>(dictionary.size()));

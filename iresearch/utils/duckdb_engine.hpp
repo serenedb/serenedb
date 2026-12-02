@@ -54,7 +54,7 @@ class DuckDBEngine {
     return gBufferManager.load(std::memory_order_acquire);
   }
 
-  static duckdb::Allocator* TrackingAllocator() noexcept;
+  static duckdb::Allocator& TrackingAllocator() noexcept;
 
  private:
   DuckDBEngine() = default;

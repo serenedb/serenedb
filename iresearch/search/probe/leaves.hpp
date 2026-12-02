@@ -83,7 +83,7 @@ class AndLeaves {
     }
   }
 
-  void CollectScorers(auto& out) {
+  void CollectScorers(memory::ArenaVector<ScoreFunction>& out) {
     for (auto& leaf : _leaves) {
       leaf.CollectScorers(out);
     }
@@ -320,8 +320,8 @@ class BoostLeaves {
     for (auto& leaf : _leaves) {
       probed.emplace_back(leaf.PrepareScore());
     }
-    return detail::MakeProbeScore(memory, inner, std::move(required), probed,
-                                  _held.data(), absorbed);
+    return detail::MakeProbeScore(memory, inner, std::move(required),
+                                  std::move(probed), _held.data(), absorbed);
   }
 
  private:
@@ -334,7 +334,7 @@ class NoLeaves {
  public:
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) noexcept { return target; }
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t) noexcept {}
-  void CollectScorers(auto&) const noexcept {}
+  void CollectScorers(memory::ArenaVector<ScoreFunction>&) const noexcept {}
 };
 
 }  // namespace irs::probe

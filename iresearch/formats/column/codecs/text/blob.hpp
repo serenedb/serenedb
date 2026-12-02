@@ -214,16 +214,15 @@ class CompressionState {
   static_assert(!Sorted(kCodec));
 
   CompressionState(ColumnDataCheckpointData& data, DedupScratch& dedup)
-    : _alloc{data.alloc},
-      _rows{MakeRows<Rows>(_alloc, data.type, dedup,
+    : _rows{MakeRows<Rows>(data.alloc, data.type, dedup,
                            data.tuning.strings.codes_ratio)},
-      _sort{_alloc},
+      _sort{data.alloc},
       _history{data.tuning.strings.history[static_cast<size_t>(kCodec)]},
-      _frame{_alloc},
-      _scratch{_alloc},
-      _spans{_alloc},
-      _sizes{_alloc},
-      _frames{_alloc} {}
+      _frame{data.alloc},
+      _scratch{data.alloc},
+      _spans{data.alloc},
+      _sizes{data.alloc},
+      _frames{data.alloc} {}
 
   void InitCompression(const Config& config, uint64_t first_row,
                        size_t distinct, Segment& out) {
@@ -390,7 +389,7 @@ class CompressionState {
     }
     _counted = 0;
     _packed = 0;
-    ResetCompressor(_alloc, _codec, _level, level);
+    ResetCompressor(_frame.get_allocator(), _codec, _level, level);
   }
 
   FrameDictionary Flags() const noexcept {
@@ -450,7 +449,7 @@ class CompressionState {
   }
 
   bool Pays() {
-    ResetCompressor(_alloc, _probe, _probe_level, _level);
+    ResetCompressor(_frame.get_allocator(), _probe, _probe_level, _level);
     const auto first = Slice(0);
     const auto first_plain =
       blob::CompressedSize<Codec>(first, _scratch, *_probe);
@@ -480,7 +479,6 @@ class CompressionState {
     return n;
   }
 
-  TrackedAllocator<> _alloc;
   Rows _rows;
   SortScratch _sort;
   RatioHistory* _history;
@@ -523,12 +521,12 @@ class SizeEstimator {
   static_assert(!Sorted(kCodec));
 
   explicit SizeEstimator(TrackedAllocator<> alloc)
-    : _alloc{alloc}, _frame{alloc}, _scratch{alloc}, _sizes{alloc} {}
+    : _frame{alloc}, _scratch{alloc}, _sizes{alloc} {}
 
   uint64_t FramesSize(const Profile& p, std::string_view bytes,
                       const FrameSpans& spans, uint8_t level,
                       FrameDictionary layout) {
-    ResetCompressor(_alloc, _codec, _level, level);
+    ResetCompressor(_frame.get_allocator(), _codec, _level, level);
     uint64_t data = 0;
     if (!spans.empty()) {
       const bool whole =
@@ -590,7 +588,6 @@ class SizeEstimator {
     return _frame;
   }
 
-  TrackedAllocator<> _alloc;
   std::optional<typename Codec::Compressor> _codec;
   uint8_t _level = 0;
   TrackedString _frame;

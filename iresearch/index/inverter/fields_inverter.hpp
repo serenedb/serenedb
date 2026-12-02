@@ -864,9 +864,9 @@ class FieldsInverter : util::Noncopyable {
       return member.field;
     }
 
-    auto& field = _fields.emplace_back(
-      id, _arena, _term_ids, TrackedAllocator<>{_fields.get_allocator()},
-      index_features, _norms, _field_options);
+    auto& field =
+      _fields.emplace_back(id, _arena, _term_ids, _fields.get_allocator(),
+                           index_features, _norms, _field_options);
     member.field = &field;
     if (member.last_terms) {
       field.ReserveTerms(member.last_terms);

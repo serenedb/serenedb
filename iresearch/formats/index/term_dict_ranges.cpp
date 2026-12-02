@@ -299,9 +299,9 @@ bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
 
 }  // namespace
 
-void RangeWriter::Begin(PostingsWriter& pw, uint64_t docs) {
-  _heavy = std::max(kHeavyDocs, docs / kTopRangePostings);
+void RangeWriter::Begin(PostingsWriter& pw, uint64_t docs) noexcept {
   _pw = &pw;
+  _heavy = std::max(kHeavyDocs, docs / kTopRangePostings);
 }
 
 DocTee RangeWriter::Tee() noexcept {

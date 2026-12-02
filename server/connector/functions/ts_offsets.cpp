@@ -254,10 +254,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   irs::PreparePositiveLeaves(
     *bind.filter, view, {.memory = query_memory, .needs_terms = true},
     [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
-  FieldEntry entry{
-    .id = field.Id(),
-    .state = {.memory = std::make_unique<irs::PlanMemory>(account)},
-  };
+  FieldEntry entry{.id = field.Id(), .state = FieldState{account}};
   OffsetsCollector visitor{std::span{&entry, 1}};
   for (const auto& query : leaves) {
     query->Visit(visitor, irs::kNoBoost);

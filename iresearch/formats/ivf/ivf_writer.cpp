@@ -64,15 +64,6 @@ struct DocRowView {
   }
 };
 
-CentroidsBuildParams CentroidParams(const AnnInfo& info) noexcept {
-  return {
-    .posting_size = info.posting_size,
-    .sample_factor = info.sample_factor,
-    .min_train_sample =
-      QuantizerNeedsCentroid(info.quant.kind) ? kMinCentroidTrainSample : 0,
-  };
-}
-
 }  // namespace
 
 BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
@@ -95,7 +86,13 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   const bool train_residuals = sample_train && needs_centroid;
 
   auto centroids = CentroidsBuilder::Create(
-    vector_column, ctx, rows, _info.metric, d, CentroidParams(_info), _alloc);
+    vector_column, ctx, rows, _info.metric, d,
+    CentroidsBuildParams{
+      .posting_size = _info.posting_size,
+      .sample_factor = _info.sample_factor,
+      .min_train_sample = needs_centroid ? kMinCentroidTrainSample : 0,
+    },
+    _alloc);
   const size_t n_clusters = centroids.NumClusters();
 
   TrackedVector<float> train{_alloc};
@@ -376,7 +373,7 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(_alloc, _info.quant, d,
                                 EffectiveQuantMetric(_info.metric),
-                                kDefaultClusterIters, /*row_major=*/false);
+                                kDefaultClusterIters);
 
   IvfBuilder builder{_info, _alloc};
   auto built = builder.Compute(col, ctx, qw.get());

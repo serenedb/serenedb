@@ -63,12 +63,11 @@ class Format10TestCase : public tests::FormatTestCase {
 
     // write postings for field
     {
-      irs::LocalBudget budget;
       irs::FlushState state{
         .tracker = dir->Tracker("segment_name"),
         .doc_count = docs.back().first + 1,
         .index_features = field.index_features,
-        .alloc = irs::TrackedAllocator<>{budget},
+        .alloc = TestAlloc(),
       };
 
       auto out = dir->Create("attributes");
@@ -256,12 +255,11 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // write postings
   {
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 100,
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out = dir().Create("attributes");
@@ -406,12 +404,11 @@ TEST_P(Format10TestCase, postings_read_write) {
 
   // write postings
   {
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 150,
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out = dir().Create("attributes");
@@ -539,13 +536,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("0"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -571,13 +567,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("1"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -602,13 +597,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("2"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -633,13 +627,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("3"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -663,13 +656,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("4"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -693,11 +685,10 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.id = 1;
     field.index_features = kFeatures;
 
-    irs::LocalBudget budget;
     irs::FlushState state{
       .tracker = dir().Tracker("5"),
       .doc_count = 10000,
-      .alloc = irs::TrackedAllocator<>{budget},
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -927,12 +918,11 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
 
       // write postings
       {
-        irs::LocalBudget budget;
         irs::FlushState state{
           .tracker = dir->Tracker("segment_name"),
           .doc_count = docs.back().first + 1,
           .index_features = field.index_features,
-          .alloc = irs::TrackedAllocator<>{budget},
+          .alloc = TestAlloc(),
         };
 
         auto out = dir->Create("attributes");

@@ -70,20 +70,20 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
     case duckdb::PhysicalType::STRUCT: {
       kind = Kind::Struct;
       const auto& fields = duckdb::StructVector::GetEntries(vec);
-      Resize(fields.size());
+      children.resize(fields.size());
       for (size_t c = 0; c < fields.size(); ++c) {
         children[c].Assign(fields[c]);
       }
     } break;
     case duckdb::PhysicalType::LIST:
       kind = Kind::List;
-      Resize(1);
+      children.resize(1);
       children[0].Assign(duckdb::ListVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::ARRAY:
       kind = Kind::Array;
       width = duckdb::ArrayType::GetSize(type);
-      Resize(1);
+      children.resize(1);
       children[0].Assign(duckdb::ArrayVector::GetChild(vec));
       break;
     case duckdb::PhysicalType::VARCHAR:
@@ -98,14 +98,6 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
   }
 }
 
-void ListKeys::Node::Resize(size_t size) {
-  SDB_ASSERT(children.empty() || children.size() == size);
-  children.reserve(size);
-  while (children.size() < size) {
-    children.push_back(Empty(children.get_allocator()));
-  }
-}
-
 ListIngest::ListIngest(TrackedAllocator<> alloc,
                        const duckdb::LogicalType& type, bool borrow,
                        uint64_t code_base, uint64_t running)
@@ -114,7 +106,6 @@ ListIngest::ListIngest(TrackedAllocator<> alloc,
     _codes{alloc},
     _ends{alloc},
     _elems{alloc},
-    _keys{alloc},
     _heads{alloc},
     _reps{alloc},
     _fresh{alloc},
@@ -202,9 +193,9 @@ void ListIngest::Reset(uint64_t code_base, uint64_t running) {
 
 duckdb::Vector& ListIngest::Tail() {
   if (!_tail) {
-    _tail.emplace(duckdb::VectorCache{
-      duckdb::BufferAllocator::Get(DuckDBEngine::Instance().instance()),
-      duckdb::LogicalType::LIST(_child_type), 1});
+    _tail.emplace(duckdb::VectorCache{DuckDBEngine::TrackingAllocator(),
+                                      duckdb::LogicalType::LIST(_child_type),
+                                      1});
   }
   return *_tail;
 }

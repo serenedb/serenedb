@@ -139,9 +139,7 @@ class TreeRoot : public SeparatorRoot {
 
   void Write(duckdb::WriteStream& out) const;
 
-  static size_t Height(size_t count, TrackedAllocator<> alloc) {
-    return LevelSizes(count, alloc).size();
-  }
+  static size_t Height(size_t count) { return LevelSizes(count).size(); }
 
   size_t Find(Probe key) const noexcept;
   size_t FindFrom(size_t from, Probe key) const noexcept;
@@ -163,8 +161,7 @@ class TreeRoot : public SeparatorRoot {
     size_t outside;
   };
 
-  static TrackedVector<size_t> LevelSizes(size_t count,
-                                          TrackedAllocator<> alloc);
+  static std::vector<size_t> LevelSizes(size_t count);
   Located Locate(bytes_view key) const noexcept;
   size_t Descend(uint64_t head) const noexcept;
   size_t Resolve(size_t from, size_t upper, uint64_t head,
@@ -219,11 +216,9 @@ class Root {
  public:
   explicit Root(TrackedAllocator<> alloc)
     : _root{std::in_place_type<TreeRoot>, alloc} {}
-  Root(SeparatorsView separators, bool fixed, TrackedAllocator<> alloc)
-    : _root{Make(separators, fixed, alloc)} {}
+  Root(SeparatorsView separators, bool fixed, TrackedAllocator<> alloc);
   Root(SeparatorsView separators, duckdb::ReadStream& in,
-       TrackedAllocator<> alloc)
-    : _root{Read(separators, in, alloc)} {}
+       TrackedAllocator<> alloc);
 
   void Write(duckdb::WriteStream& out) const;
 
@@ -247,14 +242,7 @@ class Root {
   }
 
  private:
-  using Variant = std::variant<TreeRoot, EytzingerRoot, ArtRoot>;
-
-  static Variant Make(SeparatorsView separators, bool fixed,
-                      TrackedAllocator<> alloc);
-  static Variant Read(SeparatorsView separators, duckdb::ReadStream& in,
-                      TrackedAllocator<> alloc);
-
-  Variant _root;
+  std::variant<TreeRoot, EytzingerRoot, ArtRoot> _root;
 };
 
 }  // namespace irs::term_dict

@@ -200,8 +200,8 @@ void ScatteredField::RadixSortByKey() {
   auto& dst = _s->ranked_alt;
   const size_t n = src.size();
   dst.resize(n);
-  constexpr size_t kBuckets = ScatterScratch::kRadixBuckets;
-  constexpr size_t kPasses = ScatterScratch::kRadixPasses;
+  constexpr size_t kBuckets = 65536;
+  constexpr unsigned kPasses = sizeof(uint64_t) / 2;
   auto& counts = _s->radix_counts;
   counts.assign(kPasses * kBuckets, 0);
   for (const auto& term : src) {

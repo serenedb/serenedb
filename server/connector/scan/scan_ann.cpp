@@ -29,7 +29,6 @@
 #include <iresearch/utils/tracked.hpp>
 #include <iterator>
 #include <limits>
-#include <optional>
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
@@ -278,11 +277,7 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
   irs::TrackedVector<irs::ScoreDoc> ranked{alloc};
   irs::QueryMemory query_memory{g.Account()};
   irs::PlanMemory plan_memory{g.Account()};
-  l.score_fetcher.Clear();
   absl::Cleanup clear_fetcher = [&] { l.score_fetcher.Clear(); };
-  irs::ann::SharedFloor floor{1, std::numeric_limits<irs::score_t>::lowest(),
-                              alloc};
-  std::optional<irs::ann::Collector> collector;
   for (const auto seg : g.segment_order) {
     l.Classify(g, seg);
     if (l.seg_cls.segment_dead) {
@@ -294,12 +289,6 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
     if (slots == 0) {
       continue;
     }
-    floor.Reset(slots, std::numeric_limits<irs::score_t>::lowest());
-    if (collector) {
-      collector->Reset(slots);
-    } else {
-      collector.emplace(floor, slots, alloc);
-    }
     l.score_fetcher.Clear();
     query_memory.Rewind();
     plan_memory.Rewind();
@@ -308,6 +297,9 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
     if (g.profile && !irs::QueryBuilder::IsEmpty(*query)) {
       query->SetProfile(g.profile->Query(), 0);
     }
+    irs::ann::SharedFloor floor{
+      slots, std::numeric_limits<irs::score_t>::lowest(), alloc};
+    irs::ann::Collector collector{floor, slots, alloc};
     auto root = irs::ann::MakeRoot(
       *query, {.memory = plan_memory,
                .scorer = *g.scorer_obj,
@@ -315,8 +307,8 @@ irs::TrackedVector<irs::ScoreDoc> RankExactly(ScanGlobalState& g,
                .table = BeginVerify(l.col_verify, segment, g, l),
                .k = slots});
     EnsurePlanned(static_cast<bool>(root));
-    root->Run(*collector);
-    auto hits = collector->Flush();
+    root->Run(collector);
+    auto hits = collector.Flush();
     if (hits.size() > slots) {
       std::nth_element(hits.begin(), hits.begin() + slots, hits.end(),
                        BetterScore{});
@@ -341,8 +333,7 @@ void FillShortAnswer(ScanGlobalState& g, RankedLocalState& l) {
       vs->radius != std::numeric_limits<float>::max()) {
     return;
   }
-  t.answer =
-    RankExactly(g, l, t.limit, irs::TrackedAllocator<>{g.shared_budget});
+  t.answer = RankExactly(g, l, t.limit, g.Account());
   t.answer.resize(std::min<size_t>(t.answer.size(), t.limit));
   PlanFetch(g, l);
 }

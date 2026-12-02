@@ -539,8 +539,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
   const auto pos_less = [](const EqConjunct& lhs, const EqConjunct& rhs) {
     return lhs.pos < rhs.pos;
   };
-  const auto same_columns = [](std::span<const EqConjunct> lhs,
-                               std::span<const EqConjunct> rhs) {
+  const auto same_columns = [](const EqRow& lhs, const EqRow& rhs) {
     return absl::c_equal(
       lhs, rhs,
       [](const EqConjunct& l, const EqConjunct& r) { return l.pos == r.pos; });
@@ -650,9 +649,8 @@ bool RunEqualityRemoves(
   }
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
   for (const auto& group : GroupCoveredFiles(observe)) {
-    const auto rows =
-      ParseEqRows(group.deletes, observe, src.fast_path, view_info,
-                  irs::TrackedAllocator<>{dead_rows.get_allocator()});
+    const auto rows = ParseEqRows(group.deletes, observe, src.fast_path,
+                                  view_info, dead_rows.get_allocator());
     if (rows.empty()) {
       return false;
     }
@@ -728,9 +726,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
               const ReindexTarget& target, const Source& src, FileDiff& files,
               Observe& observe, const search::FileManifest& manifest) {
   constexpr bool kIceberg = std::is_same_v<Observe, IcebergObserve>;
-  irs::LocalBudget session{conn_ctx.Memory()};
-  auto removed_rows =
-    std::make_shared<RemovedRows>(irs::TrackedAllocator<>{session});
+  auto removed_rows = std::make_shared<RemovedRows>(conn_ctx.Memory());
   auto& eq_rows = removed_rows->rows;
   if constexpr (kIceberg) {
     // Kind 3 first: a group with no road demotes its covered files into

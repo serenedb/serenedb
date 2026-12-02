@@ -88,7 +88,8 @@ class Erased {
     return _node->PrepareScore();
   }
 
-  IRS_FORCE_INLINE void CollectScorers(auto& out) {
+  IRS_FORCE_INLINE void CollectScorers(
+    memory::ArenaVector<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());
   }
 

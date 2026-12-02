@@ -74,7 +74,8 @@ class GeoTokenizer : private util::Noncopyable {
 #endif
 
  protected:
-  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options);
+  explicit GeoTokenizer(const S2RegionTermIndexer::Options& options,
+                        TrackedAllocator<> alloc);
 
   size_t ScratchMemoryUsage() const noexcept {
     return _json_buf.capacity() + _covering.capacity() * sizeof(S2CellId);
@@ -107,7 +108,6 @@ class GeoTokenizer : private util::Noncopyable {
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
-  LocalBudget _json_budget;
   TrackedScratchVector<char> _json_buf;
   bool _wkb_input = false;
 };

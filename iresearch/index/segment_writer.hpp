@@ -302,7 +302,7 @@ class SegmentWriter {
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
-  TrackedVector<CopiedRows> _copied_rows{TrackedAllocator<>{_budget}};
+  TrackedVector<CopiedRows> _copied_rows{TrackedAlloc()};
   KeptPart _kept;
   std::string _error;
   uint64_t _id = 0;

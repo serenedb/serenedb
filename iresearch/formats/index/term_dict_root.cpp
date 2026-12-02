@@ -279,10 +279,9 @@ size_t EytzingerRoot::FindFrom(size_t from, Probe key) const noexcept {
   });
 }
 
-TrackedVector<size_t> TreeRoot::LevelSizes(size_t count,
-                                           TrackedAllocator<> alloc) {
-  TrackedVector<size_t> sizes{alloc};
-  sizes.push_back(std::max<size_t>(1, (count + kFanout - 1) / kFanout));
+std::vector<size_t> TreeRoot::LevelSizes(size_t count) {
+  std::vector<size_t> sizes{
+    std::max<size_t>(1, (count + kFanout - 1) / kFanout)};
   while (sizes.back() != 1) {
     sizes.push_back((sizes.back() + kFanout - 1) / kFanout);
   }
@@ -295,7 +294,7 @@ TreeRoot::TreeRoot(SeparatorsView separators, TrackedAllocator<> alloc)
     _nodes{alloc},
     _levels{alloc},
     _count{SeparatorCount(_separators)} {
-  const auto sizes = LevelSizes(_count, alloc);
+  const auto sizes = LevelSizes(_count);
   const size_t height = sizes.size();
   _levels.resize(height);
   size_t total = 0;
@@ -610,13 +609,14 @@ size_t ArtRoot::Find(Probe probe) const noexcept {
   }
 }
 
-Root::Variant Root::Make(SeparatorsView separators, bool fixed,
-                         TrackedAllocator<> alloc) {
+Root::Root(SeparatorsView separators, bool fixed, TrackedAllocator<> alloc)
+  : Root{alloc} {
   const size_t count = SeparatorCount(separators);
   if (fixed) {
     if (ArtRoot art{separators, alloc};
-        2 * art.Visits() <= TreeRoot::Height(count, alloc) * count) {
-      return Variant{std::in_place_type<ArtRoot>, std::move(art)};
+        2 * art.Visits() <= TreeRoot::Height(count) * count) {
+      _root.emplace<ArtRoot>(std::move(art));
+      return;
     }
   }
   size_t ties = 0;
@@ -630,20 +630,25 @@ Root::Variant Root::Make(SeparatorsView separators, bool fixed,
     }
   }
   if (2 * ties > count) {
-    return Variant{std::in_place_type<EytzingerRoot>, separators, alloc};
+    _root.emplace<EytzingerRoot>(separators, alloc);
+  } else {
+    _root.emplace<TreeRoot>(separators, alloc);
   }
-  return Variant{std::in_place_type<TreeRoot>, separators, alloc};
 }
 
-Root::Variant Root::Read(SeparatorsView separators, duckdb::ReadStream& in,
-                         TrackedAllocator<> alloc) {
+Root::Root(SeparatorsView separators, duckdb::ReadStream& in,
+           TrackedAllocator<> alloc)
+  : Root{alloc} {
   switch (in.Read<uint8_t>()) {
     case 0:
-      return Variant{std::in_place_type<TreeRoot>, separators, in, alloc};
+      _root.emplace<TreeRoot>(separators, in, alloc);
+      break;
     case 1:
-      return Variant{std::in_place_type<EytzingerRoot>, separators, in, alloc};
+      _root.emplace<EytzingerRoot>(separators, in, alloc);
+      break;
     default:
-      return Variant{std::in_place_type<ArtRoot>, separators, in, alloc};
+      _root.emplace<ArtRoot>(separators, in, alloc);
+      break;
   }
 }
 

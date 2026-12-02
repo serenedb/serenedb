@@ -56,8 +56,11 @@ struct FilterEntry {
 
 // Per-field state, rebuilt on each segment transition.
 struct FieldState {
+  explicit FieldState(irs::TrackedAllocator<> account)
+    : memory{std::make_unique<irs::PlanMemory>(account)} {}
+
   const irs::TermReader* reader = nullptr;
-  std::unique_ptr<irs::PlanMemory> memory = std::make_unique<irs::PlanMemory>();
+  std::unique_ptr<irs::PlanMemory> memory;
   irs::TrackedVector<FilterEntry> entries{memory->Allocator()};
   irs::containers::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies{
     memory->Allocator()};

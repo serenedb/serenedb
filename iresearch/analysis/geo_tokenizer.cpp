@@ -69,8 +69,9 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 
 }  // namespace
 
-GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options)
-  : _options{options}, _json_buf{TrackedAllocator<>{_json_budget}} {
+GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options,
+                           TrackedAllocator<> alloc)
+  : _options{options}, _json_buf{alloc} {
   *_coverer.mutable_options() = options;
 }
 
@@ -180,7 +181,7 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(Options opts) {
 }
 
 GeoPointTokenizer::GeoPointTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, true)},
+  : GeoTokenizer{S2Options(options.options, true), Scratch()},
     _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
@@ -296,7 +297,8 @@ irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(Options opts) {
 }
 
 GeoJsonTokenizer::GeoJsonTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape)},
+  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape),
+                 Scratch()},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {

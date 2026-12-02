@@ -27,11 +27,11 @@
 #include <deque>
 #include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/memory_tag.hpp>
-#include <duckdb/storage/buffer/buffer_pool_reservation.hpp>
 #include <duckdb/storage/buffer/memory_account.hpp>
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -43,12 +43,6 @@ namespace irs {
 
 inline constexpr duckdb::MemoryTag kMemoryTag = duckdb::MemoryTag::ALLOCATOR;
 
-[[nodiscard]] duckdb::TempBufferPoolReservation ReserveMemory(
-  duckdb::MemoryTag tag, size_t size);
-void FreeReservedMemory(duckdb::MemoryTag tag, size_t size) noexcept;
-
-void ChargeRoot(size_t size);
-
 class MemoryBudget final : public duckdb::MemoryAccount {
  public:
   static constexpr size_t kUnlimited = duckdb::MemoryAccount::UNLIMITED;
@@ -58,7 +52,6 @@ class MemoryBudget final : public duckdb::MemoryAccount {
 
   void Charge(size_t bytes);
   void Free(size_t bytes) noexcept;
-  void Adopt(size_t bytes);
   void Admit(size_t bytes) const;
 
  private:
@@ -89,8 +82,7 @@ class LocalBudget {
 
   void Charge(size_t bytes) {
     if (bytes > Available()) [[unlikely]] {
-      Grow(bytes);
-      return;
+      Grow(bytes - Available());
     }
     _used += bytes;
   }
@@ -110,7 +102,7 @@ class LocalBudget {
   static constexpr size_t kMaxSpare = 2 * kMaxReserveStep;
 
   size_t Available() const noexcept { return _held - _used; }
-  void Grow(size_t bytes);
+  void Grow(size_t shortfall);
   void Take(size_t bytes);
 
   MemoryBudget* _parent;
@@ -221,6 +213,19 @@ void* TrackedAlignedMalloc(TrackedAllocator<> alloc, size_t size,
                            size_t alignment) noexcept;
 void TrackedFree(TrackedAllocator<> alloc, void* p) noexcept;
 
+void* TrackedMallocHook(void* budget, size_t size) noexcept;
+void TrackedFreeHook(void* budget, void* p) noexcept;
+
+[[noreturn]] void ThrowAllocationFailure(std::string_view message);
+
+template<typename T>
+T* Created(T* created, std::string_view message) {
+  if (!created) [[unlikely]] {
+    ThrowAllocationFailure(message);
+  }
+  return created;
+}
+
 template<typename T>
 using TrackedVector = std::vector<T, TrackedAllocator<T>>;
 
@@ -248,27 +253,23 @@ struct TrackedDelete {
 template<typename T>
 using TrackedUniquePtr = std::unique_ptr<T, TrackedDelete>;
 
-template<typename T, typename... Args>
+template<typename T, TrackedPolicy kPolicy = TrackedPolicy::Value,
+         typename... Args>
 TrackedUniquePtr<T> MakeTrackedUnique(TrackedAllocator<> alloc,
                                       Args&&... args) {
-  TrackedAllocator<T> typed{alloc};
+  TrackedAllocator<T, kPolicy> typed{alloc};
   auto* p = typed.allocate(1);
   absl::Cleanup release = [&] { typed.deallocate(p, 1); };
-  auto* object = std::construct_at(p, std::forward<Args>(args)...);
+  std::allocator_traits<TrackedAllocator<T, kPolicy>>::construct(
+    typed, p, std::forward<Args>(args)...);
   std::move(release).Cancel();
   return TrackedUniquePtr<T>{
-    object, TrackedDelete{&alloc.Budget(), sizeof(T), alignof(T)}};
+    p, TrackedDelete{&alloc.Budget(), sizeof(T), alignof(T)}};
 }
 
 template<typename T>
 TrackedUniquePtr<T> MakeTrackedUniqueForOverwrite(TrackedAllocator<> alloc) {
-  TrackedAllocator<T> typed{alloc};
-  auto* p = typed.allocate(1);
-  absl::Cleanup release = [&] { typed.deallocate(p, 1); };
-  auto* object = ::new (static_cast<void*>(p)) T;
-  std::move(release).Cancel();
-  return TrackedUniquePtr<T>{
-    object, TrackedDelete{&alloc.Budget(), sizeof(T), alignof(T)}};
+  return MakeTrackedUnique<T, TrackedPolicy::DefaultInit>(alloc);
 }
 
 }  // namespace irs

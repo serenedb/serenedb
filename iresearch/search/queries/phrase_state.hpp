@@ -32,19 +32,13 @@ namespace irs {
 
 struct TermReader;
 
-template<typename T>
-void CopyExact(memory::ArenaVector<T>& to, const memory::ArenaVector<T>& from) {
-  to.reserve(from.size());
-  to.assign(from.begin(), from.end());
-}
-
 struct PostingsState {
   explicit PostingsState(MemoryArena& arena) : metas{arena} {}
 
   PostingsState(MemoryArena& arena, const PostingsState& from)
-    : metas{arena}, reader{from.reader}, handles{from.handles} {
-    CopyExact(metas, from.metas);
-  }
+    : metas{from.metas.begin(), from.metas.end(), arena},
+      reader{from.reader},
+      handles{from.handles} {}
 
   memory::ArenaVector<PostingMeta> metas;
   const TermReader* reader{};
@@ -60,10 +54,9 @@ struct PhraseState : PostingsState {
     : PostingsState{arena}, boosts{arena}, offsets{arena} {}
 
   PhraseState(MemoryArena& arena, const PhraseState& from)
-    : PostingsState{arena, from}, boosts{arena}, offsets{arena} {
-    CopyExact(boosts, from.boosts);
-    CopyExact(offsets, from.offsets);
-  }
+    : PostingsState{arena, from},
+      boosts{from.boosts.begin(), from.boosts.end(), arena},
+      offsets{from.offsets.begin(), from.offsets.end(), arena} {}
 
   size_t Slots() const noexcept {
     SDB_ASSERT(!offsets.empty());

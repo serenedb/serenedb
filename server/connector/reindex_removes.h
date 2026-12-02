@@ -34,15 +34,15 @@
 namespace sdb::connector {
 
 struct RemovedRows {
-  explicit RemovedRows(irs::TrackedAllocator<> account)
-    : budget{account}, rows{irs::TrackedAllocator<>{budget}} {}
+  explicit RemovedRows(irs::MemoryBudget& session)
+    : budget{session}, rows{irs::TrackedAllocator<>{budget}} {}
 
   irs::LocalBudget budget;
   irs::TrackedVector<std::pair<uint64_t, int64_t>> rows;
 };
 
 irs::DocRemovalBuilder ResolveRemoves(
-  irs::TrackedAllocator<> account, const search::StoreVersion& snapshot,
+  irs::TrackedAllocator<> alloc, const search::StoreVersion& snapshot,
   std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
   std::span<const std::pair<uint64_t, int64_t>> eq_rows);

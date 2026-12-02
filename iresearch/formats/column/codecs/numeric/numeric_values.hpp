@@ -57,7 +57,7 @@ class Values final : public State {
   };
 
   explicit Values(ColumnDataCheckpointData& data)
-    : Values{data.rows.chunks, data.Allocator()} {
+    : Values{data.rows.chunks, data.alloc} {
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }
@@ -66,7 +66,7 @@ class Values final : public State {
 
   Values(ColumnDataCheckpointData& data, std::span<const U> run_values,
          std::span<const uint32_t> run_rows)
-    : Values{data.rows.chunks, data.Allocator()} {
+    : Values{data.rows.chunks, data.alloc} {
     SDB_VERIFY(ReadInPlace());
     MeasureRuns(run_values, run_rows);
   }

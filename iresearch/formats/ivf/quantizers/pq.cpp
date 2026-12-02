@@ -160,7 +160,7 @@ class ProductQuantizerWriter final : public QuantizerWriter {
   }
 
   size_t TrainSamples(size_t rows) const noexcept final {
-    return PqTrainSamples(rows, /*row_major=*/false);
+    return std::min<size_t>(rows, kPqTrainResiduals);
   }
 
   void Train(const float* vecs, size_t n) final {
@@ -194,8 +194,9 @@ class ProductQuantizerWriter final : public QuantizerWriter {
   PayloadBlockSetting BlockSetting() const noexcept final {
     return {
       .group_size = kFastScanBbs,
-      .record_size = PqRecordSize(M, static_cast<uint32_t>(_pq.M),
-                                  /*row_major=*/false),
+      .record_size =
+        static_cast<uint32_t>(FastScanNsq(_pq.M) / 2 +
+                              (M == VectorMetric::L2Sqr ? sizeof(float) : 0)),
       .alignment = M == VectorMetric::L2Sqr ? alignof(float) : 1U,
     };
   }
@@ -605,11 +606,9 @@ float LaneSum(const float* v, size_t n) noexcept {
   return ((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]));
 }
 
-constexpr size_t kSpreadBlock = 256;
-
 void InitSpread(TrackedAllocator<> alloc, const float* x, size_t n,
                 uint32_t dsub, uint32_t k, pcg32& rng, float* cent) {
-  constexpr size_t kBlock = kSpreadBlock;
+  constexpr size_t kBlock = 256;
   const size_t blocks = (n + kBlock - 1) / kBlock;
   TrackedVector<float> xt(n * dsub, alloc);
   for (size_t r = 0; r < n; ++r) {
@@ -793,7 +792,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   }
 
   size_t TrainSamples(size_t rows) const noexcept final {
-    return PqTrainSamples(rows, /*row_major=*/true);
+    return std::min<size_t>(rows, kPq8TrainRows);
   }
 
   void Train(const float* vecs, size_t n) final {
@@ -1562,21 +1561,6 @@ TrackedUniquePtr<QuantizerWriter> MakePqWriter(TrackedAllocator<> alloc,
   }
   return MakeWriterWithMetric<ProductQuantizerWriter>(alloc, metric, d, pq_m,
                                                       pq_niter, alloc);
-}
-
-size_t PqTrainSamples(size_t rows, bool row_major) noexcept {
-  return std::min<size_t>(rows, row_major ? kPq8TrainRows : kPqTrainResiduals);
-}
-
-uint32_t PqRecordSize(VectorMetric metric, uint32_t pq_m,
-                      bool row_major) noexcept {
-  const uint32_t m = pq_m == 0 ? 1 : pq_m;
-  if (row_major) {
-    return (m * kPq8Nbits + 7) / 8;
-  }
-  return static_cast<uint32_t>(
-    FastScanNsq(m) / 2 +
-    (EffectiveQuantMetric(metric) == VectorMetric::L2Sqr ? sizeof(float) : 0));
 }
 
 std::shared_ptr<const QuantizerStats> MakePqStats(

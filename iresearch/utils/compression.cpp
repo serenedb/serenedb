@@ -65,9 +65,7 @@ duckdb::AllocatedData AllocateBytes(size_t size) {
   if (size == 0) {
     return {};
   }
-  auto* allocator = DuckDBEngine::TrackingAllocator();
-  return (allocator ? *allocator : duckdb::Allocator::DefaultAllocator())
-    .Allocate(size);
+  return DuckDBEngine::TrackingAllocator().Allocate(size);
 }
 
 size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept {

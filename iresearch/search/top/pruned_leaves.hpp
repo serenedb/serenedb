@@ -54,28 +54,11 @@ class PrunedLeaves {
  public:
   using LeafType = Leaf;
 
-  template<typename Init>
+  template<typename... LeavesArgs>
   PrunedLeaves(PlanMemory& memory, ColumnArgsFetcher& fetcher, size_t size,
-               Init&& init)
+               LeavesArgs&&... leaves)
     : _fetcher{fetcher},
-      _leaves{memory.Arena(), size, std::forward<Init>(init)},
-      _scorers{memory.Arena(), size,
-               [&](ScoreFunction& scorer, size_t i) {
-                 scorer = Scorer(memory, _leaves[i]);
-               }},
-      _remaining{memory.Arena(), size},
-      _suffix{memory.Arena(), size},
-      _order{memory.Arena(), size},
-      _required{memory.Arena(), size},
-      _held{memory.Arena(), size},
-      _rows{memory.Arena(), size} {}
-
-  template<typename Args>
-  PrunedLeaves(PlanMemory& memory, ColumnArgsFetcher& fetcher, size_t size,
-               std::piecewise_construct_t, Args&& args)
-    : _fetcher{fetcher},
-      _leaves{memory.Arena(), size, std::piecewise_construct,
-              std::forward<Args>(args)},
+      _leaves{memory.Arena(), size, std::forward<LeavesArgs>(leaves)...},
       _scorers{memory.Arena(), size,
                [&](ScoreFunction& scorer, size_t i) {
                  scorer = Scorer(memory, _leaves[i]);

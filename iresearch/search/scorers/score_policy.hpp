@@ -26,7 +26,7 @@
 namespace irs::detail {
 
 struct Scored {
-  PlanMemory* memory;
+  PlanMemory* memory = nullptr;
   ScoreMergeType inner;
   score_t absorbed = 0;
 };

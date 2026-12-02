@@ -383,11 +383,8 @@ def main():
         groups = {"indexed": indexed_steps(model, copy_file), "search": search_steps(model),
                   "maintenance": maintenance_steps(model)}
         if mode == "charges":
-            only = sys.argv[6:]
             failed = 0
             for step in groups[sys.argv[5]]:
-                if only and step.name not in only:
-                    continue
                 problems, charges = sweep_charges(cur, model, step)
                 failed += charges
                 for problem in problems or [f"{step.name}: ok"]:

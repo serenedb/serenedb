@@ -42,7 +42,6 @@ class BooleanBitset : public Root {
                 const duckdb::InputFile* doc, doc_id_t docs_count, Table table)
     : _memory{memory},
       _buckets{std::move(buckets)},
-      _set{memory.Scratch(), docs_count},
       _doc{doc},
       _docs_count{docs_count},
       _table{table} {}
@@ -51,7 +50,7 @@ class BooleanBitset : public Root {
     constexpr auto kMin = detail::BitsetStorage::kMin;
     constexpr auto kBits = detail::BitsetStorage::kBits;
     if (!_built) {
-      detail::FillBitset(_memory, _set, _buckets, _doc, _docs_count);
+      _set = detail::BuildBitset(_memory, _buckets, _doc, _docs_count);
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;

@@ -112,12 +112,12 @@ class BooleanSparse {
       if constexpr (kOptional) {
         detail::AppendScorer(scorers, OptionalScore());
       }
-      return detail::MakeConjunctionScore(memory, _score.inner, scorers,
-                                          _score.absorbed);
+      return detail::MakeConjunctionScore(memory, _score.inner,
+                                          std::move(scorers), _score.absorbed);
     }
   }
 
-  void CollectScorers(auto& out)
+  void CollectScorers(memory::ArenaVector<ScoreFunction>& out)
     requires(kScored || kInherited)
   {
     if constexpr (kInherited) {

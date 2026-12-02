@@ -49,7 +49,6 @@
 #include <cstdlib>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iresearch/index/index_features.hpp>
@@ -65,7 +64,6 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
 #include <memory>
@@ -76,6 +74,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -830,19 +829,6 @@ irs::BooleanFilter MakeDisjunctionEquivalentN(
   irs::BooleanFilter q;
   AppendSlopPhraseVariants(q, terms, slop);
   return q;
-}
-
-int64_t TrackedMemory() {
-  auto* manager = irs::DuckDBEngine::TrackingBufferManager();
-  if (!manager) {
-    return 0;
-  }
-  for (const auto& info : manager->GetMemoryUsageInfo()) {
-    if (info.tag == irs::kMemoryTag) {
-      return static_cast<int64_t>(info.size);
-    }
-  }
-  return 0;
 }
 
 // Per-segment prepared queries for unscored execution: the NoCollector shape

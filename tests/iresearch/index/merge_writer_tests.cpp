@@ -246,9 +246,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(reader);
 
     const auto merged_segment =
@@ -294,9 +292,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
                         TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress;
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     const auto merged_segment =
@@ -318,9 +314,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
                         TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     ASSERT_EQ(
@@ -340,9 +334,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       return true;
     };
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     const auto merged_segment =
@@ -371,9 +363,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       return --call_count;
     };
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(reader);
     ASSERT_EQ(
       nullptr,
@@ -437,9 +427,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     };
 
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(segments);
 
     const auto merged_segment =
@@ -456,9 +444,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     };
 
     const irs::SegmentWriterOptions options{};
-    irs::LocalBudget budget;
-    irs::MergeWriter writer(dir.Directory(), options,
-                            irs::TrackedAllocator<>{budget});
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(segments);
 
     const auto merged_segment =
@@ -1112,9 +1098,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
   const irs::SegmentWriterOptions options{
     .field_options = field_options.get(),
   };
-  irs::LocalBudget budget;
-  irs::MergeWriter writer(dir.Directory(), options,
-                          irs::TrackedAllocator<>{budget});
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -1779,7 +1763,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       EXPECT_EQ(nullptr, segment.Column(kUnusedId));
 
       // doc4's columns are still on disk; the live-docs mask hides it.
-      // Use docs_iterator to confirm only one local doc id is live.
+      // Use docs_iterator() to confirm only one local doc id is live.
       std::vector<irs::doc_id_t> live;
       irs::PlanMemory memory;
       auto it = segment.DocsIterator(memory);
@@ -2127,9 +2111,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::LocalBudget budget;
-  irs::MergeWriter writer(dir.Directory(), options,
-                          irs::TrackedAllocator<>{budget});
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -2234,9 +2216,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::LocalBudget budget;
-  irs::MergeWriter writer(dir.Directory(), options,
-                          irs::TrackedAllocator<>{budget});
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -2303,9 +2283,7 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::LocalBudget budget;
-  irs::MergeWriter writer(dir.Directory(), options,
-                          irs::TrackedAllocator<>{budget});
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   ASSERT_SQL_ERROR(writer.Flush(irs::NextSegmentId(dir.SegmentIds())),
                    ERRCODE_INDEX_CORRUPTED);

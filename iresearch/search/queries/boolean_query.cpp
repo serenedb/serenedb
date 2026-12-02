@@ -126,6 +126,28 @@ void Append(To& to, From& from) {
   from.clear();
 }
 
+BooleanQuery::PreparedBucket ExactBucket(MemoryArena& arena,
+                                         BooleanQuery::PreparedBucket& from) {
+  BooleanQuery::PreparedBucket out{arena};
+  out.postings.reserve(from.postings.size());
+  out.postings.assign(from.postings.begin(), from.postings.end());
+  out.all_docs.reserve(from.all_docs.size());
+  out.all_docs.assign(from.all_docs.begin(), from.all_docs.end());
+  out.filters.reserve(from.filters.size());
+  for (auto& filter : from.filters) {
+    out.filters.emplace_back(std::move(filter));
+  }
+  out.uniformity = from.uniformity;
+  out.disjoint = from.disjoint;
+  return out;
+}
+
+BooleanQuery::Clauses ExactClauses(MemoryArena& arena,
+                                   BooleanQuery::Clauses& from) {
+  return {ExactBucket(arena, from[0]), ExactBucket(arena, from[1]),
+          ExactBucket(arena, from[2])};
+}
+
 struct Expected {
   uint64_t min;
   double share;
@@ -541,8 +563,8 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
                  std::llround(expected.share * static_cast<double>(docs))),
                least, estimate);
   auto query = _memory.Make<BooleanQuery>(
-    _segment, BooleanQuery::ExactClauses(_memory.Arena(), _clauses), msm,
-    matching_msm, _boost, least, matches, estimate, _merge_type);
+    _segment, ExactClauses(_memory.Arena(), _clauses), msm, matching_msm,
+    _boost, least, matches, estimate, _merge_type);
   query->SetStats(_collector != nullptr ? _collector->Record()
                                         : detail::StatsRecord{});
   return query;

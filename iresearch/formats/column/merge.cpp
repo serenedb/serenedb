@@ -76,9 +76,6 @@ class DistinctMerger {
 
 using KeptWindow = std::optional<TrackedVector<duckdb::sel_t>>;
 
-constexpr size_t kKeptWindowRows =
-  STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack;
-
 std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
                                            uint64_t row_group_size) {
   if (const auto recorded = source.col_reader->RowGroupStarts();
@@ -254,11 +251,8 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
 
   DistinctMerger distinct_merger;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-  TrackedVector<TrackedVector<KeptWindow>> kept_cache{alloc};
-  kept_cache.reserve(sources.size());
-  for (size_t i = 0; i < sources.size(); ++i) {
-    kept_cache.emplace_back(TrackedAllocator<KeptWindow>{alloc});
-  }
+  TrackedVector<TrackedVector<KeptWindow>> kept_cache(
+    sources.size(), TrackedVector<KeptWindow>{alloc}, alloc);
   auto kept_for = [&](size_t si, const SegmentView& reader,
                       uint64_t pos) -> std::span<const duckdb::sel_t> {
     auto& windows = kept_cache[si];
@@ -268,7 +262,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
     }
     auto& slot = windows[w];
     if (!slot) {
-      slot.emplace(kKeptWindowRows, alloc);
+      slot.emplace(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack, alloc);
       const auto first_doc = static_cast<doc_id_t>(pos + doc_limits::min());
       slot->resize(MakeGenericDocsMask(reader.Deleted())
                      .FillLive(first_doc, STANDARD_VECTOR_SIZE, slot->data()));
@@ -390,7 +384,6 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
     if (distinct) {
       cw.SetDistinct(distinct_merger.Take());
     }
-    cw.Finish();
   }
   return true;
 }

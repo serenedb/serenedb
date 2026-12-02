@@ -53,7 +53,6 @@ class HnswHits : public Root {
   }
 
   void Run(Collector& collector) final {
-    collector.Reserve(_hits.size());
     score_t scores[kScoreBlock];
     score_t spread[kScoreBlock];
     doc_id_t docs[kScoreBlock];

@@ -356,7 +356,16 @@ std::vector<GivenOption> GatherOptions(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(name, "(): option \"", flat[i].name, "\" must be a constant"));
     }
-    auto value = input.GetConstant(first + i);
+    auto read = input.TryGetConstant(first + i);
+    if (!read) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(flat[i].ErrorMessage(absl::StrCat(name, "()"),
+                                     duckdb::ExpressionExecutor::EvaluateScalar(
+                                       input.GetClientContext(), arg)
+                                       .ToString())));
+    }
+    auto value = std::move(*read);
     if (value.type().id() == duckdb::LogicalTypeId::UNION && !value.IsNull()) {
       value = duckdb::UnionValue::GetValue(value);
     }

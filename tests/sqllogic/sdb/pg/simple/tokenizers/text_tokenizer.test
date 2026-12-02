@@ -99,21 +99,21 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err11 AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := 'maybe') | stem_words('en_US.UTF-8')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "accent": "maybe"
+db error: ERROR: invalid value for normalize_tokens() parameter "accent": "maybe"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err12 AS
     remove_stopwords(hex := 'yes')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "hex": "yes"
+db error: ERROR: invalid value for remove_stopwords() parameter "hex": "yes"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err13 AS
     generate_ngrams(2, 3, preserve_original := 'aaa')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "preserve_original": "aaa"
+db error: ERROR: invalid value for generate_ngrams() parameter "preserve_original": "aaa"
 
 
 # --- Malformed stopwords list (regression: empty / lone-quote tokens) ---
@@ -136,14 +136,14 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_err14 AS
     generate_ngrams('abc', 3)
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "min_gram": "abc"
+db error: ERROR: invalid value for generate_ngrams() parameter "min_gram": "abc"
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY t_err15 AS
     generate_ngrams(2, 'three')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "max_gram": "three"
+db error: ERROR: invalid value for generate_ngrams() parameter "max_gram": "three"
 
 
 # --- Invalid threshold (out of range 0.0 to 1.0) ---
@@ -1598,7 +1598,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_ngram_str AS
     generate_wildcard_ngrams(split_text_csv(' '), 'three')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "ngram_size": "three"
+db error: ERROR: invalid value for generate_wildcard_ngrams() parameter "ngram_size": "three"
 
 
 # --- Invalid: option not applicable to wildcard ---
@@ -1730,7 +1730,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err3 AS
     encode_geopoint('lat', 'lng', max_cells := 'many')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "max_cells": "many"
+db error: ERROR: invalid value for encode_geopoint() parameter "max_cells": "many"
 
 
 # --- Error: invalid boolean for optimize_for_space ---
@@ -1739,7 +1739,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY t_gp_err4 AS
     encode_geopoint('lat', 'lng', optimize_for_space := 'yes')
 ----
-db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "optimize_for_space": "yes"
+db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_space": "yes"
 
 
 # --- Error: option not applicable to geopoint ---

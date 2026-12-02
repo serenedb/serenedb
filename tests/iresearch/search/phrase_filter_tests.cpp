@@ -9201,7 +9201,7 @@ class OverlapField : public tests::FieldBase {
         irs::analysis::SolrSynonymsTokenizer::Options{
           .synonyms_text = "foo,bar",
         },
-        tests::Cache())) {
+        tests::MakeCtx())) {
     this->Name(std::string(name));
     this->id = field_id;
     index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
@@ -9390,11 +9390,8 @@ class FixedTokensStream final
   }
 
   explicit FixedTokensStream(std::span<const Token> tokens) noexcept
-    : _tokens(tokens) {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true, .offsets = true};
-  }
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true, .offsets = true}},
+      _tokens(tokens) {}
 
   template<irs::TokenLayout L>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
@@ -9598,7 +9595,7 @@ class OverlapPrefixField : public tests::FieldBase {
         irs::analysis::SolrSynonymsTokenizer::Options{
           .synonyms_text = "foo,fooa",
         },
-        tests::Cache())) {
+        tests::MakeCtx())) {
     this->Name(std::string(name));
     this->id = field_id;
     index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;

@@ -44,6 +44,8 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 #include "utils/write_helpers.hpp"
 
@@ -58,10 +60,8 @@ constexpr std::string_view kTerm = "x";
 // `filler_count` copies of "f" (filler). Tokenizer side: tf("x") =
 // target_count. Norm side: stats.len = target_count + filler_count, so
 // dl != tf and BM25 length normalisation has signal across the corpus.
-class MixedAnalyzer : public irs::analysis::TypedTokenizer<MixedAnalyzer> {
+class MixedAnalyzer : public tests::MockTokenizer<MixedAnalyzer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "ScorePruneNormMergeAnalyzer";
   }

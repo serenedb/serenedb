@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "mock_tokenizer.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "text_chain.hpp"
@@ -95,7 +96,8 @@ irs::analysis::Tokenizer::ptr MakeNGram(size_t min_gram, size_t max_gram,
       .min_gram = min_gram,
       .max_gram = max_gram,
       .preserve_original = preserve_original,
-    });
+    },
+    tests::MakeCtx());
 }
 
 }  // namespace
@@ -111,8 +113,8 @@ TEST(union_tokenizer_test, empty_union) {
   ASSERT_TRUE(tokens.has_value());
   ASSERT_TRUE(tokens->empty());
 
-  auto made = irs::analysis::UnionTokenizer::Make(
-    irs::analysis::UnionTokenizer::Options{}, tests::Cache());
+  auto made = tests::MakeBound(
+    irs::analysis::TokenizerOptions{irs::analysis::UnionTokenizer::Options{}});
   ASSERT_NE(nullptr, made);
   const auto made_tokens =
     tests::Analyze(*made, "hello world", irs::TokenLayout::TermsPos);
@@ -242,18 +244,18 @@ TEST(union_tokenizer_test, VisitMembers) {
 TEST(union_tokenizer_test, options_construction) {
   irs::analysis::UnionTokenizer::Options opts;
 
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerConfig>(
+  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
     tests::TextChainConfig({.convert = irs::Case::Lower, .stemming = false})));
 
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerConfig>(
-    irs::analysis::TokenizerConfig{irs::analysis::NGramTokenizer::Options{
+  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
+    irs::analysis::TokenizerOptions{irs::analysis::NGramTokenizer::Options{
       .min_gram = 3,
       .max_gram = 3,
       .preserve_original = false,
     }}));
 
   auto stream =
-    irs::analysis::UnionTokenizer::Make(std::move(opts), tests::Cache());
+    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<irs::analysis::UnionTokenizer>::id(), stream->type());
 
@@ -268,7 +270,7 @@ TEST(union_tokenizer_test, options_construction) {
 TEST(union_tokenizer_test, construct_empty_children) {
   irs::analysis::UnionTokenizer::Options opts;
   auto stream =
-    irs::analysis::UnionTokenizer::Make(std::move(opts), tests::Cache());
+    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<irs::analysis::UnionTokenizer>::id(), stream->type());
 }
@@ -278,7 +280,7 @@ TEST(union_tokenizer_test, construct_null_child) {
   irs::analysis::UnionTokenizer::Options opts;
   opts.children.push_back(nullptr);
   ASSERT_ANY_THROW(
-    irs::analysis::UnionTokenizer::Make(std::move(opts), tests::Cache()));
+    tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)}));
 }
 
 // NOTE: The legacy `construct_missing_union_key`,
@@ -313,10 +315,8 @@ TEST(union_tokenizer_test, reset_twice) {
 namespace {
 
 class OverflowingFailingTokenizer final
-  : public irs::analysis::TypedTokenizer<OverflowingFailingTokenizer> {
+  : public tests::MockTokenizer<OverflowingFailingTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
     for (size_t i = 0; i < 2 * irs::TokenBatch::kCapacity; ++i) {

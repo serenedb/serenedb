@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "token_sink_asserts.hpp"
 #include "token_sink_utils.hpp"
@@ -300,7 +301,7 @@ TEST_P(TextTokenizerTest, alpha_no_case_test) {
   Options opt{
     .convert = irs::Case::None,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   constexpr std::string_view kData =
     "File:Constantinople(1878)-Turkish Goverment information brocure (1950s) "
     "- Istanbul coffee house.png";
@@ -319,7 +320,7 @@ TEST_P(TextTokenizerTest, alpha_no_case_test) {
 
 TEST_P(TextTokenizerTest, alpha_lower_case_test) {
   Options opt{};  // Lower is default
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   constexpr std::string_view kData =
     "File:Constantinople(1878)-Turkish Goverment information brocure (1950s) "
     "- Istanbul coffee house.png";
@@ -340,7 +341,7 @@ TEST_P(TextTokenizerTest, alpha_upper_case_test) {
   Options opt{
     .convert = irs::Case::Upper,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
 
   constexpr std::string_view kData =
     "File:Constantinople(1878)-Turkish Goverment information brocure (1950s) "
@@ -363,7 +364,7 @@ TEST_P(TextTokenizerTest, graphic_upper_case_test) {
     .accept = Options::Accept::Graphic,
     .convert = irs::Case::Upper,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   constexpr std::string_view kData =
     "File:Constantinople(1878)-Turkish Goverment information brocure (1950s) "
     "- Istanbul coffee house.png";
@@ -391,7 +392,7 @@ TEST_P(TextTokenizerTest, all_lower_case_test) {
     .accept = Options::Accept::Any,
     .convert = irs::Case::Lower,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   constexpr std::string_view kData =
     "File:Constantinople(1878)-Turkish Goverment information brocure (1950s) "
     "- Istanbul coffee house.png";
@@ -426,7 +427,7 @@ TEST_P(TextTokenizerTest, chinese_glyphs_test) {
   constexpr std::u8string_view kData =
     u8"\u4ECA\u5929\u4E0B\u5348\u7684\u592A\u9633\u5F88\u6E29\u6696\u3002";
   Options opt{};
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
 
   const auto glyph = [&](size_t i) {
     return std::string_view{reinterpret_cast<const char*>(kData.data()) + i * 3,
@@ -444,7 +445,7 @@ TEST_P(TextTokenizerTest, crlf_merges_wb3) {
     .accept = Options::Accept::Any,
     .convert = irs::Case::None,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   const AnalyzerTokens expected{
     {"line1", 0, 5, 0}, {"\r\n", 5, 7, 1}, {"line2", 7, 12, 2}};
   AssertStream(stream.get(), "line1\r\nline2", expected);
@@ -453,12 +454,12 @@ TEST_P(TextTokenizerTest, crlf_merges_wb3) {
 TEST_P(TextTokenizerTest, simple_case_semantics) {
   {
     Options opt{};
-    auto stream = TextTokenizer::Make(std::move(opt));
+    auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
     AssertStream(stream.get(), "\xC4\xB0", {{"i", 0, 2, 0}});
   }
   {
     Options opt{};
-    auto stream = TextTokenizer::Make(std::move(opt));
+    auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
     AssertStream(stream.get(), "\xCE\x9F\xCE\x94\xCE\x9F\xCE\xA3",
                  {{"\xCE\xBF\xCE\xB4\xCE\xBF\xCF\x83", 0, 8, 0}});
   }
@@ -466,7 +467,7 @@ TEST_P(TextTokenizerTest, simple_case_semantics) {
     Options opt{
       .convert = irs::Case::Upper,
     };
-    auto stream = TextTokenizer::Make(std::move(opt));
+    auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
     AssertStream(stream.get(),
                  "stra\xC3\x9F"
                  "e",
@@ -476,12 +477,12 @@ TEST_P(TextTokenizerTest, simple_case_semantics) {
   }
   {
     Options opt{};
-    auto stream = TextTokenizer::Make(std::move(opt));
+    auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
     AssertStream(stream.get(), "\xC8\xBAx", {{"\xE2\xB1\xA5x", 0, 3, 0}});
   }
   {
     Options opt{};
-    auto stream = TextTokenizer::Make(std::move(opt));
+    auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
     AssertStream(stream.get(), "\xE4\xBB\x8A\xE5\xA4\xA9",
                  {{"\xE4\xBB\x8A", 0, 3, 0}, {"\xE5\xA4\xA9", 3, 6, 1}});
   }
@@ -489,7 +490,7 @@ TEST_P(TextTokenizerTest, simple_case_semantics) {
 
 TEST_P(TextTokenizerTest, mixed_value_run_switching) {
   Options opt{};
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   const AnalyzerTokens expected{{"caf\xC3\xA9", 0, 5, 0},
                                 {"men\xC3\xBA", 6, 11, 1},
                                 {"society", 12, 19, 2},
@@ -502,7 +503,7 @@ TEST_P(TextTokenizerTest, non_ascii_alpha_accept) {
     .accept = Options::Accept::Alpha,
     .convert = irs::Case::None,
   };
-  auto stream = TextTokenizer::Make(std::move(opt));
+  auto stream = TextTokenizer::Make(std::move(opt), tests::MakeCtx());
   const AnalyzerTokens expected{
     {"\xE5\x8C\x97", 0, 3, 0}, {"\xE4\xBA\xAC", 3, 6, 1}, {"x", 7, 8, 2}};
   AssertStream(stream.get(), "\xE5\x8C\x97\xE4\xBA\xAC x", expected);
@@ -511,17 +512,19 @@ TEST_P(TextTokenizerTest, non_ascii_alpha_accept) {
 TEST_P(TextTokenizerTest, malformed_bytes_are_not_letters) {
   for (const auto accept :
        {Options::Accept::Alpha, Options::Accept::AlphaNumeric}) {
-    auto stream = TextTokenizer::Make(Options{
-      .accept = accept,
-      .convert = irs::Case::None,
-    });
+    auto stream = TextTokenizer::Make(
+      Options{
+        .accept = accept,
+        .convert = irs::Case::None,
+      },
+      tests::MakeCtx());
     const AnalyzerTokens expected{{"x", 2, 3, 0}, {"y", 6, 7, 1}};
     AssertStream(stream.get(), "\xFF x \x80 y \xC3", expected);
   }
 }
 
 TEST(TextTokenizerTest, make_empty_object) {
-  auto stream = TextTokenizer::Make(Options{});
+  auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"test", 0, 4, 0}, {"retest", 7, 13, 1}};
   std::string data = "Test - ReTeSt";
@@ -529,7 +532,8 @@ TEST(TextTokenizerTest, make_empty_object) {
 }
 
 TEST(TextTokenizerTest, make_lowercase) {
-  auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Lower});
+  auto stream =
+    TextTokenizer::Make(Options{.convert = irs::Case::Lower}, tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"test", 0, 4, 0}, {"retest", 7, 13, 1}};
   std::string data = "Test - ReTeSt";
@@ -537,7 +541,8 @@ TEST(TextTokenizerTest, make_lowercase) {
 }
 
 TEST(TextTokenizerTest, make_nonecase) {
-  auto stream = TextTokenizer::Make(Options{.convert = irs::Case::None});
+  auto stream =
+    TextTokenizer::Make(Options{.convert = irs::Case::None}, tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"Test", 0, 4, 0}, {"ReTeSt", 7, 13, 1}};
   std::string data = "Test - ReTeSt";
@@ -545,7 +550,8 @@ TEST(TextTokenizerTest, make_nonecase) {
 }
 
 TEST(TextTokenizerTest, make_uppercase) {
-  auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Upper});
+  auto stream =
+    TextTokenizer::Make(Options{.convert = irs::Case::Upper}, tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"TEST", 0, 4, 0}, {"RETEST", 7, 13, 1}};
   std::string data = "Test - ReTeSt";
@@ -553,10 +559,12 @@ TEST(TextTokenizerTest, make_uppercase) {
 }
 
 TEST(TextTokenizerTest, make_uppercase_alphabreak) {
-  auto stream = TextTokenizer::Make(Options{
-    .accept = Options::Accept::Alpha,
-    .convert = irs::Case::Upper,
-  });
+  auto stream = TextTokenizer::Make(
+    Options{
+      .accept = Options::Accept::Alpha,
+      .convert = irs::Case::Upper,
+    },
+    tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"TEST", 0, 4, 0}, {"RETEST", 7, 13, 1}};
   std::string data = "Test - ReTeSt";
@@ -564,10 +572,12 @@ TEST(TextTokenizerTest, make_uppercase_alphabreak) {
 }
 
 TEST(TextTokenizerTest, make_uppercase_all_break) {
-  auto stream = TextTokenizer::Make(Options{
-    .accept = Options::Accept::Any,
-    .convert = irs::Case::Upper,
-  });
+  auto stream = TextTokenizer::Make(
+    Options{
+      .accept = Options::Accept::Any,
+      .convert = irs::Case::Upper,
+    },
+    tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"TEST", 0, 4, 0},
                                 {" ", 4, 5, 1},
@@ -579,10 +589,12 @@ TEST(TextTokenizerTest, make_uppercase_all_break) {
 }
 
 TEST(TextTokenizerTest, make_uppercase_graphic_break) {
-  auto stream = TextTokenizer::Make(Options{
-    .accept = Options::Accept::Graphic,
-    .convert = irs::Case::Upper,
-  });
+  auto stream = TextTokenizer::Make(
+    Options{
+      .accept = Options::Accept::Graphic,
+      .convert = irs::Case::Upper,
+    },
+    tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{
     {"TEST", 0, 4, 0}, {"-", 5, 6, 1}, {"RETEST", 7, 13, 2}};
@@ -591,10 +603,12 @@ TEST(TextTokenizerTest, make_uppercase_graphic_break) {
 }
 
 TEST(TextTokenizerTest, graphic_drops_unicode_spaces) {
-  auto stream = TextTokenizer::Make(Options{
-    .accept = Options::Accept::Graphic,
-    .convert = irs::Case::None,
-  });
+  auto stream = TextTokenizer::Make(
+    Options{
+      .accept = Options::Accept::Graphic,
+      .convert = irs::Case::None,
+    },
+    tests::MakeCtx());
   ASSERT_TRUE(stream);
   const AnalyzerTokens expected{{"a", 0, 1, 0}, {"b", 4, 5, 1}, {"c", 8, 9, 2}};
   std::string data =
@@ -614,7 +628,7 @@ TEST(TextTokenizerTest, graphic_drops_unicode_spaces) {
 // happy-path enum-driven `make_*` cases above.
 TEST(TextTokenizerTest, make_default_smoke) {
   // Default-initialized Options must produce a usable analyzer.
-  auto stream = TextTokenizer::Make(Options{});
+  auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
 }
 
@@ -659,8 +673,8 @@ TEST_P(TextTokenizerTest, native_fills_match_pull) {
     for (const auto convert :
          {irs::Case::None, irs::Case::Lower, irs::Case::Upper}) {
       Options opts{.accept = accept, .convert = convert};
-      auto pull_stream = TextTokenizer::Make(Options{opts});
-      auto fill_stream = TextTokenizer::Make(Options{opts});
+      auto pull_stream = TextTokenizer::Make(Options{opts}, tests::MakeCtx());
+      auto fill_stream = TextTokenizer::Make(Options{opts}, tests::MakeCtx());
       for (const auto& v : values) {
         SCOPED_TRACE(testing::Message()
                      << "accept=" << int(accept) << " convert=" << int(convert)
@@ -701,7 +715,7 @@ TEST_P(TextTokenizerTest, native_fills_match_pull) {
 }
 
 TEST_P(TextTokenizerTest, column_fill_runs) {
-  auto stream = TextTokenizer::Make(Options{});
+  auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
   auto* analyzer = dynamic_cast<irs::analysis::Tokenizer*>(stream.get());
   ASSERT_NE(nullptr, analyzer);
 
@@ -759,7 +773,7 @@ TEST_P(TextTokenizerTest, column_fill_runs) {
 namespace {
 
 void AssertAsciiMatchesUnicode(const Options& opts, std::string_view value) {
-  auto stream = TextTokenizer::Make(Options{opts});
+  auto stream = TextTokenizer::Make(Options{opts}, tests::MakeCtx());
   tests::AssertAsciiMatchesUnicode(*stream, value);
 }
 
@@ -899,8 +913,8 @@ using ModeConvert = irs::Case;
 }  // namespace
 
 TEST(sentence_tokenizer_test, goldens) {
-  auto stream =
-    irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Sentence));
+  auto stream = irs::analysis::TextTokenizer::Make(
+    ModeOpts(ModeSeparate::Sentence), tests::MakeCtx());
   ASSERT_TRUE(stream->Traits().offsets);
   {
     const auto tokens =
@@ -945,7 +959,7 @@ TEST(sentence_tokenizer_test, goldens) {
 
 TEST(sentence_tokenizer_test, case_conversion) {
   auto stream = irs::analysis::TextTokenizer::Make(
-    ModeOpts(ModeSeparate::Sentence, ModeConvert::Lower));
+    ModeOpts(ModeSeparate::Sentence, ModeConvert::Lower), tests::MakeCtx());
   const auto tokens = tests::Analyze(*stream, "Hello World. CAF\xC3\x89 Time!");
   ASSERT_TRUE(tokens.has_value());
   ASSERT_EQ(2, tokens->size());
@@ -954,8 +968,8 @@ TEST(sentence_tokenizer_test, case_conversion) {
 }
 
 TEST(line_tokenizer_test, goldens) {
-  auto stream =
-    irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Line));
+  auto stream = irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Line),
+                                                   tests::MakeCtx());
   {
     const auto tokens =
       tests::Analyze(*stream, "first line\r\nsecond line\nthird");
@@ -985,8 +999,8 @@ TEST(line_tokenizer_test, goldens) {
 }
 
 TEST(paragraph_tokenizer_test, goldens) {
-  auto stream =
-    irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Paragraph));
+  auto stream = irs::analysis::TextTokenizer::Make(
+    ModeOpts(ModeSeparate::Paragraph), tests::MakeCtx());
   {
     const auto tokens = tests::Analyze(
       *stream, "para one line1\npara one line2\n\npara two\n\n\n\npara three");
@@ -1020,8 +1034,8 @@ TEST(paragraph_tokenizer_test, goldens) {
 }
 
 TEST(paragraph_tokenizer_test, spaced_blank_line_is_not_a_boundary) {
-  auto stream =
-    irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Paragraph));
+  auto stream = irs::analysis::TextTokenizer::Make(
+    ModeOpts(ModeSeparate::Paragraph), tests::MakeCtx());
   const auto tokens = tests::Analyze(*stream, "a\n \nb");
   ASSERT_TRUE(tokens.has_value());
   ASSERT_EQ(1, tokens->size());
@@ -1039,7 +1053,8 @@ TEST(sentence_tokenizer_test, native_fills_match_pull) {
         ModeSeparate::Grapheme}) {
     SCOPED_TRACE(testing::Message()
                  << "separate=" << static_cast<int>(separate));
-    auto stream = irs::analysis::TextTokenizer::Make(ModeOpts(separate));
+    auto stream =
+      irs::analysis::TextTokenizer::Make(ModeOpts(separate), tests::MakeCtx());
     for (const auto& value : values) {
       const auto pulled = tests::Analyze(*stream, value);
       ASSERT_TRUE(pulled.has_value());
@@ -1065,7 +1080,7 @@ TEST(sentence_tokenizer_test, native_fills_match_pull) {
 }
 
 TEST(SegmentationTextAdoptedTest, number_grouping) {
-  auto stream = TextTokenizer::Make(Options{});
+  auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
   const auto tokens = tests::Analyze(*stream, "1,24 prosenttia");
   ASSERT_TRUE(tokens.has_value());
   const std::vector<tests::AnalyzerToken> expected{{"1,24", 1, 0, 4},
@@ -1074,7 +1089,7 @@ TEST(SegmentationTextAdoptedTest, number_grouping) {
 }
 
 TEST(SegmentationTextAdoptedTest, whitespace_word_stream) {
-  auto stream = TextTokenizer::Make(Options{});
+  auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
   const auto tokens = tests::Analyze(
     *stream,
     " A  hErd of   quIck brown  foXes ran    and Jumped over  a     "
@@ -1092,21 +1107,24 @@ TEST(SegmentationTextAdoptedTest, whitespace_word_stream) {
 TEST(SegmentationTextAdoptedTest, case_modes) {
   const std::string_view data = "A qUiCk brOwn FoX";
   {
-    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Lower});
+    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Lower},
+                                      tests::MakeCtx());
     const auto tokens = tests::AnalyzeTerms(*stream, data);
     ASSERT_TRUE(tokens.has_value());
     const std::vector<std::string> expected{"a", "quick", "brown", "fox"};
     ASSERT_EQ(expected, *tokens);
   }
   {
-    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Upper});
+    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::Upper},
+                                      tests::MakeCtx());
     const auto tokens = tests::AnalyzeTerms(*stream, data);
     ASSERT_TRUE(tokens.has_value());
     const std::vector<std::string> expected{"A", "QUICK", "BROWN", "FOX"};
     ASSERT_EQ(expected, *tokens);
   }
   {
-    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::None});
+    auto stream = TextTokenizer::Make(Options{.convert = irs::Case::None},
+                                      tests::MakeCtx());
     const auto tokens = tests::AnalyzeTerms(*stream, data);
     ASSERT_TRUE(tokens.has_value());
     const std::vector<std::string> expected{"A", "qUiCk", "brOwn", "FoX"};
@@ -1122,14 +1140,16 @@ TEST(SegmentationTextAdoptedTest, russian_stream_both_engines) {
     {"ходил", 4, 29, 39},   {"к", 5, 40, 42},      {"медвежонку", 6, 43, 63},
     {"считать", 7, 64, 78}, {"звезды", 8, 79, 91}};
   {
-    auto stream = TextTokenizer::Make(Options{});
+    auto stream = TextTokenizer::Make(Options{}, tests::MakeCtx());
     const auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
     ASSERT_EQ(expected, *tokens);
   }
   {
-    auto stream = IcuTextTokenizer::Make(IcuTextTokenizer::Options{
-      .locale = duckdb::text::Locale::FromName("ru_RU")});
+    auto stream = IcuTextTokenizer::Make(
+      IcuTextTokenizer::Options{.locale =
+                                  duckdb::text::Locale::FromName("ru_RU")},
+      tests::MakeCtx());
     const auto tokens = tests::Analyze(*stream, data);
     ASSERT_TRUE(tokens.has_value());
     ASSERT_EQ(expected, *tokens);
@@ -1137,8 +1157,10 @@ TEST(SegmentationTextAdoptedTest, russian_stream_both_engines) {
 }
 
 TEST(IcuTextTokenizerTest, cjk_dictionary_words) {
-  auto stream = IcuTextTokenizer::Make(IcuTextTokenizer::Options{
-    .locale = duckdb::text::Locale::FromName("en_US.UTF-8")});
+  auto stream = IcuTextTokenizer::Make(
+    IcuTextTokenizer::Options{.locale =
+                                duckdb::text::Locale::FromName("en_US.UTF-8")},
+    tests::MakeCtx());
   {
     const auto tokens = tests::AnalyzeTerms(*stream, "中文测试");
     ASSERT_TRUE(tokens.has_value());
@@ -1167,7 +1189,7 @@ TEST(IcuTextTokenizerTest, ascii_fast_path_matches_icu_for_every_accept) {
     IcuTextTokenizer::Options opts;
     opts.locale = duckdb::text::Locale::FromName("en_US.UTF-8");
     opts.accept = accept;
-    auto stream = IcuTextTokenizer::Make(opts);
+    auto stream = IcuTextTokenizer::Make(opts, tests::MakeCtx());
     for (const std::string_view value :
          {"Test - ReTeSt", "a, b; c!", "x-y_z 12.5 (q)"}) {
       tests::AssertAsciiMatchesUnicode(*stream, value);
@@ -1236,7 +1258,8 @@ TEST(IcuTextTokenizerTest, ascii_words_follow_the_locale_rules) {
   constexpr std::string_view kText = "abc:def x.y a_b 12,5 kalle:s bil 3:4";
   for (const char* locale : {"en_US", "de_DE", "sv", "fi", "en_US_POSIX"}) {
     SCOPED_TRACE(locale);
-    auto stream = IcuTextTokenizer::Make(IcuOptions(locale, IcuMode::Word));
+    auto stream = IcuTextTokenizer::Make(IcuOptions(locale, IcuMode::Word),
+                                         tests::MakeCtx());
     const auto tokens = tests::Analyze(*stream, kText);
     ASSERT_TRUE(tokens.has_value());
     ASSERT_EQ(
@@ -1259,7 +1282,8 @@ TEST(IcuTextTokenizerTest, offsets_match_icu_across_scripts_and_modes) {
     "a",
     ""};
   for (const auto mode : {IcuMode::Word, IcuMode::WordAny, IcuMode::Sentence}) {
-    auto stream = IcuTextTokenizer::Make(IcuOptions("en_US", mode));
+    auto stream =
+      IcuTextTokenizer::Make(IcuOptions("en_US", mode), tests::MakeCtx());
     for (const auto value : values) {
       SCOPED_TRACE(testing::Message()
                    << "mode=" << static_cast<int>(mode) << " value=" << value);
@@ -1286,28 +1310,34 @@ TEST(IcuTextTokenizerTest, repeated_fills_match_fresh_instances) {
                                                 "\xE2\x82",
                                                 "tail"};
   for (const auto mode : {IcuMode::Word, IcuMode::Sentence}) {
-    auto reused = IcuTextTokenizer::Make(IcuOptions("en_US", mode));
+    auto reused =
+      IcuTextTokenizer::Make(IcuOptions("en_US", mode), tests::MakeCtx());
     for (const auto value : values) {
       SCOPED_TRACE(testing::Message()
                    << "mode=" << static_cast<int>(mode) << " value=" << value);
-      auto fresh = IcuTextTokenizer::Make(IcuOptions("en_US", mode));
+      auto fresh =
+        IcuTextTokenizer::Make(IcuOptions("en_US", mode), tests::MakeCtx());
       EXPECT_EQ(tests::Analyze(*fresh, value), tests::Analyze(*reused, value));
     }
   }
 }
 
 TEST(IcuTextTokenizerTest, locale_required) {
-  ASSERT_THROW(IcuTextTokenizer::Make({}), irs::SqlException);
-  ASSERT_THROW(IcuTextTokenizer::Make(IcuTextTokenizer::Options{
-                 .separate = IcuTextTokenizer::Options::Separate::Sentence}),
+  ASSERT_THROW(IcuTextTokenizer::Make({}, tests::MakeCtx()), irs::SqlException);
+  ASSERT_THROW(IcuTextTokenizer::Make(
+                 IcuTextTokenizer::Options{
+                   .separate = IcuTextTokenizer::Options::Separate::Sentence},
+                 tests::MakeCtx()),
                irs::SqlException);
-  ASSERT_NE(nullptr, IcuTextTokenizer::Make(IcuTextTokenizer::Options{
-                       .locale = duckdb::text::Locale::FromName("de_DE")}));
+  ASSERT_NE(nullptr, IcuTextTokenizer::Make(
+                       IcuTextTokenizer::Options{
+                         .locale = duckdb::text::Locale::FromName("de_DE")},
+                       tests::MakeCtx()));
 }
 
 TEST(grapheme_tokenizer_test, goldens) {
-  auto stream =
-    irs::analysis::TextTokenizer::Make(ModeOpts(ModeSeparate::Grapheme));
+  auto stream = irs::analysis::TextTokenizer::Make(
+    ModeOpts(ModeSeparate::Grapheme), tests::MakeCtx());
   ASSERT_TRUE(stream->Traits().offsets);
   {
     const auto tokens = tests::Analyze(*stream, "ab c\r\nd");
@@ -1339,7 +1369,7 @@ TEST(grapheme_tokenizer_test, goldens) {
 
 TEST(grapheme_tokenizer_test, case_conversion) {
   auto stream = irs::analysis::TextTokenizer::Make(
-    ModeOpts(ModeSeparate::Grapheme, ModeConvert::Lower));
+    ModeOpts(ModeSeparate::Grapheme, ModeConvert::Lower), tests::MakeCtx());
   const auto tokens = tests::Analyze(*stream, "\xC3\x89Z");
   ASSERT_TRUE(tokens.has_value());
   const std::vector<tests::AnalyzerToken> expected{{"\xC3\xA9", 1, 0, 2},
@@ -1350,7 +1380,8 @@ TEST(grapheme_tokenizer_test, case_conversion) {
 TEST(grapheme_tokenizer_test, graphic_drops_spaces) {
   using Opts = irs::analysis::TextTokenizer::Options;
   auto stream = irs::analysis::TextTokenizer::Make(
-    {.separate = Opts::Separate::Grapheme, .accept = Opts::Accept::Graphic});
+    {.separate = Opts::Separate::Grapheme, .accept = Opts::Accept::Graphic},
+    tests::MakeCtx());
   {
     const auto tokens = tests::Analyze(*stream,
                                        "a\xE3\x80\x80"

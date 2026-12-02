@@ -1,0 +1,70 @@
+statement ok
+SET SESSION default_order = 'desc';
+
+
+statement ok
+SET SESSION default_null_order = 'nulls_first';
+
+
+statement ok
+RESET ALL;
+
+
+query
+SELECT x FROM (VALUES (1), (NULL), (2)) t(x) ORDER BY x;
+----
+x
+1
+2
+NULL
+
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+DISCARD ALL;
+
+
+query
+SELECT 'a' = 'A' AS same, current_setting('preserve_insertion_order') AS preserve;
+----
+same	preserve
+f	off
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET SESSION default_order = 'desc';
+
+
+statement ok
+RESET ALL;
+
+
+query
+SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x
+1
+2
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x
+1
+2

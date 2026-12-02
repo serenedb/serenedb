@@ -23,6 +23,7 @@
 
 #include <absl/flags/flag.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstring>
@@ -175,7 +176,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   const bool initialized =
     !duckdb::Path::IsRemote(directory) &&
     ::stat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
-      0;
+      0 &&
+    version.st_uid == ::geteuid();
   const auto create = [&](const std::string& path) {
     bool created = false;
     try {

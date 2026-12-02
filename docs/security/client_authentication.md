@@ -52,9 +52,9 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 <DocCallout type="tip" title="Forgot the superuser password?">
 
-Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of its rules file and start the server again: `pg_hba.conf` in the server directory, or the file the `--hba_config` flag names. Then connect with `psql -h 127.0.0.1 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and take the line out again: with `SET hba` or `RESET hba` for `pg_hba.conf`, by editing the `--hba_config` file otherwise. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
+Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of its rules file and start the server again: `pg_hba.conf` in the server directory, or the file the `--hba_config` flag names. Then connect with `psql -h 127.0.0.1 -p 7890 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and take the line out again: with `SET hba` or `RESET hba` for `pg_hba.conf`, by editing the `--hba_config` file otherwise. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
 
-The container image writes its rules file from `SERENEDB_HOST_AUTH_METHOD` at every start, so there start the container with `SERENEDB_HOST_AUTH_METHOD=trust`. That lets every connection in as any role, so keep the port unreachable from other hosts and containers until the container runs with its usual value again: for example, start it with `--network none` and connect with `docker exec <container> psql -h 127.0.0.1 -U postgres`. With the Helm chart, put the line first in the `config.hba` value and restore the value afterwards.
+The container image writes its rules file from `SERENEDB_HOST_AUTH_METHOD` at every start, so there start the container with `SERENEDB_HOST_AUTH_METHOD=trust`. That lets every connection in as any role, so keep the port unreachable from other hosts and containers until the container runs with its usual value again: for example, start it with `--network none` and connect with `docker exec <container> psql -h 127.0.0.1 -p 7890 -U postgres`. With the Helm chart, put the line first in the `config.hba` value and restore the value afterwards.
 
 </DocCallout>
 

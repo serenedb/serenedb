@@ -20,7 +20,7 @@ The model in one picture:
 A freshly initialized server has exactly one role: the superuser `postgres`, with no password. While it has none, it is trusted on local connections, so on the machine that runs `serened` this works immediately:
 
 ```sh
-psql -h 127.0.0.1 -U postgres
+psql -h 127.0.0.1 -p 7890 -U postgres
 ```
 
 Remote connections are different: a role without a password can never log in over the network. To reach the server remotely, give the superuser a password first — either interactively over a local connection:

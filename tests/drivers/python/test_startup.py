@@ -260,6 +260,23 @@ def test_a_directory_every_user_can_write_stops_the_start(
 
 
 @pytest.mark.faults
+@pytest.mark.skipif(os.geteuid() == 0, reason="root owns the planted file")
+def test_a_planted_pg_version_does_not_count_as_a_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o777)
+    datadir.chmod(0o777)
+    (datadir / "PG_VERSION").symlink_to("/")
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == 1, server.output()
+    finally:
+        server.stop()
+    assert "which every user can write to, private to the server's user" in \
+        server.output(), server.output()
+
+
+@pytest.mark.faults
 def test_a_server_already_in_a_directory_every_user_can_write_starts(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"

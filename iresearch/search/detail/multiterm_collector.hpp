@@ -50,7 +50,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     : FieldPrepareCollector{scorer, stats, threads, 0, false},
       _account{stats.Allocator()},
       _slot{StatsSlot(scorer)},
-      _threads{threads, std::piecewise_construct,
+      _threads{_account, threads, std::piecewise_construct,
                [&](size_t) { return std::tuple{_account}; }} {}
 
   const byte_type* Collect(uint32_t thread, bytes_view term,
@@ -140,7 +140,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                         uint32_t threads)
     : FieldPrepareCollector{scorer, stats, threads},
       _account{stats.Allocator()},
-      _threads{threads, std::piecewise_construct,
+      _threads{_account, threads, std::piecewise_construct,
                [&](size_t) { return std::tuple{_account}; }} {}
 
   void Collect(uint32_t thread, bytes_view term, const PostingMeta& meta) {
@@ -233,9 +233,10 @@ inline PrepareCollector::ptr MakeMultiTermCollector(const Scorer* scorer,
                                                     StatsArena& stats,
                                                     uint32_t threads) {
   if (!ScoresPerDoc(scorer)) {
-    return std::make_unique<AllCollector>(scorer, stats);
+    return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
   }
-  return std::make_unique<MultiTermCollector>(scorer, stats, threads);
+  return MakeTrackedUnique<MultiTermCollector>(stats.Allocator(), scorer, stats,
+                                               threads);
 }
 
 }  // namespace irs

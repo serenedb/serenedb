@@ -20,13 +20,11 @@
 
 #pragma once
 
-#include <deque>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/idx_footer.hpp"
@@ -38,7 +36,7 @@
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -96,15 +94,17 @@ class SegmentIndex final {
   term_dict::Separators _separators{Allocator()};
   PostingsReader _postings;
   SegmentNorms _norms;
-  std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
-  std::deque<PieceTermReader> _pieces;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, FieldDicts> _by_id;
-  std::vector<field_id> _ids;
+  TrackedVector<term_dict::TermReaderImpl> _keyed{Allocator()};
+  TrackedDeque<term_dict::SingleTermReader> _singles{Allocator()};
+  TrackedDeque<PieceTermReader> _pieces{Allocator()};
+  TrackedVector<const TermReader*> _dicts{Allocator()};
+  containers::TrackedFlatHashMap<field_id, FieldDicts> _by_id{Allocator()};
+  TrackedVector<field_id> _ids{Allocator()};
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::TrackedFlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw{
+    Allocator()};
+  containers::TrackedFlatHashMap<field_id, std::unique_ptr<CentroidsTree>>
+    _centroids{Allocator()};
 #endif
 };
 

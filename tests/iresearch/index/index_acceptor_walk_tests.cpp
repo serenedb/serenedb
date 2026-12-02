@@ -132,7 +132,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
         const auto expected = BruteForce(acceptor, *field);
-        auto walk = field->iterator(acceptor);
+        auto walk = field->iterator(acceptor, TestAlloc());
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, expect_payload);
       }
@@ -153,16 +153,16 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
         std::vector<irs::bstring> walked;
-        for (auto it = field->iterator(acceptor); it->next();) {
+        for (auto it = field->iterator(acceptor, TestAlloc()); it->next();) {
           walked.emplace_back(it->value());
         }
         std::vector<irs::bstring> sourced;
-        for (auto it = source.Iterator(*field); it->next();) {
+        for (auto it = source.Iterator(*field, TestAlloc()); it->next();) {
           sourced.emplace_back(it->value());
         }
         EXPECT_EQ(walked, sourced);
-        auto walk = field->iterator(acceptor);
-        auto seek = source.Iterator(*field);
+        auto walk = field->iterator(acceptor, TestAlloc());
+        auto seek = source.Iterator(*field, TestAlloc());
         for (auto it = field->iterator(); it->next();) {
           const auto term = it->value();
           EXPECT_EQ(acceptor.Matches(term), predicate->Accepts(term));
@@ -292,7 +292,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
 
         auto expected_terms = field->iterator();
         ASSERT_NE(nullptr, expected_terms);
-        auto actual_terms = field->iterator(acceptor);
+        auto actual_terms = field->iterator(acceptor, TestAlloc());
         ASSERT_NE(nullptr, actual_terms);
 
         while (expected_terms->next()) {
@@ -423,7 +423,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             EXPECT_TRUE(a.Matches(term, payload));
             EXPECT_EQ(distance, payload);
           }
-          auto walk = field->iterator(a);
+          auto walk = field->iterator(a, TestAlloc());
           ASSERT_NE(nullptr, walk);
           AssertSameWalk(expected, *walk, true);
         };
@@ -470,7 +470,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             EXPECT_TRUE(a.Matches(term, payload));
             EXPECT_EQ(distance, payload);
           }
-          auto walk = field->iterator(a);
+          auto walk = field->iterator(a, TestAlloc());
           ASSERT_NE(nullptr, walk);
           AssertSameWalk(expected, *walk, true);
         };
@@ -564,7 +564,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           }
         }
         std::vector<irs::bstring> walked;
-        auto walk = field->iterator(acceptor);
+        auto walk = field->iterator(acceptor, TestAlloc());
         ASSERT_NE(nullptr, walk);
         while (walk->next()) {
           if (const auto term = walk->value(); covers(term)) {
@@ -634,7 +634,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
       if (!field) {
         continue;
       }
-      auto walk = field->iterator(*dfa);
+      auto walk = field->iterator(*dfa, TestAlloc());
       ASSERT_NE(nullptr, walk);
       const auto* payload = irs::get<irs::PayAttr>(*walk);
       ASSERT_NE(nullptr, payload);
@@ -744,8 +744,8 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
           if (!field) {
             continue;
           }
-          auto bounded_walk = field->iterator(bounded);
-          auto unbounded_walk = field->iterator(unbounded);
+          auto bounded_walk = field->iterator(bounded, TestAlloc());
+          auto unbounded_walk = field->iterator(unbounded, TestAlloc());
           ASSERT_NE(nullptr, bounded_walk);
           ASSERT_NE(nullptr, unbounded_walk);
           while (unbounded_walk->next()) {
@@ -912,7 +912,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
                               irs::ViewCast<irs::byte_type>(kResidual)));
       ASSERT_TRUE(source->ok());
 
-      auto walk = source->Iterator(*field);
+      auto walk = source->Iterator(*field, TestAlloc());
       ASSERT_NE(nullptr, walk);
       AssertSameWalk(expected, *walk, false);
 
@@ -972,7 +972,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
           irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
-        auto walk = source->Iterator(*field);
+        auto walk = source->Iterator(*field, TestAlloc());
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
       }
@@ -985,7 +985,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
           irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
-        auto walk = source->Iterator(*field);
+        auto walk = source->Iterator(*field, TestAlloc());
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
       }
@@ -1125,14 +1125,14 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
           continue;
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
-        auto walk = field->iterator(*fuzzy);
+        auto walk = field->iterator(*fuzzy, TestAlloc());
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
         ASSERT_NE(nullptr, walk_payload);
         while (walk->next()) {
           walked.emplace_back(walk->value(), walk_payload->value[0]);
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> sourced;
-        auto it = source->Iterator(*field);
+        auto it = source->Iterator(*field, TestAlloc());
         const auto* payload = irs::get<irs::PayAttr>(*it);
         ASSERT_NE(nullptr, payload);
         while (it->next()) {
@@ -1188,14 +1188,14 @@ TEST_P(AcceptorWalkIndexTestCase,
           continue;
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
-        auto walk = field->iterator(acceptor);
+        auto walk = field->iterator(acceptor, TestAlloc());
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
         ASSERT_NE(nullptr, walk_payload);
         while (walk->next()) {
           walked.emplace_back(walk->value(), walk_payload->value[0]);
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> sourced;
-        auto it = source->Iterator(*field);
+        auto it = source->Iterator(*field, TestAlloc());
         const auto* payload = irs::get<irs::PayAttr>(*it);
         ASSERT_NE(nullptr, payload);
         while (it->next()) {
@@ -1420,7 +1420,7 @@ TEST(empty_term_reader_test, prefix_walk_is_empty) {
     std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("abc"sv))};
-  const auto walk = reader.iterator(acceptor);
+  const auto walk = reader.iterator(acceptor, TestAlloc());
   ASSERT_NE(nullptr, walk);
   ASSERT_FALSE(walk->next());
 }

@@ -100,7 +100,8 @@ constexpr bool IsRegexpMeta(byte_type c) noexcept {
 // is an RE2 feature that must go through the full automaton path.
 constexpr bool IsSimpleEscape(byte_type c) noexcept { return IsRegexpMeta(c); }
 
-inline void AppendRune(bstring& out, re2::Rune rune, bool latin1) {
+template<typename String>
+void AppendRune(String& out, re2::Rune rune, bool latin1) {
   if (latin1) {
     out += static_cast<byte_type>(rune);
     return;

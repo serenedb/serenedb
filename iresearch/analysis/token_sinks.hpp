@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/storage/arena_allocator.hpp>
@@ -206,9 +208,8 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
 class ValueAnalyzer {
  public:
-  explicit ValueAnalyzer(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
-    : _writer{alloc} {}
+  explicit ValueAnalyzer(TrackedAllocator<> alloc)
+    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
 
   template<typename Consumer>
   IRS_FORCE_INLINE bool Analyze(analysis::Tokenizer& tokenizer,
@@ -219,6 +220,7 @@ class ValueAnalyzer {
       store = &out;
     }
     _writer.Bind(out, store);
+    absl::Cleanup discard = [&] { _writer.Discard(); };
     out.Prepare(value);
     const FillCtx ctx{Consumer::kLayout, traits};
     bool ok;
@@ -228,25 +230,25 @@ class ValueAnalyzer {
       ok = tokenizer.Fill(value, _writer, ctx);
     }
     if (!ok) [[unlikely]] {
-      _writer.Discard();
       out.Discard();
       return false;
     }
     _writer.Finish();
+    std::move(discard).Cancel();
     return true;
   }
 
   size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
 
  private:
+  duckdb::Allocator _allocator;
   TokenSink _writer;
 };
 
 class ScanAnalyzer {
  public:
-  explicit ScanAnalyzer(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
-    : _writer{alloc} {}
+  explicit ScanAnalyzer(TrackedAllocator<> alloc)
+    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
 
   const TokenBatch& Batch() const noexcept { return _writer.Batch(); }
 
@@ -255,18 +257,20 @@ class ScanAnalyzer {
                              duckdb::string_t value, Consumer& out) {
     static_assert(Consumer::kLayout == TokenLayout::TermsPos);
     _writer.Bind(out, nullptr);
+    absl::Cleanup discard = [&] { _writer.Discard(); };
     out.Prepare(value);
     _writer.BeginScan();
     if (!tokenizer.Scan(value, _writer, {})) [[unlikely]] {
-      _writer.Discard();
       out.Discard();
       return false;
     }
     _writer.Finish();
+    std::move(discard).Cancel();
     return true;
   }
 
  private:
+  duckdb::Allocator _allocator;
   ScanSink _writer;
 };
 

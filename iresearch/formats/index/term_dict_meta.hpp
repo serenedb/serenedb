@@ -29,6 +29,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::term_dict {
@@ -51,6 +52,9 @@ struct IvfHead {
 };
 
 struct FieldHead {
+  explicit FieldHead(TrackedAllocator<> alloc)
+    : min{alloc}, max{alloc}, record{alloc}, fsst_table{alloc}, levels{alloc} {}
+
   field_id id = field_limits::invalid();
   DictLayout layout = DictLayout::String;
   DictMember member = DictMember::Strings;
@@ -58,19 +62,19 @@ struct FieldHead {
   uint64_t term_count = 0;
   uint64_t doc_count = 0;
   uint32_t width = 0;
-  std::string min;
-  std::string max;
-  std::string record;
+  TrackedString min;
+  TrackedString max;
+  TrackedString record;
   uint32_t first_block = 0;
   uint32_t first_entry = 0;
   uint32_t first_record = 0;
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
-  std::string fsst_table;
+  TrackedString fsst_table;
   Section index;
   TextHead text;
   std::optional<IvfHead> ivf;
-  std::vector<FieldHead> levels;
+  TrackedVector<FieldHead> levels;
   bool single_valued = false;
 };
 
@@ -80,18 +84,21 @@ struct SpanningBlock {
 };
 
 struct TermsMeta {
+  explicit TermsMeta(TrackedAllocator<> alloc) : spans{alloc}, fields{alloc} {}
+
   uint32_t blocks = 0;
   uint64_t first_page = 0;
-  std::vector<SpanningBlock> spans;
+  TrackedVector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
-  std::vector<FieldHead> fields;
+  TrackedVector<FieldHead> fields;
   Section separators;
   uint32_t ordinal_bytes = 1;
 };
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size,
+                    TrackedAllocator<> alloc);
 
 bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept;
 

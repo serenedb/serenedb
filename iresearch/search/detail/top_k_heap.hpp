@@ -29,17 +29,21 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 template<typename T, typename Less = std::less<T>>
 class TopKHeap : private util::Noncopyable {
  public:
-  explicit TopKHeap(size_t capacity, Less less = {})
-    : _less{std::move(less)}, _capacity{capacity} {
+  explicit TopKHeap(size_t capacity, TrackedAllocator<> alloc, Less less = {})
+    : _less{std::move(less)}, _items{alloc}, _capacity{capacity} {
     _items.reserve(2 * capacity);
   }
 
+  TrackedAllocator<> Allocator() const noexcept {
+    return _items.get_allocator();
+  }
   size_t Capacity() const noexcept { return _capacity; }
   size_t Size() const noexcept { return _items.size(); }
   bool Empty() const noexcept { return _items.empty(); }
@@ -76,7 +80,7 @@ class TopKHeap : private util::Noncopyable {
     other.Clear();
   }
 
-  std::vector<T>& Finalize() {
+  TrackedVector<T>& Finalize() {
     Trim();
     return _items;
   }
@@ -99,7 +103,7 @@ class TopKHeap : private util::Noncopyable {
   }
 
   [[no_unique_address]] Less _less;
-  std::vector<T> _items;
+  TrackedVector<T> _items;
   size_t _min_offset = std::numeric_limits<size_t>::max();
   size_t _capacity;
 };

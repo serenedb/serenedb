@@ -254,7 +254,7 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
   }
 
   {
-    irs::ValueAnalyzer analyzer;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
     irs::ValueTokens tokens{TestAlloc()};
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());

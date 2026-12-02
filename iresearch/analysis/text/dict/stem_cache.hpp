@@ -24,15 +24,34 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 struct sb_stemmer;
 
 namespace irs::analysis::dict {
+namespace detail {
+
+template<typename K, typename V>
+using StemLookup = containers::FlatHashMap<
+  std::conditional_t<std::is_same_v<K, TrackedString>, std::string, K>, V>;
+
+template<typename K, typename V>
+using StemTable =
+  containers::TrackedFlatHashMap<K, V, typename StemLookup<K, V>::hasher,
+                                 typename StemLookup<K, V>::key_equal>;
+
+}  // namespace detail
 
 class StemCache {
  public:
+  explicit StemCache(TrackedAllocator<> alloc)
+    : _stems{alloc}, _allocator{DuckAllocator(alloc)} {}
+
   IRS_FORCE_INLINE const duckdb::string_t* Find(
     const duckdb::string_t& word) const noexcept {
     return _stems.Find(word);
@@ -55,8 +74,9 @@ class StemCache {
                            std::string_view stem);
   void Compact();
 
-  StringMap<std::string, duckdb::string_t> _stems;
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  StringMap<TrackedString, duckdb::string_t, detail::StemTable> _stems;
+  duckdb::Allocator _allocator;
+  duckdb::ArenaAllocator _arena{_allocator};
 };
 
 std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,

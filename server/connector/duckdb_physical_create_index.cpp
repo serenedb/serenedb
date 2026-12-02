@@ -434,7 +434,7 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(
-    *lstate->search_trx,
+    ConnectionContext::Get(context.client).Memory(), *lstate->search_trx,
     [&gstate](irs::field_id id) { return gstate.tokenizers.Acquire(id); },
     IndexedColumnIds(*gstate.config), MakeEntryInfoProvider(*gstate.config),
     gstate.config->pk);

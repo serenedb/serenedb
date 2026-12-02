@@ -1292,6 +1292,39 @@ TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
 // No node ever fans out past max_fanout, so the root is bounded by it: a large
 // cap lets the root fan wide toward the leaf count (shallow), a small cap
 // square-roots the leaf count down over extra layers (deep).
+TEST(centroids_builder_test, build_assign_and_search_charge_their_accounts) {
+  constexpr uint32_t d = 8;
+  const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/4);
+  const auto base = TrackedMemory();
+  {
+    LocalBudget budget;
+    const TrackedAllocator<> alloc{budget};
+    auto builder = CentroidsBuilder::CreateFromSample(
+      TrackedVector<float>(data.begin(), data.end(), alloc), d,
+      VectorMetric::L2Sqr, {.posting_size = 4, .max_fanout = 8});
+    std::vector<float> reordered(data.begin(), data.end());
+    const auto assigned =
+      builder.AssignCentroids({reordered.data(), reordered.size()}, d);
+    EXPECT_EQ(&assigned.ids.get_allocator().Budget(), &budget);
+    EXPECT_EQ(&assigned.perm.get_allocator().Budget(), &budget);
+
+    duckdb::MemoryStream file;
+    const auto span = builder.Serialize(file);
+    const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
+    duckdb::InputFileReader in{*input};
+    in.Seek(span.offset);
+    const auto tree =
+      CentroidsTree::Deserialize(in, span.root_byte_size, alloc);
+    ASSERT_GE(tree.Levels(), 2u);
+    LocalBudget query_budget;
+    TrackedVector<uint32_t> ids{TrackedAllocator<>{query_budget}};
+    tree.Search({data.data(), d}, in, /*nprobe=*/4, ids, nullptr);
+    EXPECT_FALSE(ids.empty());
+    EXPECT_LT(base, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(centroids_builder_test, root_fanout_capped_at_max_fanout) {
   constexpr uint32_t d = 8;
   const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/4);

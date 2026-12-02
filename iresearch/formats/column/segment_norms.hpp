@@ -48,7 +48,7 @@ class SegmentNorms final {
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
   const NormColumnReader* Column(field_id id) const noexcept;
-  NormReader::ptr Reader(field_id id) const;
+  NormReader::ptr Reader(field_id id, TrackedAllocator<> alloc) const;
   NormReader::ptr Reader(PlanMemory& memory, field_id id) const;
 
  private:

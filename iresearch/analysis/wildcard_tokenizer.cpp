@@ -96,7 +96,8 @@ struct EncodeConsumer final : TokenConsumer {
 }  // namespace
 
 struct WildcardTokenizer::SubSink {
-  explicit SubSink(TrackedBstring& terms) : consumer{terms} {}
+  explicit SubSink(TrackedBstring& terms)
+    : consumer{terms}, analyzer{terms.get_allocator()} {}
 
   EncodeConsumer consumer;
   ValueAnalyzer analyzer;
@@ -106,7 +107,7 @@ WildcardTokenizer::~WildcardTokenizer() = default;
 
 std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
   if (!_sub_sink) {
-    _sub_sink = std::make_unique<SubSink>(_terms);
+    _sub_sink = MakeTrackedUnique<SubSink>(Scratch(), _terms);
   }
   return {traits.ascii};
 }

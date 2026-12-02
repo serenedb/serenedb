@@ -34,6 +34,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -108,7 +109,7 @@ struct GeoPlan {
   };
 
   Kind kind = Kind::Empty;
-  std::vector<std::string> terms;
+  TrackedVector<TrackedString> terms;
   GeoAcceptor acceptor;
 };
 

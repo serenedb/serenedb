@@ -774,7 +774,7 @@ void HnswQuery::RunFiltered(PlanMemory& memory, Dist& dist,
   }
 }
 
-void HnswQuery::PrepareDistance() const {
+void HnswQuery::PrepareDistance(TrackedAllocator<> alloc) const {
   _distance_prepared.Call([&] {
     std::span<const float> query = _query;
     if (_data->rotation) {
@@ -783,8 +783,8 @@ void HnswQuery::PrepareDistance() const {
       query = _panorama->rotated;
     }
     if (_data->stats) {
-      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(query)
-                           : QueryCodebook(_cache, *_data->stats, query);
+      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(alloc, query)
+                           : QueryCodebook(alloc, _cache, *_data->stats, query);
       SDB_ASSERT(_codebook);
     }
   });
@@ -884,7 +884,7 @@ memory::ArenaVector<ScoreDoc> HnswQuery::RunSearch(
     ScanColumn(memory, scratch);
     return CollectHits(scratch_arena, scratch.nearest, _segment);
   }
-  PrepareDistance();
+  PrepareDistance(memory.Allocator());
   WithHnswDist(memory, *_data, _query, _codebook, _panorama.get(), _metric, _d,
                _record_size, [&](auto& dist) {
                  if (_ef == 0) {

@@ -172,7 +172,7 @@ void BmScan(benchmark::State& state, std::string_view lhs, std::string_view rhs,
   uint64_t hits = 0;
   for (auto _ : state) {
     plan_memory.Rewind();
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{plan_memory.Allocator()};
     auto plan = query->PlanScored(
       {.memory = plan_memory, .scorer = kScorer, .fetcher = fetcher});
     for (auto window = irs::doc_limits::min(); window < end;

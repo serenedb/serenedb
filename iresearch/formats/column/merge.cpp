@@ -212,12 +212,12 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 
 }  // namespace
 
-std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+std::vector<TrackedUniquePtr<ColumnReader>> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options, TrackedAllocator<> alloc) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
-  std::vector<std::unique_ptr<ColumnReader>> columns;
+  std::vector<TrackedUniquePtr<ColumnReader>> columns;
   std::vector<HotColumnPart> parts(sources.size());
   for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
     for (size_t i = 0; i < sources.size(); ++i) {

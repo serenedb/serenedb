@@ -217,7 +217,7 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
   irs::LoserScoreCollector collector{score_threshold, std::span{hits},
                                      TestAlloc()};
   irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   uint32_t seg_idx = 0;
   for (auto& query : queries) {
     fetcher.Clear();
@@ -1132,6 +1132,26 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   for (uint32_t row = 0; row < kD; ++row) {
     ASSERT_NEAR(got->rotated[row], -float{kD}, 1e-3f * kD) << "row " << row;
   }
+}
+
+TEST(AnnQueryCacheTest, RotatedQueryIsChargedToTheRootAndGivenBack) {
+  constexpr uint32_t kD = irs::kHnswPanoramaMinDim;
+  const auto basis = TestBasis(std::vector<float>(size_t{kD} * kD, 1.f));
+  const std::vector<float> query(kD, 1.f);
+  const auto base = TrackedMemory();
+  {
+    irs::AnnQueryCache cache;
+    const auto rotated = cache.Get(basis, nullptr, query);
+    EXPECT_LT(base, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(HnswStripeSyncTest, StripesAreRefusedOverTheLimit) {
+  irs::MemoryBudget session{0};
+  irs::LocalBudget budget{session};
+  EXPECT_THROW((irs::HnswStripeSync{64, irs::TrackedAllocator<>{budget}}),
+               duckdb::OutOfMemoryException);
 }
 
 TEST(HnswPanoramaBasisTest, SegmentsOfAnIndexShareOneBasis) {

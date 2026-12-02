@@ -466,7 +466,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     return QueryBuilder::Empty();
   }
   for (auto& bucket : _clauses) {
-    bucket.disjoint = count::Disjoint(bucket.postings);
+    bucket.disjoint = count::Disjoint(_memory.Allocator(), bucket.postings);
   }
   if (must.postings.size() >= 2 && must.disjoint) {
     return QueryBuilder::Empty();

@@ -29,6 +29,7 @@
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <limits>
 #include <random>
+#include <span>
 #include <vector>
 
 #include "test_alloc.hpp"
@@ -75,7 +76,7 @@ std::vector<float> MakeMixture(size_t n, uint32_t d, uint32_t seed) {
 }
 
 double MeanObjective(const std::vector<float>& data, size_t n, uint32_t d,
-                     const std::vector<float>& c, uint32_t k, size_t sample) {
+                     std::span<const float> c, uint32_t k, size_t sample) {
   if (c.empty() || k == 0) {
     return 0.0;
   }
@@ -196,7 +197,7 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  std::vector<float> c;
+  irs::TrackedVector<float> c{TestAlloc()};
   for (auto _ : state) {
     c = irs::TrainCentroids(TestAlloc(), irs::VectorMetric::L2Sqr, data.data(),
                             kN, k, kDim, kSeed, /*niter=*/8, /*nredo=*/1, algo);

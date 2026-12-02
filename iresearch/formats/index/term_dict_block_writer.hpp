@@ -89,10 +89,10 @@ struct BlockBuilder {
 class BlockEncoder {
  public:
   explicit BlockEncoder(TrackedAllocator<> alloc)
-    : _block{alloc}, _scratch{alloc} {}
+    : _block{alloc}, _fsst{alloc}, _scratch{alloc} {}
 
   void StartField(const BasicTermReader& reader, uint32_t width) noexcept;
-  std::string TakeFsstTable() noexcept;
+  TrackedString TakeFsstTable() noexcept;
   void EndField() noexcept;
 
   bool Empty() const noexcept { return _block.ends.empty(); }
@@ -109,8 +109,10 @@ class BlockEncoder {
 
  private:
   struct Fsst {
+    explicit Fsst(TrackedAllocator<> alloc) noexcept : table{alloc} {}
+
     FsstEncoder encoder;
-    std::string table;
+    TrackedString table;
     const BasicTermReader* reader = nullptr;
     bool trained = false;
     bool used = false;

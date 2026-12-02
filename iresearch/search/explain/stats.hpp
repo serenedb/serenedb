@@ -24,14 +24,15 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
 
 struct TermStats {
-  bstring term;
+  TrackedBstring term;
   uint64_t docs_with_term = 0;
   uint64_t total_term_freq = 0;
 };
@@ -40,10 +41,10 @@ struct SlotStats {
   field_id field = field_limits::invalid();
   uint64_t docs_with_field = 0;
   uint64_t total_term_freq = 0;
-  std::vector<TermStats> terms;
+  TrackedVector<TermStats> terms;
   bool blended = false;
 };
 
-using StatsIndex = containers::FlatHashMap<const byte_type*, SlotStats>;
+using StatsIndex = containers::TrackedFlatHashMap<const byte_type*, SlotStats>;
 
 }  // namespace irs::explain

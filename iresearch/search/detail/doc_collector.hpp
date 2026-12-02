@@ -65,7 +65,7 @@ inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
   LoserScoreCollector collector{score_threshold, hits,
                                 query_memory.Allocator()};
   PlanMemory plan_memory;
-  ColumnArgsFetcher fetcher;
+  ColumnArgsFetcher fetcher{plan_memory.Allocator()};
   for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     plan_memory.Rewind();

@@ -643,11 +643,16 @@ void BlockEncoder::StartField(const BasicTermReader& reader,
   _width = width;
 }
 
-std::string BlockEncoder::TakeFsstTable() noexcept {
-  return _fsst.used ? std::move(_fsst.table) : std::string{};
+TrackedString BlockEncoder::TakeFsstTable() noexcept {
+  if (_fsst.used) {
+    return std::move(_fsst.table);
+  }
+  return TrackedString{_fsst.table.get_allocator()};
 }
 
-void BlockEncoder::EndField() noexcept { _fsst = {}; }
+void BlockEncoder::EndField() noexcept {
+  _fsst = Fsst{_fsst.table.get_allocator()};
+}
 
 bytes_view BlockEncoder::Key(uint32_t entry) const noexcept {
   return term_dict::KeyAt(_block, entry);

@@ -39,6 +39,8 @@ FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
     _encoder{alloc},
     _records{alloc},
     _ranges{alloc},
+    _spans{alloc},
+    _heads{alloc},
     _index{alloc},
     _key_prefix{alloc},
     _min{alloc},
@@ -138,14 +140,13 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   }
   RecordOutput record;
   _pw.Encode(record, meta);
-  _heads.push_back({
-    .id = id,
-    .layout = _dict.layout,
-    .member = _dict.member,
-    .term_count = 1,
-    .doc_count = meta.docs_count,
-    .record = std::string{ViewCast<char>(record.View())},
-  });
+  auto& head = _heads.emplace_back(_alloc);
+  head.id = id;
+  head.layout = _dict.layout;
+  head.member = _dict.member;
+  head.term_count = 1;
+  head.doc_count = meta.docs_count;
+  head.record = ViewCast<char>(record.View());
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -248,7 +249,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
       Add(entry.key, entry.meta);
     }
     SDB_ASSERT(_terms == count && count > 1);
-    auto& dict = head.levels.emplace_back();
+    auto& dict = head.levels.emplace_back(_alloc);
     dict.id = head.id;
     dict.layout = head.layout;
     dict.member = head.member;
@@ -363,7 +364,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     return;
   }
 
-  auto& head = _heads.emplace_back();
+  auto& head = _heads.emplace_back(_alloc);
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
@@ -472,15 +473,14 @@ void FieldWriter::end() {
       }
     }
     SDB_ASSERT(gated == _sections.size());
-    TermsMeta terms{
-      .blocks = _blocks,
-      .first_page = _first_page,
-      .spans = std::move(_spans),
-      .blocks_end = blocks_end,
-      .fields = std::move(_heads),
-      .separators = {.size = separators_size},
-      .ordinal_bytes = _ordinal_bytes,
-    };
+    TermsMeta terms{_alloc};
+    terms.blocks = _blocks;
+    terms.first_page = _first_page;
+    terms.spans = std::move(_spans);
+    terms.blocks_end = blocks_end;
+    terms.fields = std::move(_heads);
+    terms.separators = {.size = separators_size};
+    terms.ordinal_bytes = _ordinal_bytes;
     [[maybe_unused]] const bool placed = PlaceSections(terms, out.Position());
     SDB_ASSERT(placed);
     _idx->SetTerms(std::move(terms));

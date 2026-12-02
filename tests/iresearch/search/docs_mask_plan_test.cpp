@@ -214,7 +214,7 @@ std::vector<irs::ScoreDoc> ScoreHits(const tests::Reader& reader,
     std::numeric_limits<irs::score_t>::lowest()};
   irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
   irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   for (uint32_t i = 0; i != queries.size(); ++i) {
     fetcher.Clear();
     plan_memory.Rewind();

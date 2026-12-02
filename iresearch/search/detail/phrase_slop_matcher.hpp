@@ -61,12 +61,20 @@ inline score_t ScaleOf(const MatchResult& res) noexcept {
 }
 
 struct MatchScratch {
-  std::vector<int64_t> shift;
-  std::vector<size_t> cursor;
-  std::vector<PosAttr::value_t> snap;
-  std::vector<uint32_t> snap_start;
-  std::vector<uint32_t> snap_end;
-  std::vector<score_t> snap_boost;
+  explicit MatchScratch(TrackedAllocator<> alloc)
+    : shift{alloc},
+      cursor{alloc},
+      snap{alloc},
+      snap_start{alloc},
+      snap_end{alloc},
+      snap_boost{alloc} {}
+
+  TrackedVector<int64_t> shift;
+  TrackedVector<size_t> cursor;
+  TrackedVector<PosAttr::value_t> snap;
+  TrackedVector<uint32_t> snap_start;
+  TrackedVector<uint32_t> snap_end;
+  TrackedVector<score_t> snap_boost;
 };
 
 struct GroupPair {
@@ -83,8 +91,8 @@ uint32_t FindGroup(Parent&& parent, uint32_t x) noexcept {
   return x;
 }
 
-template<typename Group>
-void BuildGroupPairs(size_t n, Group&& group, std::vector<GroupPair>& out) {
+template<typename Group, typename Pairs>
+void BuildGroupPairs(size_t n, Group&& group, Pairs& out) {
   out.clear();
   for (size_t a = 0; a != n; ++a) {
     for (size_t b = a + 1; b != n; ++b) {
@@ -264,10 +272,10 @@ MatchResult Sweep(Cursors& cur, std::span<const int64_t> offsets, int64_t slop,
                            std::forward<Collect>(collect));
 }
 
+template<typename Slots>
 class SpanCursors {
  public:
-  SpanCursors(const std::vector<std::vector<PosAttr::value_t>>& slots,
-              MatchScratch& scratch)
+  SpanCursors(const Slots& slots, MatchScratch& scratch)
     : _slots{&slots}, _idx{&scratch.cursor}, _snap{&scratch.snap} {
     _idx->assign(slots.size(), 0);
     _snap->resize(slots.size());
@@ -304,14 +312,12 @@ class SpanCursors {
 
   score_t Boost() const noexcept { return kNoBoost; }
 
-  const std::vector<PosAttr::value_t>& Snapshot() const noexcept {
-    return *_snap;
-  }
+  std::span<const PosAttr::value_t> Snapshot() const noexcept { return *_snap; }
 
  private:
-  const std::vector<std::vector<PosAttr::value_t>>* _slots;
-  std::vector<size_t>* _idx;
-  std::vector<PosAttr::value_t>* _snap;
+  const Slots* _slots;
+  TrackedVector<size_t>* _idx;
+  TrackedVector<PosAttr::value_t>* _snap;
 };
 
 struct MatchSpan {
@@ -323,7 +329,7 @@ struct MatchSpan {
   uint32_t rightmost_slot;
 };
 
-inline MatchSpan SpanOf(const std::vector<PosAttr::value_t>& snap) noexcept {
+inline MatchSpan SpanOf(std::span<const PosAttr::value_t> snap) noexcept {
   SDB_ASSERT(!snap.empty());
   MatchSpan span{snap[0], snap[0], 0, 0};
   for (size_t i = 1; i != snap.size(); ++i) {
@@ -396,7 +402,7 @@ class IterCursors {
     }
   }
 
-  const std::vector<PosAttr::value_t>& Snapshot() const noexcept {
+  std::span<const PosAttr::value_t> Snapshot() const noexcept {
     return _scratch->snap;
   }
 
@@ -451,7 +457,10 @@ class PhraseSlopMatcher {
   PhraseSlopMatcher(PlanMemory& memory, size_t size, PosAttr::value_t max_slop)
     : _pos{memory.Arena(), size},
       _max_slop{max_slop},
-      _offsets{memory.Arena(), size} {}
+      _offsets{memory.Arena(), size},
+      _pairs{memory.Allocator()},
+      _match_scratch{memory.Allocator()},
+      _matches{memory.Allocator()} {}
 
   TermPosition& Position(size_t i) noexcept {
     SDB_ASSERT(i < _pos.size());
@@ -587,9 +596,9 @@ class PhraseSlopMatcher {
   Positions _pos;
   PosAttr::value_t _max_slop;
   containers::Fixed<int64_t, N> _offsets;
-  std::vector<detail::slop::GroupPair> _pairs;
+  TrackedVector<detail::slop::GroupPair> _pairs;
   detail::slop::MatchScratch _match_scratch;
-  std::vector<detail::slop::MatchRecord> _matches;
+  TrackedVector<detail::slop::MatchRecord> _matches;
   size_t _match_idx = 0;
 
   uint32_t _phrase_freq = 0;

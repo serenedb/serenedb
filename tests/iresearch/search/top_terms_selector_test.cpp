@@ -21,6 +21,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdint>
+#include <duckdb/common/exception.hpp>
 #include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -136,12 +137,14 @@ struct StateVisitor {
   const struct State& expected_state;
 };
 
+using SelectedState = irs::TopTermState<irs::byte_type>;
+using CollectorType = irs::TopTermsSelector<SelectedState>;
+
 }  // namespace
 
 TEST(TopTermsSelector_test, test_top_k) {
-  using CollectorType =
-    irs::TopTermsSelector<irs::TopTermState<irs::byte_type>>;
-  CollectorType collector(5);
+  irs::LocalBudget budget;
+  CollectorType collector(5, irs::TrackedAllocator<>{budget});
 
   // segment 0
   irs::EmptyTermReader term_reader0(42);
@@ -190,7 +193,8 @@ TEST(TopTermsSelector_test, test_top_k) {
     auto it = expected_states.find(char(state.key));
     ASSERT_NE(it, expected_states.end());
     ASSERT_EQ(it->first, state.key);
-    ASSERT_EQ(irs::bstring(1, irs::byte_type(it->first)), state.term);
+    ASSERT_EQ(irs::bstring(1, irs::byte_type(it->first)),
+              irs::bytes_view{state.term});
 
     ::StateVisitor state_visitor{{}, it->second};
 
@@ -201,9 +205,8 @@ TEST(TopTermsSelector_test, test_top_k) {
 }
 
 TEST(TopTermsSelector_test, test_top_0) {
-  using CollectorType =
-    irs::TopTermsSelector<irs::TopTermState<irs::byte_type>>;
-  CollectorType collector(0);  // same as collector(1)
+  irs::LocalBudget budget;
+  CollectorType collector(0, irs::TrackedAllocator<>{budget});
 
   // segment 0
   irs::EmptyTermReader term_reader0(42);
@@ -246,7 +249,8 @@ TEST(TopTermsSelector_test, test_top_0) {
     auto it = expected_states.find(char(state.key));
     ASSERT_NE(it, expected_states.end());
     ASSERT_EQ(it->first, state.key);
-    ASSERT_EQ(irs::bstring(1, irs::byte_type(it->first)), state.term);
+    ASSERT_EQ(irs::bstring(1, irs::byte_type(it->first)),
+              irs::bytes_view{state.term});
 
     ::StateVisitor state_visitor{{}, it->second};
 
@@ -254,4 +258,28 @@ TEST(TopTermsSelector_test, test_top_0) {
   };
 
   collector.Visit(visitor);
+}
+
+TEST(TopTermsSelector_test, charges_its_heap) {
+  constexpr size_t kLimit = 4096;
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget;
+    CollectorType collector(kLimit, irs::TrackedAllocator<>{budget});
+    EXPECT_LE(base + static_cast<int64_t>(2 * kLimit * sizeof(SelectedState)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TopTermsSelector_test, over_the_limit_throws) {
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget;
+    MemoryLimit limit{size_t{16} << 20};
+    EXPECT_THROW(
+      CollectorType(size_t{1} << 30, irs::TrackedAllocator<>{budget}),
+      duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }

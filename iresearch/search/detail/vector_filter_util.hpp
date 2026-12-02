@@ -60,8 +60,9 @@ inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
   if (!quant_stats) {
     return nullptr;
   }
-  return use == CodebookUse::Range ? quant_stats->MakeRangeCodebook(query)
-                                   : quant_stats->MakeCodebook(query);
+  return use == CodebookUse::Range
+           ? quant_stats->MakeRangeCodebook(alloc, query)
+           : quant_stats->MakeCodebook(alloc, query);
 }
 
 inline bool PrepareVectorState(
@@ -82,7 +83,7 @@ inline bool PrepareVectorState(
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 
-  std::vector<float> normalized_query;
+  TrackedVector<float> normalized_query{ctx.memory.Allocator()};
   std::span<const float> query = opts.query;
   if (opts.metric == VectorMetric::Cosine) {
     normalized_query.resize(query.size());

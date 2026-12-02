@@ -70,9 +70,9 @@ SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker,
 
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
-  auto& writer = *_writers.emplace_back(std::make_unique<NormColumnWriter>(
-    id, row_group_size, [this]() -> duckdb::WriteStream& { return _out.Get(); },
-    _alloc));
+  auto& writer = *_writers.emplace_back(MakeTrackedUnique<NormColumnWriter>(
+    _alloc, id, row_group_size,
+    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _alloc));
   _by_id.emplace(id, &writer);
   return writer;
 }

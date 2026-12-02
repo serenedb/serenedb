@@ -36,12 +36,16 @@ class SingleTermReader final : public TermReader {
   SingleTermReader(SegmentIndex& owner, const FieldHead& head);
 
   SeekTermIterator::ptr iterator() const final;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const RegexpConjunction& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
+                                 TrackedAllocator<> alloc) const final;
 
   PostingMeta Lookup(bytes_view term) const final {
     return term == min() ? _single : PostingMeta{};
@@ -80,7 +84,7 @@ class SingleTermReader final : public TermReader {
   const SegmentIndex* _owner;
   FieldMeta _meta;
   PostingMeta _single;
-  bstring _term;
+  TrackedBstring _term;
   FreqAttr _freq;
   bool _has_score_bounds;
 };

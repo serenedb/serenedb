@@ -56,7 +56,7 @@ class SegmentNormsWriter final {
 
   TrackedAllocator<> _alloc;
   format_utils::LazyOutput _out{kNrmFile};
-  std::vector<std::unique_ptr<NormColumnWriter>> _writers;
+  TrackedVector<TrackedUniquePtr<NormColumnWriter>> _writers{_alloc};
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
 };
 

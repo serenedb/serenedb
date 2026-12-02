@@ -24,6 +24,7 @@
 
 #include <array>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/index/segment_index.hpp"
@@ -47,11 +48,12 @@ class PieceTermIterator : public SeekTermIterator {
   explicit PieceTermIterator(const PieceTermReader& field) noexcept
     : _field{&field}, _count{field.size()} {}
 
-  PieceTermIterator(const PieceTermReader& field, std::vector<uint32_t> matches,
-                    std::vector<byte_type> payloads) noexcept
+  PieceTermIterator(const PieceTermReader& field,
+                    std::span<const uint32_t> matches,
+                    std::span<const byte_type> payloads) noexcept
     : _field{&field},
-      _matches{std::move(matches)},
-      _payloads{std::move(payloads)},
+      _matches{matches},
+      _payloads{payloads},
       _count{_matches.size()} {
     SDB_ASSERT(Filtered());
     if constexpr (kHasPayload) {
@@ -136,8 +138,8 @@ class PieceTermIterator : public SeekTermIterator {
   }
 
   const PieceTermReader* _field;
-  std::vector<uint32_t> _matches;
-  std::vector<byte_type> _payloads;
+  std::span<const uint32_t> _matches;
+  std::span<const byte_type> _payloads;
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload = 0;
@@ -146,10 +148,26 @@ class PieceTermIterator : public SeekTermIterator {
   Position _position = Position::Before;
 };
 
+template<bool kHasPayload>
+class FilteredPieceIterator : public PieceTermIterator<kHasPayload> {
+ public:
+  FilteredPieceIterator(const PieceTermReader& field,
+                        TrackedVector<uint32_t>&& matches,
+                        TrackedVector<byte_type>&& payloads) noexcept
+    : PieceTermIterator<kHasPayload>{field, matches, payloads},
+      _owned_matches{std::move(matches)},
+      _owned_payloads{std::move(payloads)} {}
+
+ private:
+  TrackedVector<uint32_t> _owned_matches;
+  TrackedVector<byte_type> _owned_payloads;
+};
+
 template<typename A>
-SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
-  std::vector<uint32_t> matches;
-  std::vector<byte_type> payloads;
+SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a,
+                               TrackedAllocator<> alloc) {
+  TrackedVector<uint32_t> matches{alloc};
+  TrackedVector<byte_type> payloads{alloc};
   for (size_t i = 0; i != field.size(); ++i) {
     if constexpr (A::kHasPayload) {
       typename A::PayloadType payload{};
@@ -164,8 +182,9 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   if (matches.empty()) {
     return SeekTermIterator::empty();
   }
-  return memory::make_managed<PieceTermIterator<A::kHasPayload>>(
-    field, std::move(matches), std::move(payloads));
+  return memory::MakeTrackedManaged<SeekTermIterator,
+                                    FilteredPieceIterator<A::kHasPayload>>(
+    alloc, field, std::move(matches), std::move(payloads));
 }
 
 }  // namespace
@@ -216,28 +235,31 @@ SeekTermIterator::ptr PieceTermReader::iterator() const {
   return memory::make_managed<PieceTermIterator<false>>(*this);
 }
 
-SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
-  return Filtered(*this, a);
+SeekTermIterator::ptr PieceTermReader::iterator(
+  const RegexpAcceptor& a, TrackedAllocator<> alloc) const {
+  return Filtered(*this, a, alloc);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  const LevenshteinAcceptor& a, TrackedAllocator<> alloc) const {
+  return a.Visit(
+    [&](const auto& typed) { return Filtered(*this, typed, alloc); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, TrackedAllocator<> alloc) const {
+  return a.Visit(
+    [&](const auto& typed) { return Filtered(*this, typed, alloc); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const RegexpConjunction& a) const {
-  return Filtered(*this, a);
+  const RegexpConjunction& a, TrackedAllocator<> alloc) const {
+  return Filtered(*this, a, alloc);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const FuzzyConjunction& a) const {
-  return Filtered(*this, a);
+  const FuzzyConjunction& a, TrackedAllocator<> alloc) const {
+  return Filtered(*this, a, alloc);
 }
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {

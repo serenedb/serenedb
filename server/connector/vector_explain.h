@@ -44,7 +44,8 @@ struct DistanceText {
 DistanceText DistanceTextOf(const VectorScorerOptions& vs,
                             std::string_view column);
 
-irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
+irs::explain::Node ExplainDistance(irs::TrackedAllocator<> alloc,
+                                   const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
                                    std::optional<irs::score_t> stored);

@@ -76,6 +76,7 @@
 #include <functional>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked_hash.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -443,7 +444,7 @@ irs::TrackedVector<EqRow> ParseEqRows(
     return pos;
   };
   irs::TrackedVector<EqRow> rows{alloc};
-  irs::containers::FlatHashSet<std::string> seen_null_rows;
+  irs::containers::TrackedFlatHashSet<irs::TrackedString> seen_null_rows{alloc};
   std::string row_key;
   for (const auto& delete_file : delete_files) {
     const auto& file = delete_file.get();
@@ -478,7 +479,7 @@ irs::TrackedVector<EqRow> ParseEqRows(
                             : absl::StrCat("=", conjunct.value.ToString()),
                           ";");
         }
-        if (!seen_null_rows.emplace(row_key).second) {
+        if (!seen_null_rows.emplace(row_key, alloc).second) {
           continue;
         }
       }
@@ -503,13 +504,13 @@ duckdb::unique_ptr<duckdb::ParsedExpression> CombineExprs(
 // nodes), planned as a hash semi-join. IS-NULL rows cannot ride IN (NULL
 // never matches) and stay plain OR branches.
 duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
-  duckdb::ClientContext& context, std::span<const EqRow> rows,
+  duckdb::ClientContext& context, const irs::TrackedVector<EqRow>& rows,
   const duckdb::CreateViewInfo& view_info) {
   const auto column_ref = [&](uint64_t pos) {
     return duckdb::make_uniq<duckdb::ColumnRefExpression>(view_info.names[pos]);
   };
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
-  std::vector<const EqRow*> in_rows;
+  irs::TrackedVector<const EqRow*> in_rows{rows.get_allocator()};
   in_rows.reserve(rows.size());
   for (const auto& row : rows) {
     if (absl::c_any_of(row, [](const EqConjunct& conjunct) {

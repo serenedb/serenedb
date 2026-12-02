@@ -220,6 +220,10 @@ class StringTable {
     return size;
   }
 
+  void Clear() {
+    ForEachTable([](auto& table) { table.clear(); });
+  }
+
   void EraseHalf() {
     size_t remove = Size() / 2;
     ForEachTable([&](auto& table) {
@@ -345,8 +349,15 @@ class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
 
   Mapped& operator[](const auto& word) {
     return detail::Dispatch(
-      detail::TermOf(word),
-      [&](const auto& key) -> Mapped& { return this->TableFor(key)[key]; });
+      detail::TermOf(word), [&](const auto& key) -> Mapped& {
+        auto& table = this->TableFor(key);
+        if constexpr (detail::kIsLongKey<decltype(key)> &&
+                      requires { typename LongKey::allocator_type; }) {
+          return table[LongKey{key, table.get_allocator()}];
+        } else {
+          return table[key];
+        }
+      });
   }
 
   Mapped& operator[](LongKey&& word) {

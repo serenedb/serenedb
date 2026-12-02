@@ -21,6 +21,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
+#include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
@@ -40,6 +41,7 @@
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/ts_query_codec.h"
+#include "pg/connection_context.h"
 #include "search.h"
 #include "ts_common.hpp"
 
@@ -384,8 +386,8 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
 
   irs::ByPhraseOptions options;
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::ValueAnalyzer value_analyzer;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
 
   std::optional<PhraseGap> pending_gap;
@@ -462,8 +464,8 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       const SearchColumnInfo& column_info,
                       std::string_view text, PhraseGap base_gap) {
   auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::ValueAnalyzer value_analyzer;
-  irs::LocalBudget budget;
+  irs::LocalBudget budget{SessionMemory(ctx.client_context)};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
   PositionedTokens tokens{analyzer.Traits(), irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {

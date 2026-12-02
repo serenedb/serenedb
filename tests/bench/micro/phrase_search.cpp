@@ -392,7 +392,7 @@ double Scored(const tests::Reader& reader, const irs::Filter& filter,
       continue;
     }
     plan_memory.Rewind();
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{plan_memory.Allocator()};
     auto node = query->PlanLead(
       {.memory = plan_memory, .scorer = &kScorer, .fetcher = &fetcher});
     if (!node) {
@@ -441,7 +441,7 @@ void BenchScan(benchmark::State& state, std::string_view text) {
   const std::vector<std::string_view> words =
     absl::StrSplit(text, ' ', absl::SkipEmpty());
   WhitespaceTokenizer tokenizer;
-  irs::ValueAnalyzer analyzer;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
   irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   const auto same = [](const duckdb::string_t& term, std::string_view word) {
     return std::string_view{term.GetData(), term.GetSize()} == word;

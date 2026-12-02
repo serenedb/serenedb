@@ -48,8 +48,9 @@ struct VariantScanState {
 class VariantColumnReader final : public ColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type,
-                      std::unique_ptr<ColumnReader> validity,
-                      std::vector<VariantRgMeta>&& rgs, uint64_t file_id);
+                      TrackedUniquePtr<ColumnReader> validity,
+                      TrackedVector<VariantRgMeta>&& rgs, uint64_t file_id,
+                      TrackedAllocator<> alloc);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
     return s.variant ? s.variant->cursor : 0;
@@ -93,7 +94,7 @@ class VariantColumnReader final : public ColumnReader {
   }
 
   void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final;
+                     TrackedVector<duckdb::FileRange>& out) const final;
 
   BlockWindow VariantRgSpan(uint64_t row) const {
     const auto it = absl::c_upper_bound(_variant_offsets, row);
@@ -117,8 +118,8 @@ class VariantColumnReader final : public ColumnReader {
 
  private:
   struct VariantRg {
-    std::unique_ptr<ColumnReader> unshredded;
-    std::unique_ptr<ColumnReader> shredded;
+    TrackedUniquePtr<ColumnReader> unshredded;
+    TrackedUniquePtr<ColumnReader> shredded;
     duckdb::LogicalType intermediate_type;
   };
 
@@ -142,8 +143,8 @@ class VariantColumnReader final : public ColumnReader {
                          bool fresh) const;
   static const ColumnReader* FindShreddedLeaf(
     const ColumnReader& node, std::span<const std::string_view> path);
-  std::vector<VariantRg> _variant_rgs;
-  std::vector<uint64_t> _variant_offsets;
+  TrackedVector<VariantRg> _variant_rgs;
+  TrackedVector<uint64_t> _variant_offsets;
 };
 
 }  // namespace irs

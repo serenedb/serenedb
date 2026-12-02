@@ -48,7 +48,7 @@ struct WildcardField final {
   std::string_view Value() const noexcept { return value; }
 
   bool Write(duckdb::WriteStream& out) const {
-    irs::ValueAnalyzer value_analyzer;
+    irs::ValueAnalyzer value_analyzer{TestAlloc()};
     irs::ValueTokens tokens{TestAlloc()};
     if (value_analyzer.Analyze(*analyzer, tests::ToStringT(value), tokens) &&
         !tokens.store().empty()) {
@@ -639,7 +639,7 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
   const auto stored = [&](std::span<const std::string_view> values) {
     irs::bstring blob;
     for (const auto v : values) {
-      irs::ValueAnalyzer value_analyzer;
+      irs::ValueAnalyzer value_analyzer{TestAlloc()};
       irs::ValueTokens tokens{TestAlloc()};
       EXPECT_TRUE(
         value_analyzer.Analyze(analyzer, tests::ToStringT(v), tokens));

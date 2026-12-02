@@ -59,8 +59,9 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
-  std::vector<duckdb::idx_t> order;
-  std::vector<irs::ScoreDoc> hits;
+  irs::TrackedVector<duckdb::idx_t> order{
+    irs::TrackedAllocator<>{fetch_budget}};
+  irs::TrackedVector<irs::ScoreDoc> hits{irs::TrackedAllocator<>{fetch_budget}};
 };
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
@@ -94,7 +95,8 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
   }
   if (g.remote) {
-    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
+    PrefetchColumns(g, l, l.hits,
+                    FetchUnitsOf(g, l.hits, l.hits.get_allocator()));
   }
   l.fetched.Reset();
   duckdb::idx_t appended = 0;

@@ -78,21 +78,6 @@ void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
   cp.check_input_data_for_NaNs = false;
 }
 
-faiss::MemoryAllocator ClusteringMemory(LocalBudget& budget) noexcept {
-  return {
-    .allocate = [](void* opaque, size_t size) -> void* {
-      return TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
-        .allocate(size);
-    },
-    .deallocate =
-      [](void* opaque, void* p, size_t size) {
-        TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
-          .deallocate(static_cast<std::byte*>(p), size);
-      },
-    .opaque = &budget,
-  };
-}
-
 std::vector<float> RunSuperKMeans(const faiss::MemoryAllocator& memory,
                                   const float* data, size_t n, uint32_t k,
                                   uint32_t d, uint32_t seed, uint32_t niter,
@@ -131,6 +116,21 @@ bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
 }
 
 }  // namespace
+
+faiss::MemoryAllocator ClusteringMemory(TrackedAllocator<> alloc) noexcept {
+  return {
+    .allocate = [](void* opaque, size_t size) -> void* {
+      return TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
+        .allocate(size);
+    },
+    .deallocate =
+      [](void* opaque, void* p, size_t size) {
+        TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
+          .deallocate(static_cast<std::byte*>(p), size);
+      },
+    .opaque = &alloc.Budget(),
+  };
+}
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo) {
@@ -286,29 +286,31 @@ void KeepTrainableRows(TrackedVector<float>& rows, size_t d) {
   }
 }
 
-std::vector<float> TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
-                                  const float* data, size_t n, uint32_t k,
-                                  uint32_t d, uint32_t seed, uint32_t niter,
-                                  uint32_t nredo, ClusteringAlgo algo,
-                                  const float* rotation) {
+TrackedVector<float> TrainCentroids(TrackedAllocator<> alloc,
+                                    VectorMetric metric, const float* data,
+                                    size_t n, uint32_t k, uint32_t d,
+                                    uint32_t seed, uint32_t niter,
+                                    uint32_t nredo, ClusteringAlgo algo,
+                                    const float* rotation) {
   if (n == 0 || k == 0) {
-    return {};
+    return TrackedVector<float>{alloc};
   }
   const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
   k = static_cast<uint32_t>(std::min<size_t>(k, n));
   const bool angular = VectorMetricIsAngular(metric);
   LocalBudget budget{alloc};
-  const auto memory = ClusteringMemory(budget);
+  const auto memory = ClusteringMemory(TrackedAllocator<>{budget});
   if (!use_skm) {
-    return RunLloyd(memory, data, n, k, d, seed, niter, nredo,
-                    /*spherical=*/angular);
+    const auto centroids = RunLloyd(memory, data, n, k, d, seed, niter, nredo,
+                                    /*spherical=*/angular);
+    return {centroids.begin(), centroids.end(), alloc};
   }
   auto centroids =
     RunSuperKMeans(memory, data, n, k, d, seed, niter, nredo, rotation);
   if (angular) {
     NormalizeRows(centroids.data(), centroids.size() / d, d);
   }
-  return centroids;
+  return {centroids.begin(), centroids.end(), alloc};
 }
 
 namespace {
@@ -345,7 +347,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
     TrackedVector<int64_t> indexes(n, out.get_allocator());
     TrackedVector<float> distances(n, out.get_allocator());
     LocalBudget budget{out.get_allocator()};
-    const auto memory = ClusteringMemory(budget);
+    const auto memory = ClusteringMemory(TrackedAllocator<>{budget});
     if constexpr (Metric == VectorMetric::InnerProduct ||
                   Metric == VectorMetric::Cosine) {
       faiss::knn_inner_product(data, centroids, d, n, k, 1, distances.data(),

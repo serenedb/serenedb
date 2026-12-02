@@ -167,8 +167,8 @@ TermPredicate::ptr ByPrefix::CompileTermPredicate() const {
   return MakeTermPredicate(PrefixAcceptor{options().term});
 }
 
-TermIterator::ptr ByPrefix::CompileTermIterator(
-  const TermReader& reader) const {
+TermIterator::ptr ByPrefix::CompileTermIterator(const TermReader& reader,
+                                                TrackedAllocator<>) const {
   return memory::make_managed<ByPrefixIterator>(reader, options().term);
 }
 
@@ -201,8 +201,8 @@ TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
   return MakeTermPredicate(PrefixesAcceptor{options().Prefixes()});
 }
 
-TermIterator::ptr ByPrefixes::CompileTermIterator(
-  const TermReader& reader) const {
+TermIterator::ptr ByPrefixes::CompileTermIterator(const TermReader& reader,
+                                                  TrackedAllocator<>) const {
   return memory::make_managed<ByPrefixesIterator>(reader, options().Prefixes());
 }
 

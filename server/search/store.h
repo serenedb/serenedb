@@ -202,7 +202,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   }
 
   StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
-  void MergeAhead(StoreCommit& commit, irs::Parallel parallel) const;
+  void MergeAhead(duckdb::ClientContext& context, StoreCommit& commit) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
                            StoreCommit&& commit);
 

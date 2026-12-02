@@ -41,6 +41,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -73,12 +74,16 @@ struct LmJmTermsFormula {
 
   score_t boost;
   score_t num;
-  absl::InlinedVector<double, 4> denom_invs;
+  absl::InlinedVector<double, 4, TrackedAllocator<double>> denom_invs;
 };
 
-LmJmTermsFormula LmJmTermsOf(score_t boost, score_t lambda,
-                             std::span<const score_t> shares) {
-  LmJmTermsFormula formula{.boost = boost, .num = 1.f - lambda};
+LmJmTermsFormula LmJmTermsOf(TrackedAllocator<> alloc, score_t boost,
+                             score_t lambda, std::span<const score_t> shares) {
+  LmJmTermsFormula formula{
+    .boost = boost,
+    .num = 1.f - lambda,
+    .denom_invs = decltype(LmJmTermsFormula::denom_invs){alloc},
+  };
   formula.denom_invs.reserve(shares.size());
   for (const auto share : shares) {
     formula.denom_invs.push_back(1 / (static_cast<double>(lambda) * share));
@@ -99,7 +104,7 @@ ScoreFunction LMJelinekMercer::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return LmJmOf(ctx.boost, _lambda, share); },
     [&](std::span<const score_t> shares) {
-      return LmJmTermsOf(ctx.boost, _lambda, shares);
+      return LmJmTermsOf(ctx.memory.Allocator(), ctx.boost, _lambda, shares);
     });
 }
 
@@ -107,8 +112,7 @@ void LMJelinekMercer::Explain(const ScoreContext& ctx,
                               const explain::SlotStats* stats,
                               explain::Node& out) const {
   explain::ExplainLanguageModel(
-    ctx, SharesOf(*stats_cast(ctx.stats)), stats,
-    {.key = "lambda", .value = _lambda},
+    ctx, SharesOf(*stats_cast(ctx.stats)), stats, "lambda", _lambda,
     "boost * log(1 + ((1 - lambda) * freq / dl) / (lambda * p))",
     [&](score_t tf, score_t dl, score_t share) {
       return LmJmOf(ctx.boost, _lambda, share)(tf, dl);

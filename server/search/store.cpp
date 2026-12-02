@@ -702,6 +702,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
       irs::LocalBudget budget;
+      auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
       irs::ReadContext ctx{entry->segment->Columns(),
                            irs::TrackedAllocator<>{budget}};
       std::vector<irs::ColumnReader::ScanState> scans;
@@ -710,7 +711,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
         scans.push_back(reader->InitScan(ctx));
       }
       duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+      chunk.Initialize(allocator, types);
       for (irs::doc_id_t first = 0; first < entry->Docs();) {
         const auto count =
           std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);

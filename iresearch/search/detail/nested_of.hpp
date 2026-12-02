@@ -113,8 +113,9 @@ typename Family::Result MakeQuery(const ByNestedQuery& query, const Ctx& ctx) {
             ctx, query.Constant(), std::forward<decltype(args)>(args)...);
         });
     }
-    ArenaFetcher fetcher{std::construct_at(
-      memory.Arena().template Allocate<ColumnArgsFetcher>(1))};
+    ArenaFetcher fetcher{
+      std::construct_at(memory.Arena().template Allocate<ColumnArgsFetcher>(1),
+                        memory.Allocator())};
     ScoredCtx scoring = Family::Scoring(ctx);
     scoring.fetcher = fetcher.get();
     auto child = query.Child().PlanLead(scoring);

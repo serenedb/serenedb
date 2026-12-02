@@ -64,8 +64,8 @@ class SegmentView {
     return _patches ? _patches->Column(*_segment, field)
                     : _segment->Column(field);
   }
-  NormReader::ptr Norms(field_id field) const {
-    return _segment->Index().Norms().Reader(field);
+  NormReader::ptr Norms(field_id field, TrackedAllocator<> alloc) const {
+    return _segment->Index().Norms().Reader(field, alloc);
   }
   NormReader::ptr Norms(PlanMemory& memory, field_id field) const {
     return _segment->Index().Norms().Reader(memory, field);

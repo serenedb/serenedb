@@ -34,8 +34,9 @@
 
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -165,7 +166,8 @@ class QueryProfile {
     Counter _counter;
   };
 
-  QueryProfile(std::span<const Filter* const> filters, bool nested);
+  QueryProfile(TrackedAllocator<> account,
+               std::span<const Filter* const> filters, bool nested);
 
   QueryBuilder::ptr Prepare(const Filter& filter, const SegmentView& segment,
                             const PrepareContext& ctx);
@@ -229,10 +231,13 @@ class QueryProfile {
   Ptr WrapRootAs(PlanMemory& memory, Ptr root, uint32_t id, uint64_t ticks,
                  OwnedChecks checks);
 
-  containers::FlatHashMap<const Filter*, uint32_t> _ids;
-  std::unique_ptr<Prepared[]> _nodes;
+  using ExecutedList = std::list<Executed, TrackedAllocator<Executed>>;
+
+  LocalBudget _budget;
+  containers::TrackedFlatHashMap<const Filter*, uint32_t> _ids;
+  TrackedVector<Prepared> _nodes;
   mutable absl::Mutex _mutex;
-  std::unique_ptr<std::list<Executed>[]> _executed;
+  TrackedVector<ExecutedList> _executed;
   RootChecks _checks;
   uint32_t _size = 0;
   uint64_t _timer_ticks = 0;

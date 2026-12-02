@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -54,13 +55,15 @@ struct ColFooter {
 
 class SegmentColumns final {
  public:
+  using Build = absl::FunctionRef<std::vector<TrackedUniquePtr<ColumnReader>>(
+    TrackedAllocator<> alloc)>;
+
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
                  FileSizes sizes, duckdb::MappedFileAccess access);
   SegmentColumns(duckdb::DatabaseInstance& db,
                  duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
-  SegmentColumns(duckdb::DatabaseInstance& db,
-                 std::vector<std::unique_ptr<ColumnReader>> columns);
+  SegmentColumns(duckdb::DatabaseInstance& db, Build build);
 
   SegmentColumns(const SegmentColumns&) = delete;
   SegmentColumns& operator=(const SegmentColumns&) = delete;
@@ -87,7 +90,7 @@ class SegmentColumns final {
   duckdb::shared_ptr<duckdb::InputFile> _file;
   LocalBudget _budget;
   ReadContext _ctx;
-  std::vector<std::unique_ptr<ColumnReader>> _owned;
+  std::vector<TrackedUniquePtr<ColumnReader>> _owned;
   std::vector<const ColumnReader*> _columns;
   irs::containers::FlatHashMap<field_id, const ColumnReader*> _by_id;
   std::vector<uint64_t> _row_group_starts;

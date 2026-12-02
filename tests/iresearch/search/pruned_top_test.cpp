@@ -466,7 +466,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     if (_cold) {
       DropCaches();
     }
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto plan = queries[0]->PlanScored(
       {.memory = plan_memory, .scorer = *_ranking, .fetcher = fetcher});
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
@@ -533,7 +533,7 @@ class PrunedTopTest : public tests::IndexTestBase {
     counted += count->Finish();
     ASSERT_EQ(expected, counted);
     DropCaches();
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto plan = queries[0]->PlanScored(
       {.memory = plan_memory, .scorer = *_ranking, .fetcher = fetcher});
     constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
@@ -583,10 +583,10 @@ class PrunedTopTest : public tests::IndexTestBase {
                                     .bounds = bounds,
                                     .k = static_cast<uint32_t>(k)});
       };
-      irs::ColumnArgsFetcher shared;
+      irs::ColumnArgsFetcher shared{TestAlloc()};
       auto reused = reuse ? plan_top(shared) : nullptr;
       for (auto from = irs::doc_limits::min(); from < end; from += span) {
-        irs::ColumnArgsFetcher fetcher;
+        irs::ColumnArgsFetcher fetcher{TestAlloc()};
         auto own = reuse ? nullptr : plan_top(fetcher);
         auto* const plan = reuse ? reused.get() : own.get();
         if (!plan) {
@@ -1527,7 +1527,7 @@ TEST_P(PrunedTopTest, profiled_phrase_parts_rank_the_same) {
     if (occur == irs::Occur::Should) {
       filter.SetMinShouldMatch(1);
     }
-    irs::QueryProfile profile{filters, true};
+    irs::QueryProfile profile{TestAlloc(), filters, true};
     _profile = &profile;
     CheckRanking(filter);
     _profile = nullptr;

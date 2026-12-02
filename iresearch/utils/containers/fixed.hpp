@@ -32,6 +32,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::containers {
 
@@ -72,6 +73,17 @@ class Fixed {
 
   template<typename Args>
   Fixed(MemoryArena&, size_t size, std::piecewise_construct_t, Args&& args)
+    : Fixed{size, std::piecewise_construct, std::forward<Args>(args)} {}
+
+  Fixed(TrackedAllocator<>, size_t size) : Fixed{size} {}
+
+  template<typename Init>
+  Fixed(TrackedAllocator<>, size_t size, Init&& init)
+    : Fixed{size, std::forward<Init>(init)} {}
+
+  template<typename Args>
+  Fixed(TrackedAllocator<>, size_t size, std::piecewise_construct_t,
+        Args&& args)
     : Fixed{size, std::piecewise_construct, std::forward<Args>(args)} {}
 
   template<typename... Args>
@@ -139,35 +151,51 @@ class Fixed<T, 0> {
   Fixed(MemoryArena& arena, size_t size)
     : Fixed{arena, size, [](T&, size_t) noexcept {}} {}
 
+  Fixed(TrackedAllocator<> alloc, size_t size)
+    : Fixed{alloc, size, [](T&, size_t) noexcept {}} {}
+
   template<typename Init>
   Fixed(size_t size, Init&& init) {
-    BuildDefault(nullptr, size, init);
+    BuildDefault(nullptr, nullptr, size, init);
   }
 
   template<typename Init>
   Fixed(MemoryArena& arena, size_t size, Init&& init) {
-    BuildDefault(&arena, size, init);
+    BuildDefault(&arena, nullptr, size, init);
+  }
+
+  template<typename Init>
+  Fixed(TrackedAllocator<> alloc, size_t size, Init&& init) {
+    BuildDefault(nullptr, &alloc.Budget(), size, init);
   }
 
   template<typename Args>
   Fixed(size_t size, std::piecewise_construct_t, Args&& args) {
-    BuildFrom(nullptr, size, args);
+    BuildFrom(nullptr, nullptr, size, args);
   }
 
   template<typename Args>
   Fixed(MemoryArena& arena, size_t size, std::piecewise_construct_t,
         Args&& args) {
-    BuildFrom(&arena, size, args);
+    BuildFrom(&arena, nullptr, size, args);
+  }
+
+  template<typename Args>
+  Fixed(TrackedAllocator<> alloc, size_t size, std::piecewise_construct_t,
+        Args&& args) {
+    BuildFrom(nullptr, &alloc.Budget(), size, args);
   }
 
   Fixed(Fixed&& rhs) noexcept
     : _data{std::exchange(rhs._data, nullptr)},
       _size{std::exchange(rhs._size, 0)},
+      _budget{rhs._budget},
       _on_arena{rhs._on_arena} {}
 
   Fixed& operator=(Fixed&& rhs) noexcept {
     std::swap(_data, rhs._data);
     std::swap(_size, rhs._size);
+    std::swap(_budget, rhs._budget);
     std::swap(_on_arena, rhs._on_arena);
     return *this;
   }
@@ -213,18 +241,36 @@ class Fixed<T, 0> {
   const T* end() const noexcept { return _data + _size; }
 
  private:
+  static T* Allocate(MemoryArena* arena, LocalBudget* budget, size_t size) {
+    if (arena) {
+      return arena->Allocate<T>(size);
+    }
+    if (budget) {
+      return TrackedAllocator<T>{*budget}.allocate(size);
+    }
+    return std::allocator<T>{}.allocate(size);
+  }
+
+  static void Deallocate(LocalBudget* budget, T* data, size_t size) noexcept {
+    if (budget) {
+      TrackedAllocator<T>{*budget}.deallocate(data, size);
+    } else {
+      std::allocator<T>{}.deallocate(data, size);
+    }
+  }
+
   template<typename Construct>
-  void Build(MemoryArena* arena, size_t size, Construct& construct) {
+  void Build(MemoryArena* arena, LocalBudget* budget, size_t size,
+             Construct& construct) {
     if (size == 0) {
       return;
     }
-    T* const data =
-      arena ? arena->Allocate<T>(size) : std::allocator<T>{}.allocate(size);
+    T* const data = Allocate(arena, budget, size);
     size_t built = 0;
     absl::Cleanup undo = [&] noexcept {
       std::destroy_n(data, built);
       if (!arena) {
-        std::allocator<T>{}.deallocate(data, size);
+        Deallocate(budget, data, size);
       }
     };
     for (; built != size; ++built) {
@@ -233,11 +279,13 @@ class Fixed<T, 0> {
     std::move(undo).Cancel();
     _data = data;
     _size = size;
+    _budget = budget;
     _on_arena = arena;
   }
 
   template<typename Init>
-  void BuildDefault(MemoryArena* arena, size_t size, Init& init) {
+  void BuildDefault(MemoryArena* arena, LocalBudget* budget, size_t size,
+                    Init& init) {
     auto construct = [&](T* p, size_t i) {
       if constexpr (kDefaultInit<T>) {
         ::new (static_cast<void*>(p)) T;
@@ -248,11 +296,12 @@ class Fixed<T, 0> {
       init(*p, i);
       std::move(destroy).Cancel();
     };
-    Build(arena, size, construct);
+    Build(arena, budget, size, construct);
   }
 
   template<typename Args>
-  void BuildFrom(MemoryArena* arena, size_t size, Args& args) {
+  void BuildFrom(MemoryArena* arena, LocalBudget* budget, size_t size,
+                 Args& args) {
     auto construct = [&](T* p, size_t i) {
       std::apply(
         [&](auto&&... one) {
@@ -260,7 +309,7 @@ class Fixed<T, 0> {
         },
         args(i));
     };
-    Build(arena, size, construct);
+    Build(arena, budget, size, construct);
   }
 
   void Release() noexcept {
@@ -269,12 +318,13 @@ class Fixed<T, 0> {
     }
     std::destroy_n(_data, _size);
     if (!_on_arena) {
-      std::allocator<T>{}.deallocate(_data, _size);
+      Deallocate(_budget, _data, _size);
     }
   }
 
   T* _data = nullptr;
   size_t _size = 0;
+  LocalBudget* _budget = nullptr;
   bool _on_arena = false;
 };
 

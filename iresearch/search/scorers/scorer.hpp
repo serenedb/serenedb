@@ -101,7 +101,7 @@ struct ScoreBoundWriter {
   virtual ~ScoreBoundWriter() = default;
 
   virtual bool Prepare(const SegmentNorms& norms, const FieldProperties& field,
-                       bool has_freq) = 0;
+                       bool has_freq, TrackedAllocator<> alloc) = 0;
 
   virtual void Reset() = 0;
 

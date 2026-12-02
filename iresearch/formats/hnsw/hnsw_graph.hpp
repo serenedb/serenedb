@@ -1034,8 +1034,9 @@ struct HnswNoSync {
 
 class HnswStripeSync {
  public:
-  explicit HnswStripeSync(size_t stripes)
-    : _stripes(std::bit_ceil(std::clamp<size_t>(4 * stripes, 256, 4096))) {}
+  HnswStripeSync(size_t stripes, TrackedAllocator<> alloc)
+    : _stripes(std::bit_ceil(std::clamp<size_t>(4 * stripes, 256, 4096)),
+               alloc) {}
 
   using Guard = std::unique_lock<absl::Mutex>;
 
@@ -1049,7 +1050,7 @@ class HnswStripeSync {
     absl::Mutex lock;
   };
 
-  std::vector<Stripe> _stripes;
+  TrackedVector<Stripe> _stripes;
 };
 
 template<typename Dist, typename Sync = HnswNoSync>

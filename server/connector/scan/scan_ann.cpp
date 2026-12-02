@@ -374,7 +374,7 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
     hits.assign(ranked.begin() + verified, ranked.begin() + verified + take);
     verified += take;
     SortByAddress(hits);
-    const auto units = FetchUnitsOf(g, hits);
+    const auto units = FetchUnitsOf(g, hits, l.plan_memory.Allocator());
     PrefetchColumns(g, l, hits, units);
     for (size_t u = 0; u < units.size(); ++u) {
       const auto& unit = units[u];

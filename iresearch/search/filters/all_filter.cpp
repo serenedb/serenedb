@@ -41,10 +41,11 @@ QueryBuilder::ptr All::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr All::MakeCollectorImpl(const Scorer* scorer,
                                              StatsArena& stats,
                                              uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
-TermIterator::ptr All::CompileTermIterator(const TermReader& reader) const {
+TermIterator::ptr All::CompileTermIterator(const TermReader& reader,
+                                           TrackedAllocator<>) const {
   auto it = reader.iterator();
   SDB_ASSERT(it);
   return it;

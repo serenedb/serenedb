@@ -216,13 +216,17 @@ TEST(GeoFilterTest, empty_shapes_plan_nothing) {
 
 TEST(GeoFilterTest, parser_of_stored_type) {
   GeoFilterOptions options;
-  EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(ParserOf(options)));
+  EXPECT_TRUE(
+    std::holds_alternative<SourceJsonParser>(ParserOf(options, TestAlloc())));
   options.stored = StoredType::S2Region;
-  EXPECT_TRUE(std::holds_alternative<S2ShapeParser>(ParserOf(options)));
+  EXPECT_TRUE(
+    std::holds_alternative<S2ShapeParser>(ParserOf(options, TestAlloc())));
   options.stored = StoredType::S2Point;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(
+    std::holds_alternative<S2PointParser>(ParserOf(options, TestAlloc())));
   options.stored = StoredType::S2Centroid;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(
+    std::holds_alternative<S2PointParser>(ParserOf(options, TestAlloc())));
 }
 
 TEST(GeoFilterTest, check_reads_the_stored_shape) {
@@ -789,8 +793,8 @@ TEST(GeoFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);
@@ -1031,7 +1035,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto it = prepared.ExecuteScored(i++, fetcher);
       EXPECT_NE(nullptr, it);
       const auto score = it->PrepareScore();

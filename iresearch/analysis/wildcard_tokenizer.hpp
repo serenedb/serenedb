@@ -119,7 +119,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   NGram _ngram;
   TrackedBstring _terms;
   TrackedVector<uint32_t> _fill_bounds;
-  std::unique_ptr<SubSink> _sub_sink;
+  TrackedUniquePtr<SubSink> _sub_sink;
   bool _base_stable = false;
   bool _bytes = false;
 };

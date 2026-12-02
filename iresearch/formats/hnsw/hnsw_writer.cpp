@@ -330,6 +330,14 @@ TrackedVector<float> LoadVectors(const ColumnReader& col, ReadContext& ctx,
 
 inline constexpr uint64_t kHnswMinRowsPerEncoder = 32768;
 
+struct EncodePart {
+  EncodePart(const QuantizerWriter& qw, TrackedAllocator<> alloc)
+    : budget{alloc}, writer{qw.CloneForEncode(TrackedAllocator<>{budget})} {}
+
+  LocalBudget budget;
+  TrackedUniquePtr<QuantizerWriter> writer;
+};
+
 bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
                   uint32_t d, bool normalize, QuantizerWriter& qw,
                   byte_type* codes, uint32_t record_size,
@@ -337,13 +345,12 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
                   TrackedAllocator<> alloc) {
   const auto want =
     BuildWorkers(workers, rows * qw.EncodeWidth() / kHnswMinRowsPerEncoder);
-  std::vector<TrackedUniquePtr<QuantizerWriter>> spare;
+  TrackedDeque<EncodePart> spare{alloc};
   while (spare.size() + 1 < want) {
-    auto clone = qw.CloneForEncode(alloc);
-    if (!clone) {
+    if (!spare.emplace_back(qw, alloc).writer) {
+      spare.pop_back();
       break;
     }
-    spare.push_back(std::move(clone));
   }
   const size_t parts = spare.size() + 1;
 
@@ -391,7 +398,7 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
           }
         }
       }
-      auto& writer = w == 0 ? qw : *spare[w - 1];
+      auto& writer = w == 0 ? qw : *spare[w - 1].writer;
       if (!writer.EncodeInto(codes + (done + lo) * size_t{record_size},
                              vecs + lo * size_t{d}, hi - lo)) {
         ok.store(false, std::memory_order_relaxed);
@@ -414,21 +421,26 @@ struct HnswRawDistFactory {
 
   using Dist = HnswRawDist<M>;
 
-  Dist Make() const { return Dist{.base = base, .d = d}; }
+  Dist Make(TrackedAllocator<> /*alloc*/) const {
+    return Dist{.base = base, .d = d};
+  }
 };
 
 struct HnswCodeBuildDist {
+  explicit HnswCodeBuildDist(TrackedAllocator<> alloc) noexcept
+    : decoded_query{alloc}, decoded_pair{alloc} {}
+
   const byte_type* codes = nullptr;
   uint32_t record_size = 0;
   uint32_t d = 0;
   std::span<const float> pair_terms;
   std::shared_ptr<const QuantizerCodebook> query_book;
   QuantizerReader::ptr query_reader;
-  std::vector<float> decoded_query;
+  TrackedVector<float> decoded_query;
   bool symmetric = false;
   std::shared_ptr<const QuantizerCodebook> pair_book;
   QuantizerReader::ptr pair_reader;
-  std::vector<float> decoded_pair;
+  TrackedVector<float> decoded_pair;
   uint32_t pair_key = kHnswInvalidNode;
   const float* window = nullptr;
   uint32_t window_first = 0;
@@ -505,36 +517,36 @@ struct HnswCodeDistFactory {
 
   using Dist = HnswCodeBuildDist;
 
-  bool CanRekey() const {
-    auto dist = Make();
+  bool CanRekey(TrackedAllocator<> alloc) const {
+    auto dist = Make(alloc);
     const bool dec =
       dist.query_reader->Decode(codes, dist.decoded_query.data());
     return dec && dist.query_reader->SetQuery(dist.decoded_query);
   }
 
   bool PreparePairTerms(uint64_t rows, TrackedVector<float>& terms) const {
-    auto reader = MakeReader();
+    auto reader = MakeReader(terms.get_allocator());
     if (!reader->SupportsPairScores()) {
       return false;
     }
     return reader->PreparePairTerms(codes, record_size, rows, terms);
   }
 
-  Dist Make() const {
-    Dist dist;
+  Dist Make(TrackedAllocator<> alloc) const {
+    Dist dist{alloc};
     dist.codes = codes;
     dist.record_size = record_size;
     dist.d = d;
     dist.pair_terms = pair_terms;
     dist.symmetric = !pair_terms.empty();
     dist.decoded_query.assign(d, 0.f);
-    dist.query_book = stats->MakeBuildCodebook(dist.decoded_query);
-    dist.query_reader = MakeQuantizerReader(nullptr, dist.query_book);
+    dist.query_book = stats->MakeBuildCodebook(alloc, dist.decoded_query);
+    dist.query_reader = MakeQuantizerReader(alloc, dist.query_book);
     dist.query_reader->StartCluster(centroid);
     if (!dist.symmetric) {
       dist.decoded_pair.assign(d, 0.f);
-      dist.pair_book = stats->MakeBuildCodebook(dist.decoded_pair);
-      dist.pair_reader = MakeQuantizerReader(nullptr, dist.pair_book);
+      dist.pair_book = stats->MakeBuildCodebook(alloc, dist.decoded_pair);
+      dist.pair_reader = MakeQuantizerReader(alloc, dist.pair_book);
       dist.pair_reader->StartCluster(centroid);
     }
     dist.SetWindow(resident, 0, resident ? rows : 0);
@@ -542,19 +554,21 @@ struct HnswCodeDistFactory {
   }
 
  private:
-  QuantizerReader::ptr MakeReader() const {
-    std::vector<float> scratch(d, 0.f);
-    auto book = stats->MakeBuildCodebook(scratch);
-    auto reader = MakeQuantizerReader(nullptr, book);
+  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc) const {
+    const TrackedVector<float> scratch(d, 0.f, alloc);
+    auto book = stats->MakeBuildCodebook(alloc, scratch);
+    auto reader = MakeQuantizerReader(alloc, book);
     reader->StartCluster(centroid);
     return reader;
   }
 };
 
-HnswCodeDistFactory MakeCodeFactory(
-  std::span<const byte_type> codes, uint32_t record_size,
-  const QuantizerStats& stats, const std::vector<float>& centroid, uint32_t d,
-  const float* resident, uint64_t rows, TrackedVector<float>& pair_terms) {
+HnswCodeDistFactory MakeCodeFactory(std::span<const byte_type> codes,
+                                    uint32_t record_size,
+                                    const QuantizerStats& stats,
+                                    std::span<const float> centroid, uint32_t d,
+                                    const float* resident, uint64_t rows,
+                                    TrackedVector<float>& pair_terms) {
   HnswCodeDistFactory factory{
     .codes = codes.data(),
     .record_size = record_size,
@@ -563,7 +577,7 @@ HnswCodeDistFactory MakeCodeFactory(
     .d = d,
     .resident = resident,
     .rows = resident ? static_cast<uint32_t>(rows) : 0};
-  SDB_ENSURE(factory.CanRekey(),
+  SDB_ENSURE(factory.CanRekey(pair_terms.get_allocator()),
              "hnsw: quantizer produced a code layout the build cannot score "
              "(Decode/SetQuery round-trip failed) for quant kind ",
              static_cast<uint32_t>(stats.Kind()));
@@ -582,8 +596,13 @@ struct HnswInsertJob {
       _ef{ef},
       _rows{rows},
       _nodes{nodes},
-      _sync{workers * graph.M()},
-      _slots(workers) {}
+      _sync{workers * graph.M(), graph.Allocator()},
+      _budgets{graph.Allocator()},
+      _slots(workers, graph.Allocator()) {
+    for (size_t worker = 0; worker != workers; ++worker) {
+      _budgets.emplace_back(graph.Allocator());
+    }
+  }
 
   void SetWindow(const float* base, uint32_t first, uint32_t count) noexcept {
     _window = {.base = base, .first = first, .count = count};
@@ -625,12 +644,9 @@ struct HnswInsertJob {
   };
 
   struct WorkerSlot {
-    explicit WorkerSlot(typename Factory::Dist d, TrackedAllocator<> alloc)
-      : budget{alloc},
-        dist{std::move(d)},
-        scratch{TrackedAllocator<>{budget}} {}
+    WorkerSlot(const Factory& factory, TrackedAllocator<> alloc)
+      : dist{factory.Make(alloc)}, scratch{alloc} {}
 
-    LocalBudget budget;
     typename Factory::Dist dist;
     HnswBuildScratch scratch;
   };
@@ -638,7 +654,8 @@ struct HnswInsertJob {
   WorkerSlot& Slot(size_t worker) {
     auto& slot = _slots[worker];
     if (!slot) {
-      slot = std::make_unique<WorkerSlot>(_factory.Make(), _graph.Allocator());
+      const TrackedAllocator<> alloc{_budgets[worker]};
+      slot = MakeTrackedUnique<WorkerSlot>(alloc, _factory, alloc);
       slot->scratch.search.visited.Reset(
         _rows, HnswWalkVisits(_ef, _graph.M0()), HnswWalks::Many);
       if (_window.base) {
@@ -656,7 +673,8 @@ struct HnswInsertJob {
   Window _window;
   HnswStripeSync _sync;
   std::atomic<size_t> _cursor{0};
-  std::vector<std::unique_ptr<WorkerSlot>> _slots;
+  TrackedDeque<LocalBudget> _budgets;
+  TrackedVector<TrackedUniquePtr<WorkerSlot>> _slots;
 };
 
 TrackedVector<uint32_t> SeedGraph(HnswGraphWriter& graph,
@@ -709,7 +727,7 @@ void InsertNodes(HnswGraphWriter& graph, const Factory& factory, uint32_t ef,
   const size_t serial =
     want > 1 ? std::min<size_t>(nodes.size(), warmup) : nodes.size();
   {
-    auto dist = factory.Make();
+    auto dist = factory.Make(graph.Allocator());
     HnswBuildScratch scratch{graph.Allocator()};
     scratch.search.visited.Reset(rows, HnswWalkVisits(ef, graph.M0()),
                                  HnswWalks::Many);
@@ -839,7 +857,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
     }
   }
 
-  auto dist = factory.Make();
+  auto dist = factory.Make(graph.Allocator());
   HnswBuildScratch scratch{graph.Allocator()};
   scratch.search.visited.Reset(
     rows, HnswWalkVisits(ef_construction, graph.M0()), HnswWalks::Many);
@@ -1101,10 +1119,12 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
   tails.assign(rows * stride, 0.f);
   ParallelFor(workers, (rows + kPanoramaApplyRows - 1) / kPanoramaApplyRows,
               [&](size_t part) {
-                const std::vector<float> zero(d, 0.f);
+                LocalBudget budget{tails.get_allocator()};
+                const TrackedAllocator<> alloc{budget};
+                const TrackedVector<float> zero(d, 0.f, alloc);
                 auto reader =
-                  MakeQuantizerReader(nullptr, stats.MakeCodebook(zero));
-                std::vector<float> row(d);
+                  MakeQuantizerReader(alloc, stats.MakeCodebook(alloc, zero));
+                TrackedVector<float> row(d, alloc);
                 const size_t first = part * kPanoramaApplyRows;
                 const size_t last = std::min(rows, first + kPanoramaApplyRows);
                 for (size_t r = first; r < last; ++r) {
@@ -1125,7 +1145,8 @@ HnswWriter::HnswWriter(AnnInfo info, HnswBases& bases, TrackedAllocator<> alloc)
     _vectors{alloc},
     _norms{alloc},
     _tails{alloc},
-    _codes{alloc} {}
+    _codes{alloc},
+    _centroid{alloc} {}
 
 HnswWriter::~HnswWriter() = default;
 

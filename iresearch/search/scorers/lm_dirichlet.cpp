@@ -42,6 +42,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -76,12 +77,16 @@ struct LmDirTermsFormula {
 
   score_t boost;
   double mu_inv;
-  absl::InlinedVector<double, 4> mu_p_invs;
+  absl::InlinedVector<double, 4, TrackedAllocator<double>> mu_p_invs;
 };
 
-LmDirTermsFormula LmDirTermsOf(score_t boost, score_t mu,
-                               std::span<const score_t> shares) {
-  LmDirTermsFormula formula{.boost = boost, .mu_inv = 1 / double{mu}};
+LmDirTermsFormula LmDirTermsOf(TrackedAllocator<> alloc, score_t boost,
+                               score_t mu, std::span<const score_t> shares) {
+  LmDirTermsFormula formula{
+    .boost = boost,
+    .mu_inv = 1 / double{mu},
+    .mu_p_invs = decltype(LmDirTermsFormula::mu_p_invs){alloc},
+  };
   formula.mu_p_invs.reserve(shares.size());
   for (const auto share : shares) {
     formula.mu_p_invs.push_back(1 / (double{mu} * share));
@@ -104,7 +109,7 @@ ScoreFunction LMDirichlet::PrepareScorer(const ScoreContext& ctx) const {
     ctx, *stats_cast(ctx.stats),
     [&](score_t share) { return LmDirOf(ctx.boost, _mu, share); },
     [&](std::span<const score_t> shares) {
-      return LmDirTermsOf(ctx.boost, _mu, shares);
+      return LmDirTermsOf(ctx.memory.Allocator(), ctx.boost, _mu, shares);
     });
 }
 
@@ -116,7 +121,7 @@ void LMDirichlet::Explain(const ScoreContext& ctx,
     return;
   }
   explain::ExplainLanguageModel(
-    ctx, SharesOf(*stats_cast(ctx.stats)), stats, {.key = "mu", .value = _mu},
+    ctx, SharesOf(*stats_cast(ctx.stats)), stats, "mu", _mu,
     "boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))",
     [&](score_t tf, score_t dl, score_t share) {
       return LmDirOf(ctx.boost, _mu, share)(tf, dl);

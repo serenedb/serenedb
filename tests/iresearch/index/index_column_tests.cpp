@@ -38,10 +38,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <duckdb/main/database.hpp>
+#include <duckdb/planner/expression/bound_constant_expression.hpp>
+#include <duckdb/planner/filter/expression_filter.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -1781,3 +1785,30 @@ TEST_P(IndexColumnTestCase,
 
 INSTANTIATE_TEST_SUITE_P(IndexColumnTest, IndexColumnTestCase,
                          ::testing::Values(false, true));
+
+TEST(ColFilterStateCacheTest, RowChunksAreChargedToTheCacheAccount) {
+  const auto filter = [] {
+    return duckdb::ExpressionFilter{
+      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        duckdb::Value::BOOLEAN(true))};
+  };
+  const auto kept = filter();
+  const auto refused = filter();
+  const std::array<duckdb::LogicalType, 4> types{
+    duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT,
+    duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT};
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget session;
+    irs::ColFilterStateCache cache{irs::TrackedAllocator<>{session}};
+    const auto& chunk = cache.Chunk(kept, types);
+    EXPECT_EQ(types.size(), chunk.ColumnCount());
+    EXPECT_LE(base + static_cast<int64_t>(types.size() * STANDARD_VECTOR_SIZE *
+                                          sizeof(int64_t)),
+              TrackedMemory());
+    EXPECT_EQ(&chunk, &cache.Chunk(kept, types));
+    MemoryLimit limit{0};
+    EXPECT_THROW(cache.Chunk(refused, types), duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}

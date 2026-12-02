@@ -482,8 +482,10 @@ void AppendQuestion(simdjson::builder::string_builder& builder,
   builder.end_object();
 }
 
-std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
-                      std::span<const std::string_view> states) {
+irs::TrackedString BuildBody(const SystemOneBindData& bind,
+                             std::string_view model,
+                             std::span<const std::string_view> states,
+                             irs::TrackedAllocator<> alloc) {
   size_t total = 256 + model.size();
   for (const auto state : states) {
     total += state.size() + 256;
@@ -538,7 +540,7 @@ std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
   }
   builder.end_object();
   builder.end_object();
-  return std::string{builder.view().value()};
+  return irs::TrackedString{builder.view().value(), alloc};
 }
 
 double Number(simdjson::ondemand::object& object, std::string_view field,
@@ -677,14 +679,15 @@ class SystemOneWork final : public BatchWork {
   }
 
  private:
-  std::string BatchBody(size_t begin, size_t size) const final {
+  irs::TrackedString BatchBody(size_t begin, size_t size,
+                               irs::TrackedAllocator<> alloc) const final {
     return BuildBody(_bind, _model,
-                     std::span{_inputs.texts}.subspan(begin, size));
+                     std::span{_inputs.texts}.subspan(begin, size), alloc);
   }
 
-  std::string ProbeBody() const final {
+  irs::TrackedString ProbeBody(irs::TrackedAllocator<> alloc) const final {
     const std::string_view probe[] = {"x"};
-    return BuildBody(_bind, _model, probe);
+    return BuildBody(_bind, _model, probe, alloc);
   }
 
   void DecodeBatch(size_t begin, size_t size, simdjson::ondemand::object& reply,

@@ -45,6 +45,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -176,7 +177,7 @@ void InitRowSource(duckdb::ClientContext& context,
   if (plan) {
     absl::c_copy(plan->carried, std::back_inserter(source.copied));
   }
-  auto& allocator = duckdb::Allocator::Get(context);
+  auto& allocator = irs::DuckDBEngine::TrackingAllocator();
   source.chunk.Initialize(allocator, types);
   source.run.InitializeEmpty(types);
   if (target.added.empty()) {
@@ -712,8 +713,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
     std::clamp<uint64_t>((rows + slice_rows - 1) / slice_rows, 1,
                          duckdb::TaskScheduler::QueryThreads(context)));
 
-  // Built here, never on a worker: the sink factory reads the catalog and
-  // InitRowSource takes the context allocator.
+  // Built here, never on a worker: the sink factory reads the catalog.
   const auto config = shard.Config();
   std::vector<std::unique_ptr<Slice>> slices;
   slices.reserve(slice_count);

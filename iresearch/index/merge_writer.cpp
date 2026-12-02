@@ -56,8 +56,8 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/misc.hpp"
@@ -125,12 +125,13 @@ class CompoundPostings : public TermPostings {
     const DocRemap* remap;
     size_t source;
   };
-  using IteratorsT = std::vector<PostingsT>;
+  using IteratorsT = TrackedVector<PostingsT>;
 
   static constexpr auto kProgressStepDocs = size_t{1} << size_t{14};
 
-  explicit CompoundPostings(const MergeWriter::FlushProgress& progress) noexcept
-    : _progress(progress, kProgressStepDocs) {}
+  CompoundPostings(const MergeWriter::FlushProgress& progress,
+                   TrackedAllocator<> alloc) noexcept
+    : _iterators{alloc}, _progress(progress, kProgressStepDocs) {}
 
   template<typename Func>
   void Reset(Func&& func, IndexFeatures features) {
@@ -160,7 +161,7 @@ class CompoundPostings : public TermPostings {
   uint32_t NextLive(TermPostings& it, const DocRemap& remap, doc_id_t* docs,
                     uint32_t* freqs);
 
-  std::vector<PostingsT> _iterators;
+  IteratorsT _iterators;
   size_t _current_itr{0};
   ProgressTracker _progress;
   doc_id_t _docs[doc_limits::kBlockSize];
@@ -234,8 +235,12 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   static constexpr const size_t kProgressStepTerms = size_t{1} << 7;
 
-  explicit CompoundTermIterator(const MergeWriter::FlushProgress& progress)
-    : _doc_itr{progress}, _progress{progress, kProgressStepTerms} {}
+  CompoundTermIterator(const MergeWriter::FlushProgress& progress,
+                       TrackedAllocator<> alloc)
+    : _term_iterator_mask{alloc},
+      _term_iterators{alloc},
+      _doc_itr{progress, alloc},
+      _progress{progress, kProgressStepTerms} {}
 
   bool Aborted() const {
     return !static_cast<bool>(_progress) || _doc_itr.Aborted();
@@ -273,8 +278,8 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
-  std::vector<size_t> _term_iterator_mask;
-  std::vector<TermIteratorImpl> _term_iterators;
+  TrackedVector<size_t> _term_iterator_mask;
+  TrackedVector<TermIteratorImpl> _term_iterators;
   mutable CompoundPostings _doc_itr;
   ProgressTracker _progress;
 };
@@ -365,8 +370,11 @@ class CompoundFieldIterator final : public BasicTermReader {
   static constexpr const size_t kProgressStepFields = size_t{1};
 
   CompoundFieldIterator(size_t size, const MergeWriter::FlushProgress& progress,
-                        const IndexFieldOptions* field_options)
-    : _term_itr(progress),
+                        const IndexFieldOptions* field_options,
+                        TrackedAllocator<> alloc)
+    : _field_iterator_mask{alloc},
+      _field_iterators{alloc},
+      _term_itr(progress, alloc),
       _progress(progress, kProgressStepFields),
       _field_options{field_options} {
     _field_iterators.reserve(size);
@@ -420,8 +428,8 @@ class CompoundFieldIterator final : public BasicTermReader {
   DictLayout _layout = DictLayout::String;
   FieldMeta _synthesized_meta;
   const FieldMeta* _current_meta{&FieldMeta::kEmpty};
-  std::vector<TermIteratorImpl> _field_iterator_mask;
-  std::vector<FieldIteratorImpl> _field_iterators;
+  TrackedVector<TermIteratorImpl> _field_iterator_mask;
+  TrackedVector<FieldIteratorImpl> _field_iterators;
   mutable CompoundTermIterator _term_itr;
   ProgressTracker _progress;
   const IndexFieldOptions* _field_options;
@@ -648,7 +656,7 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
                                     std::span<const MergeSource> sources,
                                     const IndexFieldOptions* field_options,
                                     TrackedAllocator<> alloc) {
-  std::vector<NormPiece> pieces;
+  TrackedVector<NormPiece> pieces{alloc};
   bool any_source_has_norm = false;
   for (const auto& src : sources) {
     const NormColumnReader* reader = nullptr;
@@ -701,14 +709,14 @@ field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
   return out_id;
 }
 
-using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
+using MergedNormIdMap = containers::TrackedFlatHashMap<field_id, field_id>;
 
 MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
                            std::span<const MergeSource> sources,
                            const FieldMetaMapT& field_meta_map,
                            const IndexFieldOptions* field_options,
                            TrackedAllocator<> alloc) {
-  MergedNormIdMap out;
+  MergedNormIdMap out{alloc};
   for (const auto& [id, field] : field_meta_map) {
     const auto& strings =
       field.members[static_cast<size_t>(DictMember::Strings)];
@@ -847,7 +855,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
 
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), progress_callback,
-                                   _field_options};
+                                   _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
   if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
@@ -920,7 +928,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const absl::Cleanup remove = [&] { tracker.Remove(); };
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
-                                   _field_options};
+                                   _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
   if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
@@ -935,8 +943,10 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, field_meta_map, _field_options, _alloc);
   auto norms = norms_writer.Commit(docs);
-  auto columns =
-    ConcatInMemory(_directory->Db(), sources, _field_options, _alloc);
+  auto columns = std::make_shared<const SegmentColumns>(
+    _directory->Db(), [&](TrackedAllocator<> alloc) {
+      return ConcatInMemory(_directory->Db(), sources, _field_options, alloc);
+    });
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/true};
   const FlushState state{

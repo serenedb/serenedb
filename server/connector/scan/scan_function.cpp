@@ -135,6 +135,7 @@ void ClassifySegments(ScanGlobalState& g) {
 void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
                   uint64_t snapshot_ticks) {
   g.profile = std::make_unique<ScanProfile>(
+    g.Account(),
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,

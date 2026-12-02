@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <limits>
 #include <span>
@@ -35,6 +34,7 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -97,8 +97,8 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   if (count > _cap) {
     _cap = count;
     _cache =
-      duckdb::VectorCache(duckdb::Allocator::DefaultAllocator(),
-                          _reader->Type(), static_cast<duckdb::idx_t>(_cap));
+      duckdb::VectorCache(DuckDBEngine::TrackingAllocator(), _reader->Type(),
+                          static_cast<duckdb::idx_t>(_cap));
   }
   duckdb::Vector out{_cache};
   Seek(row0);

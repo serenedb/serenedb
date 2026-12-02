@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -42,7 +43,8 @@ class GeoVerifier {
               Acceptor& acceptor, TrackedAllocator<> alloc)
     : _cursor{col_reader, stored_field, alloc},
       _acceptor{acceptor},
-      _parser{parser} {
+      _parser{std::make_obj_using_allocator<std::remove_const_t<Parser>>(
+        alloc, parser)} {
     SeedShape(_parser, _shape);
   }
 

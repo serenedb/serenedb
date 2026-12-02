@@ -27,6 +27,7 @@
 #include <fast_float/fast_float.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
@@ -62,6 +63,7 @@
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -75,6 +77,7 @@
 #include <vector>
 
 #include "catalog/entry/tokenizer.h"
+#include "pg/connection_context.h"
 #include "pg/option_help.h"
 #include "pg/options_parser.h"
 #include "pg/tokenizer_options.h"
@@ -93,7 +96,7 @@ void VisitValues(auto&& callback) {
   }(std::make_index_sequence<std::size(Array)>{});
 }
 
-uint32_t ParseKeepMark(std::string_view item) {
+uint32_t ParseKeepMark(duckdb::Allocator& allocator, std::string_view item) {
   uint32_t mark = 0;
   if (item.size() > 2 && (item[0] == 'U' || item[0] == 'u') && item[1] == '+') {
     const auto* begin = item.data() + 2;
@@ -103,7 +106,8 @@ uint32_t ParseKeepMark(std::string_view item) {
       mark = 0;
     }
   } else {
-    duckdb::text::CodePoints chars;
+    duckdb::text::CodePoints chars{
+      duckdb::text::BufferAllocator<uint32_t>{allocator}};
     duckdb::text::DecodeUtf8(item, chars);
     if (chars.size() == 1) {
       mark = chars[0];
@@ -352,9 +356,11 @@ class CreateTSDictionaryOptions : public OptionsParser {
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("\"keep_marks\" parameter requires \"accent\" to be false"));
       }
+      irs::LocalBudget budget{SessionMemory(_context)};
+      auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
       ForEachListItem<tokenizer_options::kKeepMarks>(
         [&](std::string_view item) {
-          opts.keep_marks.push_back(ParseKeepMark(item));
+          opts.keep_marks.push_back(ParseKeepMark(allocator, item));
         });
       absl::c_sort(opts.keep_marks);
       opts.keep_marks.erase(std::ranges::unique(opts.keep_marks).begin(),

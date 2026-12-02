@@ -52,8 +52,7 @@
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/queries/token_phrase_query.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -85,7 +84,9 @@ void VisitTopTerms(const SegmentView& segment, const TermReader& field,
 }
 
 struct TopTermsVisitor final : FilterVisitor {
-  explicit TopTermsVisitor(size_t size) : _impl{size} { SDB_ASSERT(size); }
+  TopTermsVisitor(size_t size, TrackedAllocator<> alloc) : _impl{size, alloc} {
+    SDB_ASSERT(size);
+  }
 
   void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) final {
@@ -97,8 +98,8 @@ struct TopTermsVisitor final : FilterVisitor {
     return true;
   }
 
-  field_visitor ToVisitor() {
-    std::vector<TopTerm<score_t>> terms;
+  field_visitor ToVisitor(TrackedAllocator<> alloc) {
+    TrackedVector<TopTerm<score_t>> terms{alloc};
     _impl.Visit(
       [&](TopTerm<score_t>& term) { terms.push_back(std::move(term)); });
     absl::c_sort(terms,
@@ -227,6 +228,7 @@ class WordTermsVisitor final : public FilterVisitor {
 
 struct GetVisitor {
   bytes_view separator;
+  TrackedAllocator<> alloc;
 
   field_visitor Words(field_visitor visitor) const {
     if (separator.empty()) {
@@ -267,14 +269,14 @@ struct GetVisitor {
 
   field_visitor operator()(const AutomatonOptions& options) const {
     SDB_ASSERT(options.source);
-    return Words(AutomatonFilter::visitor(options.source));
+    return Words(AutomatonFilter::visitor(options.source, alloc));
   }
 
   field_visitor operator()(const LevenshteinAutomatonOptions& options) const {
     if (options.max_terms != 0) {
       return {};
     }
-    return Words(LevenshteinAutomatonFilter::visitor(options));
+    return Words(LevenshteinAutomatonFilter::visitor(options, alloc));
   }
 
   field_visitor operator()(const ByRangeOptions& options) const {
@@ -394,7 +396,8 @@ PhraseQuery::Positions MakePositions(QueryMemory& memory,
 
 void ApplyTermGroups(const ByPhraseOptions& options,
                      std::span<const TrackedVector<TrackedBstring>> part_terms,
-                     std::span<TermInterval> positions) {
+                     std::span<TermInterval> positions,
+                     TrackedAllocator<> alloc) {
   const auto n = positions.size();
   for (size_t i = 0; i != n; ++i) {
     positions[i].term_group = static_cast<uint32_t>(i);
@@ -404,7 +407,7 @@ void ApplyTermGroups(const ByPhraseOptions& options,
       [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
   };
 
-  containers::FlatHashMap<bytes_view, uint32_t> first_owner;
+  containers::TrackedFlatHashMap<bytes_view, uint32_t> first_owner{alloc};
   const auto add_term = [&](bytes_view term, uint32_t slot) {
     const auto [it, inserted] = first_owner.emplace(term, slot);
     if (!inserted) {
@@ -452,14 +455,16 @@ QueryBuilder::ptr MakeTokenPhraseQuery(const SegmentView& segment,
   const bool covered = absl::c_any_of(options, [](const auto& info) {
     return std::holds_alternative<ShingleOptions>(info.part);
   });
-  auto stats = covered ? PhraseWordStats(options, reader)
-                       : std::vector<PhraseWordStat>(options.size());
-  std::vector<const PostingMeta*> word_metas(covered ? 0 : options.size());
   auto& memory = ctx.memory;
+  auto stats =
+    covered ? PhraseWordStats(memory.Allocator(), options, reader)
+            : TrackedVector<PhraseWordStat>(options.size(), memory.Allocator());
+  TrackedVector<const PostingMeta*> word_metas(covered ? 0 : options.size(),
+                                               memory.Allocator());
   auto sub = ctx;
   sub.collector = nullptr;
   BooleanBuilder builder{memory, segment, 0, kNoBoost, ScoreMergeType::Noop};
-  containers::FlatHashSet<bytes_view> words;
+  containers::TrackedFlatHashSet<bytes_view> words{memory.Allocator()};
   for (size_t slot = 0; const auto& info : options) {
     const auto begin = state.offsets[slot];
     const auto end = state.offsets[slot + 1];
@@ -523,13 +528,14 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   const auto counts = CountSlots(options);
 
-  std::vector<field_visitor> expand_visitors;
-  std::vector<field_visitor*> all_terms_visitors;
-  std::vector<TopTermsVisitor> top_terms_visitors;
-  ExpandedTerms part_terms;
+  const auto alloc = ctx.memory.Allocator();
+  TrackedVector<field_visitor> expand_visitors{alloc};
+  TrackedVector<field_visitor*> all_terms_visitors{alloc};
+  TrackedVector<TopTermsVisitor> top_terms_visitors{alloc};
+  ExpandedTerms part_terms{alloc};
   if (counts.expanded != 0) {
     expand_visitors.reserve(counts.expanded);
-    const GetVisitor get{options.word_separator()};
+    const GetVisitor get{.separator = options.word_separator(), .alloc = alloc};
     for (const auto& word : options) {
       if (ByPhraseOptions::KindOf(word.part) != SlotKind::Expansion) {
         continue;
@@ -537,9 +543,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
       auto& visitor = expand_visitors.emplace_back(std::visit(get, word.part));
       if (!visitor) {
         auto& opts = std::get<LevenshteinAutomatonOptions>(word.part);
-        visitor = get.Words(LevenshteinAutomatonFilter::visitor(opts));
+        visitor = get.Words(LevenshteinAutomatonFilter::visitor(opts, alloc));
         all_terms_visitors.push_back(&visitor);
-        top_terms_visitors.emplace_back(opts.max_terms);
+        top_terms_visitors.emplace_back(opts.max_terms, alloc);
       }
     }
 
@@ -550,13 +556,12 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
       }
       it = top_terms_visitors.begin();
       for (auto* visitor : all_terms_visitors) {
-        *visitor = it++->ToVisitor();
+        *visitor = it++->ToVisitor(alloc);
       }
     }
 
     if (options.slop() != 0 || column) {
-      part_terms.resize(phrase_size,
-                        TrackedVector<TrackedBstring>{ctx.memory.Allocator()});
+      part_terms.resize(phrase_size, TrackedVector<TrackedBstring>{alloc});
     }
   }
 
@@ -645,7 +650,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   auto positions = MakePositions(ctx.memory, options);
   if (options.slop() != 0) {
-    ApplyTermGroups(options, part_terms, positions);
+    ApplyTermGroups(options, part_terms, positions, alloc);
   }
 
   const auto boost = ctx.boost;
@@ -700,11 +705,11 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
   }
   const auto counts = CountSlots(options());
   if (counts.expanded == 0) {
-    return std::make_unique<SlotsCollector>(scorer, counts.terms, stats,
-                                            threads);
+    return MakeTrackedUnique<SlotsCollector>(stats.Allocator(), scorer,
+                                             counts.terms, stats, threads);
   }
-  return std::make_unique<ExpandedSlotsCollector>(
-    scorer, counts.terms, counts.expanded, stats, threads);
+  return MakeTrackedUnique<ExpandedSlotsCollector>(
+    stats.Allocator(), scorer, counts.terms, counts.expanded, stats, threads);
 }
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,
@@ -712,7 +717,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
   if (collector == nullptr) {
     return;
   }
-  std::vector<bytes_view> terms;
+  TrackedVector<bytes_view> terms{out.get_allocator()};
   for (const auto& word : options()) {
     switch (ByPhraseOptions::KindOf(word.part)) {
       case SlotKind::Term:

@@ -20,32 +20,41 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <span>
-#include <vector>
+#include <utility>
 
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class ColumnArgsFetcher {
  public:
+  explicit ColumnArgsFetcher(TrackedAllocator<> alloc)
+    : _columns{alloc}, _index{alloc} {}
+
   const uint32_t* AddNorms(PlanMemory& memory, const SegmentView& segment,
                            field_id field) {
     auto [it, emplaced] = _index.try_emplace(field, nullptr);
     if (!emplaced) {
       return it->second;
     }
+    absl::Cleanup forget = [&] { _index.erase(it); };
     auto reader = segment.Norms(memory, field);
     if (!reader) {
+      std::move(forget).Cancel();
       return nullptr;
     }
     auto* norms = memory.Scratch().Allocate<uint32_t>(kPostingBlock);
     _columns.emplace_back(std::move(reader), norms);
+    std::move(forget).Cancel();
     it->second = norms;
     return norms;
   }
@@ -98,8 +107,8 @@ class ColumnArgsFetcher {
     uint32_t* norms = nullptr;
   };
 
-  std::vector<Entry> _columns;
-  irs::containers::FlatHashMap<field_id, uint32_t*> _index;
+  TrackedVector<Entry> _columns;
+  containers::TrackedFlatHashMap<field_id, uint32_t*> _index;
 };
 
 inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,

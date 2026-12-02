@@ -249,7 +249,7 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
@@ -296,8 +296,8 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
       {},
     });
   }
-  ValueAnalyzer value_analyzer;
   LocalBudget budget;
+  ValueAnalyzer value_analyzer{TrackedAllocator<>{budget}};
   ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,

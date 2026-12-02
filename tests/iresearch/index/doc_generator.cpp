@@ -355,7 +355,7 @@ const Document* CsvDocGenerator::next() {
   }
 
   irs::LocalBudget budget;
-  irs::ValueAnalyzer analyzer;
+  irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
   irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!analyzer.Analyze(*_stream, _line, tokens)) {
     return nullptr;

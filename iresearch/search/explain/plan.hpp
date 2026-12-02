@@ -30,10 +30,10 @@
 
 namespace irs::explain {
 
-std::unique_ptr<Explainer> MakePlan(TrackedAllocator<> account,
-                                    const QueryBuilder& query,
-                                    const Scorer& scorer,
-                                    const StatsIndex& stats,
-                                    const Filter& filter);
+TrackedUniquePtr<Explainer> MakePlan(TrackedAllocator<> account,
+                                     const QueryBuilder& query,
+                                     const Scorer& scorer,
+                                     const StatsIndex& stats,
+                                     const Filter& filter);
 
 }  // namespace irs::explain

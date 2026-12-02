@@ -170,7 +170,7 @@ TEST(TrackedTest, ReplanningAfterRewindChargesNothing) {
   ASSERT_NE(nullptr, query);
 
   irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{plan_memory.Allocator()};
   const auto check = [&](std::string_view kind, auto&& plan) {
     SCOPED_TRACE(kind);
     int64_t planned = 0;
@@ -915,7 +915,7 @@ TEST(TrackedTest, PhraseExpansionOverTheLimitThrows) {
   phrase.push_back<irs::ByPrefixOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view{"expanded"});
   const auto expand = [&](irs::TrackedAllocator<> alloc) {
-    irs::ExpandedTerms expanded;
+    irs::ExpandedTerms expanded{alloc};
     expanded.emplace_back(alloc);
     auto& terms = expanded.emplace_back(alloc);
     for (size_t i = 0; i != kTerms; ++i) {

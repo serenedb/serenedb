@@ -41,24 +41,21 @@ namespace irs {
 
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::vector<std::unique_ptr<ColumnReader>> columns,
+                         std::shared_ptr<const SegmentColumns> columns,
                          SegmentNorms norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
                          std::shared_ptr<const DocumentMask> deleted) {
   uint64_t bytes = tracker.Bytes() + index->PieceBytes();
-  for (const auto& column : columns) {
+  for (const auto* column : columns->Columns()) {
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
   index->OpenPostings(std::move(postings));
   index->OpenNorms(std::move(norms));
   tracker.Remove();
   return {
-    .segment =
-      std::make_shared<const Segment>(id, docs, bytes,
-                                      std::make_shared<const SegmentColumns>(
-                                        directory.Db(), std::move(columns)),
-                                      std::move(index)),
+    .segment = std::make_shared<const Segment>(
+      id, docs, bytes, std::move(columns), std::move(index)),
     .deleted = std::move(deleted),
   };
 }
@@ -205,12 +202,16 @@ WrittenSegment SegmentWriter::Seal() {
              !_kept.from);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
-  std::vector<std::unique_ptr<ColumnReader>> columns;
   HotChunkStats stats;
-  for (auto& column : _col_writer->Snapshot(_docs)) {
-    columns.push_back(
-      HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
-  }
+  auto columns = std::make_shared<const SegmentColumns>(
+    _directory->Db(), [&](TrackedAllocator<> alloc) {
+      std::vector<TrackedUniquePtr<ColumnReader>> readers;
+      for (auto& column : _col_writer->Snapshot(_docs, alloc)) {
+        readers.push_back(HotColumnReader::Make(
+          _directory->Db(), std::move(column), &stats, alloc));
+      }
+      return readers;
+    });
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false};
   FlushState state{

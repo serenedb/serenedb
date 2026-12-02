@@ -400,7 +400,7 @@ void KeyProbe::ForEach(std::string_view key,
 }
 
 void KeyProbe::ForEachSorted(
-  std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+  std::span<const std::string_view> keys, irs::TrackedVector<uint32_t>& rest,
   absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
   SDB_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
   SDB_ASSERT(_hots.empty());

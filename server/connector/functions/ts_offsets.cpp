@@ -116,7 +116,7 @@ class SortingOffsetTokenizer final
 
  private:
   catalog::Tokenizer::TokenizerWrapper _inner;
-  irs::ValueAnalyzer _analyzer;
+  irs::ValueAnalyzer _analyzer{Scratch()};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}, Scratch()};
   irs::TrackedVector<uint32_t> _order{Scratch()};
@@ -260,7 +260,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     query->Visit(visitor, irs::kNoBoost);
   }
 
-  std::vector<highlight::HitRange> offsets;
+  irs::TrackedVector<highlight::HitRange> offsets{account};
   for (duckdb::idx_t r = 0; r < count; ++r) {
     const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
     FillRowOffsets(entry.state, target, bind.limit, offsets);

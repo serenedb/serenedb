@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -41,8 +43,8 @@ struct TopTerm {
   using key_type = T;
 
   template<typename U = key_type>
-  TopTerm(const bytes_view& term, U&& key)
-    : term(term.data(), term.size()), key(std::forward<U>(key)) {}
+  TopTerm(const bytes_view& term, U&& key, TrackedAllocator<> alloc)
+    : term(term, alloc), key(std::forward<U>(key)) {}
 
   template<typename SelectorState>
   void emplace(const SelectorState&) {}
@@ -50,7 +52,7 @@ struct TopTerm {
   template<typename Visitor>
   void Visit(const Visitor&) const {}
 
-  bstring term;
+  TrackedBstring term;
   key_type key;
 };
 
@@ -80,8 +82,10 @@ struct TopTermState : TopTerm<T> {
   };
 
   template<typename U = T>
-  TopTermState(const bytes_view& term, U&& key)
-    : TopTerm<T>(term, std::forward<U>(key)) {}
+  TopTermState(const bytes_view& term, U&& key, TrackedAllocator<> alloc)
+    : TopTerm<T>(term, std::forward<U>(key), alloc),
+      segments{alloc},
+      terms{alloc} {}
 
   template<typename SelectorState>
   void emplace(const SelectorState& state) {
@@ -112,8 +116,8 @@ struct TopTermState : TopTerm<T> {
     }
   }
 
-  std::vector<SegmentState> segments;
-  std::vector<PostingMeta> terms;
+  TrackedVector<SegmentState> segments;
+  TrackedVector<PostingMeta> terms;
 };
 
 struct TermSelectorState {
@@ -142,12 +146,12 @@ template<typename State,
 class TopTermsSelector : private util::Noncopyable {
  public:
   using state_type = State;
-  static_assert(std::is_nothrow_move_assignable_v<state_type>);
   using key_type = typename state_type::key_type;
   using comparer_type = Comparer;
 
-  explicit TopTermsSelector(size_t size, const Comparer& comp = {})
-    : _comparer{comp}, _heap{std::max(size_t(1), size), comp} {}
+  explicit TopTermsSelector(size_t size, TrackedAllocator<> alloc,
+                            const Comparer& comp = {})
+    : _comparer{comp}, _heap{std::max(size_t(1), size), alloc, comp} {}
 
   void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
@@ -165,7 +169,7 @@ class TopTermsSelector : private util::Noncopyable {
       return true;
     }
 
-    state_type state{term, key};
+    state_type state{term, key, _heap.Allocator()};
     state.emplace(_state);
     _heap.Push(std::move(state));
     return true;
@@ -190,8 +194,11 @@ class TiedTermsSelector : private util::Noncopyable {
   using state_type = State;
   using key_type = typename state_type::key_type;
 
-  explicit TiedTermsSelector(size_t size)
-    : _size{std::max(size_t{1}, size)}, _compact_at{2 * _size} {}
+  explicit TiedTermsSelector(size_t size, TrackedAllocator<> alloc)
+    : _keys{alloc},
+      _states{alloc},
+      _size{std::max(size_t{1}, size)},
+      _compact_at{2 * _size} {}
 
   void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
@@ -213,7 +220,7 @@ class TiedTermsSelector : private util::Noncopyable {
       _keys.back() = key;
       std::push_heap(_keys.begin(), _keys.end(), std::greater<>{});
     }
-    state_type state{*_state.term, key};
+    state_type state{*_state.term, key, _states.get_allocator()};
     state.emplace(_state);
     _states.push_back(std::move(state));
     if (_states.size() == _compact_at) {
@@ -241,8 +248,8 @@ class TiedTermsSelector : private util::Noncopyable {
   }
 
   TermSelectorState _state;
-  std::vector<key_type> _keys;
-  std::vector<state_type> _states;
+  TrackedVector<key_type> _keys;
+  TrackedVector<state_type> _states;
   size_t _size;
   size_t _compact_at;
 };

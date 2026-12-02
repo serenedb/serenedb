@@ -112,23 +112,24 @@ class MockPostingsField final : public irs::TermReader {
   irs::SeekTermIterator::ptr iterator() const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&,
+                                      irs::TrackedAllocator<>) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::LevenshteinAcceptor&,
+                                      irs::TrackedAllocator<>) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinPrefixAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::LevenshteinPrefixAcceptor&,
+                                      irs::TrackedAllocator<>) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::RegexpConjunction&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::RegexpConjunction&,
+                                      irs::TrackedAllocator<>) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::FuzzyConjunction&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::FuzzyConjunction&,
+                                      irs::TrackedAllocator<>) const final {
     return irs::SeekTermIterator::empty();
   }
   void ReadDocs(irs::bytes_view, Acceptor) const final {}
@@ -628,7 +629,7 @@ void Format15TestCase::AssertPostings(DocsView docs,
       const bool expected_pruned =
         HasScoreBounds(field_features) && docs.size() > GetPostingsBlockSize();
       irs::PlanMemory memory;
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       ASSERT_EQ(expected_pruned,
                 MakePruned(memory, field, meta, scorer, fetcher, 1) != nullptr);
     }
@@ -671,7 +672,7 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
 
   const auto k = static_cast<uint32_t>(docs.size() + 1);
   irs::PlanMemory memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
 
@@ -949,7 +950,7 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   field_meta.index_features = kFreq;
   MockPostingsField field{field_meta, scripted.Handles(), true, docs.size()};
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   irs::PlanMemory memory;
   auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);

@@ -30,6 +30,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
@@ -48,13 +49,13 @@ enum class Role : uint8_t {
 struct PhrasePosition {
   uint32_t gap_min = 0;
   uint32_t gap_max = 0;
-  std::vector<bstring> terms;
+  TrackedVector<TrackedBstring> terms;
 };
 
 struct SubjectView {
   field_id field = field_limits::invalid();
   DictRef dict;
-  std::span<const bstring> terms;
+  std::span<const TrackedBstring> terms;
   std::span<const PhrasePosition> phrase;
   uint32_t slop = 0;
 };
@@ -62,8 +63,8 @@ struct SubjectView {
 struct Subject {
   field_id field = field_limits::invalid();
   DictRef dict;
-  std::vector<bstring> terms;
-  std::vector<PhrasePosition> phrase;
+  TrackedVector<TrackedBstring> terms;
+  TrackedVector<PhrasePosition> phrase;
   uint32_t slop = 0;
 };
 
@@ -85,7 +86,7 @@ struct Node {
   std::string_view note;
   std::string_view scorer;
   SubjectView subject;
-  std::vector<Node> details;
+  TrackedVector<Node> details;
 };
 
 inline bool HasSubject(const Node& node) noexcept {
@@ -97,12 +98,19 @@ inline bool IsGroup(const Node& node) noexcept {
 }
 
 inline Node& AddDetail(Node& parent, std::string_view key, Value value) {
-  return parent.details.emplace_back(Node{.key = key, .value = value});
+  return parent.details.emplace_back(Node{
+    .key = key,
+    .value = value,
+    .details = TrackedVector<Node>{parent.details.get_allocator()},
+  });
 }
 
 inline Node& AddPart(Node& parent, SubjectView subject) {
-  return parent.details.emplace_back(
-    Node{.role = Role::Part, .subject = subject});
+  return parent.details.emplace_back(Node{
+    .role = Role::Part,
+    .subject = subject,
+    .details = TrackedVector<Node>{parent.details.get_allocator()},
+  });
 }
 
 class Explainer {

@@ -35,11 +35,12 @@ AutomatonOptions::AutomatonOptions(bytes_view pattern,
                                    TermAcceptorSource::ptr source)
   : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
-field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-    auto terms = source->Iterator(field);
+field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source,
+                                       TrackedAllocator<> alloc) {
+  return [source = std::move(source), alloc](const SegmentView& segment,
+                                             const TermReader& field,
+                                             FilterVisitor& visitor) {
+    auto terms = source->Iterator(field, alloc);
     SDB_ASSERT(terms);
     if (!terms->next()) {
       return;
@@ -60,7 +61,7 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   auto query = ctx.memory.Make<MultiTermQuery>(
     ctx.memory, segment, ctx.boost * GetBoost(), options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
+  auto terms = options().source->Iterator(*reader, ctx.memory.Allocator());
   SDB_ASSERT(terms);
   if (terms->next()) {
     VisitTerms(*terms, mtv);
@@ -81,11 +82,11 @@ TermPredicate::ptr AutomatonFilter::CompileTermPredicate() const {
 }
 
 TermIterator::ptr AutomatonFilter::CompileTermIterator(
-  const TermReader& reader) const {
+  const TermReader& reader, TrackedAllocator<> alloc) const {
   if (!options().source) {
     return nullptr;
   }
-  auto it = options().source->Iterator(reader);
+  auto it = options().source->Iterator(reader, alloc);
   SDB_ASSERT(it);
   return it;
 }

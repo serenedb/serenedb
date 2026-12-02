@@ -223,9 +223,9 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
-                           std::vector<ColumnBlockMeta> segments,
-                           std::unique_ptr<ColumnReader> validity,
-                           std::vector<std::unique_ptr<ColumnReader>> children)
+                           TrackedVector<ColumnBlockMeta> segments,
+                           TrackedUniquePtr<ColumnReader> validity,
+                           std::vector<TrackedUniquePtr<ColumnReader>> children)
   : _type{std::move(type)},
     _validity{std::move(validity)},
     _validity_view{_validity.get()},
@@ -234,8 +234,9 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   ? duckdb::ArrayType::GetSize(_type)
                   : 0},
     _id{id},
-    _segments{std::move(segments)} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+    _segments{std::move(segments)},
+    _offsets{_segments.get_allocator()},
+    _touched(_segments.size(), _segments.get_allocator()) {
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -291,7 +292,7 @@ BlockWindow ColumnReader::Locate(uint64_t row,
 }
 
 void ColumnReader::CollectBlocks(uint64_t first, uint64_t last,
-                                 std::vector<duckdb::FileRange>& out) const {
+                                 TrackedVector<duckdb::FileRange>& out) const {
   if (!_segments.empty() && first < _row_count) {
     const auto from = Locate(first).block;
     const auto to = Locate(std::min(last, _row_count - 1)).block;
@@ -1113,9 +1114,9 @@ void KeepReadahead(const ColumnReader::ScanState& from,
 class ListColumnReader final : public ColumnReader {
  public:
   ListColumnReader(field_id id, duckdb::LogicalType type,
-                   std::vector<ColumnBlockMeta> segments,
-                   std::unique_ptr<ColumnReader> validity,
-                   std::vector<std::unique_ptr<ColumnReader>> children)
+                   TrackedVector<ColumnBlockMeta> segments,
+                   TrackedUniquePtr<ColumnReader> validity,
+                   std::vector<TrackedUniquePtr<ColumnReader>> children)
     : ColumnReader{id, std::move(type), std::move(segments),
                    std::move(validity), std::move(children)} {
     SDB_ENSURE(_children.size() == 2, "list column: corrupted list ends");
@@ -1205,8 +1206,13 @@ class ListColumnReader final : public ColumnReader {
 
   duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
+    auto& buffers = DuckDBEngine::TrackingAllocator();
+    auto elements = duckdb::make_uniq<duckdb::Vector>(duckdb::VectorCache{
+      buffers, duckdb::ListType::GetChildType(_type), STANDARD_VECTOR_SIZE});
     auto dictionary =
-      duckdb::make_buffer<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
+      duckdb::make_buffer<duckdb::DictionaryEntry>(duckdb::Vector{
+        _type, duckdb::make_buffer<duckdb::VectorListBuffer>(
+                 buffers, duckdb::capacity_t(n), std::move(elements))});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};
@@ -1612,10 +1618,11 @@ class ListColumnReader final : public ColumnReader {
 class StructColumnReader final : public ColumnReader {
  public:
   StructColumnReader(field_id id, duckdb::LogicalType type,
-                     std::unique_ptr<ColumnReader> validity,
-                     std::vector<std::unique_ptr<ColumnReader>> children)
-    : ColumnReader{
-        id, std::move(type), {}, std::move(validity), std::move(children)} {
+                     TrackedUniquePtr<ColumnReader> validity,
+                     std::vector<TrackedUniquePtr<ColumnReader>> children,
+                     TrackedAllocator<> alloc)
+    : ColumnReader{id, std::move(type), TrackedVector<ColumnBlockMeta>{alloc},
+                   std::move(validity), std::move(children)} {
     _row_count = !_children.empty() ? _children.front()->RowCount()
                                     : (_validity ? _validity->RowCount() : 0);
     auto stats = duckdb::StructStats::CreateEmpty(_type);
@@ -1641,7 +1648,7 @@ class StructColumnReader final : public ColumnReader {
   }
 
   void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final {
+                     TrackedVector<duckdb::FileRange>& out) const final {
     ColumnReader::CollectBlocks(first, last, out);
     for (const auto& child : _children) {
       child->CollectBlocks(first, last, out);
@@ -1771,10 +1778,11 @@ class StructColumnReader final : public ColumnReader {
 class ArrayColumnReader final : public ColumnReader {
  public:
   ArrayColumnReader(field_id id, duckdb::LogicalType type,
-                    std::unique_ptr<ColumnReader> validity,
-                    std::vector<std::unique_ptr<ColumnReader>> children)
-    : ColumnReader{
-        id, std::move(type), {}, std::move(validity), std::move(children)} {
+                    TrackedUniquePtr<ColumnReader> validity,
+                    std::vector<TrackedUniquePtr<ColumnReader>> children,
+                    TrackedAllocator<> alloc)
+    : ColumnReader{id, std::move(type), TrackedVector<ColumnBlockMeta>{alloc},
+                   std::move(validity), std::move(children)} {
     SDB_ASSERT(_children.size() == 1 && _array_size != 0);
     const auto& child = *_children.front();
     _row_count = child.RowCount() / _array_size;
@@ -1799,7 +1807,7 @@ class ArrayColumnReader final : public ColumnReader {
   }
 
   void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final {
+                     TrackedVector<duckdb::FileRange>& out) const final {
     ColumnReader::CollectBlocks(first, last, out);
     _children.front()->CollectBlocks(first * _array_size,
                                      (last + 1) * _array_size - 1, out);
@@ -1836,68 +1844,64 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_DENSE
 };
 
-std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
-                                                 uint64_t file_id) {
+TrackedUniquePtr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
+                                                  uint64_t file_id,
+                                                  TrackedAllocator<> alloc) {
+  const auto rehome = [&](TrackedVector<ColumnBlockMeta>& blocks) {
+    return TrackedVector<ColumnBlockMeta>{std::move(blocks), alloc};
+  };
   const auto id = meta.type.id();
   const bool fieldless =
     meta.children.empty() &&
     (id == duckdb::LogicalTypeId::STRUCT ||
      id == duckdb::LogicalTypeId::TUPLE || id == duckdb::LogicalTypeId::UNION);
-  std::unique_ptr<ColumnReader> validity;
+  TrackedUniquePtr<ColumnReader> validity;
   if ((fieldless && !meta.validity.empty()) ||
       absl::c_any_of(meta.validity, [](const ColumnBlockMeta& m) {
         return m.codec->type != COMPRESSION_EMPTY;
       })) {
-    validity.reset(new ColumnReader{
-      meta.id,
-      duckdb::LogicalTypeId::VALIDITY,
-      std::move(meta.validity),
-      nullptr,
-      {},
-    });
+    validity = MakeTrackedUnique<ColumnReader>(
+      alloc, meta.id, duckdb::LogicalTypeId::VALIDITY, rehome(meta.validity),
+      nullptr, std::vector<TrackedUniquePtr<ColumnReader>>{});
     validity->_file_id = file_id;
   }
 
-  std::vector<std::unique_ptr<ColumnReader>> children;
+  std::vector<TrackedUniquePtr<ColumnReader>> children;
   children.reserve(meta.children.size());
   for (auto& c : meta.children) {
-    children.push_back(Make(std::move(c), file_id));
+    children.push_back(Make(std::move(c), file_id, alloc));
   }
 
-  std::unique_ptr<ColumnReader> col;
+  TrackedUniquePtr<ColumnReader> col;
   switch (meta.type.id()) {
     case duckdb::LogicalTypeId::VARIANT:
       SDB_ASSERT(children.empty());
-      col = std::make_unique<VariantColumnReader>(
-        meta.id, std::move(meta.type), std::move(validity),
-        std::move(meta.variant_rgs), file_id);
+      col = MakeTrackedUnique<VariantColumnReader>(
+        alloc, meta.id, std::move(meta.type), std::move(validity),
+        std::move(meta.variant_rgs), file_id, alloc);
       break;
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::STRUCT:
     case duckdb::LogicalTypeId::TUPLE:
-      col = std::make_unique<StructColumnReader>(meta.id, std::move(meta.type),
-                                                 std::move(validity),
-                                                 std::move(children));
+      col = MakeTrackedUnique<StructColumnReader>(
+        alloc, meta.id, std::move(meta.type), std::move(validity),
+        std::move(children), alloc);
       break;
     case duckdb::LogicalTypeId::ARRAY:
-      col = std::make_unique<ArrayColumnReader>(meta.id, std::move(meta.type),
-                                                std::move(validity),
-                                                std::move(children));
+      col = MakeTrackedUnique<ArrayColumnReader>(
+        alloc, meta.id, std::move(meta.type), std::move(validity),
+        std::move(children), alloc);
       break;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::MAP:
-      col = std::make_unique<ListColumnReader>(
-        meta.id, std::move(meta.type), std::move(meta.data),
+      col = MakeTrackedUnique<ListColumnReader>(
+        alloc, meta.id, std::move(meta.type), rehome(meta.data),
         std::move(validity), std::move(children));
       break;
     default:
-      col.reset(new ColumnReader{
-        meta.id,
-        std::move(meta.type),
-        std::move(meta.data),
-        std::move(validity),
-        std::move(children),
-      });
+      col = MakeTrackedUnique<ColumnReader>(
+        alloc, meta.id, std::move(meta.type), rehome(meta.data),
+        std::move(validity), std::move(children));
       break;
   }
   col->_distinct = std::move(meta.distinct);

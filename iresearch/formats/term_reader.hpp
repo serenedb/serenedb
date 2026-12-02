@@ -36,6 +36,7 @@
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -86,20 +87,21 @@ struct TermReader : public AttributeProvider {
   virtual bool CoverRange(bytes_view from, bytes_view to,
                           TermVisitor visit) const = 0;
 
-  virtual SeekTermIterator::ptr iterator(
-    const RegexpAcceptor& acceptor) const = 0;
+  virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
+                                         TrackedAllocator<> alloc) const = 0;
+
+  virtual SeekTermIterator::ptr iterator(const LevenshteinAcceptor& acceptor,
+                                         TrackedAllocator<> alloc) const = 0;
 
   virtual SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor& acceptor) const = 0;
+    const LevenshteinPrefixAcceptor& acceptor,
+    TrackedAllocator<> alloc) const = 0;
 
-  virtual SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& acceptor) const = 0;
+  virtual SeekTermIterator::ptr iterator(const RegexpConjunction& acceptor,
+                                         TrackedAllocator<> alloc) const = 0;
 
-  virtual SeekTermIterator::ptr iterator(
-    const RegexpConjunction& acceptor) const = 0;
-
-  virtual SeekTermIterator::ptr iterator(
-    const FuzzyConjunction& acceptor) const = 0;
+  virtual SeekTermIterator::ptr iterator(const FuzzyConjunction& acceptor,
+                                         TrackedAllocator<> alloc) const = 0;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;

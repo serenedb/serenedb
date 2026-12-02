@@ -20,28 +20,34 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class RowArena {
  public:
+  explicit RowArena(TrackedAllocator<> alloc) : _chunks{alloc} {}
+
   std::byte* Allocate(size_t bytes);
 
   size_t Size() const noexcept { return _size; }
@@ -50,7 +56,7 @@ class RowArena {
   static constexpr size_t kFirstChunkBytes = size_t{4} << 10;
   static constexpr size_t kChunkBytes = size_t{64} << 10;
 
-  std::vector<std::unique_ptr<std::byte[]>> _chunks;
+  TrackedVector<TrackedScratchVector<std::byte>> _chunks;
   size_t _used{0};
   size_t _capacity{0};
   size_t _size{0};
@@ -97,7 +103,7 @@ class RegexpConjunction {
 
   bytes_view LowerBound() const noexcept { return _lower; }
 
-  std::span<const bstring> RequiredSuffixes() const noexcept {
+  std::span<const TrackedBstring> RequiredSuffixes() const noexcept {
     return _suffixes;
   }
 
@@ -155,19 +161,21 @@ class RegexpConjunction {
   void BuildLocked(Row* row) const;
   State InternLocked(const Parts& parts) const;
 
+  mutable LocalBudget _budget;
   std::array<std::shared_ptr<const RegexpAcceptor>, kMaxPatterns> _patterns;
   size_t _size;
   std::array<uint8_t, RegexpAcceptor::kMaxLabel + 1> _bytemap{};
   std::array<uint8_t, RegexpAcceptor::kMaxLabel + 1> _representative{};
   uint32_t _classes{0};
   bytes_view _lower;
-  std::span<const bstring> _suffixes;
+  std::span<const TrackedBstring> _suffixes;
   bytes_view _infix;
   KeyBytes _bytes;
   size_t _max_mem;
   mutable absl::Mutex _mutex;
-  mutable containers::FlatHashMap<Parts, Row*> _rows;
-  mutable RowArena _arena;
+  mutable containers::TrackedFlatHashMap<Parts, Row*> _rows{
+    TrackedAllocator<>{_budget}};
+  mutable RowArena _arena{TrackedAllocator<>{_budget}};
   Row* _dead{nullptr};
   Row* _unknown{nullptr};
   State _start{nullptr};
@@ -208,7 +216,7 @@ class FuzzyConjunction {
 
   bytes_view LowerBound() const noexcept { return _lower; }
 
-  std::span<const bstring> RequiredSuffixes() const noexcept {
+  std::span<const TrackedBstring> RequiredSuffixes() const noexcept {
     return _suffixes;
   }
 
@@ -272,6 +280,7 @@ class FuzzyConjunction {
   IRS_FORCE_INLINE State Link(State from, uint8_t c, bool alive,
                               auto&& intern) const;
 
+  mutable LocalBudget _budget;
   std::array<std::shared_ptr<const RegexpAcceptor>,
              RegexpConjunction::kMaxPatterns>
     _patterns;
@@ -293,11 +302,11 @@ class FuzzyConjunction {
   std::array<uint8_t, RegexpAcceptor::kMaxLabel + 1> _bytemap{};
   uint32_t _classes{0};
   bytes_view _lower;
-  std::span<const bstring> _suffixes;
+  std::span<const TrackedBstring> _suffixes;
   bytes_view _infix;
   KeyBytes _bytes;
   size_t _max_mem;
-  mutable RowArena _arena;
+  mutable RowArena _arena{TrackedAllocator<>{_budget}};
 };
 
 template<typename A>

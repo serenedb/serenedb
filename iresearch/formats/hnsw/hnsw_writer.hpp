@@ -71,7 +71,7 @@ class HnswWriter final {
   TrackedVector<float> _tails;
   TrackedVector<byte_type> _codes;
   TrackedUniquePtr<QuantizerWriter> _qw;
-  std::vector<float> _centroid;
+  TrackedVector<float> _centroid;
   uint32_t _d = 0;
   uint32_t _record_size = 0;
   uint64_t _rows = 0;

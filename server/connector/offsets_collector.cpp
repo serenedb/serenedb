@@ -57,7 +57,7 @@ void PrepareFilterEntry(irs::PlanMemory& memory, FilterEntry& entry,
 }
 
 void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits) {
+                    irs::TrackedVector<highlight::HitRange>& hits) {
   hits.clear();
   if (max_pairs == 0) {
     return;

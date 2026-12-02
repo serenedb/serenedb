@@ -134,7 +134,7 @@ class FlushedBlocks {
     return at;
   }
 
-  irs::ColumnMeta _meta;
+  irs::ColumnMeta _meta{TestAlloc()};
   std::string _file;
   std::string _shared;
   uint64_t _shared_offset = 0;

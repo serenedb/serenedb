@@ -112,6 +112,8 @@ struct SessionIdentity {
   duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
 
+irs::MemoryBudget& SessionMemory(duckdb::ClientContext& context);
+
 class ConnectionContext final : public duckdb::ClientContext {
  public:
   ConnectionContext(duckdb::DatabaseInstance& db,

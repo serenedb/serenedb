@@ -145,7 +145,7 @@ TEST_P(DFIIndexTest, scores_nonnegative_and_only_fire_above_expected) {
 
   tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

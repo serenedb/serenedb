@@ -36,7 +36,7 @@ namespace {
 
 inline constexpr float kNarrowQueryPeak = 16383.f;
 
-float NarrowQuery(std::span<const float> query, std::vector<int16_t>& out) {
+float NarrowQuery(std::span<const float> query, TrackedVector<int16_t>& out) {
   float peak = 0.f;
   for (const float v : query) {
     if (!std::isfinite(v)) {
@@ -186,11 +186,9 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
       }
     }
     if (!entry) {
-      auto made = std::make_unique<Entry>();
-      made->basis = basis;
-      made->query = std::make_shared<PanoramaQuery>();
-      made->query->rotated.resize(d);
-      made->query->tails.resize(HnswPanoramaLevels(d) + 1);
+      auto made = MakeTrackedUnique<Entry>(
+        TrackedAllocator<>{_budget}, basis,
+        std::make_shared<PanoramaQuery>(d, HnswPanoramaLevels(d) + 1));
       if (bytes) {
         made->unit = NarrowQuery(query, made->narrow);
       }
@@ -224,10 +222,11 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
 }
 
 std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
-  const QuantizerStats& stats, std::span<const float> query) {
+  TrackedAllocator<> alloc, const QuantizerStats& stats,
+  std::span<const float> query) {
   const auto key = stats.CodebookKey();
   if (key.empty()) {
-    return stats.MakeCodebook(query);
+    return stats.MakeCodebook(alloc, query);
   }
   absl::MutexLock lock{&_mutex};
   for (const auto& shared : _codebooks) {
@@ -235,8 +234,10 @@ std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
       return shared.codebook;
     }
   }
-  auto codebook = stats.MakeCodebook(query);
-  _codebooks.push_back({.key = {key.begin(), key.end()}, .codebook = codebook});
+  const TrackedAllocator<> kept{_budget};
+  auto codebook = stats.MakeCodebook(kept, query);
+  _codebooks.push_back(
+    {.key = {key.begin(), key.end(), kept}, .codebook = codebook});
   return codebook;
 }
 
@@ -248,9 +249,10 @@ std::shared_ptr<const PanoramaQuery> RotateQuery(
 }
 
 std::shared_ptr<const QuantizerCodebook> QueryCodebook(
-  AnnQueryCache* cache, const QuantizerStats& stats,
+  TrackedAllocator<> alloc, AnnQueryCache* cache, const QuantizerStats& stats,
   std::span<const float> query) {
-  return cache ? cache->Codebook(stats, query) : stats.MakeCodebook(query);
+  return cache ? cache->Codebook(alloc, stats, query)
+               : stats.MakeCodebook(alloc, query);
 }
 
 }  // namespace irs

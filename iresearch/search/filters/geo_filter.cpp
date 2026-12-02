@@ -76,18 +76,30 @@ inline S2Cap FromPoint(S2Point origin, double distance) noexcept {
   return {origin, S1Angle::Radians(MetersToRadians(distance))};
 }
 
-GeoPlan Cells(std::vector<std::string> terms, GeoAcceptor acceptor) {
+struct GeoPlanBox {
+  LocalBudget budget;
+  GeoPlan plan{
+    .terms = TrackedVector<TrackedString>{TrackedAllocator<>{budget}},
+  };
+};
+
+TrackedAllocator<char> TermsAllocator(const GeoPlan& plan) {
+  return plan.terms.get_allocator();
+}
+
+void Cells(GeoPlan& plan, TrackedVector<TrackedString> terms,
+           GeoAcceptor acceptor) {
   if (terms.empty()) {
-    return {};
+    return;
   }
-  return {.kind = GeoPlan::Kind::Cells,
-          .terms = std::move(terms),
-          .acceptor = acceptor};
+  plan.kind = GeoPlan::Kind::Cells;
+  plan.terms = std::move(terms);
+  plan.acceptor = acceptor;
 }
 
 QueryBuilder::ptr PrepareCells(const SegmentView& segment,
                                const PrepareContext& ctx,
-                               std::span<const std::string> geo_terms,
+                               std::span<const TrackedString> geo_terms,
                                const TermReader* reader) {
   SDB_ASSERT(!geo_terms.empty());
 
@@ -152,7 +164,7 @@ QueryBuilder::ptr MakeQuery(const SegmentView& segment,
       query->SetStats(ctx.Record());
       return query;
     },
-    ParserOf(options), plan.acceptor);
+    ParserOf(options, ctx.memory.Allocator()), plan.acceptor);
 }
 
 std::pair<S2Cap, bool> GetBound(BoundType type, S2Point origin,
@@ -182,8 +194,8 @@ BooleanFilter ExcludeCentre(const GeoDistanceFilter& filter) {
   return root;
 }
 
-GeoPlan PlanOpenInterval(const GeoDistanceFilterOptions& options,
-                         bool greater) {
+void PlanOpenInterval(const GeoDistanceFilterOptions& options, bool greater,
+                      GeoPlan& plan) {
   const auto& range = options.range;
   const auto& origin = options.origin;
 
@@ -206,14 +218,15 @@ GeoPlan PlanOpenInterval(const GeoDistanceFilterOptions& options,
         bound = greater ? S2Cap::Full() : FromPoint(origin);
 
         if (!bound.is_valid()) {
-          return {};
+          return;
         }
 
         incl = true;
         break;
       case BoundType::Exclusive:
         if (greater) {
-          return {.kind = GeoPlan::Kind::AllButCentre};
+          plan.kind = GeoPlan::Kind::AllButCentre;
+          return;
         }
         bound = S2Cap::Empty();
         break;
@@ -222,7 +235,7 @@ GeoPlan PlanOpenInterval(const GeoDistanceFilterOptions& options,
     std::tie(bound, incl) = GetBound(type, origin, dist);
 
     if (!bound.is_valid()) {
-      return {};
+      return;
     }
 
     if (greater) {
@@ -233,30 +246,33 @@ GeoPlan PlanOpenInterval(const GeoDistanceFilterOptions& options,
   SDB_ASSERT(bound.is_valid());
 
   if (bound.is_full()) {
-    return {.kind = GeoPlan::Kind::All};
+    plan.kind = GeoPlan::Kind::All;
+    return;
   }
 
   if (bound.is_empty()) {
-    return {};
+    return;
   }
 
-  auto terms =
-    irs::geo_terms::QueryTerms(options.options, bound, options.prefix);
+  auto terms = irs::geo_terms::QueryTerms(options.options, bound,
+                                          options.prefix, TermsAllocator(plan));
   if (incl) {
-    return Cells(std::move(terms), GeoDistanceAcceptor<true>{bound});
+    Cells(plan, std::move(terms), GeoDistanceAcceptor<true>{bound});
+    return;
   }
-  return Cells(std::move(terms), GeoDistanceAcceptor<false>{bound});
+  Cells(plan, std::move(terms), GeoDistanceAcceptor<false>{bound});
 }
 
-GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
+void PlanInterval(const GeoDistanceFilterOptions& options, GeoPlan& plan) {
   const auto& range = options.range;
   SDB_ASSERT(BoundType::Unbounded != range.min_type);
   SDB_ASSERT(BoundType::Unbounded != range.max_type);
 
   if (range.max < 0.) {
-    return {};
+    return;
   } else if (range.min < 0.) {
-    return PlanOpenInterval(options, false);
+    PlanOpenInterval(options, false, plan);
+    return;
   }
 
   const bool min_incl = range.min_type == BoundType::Inclusive;
@@ -264,10 +280,10 @@ GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
 
   if (math::ApproxEquals(range.min, range.max)) {
     if (!min_incl || !max_incl) {
-      return {};
+      return;
     }
   } else if (range.min > range.max) {
-    return {};
+    return;
   }
 
   const auto& origin = options.origin;
@@ -276,16 +292,18 @@ GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
     SDB_ASSERT(min_incl);
     SDB_ASSERT(max_incl);
 
-    return Cells(
-      irs::geo_terms::QueryTerms(options.options, origin, options.prefix),
-      GeoDistanceAcceptor<false>{FromPoint(origin)});
+    Cells(plan,
+          irs::geo_terms::QueryTerms(options.options, origin, options.prefix,
+                                     TermsAllocator(plan)),
+          GeoDistanceAcceptor<false>{FromPoint(origin)});
+    return;
   }
 
   auto min_bound = FromPoint(origin, range.min);
   auto max_bound = FromPoint(origin, range.max);
 
   if (!min_bound.is_valid() || !max_bound.is_valid()) {
-    return {};
+    return;
   }
 
   S2RegionCoverer coverer(options.options);
@@ -295,57 +313,73 @@ GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
 
   const auto ring = coverer.GetCovering(max_bound).Difference(
     coverer.GetInteriorCovering(min_bound));
-  auto terms =
-    irs::geo_terms::QueryTerms(options.options, ring, options.prefix);
+  auto terms = irs::geo_terms::QueryTerms(options.options, ring, options.prefix,
+                                          TermsAllocator(plan));
 
-  return Resolve(min_incl, [&]<bool MinIncl>() {
-    return Resolve(max_incl, [&]<bool MaxIncl>() {
-      return Cells(std::move(terms), GeoDistanceRangeAcceptor<MinIncl, MaxIncl>{
-                                       min_bound, max_bound});
+  Resolve(min_incl, [&]<bool MinIncl>() {
+    Resolve(max_incl, [&]<bool MaxIncl>() {
+      Cells(plan, std::move(terms),
+            GeoDistanceRangeAcceptor<MinIncl, MaxIncl>{min_bound, max_bound});
     });
   });
 }
 
-GeoPlan PlanShape(const GeoFilterOptions& options) {
+void PlanShape(const GeoFilterOptions& options, GeoPlan& plan) {
   const auto& shape = options.shape;
   if (shape.empty()) {
-    return {};
+    return;
   }
   auto terms =
     shape.type() == ShapeContainer::Type::S2Point
       ? irs::geo_terms::QueryTerms(
           options.options,
           irs::utils::downCast<S2PointRegion>(*shape.region()).point(),
-          options.prefix)
-      : irs::geo_terms::QueryTerms(options.options, *shape.region(), {});
+          options.prefix, TermsAllocator(plan))
+      : irs::geo_terms::QueryTerms(options.options, *shape.region(), {},
+                                   TermsAllocator(plan));
   switch (options.type) {
     case GeoFilterType::Intersects:
-      return Cells(std::move(terms), GeoIntersectsAcceptor{&shape});
+      Cells(plan, std::move(terms), GeoIntersectsAcceptor{&shape});
+      return;
     case GeoFilterType::Contains:
-      return Cells(std::move(terms), GeoContainsAcceptor{&shape});
+      Cells(plan, std::move(terms), GeoContainsAcceptor{&shape});
+      return;
     case GeoFilterType::IsContained:
-      return Cells(std::move(terms), GeoIsContainedAcceptor{&shape});
+      Cells(plan, std::move(terms), GeoIsContainedAcceptor{&shape});
+      return;
   }
   SDB_ASSERT(false);
-  return {};
 }
 
-GeoPlan PlanDistance(const GeoDistanceFilterOptions& options) {
+void PlanDistance(const GeoDistanceFilterOptions& options, GeoPlan& plan) {
   const auto& range = options.range;
   const auto lower_bound = BoundType::Unbounded != range.min_type;
   const auto upper_bound = BoundType::Unbounded != range.max_type;
   if (!lower_bound && !upper_bound) {
-    return {.kind = GeoPlan::Kind::All};
+    plan.kind = GeoPlan::Kind::All;
+    return;
   }
   if (lower_bound && upper_bound) {
-    return PlanInterval(options);
+    PlanInterval(options, plan);
+    return;
   }
-  return PlanOpenInterval(options, lower_bound);
+  PlanOpenInterval(options, lower_bound, plan);
+}
+
+std::shared_ptr<const GeoPlan> PlanOnce(const auto& options, auto make) {
+  if (options.plan) {
+    return options.plan;
+  }
+  auto box = std::make_shared<GeoPlanBox>();
+  make(options, box->plan);
+  auto* plan = &box->plan;
+  return std::shared_ptr<const GeoPlan>{std::move(box), plan};
 }
 
 }  // namespace
 
-GeoParser ParserOf(const GeoFilterOptionsBase& options) {
+GeoParser ParserOf(const GeoFilterOptionsBase& options,
+                   TrackedAllocator<> alloc) {
   switch (options.stored) {
     case StoredType::Source:
       if (options.source_is_wkb) {
@@ -353,9 +387,10 @@ GeoParser ParserOf(const GeoFilterOptionsBase& options) {
       }
       if (options.source_is_point) {
         return GeoParser{std::in_place_type<SourcePointParser>,
-                         options.point_latitude, options.point_longitude};
+                         options.point_latitude, options.point_longitude,
+                         alloc};
       }
-      return GeoParser{std::in_place_type<SourceJsonParser>};
+      return GeoParser{std::in_place_type<SourceJsonParser>, alloc};
     case StoredType::S2Region:
       return GeoParser{std::in_place_type<S2ShapeParser>};
     case StoredType::S2Point:
@@ -363,18 +398,16 @@ GeoParser ParserOf(const GeoFilterOptionsBase& options) {
       return GeoParser{std::in_place_type<S2PointParser>};
   }
   SDB_ASSERT(false);
-  return {};
+  return GeoParser{std::in_place_type<SourceJsonParser>, alloc};
 }
 
 std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options) {
-  return options.plan ? options.plan
-                      : std::make_shared<const GeoPlan>(PlanShape(options));
+  return PlanOnce(options, PlanShape);
 }
 
 std::shared_ptr<const GeoPlan> PlanGeo(
   const GeoDistanceFilterOptions& options) {
-  return options.plan ? options.plan
-                      : std::make_shared<const GeoPlan>(PlanDistance(options));
+  return PlanOnce(options, PlanDistance);
 }
 
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
@@ -386,7 +419,7 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
                                                    StatsArena& stats,
                                                    uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
 QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
@@ -411,7 +444,7 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
 PrepareCollector::ptr GeoDistanceFilter::MakeCollectorImpl(const Scorer* scorer,
                                                            StatsArena& stats,
                                                            uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
 namespace detail {

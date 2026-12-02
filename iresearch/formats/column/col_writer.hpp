@@ -70,7 +70,8 @@ class ColWriter final {
 
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
-  std::vector<StagedColumn> Snapshot(uint64_t rows) const;
+  std::vector<StagedColumn> Snapshot(uint64_t rows,
+                                     TrackedAllocator<> alloc) const;
   size_t StagedBytes() const noexcept;
 
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type);
@@ -93,7 +94,7 @@ class ColWriter final {
 
  private:
   struct ColumnEntry {
-    std::unique_ptr<ColumnWriter> writer;
+    TrackedUniquePtr<ColumnWriter> writer;
     ColumnMeta meta;
   };
 

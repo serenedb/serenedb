@@ -128,7 +128,7 @@ std::map<irs::doc_id_t, irs::score_t> PerNodeScorerTest::Score(
 
   tests::PreparedFilter prepared{filter, index, &root};
 
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

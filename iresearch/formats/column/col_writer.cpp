@@ -79,9 +79,10 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     EnsureOut();
   }
   _by_id.emplace(id, _columns.size());
-  auto& writer = _columns.emplace_back().writer;
-  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
-                                          _deferred);
+  auto& writer =
+    _columns.emplace_back(ColumnEntry{.meta = ColumnMeta{_alloc}}).writer;
+  writer = MakeTrackedUnique<ColumnWriter>(_alloc, *this, id, std::move(type),
+                                           options, _deferred);
   return *writer;
 }
 
@@ -113,7 +114,8 @@ void ColWriter::Rollback() noexcept {
   _out.reset();
 }
 
-std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
+std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows,
+                                              TrackedAllocator<> alloc) const {
   std::vector<StagedColumn> columns;
   columns.reserve(_columns.size());
   for (const auto& entry : _columns) {
@@ -121,7 +123,7 @@ std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
     const auto& writer = *entry.writer;
     columns.push_back(StagedColumn{.id = writer.Id(),
                                    .type = writer.Type(),
-                                   .chunks = writer.Snapshot(rows),
+                                   .chunks = writer.Snapshot(rows, alloc),
                                    .distinct = writer.Options().distinct});
   }
   return columns;

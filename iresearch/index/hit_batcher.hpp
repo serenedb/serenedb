@@ -61,7 +61,8 @@ class HitBatcher {
                     std::span<const ColFilterSpec> filters = {});
 
   void CollectBlocks(const irs::SegmentColumns& columns, uint64_t first,
-                     uint64_t last, std::vector<duckdb::FileRange>& out) const;
+                     uint64_t last,
+                     irs::TrackedVector<duckdb::FileRange>& out) const;
 
   bool Bound(uint32_t seg_idx) const noexcept {
     return _bound && _seg_idx == seg_idx;
@@ -118,9 +119,9 @@ class HitBatcher {
     // fresh Vector per batch.
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
-    std::unique_ptr<irs::ColumnReader::ScanState> state;
+    irs::TrackedUniquePtr<irs::ColumnReader::ScanState> state;
     irs::TrackedUniquePtr<irs::ColumnReader::PointReader> point;
-    std::unique_ptr<ExtractBinding> extract_binding;
+    irs::TrackedUniquePtr<ExtractBinding> extract_binding;
     std::array<irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>, 2>
       scratch;
   };
@@ -170,9 +171,9 @@ class HitBatcher {
 
   irs::TrackedUniquePtr<irs::ReadContext> _ctx;
   const irs::SegmentColumns* _col_reader = nullptr;
-  std::vector<Column> _columns;
-  std::vector<duckdb::FileRange> _extents;
-  std::vector<duckdb::idx_t> _absent;
+  irs::TrackedVector<Column> _columns{_alloc};
+  irs::TrackedVector<duckdb::FileRange> _extents{_alloc};
+  irs::TrackedVector<duckdb::idx_t> _absent{_alloc};
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
 

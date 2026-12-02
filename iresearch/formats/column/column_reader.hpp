@@ -93,23 +93,27 @@ struct ColumnMeta;
 
 struct VariantRgMeta {
   uint64_t row_count = 0;
-  std::unique_ptr<ColumnMeta> unshredded;
-  std::unique_ptr<ColumnMeta> shredded;
+  TrackedUniquePtr<ColumnMeta> unshredded;
+  TrackedUniquePtr<ColumnMeta> shredded;
 };
 
 struct ColumnMeta {
+  explicit ColumnMeta(TrackedAllocator<> alloc)
+    : data{alloc}, validity{alloc}, children{alloc}, variant_rgs{alloc} {}
+
   field_id id = 0;
   duckdb::LogicalType type;
-  std::vector<ColumnBlockMeta> data;
-  std::vector<ColumnBlockMeta> validity;
-  std::vector<ColumnMeta> children;
-  std::vector<VariantRgMeta> variant_rgs;
+  TrackedVector<ColumnBlockMeta> data;
+  TrackedVector<ColumnBlockMeta> validity;
+  TrackedVector<ColumnMeta> children;
+  TrackedVector<VariantRgMeta> variant_rgs;
   duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
 
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
-ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
+ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
+                                 TrackedAllocator<> alloc);
 
 struct VariantScanState;
 struct ListScanState;
@@ -167,10 +171,15 @@ class ColumnReader {
     uint64_t first_row = 0;
   };
 
+  ColumnReader(field_id id, duckdb::LogicalType type,
+               TrackedVector<ColumnBlockMeta> segments,
+               TrackedUniquePtr<ColumnReader> validity,
+               std::vector<TrackedUniquePtr<ColumnReader>> children);
   virtual ~ColumnReader() = default;
 
-  static std::unique_ptr<ColumnReader> Make(ColumnMeta&& meta,
-                                            uint64_t file_id);
+  static TrackedUniquePtr<ColumnReader> Make(ColumnMeta&& meta,
+                                             uint64_t file_id,
+                                             TrackedAllocator<> alloc);
 
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
@@ -232,7 +241,7 @@ class ColumnReader {
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
   virtual void CollectBlocks(uint64_t first, uint64_t last,
-                             std::vector<duckdb::FileRange>& out) const;
+                             TrackedVector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;
 
@@ -416,12 +425,10 @@ class ColumnReader {
   };
 
  protected:
-  ColumnReader(field_id id, duckdb::LogicalType type,
-               std::vector<ColumnBlockMeta> segments,
-               std::unique_ptr<ColumnReader> validity,
-               std::vector<std::unique_ptr<ColumnReader>> children);
-
   void FinishStats(duckdb::BaseStatistics stats);
+  TrackedAllocator<> MetadataAllocator() const noexcept {
+    return _segments.get_allocator();
+  }
 
   duckdb::idx_t ScanVector(ScanState& s, duckdb::Vector& result,
                            duckdb::idx_t count,
@@ -440,9 +447,9 @@ class ColumnReader {
   uint64_t _file_id = 0;
   duckdb::LogicalType _type;
   uint64_t _row_count = 0;
-  std::unique_ptr<ColumnReader> _validity;
+  TrackedUniquePtr<ColumnReader> _validity;
   const ColumnReader* _validity_view = nullptr;
-  std::vector<std::unique_ptr<ColumnReader>> _children;
+  std::vector<TrackedUniquePtr<ColumnReader>> _children;
   std::vector<SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
@@ -507,9 +514,9 @@ class ColumnReader {
                                            duckdb::Vector& result) const;
 
   field_id _id;
-  std::unique_ptr<std::atomic<bool>[]> _touched;
-  std::vector<ColumnBlockMeta> _segments;
-  std::vector<uint64_t> _offsets;
+  TrackedVector<ColumnBlockMeta> _segments;
+  TrackedVector<uint64_t> _offsets;
+  mutable TrackedVector<std::atomic<bool>> _touched;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };

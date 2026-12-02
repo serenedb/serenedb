@@ -127,10 +127,15 @@ struct FlatState {
   uint32_t pos;
 };
 
-struct Dummy {};
+struct Dummy {
+  explicit Dummy(TrackedAllocator<>) noexcept {}
+};
 
 class NGramPosition : public PosAttr {
  public:
+  explicit NGramPosition(TrackedAllocator<> alloc) noexcept
+    : _offsets{TrackedAllocator<OffsAttr>{alloc}} {}
+
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
     return type == irs::Type<OffsAttr>::id() ? &_offset : nullptr;
   }
@@ -165,7 +170,8 @@ class NGramPosition : public PosAttr {
   }
 
  private:
-  using OffsetsBuffer = irs::containers::SmallVector<OffsAttr, 16>;
+  using OffsetsBuffer =
+    irs::containers::SmallVector<OffsAttr, 16, TrackedAllocator<OffsAttr>>;
 
   OffsAttr _offset;
   OffsetsBuffer _offsets;
@@ -180,8 +186,14 @@ class NGramMatcher final : public Base {
 
   NGramMatcher(PlanMemory& memory, size_t size, size_t total_terms_count,
                size_t min_match_count = 1)
-    : _pos{memory.Arena(), size},
+    : Base{memory.Allocator()},
+      _pos{memory.Arena(), size},
+      _longest_sequence{memory.Allocator()},
+      _pos_sequence{memory.Allocator()},
       _min_match_count{min_match_count},
+      _search_buf{memory.Allocator()},
+      _states{memory.Allocator()},
+      _swap_cache{memory.Allocator()},
       _total_terms_count{static_cast<score_t>(total_terms_count)} {}
 
   bool Match(size_t potential, irs::doc_id_t doc);
@@ -214,7 +226,9 @@ class NGramMatcher final : public Base {
       StateRef state;
       [[no_unique_address]] utils::Need<CollectAll, bool> used;
     };
-    using iterator = typename std::vector<Entry>::iterator;
+    using iterator = typename TrackedVector<Entry>::iterator;
+
+    explicit Candidates(TrackedAllocator<> alloc) : _entries{alloc} {}
 
     void clear() noexcept { _entries.clear(); }
     bool empty() const noexcept { return _entries.empty(); }
@@ -252,11 +266,11 @@ class NGramMatcher final : public Base {
         [](uint32_t lhs, const Entry& rhs) noexcept { return lhs < rhs.pos; });
     }
 
-    std::vector<Entry> _entries;
+    TrackedVector<Entry> _entries;
   };
 
   using SearchStates = Candidates;
-  using PosTemp = std::vector<std::pair<uint32_t, StateRef>>;
+  using PosTemp = TrackedVector<std::pair<uint32_t, StateRef>>;
 
   IRS_FORCE_INLINE const SearchState& State(uint32_t idx) const noexcept {
     SDB_ASSERT(idx < _states.size());
@@ -293,11 +307,11 @@ class NGramMatcher final : public Base {
     }
   }
 
-  using States = utils::Need<CollectAll, std::vector<SearchState>>;
+  using States = utils::Need<CollectAll, TrackedVector<SearchState>>;
 
   irs::containers::Fixed<PositionType, N> _pos;
-  std::vector<const PosAttr*> _longest_sequence;
-  std::vector<uint32_t> _pos_sequence;
+  TrackedVector<const PosAttr*> _longest_sequence;
+  TrackedVector<uint32_t> _pos_sequence;
   size_t _min_match_count;
   SearchStates _search_buf;
   [[no_unique_address]] States _states;

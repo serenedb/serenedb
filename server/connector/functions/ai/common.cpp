@@ -49,6 +49,7 @@
 #include <tuple>
 #include <utility>
 
+#include "pg/connection_context.h"
 #include "query/config.h"
 
 namespace sdb::connector::ai {
@@ -391,6 +392,7 @@ struct FetchState {
     : exec{exec},
       work{work},
       out{out},
+      session{ConnectionContext::Get(exec.context).Memory()},
       scheduler{duckdb::TaskScheduler::GetScheduler(exec.context)},
       token{scheduler.CreateProducer(exec.context.GetSchedulerAccount())} {}
 
@@ -411,10 +413,12 @@ struct FetchState {
     auto& response = out[k];
     const auto& settings = exec.query.settings;
     try {
-      response =
-        sender.Send(work.Body(k),
-                    [&](simdjson::ondemand::object& reply,
-                        std::string_view raw) { work.Decode(k, reply, raw); });
+      irs::LocalBudget request{session};
+      const auto body = work.Body(k, irs::TrackedAllocator<>{request});
+      response = sender.Send(
+        body, [&](simdjson::ondemand::object& reply, std::string_view raw) {
+          work.Decode(k, reply, raw);
+        });
       if (response.error) {
         if (settings.throw_on_error) {
           std::rethrow_exception(response.error);
@@ -476,6 +480,7 @@ struct FetchState {
   const AIExecution& exec;
   AIWork& work;
   std::span<Response> out;
+  irs::MemoryBudget& session;
   duckdb::TaskScheduler& scheduler;
   duckdb::unique_ptr<duckdb::ProducerToken> token;
   std::atomic_size_t next = 0;
@@ -907,9 +912,11 @@ bool Replies::Ok(size_t k) const {
   ThrowReplyError(_exec.target.endpoint, response);
 }
 
-std::string BatchWork::Body(size_t k) const {
+irs::TrackedString BatchWork::Body(size_t k,
+                                   irs::TrackedAllocator<> alloc) const {
   const auto& batch = _batches[k];
-  return batch.probe ? ProbeBody() : BatchBody(batch.begin, batch.size);
+  return batch.probe ? ProbeBody(alloc)
+                     : BatchBody(batch.begin, batch.size, alloc);
 }
 
 void BatchWork::Decode(size_t k, simdjson::ondemand::object& reply,

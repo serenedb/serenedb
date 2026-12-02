@@ -54,6 +54,7 @@
 #include "absl/strings/str_format.h"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -180,7 +181,7 @@ const irs::TermReader& FieldOf(const CachedIndex& index) {
 
 template<typename Acceptor>
 size_t DrainAcceptor(const irs::TermReader& field, const Acceptor& acceptor) {
-  auto it = field.iterator(acceptor);
+  auto it = field.iterator(acceptor, TestAlloc());
   size_t n = 0;
   while (it->next()) {
     benchmark::DoNotOptimize(it->value().data());
@@ -191,7 +192,7 @@ size_t DrainAcceptor(const irs::TermReader& field, const Acceptor& acceptor) {
 
 size_t DrainSource(const irs::TermReader& field,
                    const irs::TermAcceptorSource& source) {
-  auto it = source.Iterator(field);
+  auto it = source.Iterator(field, TestAlloc());
   size_t n = 0;
   while (it->next()) {
     benchmark::DoNotOptimize(it->value().data());
@@ -435,7 +436,7 @@ void RangeIteratorScan(benchmark::State& state) {
   range.max_type = irs::BoundType::Exclusive;
   size_t produced = 0;
   for (auto _ : state) {
-    auto it = filter.CompileTermIterator(field);
+    auto it = filter.CompileTermIterator(field, TestAlloc());
     produced += DrainIterator(*it);
   }
   ReportTerms(state, produced);
@@ -623,14 +624,14 @@ void FusedSeparateWalks(benchmark::State& state) {
   for (auto _ : state) {
     std::vector<irs::bstring> lhs;
     {
-      auto it = field.iterator(driver);
+      auto it = field.iterator(driver, TestAlloc());
       while (it->next()) {
         lhs.emplace_back(it->value());
       }
     }
     size_t n = 0;
     {
-      auto it = field.iterator(residual);
+      auto it = field.iterator(residual, TestAlloc());
       auto cursor = lhs.begin();
       while (it->next()) {
         const auto key = it->value();
@@ -719,7 +720,7 @@ void ExactIterator(benchmark::State& state) {
   size_t i = 0;
   for (auto _ : state) {
     filter.mutable_options()->term = AsBytes(targets[i++ % targets.size()]);
-    auto it = filter.CompileTermIterator(field);
+    auto it = filter.CompileTermIterator(field, TestAlloc());
     benchmark::DoNotOptimize(DrainIterator(*it));
   }
   state.SetItemsProcessed(state.iterations());
@@ -733,7 +734,7 @@ void PrefixIteratorScan(benchmark::State& state) {
   prefix_filter.mutable_options()->term = AsBytes(prefix);
   size_t produced = 0;
   for (auto _ : state) {
-    auto it = prefix_filter.CompileTermIterator(field);
+    auto it = prefix_filter.CompileTermIterator(field, TestAlloc());
     produced += DrainIterator(*it);
   }
   ReportTerms(state, produced);
@@ -813,7 +814,7 @@ void OrPrefixesSeparateSeekScans(benchmark::State& state) {
     size_t n = 0;
     for (const auto& prefix : prefixes) {
       prefix_filter.mutable_options()->term = AsBytes(prefix);
-      auto it = prefix_filter.CompileTermIterator(field);
+      auto it = prefix_filter.CompileTermIterator(field, TestAlloc());
       n += DrainIterator(*it);
     }
     produced += n;

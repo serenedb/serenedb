@@ -100,7 +100,10 @@ struct CountingSink final : irs::TokenConsumer {
 };
 
 size_t Drain(irs::analysis::Tokenizer& stream, std::string_view text) {
-  static thread_local irs::TokenSink sink;
+  static thread_local irs::LocalBudget budget;
+  static thread_local duckdb::Allocator allocator =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  static thread_local irs::TokenSink sink{allocator};
   CountingSink counter;
   sink.Bind(counter, nullptr);
   const duckdb::string_t value{text.data(), static_cast<uint32_t>(text.size())};

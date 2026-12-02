@@ -186,14 +186,24 @@ class ProposedKeys {
 class ConflictArbiter {
  public:
   struct Scratch {
-    std::vector<connector::ConstraintKeyEncoder> encoders;
-    std::vector<std::string_view> keys;
-    std::vector<size_t> hashes;
-    std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
-    std::vector<std::string_view> sorted;
-    std::vector<uint32_t> rest;
-    std::vector<std::pair<duckdb::idx_t, KeyHolder>> holders;
-    std::vector<uint16_t> by_shard;
+    explicit Scratch(irs::TrackedAllocator<> alloc)
+      : encoders{alloc},
+        keys{alloc},
+        hashes{alloc},
+        rows{alloc},
+        sorted{alloc},
+        rest{alloc},
+        holders{alloc},
+        by_shard{alloc} {}
+
+    irs::TrackedVector<connector::ConstraintKeyEncoder> encoders;
+    irs::TrackedVector<std::string_view> keys;
+    irs::TrackedVector<size_t> hashes;
+    irs::TrackedVector<std::pair<std::string_view, duckdb::idx_t>> rows;
+    irs::TrackedVector<std::string_view> sorted;
+    irs::TrackedVector<uint32_t> rest;
+    irs::TrackedVector<std::pair<duckdb::idx_t, KeyHolder>> holders;
+    irs::TrackedVector<uint16_t> by_shard;
   };
 
   ConflictArbiter(duckdb::ClientContext& context, const StoreWrites& w,
@@ -243,6 +253,7 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
+  irs::LocalBudget _budget;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;

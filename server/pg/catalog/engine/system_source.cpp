@@ -27,6 +27,7 @@
 #include <duckdb/catalog/catalog_set.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 
 #include "catalog/catalog.h"
@@ -271,8 +272,9 @@ SystemSet SystemScan::MemberSet(duckdb::SchemaCatalogEntry& schema,
 
 std::span<const catalog::CatalogEdge> SystemScan::WalkedSubjects(
   duckdb::CatalogEntry& entry) const {
-  const auto collect = [&](duckdb::CatalogEntry& member) {
-    std::vector<catalog::CatalogEdge> edges;
+  const auto collect = [&](duckdb::CatalogEntry& member,
+                           irs::TrackedAllocator<> alloc) {
+    irs::TrackedVector<catalog::CatalogEdge> edges{alloc};
     catalog::ScanSubjects(Transaction(), member,
                           [&](duckdb::CatalogEntry& subject,
                               const duckdb::DependencyDependentFlags& flags) {
@@ -282,7 +284,8 @@ std::span<const catalog::CatalogEdge> SystemScan::WalkedSubjects(
   };
   const auto& subjects = _walked->subjects.Get([&](auto& subjects) {
     for (auto* member : _walked->entries) {
-      if (auto edges = collect(*member); !edges.empty()) {
+      if (auto edges = collect(*member, subjects.get_allocator());
+          !edges.empty()) {
         subjects.emplace(member, std::move(edges));
       }
     }
@@ -291,7 +294,10 @@ std::span<const catalog::CatalogEdge> SystemScan::WalkedSubjects(
   if (const auto it = subjects.find(&entry); it != subjects.end()) {
     edges = it->second;
   }
-  SDB_ASSERT(absl::c_equal(edges, collect(entry)));
+  SDB_ASSERT([&] {
+    irs::LocalBudget check;
+    return absl::c_equal(edges, collect(entry, irs::TrackedAllocator<>{check}));
+  }());
   return edges;
 }
 

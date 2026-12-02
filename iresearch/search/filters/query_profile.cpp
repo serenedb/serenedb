@@ -300,14 +300,21 @@ Ptr WrapPart(QueryProfile& profile, PlanMemory& memory, Ptr node, uint32_t id) {
 
 }  // namespace
 
-QueryProfile::QueryProfile(std::span<const Filter* const> filters, bool nested)
-  : _nodes{std::make_unique<Prepared[]>(filters.size())},
+QueryProfile::QueryProfile(TrackedAllocator<> account,
+                           std::span<const Filter* const> filters, bool nested)
+  : _budget{account},
+    _ids{TrackedAllocator<>{_budget}},
+    _nodes(filters.size(), TrackedAllocator<>{_budget}),
+    _executed{TrackedAllocator<>{_budget}},
     _size{static_cast<uint32_t>(filters.size())} {
   _ids.reserve(filters.size());
   for (uint32_t i = 0; i != _size; ++i) {
     _ids.try_emplace(filters[i], i);
   }
-  _executed = std::make_unique<std::list<Executed>[]>(_size);
+  _executed.reserve(_size);
+  for (uint32_t i = 0; i != _size; ++i) {
+    _executed.emplace_back(TrackedAllocator<>{_budget});
+  }
   _timer_ticks = MeasureTimerTicks();
   _nested = nested;
 }

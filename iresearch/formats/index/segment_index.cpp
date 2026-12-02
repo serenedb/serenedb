@@ -64,7 +64,7 @@ void ReadGraphFrames(duckdb::BinaryDeserializer& graph,
 
 IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
                         std::string_view filename, FileSizes sizes,
-                        uint64_t norms_size) {
+                        uint64_t norms_size, TrackedAllocator<> alloc) {
   IdxFooter footer;
   format_utils::ReadFooter(
     file, filename, sizes,
@@ -105,7 +105,7 @@ IdxFooter ReadIdxFooter(const duckdb::InputFile& file,
 #endif
       in.ReadOptionalObject(
         kIdxFieldTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-          footer.terms = term_dict::ReadTerms(terms, data_size);
+          footer.terms.emplace(term_dict::ReadTerms(terms, data_size, alloc));
         });
       in.ReadOptionalList(
         kIdxFieldNorms, "norms",
@@ -141,7 +141,7 @@ SegmentIndex::SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   if (inputs.file) {
     inputs.footer = ReadIdxFooter(*inputs.file, FileName(segment, kIdxFile),
                                   sizes[KindIndex(kIdxFile)],
-                                  sizes[KindIndex(kNrmFile)].file);
+                                  sizes[KindIndex(kNrmFile)].file, Allocator());
     inputs.norms = SegmentNorms{open(kNrmFile), inputs.footer.norms};
   }
   Adopt(db, std::move(inputs), hnsw);
@@ -169,18 +169,19 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
 #else
   SDB_ASSERT(footer.hnsw.empty());
 #endif
-  const auto& terms = footer.terms;
+  const auto* terms = footer.terms ? &*footer.terms : nullptr;
+  const auto heads = terms
+                       ? std::span<const term_dict::FieldHead>{terms->fields}
+                       : std::span<const term_dict::FieldHead>{};
   _store.Open(_file.get(), duckdb::BufferManager::GetBufferManager(db));
   if (!_store.Opened()) {
-    SDB_ENSURE(terms.fields.empty(),
-               "term dictionary: fields but no `.idx` stream");
+    SDB_ENSURE(heads.empty(), "term dictionary: fields but no `.idx` stream");
     return;
   }
-  const auto& heads = terms.fields;
   duckdb::InputFileReader in{_store.Input()};
   if (!heads.empty()) {
-    _store.Bind(terms);
-    in.Seek(terms.separators.offset);
+    _store.Bind(*terms);
+    in.Seek(terms->separators.offset);
     term_dict::ReadArray(in, _separators.offsets);
     term_dict::ReadArray(in, _separators.arena);
   }
@@ -216,14 +217,14 @@ void SegmentIndex::Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs,
     const auto first = _keyed.size();
     for (const auto& level : head.levels) {
       prefix.clear();
-      term_dict::AppendOrdinal(prefix, ordinal++, terms.ordinal_bytes);
+      term_dict::AppendOrdinal(prefix, ordinal++, terms->ordinal_bytes);
       in.Seek(level.index.offset);
       _keyed.emplace_back(*this, level, prefix, _separators, in);
     }
     const std::span<const term_dict::TermReaderImpl> levels{
       _keyed.data() + first, head.levels.size()};
     prefix.clear();
-    term_dict::AppendOrdinal(prefix, own, terms.ordinal_bytes);
+    term_dict::AppendOrdinal(prefix, own, terms->ordinal_bytes);
     in.Seek(head.index.offset);
     AddDict(head.id,
             _keyed.emplace_back(*this, head, prefix, _separators, in, levels));

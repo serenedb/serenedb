@@ -66,7 +66,8 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
     return nullptr;
   }
 
-  auto compound = std::make_unique<CompoundCollector>(scorer);
+  auto compound =
+    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
   const auto* const order = GetOrder(match, scorer);
   compound->Add(order != nullptr ? child->MakeCollector(*order, stats, threads)
                                  : nullptr);

@@ -27,8 +27,8 @@
 #include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
-#include <vector>
 
 namespace sdb::connector {
 
@@ -243,6 +243,7 @@ inline void TokenizeRows(irs::analysis::Tokenizer& tokenizer,
 
 inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
                              irs::TokenSink& writer,
+                             irs::TrackedAllocator<> alloc,
                              const duckdb::Vector& input, duckdb::idx_t count,
                              duckdb::Vector& result) {
   const bool constant =
@@ -268,7 +269,7 @@ inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
   ListTokenSink sink{result, result_entries, result_validity, writer};
   sink.ResetRows(rows);
 
-  std::vector<uint32_t> ends(rows);
+  irs::TrackedVector<uint32_t> ends(rows, alloc);
   bool contiguous = true;
   duckdb::idx_t first = 0;
   duckdb::idx_t total = 0;

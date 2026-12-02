@@ -18,24 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/text/dict/stem_cache.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
 using irs::analysis::dict::StemCache;
 using irs::analysis::dict::StemUncached;
 
+constexpr size_t kMiB = size_t{1} << 20;
+
 struct StemCacheTest : ::testing::Test {
   irs::stemmer_ptr stemmer{irs::make_stemmer_ptr("en", nullptr)};
-  StemCache cache;
+  StemCache cache{TestAlloc()};
 
   std::optional<std::string> Cached(std::string_view word) {
     auto stemmed = cache.Stem(stemmer.get(), irs::MakeTermView(word));
@@ -108,6 +115,100 @@ TEST_F(StemCacheTest, memory_grows_and_respects_caps) {
   EXPECT_LE(cache.MemoryBytes(), size_t{8} << 20);
   EXPECT_EQ(Uncached("running"), Cached("running"));
   EXPECT_EQ(Uncached("jumps"), Cached("jumps"));
+}
+
+TEST(StemCacheBudgetTest, charges_its_account) {
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget budget{session};
+    StemCache cache{irs::TrackedAllocator<>{budget}};
+    EXPECT_EQ(0, session.Used());
+    const std::string stem(64, 's');
+    cache.Insert(irs::MakeTermView("word"), stem);
+    EXPECT_LT(0u, cache.MemoryBytes());
+    EXPECT_LE(cache.MemoryBytes(), session.Used());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
+TEST(StemCacheBudgetTest, refused_insert_leaves_no_entry) {
+  irs::MemoryBudget session{kMiB};
+  {
+    irs::LocalBudget budget{session};
+    StemCache cache{irs::TrackedAllocator<>{budget}};
+    const auto word = irs::MakeTermView("word");
+    EXPECT_THROW(cache.Insert(word, std::string(2 * kMiB, 's')),
+                 duckdb::OutOfMemoryException);
+    EXPECT_EQ(nullptr, cache.Find(word));
+    const std::string stem(64, 's');
+    EXPECT_EQ(stem, cache.Insert(word, stem).AsView());
+    ASSERT_NE(nullptr, cache.Find(word));
+    EXPECT_EQ(stem, cache.Find(word)->AsView());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
+TEST(StemCacheBudgetTest, long_word_keys_charge_its_account) {
+  irs::MemoryBudget session{kMiB};
+  {
+    irs::LocalBudget budget{session};
+    StemCache cache{irs::TrackedAllocator<>{budget}};
+    const std::string huge(2 * kMiB, 'w');
+    const auto huge_word = irs::MakeTermView(huge);
+    EXPECT_THROW(cache.Insert(huge_word, "s"), duckdb::OutOfMemoryException);
+    EXPECT_EQ(nullptr, cache.Find(huge_word));
+    const std::string word(40, 'w');
+    const auto long_word = irs::MakeTermView(word);
+    EXPECT_EQ("s", cache.Insert(long_word, "s").AsView());
+    ASSERT_NE(nullptr, cache.Find(long_word));
+    EXPECT_EQ("s", cache.Find(long_word)->AsView());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
+TEST(StemCacheBudgetTest, failed_compaction_empties_the_cache) {
+  constexpr size_t kEntries = size_t{1} << 16;
+  const std::string stem(32, 's');
+  const auto word = [](size_t i) { return absl::StrCat("w", i); };
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget budget{session};
+    StemCache cache{irs::TrackedAllocator<>{budget}};
+    for (size_t i = 0; i < kEntries; ++i) {
+      cache.Insert(irs::MakeTermView(word(i)), stem);
+    }
+
+    session.SetLimit(session.Used());
+    const auto charge = [&](size_t bytes) {
+      try {
+        budget.Charge(bytes);
+        return true;
+      } catch (const duckdb::OutOfMemoryException&) {
+        return false;
+      }
+    };
+    size_t held = 0;
+    for (size_t step = kMiB; step != 0; step /= 2) {
+      while (charge(step)) {
+        held += step;
+      }
+    }
+    session.SetLimit(session.Used() + 64 * 1024);
+
+    EXPECT_THROW(cache.Insert(irs::MakeTermView("overflow"), stem),
+                 duckdb::OutOfMemoryException);
+    size_t found = 0;
+    for (size_t i = 0; i < kEntries; ++i) {
+      found += cache.Find(irs::MakeTermView(word(i))) ? 1 : 0;
+    }
+    EXPECT_EQ(0u, found);
+    EXPECT_EQ(nullptr, cache.Find(irs::MakeTermView("overflow")));
+
+    budget.Free(held);
+    session.SetLimit(irs::MemoryBudget::kUnlimited - 1);
+    EXPECT_EQ(stem, cache.Insert(irs::MakeTermView(word(0)), stem).AsView());
+  }
+  EXPECT_EQ(0, session.Used());
 }
 
 }  // namespace

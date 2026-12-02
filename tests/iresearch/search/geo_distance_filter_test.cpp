@@ -299,6 +299,22 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
   EXPECT_EQ(within, PlanGeo(options));
 }
 
+TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
+  GeoDistanceFilterOptions options;
+  options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
+  options.range.max = 1000.;
+  options.range.max_type = BoundType::Inclusive;
+  const auto base = TrackedMemory();
+  {
+    const auto plan = PlanGeo(options);
+    ASSERT_FALSE(plan->terms.empty());
+    EXPECT_LE(base + static_cast<int64_t>(plan->terms.capacity() *
+                                          sizeof(TrackedString)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(GeoDistanceFilterTest, boost) {
   {
     GeoDistanceFilter q;
@@ -942,8 +958,8 @@ TEST(GeoDistanceFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
+      irs::ColumnArgsFetcher seek_fetcher{TestAlloc()};
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);

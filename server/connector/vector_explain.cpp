@@ -140,7 +140,8 @@ DistanceText DistanceTextOf(const VectorScorerOptions& vs,
   };
 }
 
-irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
+irs::explain::Node ExplainDistance(irs::TrackedAllocator<> alloc,
+                                   const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
                                    std::optional<irs::score_t> stored) {
@@ -148,6 +149,7 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
     .role = irs::explain::Role::Weight,
     .scorer = text.function,
     .subject = {.field = vs.field_id},
+    .details = irs::TrackedVector<irs::explain::Node>{alloc},
   };
   if (!stored) {
     out.value = std::numeric_limits<irs::score_t>::quiet_NaN();
@@ -183,7 +185,8 @@ DistanceExplainer::DistanceExplainer(irs::TrackedAllocator<> account,
 
 irs::explain::Node DistanceExplainer::Explain(
   irs::doc_id_t doc, std::optional<irs::score_t> returned) {
-  return ExplainDistance(_vs, _text, returned, Stored(doc));
+  return ExplainDistance(irs::TrackedAllocator<>{_budget}, _vs, _text, returned,
+                         Stored(doc));
 }
 
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {

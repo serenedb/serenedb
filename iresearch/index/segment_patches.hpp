@@ -30,14 +30,15 @@
 #include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/blocking_once.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class SegmentPatches {
  public:
-  explicit SegmentPatches(std::vector<FieldPatch> fields)
-    : _fields{std::move(fields)} {
+  explicit SegmentPatches(std::span<const FieldPatch> fields)
+    : _fields{fields.begin(), fields.end(), Allocator()} {
     for (const auto& [field, patch] : _fields) {
       _docs = std::max(_docs, static_cast<doc_id_t>(patch->Count()));
     }
@@ -59,14 +60,21 @@ class SegmentPatches {
 
  private:
   struct Overlay {
-    std::vector<std::unique_ptr<const ColumnReader>> patched;
-    std::vector<const ColumnReader*> columns;
-    containers::FlatHashMap<field_id, const ColumnReader*> by_field;
+    explicit Overlay(TrackedAllocator<> alloc)
+      : patched{alloc}, columns{alloc}, by_field{alloc} {}
+
+    TrackedVector<TrackedUniquePtr<ColumnReader>> patched;
+    TrackedVector<const ColumnReader*> columns;
+    containers::TrackedFlatHashMap<field_id, const ColumnReader*> by_field;
   };
 
+  TrackedAllocator<> Allocator() const noexcept {
+    return TrackedAllocator<>{_budget};
+  }
   const Overlay& Get(const Segment& segment) const;
 
-  std::vector<FieldPatch> _fields;
+  mutable LocalBudget _budget;
+  TrackedVector<FieldPatch> _fields;
   doc_id_t _docs = 0;
   mutable BlockingOnce _built;
   mutable std::optional<Overlay> _overlay;

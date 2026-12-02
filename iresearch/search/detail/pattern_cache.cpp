@@ -20,6 +20,8 @@
 
 #include "iresearch/search/detail/pattern_cache.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
@@ -164,8 +166,12 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
   if (_capacity.load(std::memory_order_relaxed) == 0) {
     return acceptor;
   }
-  _entries.push_front(Entry{std::move(key), acceptor, bytes});
+  _entries.push_front(
+    Entry{TrackedString{std::string_view{key}, TrackedAllocator<>{_budget}},
+          acceptor, bytes});
+  absl::Cleanup drop = [&] { _entries.pop_front(); };
   _index.emplace(_entries.front().key, _entries.begin());
+  std::move(drop).Cancel();
   _bytes += bytes;
   EvictLocked();
   return acceptor;

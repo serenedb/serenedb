@@ -268,7 +268,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
 
   const auto doc_id = doc();
 
-  irs::ValueAnalyzer value_analyzer;
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{analyzer.Traits(),
                                                           TestAlloc()};
   const auto fv = f.Value();
@@ -595,7 +595,8 @@ irs::TermIterator::ptr ExpectedTerms(const Field& expected_field,
 
 irs::SeekTermIterator::ptr ActualTerms(const irs::TermReader& actual_field,
                                        const irs::RegexpAcceptor* acceptor) {
-  return acceptor ? actual_field.iterator(*acceptor) : actual_field.iterator();
+  return acceptor ? actual_field.iterator(*acceptor, TestAlloc())
+                  : actual_field.iterator();
 }
 
 void AssertTermsNext(const irs::SegmentView& segment,

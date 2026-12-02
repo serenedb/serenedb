@@ -85,7 +85,7 @@ void PrepareFilterEntry(irs::PlanMemory& memory, FilterEntry& entry,
                         const irs::TermReader* reader);
 
 void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+                    irs::TrackedVector<highlight::HitRange>& hits);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

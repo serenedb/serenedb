@@ -28,6 +28,7 @@
 #include <iresearch/utils/string.hpp>
 
 #include "index_dir.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -96,7 +97,7 @@ struct State {
 
 void BmTopTermCollector(benchmark::State& state) {
   using collector_type = irs::TopTermsSelector<irs::TopTermState<int>>;
-  collector_type collector(64);  // same as collector(1)
+  collector_type collector(64, TestAlloc());  // same as collector(1)
   irs::EmptyTermReader term_reader(42);
   tests::EmptySegment segment(100);
 

@@ -84,8 +84,8 @@ class FieldWriter final : public FieldSink {
   BlockEncoder _encoder;
   BlockRecords _records;
   RangeWriter _ranges;
-  std::vector<SpanningBlock> _spans;
-  std::vector<FieldHead> _heads;
+  TrackedVector<SpanningBlock> _spans;
+  TrackedVector<FieldHead> _heads;
   DictIndexBuilder _index;
   TrackedBstring _key_prefix;
   TrackedBstring _min;

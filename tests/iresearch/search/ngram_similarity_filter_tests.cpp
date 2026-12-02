@@ -259,7 +259,7 @@ TEST_P(NGramSimilarityFilterTestCase, scored_one_ngram_present) {
   NGramAttrs attrs;
   CaptureNGramAttrs(sort, attrs);
   tests::PreparedFilter prepared{filter, rdr, &sort};
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto docs = prepared.ExecuteScored(0, fetcher);
   ASSERT_NE(nullptr, docs);
   auto score_function = docs->PrepareScore();
@@ -293,7 +293,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -336,7 +336,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -379,7 +379,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -421,7 +421,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -466,7 +466,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -507,7 +507,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -551,7 +551,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -594,7 +594,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -639,7 +639,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       const auto* frequency = attrs.freq;
@@ -691,7 +691,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
   {
     tests::PreparedFilter prepared{filter, rdr, &sort};
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(i, fetcher);
       auto score_function = docs->PrepareScore();
       EXPECT_TRUE(!irs::doc_limits::eof(docs->Next()));

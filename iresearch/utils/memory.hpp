@@ -23,11 +23,16 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::memory {
 
@@ -198,6 +203,38 @@ managed_ptr<Base> make_managed_at(void* storage, Args&&... args) {
                              OnArena<Derived>{std::forward<Args>(args)...}};
 }
 // NOLINTEND
+
+template<typename Base>
+class OnBudget final : public Base {
+  static_assert(std::is_base_of_v<Managed, Base>);
+
+ public:
+  template<typename... Args>
+  OnBudget(LocalBudget& budget, Args&&... args)
+    : Base{std::forward<Args>(args)...}, _budget{&budget} {}
+
+ private:
+  void Destroy() const noexcept final {
+    auto& budget = *_budget;
+    auto* self = const_cast<OnBudget*>(this);
+    self->~OnBudget();
+    TrackedAllocator<OnBudget>{budget}.deallocate(self, 1);
+  }
+
+  LocalBudget* _budget;
+};
+
+template<typename Base, typename Derived = Base, typename... Args>
+managed_ptr<Base> MakeTrackedManaged(TrackedAllocator<> alloc, Args&&... args) {
+  using Object = OnBudget<Derived>;
+  TrackedAllocator<Object> typed{alloc};
+  auto* p = typed.allocate(1);
+  absl::Cleanup release = [&] { typed.deallocate(p, 1); };
+  ::new (static_cast<void*>(p))
+    Object{alloc.Budget(), std::forward<Args>(args)...};
+  std::move(release).Cancel();
+  return to_managed<Base, Object>(*p);
+}
 
 // do not construct objects in a block
 struct AllocateOnlyTag final {};

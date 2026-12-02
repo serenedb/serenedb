@@ -202,7 +202,7 @@ class ScorePruneNormMergeCase : public tests::IndexTestBase {
     ASSERT_TRUE(irs::field_limits::valid(norm_id))
       << "no norm id on " << field_id;
 
-    const auto reader = segment.Norms(norm_id);
+    const auto reader = segment.Norms(norm_id, TestAlloc());
     ASSERT_NE(nullptr, reader) << "norm column missing for " << field_id;
     for (const auto& [doc, value] : exp) {
       ASSERT_EQ(value, reader->Get(doc))

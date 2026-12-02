@@ -34,9 +34,10 @@
 #include <vector>
 
 #include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "re2/prog.h"
 
 namespace irs {
@@ -94,7 +95,7 @@ class RegexpAcceptor {
   };
 
   struct ExemptKey {
-    bstring key;
+    TrackedBstring key;
     bool prefix;
   };
 
@@ -124,7 +125,7 @@ class RegexpAcceptor {
 
   bool MatchesByLiteral() const noexcept { return _contained; }
 
-  std::span<const bstring> RequiredSuffixes() const noexcept {
+  std::span<const TrackedBstring> RequiredSuffixes() const noexcept {
     return _suffixes;
   }
 
@@ -136,7 +137,9 @@ class RegexpAcceptor {
 
   bool Finite() const noexcept { return _finite; }
 
-  std::span<const bstring> Literals() const noexcept { return _literals; }
+  std::span<const TrackedBstring> Literals() const noexcept {
+    return _literals;
+  }
 
   const std::array<uint8_t, kMaxLabel + 1>& Bytemap() const noexcept {
     return _bytemap;
@@ -218,8 +221,8 @@ class RegexpAcceptor {
   int Size() const noexcept {
     return _bytes_prog ? _split + _bytes_prog->size() : _split;
   }
-  void AddStarts(std::vector<int>& queue, std::vector<uint32_t>& index,
-                 std::vector<int>& stack) const;
+  template<typename Ints, typename Indices>
+  void AddStarts(Ints& queue, Indices& index, Ints& stack) const;
 
   const Row& Built(State state) const {
     if (!state->built.load(std::memory_order_acquire)) [[unlikely]] {
@@ -232,48 +235,52 @@ class RegexpAcceptor {
   ByteSet DeadBytesLocked() const;
   void Build(Row* row) const;
   void BuildLocked(Row* row) const;
-  State InternLocked(const std::vector<int>& queue, uint32_t context) const;
+  State InternLocked(std::span<const int> queue, uint32_t context) const;
   size_t RowBytes(size_t set_size) const noexcept;
   Row* AllocateLocked(size_t set_size) const;
-  void AddToQueue(std::vector<int>& queue, std::vector<uint32_t>& index,
-                  std::vector<int>& stack, int id, uint32_t satisfied) const;
-  void Resolve(const int* set, uint32_t size, uint32_t satisfied,
-               std::vector<int>& queue, std::vector<uint32_t>& index,
-               std::vector<int>& stack) const;
+  template<typename Ints, typename Indices>
+  void AddToQueue(Ints& queue, Indices& index, Ints& stack, int id,
+                  uint32_t satisfied) const;
+  template<typename Ints, typename Indices>
+  void Resolve(const int* set, uint32_t size, uint32_t satisfied, Ints& queue,
+               Indices& index, Ints& stack) const;
   bool Simulate(State from, bytes_view rest) const;
 
+  mutable LocalBudget _budget;
   std::unique_ptr<re2::Prog> _prog;
   std::array<uint8_t, kMaxLabel + 1> _bytemap{};
   std::array<uint8_t, kMaxLabel + 1> _representative{};
   uint32_t _classes{0};
   State _start{nullptr};
-  bstring _lower;
-  std::vector<bstring> _suffixes;
-  std::vector<ExemptKey> _exempt;
-  bstring _infix;
-  std::vector<bstring> _literals;
+  TrackedBstring _lower{TrackedAllocator<>{_budget}};
+  TrackedVector<TrackedBstring> _suffixes{TrackedAllocator<>{_budget}};
+  TrackedVector<ExemptKey> _exempt{TrackedAllocator<>{_budget}};
+  TrackedBstring _infix{TrackedAllocator<>{_budget}};
+  TrackedVector<TrackedBstring> _literals{TrackedAllocator<>{_budget}};
   KeyBytes _bytes;
-  std::string _error;
+  TrackedString _error{TrackedAllocator<>{_budget}};
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
   size_t _max_dfa_mem{kDefaultMaxDfaMem};
 
   mutable absl::Mutex _mutex;
-  mutable containers::FlatHashMap<std::string_view, Row*> _rows;
-  mutable std::vector<std::unique_ptr<std::byte[]>> _chunks;
+  mutable containers::TrackedFlatHashMap<std::string_view, Row*> _rows{
+    TrackedAllocator<>{_budget}};
+  mutable TrackedVector<TrackedVector<std::byte>> _chunks{
+    TrackedAllocator<>{_budget}};
   mutable size_t _chunk_used{kChunkBytes};
   mutable size_t _chunk_size{kChunkBytes};
   mutable size_t _arena_bytes{0};
   mutable size_t _dfa_mem{0};
   mutable Row* _dead{nullptr};
   mutable Row* _unknown{nullptr};
-  mutable std::vector<int> _queue;
-  mutable std::vector<uint32_t> _index;
-  mutable std::vector<int> _stack;
-  mutable std::vector<int> _canon;
-  mutable std::vector<int> _resolved;
-  mutable std::vector<uint32_t> _resolved_index;
+  mutable TrackedVector<int> _queue{TrackedAllocator<>{_budget}};
+  mutable TrackedVector<uint32_t> _index{TrackedAllocator<>{_budget}};
+  mutable TrackedVector<int> _stack{TrackedAllocator<>{_budget}};
+  mutable TrackedVector<int> _canon{TrackedAllocator<>{_budget}};
+  mutable TrackedVector<int> _resolved{TrackedAllocator<>{_budget}};
+  mutable TrackedVector<uint32_t> _resolved_index{TrackedAllocator<>{_budget}};
   std::unique_ptr<re2::Prog> _bytes_prog;
   int _split{0};
 };

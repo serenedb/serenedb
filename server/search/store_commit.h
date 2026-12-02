@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
@@ -54,9 +55,25 @@ constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
   return std::numeric_limits<uint64_t>::max() - generation;
 }
 
-void MergePatches(std::vector<irs::FieldPatch>& patches,
-                  std::span<const irs::FieldPatch> added,
-                  irs::Parallel parallel = irs::Serial);
+template<typename Patches>
+void MergePatches(Patches& patches, std::span<const irs::FieldPatch> added,
+                  irs::Parallel parallel = irs::Serial) {
+  for (const auto& [field, patch] : added) {
+    const auto it = absl::c_lower_bound(
+      patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
+        return entry.field < id;
+      });
+    if (it != patches.end() && it->field == field) {
+      it->patch = irs::ColumnPatch::Merge(it->patch.get(), *patch, parallel);
+    } else {
+      patches.insert(
+        it, {
+              .field = field,
+              .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel),
+            });
+    }
+  }
+}
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 

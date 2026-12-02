@@ -82,6 +82,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
   void Unbind() noexcept final {
     _bound_sink = nullptr;
+    for (auto& link : _links) {
+      link->Discard();
+    }
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
@@ -117,10 +120,12 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  private:
   class ChainSink final : public TokenConsumer {
    public:
-    ChainSink(TokenExpander* expander, Tokenizer* terminal, bool dense,
-              bool stable)
-      : _expander{expander},
+    ChainSink(PipelineTokenizer& owner, TokenExpander* expander,
+              Tokenizer* terminal, bool dense, bool stable)
+      : writer{owner._scratch_allocator},
+        _expander{expander},
         _terminal{terminal},
+        _owner{owner},
         _in_dense{dense},
         _child_dense{terminal && !terminal->Traits().explicit_pos},
         _stable{stable} {
@@ -137,8 +142,16 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch = std::make_unique<TokenSink>();
+        _scratch = MakeTrackedUnique<TokenSink>(_owner.Scratch(),
+                                                _owner._scratch_allocator);
         _scratch->Bind(_rebase, nullptr);
+      }
+    }
+
+    void Discard() {
+      writer.Discard();
+      if (_scratch) {
+        _scratch->Discard();
       }
     }
 
@@ -260,9 +273,10 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
-    std::unique_ptr<TokenSink> _scratch;
+    PipelineTokenizer& _owner;
+    TrackedUniquePtr<TokenSink> _scratch;
     Rebase _rebase;
-    duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+    duckdb::ArenaAllocator _arena{_owner._scratch_allocator};
     TokenLayout _out_layout{};
     doc_id_t _open_doc = 0;
     uint32_t _cur_parent = 0;
@@ -289,7 +303,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
   std::vector<TokenStage*> _filters;
-  std::vector<std::unique_ptr<ChainSink>> _links;
+  duckdb::Allocator _scratch_allocator{DuckAllocator(Scratch())};
+  std::vector<TrackedUniquePtr<ChainSink>> _links;
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

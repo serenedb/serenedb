@@ -71,7 +71,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  void PrepareDistance() const;
+  void PrepareDistance(TrackedAllocator<> alloc) const;
 
   bool ScansByColumn() const;
 

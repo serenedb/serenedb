@@ -238,7 +238,8 @@ class Filter {
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
-  virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
+  virtual TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                                TrackedAllocator<> alloc) const;
 
   static Filter::ptr empty();
 
@@ -332,7 +333,9 @@ class FilterWithField : public FilterWithOptions<Options> {
     if (!reader) {
       return;
     }
-    if (auto terms = this->CompileTermIterator(*reader)) {
+    LocalBudget budget;
+    if (auto terms =
+          this->CompileTermIterator(*reader, TrackedAllocator<>{budget})) {
       out.AddAll(*reader, *terms);
     }
   }

@@ -27,7 +27,6 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <deque>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
@@ -121,7 +120,7 @@ TrackedVector<float> GatherTrainingSample(const ColumnReader& vector_column,
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
     StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
   } else {
-    std::vector<size_t> order(n_seg);
+    TrackedVector<size_t> order(n_seg, alloc);
     std::iota(order.begin(), order.end(), size_t{0});
     pcg32 seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
@@ -179,7 +178,7 @@ struct BuildSettings {
   }
 };
 
-size_t RemoveEmptyCentroids(std::vector<float>& centroids,
+size_t RemoveEmptyCentroids(TrackedVector<float>& centroids,
                             std::span<size_t> ids, size_t d) {
   size_t kept = 0;
   size_t prev = std::numeric_limits<size_t>::max();
@@ -243,11 +242,12 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     std::span<float> sample;
     std::span<size_t> ids;
   };
-  std::deque<CentroidsEntry> centroids_build = {CentroidsEntry{
+  TrackedDeque<CentroidsEntry> centroids_build{alloc};
+  centroids_build.push_back(CentroidsEntry{
     .parent = std::numeric_limits<size_t>::max(),
     .sample = data,
     .ids = ids,
-  }};
+  });
 
   while (!centroids_build.empty()) {
     const auto entry = centroids_build.front();
@@ -325,13 +325,13 @@ void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
 
 }  // namespace
 
-std::vector<CentroidsNode> CentroidsNode::Deserialize(
+TrackedVector<CentroidsNode> CentroidsNode::Deserialize(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes,
   TrackedAllocator<> alloc) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
-  std::vector<CentroidsNode> nodes;
+  TrackedVector<CentroidsNode> nodes{alloc};
   nodes.reserve(starts.size());
   for (auto&& [start, size] : std::views::zip(starts, sizes)) {
     CentroidsNode node{level, d, alloc};
@@ -358,14 +358,14 @@ std::vector<CentroidsNode> CentroidsNode::Deserialize(
   return nodes;
 }
 
-std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
+TrackedVector<CentroidsNodeView> CentroidsNode::ReadLayer(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes,
   LayerBuffers& bufs, size_t& n_total) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
   n_total = layout.n_total;
-  std::vector<CentroidsNodeView> nodes;
+  TrackedVector<CentroidsNodeView> nodes{bufs.child_offsets.get_allocator()};
   nodes.reserve(starts.size());
   const auto& file = *in.File();
   if (!file.IsMapped()) {
@@ -481,12 +481,12 @@ void CentroidsTree::Search(std::span<const float> query,
     .child_offsets = std::span<const size_t>{_root.child_offsets},
     .base = 0,
     .size = _root.size};
-  std::vector<LayerBuffers> layers;
-  std::vector<CentroidsNode::Candidate> leaves;
+  TrackedVector<LayerBuffers> layers{out_ids.get_allocator()};
+  TrackedVector<CentroidsNode::Candidate> leaves{out_ids.get_allocator()};
   Resolve(_head.metric, [&]<VectorMetric Metric>() {
     CentroidsNode::Search<Metric>(query, in, width, _root.level,
                                   std::span{&root_view, 1}, 0, _root.size,
-                                  layers, leaves, out_ids.get_allocator());
+                                  layers, leaves);
     const auto k = std::min<size_t>(nprobe, leaves.size());
     const auto mid = leaves.begin() + k;
     const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
@@ -593,7 +593,8 @@ CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     return span();
   }
 
-  std::vector<size_t> depth(_nodes.size(), 0);
+  const TrackedAllocator<> alloc{_nodes.get_allocator()};
+  TrackedVector<size_t> depth(_nodes.size(), 0, alloc);
   for (size_t j = 0; j < _nodes.size(); ++j) {
     SDB_ASSERT(_nodes[j].children.size() == _nodes[j].Rows(_d));
     for (const size_t child : _nodes[j].children) {
@@ -609,7 +610,7 @@ CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     size_t last;
     size_t rows;
   };
-  std::vector<Layer> layers;
+  TrackedVector<Layer> layers{alloc};
   for (size_t first = 0; first < _nodes.size();) {
     Layer layer{.first = first, .last = first, .rows = 0};
     while (layer.last < _nodes.size() && depth[layer.last] == depth[first]) {
@@ -621,7 +622,7 @@ CentroidsSpan CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
   }
 
   out.Write<uint64_t>(layers.size() - 1);
-  std::vector<size_t> offsets;
+  TrackedVector<size_t> offsets{alloc};
   for (size_t p = 0; p < layers.size(); ++p) {
     if (p == 1) {
       root_end = static_cast<size_t>(out.Position());
@@ -680,9 +681,10 @@ AssignedCentroids CentroidsBuilder::AssignCentroids(
   std::span<float> data, size_t d,
   std::span<std::span<const float>> centroids_out) const {
   const size_t n = data.size() / d;
-  AssignedCentroids result;
-  result.ids.resize(n);
-  result.perm.resize(n);
+  AssignedCentroids result{
+    .ids = TrackedVector<size_t>(n, _nodes.get_allocator()),
+    .perm = TrackedVector<size_t>(n, _nodes.get_allocator()),
+  };
   absl::c_iota(result.perm, size_t{0});
   if (_nodes.empty()) {
     return result;

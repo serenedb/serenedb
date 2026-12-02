@@ -181,7 +181,7 @@ class ExplainTest : public IndexTestBase {
   std::vector<Row> Execute(const tests::PreparedFilter& prepared) {
     std::vector<Row> rows;
     for (size_t segment = 0; segment != prepared.size(); ++segment) {
-      irs::ColumnArgsFetcher fetcher;
+      irs::ColumnArgsFetcher fetcher{TestAlloc()};
       auto docs = prepared.ExecuteScored(segment, fetcher);
       EXPECT_NE(nullptr, docs);
       auto score = docs->PrepareScore();
@@ -232,8 +232,8 @@ class ExplainTest : public IndexTestBase {
   struct ExplainRun {
     tests::Reader index;
     std::optional<tests::PreparedFilter> prepared;
-    irs::explain::StatsIndex stats;
-    std::vector<std::unique_ptr<irs::explain::Explainer>> plans;
+    irs::explain::StatsIndex stats{TestAlloc()};
+    std::vector<irs::TrackedUniquePtr<irs::explain::Explainer>> plans;
     std::vector<irs::explain::Node> rows;
   };
 
@@ -250,7 +250,7 @@ TEST_P(ExplainTest, bm25_term_breaks_down_into_idf_and_tf) {
     EXPECT_EQ(Role::Weight, row.role);
     EXPECT_EQ(kBodyId, row.subject.field);
     ASSERT_EQ(1u, row.subject.terms.size());
-    EXPECT_EQ(Bytes("fox"), row.subject.terms.front());
+    EXPECT_EQ(Bytes("fox"), irs::bytes_view{row.subject.terms.front()});
     EXPECT_EQ(bm25.ToString(), row.scorer);
     EXPECT_EQ("boost * idf * tf", row.expression);
 
@@ -356,7 +356,9 @@ TEST_P(ExplainTest, prefix_names_each_expanded_term) {
       for (const auto& leaf : row.details) {
         EXPECT_EQ(kBodyId, leaf.subject.field);
         EXPECT_EQ(1u, leaf.subject.terms.size());
-        absl::c_copy(leaf.subject.terms, std::back_inserter(terms));
+        for (const auto& term : leaf.subject.terms) {
+          terms.emplace_back(irs::bytes_view{term});
+        }
       }
     }
     absl::c_sort(terms);
@@ -404,7 +406,7 @@ TEST_P(ExplainTest, an_unscored_clause_names_its_terms) {
     }
     EXPECT_EQ(kBodyId, node.subject.field);
     std::string label;
-    const auto append = [&](const irs::bstring& term) {
+    const auto append = [&](irs::bytes_view term) {
       absl::StrAppend(&label, label.empty() ? "" : " ",
                       irs::ViewCast<char>(irs::bytes_view{term}));
     };
@@ -441,7 +443,7 @@ TEST_P(ExplainTest, a_fuzzy_match_names_the_term_it_matched) {
   for (const auto& row : rows) {
     const auto& leaf = row.role == Role::Sum ? row.details.front() : row;
     ASSERT_EQ(1u, leaf.subject.terms.size());
-    EXPECT_EQ(Bytes("quick"), leaf.subject.terms.front());
+    EXPECT_EQ(Bytes("quick"), irs::bytes_view{leaf.subject.terms.front()});
     const auto* idf = Child(leaf, "idf");
     ASSERT_NE(nullptr, idf);
     const auto* df = Child(*idf, "df");
@@ -503,7 +505,9 @@ TEST_P(ExplainTest, a_branch_keeps_its_own_scorer_or_none) {
   bool saw_raw_boost = false;
   for (const auto& row : Explain(filter, bm25, 1e-5f)) {
     for (const auto& clause :
-         row.role == Role::Sum ? row.details : std::vector{row}) {
+         row.role == Role::Sum
+           ? std::span<const irs::explain::Node>{row.details}
+           : std::span<const irs::explain::Node>{&row, 1}) {
       if (clause.role == Role::Match) {
         saw_match = true;
         EXPECT_EQ(0.f, ValueOf(clause));
@@ -571,7 +575,7 @@ TEST_P(ExplainTest, a_single_ngram_explains_as_its_term) {
   for (const auto& row : rows) {
     EXPECT_EQ(kBodyId, row.subject.field);
     ASSERT_EQ(1u, row.subject.terms.size());
-    EXPECT_EQ(Bytes("fox"), row.subject.terms.front());
+    EXPECT_EQ(Bytes("fox"), irs::bytes_view{row.subject.terms.front()});
     EXPECT_NE(nullptr, Child(row, "idf"));
   }
 }
@@ -609,7 +613,7 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
   const auto filter = AnyOf({"quick", "fox"});
   auto index = open_reader();
   tests::PreparedFilter prepared{*filter, index, &bm25};
-  irs::explain::StatsIndex stats;
+  irs::explain::StatsIndex stats{TestAlloc()};
   filter->ExplainStats(prepared.Collector(), stats);
   const auto rows = Execute(prepared);
   for (size_t segment = 0; segment != prepared.size(); ++segment) {
@@ -624,6 +628,30 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
       EXPECT_EQ(it->score, ValueOf(plan->Explain(it->doc, it->score)));
     }
   }
+}
+
+TEST_P(ExplainTest, plans_and_rows_are_charged_to_their_account) {
+  BuildFixture();
+  irs::BM25 bm25;
+  const auto filter = AnyOf({"quick", "fox"});
+  auto index = open_reader();
+  tests::PreparedFilter prepared{*filter, index, &bm25};
+  const auto rows = Execute(prepared);
+  ASSERT_FALSE(rows.empty());
+  const auto& row = rows.front();
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget;
+    irs::explain::StatsIndex stats{irs::TrackedAllocator<>{budget}};
+    filter->ExplainStats(prepared.Collector(), stats);
+    const auto plan = irs::explain::MakePlan(irs::TrackedAllocator<>{budget},
+                                             *prepared.Query(row.segment), bm25,
+                                             stats, *filter);
+    const auto node = plan->Explain(row.doc, std::nullopt);
+    EXPECT_NEAR(row.score, ValueOf(node), 1e-5f);
+    EXPECT_LT(base, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

@@ -49,7 +49,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
                absl::FunctionRef<bool()> progress);
 
-std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+std::vector<TrackedUniquePtr<ColumnReader>> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options, TrackedAllocator<> alloc);
 

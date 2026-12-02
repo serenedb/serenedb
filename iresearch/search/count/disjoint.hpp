@@ -29,11 +29,13 @@
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::count {
 
-bool Disjoint(std::span<const detail::PostingClause> clauses);
+bool Disjoint(TrackedAllocator<> alloc,
+              std::span<const detail::PostingClause> clauses);
 
 bool ShouldSums(const BooleanQuery& query, const Context& ctx);
 

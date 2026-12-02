@@ -30,7 +30,7 @@
 namespace irs {
 
 void GenerateSigns(uint32_t rotated_d, int64_t seed,
-                   std::vector<float>& signs) {
+                   TrackedVector<float>& signs) {
   signs.resize(rotated_d);
   faiss::rand_signs(signs.data(), rotated_d, ~seed);
 }
@@ -38,6 +38,37 @@ void GenerateSigns(uint32_t rotated_d, int64_t seed,
 namespace {
 
 constexpr uint32_t kPanoramaMinDim = 64;
+
+std::shared_ptr<const QuantizerStats> MakeStats(TrackedAllocator<> alloc,
+                                                VectorQuantization quant,
+                                                uint32_t d, duckdb::FilePin pin,
+                                                VectorMetric metric,
+                                                bool row_major) {
+  const std::span<const byte_type> stats{pin.Ptr(), pin.Size()};
+  switch (quant) {
+    case VectorQuantization::None:
+      return quantizers::MakePanoramaStats(metric, d, std::move(pin));
+    case VectorQuantization::SQ8:
+    case VectorQuantization::SQ4:
+    case VectorQuantization::USQ8:
+    case VectorQuantization::USQ4:
+    case VectorQuantization::FP16:
+    case VectorQuantization::BF16:
+      return quantizers::MakeScalarStats(metric, d, quant, stats);
+    case VectorQuantization::PQ:
+      return quantizers::MakePqStats(metric, d, stats, row_major, alloc);
+    case VectorQuantization::TQ:
+      return quantizers::MakeTurboQuantStats(metric, d, stats, row_major,
+                                             alloc);
+    case VectorQuantization::RaBitQ:
+      return quantizers::MakeRaBitQStats(metric, d, stats, row_major, alloc);
+    case VectorQuantization::BQ:
+      return quantizers::MakeBinaryStats(metric, d, stats, alloc);
+    case VectorQuantization::OSQ:
+      return quantizers::MakeOsqStats(metric, d, stats);
+  }
+  return nullptr;
+}
 
 }  // namespace
 
@@ -80,38 +111,17 @@ TrackedUniquePtr<QuantizerWriter> MakeQuantizerWriter(
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
   TrackedAllocator<> alloc, VectorQuantization quant, uint32_t d,
   std::span<const byte_type> stats, VectorMetric metric, bool row_major) {
-  switch (quant) {
-    case VectorQuantization::None:
-      return quantizers::MakePanoramaStats(metric, d, stats);
-    case VectorQuantization::SQ8:
-    case VectorQuantization::SQ4:
-    case VectorQuantization::USQ8:
-    case VectorQuantization::USQ4:
-    case VectorQuantization::FP16:
-    case VectorQuantization::BF16:
-      return quantizers::MakeScalarStats(metric, d, quant, stats);
-    case VectorQuantization::PQ:
-      return quantizers::MakePqStats(metric, d, stats, row_major, alloc);
-    case VectorQuantization::TQ:
-      return quantizers::MakeTurboQuantStats(metric, d, stats, row_major);
-    case VectorQuantization::RaBitQ:
-      return quantizers::MakeRaBitQStats(metric, d, stats, row_major);
-    case VectorQuantization::BQ:
-      return quantizers::MakeBinaryStats(metric, d, stats);
-    case VectorQuantization::OSQ:
-      return quantizers::MakeOsqStats(metric, d, stats);
-  }
-  return nullptr;
+  return MakeStats(alloc, quant, d, duckdb::FilePin{stats.data(), stats.size()},
+                   metric, row_major);
 }
 
 std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
   TrackedAllocator<> alloc, duckdb::InputFileReader& in,
   VectorQuantization quant, uint32_t d, VectorMetric metric, bool row_major) {
   const size_t size = in.Read<uint64_t>();
-  const auto stats = in.Pin(in.Position(), size);
+  auto stats = in.Pin(in.Position(), size);
   in.Skip(size);
-  return MakeQuantizerStats(alloc, quant, d, {stats.Ptr(), size}, metric,
-                            row_major);
+  return MakeStats(alloc, quant, d, std::move(stats), metric, row_major);
 }
 
 void QuantizerReader::ComputeGathered(const byte_type* base,
@@ -128,7 +138,14 @@ void QuantizerReader::ComputeGathered(const byte_type* base,
 
 QuantizerReader::ptr MakeQuantizerReader(
   PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook) {
-  return codebook ? codebook->MakeReader(plan) : nullptr;
+  SDB_ASSERT(plan);
+  return codebook ? codebook->MakeReader(plan->Allocator(), plan) : nullptr;
+}
+
+QuantizerReader::ptr MakeQuantizerReader(
+  TrackedAllocator<> alloc,
+  const std::shared_ptr<const QuantizerCodebook>& codebook) {
+  return codebook ? codebook->MakeReader(alloc, nullptr) : nullptr;
 }
 
 }  // namespace irs

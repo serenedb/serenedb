@@ -36,13 +36,19 @@
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 struct SourceJsonParser {
-  SourceJsonParser() = default;
-  SourceJsonParser(const SourceJsonParser&) noexcept {}
-  SourceJsonParser(SourceJsonParser&&) noexcept {}
+  using allocator_type = TrackedAllocator<>;
+
+  explicit SourceJsonParser(TrackedAllocator<> alloc) noexcept
+    : _buffer{alloc} {}
+  SourceJsonParser(const SourceJsonParser&, TrackedAllocator<> alloc) noexcept
+    : _buffer{alloc} {}
+  SourceJsonParser(SourceJsonParser&& other) noexcept
+    : _buffer{other._buffer.get_allocator()} {}
   SourceJsonParser& operator=(const SourceJsonParser&) = delete;
   SourceJsonParser& operator=(SourceJsonParser&&) = delete;
 
@@ -68,7 +74,7 @@ struct SourceJsonParser {
 
  private:
   mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
+  mutable TrackedString _buffer;
   mutable std::vector<S2LatLng> _cache;
 };
 
@@ -83,17 +89,23 @@ struct SourceWkbParser {
 };
 
 struct SourcePointParser {
-  std::vector<std::string> latitude;
-  std::vector<std::string> longitude;
+  using allocator_type = TrackedAllocator<>;
 
-  SourcePointParser() = default;
-  SourcePointParser(std::vector<std::string> lat, std::vector<std::string> lng)
-    : latitude{std::move(lat)}, longitude{std::move(lng)} {}
-  SourcePointParser(const SourcePointParser& other)
-    : latitude{other.latitude}, longitude{other.longitude} {}
+  TrackedVector<TrackedString> latitude;
+  TrackedVector<TrackedString> longitude;
+
+  template<typename Path>
+  SourcePointParser(const Path& lat, const Path& lng, TrackedAllocator<> alloc)
+    : latitude{alloc}, longitude{alloc}, _buffer{alloc} {
+    Assign(latitude, lat);
+    Assign(longitude, lng);
+  }
+  SourcePointParser(const SourcePointParser& other, TrackedAllocator<> alloc)
+    : SourcePointParser{other.latitude, other.longitude, alloc} {}
   SourcePointParser(SourcePointParser&& other) noexcept
     : latitude{std::move(other.latitude)},
-      longitude{std::move(other.longitude)} {}
+      longitude{std::move(other.longitude)},
+      _buffer{other._buffer.get_allocator()} {}
   SourcePointParser& operator=(const SourcePointParser&) = delete;
   SourcePointParser& operator=(SourcePointParser&&) = delete;
 
@@ -141,7 +153,7 @@ struct SourcePointParser {
       if (json.get_object().get(object) != simdjson::SUCCESS) {
         return false;
       }
-      auto find = [&object](std::span<const std::string> path,
+      auto find = [&object](std::span<const TrackedString> path,
                             double& out) -> bool {
         if (path.size() == 1) {
           return object.find_field_unordered(path.front())
@@ -180,8 +192,16 @@ struct SourcePointParser {
   }
 
  private:
+  template<typename Path>
+  static void Assign(TrackedVector<TrackedString>& out, const Path& path) {
+    out.reserve(path.size());
+    for (const auto& part : path) {
+      out.emplace_back(std::string_view{part}, out.get_allocator());
+    }
+  }
+
   mutable simdjson::ondemand::parser _parser;
-  mutable std::string _buffer;
+  mutable TrackedString _buffer;
 };
 
 struct S2ShapeParser {
@@ -217,7 +237,8 @@ struct S2PointParser {
 using GeoParser = std::variant<SourceJsonParser, SourceWkbParser,
                                SourcePointParser, S2ShapeParser, S2PointParser>;
 
-GeoParser ParserOf(const GeoFilterOptionsBase& options);
+GeoParser ParserOf(const GeoFilterOptionsBase& options,
+                   TrackedAllocator<> alloc);
 
 template<typename Parser>
 void SeedShape(const Parser&, irs::geo::ShapeContainer& shape) {

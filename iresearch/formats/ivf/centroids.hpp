@@ -79,14 +79,13 @@ struct CentroidsNode {
     std::span<const float> centroid;
   };
 
-  static std::vector<CentroidsNode> Deserialize(duckdb::InputFileReader& in,
-                                                size_t level, size_t d,
-                                                std::span<const size_t> starts,
-                                                std::span<const size_t> sizes,
-                                                TrackedAllocator<> alloc);
+  static TrackedVector<CentroidsNode> Deserialize(
+    duckdb::InputFileReader& in, size_t level, size_t d,
+    std::span<const size_t> starts, std::span<const size_t> sizes,
+    TrackedAllocator<> alloc);
   void Serialize(duckdb::WriteStream& out) const;
 
-  static std::vector<CentroidsNodeView> ReadLayer(
+  static TrackedVector<CentroidsNodeView> ReadLayer(
     duckdb::InputFileReader& in, size_t level, size_t d,
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
@@ -96,8 +95,8 @@ struct CentroidsNode {
                      uint32_t beam, size_t level,
                      std::span<const CentroidsNodeView> nodes,
                      size_t layer_base, size_t layer_total,
-                     std::vector<LayerBuffers>& layers,
-                     std::vector<Candidate>& leaves, TrackedAllocator<> alloc) {
+                     TrackedVector<LayerBuffers>& layers,
+                     TrackedVector<Candidate>& leaves) {
     SDB_ASSERT(!nodes.empty());
     const auto d = query.size();
     const float* q = query.data();
@@ -107,8 +106,10 @@ struct CentroidsNode {
       size_t start;
       size_t count;
     };
-    std::vector<size_t> starts, sizes;
-    std::vector<Scored> scored;
+    const TrackedAllocator<> alloc{layers.get_allocator()};
+    TrackedVector<size_t> starts{alloc};
+    TrackedVector<size_t> sizes{alloc};
+    TrackedVector<Scored> scored{alloc};
     for (const auto& node : nodes) {
       for (size_t i = 0; i < node.size; ++i) {
         const auto centroid = node.centroids.subspan(i * d, d);
@@ -141,7 +142,7 @@ struct CentroidsNode {
     auto next = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
                                          layers.emplace_back(alloc), n_total);
     Search<Metric>(query, in, beam, level - 1, next, layer_base + layer_total,
-                   n_total, layers, leaves, alloc);
+                   n_total, layers, leaves);
   }
 };
 
@@ -191,8 +192,8 @@ struct CentroidsSpan {
 };
 
 struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
+  TrackedVector<size_t> ids;
+  TrackedVector<size_t> perm;
 };
 
 struct CentroidsBuildParams {

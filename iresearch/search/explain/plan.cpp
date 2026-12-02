@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -47,6 +48,8 @@
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::explain {
 namespace {
@@ -62,26 +65,34 @@ const SlotStats* StatsOf(const StatsIndex& index, const byte_type* slot) {
   return it == index.end() ? nullptr : &it->second;
 }
 
-Subject SubjectOf(const SlotStats* stats, const TermReader* field) {
+Subject SubjectOf(TrackedAllocator<> alloc, const SlotStats* stats,
+                  const TermReader* field) {
   const auto dict = field ? field->meta().dict : DictRef{};
+  Subject subject{
+    .field = field ? field->meta().id : field_limits::invalid(),
+    .dict = dict,
+    .terms = TrackedVector<TrackedBstring>{alloc},
+    .phrase = TrackedVector<PhrasePosition>{alloc},
+  };
   if (stats) {
-    Subject subject{.field = stats->field, .dict = dict};
+    subject.field = stats->field;
     for (const auto& term : stats->terms) {
       if (!term.term.empty()) {
-        subject.terms.push_back(term.term);
+        subject.terms.emplace_back(bytes_view{term.term}, alloc);
       }
     }
-    return subject;
   }
-  return {.field = field ? field->meta().id : field_limits::invalid(),
-          .dict = dict};
+  return subject;
 }
 
-std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
-                                    const TermNames& names) {
+TrackedVector<PhrasePosition> WordsOf(TrackedAllocator<> alloc,
+                                      const PhraseQuery& query,
+                                      const TermNames& names) {
   const auto& state = query.state;
   SDB_ASSERT(state.reader);
-  std::vector<PhrasePosition> words(state.Slots());
+  TrackedVector<PhrasePosition> words(
+    state.Slots(),
+    PhrasePosition{.terms = TrackedVector<TrackedBstring>{alloc}}, alloc);
   for (size_t i = 0; i != words.size(); ++i) {
     auto& position = words[i];
     if (i != 0) {
@@ -91,9 +102,9 @@ std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
     for (auto j = state.offsets[i]; j != state.offsets[i + 1]; ++j) {
       const auto* name = names.Find(*state.reader, state.metas[j]);
       if (!name) {
-        return {};
+        return TrackedVector<PhrasePosition>{alloc};
       }
-      position.terms.push_back(*name);
+      position.terms.emplace_back(bytes_view{*name}, alloc);
     }
   }
   return words;
@@ -133,6 +144,13 @@ Constant ConstantOf(const detail::PostingClause& clause,
 
 using Planner = absl::AnyInvocable<probe::Node::ptr()>;
 
+template<typename Fn>
+Planner PlannerOn(MemoryArena& arena, Fn fn) {
+  static_assert(std::is_trivially_destructible_v<Fn>);
+  auto* plan = std::construct_at(arena.Allocate<Fn>(1), std::move(fn));
+  return [plan] { return (*plan)(); };
+}
+
 struct Cursor {
   bool Seek(doc_id_t doc) {
     const bool planned = !node || doc < last;
@@ -161,9 +179,10 @@ class LeafPart {
       _args{args},
       _stats{stats},
       _subject{std::move(subject)},
-      _constant{constant} {
+      _constant{constant},
+      _scorer{_args.memory->Allocator()} {
     if (Scored()) {
-      _scorer = _args.scorer->ToString();
+      _scorer.assign(_args.scorer->ToString());
     }
   }
 
@@ -244,7 +263,7 @@ class LeafPart {
   const SlotStats* _stats;
   Subject _subject;
   Constant _constant;
-  std::string _scorer;
+  TrackedString _scorer;
   ScoreFunction _score;
 };
 
@@ -254,8 +273,12 @@ using Part = std::variant<LeafPart, GroupPart>;
 
 class GroupPart {
  public:
-  GroupPart(Planner plan, bool max, std::optional<score_t> absorbed)
-    : _cursor{.plan = std::move(plan)}, _max{max}, _absorbed{absorbed} {}
+  GroupPart(TrackedAllocator<> alloc, Planner plan, bool max,
+            std::optional<score_t> absorbed)
+    : _cursor{.plan = std::move(plan)},
+      _parts{alloc},
+      _max{max},
+      _absorbed{absorbed} {}
 
   void Add(Part part);
 
@@ -263,7 +286,7 @@ class GroupPart {
 
  private:
   Cursor _cursor;
-  std::vector<Part> _parts;
+  TrackedVector<Part> _parts;
   bool _max;
   std::optional<score_t> _absorbed;
 };
@@ -295,7 +318,7 @@ Outcome GroupPart::Explain(doc_id_t doc, Node& out) {
     out.details.push_back(std::move(child));
   };
   for (auto& part : _parts) {
-    Node child;
+    Node child{.details = TrackedVector<Node>{out.details.get_allocator()}};
     if (const auto outcome = ExplainPart(part, doc, child);
         outcome != Outcome::None) {
       add(std::move(child), outcome);
@@ -305,7 +328,10 @@ Outcome GroupPart::Explain(doc_id_t doc, Node& out) {
     return Outcome::None;
   }
   if (_absorbed) {
-    add({.key = "constant", .value = *_absorbed}, Outcome::Scored);
+    add({.key = "constant",
+         .value = *_absorbed,
+         .details = TrackedVector<Node>{out.details.get_allocator()}},
+        Outcome::Scored);
   }
   out.value = total;
   return scored ? Outcome::Scored : Outcome::Matched;
@@ -349,7 +375,7 @@ class Builder {
 
   const TermNames& Names() {
     if (!_names) {
-      _names.emplace();
+      _names.emplace(_memory.Allocator());
       _filter.ExplainTerms(_segment, *_names);
     }
     return *_names;
@@ -361,32 +387,34 @@ class Builder {
     const auto args = clause.Args(_memory, &_fetcher);
     const bool scored = args.stats != nullptr;
     const auto* stats = StatsOf(_stats, args.stats);
-    auto subject = SubjectOf(stats, &field);
+    auto subject = SubjectOf(_memory.Allocator(), stats, &field);
     if (subject.terms.empty()) {
       if (const auto* name = Names().Find(field, clause.state.cookie)) {
-        subject.terms.push_back(*name);
+        subject.terms.emplace_back(bytes_view{*name}, _memory.Allocator());
       }
     }
-    return LeafPart{[clause, segment = &_segment, scoring = Scoring(),
-                     scored]() -> probe::Node::ptr {
-                      if (scored) {
-                        return probe::Family::MakePosting(
-                          clause, *segment,
-                          probe::Family::ScoredContext{.scored = scoring,
-                                                       .interrogations = 1},
-                          ScoreMergeType::Noop);
-                      }
-                      return probe::Family::MakePosting(
-                        clause, *segment,
-                        probe::Family::DocsContext{.memory = scoring.memory,
+    return LeafPart{
+      PlannerOn(_memory.Arena(),
+                [clause, segment = &_segment, scoring = Scoring(),
+                 scored]() -> probe::Node::ptr {
+                  if (scored) {
+                    return probe::Family::MakePosting(
+                      clause, *segment,
+                      probe::Family::ScoredContext{.scored = scoring,
                                                    .interrogations = 1},
-                        ScoreMergeType::Noop);
-                    },
-                    _segment,
-                    args,
-                    stats,
-                    std::move(subject),
-                    scored ? ConstantOf(clause, _segment, args) : Constant{}};
+                      ScoreMergeType::Noop);
+                  }
+                  return probe::Family::MakePosting(
+                    clause, *segment,
+                    probe::Family::DocsContext{.memory = scoring.memory,
+                                               .interrogations = 1},
+                    ScoreMergeType::Noop);
+                }),
+      _segment,
+      args,
+      stats,
+      std::move(subject),
+      scored ? ConstantOf(clause, _segment, args) : Constant{}};
   }
 
   LeafPart MakeLeaf(const QueryBuilder& query) {
@@ -402,33 +430,38 @@ class Builder {
     const bool scored = record.stats != nullptr;
     const TermReader* reader = nullptr;
     score_t scale = 1;
-    Subject subject;
+    const auto alloc = _memory.Allocator();
+    Subject subject{
+      .terms = TrackedVector<TrackedBstring>{alloc},
+      .phrase = TrackedVector<PhrasePosition>{alloc},
+    };
     switch (query.Kind()) {
       case QueryKind::Phrase: {
         const auto& phrase = utils::downCast<PhraseQuery>(query);
         reader = phrase.state.reader;
-        if (auto words = WordsOf(phrase, Names()); !words.empty()) {
+        if (auto words = WordsOf(alloc, phrase, Names()); !words.empty()) {
           subject = {
             .field = reader->meta().id,
             .dict = reader->meta().dict,
+            .terms = TrackedVector<TrackedBstring>{alloc},
             .phrase = std::move(words),
             .slop = phrase.slop,
           };
         } else {
-          subject = SubjectOf(stats, reader);
+          subject = SubjectOf(alloc, stats, reader);
         }
       } break;
       case QueryKind::NGram: {
         const auto& ngram = utils::downCast<NGramSimilarityQuery>(query);
         reader = ngram.State().reader;
-        subject = SubjectOf(stats, reader);
+        subject = SubjectOf(alloc, stats, reader);
         if (ngram.Every()) {
           scale = static_cast<score_t>(ngram.Present()) /
                   static_cast<score_t>(ngram.TotalTerms());
         }
       } break;
       default:
-        subject = SubjectOf(stats, nullptr);
+        subject = SubjectOf(alloc, stats, nullptr);
         break;
     }
     Constant constant;
@@ -438,10 +471,12 @@ class Builder {
                   .scale = scale};
     }
     return LeafPart{
-      [&query, scoring = Scoring(), scored] {
-        return query.PlanProbe(
-          scored ? scoring : detail::ScoredCtx{.memory = scoring.memory}, 1);
-      },
+      PlannerOn(
+        _memory.Arena(),
+        [&query, scoring = Scoring(), scored] {
+          return query.PlanProbe(
+            scored ? scoring : detail::ScoredCtx{.memory = scoring.memory}, 1);
+        }),
       _segment,
       args,
       stats,
@@ -451,8 +486,8 @@ class Builder {
 
   GroupPart MakeTerms(const MultiTermQuery& query) {
     const auto& state = query.State();
-    GroupPart group{Planner{}, query.MergeType() == ScoreMergeType::Max,
-                    std::nullopt};
+    GroupPart group{_memory.Allocator(), Planner{},
+                    query.MergeType() == ScoreMergeType::Max, std::nullopt};
     const auto* const scorer = query.Stats(Scoring()).scorer;
     for (const auto& entry : state.Terms()) {
       group.Add(MakeClause(
@@ -472,7 +507,8 @@ class Builder {
         scores_all(query.Bucket(Occur::Should))) {
       absorbed = query.Absorbed(_memory, _fetcher);
     }
-    GroupPart group{[&query, &memory = _memory] {
+    GroupPart group{_memory.Allocator(),
+                    [&query, &memory = _memory] {
                       return query.PlanProbe(
                         detail::ScoredCtx{.memory = memory}, 1);
                     },
@@ -516,7 +552,7 @@ class Plan final : public Explainer {
 
   Node Explain(doc_id_t doc, std::optional<score_t> executed) final {
     SDB_ASSERT(_root);
-    Node root;
+    Node root{.details = TrackedVector<Node>{_memory.Allocator()}};
     [[maybe_unused]] const auto outcome = ExplainPart(*_root, doc, root);
     SDB_ASSERT(outcome != Outcome::None);
     if (executed) {
@@ -527,18 +563,19 @@ class Plan final : public Explainer {
 
  private:
   PlanMemory _memory;
-  ColumnArgsFetcher _fetcher;
+  ColumnArgsFetcher _fetcher{_memory.Allocator()};
   std::optional<Part> _root;
 };
 
 }  // namespace
 
-std::unique_ptr<Explainer> MakePlan(TrackedAllocator<> account,
-                                    const QueryBuilder& query,
-                                    const Scorer& scorer,
-                                    const StatsIndex& stats,
-                                    const Filter& filter) {
-  return std::make_unique<Plan>(account, query, scorer, stats, filter);
+TrackedUniquePtr<Explainer> MakePlan(TrackedAllocator<> account,
+                                     const QueryBuilder& query,
+                                     const Scorer& scorer,
+                                     const StatsIndex& stats,
+                                     const Filter& filter) {
+  return MakeTrackedUnique<Plan>(account, account, query, scorer, stats,
+                                 filter);
 }
 
 }  // namespace irs::explain

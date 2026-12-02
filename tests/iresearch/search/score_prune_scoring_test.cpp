@@ -143,7 +143,7 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
     std::numeric_limits<irs::score_t>::lowest()};
   irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
 
   constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
   irs::SlackBuf<irs::doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
@@ -317,7 +317,7 @@ std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
       continue;
     }
     irs::PlanMemory plan_memory;
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto plan = queries[i]->PlanScored(
       {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
     const auto end =
@@ -347,7 +347,7 @@ std::vector<irs::score_t> ScoresOverRanges(const irs::QueryBuilder& query,
                                            std::span<const DocRange> ranges,
                                            irs::doc_id_t end) {
   irs::PlanMemory plan_memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto plan = query.PlanScored(
     {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
   constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
@@ -389,7 +389,7 @@ TableTop TopThroughTable(const tests::Reader& reader, const irs::Filter& filter,
     }
     collector.SetSegment(static_cast<uint32_t>(i));
     irs::PlanMemory plan_memory;
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     RowRuns rows{run, bound};
     auto plan = queries[i]->PlanTop({.memory = plan_memory,
                                      .scorer = scorer,
@@ -1433,7 +1433,7 @@ irs::score_t ScoreAt(const Scorer& scorer, const irs::byte_type* stats,
   attrs.norm.value = dl;
   const auto& segment = irs::SegmentView::Empty();
   irs::PlanMemory memory;
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto fn = scorer.PrepareScorer({.memory = memory,
                                   .segment = segment,
                                   .field = {},

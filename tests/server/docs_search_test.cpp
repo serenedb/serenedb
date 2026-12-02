@@ -40,6 +40,7 @@
 #include "docs/builder/docs_data.h"
 #include "docs/docs_index_data.h"
 #include "docs/docs_search.h"
+#include "test_alloc.hpp"
 
 namespace sdb::docs {
 namespace {
@@ -58,25 +59,26 @@ class DocsIndex : public ::testing::Test {
 };
 
 TEST_F(DocsIndex, FindsExactPath) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md#Indexes");
+  const auto doc =
+    FindByPath(Db(), TestAlloc(), "sql/indexes/index.md#Indexes");
   ASSERT_TRUE(doc.has_value());
   EXPECT_EQ(doc->title, "Indexes");
   EXPECT_FALSE(doc->content.empty());
 }
 
 TEST_F(DocsIndex, PromotesPageToItsTitleRow) {
-  const auto doc = FindByPath(Db(), "sql/indexes/index.md");
+  const auto doc = FindByPath(Db(), TestAlloc(), "sql/indexes/index.md");
   ASSERT_TRUE(doc.has_value());
   EXPECT_EQ(doc->path, "sql/indexes/index.md#Indexes");
 }
 
 TEST_F(DocsIndex, UnknownPathIsEmpty) {
-  EXPECT_FALSE(FindByPath(Db(), "no/such/page.md").has_value());
-  EXPECT_FALSE(FindByPath(Db(), "").has_value());
+  EXPECT_FALSE(FindByPath(Db(), TestAlloc(), "no/such/page.md").has_value());
+  EXPECT_FALSE(FindByPath(Db(), TestAlloc(), "").has_value());
 }
 
 TEST_F(DocsIndex, SignatureLookupFindsEveryOverload) {
-  const auto hits = Lookup(Db(), "date_trunc");
+  const auto hits = Lookup(Db(), TestAlloc(), "date_trunc");
   ASSERT_FALSE(hits.empty());
   for (const auto& doc : hits) {
     EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "date_trunc("));
@@ -84,24 +86,24 @@ TEST_F(DocsIndex, SignatureLookupFindsEveryOverload) {
 }
 
 TEST_F(DocsIndex, TitleWordPrefixFindsSuffixedHeadings) {
-  const auto hits = Lookup(Db(), "date_part");
+  const auto hits = Lookup(Db(), TestAlloc(), "date_part");
   ASSERT_FALSE(hits.empty());
 }
 
 TEST_F(DocsIndex, LookupIsCaseInsensitive) {
-  EXPECT_FALSE(Lookup(Db(), "BM25").empty());
-  EXPECT_FALSE(Lookup(Db(), "bm25").empty());
+  EXPECT_FALSE(Lookup(Db(), TestAlloc(), "BM25").empty());
+  EXPECT_FALSE(Lookup(Db(), TestAlloc(), "bm25").empty());
 }
 
 TEST_F(DocsIndex, UnknownNameHasNoHits) {
-  EXPECT_TRUE(Lookup(Db(), "to_tsvector").empty());
+  EXPECT_TRUE(Lookup(Db(), TestAlloc(), "to_tsvector").empty());
 }
 
 TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
   const auto pages =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/true);
-  const auto all =
-    ListPrefix(Db(), "sql/functions/search/", /*pages_only=*/false);
+    ListPrefix(Db(), TestAlloc(), "sql/functions/search/", /*pages_only=*/true);
+  const auto all = ListPrefix(Db(), TestAlloc(), "sql/functions/search/",
+                              /*pages_only=*/false);
   EXPECT_LT(pages.size(), all.size());
   for (const auto& doc : pages) {
     EXPECT_LE(HeadingDepth(doc.path), 1U);
@@ -109,7 +111,8 @@ TEST_F(DocsIndex, ListPrefixPagesOnlySkipsSections) {
 }
 
 TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
-  const auto hits = ListPrefix(Db(), "sql/indexes/", /*pages_only=*/false);
+  const auto hits =
+    ListPrefix(Db(), TestAlloc(), "sql/indexes/", /*pages_only=*/false);
   ASSERT_FALSE(hits.empty());
   EXPECT_TRUE(absl::c_is_sorted(
     hits, [](const Entry& l, const Entry& r) { return l.path < r.path; }));
@@ -119,8 +122,8 @@ TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
 }
 
 TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
-  const auto children =
-    Children(Db(), "sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto children = Children(
+    Db(), TestAlloc(), "sql/functions/search/scoring.md#Relevance_Scoring");
   ASSERT_FALSE(children.empty());
   for (const auto& doc : children) {
     EXPECT_EQ(HeadingDepth(doc.path), 2U);
@@ -128,11 +131,11 @@ TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
 }
 
 TEST_F(DocsIndex, CompletesSectionsAndPagePaths) {
-  const auto sections = CompletePath(Db(), "cook", 40);
+  const auto sections = CompletePath(Db(), TestAlloc(), "cook", 40);
   ASSERT_FALSE(sections.empty());
   EXPECT_EQ(sections.front(), "cookbook");
 
-  const auto pages = CompletePath(Db(), "sql/functions/sea", 40);
+  const auto pages = CompletePath(Db(), TestAlloc(), "sql/functions/sea", 40);
   ASSERT_FALSE(pages.empty());
   for (const auto& page : pages) {
     EXPECT_TRUE(page.starts_with("sql/functions/sea"));
@@ -141,12 +144,12 @@ TEST_F(DocsIndex, CompletesSectionsAndPagePaths) {
 }
 
 TEST_F(DocsIndex, CompletionRespectsItsLimit) {
-  EXPECT_LE(CompletePath(Db(), "sql/", 5).size(), 5U);
+  EXPECT_LE(CompletePath(Db(), TestAlloc(), "sql/", 5).size(), 5U);
 }
 
 TEST_F(DocsIndex, SearchRanksAndRespectsItsLimit) {
   std::string error;
-  const auto hits = Search(Db(), "inverted index", 5, {}, error);
+  const auto hits = Search(Db(), TestAlloc(), "inverted index", 5, {}, error);
   EXPECT_TRUE(error.empty()) << error;
   ASSERT_FALSE(hits.empty());
   EXPECT_LE(hits.size(), 5U);
@@ -154,7 +157,7 @@ TEST_F(DocsIndex, SearchRanksAndRespectsItsLimit) {
 
 TEST_F(DocsIndex, SearchRejectsExclusion) {
   std::string error;
-  const auto hits = Search(Db(), "+fox -red", 5, {}, error);
+  const auto hits = Search(Db(), TestAlloc(), "+fox -red", 5, {}, error);
   EXPECT_TRUE(hits.empty());
   EXPECT_NE(error.find("exclusion"), std::string::npos) << error;
 }
@@ -163,22 +166,23 @@ TEST_F(DocsIndex, SearchFallsBackToWordsWhenLuceneDoesNotParse) {
   for (const auto* query :
        {"@@ operator", "SELECT * FROM t WHERE body @@ 'fox'", "title:(fox"}) {
     std::string error;
-    EXPECT_FALSE(Search(Db(), query, 5, {}, error).empty()) << query;
+    EXPECT_FALSE(Search(Db(), TestAlloc(), query, 5, {}, error).empty())
+      << query;
     EXPECT_TRUE(error.empty()) << query << ": " << error;
   }
 }
 
 TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
   std::string error;
-  const auto pasted =
-    Search(Db(), "Only one scorer function is allowed per inverted index", 5,
-           {}, error);
+  const auto pasted = Search(
+    Db(), TestAlloc(), "Only one scorer function is allowed per inverted index",
+    5, {}, error);
   ASSERT_FALSE(pasted.empty());
   EXPECT_TRUE(
     pasted.front().path.starts_with("sql/functions/search/scoring.md"))
     << pasted.front().path;
-  const auto question =
-    Search(Db(), "how do I create an inverted index?", 3, {}, error);
+  const auto question = Search(
+    Db(), TestAlloc(), "how do I create an inverted index?", 3, {}, error);
   EXPECT_TRUE(absl::c_any_of(question, [](const Entry& entry) {
     return entry.path.starts_with("sql/indexes/inverted/");
   }));
@@ -186,37 +190,40 @@ TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
 }
 
 TEST_F(DocsIndex, SearchPutsTheNamedObjectFirst) {
-  const auto objects = FindObjects(Db(), "date_trunc", {});
+  const auto objects = FindObjects(Db(), TestAlloc(), "date_trunc", {});
   ASSERT_FALSE(objects.empty());
   std::string error;
-  const auto hits = Search(Db(), "date_trunc", 5, {}, error);
+  const auto hits = Search(Db(), TestAlloc(), "date_trunc", 5, {}, error);
   ASSERT_FALSE(hits.empty());
   EXPECT_EQ(hits.front().path, objects.front().path);
 }
 
 TEST_F(DocsIndex, SearchFindsSymbolsAndSplitIdentifiers) {
   std::string error;
-  const auto symbol = Search(Db(), "@@", 5, Content::Include, error);
+  const auto symbol =
+    Search(Db(), TestAlloc(), "@@", 5, Content::Include, error);
   ASSERT_FALSE(symbol.empty());
   EXPECT_TRUE(symbol.front().content.contains("@@"));
-  EXPECT_FALSE(Search(Db(), "max_threads", 5, {}, error).empty());
+  EXPECT_FALSE(Search(Db(), TestAlloc(), "max_threads", 5, {}, error).empty());
   EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST_F(DocsIndex, SearchMatchesSymbolsInTextNotInMarkup) {
   std::string error;
-  const auto hits = Search(Db(), "##", 5, Content::Include, error);
+  const auto hits = Search(Db(), TestAlloc(), "##", 5, Content::Include, error);
   ASSERT_FALSE(hits.empty());
   EXPECT_TRUE(absl::c_all_of(hits, [](const Entry& entry) {
     return entry.title.contains("##") ||
-           duckdb::markdown_utils::MarkdownToText(entry.content).contains("##");
+           duckdb::markdown_utils::MarkdownToText(std::string{entry.content})
+             .contains("##");
   }));
   EXPECT_TRUE(error.empty()) << error;
 }
 
 TEST_F(DocsIndex, SearchMatchesWordForms) {
   std::string error;
-  const auto hits = Search(Db(), "how do I highlight matches", 3, {}, error);
+  const auto hits =
+    Search(Db(), TestAlloc(), "how do I highlight matches", 3, {}, error);
   EXPECT_TRUE(absl::c_any_of(hits, [](const Entry& entry) {
     return entry.path.contains("highlighting.md");
   }));
@@ -224,12 +231,14 @@ TEST_F(DocsIndex, SearchMatchesWordForms) {
 
 TEST_F(DocsIndex, SearchKeepsAPossessiveWhole) {
   std::string error;
-  const auto hits = Search(Db(), "map's", 50, Content::Include, error);
+  const auto hits =
+    Search(Db(), TestAlloc(), "map's", 50, Content::Include, error);
   ASSERT_FALSE(hits.empty());
   for (const auto& hit : hits) {
     EXPECT_TRUE(absl::StrContainsIgnoreCase(
-      absl::StrCat(hit.title, " ", hit.breadcrumb, " ",
-                   duckdb::markdown_utils::MarkdownToText(hit.content)),
+      absl::StrCat(
+        hit.title, " ", hit.breadcrumb, " ",
+        duckdb::markdown_utils::MarkdownToText(std::string{hit.content})),
       "map's"))
       << hit.path;
   }
@@ -240,33 +249,37 @@ TEST_F(DocsIndex, CallSyntaxNamesTheObject) {
   EXPECT_EQ(CallName("date_trunc(ts, 'day')"), "date_trunc");
   EXPECT_EQ(CallName("BM25("), "BM25");
   EXPECT_EQ(CallName("Calendar date (year)"), "Calendar date (year)");
-  EXPECT_FALSE(FindObjects(Db(), "date_trunc()", {}).empty());
+  EXPECT_FALSE(FindObjects(Db(), TestAlloc(), "date_trunc()", {}).empty());
 }
 
 TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
   const auto path = [](std::optional<Entry> entry) {
-    return entry ? entry->path : std::string{};
+    return entry ? std::string{entry->path} : std::string{};
   };
-  EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring.md")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
-  const auto fuzzy =
-    path(ResolveLink(Db(), "sql/functions/search/full-text.md#ts_levenshtein"));
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(), "sql/functions/search/scoring.md")),
+    "sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto fuzzy = path(ResolveLink(
+    Db(), TestAlloc(), "sql/functions/search/full-text.md#ts_levenshtein"));
   EXPECT_TRUE(fuzzy.starts_with("sql/functions/search/full-text.md#"));
   EXPECT_TRUE(fuzzy.contains("ts_levenshtein(")) << fuzzy;
-  const auto settings = path(
-    ResolveLink(Db(), "sql/indexes/inverted/maintenance.md#session-settings"));
+  const auto settings = path(ResolveLink(
+    Db(), TestAlloc(), "sql/indexes/inverted/maintenance.md#session-settings"));
   EXPECT_TRUE(settings.ends_with("#Session_settings")) << settings;
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "../../indexes/inverted/maintenance.md#session-settings",
-              "sql/functions/search/full-text.md#Full")),
-            settings);
-  EXPECT_EQ(path(ResolveLink(Db(), "./full-text.md#ts_levenshtein")), fuzzy);
-  EXPECT_FALSE(ResolveLink(Db(), "no/such/page.md").has_value());
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(),
+                     "../../indexes/inverted/maintenance.md#session-settings",
+                     "sql/functions/search/full-text.md#Full")),
+    settings);
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(), "./full-text.md#ts_levenshtein")),
+    fuzzy);
+  EXPECT_FALSE(ResolveLink(Db(), TestAlloc(), "no/such/page.md").has_value());
 }
 
 TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
   const auto path = [](std::optional<Entry> entry) {
-    return entry ? entry->path : std::string{};
+    return entry ? std::string{entry->path} : std::string{};
   };
   EXPECT_EQ(
     SiteRoute("https://serenedb.com/docs/sql/indexes/?tab=1#index-types"),
@@ -275,51 +288,57 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
   EXPECT_EQ(SiteRoute("https://duckdb.org/docs/sql"),
             "https://duckdb.org/docs/sql");
   EXPECT_EQ(SiteRoute("sql/indexes/index.md"), "sql/indexes/index.md");
-  EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes/")),
+  EXPECT_EQ(path(ResolveLink(Db(), TestAlloc(),
+                             "https://serenedb.com/docs/sql/indexes/")),
             "sql/indexes/index.md#Indexes");
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
-            "sql/indexes/index.md#Indexes#Index_Types");
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
-  EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/data_types")),
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(),
+                     "https://serenedb.com/docs/sql/indexes#index-types")),
+    "sql/indexes/index.md#Indexes#Index_Types");
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(),
+                     "https://serenedb.com/docs/sql/functions/search/scoring")),
+    "sql/functions/search/scoring.md#Relevance_Scoring");
+  EXPECT_EQ(path(ResolveLink(Db(), TestAlloc(),
+                             "https://serenedb.com/docs/sql/data_types")),
             "sql/data_types/index.md#Data_Types");
-  EXPECT_EQ(path(ResolveLink(Db(), "sql/functions/search/scoring")),
-            "sql/functions/search/scoring.md#Relevance_Scoring");
-  EXPECT_EQ(path(ResolveLink(Db(), "scoring.md")),
+  EXPECT_EQ(
+    path(ResolveLink(Db(), TestAlloc(), "sql/functions/search/scoring")),
+    "sql/functions/search/scoring.md#Relevance_Scoring");
+  EXPECT_EQ(path(ResolveLink(Db(), TestAlloc(), "scoring.md")),
             "sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_FALSE(
-    ResolveLink(Db(), "https://duckdb.org/docs/sql/indexes").has_value());
+    ResolveLink(Db(), TestAlloc(), "https://duckdb.org/docs/sql/indexes")
+      .has_value());
 }
 
 TEST_F(DocsIndex, CandidatesSurviveATypo) {
   for (const auto* typo : {"tsvecto", "vacum", "hnws"}) {
-    EXPECT_FALSE(Candidates(Db(), typo, 10).empty()) << typo;
+    EXPECT_FALSE(Candidates(Db(), TestAlloc(), typo, 10).empty()) << typo;
   }
 }
 
 TEST_F(DocsIndex, NamesAreNotQuerySyntax) {
-  EXPECT_FALSE(Candidates(Db(), "AND", 10).empty());
+  EXPECT_FALSE(Candidates(Db(), TestAlloc(), "AND", 10).empty());
 }
 
 TEST_F(DocsIndex, ObjectsResolveByAlias) {
-  const auto objects = FindObjects(Db(), "int8", {});
+  const auto objects = FindObjects(Db(), TestAlloc(), "int8", {});
   EXPECT_TRUE(absl::c_any_of(objects, [](const Object& object) {
     return object.kind == "type" && object.name == "BIGINT";
   }));
 }
 
 TEST_F(DocsIndex, ObjectKindNarrowsTheLookup) {
-  const auto types = FindObjects(Db(), "UUID", "type");
+  const auto types = FindObjects(Db(), TestAlloc(), "UUID", "type");
   ASSERT_FALSE(types.empty());
   EXPECT_TRUE(absl::c_all_of(
     types, [](const Object& object) { return object.kind == "type"; }));
-  EXPECT_TRUE(FindObjects(Db(), "date_trunc", "type").empty());
+  EXPECT_TRUE(FindObjects(Db(), TestAlloc(), "date_trunc", "type").empty());
 }
 
 TEST_F(DocsIndex, CompletesObjectNamesAndAliases) {
-  const auto names = CompleteName(Db(), "date_tr", {}, 40);
+  const auto names = CompleteName(Db(), TestAlloc(), "date_tr", {}, 40);
   EXPECT_EQ(absl::c_count(names, "date_trunc"), 1);
   for (const auto& name : names) {
     EXPECT_TRUE(absl::StartsWithIgnoreCase(name, "date_tr")) << name;
@@ -327,8 +346,8 @@ TEST_F(DocsIndex, CompletesObjectNamesAndAliases) {
   EXPECT_TRUE(std::ranges::is_sorted(names, {}, [](const std::string& name) {
     return absl::AsciiStrToLower(name);
   }));
-  EXPECT_TRUE(
-    absl::c_linear_search(CompleteName(Db(), "int8", {}, 40), "INT8"));
+  EXPECT_TRUE(absl::c_linear_search(
+    CompleteName(Db(), TestAlloc(), "int8", {}, 40), "INT8"));
 }
 
 TEST_F(DocsIndex, EmbeddedIndexCompressesItsText) {
@@ -375,12 +394,12 @@ TEST_F(DocsIndex, LayoutMustNameTheTermsOfEveryIndexedColumn) {
 }
 
 TEST_F(DocsIndex, NameCompletionHonoursKindAndLimit) {
-  EXPECT_EQ(CompleteName(Db(), "", "setting", 5).size(), 5U);
-  EXPECT_TRUE(CompleteName(Db(), "date_tr", "type", 40).empty());
+  EXPECT_EQ(CompleteName(Db(), TestAlloc(), "", "setting", 5).size(), 5U);
+  EXPECT_TRUE(CompleteName(Db(), TestAlloc(), "date_tr", "type", 40).empty());
 }
 
 TEST_F(DocsIndex, ObjectsComeBackWhole) {
-  const auto types = FindObjects(Db(), "BIGINT", "type");
+  const auto types = FindObjects(Db(), TestAlloc(), "BIGINT", "type");
   ASSERT_EQ(types.size(), 1U);
   EXPECT_EQ(types[0].signature, "BIGINT");
   EXPECT_FALSE(types[0].summary.empty());
@@ -389,19 +408,19 @@ TEST_F(DocsIndex, ObjectsComeBackWhole) {
   EXPECT_TRUE(types[0].path.starts_with(types[0].page));
   EXPECT_TRUE(types[0].category.empty());
 
-  const auto functions = FindObjects(Db(), "abs", "function");
+  const auto functions = FindObjects(Db(), TestAlloc(), "abs", "function");
   ASSERT_FALSE(functions.empty());
   EXPECT_EQ(functions[0].category, "numeric");
   EXPECT_FALSE(functions[0].breadcrumb.empty());
 }
 
 TEST_F(DocsIndex, ObjectsListInCatalogOrder) {
-  const auto all = Objects(Db());
+  const auto all = Objects(Db(), TestAlloc());
   ASSERT_FALSE(all.empty());
   EXPECT_TRUE(std::ranges::is_sorted(all, {}, [](const Object& object) {
     return std::tie(object.kind, object.name, object.signature, object.path);
   }));
-  const auto types = Objects(Db(), "Type");
+  const auto types = Objects(Db(), TestAlloc(), "Type");
   ASSERT_FALSE(types.empty());
   EXPECT_EQ(static_cast<size_t>(absl::c_count_if(
               all, [](const Object& object) { return object.kind == "type"; })),

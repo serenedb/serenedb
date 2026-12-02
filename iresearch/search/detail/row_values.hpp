@@ -27,11 +27,15 @@
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/json_leaf.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class RowValues {
  public:
+  explicit RowValues(TrackedAllocator<> alloc)
+    : _allocator{DuckAllocator(alloc)} {}
+
   void Bind(duckdb::Vector& values, duckdb::idx_t count);
 
   template<typename Visitor>
@@ -77,7 +81,8 @@ class RowValues {
   duckdb::LogicalTypeId _type = duckdb::LogicalTypeId::VARCHAR;
   uint64_t _array_size = 0;
   bool _json = false;
-  duckdb::ArenaAllocator _strings{duckdb::Allocator::DefaultAllocator()};
+  duckdb::Allocator _allocator;
+  duckdb::ArenaAllocator _strings{_allocator};
   JsonLeafReader _reader{_strings};
 };
 

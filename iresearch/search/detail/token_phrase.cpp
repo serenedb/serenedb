@@ -79,17 +79,20 @@ void PhraseCheck::AutomatonMatch::Reset() {
 }
 
 void PhraseCheck::PositionsMatch::Reset(size_t n) {
-  _slots.resize(n);
+  _slots.resize(n, TrackedVector<PosAttr::value_t>{_slots.get_allocator()});
   for (auto& slot : _slots) {
     slot.clear();
   }
 }
 
-PhraseCheck::PhraseCheck(const CompiledPhrase& phrase,
+PhraseCheck::PhraseCheck(TrackedAllocator<> alloc, const CompiledPhrase& phrase,
                          const ByPhraseOptions::TokenizerFactory& tokenizer,
                          bool count)
   : _tokenizer{tokenizer()},
-    _anchor{_analyzer.Batch()},
+    _analyzer{alloc},
+    _rows{alloc},
+    _anchor{_analyzer.Batch(), alloc},
+    _positions{alloc},
     _state{.phrase = &phrase, .count = count},
     _dense{!_tokenizer->Traits().explicit_pos} {}
 

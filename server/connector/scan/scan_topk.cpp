@@ -398,9 +398,10 @@ void SortByAddress(std::span<irs::ScoreDoc> hits) {
   });
 }
 
-std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
-  const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits) {
-  std::vector<ScanGlobalState::TopKState::FetchUnit> units;
+irs::TrackedVector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
+  const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits,
+  irs::TrackedAllocator<> alloc) {
+  irs::TrackedVector<ScanGlobalState::TopKState::FetchUnit> units{alloc};
   for (uint32_t i = 0; i < hits.size();) {
     const auto seg = hits[i].segment_idx;
     const SegmentRowGroups groups{g.reader[seg], g.rg_size};
@@ -427,7 +428,8 @@ void PrefetchColumns(
   }
   l.EnsureHitBatcher(g);
   const auto& batcher = *l.hit_batcher;
-  std::vector<duckdb::FileRange> extents;
+  irs::TrackedVector<duckdb::FileRange> extents{
+    irs::TrackedAllocator<>{l.fetch_budget}};
   for (size_t u = 0; u < units.size();) {
     const auto seg = units[u].seg;
     const auto& columns = g.reader[seg].Base().Columns();
@@ -448,7 +450,7 @@ void PrefetchColumns(
 void PlanFetch(ScanGlobalState& g, FetchLocalState& l) {
   auto& t = g.topk;
   SortByAddress(t.answer);
-  t.fetch_units = FetchUnitsOf(g, t.answer);
+  t.fetch_units = FetchUnitsOf(g, t.answer, g.Account());
   t.fetched.resize(t.fetch_units.size());
   t.fetched_pk.resize(t.fetch_units.size());
   PrefetchColumns(g, l, t.answer, t.fetch_units);
@@ -502,7 +504,8 @@ void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
   const auto k = static_cast<double>(*g.top_k);
   t.pool = ClampCandidates(k, k, g.view.version->LiveDocs());
   t.hits.resize(size_t{g.workers} * t.pool);
-  t.accepted = std::make_unique<std::atomic_uint32_t[]>(g.workers);
+  irs::TrackedVector<std::atomic_uint32_t> accepted(g.workers, g.Account());
+  t.accepted.swap(accepted);
   for (uint32_t w = 0; w < g.workers; ++w) {
     t.accepted[w].store(0, std::memory_order_relaxed);
   }

@@ -26,6 +26,7 @@
 #include <array>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/common/types/string_type.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -103,14 +104,14 @@ constexpr duckdb::field_id_t kIvfRootSize = 2;
 }
 
 void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t id,
-                const char* tag, const std::string& bytes) {
+                const char* tag, std::string_view bytes) {
   SDB_ENSURE(bytes.size() <= std::numeric_limits<uint32_t>::max(),
              "term dictionary: ", tag, " of ", bytes.size(), " bytes");
-  out.WriteProperty(id, tag, bytes);
+  out.WriteProperty(id, tag, duckdb::string_t{bytes});
 }
 
 void WriteOptionalBytes(duckdb::BinarySerializer& out, duckdb::field_id_t id,
-                        const char* tag, const std::string& bytes) {
+                        const char* tag, std::string_view bytes) {
   if (!bytes.empty()) {
     WriteBytes(out, id, tag, bytes);
   }
@@ -289,7 +290,7 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
         if (head.levels.size() == kMaxRangeLevels) {
           Corrupted("range level", head.id);
         }
-        auto& level = head.levels.emplace_back();
+        auto& level = head.levels.emplace_back(head.levels.get_allocator());
         level.id = head.id;
         level.layout = head.layout;
         level.member = head.member;
@@ -321,7 +322,8 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   }
 }
 
-void ReadField(duckdb::BinaryDeserializer& in, std::vector<FieldHead>& fields) {
+void ReadField(duckdb::BinaryDeserializer& in,
+               TrackedVector<FieldHead>& fields) {
   const auto id = in.ReadProperty<uint64_t>(kFieldId, "id");
   if (!fields.empty() && fields.back().id >= id) {
     Corrupted("field order", id);
@@ -334,19 +336,19 @@ void ReadField(duckdb::BinaryDeserializer& in, std::vector<FieldHead>& fields) {
   const auto first = fields.size();
   in.ReadObject(kFieldDicts, "dicts", [&](duckdb::BinaryDeserializer& members) {
     for (const auto member : LayoutMembers(static_cast<DictLayout>(layout))) {
-      members.ReadOptionalObject(DictProperty(member), MemberTag(member),
-                                 [&](duckdb::BinaryDeserializer& object) {
-                                   auto& head = fields.emplace_back();
-                                   head.id = id;
-                                   head.layout =
-                                     static_cast<DictLayout>(layout);
-                                   head.member = member;
-                                   if (IsTermMember(member)) {
-                                     ReadKeyed(object, head);
-                                   } else {
-                                     ReadSlot(object, head);
-                                   }
-                                 });
+      members.ReadOptionalObject(
+        DictProperty(member), MemberTag(member),
+        [&](duckdb::BinaryDeserializer& object) {
+          auto& head = fields.emplace_back(fields.get_allocator());
+          head.id = id;
+          head.layout = static_cast<DictLayout>(layout);
+          head.member = member;
+          if (IsTermMember(member)) {
+            ReadKeyed(object, head);
+          } else {
+            ReadSlot(object, head);
+          }
+        });
     }
   });
   if (fields.size() == first) {
@@ -398,13 +400,14 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                                          terms.separators.size, 0);
 }
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size,
+                    TrackedAllocator<> alloc) {
   const auto restart =
     in.ReadProperty<uint32_t>(kTermsRestartInterval, "restart_interval");
   if (restart != kRestartInterval) {
     Unsupported("restart interval", restart);
   }
-  TermsMeta terms;
+  TermsMeta terms{alloc};
   terms.blocks =
     in.ReadPropertyWithExplicitDefault<uint32_t>(kTermsBlocks, "blocks", 0);
   terms.first_page = in.ReadPropertyWithExplicitDefault<uint64_t>(

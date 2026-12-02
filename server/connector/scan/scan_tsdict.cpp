@@ -490,7 +490,8 @@ irs::TermIterator::ptr TsDictLocalState::MakeDictSource(
   if (!field.having_filter) {
     return reader.iterator();
   }
-  auto cursor = field.having_filter->CompileTermIterator(reader);
+  auto cursor =
+    field.having_filter->CompileTermIterator(reader, _query_memory.Allocator());
   SDB_ENSURE(cursor,
              "ts_dict: claimed having filter failed to compile a term "
              "iterator");
@@ -703,7 +704,10 @@ duckdb::idx_t TsDictLocalState::EmitChunk(duckdb::DataChunk& output,
 void BuildTsDictCounts(ScanGlobalState& g) {
   const auto& reqs = g.Bind().ts_dict.requests;
   const auto& reader = g.reader;
-  g.ts_dict_counts.resize(reader.size());
+  g.ts_dict_counts.reserve(reader.size());
+  for (size_t seg = 0; seg != reader.size(); ++seg) {
+    g.ts_dict_counts.emplace_back(g.Account());
+  }
   for (const auto seg : g.segment_order) {
     if (!g.segments[seg].split) {
       continue;

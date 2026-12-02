@@ -208,7 +208,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
                          TestEnv::MemoryRoot()};
   tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
-  irs::ColumnArgsFetcher _fetcher;
+  irs::ColumnArgsFetcher _fetcher{TestAlloc()};
   std::optional<::tests::PreparedFilter> _prepared;
 };
 

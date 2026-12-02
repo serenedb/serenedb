@@ -57,9 +57,9 @@ class RangeWriter final {
 
  private:
   struct RangePosting {
-    explicit RangePosting(TrackedAllocator<> alloc) : docs{alloc} {}
+    explicit RangePosting(TrackedAllocator<> alloc) : key{alloc}, docs{alloc} {}
 
-    bstring key;
+    TrackedBstring key;
     TrackedVector<doc_id_t> docs;
     PostingMeta meta;
     uint64_t docs_count = 0;

@@ -1062,7 +1062,7 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
                         irs::doc_limits::kScoresSlack;
 
       irs::PlanMemory plan_memory;
-      irs::ColumnArgsFetcher whole_fetcher;
+      irs::ColumnArgsFetcher whole_fetcher{TestAlloc()};
       auto whole_plan = query->PlanScored(
         {.memory = plan_memory, .scorer = scorer, .fetcher = whole_fetcher});
       if (!whole_plan) {
@@ -1077,7 +1077,7 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
 
       for (auto window : window_sizes) {
         SCOPED_TRACE(testing::Message() << "window_size=" << window);
-        irs::ColumnArgsFetcher fetcher;
+        irs::ColumnArgsFetcher fetcher{TestAlloc()};
         auto split_plan = query->PlanScored(
           {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
         ASSERT_NE(nullptr, split_plan);
@@ -1139,7 +1139,7 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
         static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
       irs::PlanMemory plan_memory;
-      irs::ColumnArgsFetcher whole_fetcher;
+      irs::ColumnArgsFetcher whole_fetcher{TestAlloc()};
       auto whole_plan = query->PlanTop({.memory = plan_memory,
                                         .scorer = scorer,
                                         .fetcher = whole_fetcher,
@@ -1165,7 +1165,7 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
         irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
         const auto bounds = WindowBounds(max_doc, window);
         for (size_t i = 1; i != bounds.size(); ++i) {
-          irs::ColumnArgsFetcher fetcher;
+          irs::ColumnArgsFetcher fetcher{TestAlloc()};
           auto split_plan = query->PlanTop({.memory = plan_memory,
                                             .scorer = scorer,
                                             .fetcher = fetcher,
@@ -1624,7 +1624,7 @@ class TermScoreOracle {
   struct Term {
     irs::ByTerm filter;
     std::unique_ptr<tests::PreparedFilter> prepared;
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     std::unique_ptr<tests::LeadCursor> it;
     irs::ScoreFunction score;
   };
@@ -1772,7 +1772,7 @@ TEST_F(LoadTest, DisjunctionScoreAccuracy) {
             term_str.size()});
         tests::PreparedFilter prepared{filter, reader, &scorer};
 
-        irs::ColumnArgsFetcher fetcher;
+        irs::ColumnArgsFetcher fetcher{TestAlloc()};
         auto it = prepared.ExecuteScored(segment_idx, fetcher);
         ASSERT_TRUE(it);
 
@@ -1801,7 +1801,7 @@ TEST_F(LoadTest, DisjunctionScoreAccuracy) {
     {
       std::map<irs::doc_id_t, irs::score_t> bd_scores;
       for (size_t i = 0; [[maybe_unused]] auto& segment : reader) {
-        irs::ColumnArgsFetcher fetcher;
+        irs::ColumnArgsFetcher fetcher{TestAlloc()};
         auto it = prepared.ExecuteScored(i, fetcher);
         auto score_func = it->PrepareScore();
 

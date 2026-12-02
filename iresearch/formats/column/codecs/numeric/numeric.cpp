@@ -31,6 +31,7 @@
 #include <duckdb/common/helper.hpp>
 #include <duckdb/common/insertion_order_preserving_map.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
+#include <duckdb/common/types/uuid.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -52,6 +53,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
@@ -1767,8 +1769,9 @@ class WideDictionaryReader {
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary(
     const duckdb::LogicalType& type) {
     if (!_dictionary) {
-      _dictionary =
-        duckdb::DictionaryVector::CreateReusableDictionary(type, _count);
+      _dictionary = ScanDictionary(type, _count);
+      _dictionary->id =
+        duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
       std::memcpy(duckdb::FlatVector::GetDataMutable<W>(_dictionary->data),
                   _entries, size_t{_count} * sizeof(W));
     }

@@ -54,7 +54,8 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
 
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
-TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
+TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader,
+                                              TrackedAllocator<>) const {
   auto predicate = CompileTermPredicate();
   if (!predicate) {
     return nullptr;

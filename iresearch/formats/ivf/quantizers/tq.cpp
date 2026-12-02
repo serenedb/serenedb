@@ -28,6 +28,7 @@
 #include <numeric>
 #include <optional>
 #include <pcg_random.hpp>
+#include <utility>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
@@ -140,7 +141,13 @@ uint32_t TurboQuantDim(uint32_t d) noexcept {
 
 class TurboQuantRotation {
  public:
-  TurboQuantRotation(uint32_t rd, int64_t seed) : _rd{rd}, _signs(rd) {
+  TurboQuantRotation(uint32_t rd, int64_t seed, TrackedAllocator<> alloc)
+    : _rd{rd},
+      _signs(rd, alloc),
+      _rounds{[&]<size_t... I>(std::index_sequence<I...>) {
+        return std::array<Round, kTurboQuantMixRounds>{
+          ((void)I, Round{alloc})...};
+      }(std::make_index_sequence<kTurboQuantMixRounds>{})} {
     faiss::rand_signs(_signs.data(), rd, seed);
     if (std::has_single_bit(rd)) {
       return;
@@ -158,7 +165,7 @@ class TurboQuantRotation {
   }
 
   void Rotate(const float* in, uint32_t d, float* out,
-              std::vector<float>& scratch) const {
+              TrackedVector<float>& scratch) const {
     for (uint32_t i = 0; i < d; ++i) {
       out[i] = in[i] * _signs[i];
     }
@@ -178,7 +185,7 @@ class TurboQuantRotation {
   }
 
   void RotateBack(float* v, float* out, uint32_t d,
-                  std::vector<float>& scratch) const {
+                  TrackedVector<float>& scratch) const {
     if (!_rounds[0].perm.empty()) {
       scratch.resize(_rd);
       for (auto round = _rounds.rbegin(); round != _rounds.rend(); ++round) {
@@ -197,8 +204,10 @@ class TurboQuantRotation {
 
  private:
   struct Round {
-    std::vector<uint32_t> perm;
-    std::vector<float> signs;
+    explicit Round(TrackedAllocator<> alloc) : perm{alloc}, signs{alloc} {}
+
+    TrackedVector<uint32_t> perm;
+    TrackedVector<float> signs;
   };
 
   void WhtChunks(float* v) const noexcept {
@@ -214,7 +223,7 @@ class TurboQuantRotation {
   }
 
   uint32_t _rd;
-  std::vector<float> _signs;
+  TrackedVector<float> _signs;
   std::array<Round, kTurboQuantMixRounds> _rounds;
 };
 
@@ -613,19 +622,31 @@ int32_t TurboQuantPairDot8(const uint8_t* a, const uint8_t* b,
 template<VectorMetric M>
 class TurboQuantizerWriter final : public QuantizerWriter {
  public:
-  TurboQuantizerWriter(uint32_t d, TurboQuantBits bits, bool row_major)
+  TurboQuantizerWriter(uint32_t d, TurboQuantBits bits, bool row_major,
+                       TrackedAllocator<> alloc)
     : _lay{MakeTurboQuantLayout(d, bits, M == VectorMetric::L2Sqr, row_major)},
       _bits{bits},
       _tables{_lay.rd, bits, kIvfRotationSeed},
       _sqrt_rd{std::sqrt(static_cast<float>(_lay.rd))},
-      _rotation{_lay.rd, ~kIvfRotationSeed} {
+      _rotation{_lay.rd, ~kIvfRotationSeed, alloc},
+      _mix{alloc},
+      _centroid{alloc},
+      _cproj{alloc},
+      _rot{alloc},
+      _res{alloc},
+      _proj{alloc},
+      _code1{alloc},
+      _code2{alloc},
+      _packed1{alloc},
+      _packed2{alloc},
+      _record{alloc} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
     _rot.resize(_lay.rd);
     _res.resize(_lay.rd);
     _code1.assign(kFastScanBbs * size_t{_lay.code1_bytes}, 0);
     _packed1.resize(_lay.group1_bytes);
     if (_lay.full) {
-      _projection.emplace(_lay.rd, kIvfRotationSeed);
+      _projection.emplace(_lay.rd, kIvfRotationSeed, alloc);
       _proj.resize(_lay.rd);
       _code2.assign(kFastScanBbs * size_t{_lay.code2_bytes}, 0);
       _packed2.resize(_lay.group2_bytes);
@@ -680,7 +701,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       return nullptr;
     }
     auto out = MakeTrackedUnique<TurboQuantizerWriter>(alloc, _lay.d, _bits,
-                                                       _lay.row_major);
+                                                       _lay.row_major, alloc);
     out->_centroid = _centroid;
     out->_cproj = _cproj;
     return out;
@@ -858,17 +879,17 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   size_t _lane = 0;
   TurboQuantRotation _rotation;
   std::optional<TurboQuantRotation> _projection;
-  std::vector<float> _mix;
-  std::vector<float> _centroid;
-  std::vector<float> _cproj;
-  std::vector<float> _rot;
-  std::vector<float> _res;
-  std::vector<float> _proj;
-  std::vector<uint8_t> _code1;
-  std::vector<uint8_t> _code2;
-  std::vector<uint8_t> _packed1;
-  std::vector<uint8_t> _packed2;
-  std::vector<uint8_t> _record;
+  TrackedVector<float> _mix;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _cproj;
+  TrackedVector<float> _rot;
+  TrackedVector<float> _res;
+  TrackedVector<float> _proj;
+  TrackedVector<uint8_t> _code1;
+  TrackedVector<uint8_t> _code2;
+  TrackedVector<uint8_t> _packed1;
+  TrackedVector<uint8_t> _packed2;
+  TrackedVector<uint8_t> _record;
   std::array<float, kFastScanBbs> _norms{};
   std::array<float, kFastScanBbs> _gammas{};
   std::array<float, kFastScanBbs> _bias{};
@@ -878,7 +899,8 @@ template<VectorMetric M>
 class TurboQuantizerStats final : public QuantizerStats {
  public:
   TurboQuantizerStats(uint32_t d, std::span<const byte_type> stats,
-                      bool row_major) {
+                      bool row_major, TrackedAllocator<> alloc)
+    : _budget{alloc} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
     const auto hdr = ReadPodHeader<TurboQuantStatsHeader>(stats);
     const TurboQuantBits bits{
@@ -894,9 +916,9 @@ class TurboQuantizerStats final : public QuantizerStats {
     _tables = std::make_unique<TurboQuantTables>(_lay.rd, bits, hdr.seed);
     _error_scale = TurboQuantErrorScale(_tables->Centroids(), _lay);
     const auto seed = static_cast<int64_t>(hdr.seed);
-    _rotation.emplace(_lay.rd, ~seed);
+    _rotation.emplace(_lay.rd, ~seed, TrackedAllocator<>{_budget});
     if (bits.full) {
-      _projection.emplace(_lay.rd, seed);
+      _projection.emplace(_lay.rd, seed, TrackedAllocator<>{_budget});
     }
     std::memcpy(_key.data(), stats.data(), sizeof(TurboQuantStatsHeader));
     _key[sizeof(TurboQuantStatsHeader)] = static_cast<byte_type>(M);
@@ -909,7 +931,7 @@ class TurboQuantizerStats final : public QuantizerStats {
   }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   std::span<const byte_type> CodebookKey() const noexcept final {
     if (!_valid) {
@@ -928,6 +950,7 @@ class TurboQuantizerStats final : public QuantizerStats {
   float ErrorScale() const noexcept { return _error_scale; }
 
  private:
+  LocalBudget _budget;
   TurboQuantLayout _lay;
   float _error_scale = 0.f;
   bool _valid = false;
@@ -940,9 +963,20 @@ class TurboQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class TurboQuantizerCodebook final : public QuantizerCodebook {
  public:
-  TurboQuantizerCodebook(std::shared_ptr<const TurboQuantizerStats<M>> stats,
+  TurboQuantizerCodebook(TrackedAllocator<> account,
+                         std::shared_ptr<const TurboQuantizerStats<M>> stats,
                          std::span<const float> query)
-    : _stats{std::move(stats)} {
+    : _budget{account},
+      _stats{std::move(stats)},
+      _query{TrackedAllocator<>{_budget}},
+      _rot_query{TrackedAllocator<>{_budget}},
+      _mix{TrackedAllocator<>{_budget}},
+      _chunks1{TrackedAllocator<>{_budget}},
+      _chunks2{TrackedAllocator<>{_budget}},
+      _lut1{TrackedAllocator<>{_budget}},
+      _lut2{TrackedAllocator<>{_budget}},
+      _qi{TrackedAllocator<>{_budget}},
+      _q8{TrackedAllocator<>{_budget}} {
     SDB_ASSERT(_stats->Valid());
     Rekey(query);
   }
@@ -959,7 +993,8 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
+                                  PlanMemory* plan) const final;
 
   const TurboQuantizerStats<M>& Stats() const noexcept { return *_stats; }
   const std::shared_ptr<const TurboQuantizerStats<M>>& StatsPtr()
@@ -967,12 +1002,8 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     return _stats;
   }
   std::span<const float> Query() const noexcept { return _query; }
-  const std::vector<FastScanChunk>& Chunks1() const noexcept {
-    return _chunks1;
-  }
-  const std::vector<FastScanChunk>& Chunks2() const noexcept {
-    return _chunks2;
-  }
+  std::span<const FastScanChunk> Chunks1() const noexcept { return _chunks1; }
+  std::span<const FastScanChunk> Chunks2() const noexcept { return _chunks2; }
   const FastScanLut& Lut1() const noexcept { return _lut1; }
   const FastScanLut& Lut2() const noexcept { return _lut2; }
   size_t NumSegs() const noexcept { return _nsegs; }
@@ -990,7 +1021,8 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
       BuildInt8(lay, tc);
       return;
     }
-    std::vector<float> lut(size_t{lay.m1} * kFastScanKsub);
+    TrackedVector<float> lut(size_t{lay.m1} * kFastScanKsub,
+                             TrackedAllocator<>{_budget});
     for (uint32_t mi = 0; mi < lay.m1; ++mi) {
       const float* cent = tc.cent[lay.Seg(mi)];
       const uint32_t bits = lay.NibBits(mi);
@@ -1005,7 +1037,7 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
         lut[size_t{mi} * kFastScanKsub + code] = s;
       }
     }
-    _chunks1 = MakeFastScanChunks(lay.m1);
+    _chunks1 = MakeFastScanChunks(TrackedAllocator<>{_budget}, lay.m1);
     _lut1.Build(lut.data(), _chunks1, kFastScanKsub);
     float slack = 0.f;
     for (size_t i = 0; i < _chunks1.size(); ++i) {
@@ -1053,7 +1085,7 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
 
   void BuildQjlLut() {
     const TurboQuantLayout& lay = _stats->Layout();
-    std::vector<float> qproj(lay.rd);
+    TrackedVector<float> qproj(lay.rd, TrackedAllocator<>{_budget});
     _stats->Projection().Rotate(_rot_query.data(), lay.rd, qproj.data(), _mix);
     float l1 = 0.f;
     _qjl_sum = 0.f;
@@ -1063,7 +1095,8 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     }
     _qjl_error_coeff = std::sqrt(std::numbers::pi_v<float> / 2.f) /
                        static_cast<float>(lay.rd) * l1;
-    std::vector<float> lut(size_t{lay.m2} * kFastScanKsub);
+    TrackedVector<float> lut(size_t{lay.m2} * kFastScanKsub,
+                             TrackedAllocator<>{_budget});
     for (uint32_t mi = 0; mi < lay.m2; ++mi) {
       const uint32_t base = mi * static_cast<uint32_t>(kFastScanBits);
       for (uint32_t code = 0; code < kFastScanKsub; ++code) {
@@ -1076,22 +1109,23 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
         lut[size_t{mi} * kFastScanKsub + code] = s;
       }
     }
-    _chunks2 = MakeFastScanChunks(lay.m2);
+    _chunks2 = MakeFastScanChunks(TrackedAllocator<>{_budget}, lay.m2);
     _lut2.Build(lut.data(), _chunks2, kFastScanKsub);
   }
 
+  LocalBudget _budget;
   std::shared_ptr<const TurboQuantizerStats<M>> _stats;
-  std::vector<float> _query;
-  std::vector<float> _rot_query;
-  std::vector<float> _mix;
-  std::vector<FastScanChunk> _chunks1;
-  std::vector<FastScanChunk> _chunks2;
+  TrackedVector<float> _query;
+  TrackedVector<float> _rot_query;
+  TrackedVector<float> _mix;
+  TrackedVector<FastScanChunk> _chunks1;
+  TrackedVector<FastScanChunk> _chunks2;
   FastScanLut _lut1;
   FastScanLut _lut2;
   std::array<TurboQuantInt8Seg, 2> _segs;
   size_t _nsegs = 0;
-  std::vector<int8_t> _qi;
-  std::vector<int8_t> _q8;
+  TrackedVector<int8_t> _qi;
+  TrackedVector<int8_t> _q8;
   float _qjl_error_coeff = 0.f;
   float _qjl_sum = 0.f;
   float _mse_slack = 0.f;
@@ -1100,14 +1134,21 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
 template<VectorMetric M>
 class TurboQuantizerReader : public QuantizerReader {
  public:
-  explicit TurboQuantizerReader(
-    std::shared_ptr<const TurboQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)},
+  TurboQuantizerReader(TrackedAllocator<> alloc,
+                       std::shared_ptr<const TurboQuantizerCodebook<M>> cb)
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
       _cur{_cb.get()},
+      _cluster_rot{alloc},
+      _scale_scratch{alloc},
+      _fwht_scratch{alloc},
       _lay{_cb->Stats().Layout()},
       _inv_sqrt_rd{1.f / std::sqrt(static_cast<float>(_lay.rd))},
       _qjl_coeff{std::sqrt(std::numbers::pi_v<float> / 2.f) /
-                 static_cast<float>(_lay.rd)} {}
+                 static_cast<float>(_lay.rd)},
+      _pair_lut{alloc},
+      _packed1{alloc},
+      _packed2{alloc} {}
 
   PayloadBlockSetting BlockSetting() const noexcept final {
     return _lay.BlockSetting();
@@ -1255,8 +1296,8 @@ class TurboQuantizerReader : public QuantizerReader {
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
     if (!_own) {
-      _own =
-        std::make_unique<TurboQuantizerCodebook<M>>(_cb->StatsPtr(), query);
+      _own = MakeTrackedUnique<TurboQuantizerCodebook<M>>(
+        Allocator(), Allocator(), _cb->StatsPtr(), query);
       _cur = _own.get();
     } else {
       _own->Rekey(query);
@@ -1277,7 +1318,7 @@ class TurboQuantizerReader : public QuantizerReader {
     EnsurePairState();
     EnsureRotatedCluster();
     terms.assign(2 * rows, 0.f);
-    std::vector<float> cent(_lay.rd);
+    TrackedVector<float> cent(_lay.rd, Allocator());
     for (uint64_t row = 0; row < rows; ++row) {
       const byte_type* r = base + row * size_t{record_size};
       DecodeCentroids(r, cent.data());
@@ -1447,7 +1488,7 @@ class TurboQuantizerReader : public QuantizerReader {
   }
 
   void Accumulate(const byte_type* codes, const FastScanLut& lut,
-                  const std::vector<FastScanChunk>& chunks) {
+                  std::span<const FastScanChunk> chunks) {
     _sum.fill(0.f);
     for (size_t k = 0; k < chunks.size(); ++k) {
       const FastScanChunk& c = chunks[k];
@@ -1667,23 +1708,23 @@ class TurboQuantizerReader : public QuantizerReader {
 
   std::shared_ptr<const TurboQuantizerCodebook<M>> _cb;
   const TurboQuantizerCodebook<M>* _cur;
-  std::unique_ptr<TurboQuantizerCodebook<M>> _own;
+  TrackedUniquePtr<TurboQuantizerCodebook<M>> _own;
   const float* _cluster = nullptr;
-  mutable std::vector<float> _cluster_rot;
-  mutable std::vector<float> _scale_scratch;
-  mutable std::vector<float> _fwht_scratch;
+  mutable TrackedVector<float> _cluster_rot;
+  mutable TrackedVector<float> _scale_scratch;
+  mutable TrackedVector<float> _fwht_scratch;
   TurboQuantLayout _lay;
   float _inv_sqrt_rd;
   float _qjl_coeff;
   float _qc = 0.f;
   float _qc_norm = 0.f;
   float _cc = 0.f;
-  std::vector<float> _pair_lut;
+  TrackedVector<float> _pair_lut;
   std::array<TurboQuantInt8Seg, 2> _pair_segs{};
   size_t _pair_nsegs = 0;
   bool _pair_int = false;
-  std::vector<uint8_t> _packed1;
-  std::vector<uint8_t> _packed2;
+  TrackedVector<uint8_t> _packed1;
+  TrackedVector<uint8_t> _packed2;
   std::array<float, kFastScanBbs> _rm_norms{};
   std::array<float, kFastScanBbs> _rm_gammas{};
   std::array<float, kFastScanBbs> _rm_bias{};
@@ -1694,16 +1735,16 @@ class TurboQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr TurboQuantizerCodebook<M>::MakeReader(
-  PlanMemory* plan) const {
-  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(this,
-                                                                         plan);
+  TrackedAllocator<> alloc, PlanMemory* plan) const {
+  return MakeReaderT<TurboQuantizerCodebook<M>, TurboQuantizerReader<M>>(
+    this, alloc, plan);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook> TurboQuantizerStats<M>::MakeCodebook(
-  std::span<const float> query) const {
+  TrackedAllocator<> alloc, std::span<const float> query) const {
   return MakeCodebookT<TurboQuantizerStats<M>, TurboQuantizerCodebook<M>>(
-    this, query);
+    this, alloc, query);
 }
 
 }  // namespace
@@ -1719,8 +1760,9 @@ TrackedUniquePtr<QuantizerWriter> MakeTurboQuantWriter(
 
 std::shared_ptr<const QuantizerStats> MakeTurboQuantStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
-  bool row_major) {
-  return MakeStatsWithMetric<TurboQuantizerStats>(metric, d, stats, row_major);
+  bool row_major, TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<TurboQuantizerStats>(metric, d, stats, row_major,
+                                                  alloc);
 }
 
 }  // namespace irs::quantizers

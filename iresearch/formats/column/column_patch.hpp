@@ -146,7 +146,8 @@ struct FieldPatch {
 class NullColumnReader final : public ColumnReader {
  public:
   NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                   const duckdb::LogicalType& type, uint64_t rows);
+                   const duckdb::LogicalType& type, uint64_t rows,
+                   TrackedAllocator<> alloc);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
@@ -184,9 +185,11 @@ class NullColumnReader final : public ColumnReader {
 class PatchedColumnReader final : public ColumnReader {
  public:
   PatchedColumnReader(const ColumnReader& base,
-                      std::shared_ptr<const ColumnPatch> patch);
-  PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
-                      std::shared_ptr<const ColumnPatch> patch);
+                      std::shared_ptr<const ColumnPatch> patch,
+                      TrackedAllocator<> alloc);
+  PatchedColumnReader(TrackedUniquePtr<ColumnReader> base,
+                      std::shared_ptr<const ColumnPatch> patch,
+                      TrackedAllocator<> alloc);
 
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
@@ -230,7 +233,7 @@ class PatchedColumnReader final : public ColumnReader {
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
-  std::unique_ptr<const ColumnReader> _owned;
+  TrackedUniquePtr<ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };
 

@@ -222,7 +222,7 @@ std::map<irs::doc_id_t, irs::score_t> RunQuery(
 
   tests::PreparedFilter prepared{filter, index, &scorer};
 
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{TestAlloc()};
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

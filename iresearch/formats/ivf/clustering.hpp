@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <faiss/impl/MemoryAllocator.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -63,12 +64,12 @@ void RotateVector(const float* rotation, const float* in, float* out,
 void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
                    size_t n, float* out);
 
-std::vector<float> TrainCentroids(TrackedAllocator<> alloc, VectorMetric metric,
-                                  const float* data, size_t n, uint32_t k,
-                                  uint32_t d, uint32_t seed, uint32_t niter = 8,
-                                  uint32_t nredo = 1,
-                                  ClusteringAlgo algo = ClusteringAlgo::Auto,
-                                  const float* rotation = nullptr);
+faiss::MemoryAllocator ClusteringMemory(TrackedAllocator<> alloc) noexcept;
+
+TrackedVector<float> TrainCentroids(
+  TrackedAllocator<> alloc, VectorMetric metric, const float* data, size_t n,
+  uint32_t k, uint32_t d, uint32_t seed, uint32_t niter = 8, uint32_t nredo = 1,
+  ClusteringAlgo algo = ClusteringAlgo::Auto, const float* rotation = nullptr);
 
 void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
                           std::span<const float> centroids, size_t d,

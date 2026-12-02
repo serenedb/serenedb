@@ -276,19 +276,27 @@ std::string Message(size_t group_size, const Part& values) {
 }
 
 struct Group {
-  explicit Group(irs::TrackedAllocator<> alloc) : values{alloc} {}
+  explicit Group(irs::TrackedAllocator<> alloc) : notes{alloc}, values{alloc} {}
 
   size_t size = 0;
-  std::vector<std::string> notes;
+  irs::TrackedVector<irs::TrackedString> notes;
   irs::TrackedVector<std::string_view> values;
-  std::optional<std::string> answer;
+  std::optional<irs::TrackedString> answer;
 };
 
 struct Task {
+  Task(irs::TrackedAllocator<> account, size_t group_p, bool final_p,
+       Part part_p)
+    : budget{account},
+      group{group_p},
+      final{final_p},
+      part{std::move(part_p)} {}
+
+  irs::LocalBudget budget;
   size_t group;
   bool final;
   Part part;
-  std::optional<std::string> output;
+  std::optional<irs::TrackedString> output;
 };
 
 class AggWork final : public AIWork {
@@ -313,42 +321,42 @@ class AggWork final : public AIWork {
         Pack(group.values, _bind.max_context, _tasks.get_allocator());
       const bool final = parts.size() <= 1;
       for (auto& part : parts) {
-        _tasks.push_back({
-          .group = g,
-          .final = final,
-          .part = std::move(part),
-        });
+        _tasks.emplace_back(_tasks.get_allocator(), g, final, std::move(part));
       }
     }
   }
 
   size_t Size() const final { return _tasks.size(); }
 
-  std::string Body(size_t k) const final {
+  irs::TrackedString Body(size_t k, irs::TrackedAllocator<> alloc) const final {
     const auto& task = _tasks[k];
     return BuildChatBody(task.final ? _final : _partial,
-                         Message(groups[task.group].size, task.part));
+                         Message(groups[task.group].size, task.part), alloc);
   }
 
   void Decode(size_t k, simdjson::ondemand::object& reply,
               std::string_view raw) final {
-    _tasks[k].output =
-      Chat(_bind.endpoint.fn, reply, raw, _bind.chat.max_tokens);
+    auto& task = _tasks[k];
+    task.output.emplace(
+      Chat(_bind.endpoint.fn, reply, raw, _bind.chat.max_tokens),
+      irs::TrackedAllocator<>{task.budget});
   }
 
   void Advance(const Replies& replies) final {
     replies.ForEach([&](size_t k) { replies.Ok(k); });
 
-    std::vector<std::vector<std::string>> notes(groups.size());
+    const auto alloc = groups.get_allocator();
+    irs::TrackedVector<irs::TrackedVector<irs::TrackedString>> notes(
+      groups.size(), irs::TrackedVector<irs::TrackedString>{alloc}, alloc);
     std::vector<bool> failed(groups.size());
     for (auto& task : _tasks) {
       auto& group = groups[task.group];
       if (!task.output) {
         failed[task.group] = true;
       } else if (task.final) {
-        group.answer = std::move(task.output);
+        group.answer.emplace(*task.output, alloc);
       } else {
-        notes[task.group].push_back(std::move(*task.output));
+        notes[task.group].emplace_back(*task.output, alloc);
       }
     }
     for (size_t g = 0; g != groups.size(); ++g) {
@@ -392,7 +400,7 @@ class AggWork final : public AIWork {
   const AggBindData& _bind;
   ChatTemplate _final;
   ChatTemplate _partial;
-  irs::TrackedVector<Task> _tasks;
+  irs::TrackedDeque<Task> _tasks;
   size_t _level = 0;
 };
 
@@ -438,8 +446,8 @@ void AggFinalize(duckdb::Vector& states,
       finalize.ReturnNull();
       continue;
     }
-    out[finalize.result_idx] =
-      finalize.ReturnString(duckdb::string_t{*groups[g].answer});
+    out[finalize.result_idx] = finalize.ReturnString(
+      duckdb::string_t{std::string_view{*groups[g].answer}});
   }
 }
 

@@ -41,7 +41,8 @@ struct HnswData {
       vectors{TrackedAllocator<>{budget}},
       norms{TrackedAllocator<>{budget}},
       tails{TrackedAllocator<>{budget}},
-      codes{TrackedAllocator<>{budget}} {}
+      codes{TrackedAllocator<>{budget}},
+      centroid{TrackedAllocator<>{budget}} {}
 
   LocalBudget budget;
   HnswGraph graph;
@@ -51,7 +52,7 @@ struct HnswData {
   TrackedHugePageVector<float> norms;
   TrackedHugePageVector<float> tails;
   TrackedHugePageVector<byte_type> codes;
-  std::vector<float> centroid;
+  TrackedVector<float> centroid;
   std::shared_ptr<const QuantizerStats> stats;
 };
 

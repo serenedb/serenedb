@@ -250,7 +250,7 @@ const Index& IndexOf(size_t dictionary) {
 
 std::string Analyze(irs::analysis::Tokenizer& tokenizer,
                     std::string_view word) {
-  irs::ValueAnalyzer analyzer;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
   irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   analyzer.Analyze(
     tokenizer,
@@ -363,7 +363,7 @@ double Scored(const tests::Reader& reader, const irs::Filter& filter,
       continue;
     }
     plan_memory.Rewind();
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{plan_memory.Allocator()};
     auto node = query->PlanLead(
       {.memory = plan_memory, .scorer = &Bm25(), .fetcher = &fetcher});
     if (!node) {

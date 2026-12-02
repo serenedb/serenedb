@@ -59,7 +59,7 @@ void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;
-  std::vector<WriteChunk> chunks;
+  TrackedVector<WriteChunk> chunks;
   DistinctStats distinct = DistinctStats::None;
 };
 
@@ -143,7 +143,8 @@ class ColumnWriter final {
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
-  std::vector<WriteChunk> Snapshot(uint64_t rows) const;
+  TrackedVector<WriteChunk> Snapshot(uint64_t rows,
+                                     TrackedAllocator<> alloc) const;
   size_t StagedBytes() const noexcept;
 
   void SetDistinct(duckdb::shared_ptr<duckdb::DistinctStatistics> distinct);
@@ -170,7 +171,7 @@ class ColumnWriter final {
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
-                 std::vector<ColumnBlockMeta>& sink);
+                 TrackedVector<ColumnBlockMeta>& sink);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
@@ -182,16 +183,17 @@ class ColumnWriter final {
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
                 duckdb::CompressionType method, codecs::ColumnTuning& tuning,
-                std::vector<ColumnBlockMeta>& sink);
+                TrackedVector<ColumnBlockMeta>& sink);
 
   bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;
 
   void CompressPlain(const duckdb::LogicalType& type,
                      duckdb::CompressionType codec, const WriteRows& rows,
-                     std::vector<ColumnBlockMeta>& sink);
+                     TrackedVector<ColumnBlockMeta>& sink);
 
-  void SealValidity(const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
+  void SealValidity(const WriteRows& rows,
+                    TrackedVector<ColumnBlockMeta>& sink);
 
   void Claim(ColumnMeta& meta, const duckdb::LogicalType& type) const;
 

@@ -26,11 +26,11 @@
 #include <atomic>
 #include <memory>
 #include <span>
-#include <vector>
+#include <utility>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -50,6 +50,11 @@ class HnswBases {
   using Basis = std::shared_ptr<const TrackedVector<float>>;
   using ByteBasis = std::shared_ptr<const HnswByteBasis>;
 
+  HnswBases()
+    : _published{TrackedAllocator<>{_budget}},
+      _loaded{TrackedAllocator<>{_budget}},
+      _narrowed{TrackedAllocator<>{_budget}} {}
+
   Basis Find(field_id field) const;
 
   Basis Publish(field_id field, Basis basis);
@@ -65,9 +70,10 @@ class HnswBases {
   };
 
   mutable absl::Mutex _mutex;
-  containers::FlatHashMap<field_id, Basis> _published;
-  std::vector<std::weak_ptr<const TrackedVector<float>>> _loaded;
-  std::vector<Narrowed> _narrowed;
+  LocalBudget _budget;
+  containers::TrackedFlatHashMap<field_id, Basis> _published;
+  TrackedVector<std::weak_ptr<const TrackedVector<float>>> _loaded;
+  TrackedVector<Narrowed> _narrowed;
 };
 
 HnswBases::Basis MakeBasis(size_t size,
@@ -76,8 +82,13 @@ HnswBases::Basis MakeBasis(size_t size,
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis);
 
 struct PanoramaQuery {
-  std::vector<float> rotated;
-  std::vector<float> tails;
+  PanoramaQuery(size_t rotated_size, size_t tails_size)
+    : rotated(rotated_size, TrackedAllocator<float>{budget}),
+      tails(tails_size, TrackedAllocator<float>{budget}) {}
+
+  LocalBudget budget;
+  TrackedVector<float> rotated;
+  TrackedVector<float> tails;
 };
 
 class AnnQueryCache {
@@ -94,13 +105,19 @@ class AnnQueryCache {
                                            std::span<const float> query);
 
   std::shared_ptr<const QuantizerCodebook> Codebook(
-    const QuantizerStats& stats, std::span<const float> query);
+    TrackedAllocator<> alloc, const QuantizerStats& stats,
+    std::span<const float> query);
 
  private:
   struct Entry {
+    Entry(Basis basis, std::shared_ptr<PanoramaQuery> query)
+      : basis{std::move(basis)},
+        query{std::move(query)},
+        narrow{TrackedAllocator<int16_t>{this->query->budget}} {}
+
     Basis basis;
     std::shared_ptr<PanoramaQuery> query;
-    std::vector<int16_t> narrow;
+    TrackedVector<int16_t> narrow;
     float unit = 0.f;
     std::atomic_uint32_t next{0};
     std::atomic_uint32_t done{0};
@@ -108,13 +125,14 @@ class AnnQueryCache {
   };
 
   struct SharedCodebook {
-    std::vector<byte_type> key;
+    TrackedVector<byte_type> key;
     std::shared_ptr<const QuantizerCodebook> codebook;
   };
 
   absl::Mutex _mutex;
-  std::vector<std::unique_ptr<Entry>> _entries;
-  std::vector<SharedCodebook> _codebooks;
+  LocalBudget _budget;
+  TrackedVector<TrackedUniquePtr<Entry>> _entries{TrackedAllocator<>{_budget}};
+  TrackedVector<SharedCodebook> _codebooks{TrackedAllocator<>{_budget}};
 };
 
 std::shared_ptr<const PanoramaQuery> RotateQuery(
@@ -122,7 +140,7 @@ std::shared_ptr<const PanoramaQuery> RotateQuery(
   const HnswBases::ByteBasis& bytes, std::span<const float> query);
 
 std::shared_ptr<const QuantizerCodebook> QueryCodebook(
-  AnnQueryCache* cache, const QuantizerStats& stats,
+  TrackedAllocator<> alloc, AnnQueryCache* cache, const QuantizerStats& stats,
   std::span<const float> query);
 
 }  // namespace irs

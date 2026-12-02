@@ -105,14 +105,17 @@ class SingleIterator : public SeekTermIterator {
 };
 
 template<typename A>
-SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
+SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a,
+                                TrackedAllocator<> alloc) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
-      return memory::make_managed<SingleIterator<true>>(field, payload);
+      return memory::MakeTrackedManaged<SeekTermIterator, SingleIterator<true>>(
+        alloc, field, payload);
     }
   } else if (a.Matches(field.min())) {
-    return memory::make_managed<SingleIterator<false>>(field);
+    return memory::MakeTrackedManaged<SeekTermIterator, SingleIterator<false>>(
+      alloc, field);
   }
   return SeekTermIterator::empty();
 }
@@ -122,7 +125,7 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
   : _owner{&owner},
     _meta{head.id, head.features},
-    _term{ViewCast<byte_type>(std::string_view{head.min})},
+    _term{ViewCast<byte_type>(std::string_view{head.min}), owner.Allocator()},
     _has_score_bounds{head.text.has_score_bounds} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
@@ -150,28 +153,30 @@ SeekTermIterator::ptr SingleTermReader::iterator() const {
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpAcceptor& a) const {
-  return SingleFor(*this, a);
+  const RegexpAcceptor& a, TrackedAllocator<> alloc) const {
+  return SingleFor(*this, a, alloc);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+  const LevenshteinAcceptor& a, TrackedAllocator<> alloc) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, alloc); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, TrackedAllocator<> alloc) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, alloc); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpConjunction& a) const {
-  return SingleFor(*this, a);
+  const RegexpConjunction& a, TrackedAllocator<> alloc) const {
+  return SingleFor(*this, a, alloc);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const FuzzyConjunction& a) const {
-  return SingleFor(*this, a);
+  const FuzzyConjunction& a, TrackedAllocator<> alloc) const {
+  return SingleFor(*this, a, alloc);
 }
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,

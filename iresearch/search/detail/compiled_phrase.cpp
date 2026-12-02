@@ -100,7 +100,7 @@ void LayoutSlop(CompiledPhrase& phrase) {
     slop.offsets[i] = slop.offsets[i - 1] + slots[i].offs_max;
   }
 
-  std::vector<uint32_t> groups(n);
+  TrackedVector<uint32_t> groups(n, phrase.slots.get_allocator());
   absl::c_iota(groups, uint32_t{0});
   const auto find = [&](uint32_t x) {
     return detail::slop::FindGroup(
@@ -128,7 +128,11 @@ void LayoutSlop(CompiledPhrase& phrase) {
 }
 
 void LayoutAutomaton(CompiledPhrase& phrase) {
-  CompiledPhrase::Automaton layout;
+  CompiledPhrase::Automaton layout{
+    .extras =
+      TrackedVector<CompiledPhrase::Automaton::Extra>{
+        phrase.slots.get_allocator()},
+  };
   uint64_t bit = 0;
   for (size_t k = 0; k != phrase.slots.size(); ++k) {
     auto& slot = phrase.slots[k];
@@ -203,9 +207,10 @@ bool IsAnchored(const ByPhraseOptions& phrase) noexcept {
 
 }  // namespace
 
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const TermReader& reader) {
-  std::vector<PhraseWordStat> words;
+TrackedVector<PhraseWordStat> PhraseWordStats(TrackedAllocator<> alloc,
+                                              const ByPhraseOptions& phrase,
+                                              const TermReader& reader) {
+  TrackedVector<PhraseWordStat> words{alloc};
   if (!IsAnchored(phrase)) {
     return words;
   }
@@ -214,10 +219,10 @@ std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
   return words;
 }
 
-std::vector<PhraseWordStat> PhraseWordStats(
-  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
-  field_id field, DictRef dict) {
-  std::vector<PhraseWordStat> words;
+TrackedVector<PhraseWordStat> PhraseWordStats(
+  TrackedAllocator<> alloc, const ByPhraseOptions& phrase,
+  std::span<const SegmentView> segments, field_id field, DictRef dict) {
+  TrackedVector<PhraseWordStat> words{alloc};
   if (!IsAnchored(phrase)) {
     return words;
   }
@@ -263,12 +268,20 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                ExpandedTerms expanded,
                                std::span<const PhraseWordStat> words,
                                TrackedAllocator<> alloc)
-  : terms{alloc}, slop{.max = phrase.slop()}, accept{alloc} {
+  : slots{alloc},
+    terms{alloc},
+    slop{
+      .max = phrase.slop(),
+      .offsets = TrackedVector<int64_t>{alloc},
+      .pairs = TrackedVector<detail::slop::GroupPair>{alloc},
+    },
+    accept{alloc},
+    pattern_slots{alloc} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   const auto n = static_cast<uint32_t>(WordCount(phrase));
   slots.resize(n);
   TrackedVector<uint32_t> term_slots{alloc};
-  std::vector<std::optional<size_t>> word_of(n);
+  TrackedVector<std::optional<size_t>> word_of(n, alloc);
   uint32_t slot = 0;
   const auto add = [&](auto&& term) {
     terms.emplace_back(std::forward<decltype(term)>(term), alloc);

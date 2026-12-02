@@ -589,7 +589,11 @@ TEST_F(ColumnReaderTest, CopiedUncompressedOverflowStringsReadBack) {
 TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 6;
-  irs::StagedColumn staged{.id = kA, .type = duckdb::LogicalType::BIGINT};
+  irs::StagedColumn staged{
+    .id = kA,
+    .type = duckdb::LogicalType::BIGINT,
+    .chunks = irs::TrackedVector<irs::WriteChunk>{TestAlloc()},
+  };
   for (uint64_t first = 0; first < 3 * kRgSize; first += STANDARD_VECTOR_SIZE) {
     duckdb::Vector v{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(v);
@@ -599,7 +603,8 @@ TEST_F(ColumnReaderTest, CopiedInMemoryColumnsReadBack) {
     staged.chunks.push_back(
       irs::WriteChunk{std::move(v), STANDARD_VECTOR_SIZE});
   }
-  const auto hot = irs::HotColumnReader::Make(Db(), std::move(staged), nullptr);
+  const auto hot =
+    irs::HotColumnReader::Make(Db(), std::move(staged), nullptr, TestAlloc());
   const auto rows = hot->RowCount();
   ASSERT_GE(rows, kRgSize);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -1158,17 +1163,25 @@ void ExpectConcatReadsItsParts(
     {.chunks = {7, 3}, .rows = 10},
   };
   std::vector<duckdb::Value> expected;
-  std::vector<std::unique_ptr<irs::ColumnReader>> sources;
+  std::vector<irs::TrackedUniquePtr<irs::ColumnReader>> sources;
   std::vector<irs::HotColumnPart> parts;
   irs::StagedColumn all{
-    .id = kId, .type = type, .distinct = irs::DistinctStats::Exact};
+    .id = kId,
+    .type = type,
+    .chunks = irs::TrackedVector<irs::WriteChunk>{TestAlloc()},
+    .distinct = irs::DistinctStats::Exact,
+  };
   irs::HotChunkStats stats;
   for (const auto& layout : layouts) {
     const auto first = expected.size();
     const irs::ColumnReader* column = nullptr;
     if (!layout.chunks.empty()) {
       irs::StagedColumn staged{
-        .id = kId, .type = type, .distinct = irs::DistinctStats::Exact};
+        .id = kId,
+        .type = type,
+        .chunks = irs::TrackedVector<irs::WriteChunk>{TestAlloc()},
+        .distinct = irs::DistinctStats::Exact,
+      };
       for (const auto count : layout.chunks) {
         duckdb::Vector v{type, count};
         for (duckdb::idx_t k = 0; k < count; ++k) {
@@ -1180,8 +1193,8 @@ void ExpectConcatReadsItsParts(
         staged.chunks.push_back(irs::WriteChunk{std::move(v), count});
       }
       column = sources
-                 .emplace_back(
-                   irs::HotColumnReader::Make(db, std::move(staged), &stats))
+                 .emplace_back(irs::HotColumnReader::Make(db, std::move(staged),
+                                                          &stats, TestAlloc()))
                  .get();
     }
     expected.resize(first + layout.rows, duckdb::Value{type});
@@ -1189,12 +1202,15 @@ void ExpectConcatReadsItsParts(
   }
   irs::HotChunkStats all_stats;
   const auto reference =
-    irs::HotColumnReader::Make(db, std::move(all), &all_stats);
+    irs::HotColumnReader::Make(db, std::move(all), &all_stats, TestAlloc());
 
-  std::vector<std::unique_ptr<irs::ColumnReader>> columns;
-  columns.push_back(irs::HotColumnReader::Concat(
-    db, kId, type, irs::DistinctStats::Exact, parts, TestAlloc()));
-  irs::SegmentColumns reader{db, std::move(columns)};
+  irs::SegmentColumns reader{
+    db, [&](irs::TrackedAllocator<> alloc) {
+      std::vector<irs::TrackedUniquePtr<irs::ColumnReader>> columns;
+      columns.push_back(irs::HotColumnReader::Concat(
+        db, kId, type, irs::DistinctStats::Exact, parts, alloc));
+      return columns;
+    }};
   const auto* concat = reader.Column(kId);
   ASSERT_NE(nullptr, concat);
   ASSERT_EQ(expected.size(), concat->RowCount());
@@ -2128,7 +2144,7 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       WriteColumn(Db(), dir, kId, c.type, kRows, 4096, c.base);
       con.Query("SET force_compression = 'auto'");
       irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
-      const irs::NullColumnReader absent{Db(), kId, c.type, kRows};
+      const irs::NullColumnReader absent{Db(), kId, c.type, kRows, TestAlloc()};
       const auto* col = missing ? &absent : r.Column(kId);
       ASSERT_NE(col, nullptr);
       const ValueOf base =
@@ -2161,7 +2177,7 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       ASSERT_EQ(first->Count(), first_rows.size());
       ASSERT_EQ(patch->Count(), both.size());
 
-      const irs::PatchedColumnReader patched{*col, patch};
+      const irs::PatchedColumnReader patched{*col, patch, TestAlloc()};
       ASSERT_EQ(patched.RowCount(), kRows);
       {
         auto state = patched.InitScan(r.Ctx());
@@ -2256,6 +2272,25 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
       ASSERT_FALSE(HasFatalFailure());
     }
   }
+}
+
+TEST_F(ColumnReaderTest, PatchedRowsAreRefusedOverTheLimit) {
+  std::vector<uint64_t> rows(irs::DocumentMask::kChunkDocs);
+  absl::c_iota(rows, uint64_t{0});
+  const auto patch =
+    MergePatch(nullptr, duckdb::LogicalType::BIGINT, rows, [](uint64_t row) {
+      return duckdb::Value::BIGINT(static_cast<int64_t>(row));
+    });
+  const auto base = TrackedMemory();
+  {
+    irs::DocumentMaskBuilder docs;
+    MemoryLimit limit{0};
+    EXPECT_THROW(patch->AddRows(docs), duckdb::OutOfMemoryException);
+  }
+  EXPECT_EQ(base, TrackedMemory());
+  irs::DocumentMaskBuilder docs;
+  patch->AddRows(docs);
+  EXPECT_EQ(rows.size(), docs.Count());
 }
 
 TEST_F(ColumnReaderTest, NestedGathersMatchScan) {
@@ -5430,7 +5465,7 @@ void OpenWithCorruptedFooter(duckdb::DatabaseInstance& db, const char* error,
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.emplace_back(irs::DeserializeColumnMeta(obj, TestAlloc()));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -5517,7 +5552,7 @@ void FetchWithCorruptedFooter(duckdb::DatabaseInstance& db,
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.emplace_back(irs::DeserializeColumnMeta(obj, TestAlloc()));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -6269,7 +6304,7 @@ TEST_F(ColumnReaderTest, NormColumnRoundTrip) {
   const auto* nr = index->Norms().Column(kN);
   ASSERT_NE(nr, nullptr);
   ASSERT_EQ(nr->RowCount(), kDocs);
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
   for (uint64_t d = 0; d < kDocs; ++d) {
     const auto expected = has_norm(d) ? norm_val(d) : 0u;
     EXPECT_EQ(
@@ -6313,7 +6348,7 @@ TEST_F(ColumnReaderTest, NormReaderHintsTheNormsOfADenseSpanOnce) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_EQ(prefetched.size(), 1);
@@ -6362,7 +6397,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfSeveralRegionsHintsInItsRegionOnly) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6398,7 +6433,7 @@ TEST_F(ColumnReaderTest, HintsToANormReaderOfAnUnpagedColumnChangeNothing) {
     const auto* nr = index->Norms().Column(kN);
     ASSERT_NE(nr, nullptr);
     ASSERT_FALSE(nr->Paged());
-    const auto reader = irs::MakePersistedNormReader(*nr);
+    const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
     reader->Hint(doc(1000), doc(1127));
     reader->Hint(doc(30000), doc(30127));
     for (uint64_t d = 1000; d != 1128; ++d) {
@@ -6442,7 +6477,7 @@ TEST_F(ColumnReaderTest, ANormReaderOfOneNormForEveryDocHintsNothing) {
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   reader->Hint(doc(30000), doc(30127));
   EXPECT_TRUE(prefetched.empty());
@@ -6486,7 +6521,7 @@ TEST_F(ColumnReaderTest,
   duckdb::PageResidency::Invalidate();
   auto& prefetched = fs.mapped->prefetched;
   prefetched.clear();
-  const auto reader = irs::MakePersistedNormReader(*nr);
+  const auto reader = irs::MakePersistedNormReader(*nr, TestAlloc());
 
   fs.mapped->on_prefetch = [&] {
     duckdb::PageResidency::Invalidate();
@@ -7715,7 +7750,7 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
                                           duckdb::PhysicalType::INT64);
     unknown.type = type;
 
-    irs::ColumnMeta meta;
+    irs::ColumnMeta meta{TestAlloc()};
     meta.id = 7;
     meta.type = duckdb::LogicalType::BIGINT;
     meta.data.push_back(irs::ColumnBlockMeta{
@@ -7738,7 +7773,7 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
     deserializer.Begin();
     std::string message;
     try {
-      irs::DeserializeColumnMeta(deserializer);
+      irs::DeserializeColumnMeta(deserializer, TestAlloc());
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
@@ -7772,7 +7807,7 @@ TEST_F(ColumnReaderTest, PointReadersReportWhichRowsHoldValues) {
     const auto patch = MergePatch(
       nullptr, duckdb::LogicalType::BIGINT, patched_rows,
       [](uint64_t) { return duckdb::Value{duckdb::LogicalType::BIGINT}; });
-    const irs::PatchedColumnReader patched{*col, patch};
+    const irs::PatchedColumnReader patched{*col, patch, TestAlloc()};
     duckdb::Vector scratch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     irs::ColumnReader::PointReader stored{r, *col, TestAlloc()};
     irs::ColumnReader::PointReader through{r, patched, TestAlloc()};
@@ -8118,7 +8153,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRgSize + 5, 2 * kRgSize + 5},
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
-    std::vector<duckdb::FileRange> ranges;
+    irs::TrackedVector<duckdb::FileRange> ranges{TestAlloc()};
     col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
@@ -8692,7 +8727,7 @@ std::string ReadWithCorruptedFooter(
           irs::kColFieldColumns, "columns",
           [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
             list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-              metas.emplace_back(irs::DeserializeColumnMeta(obj));
+              metas.emplace_back(irs::DeserializeColumnMeta(obj, TestAlloc()));
             });
           });
         footer.Unset<duckdb::DatabaseInstance>();
@@ -9354,7 +9389,7 @@ std::vector<irs::ColumnMeta> ReadColumnMetas(duckdb::DatabaseInstance& db,
         irs::kColFieldColumns, "columns",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            metas.emplace_back(irs::DeserializeColumnMeta(obj));
+            metas.emplace_back(irs::DeserializeColumnMeta(obj, TestAlloc()));
           });
         });
       footer.Unset<duckdb::DatabaseInstance>();
@@ -9500,7 +9535,7 @@ TEST_F(ColumnReaderTest, AFieldlessStructKeepsTheRowsOfItsValidityOnly) {
   const auto type =
     duckdb::LogicalType::STRUCT(duckdb::child_list_t<duckdb::LogicalType>{});
   const auto open = [&](uint64_t rows) {
-    irs::ColumnMeta meta;
+    irs::ColumnMeta meta{TestAlloc()};
     meta.id = 9;
     meta.type = type;
     if (rows != 0) {

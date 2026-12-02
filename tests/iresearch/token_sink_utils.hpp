@@ -74,7 +74,7 @@ inline std::optional<std::vector<AnalyzerToken>> Analyze(
   return irs::Resolve(
     layout,
     [&]<irs::TokenLayout L>() -> std::optional<std::vector<AnalyzerToken>> {
-      irs::ValueAnalyzer analyzer;
+      irs::ValueAnalyzer analyzer{TestAlloc()};
       auto tokens = [&] {
         if constexpr (L == irs::TokenLayout::Terms) {
           return irs::ValueTokens<L>{TestAlloc()};
@@ -167,7 +167,10 @@ class FnTokenSink final : public irs::TokenConsumer {
     _fn(batch, runs);
   }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  duckdb::Allocator allocator =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  irs::TokenSink writer{allocator};
   irs::TokenLayout layout;
 
  private:

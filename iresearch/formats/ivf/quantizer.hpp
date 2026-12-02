@@ -111,6 +111,8 @@ class QuantizerReader : public memory::Managed {
  public:
   using ptr = memory::managed_ptr<QuantizerReader>;
 
+  explicit QuantizerReader(TrackedAllocator<> alloc) : _gather{alloc} {}
+
   virtual PayloadBlockSetting BlockSetting() const noexcept = 0;
   virtual void StartCluster(const float* centroid) = 0;
   virtual void ComputeBlock(std::span<const byte_type> block, score_t threshold,
@@ -156,15 +158,21 @@ class QuantizerReader : public memory::Managed {
                               std::span<const uint32_t> /*ids*/,
                               score_t* /*out*/) {}
 
+ protected:
+  TrackedAllocator<> Allocator() const noexcept {
+    return _gather.get_allocator();
+  }
+
  private:
-  std::vector<byte_type> _gather;
+  TrackedVector<byte_type> _gather;
 };
 
 class QuantizerCodebook
   : public std::enable_shared_from_this<QuantizerCodebook> {
  public:
   virtual ~QuantizerCodebook() = default;
-  virtual QuantizerReader::ptr MakeReader(PlanMemory* plan) const = 0;
+  virtual QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
+                                          PlanMemory* plan) const = 0;
 };
 
 class QuantizerCodeBound {
@@ -186,16 +194,16 @@ class QuantizerStats : public std::enable_shared_from_this<QuantizerStats> {
   virtual ~QuantizerStats() = default;
   virtual VectorQuantization Kind() const noexcept = 0;
   virtual std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const = 0;
+    TrackedAllocator<> alloc, std::span<const float> query) const = 0;
 
   virtual std::shared_ptr<const QuantizerCodebook> MakeBuildCodebook(
-    std::span<const float> query) const {
-    return MakeCodebook(query);
+    TrackedAllocator<> alloc, std::span<const float> query) const {
+    return MakeCodebook(alloc, query);
   }
 
   virtual std::shared_ptr<const QuantizerCodebook> MakeRangeCodebook(
-    std::span<const float> query) const {
-    return MakeCodebook(query);
+    TrackedAllocator<> alloc, std::span<const float> query) const {
+    return MakeCodebook(alloc, query);
   }
 
   virtual std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
@@ -231,6 +239,11 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
 QuantizerReader::ptr MakeQuantizerReader(
   PlanMemory* plan, const std::shared_ptr<const QuantizerCodebook>& codebook);
 
-void GenerateSigns(uint32_t rotated_d, int64_t seed, std::vector<float>& signs);
+QuantizerReader::ptr MakeQuantizerReader(
+  TrackedAllocator<> alloc,
+  const std::shared_ptr<const QuantizerCodebook>& codebook);
+
+void GenerateSigns(uint32_t rotated_d, int64_t seed,
+                   TrackedVector<float>& signs);
 
 }  // namespace irs

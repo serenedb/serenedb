@@ -845,16 +845,16 @@ void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
   }
 }
 
-std::unique_ptr<irs::explain::Explainer> MakeExplainer(const ScanGlobalState& g,
-                                                       uint32_t seg) {
+irs::TrackedUniquePtr<irs::explain::Explainer> MakeExplainer(
+  const ScanGlobalState& g, uint32_t seg, irs::TrackedAllocator<> account) {
   if (const auto* vs = g.vector_scorer) {
-    return std::make_unique<DistanceExplainer>(
-      g.Account(), g.reader[seg], *vs,
+    return irs::MakeTrackedUnique<DistanceExplainer>(
+      account, account, g.reader[seg], *vs,
       g.Bind().DisplayColumnName(vs->field_id));
   }
   const auto& seg_query = g.queries[seg];
   SDB_ASSERT(seg_query && g.scorer_obj);
-  return irs::explain::MakePlan(g.Account(), *seg_query, *g.scorer_obj,
+  return irs::explain::MakePlan(account, *seg_query, *g.scorer_obj,
                                 g.explain_stats, *g.filter);
 }
 
@@ -867,7 +867,8 @@ void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
   }
   f.explain_rows.clear();
   if (seg != f.explain_seg) {
-    f.explainer = MakeExplainer(g, seg);
+    f.explainer =
+      MakeExplainer(g, seg, irs::TrackedAllocator<>{f.fetch_budget});
     f.explain_seg = seg;
   }
   const auto* returned =

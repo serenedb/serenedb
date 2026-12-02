@@ -82,8 +82,8 @@ struct ParserContext {
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;
-  irs::ValueAnalyzer value_analyzer;
   irs::LocalBudget tokens_budget;
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{tokens_budget}};
   std::optional<irs::ValueTokens<irs::TokenLayout::TermsPos>> value_tokens;
   std::string error_message;
   Modifier last_mod{Modifier::None};

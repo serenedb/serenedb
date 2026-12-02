@@ -161,7 +161,7 @@ void TfidfTestCase::TestQueryNorms() {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -208,7 +208,7 @@ void TfidfTestCase::TestQueryNorms() {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -365,7 +365,7 @@ TEST_P(TfidfTestCase, test_phrase) {
 
     tests::PreparedFilter prepared_filter{filter, index, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -425,7 +425,7 @@ TEST_P(TfidfTestCase, test_phrase) {
     tests::PreparedFilter prepared_filter{*Lower(std::move(filter), &scorer),
                                           index, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -495,7 +495,7 @@ TEST_P(TfidfTestCase, test_query) {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -591,7 +591,7 @@ TEST_P(TfidfTestCase, test_query) {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
@@ -707,7 +707,7 @@ TEST_P(TfidfTestCase, test_query) {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
@@ -814,7 +814,7 @@ TEST_P(TfidfTestCase, test_query) {
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
 
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
@@ -866,7 +866,7 @@ TEST_P(TfidfTestCase, test_query) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -909,7 +909,7 @@ TEST_P(TfidfTestCase, test_query) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -952,7 +952,7 @@ TEST_P(TfidfTestCase, test_query) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -995,7 +995,7 @@ TEST_P(TfidfTestCase, test_query) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -1038,7 +1038,7 @@ TEST_P(TfidfTestCase, test_query) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -1070,7 +1070,7 @@ TEST_P(TfidfTestCase, test_query) {
     filter.SetBoost(1.5f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -1097,7 +1097,7 @@ TEST_P(TfidfTestCase, test_query) {
     filter.SetBoost(0.f);
 
     tests::PreparedFilter prepared_filter{filter, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared_filter.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 
@@ -1180,7 +1180,7 @@ TEST_P(TfidfTestCase, test_order) {
 
     duckdb::MemoryReader in;
     tests::PreparedFilter prepared{query, reader, &scorer};
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
 

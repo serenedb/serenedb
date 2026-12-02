@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <duckdb/common/unique_ptr.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -67,9 +68,11 @@ std::string StrictJsonSchema(std::string_view name, std::string_view key,
 ChatTemplate MakeChatTemplate(std::string_view model, const ChatConfig& cfg,
                               std::string_view system);
 
-std::string BuildChatBody(const ChatTemplate& chat, std::string_view user);
+irs::TrackedString BuildChatBody(const ChatTemplate& chat,
+                                 std::string_view user,
+                                 irs::TrackedAllocator<> alloc);
 
-std::string Chat(std::string_view fn, simdjson::ondemand::object& reply,
-                 std::string_view raw, int32_t max_tokens);
+std::string_view Chat(std::string_view fn, simdjson::ondemand::object& reply,
+                      std::string_view raw, int32_t max_tokens);
 
 }  // namespace sdb::connector::ai

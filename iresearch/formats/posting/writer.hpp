@@ -316,7 +316,8 @@ inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
   }
 
   if (_writer && _writer->Prepare(*_norms, meta,
-                                  IsSubsetOf(IndexFeatures::Freq, _features))) {
+                                  IsSubsetOf(IndexFeatures::Freq, _features),
+                                  _term_docs.get_allocator())) {
     _valid_writer = _writer.get();
   }
 }

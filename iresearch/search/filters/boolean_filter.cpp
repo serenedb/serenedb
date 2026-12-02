@@ -271,14 +271,14 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
 }
 
 TermIterator::ptr BooleanFilter::CompileTermIterator(
-  const TermReader& reader) const {
+  const TermReader& reader, TrackedAllocator<> alloc) const {
   if (_must.empty() && _must_not.empty() && _min_should_match == 1 &&
       _should.filters.empty() && !_should.terms.empty() &&
       SingleField(_should.terms)) {
     return memory::make_managed<TermsIterator>(reader, _should.terms);
   }
   if (_must.empty() || !_should.empty()) {
-    return Filter::CompileTermIterator(reader);
+    return Filter::CompileTermIterator(reader, alloc);
   }
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size());
@@ -291,16 +291,16 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
       preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
     }
   } else {
-    lead = _must.filters.front()->CompileTermIterator(reader);
+    lead = _must.filters.front()->CompileTermIterator(reader, alloc);
     rest = rest.subspan(1);
   }
   if (!lead) {
-    return Filter::CompileTermIterator(reader);
+    return Filter::CompileTermIterator(reader, alloc);
   }
   for (const auto& child : rest) {
     auto pred = child->CompileTermPredicate();
     if (!pred) {
-      return Filter::CompileTermIterator(reader);
+      return Filter::CompileTermIterator(reader, alloc);
     }
     preds.push_back(std::move(pred));
   }
@@ -311,7 +311,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   for (const auto& child : _must_not.filters) {
     auto pred = child->CompileTermPredicate();
     if (!pred) {
-      return Filter::CompileTermIterator(reader);
+      return Filter::CompileTermIterator(reader, alloc);
     }
     preds.push_back(std::make_unique<NegatedPredicate>(std::move(pred)));
   }
@@ -356,7 +356,8 @@ bool BooleanFilter::equals(const Filter& rhs) const noexcept {
 PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t threads) const {
-  auto compound = std::make_unique<CompoundCollector>(scorer);
+  auto compound =
+    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
@@ -365,8 +366,8 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
         compound->Add(nullptr);
         return;
       }
-      compound->Add(
-        std::make_unique<ByTermsCollector>(own, run.size(), stats, threads));
+      compound->Add(MakeTrackedUnique<ByTermsCollector>(
+        stats.Allocator(), own, run.size(), stats, threads));
     },
     [&](const Filter& filter, Occur occur) {
       compound->Add(occur == Occur::MustNot

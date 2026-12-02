@@ -119,7 +119,8 @@ TermPredicate::ptr ByRange::CompileTermPredicate() const {
   return MakeTermPredicate(RangeAcceptor{{&range}, {&range}});
 }
 
-TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
+TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader,
+                                               TrackedAllocator<>) const {
   return memory::make_managed<ByRangeIterator>(reader, options().range);
 }
 

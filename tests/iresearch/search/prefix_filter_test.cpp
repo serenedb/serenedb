@@ -394,7 +394,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
         }
         const auto filter = MakePrefixesFilter(field, prefixes);
         std::vector<irs::bstring> iterated;
-        for (auto cursor = filter.CompileTermIterator(*reader);
+        for (auto cursor = filter.CompileTermIterator(*reader, TestAlloc());
              cursor->next();) {
           iterated.emplace_back(cursor->value());
         }

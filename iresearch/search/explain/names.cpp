@@ -20,6 +20,10 @@
 
 #include "iresearch/search/explain/names.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
+#include <utility>
+
 namespace irs::explain {
 
 PostingKey::PostingKey(const TermReader& reader,
@@ -28,9 +32,12 @@ PostingKey::PostingKey(const TermReader& reader,
 
 void TermNames::Add(const TermReader& reader, const PostingMeta& meta,
                     bytes_view term) {
-  auto [it, added] = _names.try_emplace(PostingKey{reader, meta});
+  auto [it, added] =
+    _names.try_emplace(PostingKey{reader, meta}, TrackedBstring{_alloc});
   if (added) {
+    absl::Cleanup drop = [&] { _names.erase(it); };
     it->second.term = term;
+    std::move(drop).Cancel();
   } else if (it->second.term != term) {
     it->second.ambiguous = true;
   }
@@ -42,8 +49,8 @@ void TermNames::AddAll(const TermReader& reader, TermIterator& terms) {
   }
 }
 
-const bstring* TermNames::Find(const TermReader& reader,
-                               const PostingMeta& meta) const {
+const TrackedBstring* TermNames::Find(const TermReader& reader,
+                                      const PostingMeta& meta) const {
   const auto it = _names.find(PostingKey{reader, meta});
   if (it == _names.end() || it->second.ambiguous) {
     return nullptr;

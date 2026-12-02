@@ -105,13 +105,15 @@ class NormReaderBase : public NormReader {
   score_t GetAvg() const noexcept final { return _avg; }
 
  protected:
-  explicit NormReaderBase(const NormColumnReader& column) noexcept
+  NormReaderBase(const NormColumnReader& column,
+                 TrackedAllocator<> alloc) noexcept
     : _column{&column},
       _avg{
         column.NonZeroCount() == 0
           ? score_t{}
           : static_cast<score_t>(static_cast<double>(column.Sum()) /
-                                 static_cast<double>(column.NonZeroCount()))} {}
+                                 static_cast<double>(column.NonZeroCount()))},
+      _seen{alloc} {}
 
   static constexpr size_t kCalls = 16;
   static constexpr size_t kMaxProbe = 64;
@@ -168,7 +170,7 @@ class NormReaderBase : public NormReader {
     }
   }
 
-  IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) noexcept {
+  IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) {
     SDB_ASSERT(docs[0] >= _region->first_doc && docs[n - 1] < _region->end_doc);
     if (_bytes == 0) {
       return;
@@ -182,7 +184,7 @@ class NormReaderBase : public NormReader {
     Cold(docs, n);
   }
 
-  IRS_NO_INLINE void Cold(const doc_id_t* docs, size_t n) noexcept {
+  IRS_NO_INLINE void Cold(const doc_id_t* docs, size_t n) {
     if (_seen.empty()) {
       Init();
     }
@@ -465,15 +467,16 @@ class NormReaderBase : public NormReader {
   size_t _seen_at = 0;
   uint64_t _fresh = 0;
   std::array<std::pair<uint64_t, uint64_t>, kCalls> _recent{};
-  std::vector<uint64_t> _seen;
   score_t _avg;
+  TrackedVector<uint64_t> _seen;
 };
 
 template<bool Multi, bool Paged>
 class PersistedNormReader : public NormReaderBase {
  public:
-  explicit PersistedNormReader(const NormColumnReader& column) noexcept
-    : NormReaderBase{column} {
+  PersistedNormReader(const NormColumnReader& column,
+                      TrackedAllocator<> alloc) noexcept
+    : NormReaderBase{column, alloc} {
     SDB_ASSERT(Multi || column.RegionCount() == 1);
     SDB_ASSERT(Paged == column.Paged());
     Position(column.Region(0));
@@ -532,7 +535,7 @@ class PersistedNormReader : public NormReaderBase {
   }
 
  private:
-  IRS_FORCE_INLINE void Track(const doc_id_t* docs, size_t n) noexcept {
+  IRS_FORCE_INLINE void Track(const doc_id_t* docs, size_t n) {
     if constexpr (Paged) {
       Touched(docs, n);
     }
@@ -570,13 +573,15 @@ class PersistedNormReader : public NormReaderBase {
 };
 
 inline memory::managed_ptr<NormReader> MakePersistedNormReader(
-  const NormColumnReader& column) {
+  const NormColumnReader& column, TrackedAllocator<> alloc) {
   SDB_ASSERT(column.RegionCount() > 0);
   const auto make = [&]<bool Paged> -> memory::managed_ptr<NormReader> {
     if (column.RegionCount() == 1) {
-      return memory::make_managed<PersistedNormReader<false, Paged>>(column);
+      return memory::make_managed<PersistedNormReader<false, Paged>>(column,
+                                                                     alloc);
     }
-    return memory::make_managed<PersistedNormReader<true, Paged>>(column);
+    return memory::make_managed<PersistedNormReader<true, Paged>>(column,
+                                                                  alloc);
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();
@@ -587,9 +592,11 @@ inline memory::managed_ptr<NormReader> MakePersistedNormReader(
   SDB_ASSERT(column.RegionCount() > 0);
   const auto make = [&]<bool Paged> -> memory::managed_ptr<NormReader> {
     if (column.RegionCount() == 1) {
-      return memory.Make<NormReader, PersistedNormReader<false, Paged>>(column);
+      return memory.Make<NormReader, PersistedNormReader<false, Paged>>(
+        column, memory.Allocator());
     }
-    return memory.Make<NormReader, PersistedNormReader<true, Paged>>(column);
+    return memory.Make<NormReader, PersistedNormReader<true, Paged>>(
+      column, memory.Allocator());
   };
   return column.Paged() ? make.template operator()<true>()
                         : make.template operator()<false>();

@@ -1782,9 +1782,10 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::ClientContext& context,
   const duckdb::BoundConstraint& constraint) const {
   const auto projections = ConstrainedColumns(_columns, constraint);
-  duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
   irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{session});
+  duckdb::DataChunk chunk;
+  chunk.Initialize(allocator, GetTypes());
   irs::ColFilterStateCache filter_states{irs::TrackedAllocator<>{session}};
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};

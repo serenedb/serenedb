@@ -283,7 +283,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
   }
   collector.Finish();
 
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{_plan_memory.Allocator()};
   EmitResult result;
   uint32_t seg_idx = 0;
   for (auto& segment : _reader) {

@@ -37,11 +37,12 @@
 namespace irs {
 namespace {
 
-std::vector<float> NormalizedQuery(std::span<const float> query,
-                                   VectorMetric metric, uint32_t d) {
-  std::vector<float> q{query.begin(), query.end()};
+TrackedVector<float> NormalizedQuery(TrackedAllocator<> alloc,
+                                     std::span<const float> query,
+                                     VectorMetric metric, uint32_t d) {
+  TrackedVector<float> q{query.begin(), query.end(), alloc};
   if (metric == VectorMetric::Cosine) {
-    std::vector<float> normalized(q.size());
+    TrackedVector<float> normalized(q.size(), alloc);
     duckdb::L2NormalizeOp::Operation(q.data(), normalized.data(), d);
     q = std::move(normalized);
   }
@@ -175,7 +176,8 @@ AnnExactCodes HnswIndex::PrepareExact(const PrepareContext& ctx,
   if (!data || !data->stats || data->codes.empty()) {
     return {};
   }
-  const auto normalized = NormalizedQuery(query, metric, _meta.header.d);
+  const auto alloc = ctx.memory.Allocator();
+  const auto normalized = NormalizedQuery(alloc, query, metric, _meta.header.d);
   const auto panorama =
     data->rotation
       ? RotateQuery(nullptr, data->rotation, data->byte_rotation, normalized)

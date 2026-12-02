@@ -20,9 +20,12 @@
 
 #include "iresearch/utils/conjunction_acceptor.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -120,10 +123,10 @@ LevenshteinPrefixAcceptor::State StateOf(
 void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
              std::span<std::shared_ptr<const RegexpAcceptor>> owned,
              RegexpConjunction::Parts& start, bytes_view& lower,
-             std::span<const bstring>& suffixes, bytes_view& infix,
+             std::span<const TrackedBstring>& suffixes, bytes_view& infix,
              KeyBytes& bytes) {
   SDB_ASSERT(patterns.size() <= owned.size());
-  const auto shortest = [](std::span<const bstring> set) {
+  const auto shortest = [](std::span<const TrackedBstring> set) {
     size_t size = set.empty() ? 0 : std::numeric_limits<size_t>::max();
     for (const auto& suffix : set) {
       size = std::min(size, suffix.size());
@@ -151,14 +154,15 @@ void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
 
 std::byte* RowArena::Allocate(size_t bytes) {
   if (_used + bytes > _capacity) {
-    _capacity = std::max(
+    const auto capacity = std::max(
       _chunks.empty() ? kFirstChunkBytes : std::min(_capacity * 2, kChunkBytes),
       bytes);
-    _chunks.emplace_back(
-      std::make_unique_for_overwrite<std::byte[]>(_capacity));
+    _chunks.emplace_back(capacity, _chunks.get_allocator());
+    _capacity = capacity;
     _used = 0;
   }
-  auto* memory = _chunks.back().get() + _used;
+  SDB_ASSERT(_used + bytes <= _chunks.back().size());
+  auto* memory = _chunks.back().data() + _used;
   _used += bytes;
   _size += bytes;
   return memory;
@@ -411,11 +415,12 @@ FuzzyConjunction::State FuzzyConjunctionOf<A>::InternLocked(
   if (!inserted) {
     return it->second;
   }
+  absl::Cleanup forget = [&] { _rows.erase(it); };
   Row* row = NewRowLocked();
   if (!row) {
-    _rows.erase(it);
     return _unknown;
   }
+  std::move(forget).Cancel();
   row->parts = parts;
   row->fuzzy = AutomatonState(state);
   row->accept = _fuzzy->Accept(state, row->distance);

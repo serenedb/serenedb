@@ -59,12 +59,16 @@ class TermReaderImpl final : public TermReader {
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const RegexpConjunction& a,
+                                 TrackedAllocator<> alloc) const final;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
+                                 TrackedAllocator<> alloc) const final;
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;

@@ -104,7 +104,7 @@ struct GeoAnalysis {
 
 std::optional<GeoAnalysis> AnalyzeGeo(irs::analysis::Tokenizer& tokenizer,
                                       std::string_view value) {
-  irs::ValueAnalyzer value_analyzer;
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits(),
                                                       TestAlloc()};
   if (!value_analyzer.Analyze(

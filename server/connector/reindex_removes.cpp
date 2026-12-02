@@ -327,7 +327,7 @@ class SegmentRemoves {
   irs::TrackedAllocator<> _alloc;
   irs::DocumentMaskBuilder* _docs = nullptr;
   const irs::ColumnReader* _rows = nullptr;
-  std::vector<FileRun> _file_runs;
+  irs::TrackedVector<FileRun> _file_runs{_alloc};
   uint64_t _range_begin = 0;
   uint64_t _range_end = 0;
 };

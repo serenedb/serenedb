@@ -106,7 +106,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.reader = &r;
     c.out_type = r.Type();
     c.list_like = IsListLike(r.Type());
-    c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    c.state = irs::MakeTrackedUnique<irs::ColumnReader::ScanState>(
+      _alloc, r.InitScan(*_ctx));
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -147,7 +148,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       c.reader = r;
       c.out_type = p.extract_scan_type;
       c.list_like = IsListLike(c.out_type);
-      c.extract_binding = std::make_unique<ExtractBinding>();
+      c.extract_binding = irs::MakeTrackedUnique<ExtractBinding>(_alloc);
       c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.extract_scan_type,
                               context);
       if (!_rg_col) {
@@ -161,9 +162,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentColumns& columns,
-                               uint64_t first, uint64_t last,
-                               std::vector<duckdb::FileRange>& out) const {
+void HitBatcher::CollectBlocks(
+  const irs::SegmentColumns& columns, uint64_t first, uint64_t last,
+  irs::TrackedVector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
     if (const auto* column = columns.Column(id)) {
       column->CollectBlocks(first, last, out);

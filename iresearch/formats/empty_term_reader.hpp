@@ -37,26 +37,28 @@ class EmptyTermReader final : public irs::TermReader {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&,
+                                 TrackedAllocator<>) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&,
+                                 TrackedAllocator<>) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&,
+                                 TrackedAllocator<>) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const RegexpConjunction&) const noexcept final {
+  SeekTermIterator::ptr iterator(const RegexpConjunction&,
+                                 TrackedAllocator<>) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&) const noexcept final {
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&,
+                                 TrackedAllocator<>) const noexcept final {
     return SeekTermIterator::empty();
   }
 

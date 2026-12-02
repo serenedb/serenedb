@@ -81,9 +81,7 @@ struct EntryFrames {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
     } else {
-      dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(
-        duckdb::Vector{type, header.entry_count});
-      duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
+      dictionary = ScanDictionary(type, header.entry_count);
     }
     auto& dict_data = dictionary->data;
     values = duckdb::FlatVector::GetDataMutable<string_t>(dict_data);

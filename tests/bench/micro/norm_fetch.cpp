@@ -92,7 +92,9 @@ const std::vector<uint32_t>& IndexNorms() {
         if (terms == nullptr || !irs::field_limits::valid(terms->meta().norm)) {
           continue;
         }
-        auto norms = segment.Norms(terms->meta().norm);
+        irs::LocalBudget budget;
+        auto norms =
+          segment.Norms(terms->meta().norm, irs::TrackedAllocator<>{budget});
         if (!norms) {
           continue;
         }
@@ -275,7 +277,7 @@ struct PackedColumn {
     in = tests::OpenBytes(data);
     column =
       std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get());
-    reader = irs::MakePersistedNormReader(*column);
+    reader = irs::MakePersistedNormReader(*column, TestAlloc());
   }
 
   size_t Bytes() const noexcept { return bytes; }

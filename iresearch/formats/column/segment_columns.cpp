@@ -100,8 +100,8 @@ SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db,
         kColFieldColumns, "columns",
         [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
           list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-            auto& meta =
-              footer.columns.emplace_back(DeserializeColumnMeta(obj));
+            auto& meta = footer.columns.emplace_back(
+              DeserializeColumnMeta(obj, TrackedAllocator<>{_budget}));
             CheckColumnMetaRanges(meta, data_size);
           });
         });
@@ -135,17 +135,16 @@ void SegmentColumns::Adopt(ColFooter footer) {
   const auto file_id = gNextFileId.fetch_add(1, std::memory_order_relaxed);
   _owned.reserve(footer.columns.size());
   for (auto& meta : footer.columns) {
-    Index(*_owned.emplace_back(ColumnReader::Make(std::move(meta), file_id)));
+    Index(*_owned.emplace_back(ColumnReader::Make(
+      std::move(meta), file_id, TrackedAllocator<>{_budget})));
   }
   _row_group_starts = std::move(footer.row_group_starts);
 }
 
-SegmentColumns::SegmentColumns(
-  duckdb::DatabaseInstance& db,
-  std::vector<std::unique_ptr<ColumnReader>> columns)
+SegmentColumns::SegmentColumns(duckdb::DatabaseInstance& db, Build build)
   : _db{&db},
     _ctx{db, nullptr, TrackedAllocator<>{_budget}},
-    _owned{std::move(columns)} {
+    _owned{build(TrackedAllocator<>{_budget})} {
   for (const auto& col : _owned) {
     Index(*col);
   }

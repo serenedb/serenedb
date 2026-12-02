@@ -46,6 +46,7 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -149,13 +150,17 @@ struct DFITermsFormula {
 
   score_t boost;
   score_t min_ratio;
-  absl::InlinedVector<Term, 4> terms;
+  absl::InlinedVector<Term, 4, TrackedAllocator<Term>> terms;
 };
 
 template<DFIMeasure M>
-DFITermsFormula<M> DFITermsOf(score_t boost, std::span<const score_t> ratios) {
-  DFITermsFormula<M> formula{.boost = boost,
-                             .min_ratio = std::ranges::min(ratios)};
+DFITermsFormula<M> DFITermsOf(TrackedAllocator<> alloc, score_t boost,
+                              std::span<const score_t> ratios) {
+  DFITermsFormula<M> formula{
+    .boost = boost,
+    .min_ratio = std::ranges::min(ratios),
+    .terms = decltype(DFITermsFormula<M>::terms){alloc},
+  };
   formula.terms.reserve(ratios.size());
   for (const auto ratio : ratios) {
     formula.terms.push_back({ratio, Measure<M>::Inverse(ratio)});
@@ -176,7 +181,7 @@ ScoreFunction DFI::PrepareScorer(const ScoreContext& ctx) const {
       ctx, *stats_cast(ctx.stats),
       [&](score_t ratio) { return DFIFormula<M>{ctx.boost, ratio}; },
       [&](std::span<const score_t> ratios) {
-        return DFITermsOf<M>(ctx.boost, ratios);
+        return DFITermsOf<M>(ctx.memory.Allocator(), ctx.boost, ratios);
       });
   });
 }

@@ -145,7 +145,7 @@ std::vector<Doc> ScorePruneTestCase::Collect(const tests::Reader& index,
 
   for (size_t left = limit, segment_id = 0;
        [[maybe_unused]] const auto& segment : index) {
-    irs::ColumnArgsFetcher fetcher;
+    irs::ColumnArgsFetcher fetcher{TestAlloc()};
     auto docs = query.ExecuteScored(segment_id, fetcher);
     EXPECT_NE(nullptr, docs);
 

@@ -41,7 +41,7 @@
 
 namespace irs {
 
-using ExpandedTerms = std::vector<TrackedVector<TrackedBstring>>;
+using ExpandedTerms = TrackedVector<TrackedVector<TrackedBstring>>;
 
 struct PhraseWordStat {
   uint64_t docs = 0;
@@ -50,11 +50,12 @@ struct PhraseWordStat {
 
 bool IsStandalone(const ByPhraseOptions& phrase) noexcept;
 bool HasPatternParts(const ByPhraseOptions& phrase) noexcept;
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const TermReader& reader);
-std::vector<PhraseWordStat> PhraseWordStats(
-  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
-  field_id field, DictRef dict);
+TrackedVector<PhraseWordStat> PhraseWordStats(TrackedAllocator<> alloc,
+                                              const ByPhraseOptions& phrase,
+                                              const TermReader& reader);
+TrackedVector<PhraseWordStat> PhraseWordStats(
+  TrackedAllocator<> alloc, const ByPhraseOptions& phrase,
+  std::span<const SegmentView> segments, field_id field, DictRef dict);
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;
@@ -74,8 +75,8 @@ struct CompiledPhrase {
 
   struct Slop {
     PosAttr::value_t max = 0;
-    std::vector<int64_t> offsets;
-    std::vector<detail::slop::GroupPair> pairs;
+    TrackedVector<int64_t> offsets;
+    TrackedVector<detail::slop::GroupPair> pairs;
   };
 
   struct Anchor {
@@ -90,7 +91,7 @@ struct CompiledPhrase {
       uint64_t bit = 0;
     };
 
-    std::vector<Extra> extras;
+    TrackedVector<Extra> extras;
     uint64_t wild = 0;
     uint64_t last = 0;
   };
@@ -102,13 +103,13 @@ struct CompiledPhrase {
   CompiledPhrase(CompiledPhrase&&) = delete;
   CompiledPhrase& operator=(CompiledPhrase&&) = delete;
 
-  std::vector<Slot> slots;
+  TrackedVector<Slot> slots;
   TrackedVector<TrackedBstring> terms;
   Slop slop;
   analysis::dict::StringMap<std::string_view, Accept,
                             containers::TrackedFlatHashMap>
     accept;
-  std::vector<uint32_t> pattern_slots;
+  TrackedVector<uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
   std::optional<Automaton> automaton;
 };

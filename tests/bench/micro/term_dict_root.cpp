@@ -46,6 +46,8 @@
 #include <string_view>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 using irs::bstring;
@@ -409,7 +411,7 @@ void Patterns(benchmark::State& state, const std::string& base) {
   size_t terms = 0;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, TestAlloc());
       while (it->next()) {
         ++terms;
       }
@@ -461,8 +463,8 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   size_t terms = 0;
   for (auto _ : state) {
     for (size_t i = 0; i != targets.size(); ++i) {
-      auto it = dfas[i] ? data.field->iterator(*dfas[i])
-                        : data.field->iterator(*fuzzy[i]);
+      auto it = dfas[i] ? data.field->iterator(*dfas[i], TestAlloc())
+                        : data.field->iterator(*fuzzy[i], TestAlloc());
       while (it->next()) {
         ++terms;
       }
@@ -490,7 +492,7 @@ void Wildcards(benchmark::State& state, const std::string& base,
   size_t terms = 0;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, TestAlloc());
       while (it->next()) {
         ++terms;
       }

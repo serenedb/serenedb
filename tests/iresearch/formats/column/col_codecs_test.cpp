@@ -559,6 +559,31 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   }
 }
 
+TEST(ScanDictionaryTest, EntriesAndHeapAreChargedUntilTheLastReference) {
+  constexpr duckdb::idx_t kEntries = 1024;
+  constexpr duckdb::idx_t kHeap = duckdb::idx_t{1} << 20;
+  const auto base = TrackedMemory();
+  {
+    duckdb::Vector emitted{duckdb::LogicalType::VARCHAR, nullptr};
+    {
+      const auto dictionary =
+        irs::codecs::ScanDictionary(duckdb::LogicalType::VARCHAR, kEntries);
+      EXPECT_EQ(kEntries, dictionary->data.size());
+      EXPECT_LE(
+        base + static_cast<int64_t>(kEntries * sizeof(duckdb::string_t)),
+        TrackedMemory());
+      duckdb::StringVector::GetStringAllocator(dictionary->data)
+        .Allocate(kHeap);
+      EXPECT_LE(base + static_cast<int64_t>(kHeap), TrackedMemory());
+      emitted.Dictionary(dictionary,
+                         *duckdb::FlatVector::IncrementalSelectionVector(),
+                         kEntries);
+    }
+    EXPECT_LE(base + static_cast<int64_t>(kHeap), TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(FsstEncoderTest, BatchesEncodeLikeSingleStrings) {
   constexpr std::array<std::string_view, 8> kWords{
     "https://", "example.org/", "users/", "profile?",

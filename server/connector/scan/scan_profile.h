@@ -27,6 +27,7 @@
 #include <duckdb/main/profiler/profiling_node.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,8 +50,9 @@ class ScanProfile {
  public:
   using Info = duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>;
 
-  ScanProfile(irs::FilterTree filter, ScanChecks checks,
-              std::string lookup_source, bool nested, uint64_t snapshot_ticks);
+  ScanProfile(irs::TrackedAllocator<> account, irs::FilterTree filter,
+              ScanChecks checks, std::string lookup_source, bool nested,
+              uint64_t snapshot_ticks);
 
   irs::QueryProfile& Query() noexcept { return _query; }
 

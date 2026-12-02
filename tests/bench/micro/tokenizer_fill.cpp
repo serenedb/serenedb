@@ -770,7 +770,9 @@ class BenchSink final : public TokenConsumer, public StoreSink {
     consumed += batch.count;
   }
 
-  TokenSink writer;
+  LocalBudget budget;
+  duckdb::Allocator allocator = DuckAllocator(TrackedAllocator<>{budget});
+  TokenSink writer{allocator};
   size_t consumed = 0;
 };
 
@@ -873,7 +875,9 @@ void BM_FillResolve(benchmark::State& state, Factory make, CorpusFn corpus_fn) {
     }
     TermDictionary& dict;
     size_t& c;
-    TokenSink writer;
+    LocalBudget budget;
+    duckdb::Allocator allocator = DuckAllocator(TrackedAllocator<>{budget});
+    TokenSink writer{allocator};
   } sink{dict, consumed};
   for (auto _ : state) {
     for (const auto& v : values) {

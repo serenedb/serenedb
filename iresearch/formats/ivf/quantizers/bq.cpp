@@ -176,10 +176,10 @@ struct BqLloyd {
   std::array<float, 3> means{};
 };
 
-BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
+BqLloyd BqLloydCuts(TrackedVector<float>& col, uint32_t levels) {
   std::sort(col.begin(), col.end());
   const size_t n = col.size();
-  std::vector<double> prefix(n + 1, 0.0);
+  TrackedVector<double> prefix(n + 1, 0.0, col.get_allocator());
   for (size_t i = 0; i < n; ++i) {
     prefix[i + 1] = prefix[i] + col[i];
   }
@@ -219,8 +219,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
   return out;
 }
 
-void BqFitQueryLevels(uint32_t levels, std::vector<int8_t>& q0,
-                      std::vector<int8_t>& q1) noexcept {
+void BqFitQueryLevels(uint32_t levels, TrackedVector<int8_t>& q0,
+                      TrackedVector<int8_t>& q1) noexcept {
   SDB_ASSERT(levels >= 2 && levels <= kBqMaxQueryLevels);
   std::array<uint32_t, kBqQueryBins> count{};
   for (const int8_t v : q0) {
@@ -343,12 +343,16 @@ template<VectorMetric M>
 class BinaryQuantizerWriter final : public QuantizerWriter {
  public:
   BinaryQuantizerWriter(uint32_t d, uint32_t bits, bool half,
-                        uint32_t query_bits)
+                        uint32_t query_bits, TrackedAllocator<> alloc)
     : _lay{MakeBqLayout(d, bits, half)},
       _query_bits{query_bits == 0 ? kBQDefaultQueryBits : query_bits},
-      _model(kBqModelFloats * size_t{d}, 0.f),
-      _sum(d, 0.0),
-      _sum2(d, 0.0) {}
+      _model(kBqModelFloats * size_t{d}, 0.f, alloc),
+      _sum(d, 0.0, alloc),
+      _sum2(d, 0.0, alloc),
+      _sample{alloc},
+      _cell_count{alloc},
+      _cell_sum{alloc},
+      _row{alloc} {}
 
   size_t TrainSamples(size_t /*rows*/) const noexcept final {
     return kTrainStreaming;
@@ -435,7 +439,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   TrackedUniquePtr<QuantizerWriter> CloneForEncode(
     TrackedAllocator<> alloc) const final {
     auto out = MakeTrackedUnique<BinaryQuantizerWriter>(
-      alloc, _lay.d, _lay.bits, _lay.half, _query_bits);
+      alloc, _lay.d, _lay.bits, _lay.half, _query_bits, alloc);
     out->_model = _model;
     out->_ready = true;
     return out;
@@ -477,8 +481,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     }
     const size_t d = _lay.d;
     const double inv = 1.0 / static_cast<double>(_count);
-    std::vector<float> mean(d);
-    std::vector<float> sd(d);
+    TrackedVector<float> mean(d, _model.get_allocator());
+    TrackedVector<float> sd(d, _model.get_allocator());
     for (size_t i = 0; i < d; ++i) {
       const double m = _sum[i] * inv;
       mean[i] = static_cast<float>(m);
@@ -496,7 +500,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     float* base = _model.data() + kBqBase * d;
     float* step0 = _model.data() + kBqStep0 * d;
     float* step1 = _model.data() + kBqStep1 * d;
-    std::vector<float> col(rows);
+    TrackedVector<float> col(rows, _model.get_allocator());
     for (size_t i = 0; i < d; ++i) {
       for (size_t r = 0; r < rows; ++r) {
         col[r] = _sample[r * d + i];
@@ -518,24 +522,26 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   BqLayout _lay;
   uint32_t _query_bits;
-  std::vector<float> _model;
-  std::vector<double> _sum;
-  std::vector<double> _sum2;
+  TrackedVector<float> _model;
+  TrackedVector<double> _sum;
+  TrackedVector<double> _sum2;
   uint64_t _count = 0;
-  std::vector<float> _sample;
+  TrackedVector<float> _sample;
   uint64_t _seen = 0;
   pcg32 _rng{kBqSampleSeed};
   bool _ready = false;
   bool _normalized = true;
-  std::vector<double> _cell_count;
-  std::vector<double> _cell_sum;
-  std::vector<uint8_t> _row;
+  TrackedVector<double> _cell_count;
+  TrackedVector<double> _cell_sum;
+  TrackedVector<uint8_t> _row;
 };
 
 template<VectorMetric M>
 class BinaryQuantizerStats final : public QuantizerStats {
  public:
-  BinaryQuantizerStats(uint32_t d, std::span<const byte_type> stats) {
+  BinaryQuantizerStats(uint32_t d, std::span<const byte_type> stats,
+                       TrackedAllocator<> alloc)
+    : _budget{alloc}, _model{TrackedAllocator<>{_budget}} {
     const auto hdr = ReadPodHeader<BqStatsHeader>(stats);
     SDB_ASSERT(hdr.layout == kBqLayout);
     SDB_ASSERT(hdr.d == d);
@@ -554,13 +560,13 @@ class BinaryQuantizerStats final : public QuantizerStats {
   }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   std::shared_ptr<const QuantizerCodebook> MakeBuildCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   std::shared_ptr<const QuantizerCodebook> MakeRangeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   const BqLayout& Layout() const noexcept { return _lay; }
   uint32_t QueryBits() const noexcept { return _query_bits; }
@@ -570,23 +576,36 @@ class BinaryQuantizerStats final : public QuantizerStats {
   }
 
  private:
+  LocalBudget _budget;
   BqLayout _lay;
   uint32_t _query_bits = kBQDefaultQueryBits;
   bool _normalized = false;
-  std::vector<float> _model;
+  TrackedVector<float> _model;
 };
 
 template<VectorMetric M>
 class BinaryQuantizerCodebook final : public QuantizerCodebook {
  public:
-  BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
+  BinaryQuantizerCodebook(TrackedAllocator<> account,
+                          std::shared_ptr<const BinaryQuantizerStats<M>> stats,
                           std::span<const float> query)
-    : BinaryQuantizerCodebook{stats, query, stats->QueryBits(), false} {}
+    : BinaryQuantizerCodebook{account, stats, query, stats->QueryBits(),
+                              false} {}
 
-  BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
+  BinaryQuantizerCodebook(TrackedAllocator<> account,
+                          std::shared_ptr<const BinaryQuantizerStats<M>> stats,
                           std::span<const float> query, uint32_t query_bits,
                           bool symmetric)
-    : _stats{std::move(stats)}, _query_bits{query_bits}, _symmetric{symmetric} {
+    : _budget{account},
+      _stats{std::move(stats)},
+      _query_bits{query_bits},
+      _symmetric{symmetric},
+      _query{TrackedAllocator<>{_budget}},
+      _w0{TrackedAllocator<>{_budget}},
+      _w1{TrackedAllocator<>{_budget}},
+      _bits{TrackedAllocator<>{_budget}},
+      _q0{TrackedAllocator<>{_budget}},
+      _q1{TrackedAllocator<>{_budget}} {
     const BqLayout& lay = _stats->Layout();
     if (Binary()) {
       _bits.resize(lay.record_size);
@@ -652,7 +671,8 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
-  QuantizerReader::ptr MakeReader(PlanMemory* plan) const final;
+  QuantizerReader::ptr MakeReader(TrackedAllocator<> alloc,
+                                  PlanMemory* plan) const final;
 
   const std::shared_ptr<const BinaryQuantizerStats<M>>& StatsPtr()
     const noexcept {
@@ -694,7 +714,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   static void Quantize(std::span<const float> w, float scale,
-                       std::vector<int8_t>& q) noexcept {
+                       TrackedVector<int8_t>& q) noexcept {
     constexpr int64_t kTop = kBqQueryTop;
     for (size_t k = 0; k < w.size(); ++k) {
       q[k] = static_cast<int8_t>(
@@ -702,15 +722,16 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
     }
   }
 
+  LocalBudget _budget;
   std::shared_ptr<const BinaryQuantizerStats<M>> _stats;
   uint32_t _query_bits;
   bool _symmetric;
-  std::vector<float> _query;
-  std::vector<float> _w0;
-  std::vector<float> _w1;
-  std::vector<uint8_t> _bits;
-  std::vector<int8_t> _q0;
-  std::vector<int8_t> _q1;
+  TrackedVector<float> _query;
+  TrackedVector<float> _w0;
+  TrackedVector<float> _w1;
+  TrackedVector<uint8_t> _bits;
+  TrackedVector<int8_t> _q0;
+  TrackedVector<int8_t> _q1;
   float _bias = 0.f;
   float _inv_scale = 0.f;
 };
@@ -718,9 +739,12 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 template<VectorMetric M>
 class BinaryQuantizerReader : public QuantizerReader {
  public:
-  explicit BinaryQuantizerReader(
-    std::shared_ptr<const BinaryQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)}, _cur{_cb.get()}, _lay{_cb->Stats().Layout()} {}
+  BinaryQuantizerReader(TrackedAllocator<> alloc,
+                        std::shared_ptr<const BinaryQuantizerCodebook<M>> cb)
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
+      _cur{_cb.get()},
+      _lay{_cb->Stats().Layout()} {}
 
   PayloadBlockSetting BlockSetting() const noexcept final {
     return {.group_size = 1, .record_size = _lay.record_size};
@@ -783,8 +807,9 @@ class BinaryQuantizerReader : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     if (!_own) {
-      _own = std::make_unique<BinaryQuantizerCodebook<M>>(
-        _cb->StatsPtr(), query, _cb->QueryBits(), _cb->Symmetric());
+      _own = MakeTrackedUnique<BinaryQuantizerCodebook<M>>(
+        Allocator(), Allocator(), _cb->StatsPtr(), query, _cb->QueryBits(),
+        _cb->Symmetric());
       _cur = _own.get();
     } else {
       _own->Rekey(query);
@@ -838,8 +863,8 @@ class BinaryQuantizerReader : public QuantizerReader {
     const BinaryQuantizerCodebook<M>* est = _cur;
     if (_cur->Binary()) {
       if (!_fine) {
-        _fine = std::make_unique<BinaryQuantizerCodebook<M>>(
-          _cb->StatsPtr(), _cur->Query(), 8U, false);
+        _fine = MakeTrackedUnique<BinaryQuantizerCodebook<M>>(
+          Allocator(), Allocator(), _cb->StatsPtr(), _cur->Query(), 8U, false);
       } else {
         _fine->Rekey(_cur->Query());
       }
@@ -873,8 +898,8 @@ class BinaryQuantizerReader : public QuantizerReader {
 
   std::shared_ptr<const BinaryQuantizerCodebook<M>> _cb;
   const BinaryQuantizerCodebook<M>* _cur;
-  std::unique_ptr<BinaryQuantizerCodebook<M>> _own;
-  std::unique_ptr<BinaryQuantizerCodebook<M>> _fine;
+  TrackedUniquePtr<BinaryQuantizerCodebook<M>> _own;
+  TrackedUniquePtr<BinaryQuantizerCodebook<M>> _fine;
   BqLayout _lay;
   float _error_slope = 0.f;
   float _error_var = 0.f;
@@ -883,30 +908,34 @@ class BinaryQuantizerReader : public QuantizerReader {
 
 template<VectorMetric M>
 QuantizerReader::ptr BinaryQuantizerCodebook<M>::MakeReader(
-  PlanMemory* plan) const {
+  TrackedAllocator<> alloc, PlanMemory* plan) const {
   return MakeReaderT<BinaryQuantizerCodebook<M>, BinaryQuantizerReader<M>>(
-    this, plan);
+    this, alloc, plan);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook> BinaryQuantizerStats<M>::MakeCodebook(
-  std::span<const float> query) const {
+  TrackedAllocator<> alloc, std::span<const float> query) const {
   return MakeCodebookT<BinaryQuantizerStats<M>, BinaryQuantizerCodebook<M>>(
-    this, query);
+    this, alloc, query);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
-BinaryQuantizerStats<M>::MakeBuildCodebook(std::span<const float> query) const {
+BinaryQuantizerStats<M>::MakeBuildCodebook(TrackedAllocator<> alloc,
+                                           std::span<const float> query) const {
   return std::make_shared<const BinaryQuantizerCodebook<M>>(
+    alloc,
     std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
     query, 1U, true);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
-BinaryQuantizerStats<M>::MakeRangeCodebook(std::span<const float> query) const {
+BinaryQuantizerStats<M>::MakeRangeCodebook(TrackedAllocator<> alloc,
+                                           std::span<const float> query) const {
   return std::make_shared<const BinaryQuantizerCodebook<M>>(
+    alloc,
     std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
     query, _query_bits == 1 ? 8U : _query_bits, false);
 }
@@ -923,8 +952,9 @@ TrackedUniquePtr<QuantizerWriter> MakeBinaryWriter(TrackedAllocator<> alloc,
 }
 
 std::shared_ptr<const QuantizerStats> MakeBinaryStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> stats) {
-  return MakeStatsWithMetric<BinaryQuantizerStats>(metric, d, stats);
+  VectorMetric metric, uint32_t d, std::span<const byte_type> stats,
+  TrackedAllocator<> alloc) {
+  return MakeStatsWithMetric<BinaryQuantizerStats>(metric, d, stats, alloc);
 }
 
 }  // namespace irs::quantizers

@@ -35,6 +35,7 @@
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -42,11 +43,19 @@ inline constexpr size_t kLabels = 256;
 inline constexpr size_t kMinInfix = 3;
 inline constexpr size_t kMaxInfix = 32;
 
+using TrackedKeyBuffer =
+  containers::SmallVector<byte_type, kInlineKey, TrackedAllocator<byte_type>>;
+
 class SuffixFilter {
  public:
-  SuffixFilter(std::span<const bstring> required,
-               std::span<const RegexpAcceptor::ExemptKey> exempt)
-    : _required{required}, _exempt{exempt} {
+  SuffixFilter(std::span<const TrackedBstring> required,
+               std::span<const RegexpAcceptor::ExemptKey> exempt,
+               TrackedAllocator<> alloc)
+    : _required{required},
+      _exempt{exempt},
+      _words{alloc},
+      _decoded{alloc},
+      _tail{alloc} {
     SDB_ASSERT(!required.empty());
     SDB_ASSERT(required.size() <= std::numeric_limits<uint8_t>::max());
     _words.reserve(required.size());
@@ -271,21 +280,26 @@ class SuffixFilter {
                          : key == bytes_view{exempt.key};
   }
 
-  std::span<const bstring> _required;
+  std::span<const TrackedBstring> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
-  std::vector<uint64_t> _words;
+  TrackedVector<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
-  KeyBuffer _decoded;
-  KeyBuffer _tail;
+  TrackedKeyBuffer _decoded;
+  TrackedKeyBuffer _tail;
   size_t _longest = 0;
   bool _coded = false;
 };
 
 class InfixFilter {
  public:
-  explicit InfixFilter(bytes_view infix)
-    : _infix{infix}, _finder{ViewCast<char>(infix)} {
+  InfixFilter(bytes_view infix, TrackedAllocator<> alloc)
+    : _hits{alloc},
+      _prefix_hits{alloc},
+      _spans{alloc},
+      _decoded{alloc},
+      _infix{infix},
+      _finder{ViewCast<char>(infix)} {
     SDB_ASSERT(infix.size() >= kMinInfix && infix.size() <= kMaxInfix);
     BuildLiterals();
   }
@@ -802,12 +816,12 @@ class InfixFilter {
   bool _coded = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
-  std::vector<uint32_t> _hits;
-  std::vector<uint32_t> _prefix_hits;
+  TrackedVector<uint32_t> _hits;
+  TrackedVector<uint32_t> _prefix_hits;
   bool _prefix_holds = false;
-  std::vector<HitSpan> _spans;
+  TrackedVector<HitSpan> _spans;
   ByteSet _anchors;
-  bstring _decoded;
+  TrackedBstring _decoded;
   bytes_view _infix;
   re2::LiteralFinder _finder;
   std::array<uint64_t, kLabels> _literals{};
@@ -816,13 +830,13 @@ class InfixFilter {
 
 class KeyFilter {
  public:
-  KeyFilter(std::span<const bstring> required,
-            std::span<const RegexpAcceptor::ExemptKey> exempt,
-            bytes_view infix) {
+  KeyFilter(std::span<const TrackedBstring> required,
+            std::span<const RegexpAcceptor::ExemptKey> exempt, bytes_view infix,
+            TrackedAllocator<> alloc) {
     if (!required.empty()) {
-      _filter.emplace<SuffixFilter>(required, exempt);
+      _filter.emplace<SuffixFilter>(required, exempt, alloc);
     } else if (infix.size() >= kMinInfix && infix.size() <= kMaxInfix) {
-      _filter.emplace<InfixFilter>(infix);
+      _filter.emplace<InfixFilter>(infix, alloc);
     }
   }
 

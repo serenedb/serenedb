@@ -72,7 +72,7 @@ void SyncSegments(std::span<const WrittenSegment> segments);
 
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::vector<std::unique_ptr<ColumnReader>> columns,
+                         std::shared_ptr<const SegmentColumns> columns,
                          SegmentNorms norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,

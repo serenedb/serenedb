@@ -66,8 +66,7 @@ irs::WrittenSegment MakeSegment(
   SDB_ASSERT(live <= docs);
   if (!columns) {
     columns = std::make_unique<const irs::SegmentColumns>(
-      irs::DuckDBEngine::Instance().instance(),
-      std::vector<std::unique_ptr<irs::ColumnReader>>{});
+      irs::DuckDBEngine::Instance().instance(), nullptr, irs::ColFooter{});
   }
   irs::WrittenSegment written{
     .segment = std::make_shared<const irs::Segment>(

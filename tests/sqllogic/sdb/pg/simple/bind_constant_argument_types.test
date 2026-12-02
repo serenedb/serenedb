@@ -1,0 +1,93 @@
+query
+SELECT minhash(['a', 'b', 'c'], '3') = minhash(['a', 'b', 'c'], 3) AS quoted,
+       minhash(['a', 'b', 'c'], 3::smallint) = minhash(['a', 'b', 'c'], 3) AS small,
+       minhash(['a', 'b', 'c'], 3::tinyint) = minhash(['a', 'b', 'c'], 3) AS tiny,
+       minhash(['a', 'b', 'c'], 3::variant) = minhash(['a', 'b', 'c'], 3) AS variant;
+----
+quoted	small	tiny	variant
+t	t	t	t
+
+
+statement error
+SELECT minhash(['a', 'b', 'c'], 'three');
+----
+db error: ERROR: Could not convert string 'three' to INT32
+
+
+statement ok
+CREATE TYPE bcat_fmt AS ENUM ('hex', '!', 'r', 'english_stem', 'MaxWords=5', 'bcat_no_dict');
+
+
+query
+SELECT encode('abc'::bytea, 'hex'::bcat_fmt) AS e;
+----
+e
+616263
+
+
+statement ok
+CREATE FUNCTION bcat_enc(b bytea, f bcat_fmt) RETURNS text LANGUAGE sql AS 'SELECT encode(b, f)';
+
+
+query
+SELECT bcat_enc('abc'::bytea, 'hex') AS e;
+----
+e
+616263
+
+
+query
+SELECT like_escape('a!%', '!'::bcat_fmt) AS l;
+----
+l
+a\\%
+
+
+query
+SELECT acldefault('r'::bcat_fmt, 10) AS a;
+----
+a
+{10=arwdDxtm/10}
+
+
+query
+SELECT ts_highlight('alpha beta gamma delta epsilon zeta eta theta', ARRAY[]::INTEGER[], 'MaxWords=5'::bcat_fmt) AS h;
+----
+h
+alpha beta gamma delta epsilon
+
+
+statement error
+SELECT ts_lexize('english_stem'::bcat_fmt, 'Words');
+----
+db error: ERROR: text search dictionary "english_stem" does not exist
+
+
+statement error
+SELECT ts_offsets('bcat_no_dict'::bcat_fmt, '<p>Hello</p>', 'hello'::TSQUERY);
+----
+db error: ERROR: ts_offsets(): text search dictionary not found: bcat_no_dict
+
+
+query
+SELECT div(10, 3::variant) AS d, substring('abcdef'::bytea, 2, 3::variant) AS s,
+       ('a'::tsquery ^ 2.0::variant)::text AS q;
+----
+d	s	q
+3	\\x626364	('a'::tsquery ^ 2)
+
+
+query
+SELECT date_bin('15 minutes'::variant, TIMESTAMP '2024-01-01 10:07:00', '2024-01-01'::variant) AS b,
+       sdb_md_to_ansi('# Title', 20::variant, false, '') = sdb_md_to_ansi('# Title', 20, false, '') AS md;
+----
+b	md
+2024-01-01 10:00:00	t
+
+
+statement ok
+DROP FUNCTION bcat_enc;
+
+
+statement ok
+DROP TYPE bcat_fmt;

@@ -58,8 +58,9 @@ The conversion between strings _without_ UTC offsets or IANA time zone names and
 The conversion between strings _with_ UTC offsets or time zone names and `WITH TIME ZONE` types is also unambiguous.
 
 When strings _without_ UTC offsets or time zone names are converted to a `WITH TIME ZONE` type, the string is interpreted in the configured time zone.
-When strings with UTC offsets are passed to a `WITHOUT TIME ZONE` type, the offsets or time zone specifications are ignored.
-When strings with time zone names other than `UTC` are passed to a `WITHOUT TIME ZONE` type, an error is thrown.
+When strings with UTC offsets or time zone names are passed to a `WITHOUT TIME ZONE` type, the offsets or time zone names are ignored.
+
+The time of a timestamp can be followed by `AM` or `PM`, as in `2024-01-02 02:30:00 PM`, and the timestamp by `BC` or `AD`, as in `2024-01-02 10:00:00 BC`, read as for [dates](../../sql/data_types/date.md) and [times](../../sql/data_types/time.md).
 
 Finally, when `WITH TIME ZONE` and `WITHOUT TIME ZONE` types are converted to each other via explicit or implicit casts, the translation uses the configured time zone.
 

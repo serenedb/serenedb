@@ -51,6 +51,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
+#include <limits>
 #include <optional>
 
 #include "connector/common.h"
@@ -568,9 +569,37 @@ struct FormatPiece {
   std::string_view literal;
   char type = 0;
   duckdb::idx_t argument = 0;
+  duckdb::idx_t width_argument = 0;
   bool left_align = false;
   int width = 0;
 };
+
+int32_t ParseFormatNumber(std::string_view digits) {
+  int32_t value = 0;
+  if (fast_float::from_chars(digits.data(), digits.data() + digits.size(),
+                             value)
+        .ec != std::errc{}) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("number is out of range"));
+  }
+  return value;
+}
+
+duckdb::idx_t ParseFormatPosition(std::string_view digits) {
+  const auto position = ParseFormatNumber(digits);
+  if (position == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("format specifies argument 0, but arguments are "
+                            "numbered from 1"));
+  }
+  return static_cast<duckdb::idx_t>(position);
+}
+
+[[noreturn]] void ThrowUnterminatedFormat() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("unterminated format() type specifier"),
+                  ERR_HINT("For a single \"%\" use \"%%\"."));
+}
 
 std::vector<FormatPiece> ParseFormat(std::string_view fmt,
                                      duckdb::idx_t arguments) {
@@ -585,59 +614,74 @@ std::vector<FormatPiece> ParseFormat(std::string_view fmt,
     FormatPiece piece{.literal = fmt.substr(literal_start, i - literal_start)};
     ++i;
     if (i >= fmt.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("unterminated format() conversion specifier"));
+      ThrowUnterminatedFormat();
     }
     if (fmt[i] == '%') {
       piece.type = '%';
       ++i;
     } else {
+      const auto skip_digits = [&] {
+        const auto start = i;
+        while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
+          ++i;
+        }
+        return fmt.substr(start, i - start);
+      };
+      const size_t start = i;
       duckdb::idx_t position = 0;
-      bool has_position = false;
-      const size_t digits = i;
-      while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
-        ++i;
-      }
-      if (i < fmt.size() && fmt[i] == '$' && i > digits) {
-        if (fast_float::from_chars(fmt.data() + digits, fmt.data() + i,
-                                   position)
-              .ec != std::errc{}) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                          ERR_MSG("number is out of range"));
-        }
-        if (position == 0) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                          ERR_MSG("format specifies argument 0, but arguments "
-                                  "are numbered from 1"));
-        }
-        has_position = true;
+      if (const auto digits = skip_digits();
+          !digits.empty() && i < fmt.size() && fmt[i] == '$') {
+        position = ParseFormatPosition(digits);
         ++i;
       } else {
-        i = digits;
+        i = start;
       }
-      if (i < fmt.size() && fmt[i] == '-') {
+      while (i < fmt.size() && fmt[i] == '-') {
         piece.left_align = true;
         ++i;
       }
-      while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
-        piece.width = piece.width * 10 + (fmt[i] - '0');
+      bool width_from_argument = false;
+      duckdb::idx_t width_position = 0;
+      if (i < fmt.size() && fmt[i] == '*') {
+        width_from_argument = true;
         ++i;
+        if (const auto digits = skip_digits(); !digits.empty()) {
+          if (i >= fmt.size()) {
+            ThrowUnterminatedFormat();
+          }
+          if (fmt[i] != '$') {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_MSG("width argument position must be ended by \"$\""));
+          }
+          width_position = ParseFormatPosition(digits);
+          ++i;
+        }
+      } else if (const auto digits = skip_digits(); !digits.empty()) {
+        piece.width = ParseFormatNumber(digits);
       }
       if (i >= fmt.size()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unterminated format() conversion specifier"));
+        ThrowUnterminatedFormat();
       }
       piece.type = fmt[i++];
-      if (has_position) {
+      if (piece.type != 's' && piece.type != 'I' && piece.type != 'L') {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("unrecognized format() type specifier \"",
+                  fmt.substr(i - 1, Utf8SequenceLength(piece.type)), "\""),
+          ERR_HINT("For a single \"%\" use \"%%\"."));
+      }
+      if (width_from_argument) {
+        if (width_position) {
+          next_arg = width_position;
+        }
+        piece.width_argument = next_arg++;
+      }
+      if (position) {
         next_arg = position;
       }
       piece.argument = next_arg++;
-      if (piece.type != 's' && piece.type != 'I' && piece.type != 'L') {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unrecognized format() type specifier \"",
-                                std::string_view{&piece.type, 1}, "\""));
-      }
-      if (piece.argument >= arguments) {
+      if (piece.width_argument >= arguments || piece.argument >= arguments) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("too few arguments for format()"));
       }
@@ -695,7 +739,7 @@ duckdb::unique_ptr<duckdb::FunctionData> PgFormatBind(
     }
   }
   if (!data || absl::c_any_of(data->pieces, [](const FormatPiece& piece) {
-        return piece.type == 'I';
+        return piece.type == 'I' || piece.width_argument;
       })) {
     input.GetBoundFunction().SetFallible();
   }
@@ -763,6 +807,20 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     out.clear();
     for (const auto& piece : *pieces) {
       out += piece.literal;
+      auto width = piece.width;
+      auto left_align = piece.left_align;
+      if (piece.width_argument) {
+        const auto value = get_arg(piece.width_argument);
+        width = value ? pg::ParseInt4(*value) : 0;
+        if (width < 0) {
+          if (width == std::numeric_limits<int32_t>::min()) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                            ERR_MSG("number is out of range"));
+          }
+          width = -width;
+          left_align = true;
+        }
+      }
       std::string formatted;
       switch (piece.type) {
         case 0:
@@ -787,14 +845,16 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           break;
       }
 
-      // Apply width
-      if (piece.width > 0 &&
-          formatted.size() < static_cast<size_t>(piece.width)) {
-        auto pad = piece.width - formatted.size();
-        if (piece.left_align) {
-          formatted.append(pad, ' ');
-        } else {
-          formatted.insert(0, pad, ' ');
+      if (width > 0) {
+        if (const auto chars =
+              simdutf::count_utf8(formatted.data(), formatted.size());
+            chars < static_cast<size_t>(width)) {
+          const auto pad = width - chars;
+          if (left_align) {
+            formatted.append(pad, ' ');
+          } else {
+            formatted.insert(0, pad, ' ');
+          }
         }
       }
 

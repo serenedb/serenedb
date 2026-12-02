@@ -1065,7 +1065,9 @@ void RewriteCallInExpr(duckdb::unique_ptr<duckdb::Expression>& expr,
     const auto& name = func.Function().GetName().GetIdentifierName();
     if (const bool explain = name == connector::kExplain;
         explain || IsScorerFunctionName(name)) {
-      if (StrictOverNull(func)) {
+      if (const auto* anchor = AnchorOf(func);
+          StrictOverNull(func) ||
+          (anchor && index.Emptied(anchor->Binding().table_index))) {
         expr = duckdb::make_uniq<duckdb::BoundConstantExpression>(
           duckdb::Value{func.GetReturnType()});
         return;

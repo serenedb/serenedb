@@ -11,6 +11,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 A date specifies a combination of year, month and day. SereneDB follows the SQL standard's lead by counting dates exclusively in the Gregorian calendar, even for years before that calendar was in use. Dates can be created using the `DATE` keyword, where the data must be formatted according to the ISO 8601 format (`YYYY-MM-DD`).
 
+A date followed by `BC` or `(BC)` is a date before the common era: `0001-12-31 BC` is the day before `0001-01-01`. `AD` marks the common era and can be left out. A year 0 with `BC` is an error.
+
 <SqlLogicTest id="sql/data_types/date/example_001" />
 
 ## Special Values

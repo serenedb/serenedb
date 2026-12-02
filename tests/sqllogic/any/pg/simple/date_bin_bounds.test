@@ -1,0 +1,83 @@
+statement error
+SELECT date_bin('1 hour', TIMESTAMP '2020-02-11 15:44:17', '-infinity')
+----
+db error: ERROR: origin out of range
+
+
+statement error
+SELECT date_bin('213503983 days', TIMESTAMP '2020-02-11 15:44:17', TIMESTAMP '2001-01-01')
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT date_bin('1 day', TIMESTAMP '0001-01-01', TIMESTAMP '294000-01-01')
+----
+db error: ERROR: interval out of range
+
+
+query
+SELECT date_bin('1 month', 'infinity'::timestamp, TIMESTAMP '2001-01-01')::text AS a,
+       date_bin('0 hours', '-infinity'::timestamp, TIMESTAMP '2001-01-01')::text AS b;
+----
+a	b
+infinity	-infinity
+
+
+query
+SELECT date_bin('15 minutes', TIMESTAMP '2020-02-11 15:44:17', TIMESTAMP '2001-01-01')::text AS after_origin,
+       date_bin('15 minutes', TIMESTAMP '2000-02-11 15:44:17', TIMESTAMP '2001-01-01')::text AS before_origin;
+----
+after_origin	before_origin
+2020-02-11 15:30:00	2000-02-11 15:30:00
+
+
+statement error
+SELECT date_bin('0 minutes', TIMESTAMP '2020-02-11 15:44:17', TIMESTAMP '2001-01-01')
+----
+db error: ERROR: stride must be greater than zero
+
+
+statement error out of range
+SELECT date_bin('34359738368 microseconds', make_timestamp(-290308, 12, 22, 0, 0, 0), TIMESTAMP '1970-01-01')
+
+
+statement ok
+CREATE TABLE date_bin_rows (id INT, ts TIMESTAMP);
+
+
+statement ok
+INSERT INTO date_bin_rows VALUES (1, '2020-02-11 15:44:17'), (2, '2020-02-12 01:00:00'), (3, '2020-02-13 09:30:00');
+
+
+statement error
+SELECT date_bin('213503983 days', ts, TIMESTAMP '2001-01-01') AS b, count(*) FROM date_bin_rows GROUP BY b
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT count(*) FROM date_bin_rows
+WHERE date_bin('213503983 days', ts, TIMESTAMP '2001-01-01') >= TIMESTAMP '2020-02-12 00:00:00'
+----
+db error: ERROR: interval out of range
+
+
+query
+SELECT date_bin('1 day', ts, TIMESTAMP '2001-01-01')::text AS b, count(*) AS n FROM date_bin_rows GROUP BY b ORDER BY b;
+----
+b	n
+2020-02-11 00:00:00	1
+2020-02-12 00:00:00	1
+2020-02-13 00:00:00	1
+
+
+query
+SELECT count(*) AS n FROM date_bin_rows WHERE date_bin('1 day', ts, TIMESTAMP '2001-01-01') >= TIMESTAMP '2020-02-12 00:00:00';
+----
+n
+2
+
+
+statement ok
+DROP TABLE date_bin_rows

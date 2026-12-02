@@ -83,7 +83,8 @@ def _create_index(server: _Server, tablespace: bool = True) -> None:
         conn.execute(
             "CREATE TEXT SEARCH DICTIONARY words AS "
             "split_by_non_alpha(case := 'lower')")
-        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT)"
+        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                     "WITH (compaction_interval = 0)"
                      + (" TABLESPACE idx" if tablespace else ""))
         conn.execute(CREATE_INDEX)
         conn.execute(

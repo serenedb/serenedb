@@ -34,6 +34,7 @@
 #include <duckdb/catalog/dependency_manager.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/string_util.hpp>
 #include <duckdb/common/types/bit.hpp>
@@ -558,7 +559,6 @@ void SignalBackendFunction(duckdb::DataChunk& args,
 void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
-  absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto values = args.data[1].Values<duckdb::string_t>();
   const auto locals = args.data[2].Values<bool>();
@@ -579,6 +579,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     } else {
       duckdb::PhysicalReset::ResetVariable(context, setting, scope);
     }
+    SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     duckdb::Value current;
     const bool ok = context.TryGetCurrentSetting(setting, current);
     SDB_ASSERT(ok);
@@ -1542,6 +1543,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();
     function.SetRequiresOrderedExecution(true);
+    function.SetParallelUnsafe(true);
     ExtendScalar(loader, "set_config", VOLATILE, nullptr, {function});
   }
 

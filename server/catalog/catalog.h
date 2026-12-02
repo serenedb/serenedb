@@ -212,6 +212,11 @@ class SereneDBCatalog final : public BaseCatalog {
     const duckdb::LogicalType& type) const final;
 
  private:
+  void ChooseTablespace(duckdb::ClientContext& context,
+                        duckdb::CatalogTransaction at, duckdb::CreateInfo& info,
+                        const duckdb::Identifier& requested,
+                        std::string_view refusal);
+
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};
   EntrySet _servers{true, _oids};

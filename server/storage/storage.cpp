@@ -251,9 +251,8 @@ bool Storage::Close() noexcept {
         catalog::ReleaseServerOwner(_layout);
       } else {
         SDB_ERROR(GENERAL,
-                  "the stop did not hand the server over: files a removal "
-                  "left behind or commits after the final checkpoint keep its "
-                  "snapshot from being clean, so ",
+                  "the stop did not hand the server over: files of a dropped "
+                  "table or index could not be removed, so ",
                   catalog::kOwnerFile,
                   " stays and the next start needs this WAL directory");
         closed = false;

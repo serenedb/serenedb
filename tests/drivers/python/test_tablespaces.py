@@ -33,14 +33,14 @@ pytestmark = pytest.mark.skipif(
 
 
 class _Server:
-    def __init__(self, datadir: Path) -> None:
+    def __init__(self, datadir: Path, *args: str) -> None:
         self.reserved = reserve_port()
         self.port = self.reserved.getsockname()[1]
         self.log = datadir.parent / f"serened-{self.port}.log"
         with self.log.open("w") as out:
             self.proc = subprocess.Popen(
                 [SERENED_BIN, str(datadir),
-                 f"--listen=postgres://127.0.0.1:{self.port}"],
+                 f"--listen=postgres://127.0.0.1:{self.port}", *args],
                 stdout=out, stderr=subprocess.STDOUT)
 
     def connect(self, dbname: str = "postgres",
@@ -109,8 +109,8 @@ def _matches(server: _Server) -> list[int]:
     return [row[0] for row in rows]
 
 
-def _refused(datadir: Path) -> str:
-    server = _Server(datadir)
+def _refused(datadir: Path, *args: str) -> str:
+    server = _Server(datadir, *args)
     try:
         assert not server.wait_ready(timeout=30)
         assert server.proc.wait(timeout=30) != 0
@@ -174,7 +174,7 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         again.stop()
 
 
-def test_a_missing_location_of_an_empty_tablespace_only_warns(
+def test_a_missing_location_takes_no_table_until_it_is_back(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     location = tmp_path / "location"
@@ -182,20 +182,77 @@ def test_a_missing_location_of_an_empty_tablespace_only_warns(
     try:
         assert server.wait_ready(), server.output()
         _create_tablespace(server, str(location))
+        with server.connect() as conn:
+            conn.execute("CREATE DATABASE placed TABLESPACE idx")
     finally:
         server.stop()
     shutil.rmtree(location)
+
+    missing = _Server(datadir)
+    try:
+        assert missing.wait_ready(), missing.output()
+        with missing.connect() as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+        with missing.connect("placed") as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE z (a INT)")
+    finally:
+        missing.stop()
+    assert (f"the tablespace location '{location}' does not exist, and no "
+            "table or index can be placed in it" in missing.output()), \
+        missing.output()
+
+    location.mkdir()
+    back = _Server(datadir)
+    try:
+        assert back.wait_ready(), back.output()
+        with back.connect() as conn:
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+            conn.execute("INSERT INTO y VALUES (1)")
+            conn.execute("VACUUM (FLUSH_TABLE) y")
+        with back.connect("placed") as conn:
+            conn.execute("CREATE TABLE z (a INT)")
+            conn.execute("INSERT INTO z VALUES (2)")
+            conn.execute("VACUUM (FLUSH_TABLE) z")
+    finally:
+        back.stop()
+    assert "does not exist" not in back.output(), back.output()
 
     again = _Server(datadir)
     try:
         assert again.wait_ready(), again.output()
         with again.connect() as conn:
-            conn.execute("DROP TABLESPACE idx")
+            assert conn.execute("SELECT a FROM y").fetchall() == [(1,)]
+        with again.connect("placed") as conn:
+            assert conn.execute("SELECT a FROM z").fetchall() == [(2,)]
     finally:
         again.stop()
-    assert (f"the tablespace location '{location}' does not exist and holds "
-            "no table or index" in again.output()), again.output()
-    assert not location.exists()
+
+
+def test_a_tablespace_location_is_never_the_wal_or_temporary_directory(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            for kind, directory in (("the WAL directory", datadir / "wal"),
+                                    ("the temporary directory",
+                                     datadir / "temp")):
+                with pytest.raises(psycopg.Error,
+                                   match=f"is {kind} of this server"):
+                    conn.execute(f"CREATE TABLESPACE w LOCATION '{directory}'")
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+
+    wal = _refused(datadir, f"--wal_directory={location}")
+    assert "names a server and no WAL directory" in wal, wal
+    temp = _refused(datadir, f"--temp_directory={location}")
+    assert (f"the tablespace location '{location}' is also the temporary "
+            "directory of this server" in temp), temp
 
 
 def _files(conn: psycopg.Connection, names: list[str]) -> int:

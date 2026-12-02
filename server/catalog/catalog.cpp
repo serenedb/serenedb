@@ -232,6 +232,22 @@ void SereneDBCatalog::Place(duckdb::CatalogTransaction transaction,
   auto& context = transaction.GetContext();
   auto& cluster = ClusterOf(context);
   const auto at = cluster.GetCatalogTransaction(context);
+  ChooseTablespace(context, at, info, requested, refusal);
+  if (InMemory()) {
+    return;
+  }
+  RequireStoreDir(
+    info.tablespace_oid == 0
+      ? GetDBPath()
+      : StoreDirOf(cluster.TablespaceDirectoryOf(at, info.tablespace_oid)));
+}
+
+void SereneDBCatalog::ChooseTablespace(duckdb::ClientContext& context,
+                                       duckdb::CatalogTransaction at,
+                                       duckdb::CreateInfo& info,
+                                       const duckdb::Identifier& requested,
+                                       std::string_view refusal) {
+  auto& cluster = ClusterOf(context);
   const bool named = !requested.empty();
   duckdb::optional_ptr<duckdb::CatalogEntry> tablespace;
   if (named) {

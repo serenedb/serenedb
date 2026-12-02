@@ -244,26 +244,13 @@ CREATE TABLESPACE loc_lost_again_${__DATABASE__} LOCATION '${__TEST_DIR__}/lost'
 db error: ERROR: tablespace location "<slt:ignore>/lost" is already used by tablespace "<slt:ignore>"
 
 
-statement ok
-CREATE TABLE in_lost (id INT, body TEXT) TABLESPACE loc_lost_${__DATABASE__};
-
-statement ok
-INSERT INTO in_lost VALUES (1, 'lost row');
-
 statement error
-VACUUM (FLUSH_TABLE) in_lost;
+CREATE TABLE in_lost (id INT, body TEXT) TABLESPACE loc_lost_${__DATABASE__};
 ----
-db error: ERROR: Cannot open file "<slt:ignore>/lost/segments/<slt:ignore>": No such file or directory
+db error: ERROR: tablespace location "<slt:ignore>/lost" is missing its directory "<slt:ignore>/lost/segments"
+DETAIL: No table or index can be placed in it.
+HINT: Make sure the location exists, and start the server again: a start creates the directory in it.
 
-
-query
-SELECT id, body FROM in_lost;
-----
-id	body
-1	lost row
-
-statement ok
-DROP TABLE in_lost;
 
 statement ok
 DROP TABLESPACE loc_lost_${__DATABASE__};

@@ -34,6 +34,7 @@
 #include <duckdb/main/database_manager.hpp>
 #include <duckdb/parser/parsed_data/attach_info.hpp>
 #include <duckdb/storage/temporary_file_manager.hpp>
+#include <filesystem>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/store/storage.hpp>
@@ -47,6 +48,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -125,6 +127,12 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
       ? UniqueId::FromBytes(
           std::string_view{owner.content}.substr(UniqueId::kBytes))
       : std::nullopt;
+  if (server && owner.content.size() == UniqueId::kBytes) {
+    SDB_FATAL(STARTUP, "'", owner.path,
+              "' names a server and no WAL directory, as the ", kOwnerFile,
+              " of a tablespace location or a temporary directory does: "
+              "give --wal_directory a directory of its own");
+  }
   if (!server || !wal) {
     SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
   }
@@ -322,9 +330,14 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
       } else {
         bool past = false;
         try {
-          past = Log::HoldsPast(fs, layout.wal, layout.SnapshotPath());
+          past = Log::HoldsPast(fs, layout.wal, *stored, &ChangesNothing);
         } catch (const std::exception& e) {
-          SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and its WAL directory '",
+                    layout.wal,
+                    "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+                    "; to drop what it holds, start with --abandon_wal=",
+                    opened.wal_id.Hex());
         }
         if (past) {
           SDB_FATAL(STARTUP, "the server directory '", layout.directory,
@@ -424,6 +437,20 @@ std::string ServerDirectory::StoreDir() const { return StoreDirOf(directory); }
 
 std::string ServerDirectory::BackupsDir() const {
   return duckdb::FileSystem::JoinPath(directory, kBackupsDir);
+}
+
+std::string_view ServerDirectory::KindOf(const std::string& path) const {
+  if (duckdb::Path::IsRemote(path)) {
+    return {};
+  }
+  std::error_code ec;
+  if (!wal.empty() && std::filesystem::equivalent(path, wal, ec)) {
+    return "the WAL directory";
+  }
+  if (!temp.empty() && std::filesystem::equivalent(path, temp, ec)) {
+    return "the temporary directory";
+  }
+  return {};
 }
 
 void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
@@ -549,12 +576,23 @@ void InitCatalog(const CatalogStart& start) {
     }
     if (!remote && !fs.DirectoryExists(location)) {
       SDB_WARN(STARTUP, "the tablespace location '", location,
-               "' does not exist and holds no table or index: create it or "
-               "drop its tablespace");
+               "' does not exist, and no table or index can be placed in it "
+               "until it does: create it and start the server again");
       continue;
+    }
+    if (const auto kind = layout.KindOf(location); !kind.empty()) {
+      SDB_FATAL(STARTUP, "the tablespace location '", location, "' is also ",
+                kind,
+                " of this server: give --wal_directory and --temp_directory "
+                "directories of their own");
     }
     try {
       ClaimLocation(location);
+      if (!remote) {
+        fs.CreateDirectoryExtended(
+          StoreDirOf(location),
+          {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
+      }
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
     }

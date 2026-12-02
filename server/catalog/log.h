@@ -144,6 +144,7 @@ class Log {
   using Apply =
     absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
   using CatalogPart = absl::FunctionRef<std::span<uint8_t>(std::span<uint8_t>)>;
+  using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
   using Compact = absl::FunctionRef<std::vector<std::vector<uint8_t>>(
     std::span<const std::span<uint8_t>>)>;
 
@@ -166,6 +167,9 @@ class Log {
   struct Head {
     Identity identity;
     bool clean = false;
+    uint64_t number = 0;
+    Lsn begin = 0;
+    Lsn covered = 0;
   };
 
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
@@ -175,7 +179,7 @@ class Log {
   static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
                                       const std::string& snapshot);
   static bool HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
-                        const std::string& snapshot);
+                        const Head& head, Inert inert);
   static std::vector<uint64_t> ReadSegments(duckdb::FileSystem& fs,
                                             const std::string& snapshot);
   static void Read(duckdb::FileSystem& fs, const std::string& dir,

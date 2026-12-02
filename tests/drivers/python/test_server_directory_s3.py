@@ -132,8 +132,10 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
+                conn.execute("CREATE SEQUENCE s")
                 conn.execute("CHECKPOINT")
                 conn.execute("INSERT INTO t VALUES (-1)")
+                issued = conn.execute("SELECT nextval('s')").fetchone()[0]
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
@@ -145,6 +147,7 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
             assert second.wait_ready(), second.output()
             assert _count(second) == 1001
             with second.connect() as conn:
+                assert conn.execute("SELECT nextval('s')").fetchone()[0] > issued
                 conn.execute("INSERT INTO t VALUES (-2)")
         finally:
             second.kill()
@@ -502,9 +505,9 @@ def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(
 
 
 @pytest.mark.faults
-@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("case", ["keep", "drop", "damaged", "idle"])
 def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
-        tmp_path: Path, keep: bool) -> None:
+        tmp_path: Path, case: str) -> None:
     with FakeS3() as fake:
         prefix = f"past-{tmp_path.name}"
         url = f"s3://bucket/{prefix}"
@@ -523,28 +526,55 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
         second = _Server(url, tmp_path / "b", env, "--require_existing")
         try:
             assert second.wait_ready(), second.output()
-            with second.connect() as conn:
-                conn.execute("INSERT INTO t VALUES (2)")
-                conn.execute("CREATE TABLE u (a INT)")
+            if case != "idle":
+                with second.connect() as conn:
+                    conn.execute("INSERT INTO t VALUES (2)")
+                    conn.execute("CREATE TABLE u (a INT)")
         finally:
             assert second.stop() == 0, second.output()
         _, second_wal = _wal_owner(tmp_path / "b")
         assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
         wal = tmp_path / "b" / "wal"
+        if case == "damaged":
+            chunk = min(path for path in wal.iterdir() if path.name != "OWNER")
+            with chunk.open("r+b") as file:
+                file.write(b"\xff" * 8)
         before = {path.name: path.read_bytes() for path in wal.iterdir()}
         fake.delete("bucket", f"{prefix}/OWNER")
+
+        if case == "idle":
+            snapshot = f"{prefix}/snapshot"
+            size = len(fake.objects[("bucket", snapshot)].data)
+            fake.log = []
+            taken = _Server(url, tmp_path / "b", env, "--require_existing")
+            try:
+                assert taken.wait_ready(), taken.output()
+                whole = [entry for entry in fake.log if entry["key"] == snapshot
+                         and entry["range"] in (None, f"bytes=0-{size - 1}")]
+                assert len(whole) == 1, fake.log
+                assert _count(taken) == 1
+            finally:
+                assert taken.stop() == 0, taken.output()
+            assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
+                second_wal
+            return
 
         refused = _Server(url, tmp_path / "b", env, "--require_existing")
         try:
             assert not refused.wait_ready(), refused.output()
         finally:
             assert refused.stop() != 0, refused.output()
-        assert f"the WAL directory '{wal}' holds commits past its snapshot" in \
-            refused.output()
+        if case == "damaged":
+            assert f"its WAL directory '{wal}' can't be read" in \
+                refused.output()
+        else:
+            assert f"the WAL directory '{wal}' holds commits past its " \
+                "snapshot" in refused.output()
         assert f"--abandon_wal={second_wal.hex()}" in refused.output()
         assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
 
+        keep = case == "keep"
         if keep:
             fake.replace("bucket", f"{prefix}/OWNER", second_wal.hex().encode())
             damaged = _Server(url, tmp_path / "b", env, "--require_existing")

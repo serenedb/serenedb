@@ -215,6 +215,20 @@ std::string StoreDirOf(std::string_view tablespace_directory) {
   return duckdb::FileSystem::JoinPath(tablespace_directory, kStoreDir);
 }
 
+void RequireStoreDir(const std::string& store) {
+  if (store.empty() || duckdb::Path::IsRemote(store) ||
+      StorageFileSystem().DirectoryExists(store)) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_FILE),
+    ERR_MSG("tablespace location \"", LocationOf(store),
+            "\" is missing its directory \"", store, "\""),
+    ERR_DETAIL("No table or index can be placed in it."),
+    ERR_HINT("Make sure the location exists, and start the server again: a "
+             "start creates the directory in it."));
+}
+
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
   static const auto gIds = std::make_shared<std::atomic_uint64_t>(0);
   return gIds;

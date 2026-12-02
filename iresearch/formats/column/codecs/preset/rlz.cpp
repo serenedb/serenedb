@@ -346,7 +346,8 @@ class Parser {
       _window{params.window},
       _lazy{params.lazy},
       _optimal{params.optimal},
-      _self{self} {
+      _self{self},
+      _skip{params.skip} {
     if (_self) {
       _selfs.Init(MinMatch(params), params.chain, capacity);
     }
@@ -381,13 +382,15 @@ class Parser {
     }
     size_t pos = 0;
     size_t lit_start = 0;
+    size_t misses = 0;
     while (pos + kMinLen <= end) {
       Insert(pos);
       auto pick = Best(s, end, pos, lit_start, self);
       if (pick.len == 0) {
-        ++pos;
+        pos += 1 + (misses++ >> std::min(_skip, 63U));
         continue;
       }
+      misses = 0;
       for (int step = 0; _lazy && step < 2 && pos + 1 + kMinLen <= end;
            ++step) {
         Insert(pos + 1);
@@ -645,6 +648,7 @@ class Parser {
   bool _lazy;
   bool _optimal;
   bool _self;
+  uint32_t _skip;
   Matcher _selfs;
   std::string _buf;
   std::vector<double> _litsum;

@@ -50,6 +50,8 @@ struct NumberMemo final : State {
   duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
   preset::AutoMemo memo;
   preset::AutoScratch scratch;
+  std::vector<int64_t> values;
+  std::string bytes;
 };
 
 NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
@@ -65,7 +67,9 @@ NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
 
 template<typename T>
 bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
-  std::vector<int64_t> values;
+  auto& memo = MemoOf(codec, data);
+  auto& values = memo.values;
+  values.clear();
   values.reserve(data.rows.count);
   auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
   int64_t last = 0;
@@ -87,8 +91,8 @@ bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
       values.push_back(last);
     }
   }
-  std::string bytes;
-  auto& memo = MemoOf(codec, data);
+  auto& bytes = memo.bytes;
+  bytes.clear();
   memo.scratch.plans.clear();
   preset::EncodeIntsAuto(values, ParamsOf(codec.type), memo.scratch, bytes,
                          nullptr, &memo.memo);

@@ -91,6 +91,7 @@ struct AutoScratch {
   std::vector<uint64_t> rows;
   std::vector<uint64_t> derived;
   std::vector<AutoPlan> plans;
+  std::vector<int64_t> sampled;
 };
 
 struct AutoParams {
@@ -520,6 +521,7 @@ struct RlzParams {
   uint32_t group = 32;
   uint32_t page = 256;
   uint32_t byte_page = 512;
+  uint32_t skip = 63;
   bool raw_literals = false;
   const irs::codecs::text::onpair::Codec* literals = nullptr;
   bool reference_entropy = true;

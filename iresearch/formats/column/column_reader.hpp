@@ -513,6 +513,9 @@ class ColumnReader {
   bool _frame_point_reads = false;
 };
 
+void KeepShared(ColumnReader::ScanState& from,
+                ColumnReader::ScanState& to) noexcept;
+
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
   duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {

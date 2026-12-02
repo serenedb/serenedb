@@ -698,6 +698,9 @@ constexpr double kPatchHeadBytes = 4;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kTrialGap = 0.25;
+constexpr size_t kEstimateChunks = 8;
+constexpr size_t kEstimateChunk = 2048;
+constexpr bool kEstimateSampled = true;
 
 double VarintBytes(uint64_t v) noexcept {
   return v < 0x80 ? 1 : (std::bit_width(v) + 6) / 7;
@@ -2671,6 +2674,25 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                    .est = pick.est,
                    .cost = pick.cost});
     }
+  } else if (kEstimateSampled &&
+             values.size() > kEstimateChunks * kEstimateChunk * 2) {
+    auto& sample = scratch.sampled;
+    sample.clear();
+    const auto step = values.size() / kEstimateChunks;
+    for (size_t k = 0; k < kEstimateChunks; ++k) {
+      const auto from = values.begin() + static_cast<ptrdiff_t>(k * step);
+      sample.insert(sample.end(), from,
+                    from + static_cast<ptrdiff_t>(kEstimateChunk));
+    }
+    c = EstimateAll(sample, params, scratch);
+    const auto scale = static_cast<double>(values.size()) /
+                       static_cast<double>(sample.size());
+    for (auto& x : c) {
+      x.est.bytes *= scale;
+      x.est.ns *= scale;
+      x.cost = params.Cost(x.est, static_cast<double>(values.size()));
+    }
+    std::ranges::stable_sort(c, {}, &Candidate::cost);
   } else {
     c = EstimateAll(values, params, scratch);
     std::ranges::stable_sort(c, {}, &Candidate::cost);

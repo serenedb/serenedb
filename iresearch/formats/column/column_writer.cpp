@@ -804,8 +804,12 @@ duckdb::CompressionType ColumnWriter::ForcedCodec() const {
 }
 
 ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
-  if (!_scan || row < _column->GatherCursor(*_scan)) {
+  if (!_scan) {
     _scan.emplace(_column->InitScan(*_ctx));
+  } else if (row < _column->GatherCursor(*_scan)) {
+    auto fresh = _column->InitScan(*_ctx);
+    KeepShared(*_scan, fresh);
+    _scan.emplace(std::move(fresh));
   }
   if (const uint64_t cur = _column->GatherCursor(*_scan); row > cur) {
     _column->Skip(*_scan, static_cast<duckdb::idx_t>(row - cur));

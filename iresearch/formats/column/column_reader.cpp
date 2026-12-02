@@ -1096,6 +1096,15 @@ void KeepReadahead(const ColumnReader::ScanState& from,
   }
 }
 
+void KeepShared(ColumnReader::ScanState& from,
+                ColumnReader::ScanState& to) noexcept {
+  SDB_ASSERT(from.child_states.size() == to.child_states.size());
+  to.shared_state = std::move(from.shared_state);
+  for (size_t i = 0; i != to.child_states.size(); ++i) {
+    KeepShared(from.child_states[i], to.child_states[i]);
+  }
+}
+
 class ListColumnReader final : public ColumnReader {
  public:
   ListColumnReader(field_id id, duckdb::LogicalType type,
@@ -1205,6 +1214,7 @@ class ListColumnReader final : public ColumnReader {
     if (target < pos) {
       auto fresh = reader.InitScan(s.ctx);
       KeepReadahead(state, fresh);
+      KeepShared(state, fresh);
       s.retired_states.push_back(std::move(state));
       state = std::move(fresh);
       pos = 0;

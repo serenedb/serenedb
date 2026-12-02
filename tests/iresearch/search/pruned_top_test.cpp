@@ -1414,6 +1414,23 @@ TEST_P(PrunedTopTest, prefixes_summing_their_terms) {
   }
 }
 
+TEST_P(PrunedTopTest, prefix_term_stats_outlive_the_collector) {
+  Build();
+  for (const auto merge :
+       {irs::ScoreMergeType::Max, irs::ScoreMergeType::Sum}) {
+    for (const std::string_view prefix : {"si", "m", "h", "pfx"}) {
+      SCOPED_TRACE(absl::StrCat(prefix, " ", magic_enum::enum_name(merge)));
+      irs::ByPrefix filter;
+      *filter.mutable_field_id() = kBodyId;
+      filter.mutable_options()->term =
+        irs::bstring{irs::ViewCast<irs::byte_type>(prefix)};
+      filter.mutable_options()->merge = merge;
+      filter.SetScorer(_ranking);
+      CheckRanking(filter);
+    }
+  }
+}
+
 TEST_P(PrunedTopTest, phrases_bound_candidates_before_reading_dense_terms) {
   Build(PhrasesText);
   for (const auto& parts : std::vector<std::vector<std::string_view>>{

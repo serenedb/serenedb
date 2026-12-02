@@ -28,10 +28,12 @@
 #include <duckdb/common/path.hpp>
 #include <duckdb/main/database.hpp>
 #include <exception>
+#include <filesystem>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include "backup/pg_control.h"
@@ -206,6 +208,16 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   };
   _wal_owner = lock_owner(layout.wal);
   if (!layout.temp.empty()) {
+    create(layout.temp);
+    if (std::error_code ec;
+        std::filesystem::equivalent(layout.wal, layout.temp, ec)) {
+      SDB_FATAL(GENERAL,
+                "the WAL directory and the temporary directory are "
+                "both '",
+                layout.temp,
+                "': give --wal_directory and --temp_directory different "
+                "directories");
+    }
     _temp_owner = lock_owner(layout.temp);
   }
 }
@@ -237,6 +249,14 @@ bool Storage::Close() noexcept {
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
         catalog::ReleaseServerOwner(_layout);
+      } else {
+        SDB_ERROR(GENERAL,
+                  "the stop did not hand the server over: index files no "
+                  "longer in use could not be removed, as the warnings before "
+                  "this one say, so ",
+                  catalog::kOwnerFile,
+                  " stays and the next start needs this WAL directory");
+        closed = false;
       }
     } catch (const std::exception& ex) {
       SDB_ERROR(GENERAL, "the checkpoint of the stop failed: ",

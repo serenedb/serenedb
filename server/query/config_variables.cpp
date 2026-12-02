@@ -529,7 +529,16 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
   std::string zone;
   if (!text.empty() && parsed.ec == std::errc{} &&
       parsed.ptr == text.data() + text.size()) {
-    const auto minutes = std::lround(hours * duckdb::Interval::MINS_PER_HOUR);
+    constexpr double kDay =
+      duckdb::Interval::HOURS_PER_DAY * duckdb::Interval::MINS_PER_HOUR;
+    const double exact = hours * duckdb::Interval::MINS_PER_HOUR;
+    if (!(exact > -kDay && exact < kDay)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"TimeZone\": \"", raw, "\""),
+        ERR_DETAIL("UTC timezone offset is out of range."));
+    }
+    const auto minutes = std::lround(exact);
     zone = absl::StrCat(
       "GMT", duckdb::Time::ToUTCOffset(
                static_cast<int>(minutes / duckdb::Interval::MINS_PER_HOUR),

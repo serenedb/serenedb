@@ -113,6 +113,17 @@ CREATE INDEX vjlk_bad_idx ON vjlk_bad USING inverted (name vjlk_en) INCLUDE (id)
 statement error Failed to cast value to numerical: "abc"
 SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('fox') ORDER BY id;
 
+# A record that no longer parses fails the lookup as it fails a scan, instead of being left out.
+statement ok
+COPY (SELECT ('{"id": 1, "name": "red fox", "qty": 5}' || chr(10) || '{"id": 2, "name": "red fox", "qty": "abc"}' || chr(10) || '{"id": 3, "name": "blue cat", "qty": 7]' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/vjlk_bad.json' (FORMAT BLOB);
+
+statement error Malformed JSON
+SELECT id, qty FROM vjlk_bad_idx WHERE name @@ ts_phrase('cat') ORDER BY id;
+
+statement error Malformed JSON
+SELECT id FROM vjlk_bad WHERE id = 3;
+
 
 statement ok
 DROP VIEW vjlk_bad;

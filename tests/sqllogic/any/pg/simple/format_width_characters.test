@@ -90,6 +90,13 @@ HINT: For a single "%" use "%%".
 
 
 statement error
+SELECT format('|%*', 3)
+----
+db error: ERROR: unterminated format() type specifier
+HINT: For a single "%" use "%%".
+
+
+statement error
 SELECT format('%é', 'x')
 ----
 db error: ERROR: unrecognized format() type specifier "é"

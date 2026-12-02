@@ -42,6 +42,10 @@ statement error (invalid input syntax for type time|time field value out of rang
 SELECT '02:30:00xx'::time
 
 
+statement error (invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:30:00 xm'::timetz
+
+
 query
 SELECT '12:00:00 UTC'::time AS utc, '04:05:06 PST'::time AS pst, '04:05:06 GMT'::time AS gmt, '12:00:00z'::time AS zulu, TIME '12:00:00 UTC' AS literal
 ----

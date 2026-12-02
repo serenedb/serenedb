@@ -81,7 +81,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~6 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -121,7 +121,7 @@ QUERY PLAN
 ╰───────────────────────────┬──────────────────────────╯
 ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
+│ term,                                                │
 │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 │ ~6 rows                                              │
 ╰───────────────────────────┬──────────────────────────╯
@@ -281,7 +281,7 @@ QUERY PLAN
                   ├───────────────────────────────╮            ╰───────────────────────────┬──────────────────────────╯
 ╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ───╮  ╭─ PROJECTION ──────────────┴──────────────────────────╮
 │ Top: 2                            │  │ Index: tl_idx      │  │ Projections:                                         │
-│ Order By: id DESC                 │  │ Lookup: search     │  │ sdb_inverted_index_term$body,                        │
+│ Order By: id DESC                 │  │ Lookup: search     │  │ term,                                                │
 │ ~2 rows                           │  │ Projections: title │  │ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
 ╰─────────────────┬─────────────────╯  │ ~2 rows            │  │ ~6 rows                                              │
 ╭─ IRESEARCH_SCAN ┴─────────────────╮  ╰────────────────────╯  ╰───────────────────────────┬──────────────────────────╯

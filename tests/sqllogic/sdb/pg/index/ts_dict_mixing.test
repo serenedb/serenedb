@@ -69,6 +69,55 @@ SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn FROM mixt_idx
 cnt	mn
 4	amber
 
+query IT
+SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS terms FROM mixt_idx HAVING count(*) > 1
+----
+c	terms
+5	{amber,blue,green,red}
+
+query TT
+SELECT unnest(ts_dict_agg(cat)) AS t1, unnest(ts_dict_agg(cat)) AS t2 FROM mixt_idx ORDER BY t1
+----
+t1	t2
+amber	amber
+blue	blue
+green	green
+red	red
+
+query
+EXPLAIN SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS terms FROM mixt_idx HAVING count(*) > 1
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────────╮
+│ Projections: c, terms                    │
+│ ~1 row                                   │
+╰─────────────────────┬────────────────────╯
+╭─ CROSS_PRODUCT ─────┴────────────────────╮
+╰─────────────────────┬────────────────────╯
+                      ├───────────────────────────────────────╮
+╭─ UNGROUPED_AGGREGATE ────────────────────╮  ╭─ FILTER ──────┴──────────────╮
+│ Aggregates:                              │  │ Expression: count_star() > 1 │
+│ list(#0) FILTER (WHERE #1) Filter: #1    │  │ ~0 rows                      │
+│ ~1 row                                   │  ╰───────────────┬──────────────╯
+╰─────────────────────┬────────────────────╯  ╭─ COLUMN_DATA_SCAN ───────────╮
+╭─ PROJECTION ────────┴────────────────────╮  │ ~1 row                       │
+│ Projections:                             │  ╰──────────────────────────────╯
+│ sdb_inverted_index_term$cat,             │
+│ sdb_inverted_index_term$cat IS NOT NULL  │
+│ ~2 rows                                  │
+╰─────────────────────┬────────────────────╯
+╭─ HASH_GROUP_BY ─────┴────────────────────╮
+│ Groups: #0                               │
+│ ~2 rows                                  │
+╰─────────────────────┬────────────────────╯
+╭─ IRESEARCH_SCAN ────┴────────────────────╮
+│ Index: mixt_idx                          │
+│ Lookup: search                           │
+│ TsDict: cat                              │
+│ Projections: sdb_inverted_index_term$cat │
+│ ~4 rows                                  │
+╰──────────────────────────────────────────╯
+
 query TT
 SELECT min(cat) AS mn, max(cat) AS mx FROM mixt_idx
 ----

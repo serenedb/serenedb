@@ -332,27 +332,6 @@ inline bool IsNativeCopyFormat(CopyFormat format) {
          format == CopyFormat::Csv;
 }
 
-inline bool ScansCopyStream(const duckdb::CopyInfo& info) {
-  if (info.format != "csv" && info.format != "text" && info.format != "json" &&
-      info.format != "avro" && info.format != "binary") {
-    return false;
-  }
-  for (const auto& [name, values] : info.options) {
-    if (values.empty() || values.back().IsNull()) {
-      continue;
-    }
-    const auto value = absl::AsciiStrToLower(values.back().ToString());
-    if (name == "compression" && value != "none" && value != "uncompressed" &&
-        value != "auto" && value != "auto_detect") {
-      return false;
-    }
-    if (name == "encoding" && value != "utf-8" && value != "utf8") {
-      return false;
-    }
-  }
-  return true;
-}
-
 duckdb::CopyFormat NativeCopyFormat(CopyFormat format) {
   SDB_ASSERT(IsNativeCopyFormat(format));
   if (format == CopyFormat::Binary) {
@@ -1539,20 +1518,15 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
         static_cast<int16_t>(table->GetColumns().LogicalColumnCount());
     }
   }
-  const bool scans_stream = ScansCopyStream(*bound_info);
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
-                      (scans_stream || format == CopyFormat::Binary
-                         ? sdb::pg::kCopyStreamBatchesPerThread
-                         : sdb::pg::kCopyBatchesPerThread);
+                      sdb::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   sdb::pg::CopyInBatches batches{window};
   batches.OnStarve([this] { _copy_gate.Kick(); });
   batches.UsePool(&this->_recv_chunks);
   _connection_ctx->SetSideChannel(&batches);
   std::optional<sdb::pg::CopyInStreamOffer> stream;
-  if (scans_stream) {
-    stream.emplace(*_connection_ctx, copy_info.file_path, batches, window);
-  }
+  stream.emplace(*_connection_ctx, copy_info.file_path, batches, window);
   _feeder_done.store(false, std::memory_order_relaxed);
   _copy_route.store(true, std::memory_order_release);
   WriteCopyInResponse(this->_send, IsBinaryWireFormat(format), copy_columns);

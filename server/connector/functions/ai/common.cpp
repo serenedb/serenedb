@@ -30,7 +30,6 @@
 #include <chrono>
 #include <duckdb/catalog/catalog_transaction.hpp>
 #include <duckdb/common/types/value.hpp>
-#include <duckdb/execution/expression_executor.hpp>
 #include <duckdb/execution/expression_executor_state.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
@@ -615,27 +614,26 @@ void ThrowBadReply(std::string_view fn, std::string_view problem,
   ThrowRowError(absl::StrCat(fn, ": ", problem, ": ", ReadableText(reply)));
 }
 
-std::optional<duckdb::Value> FoldArgument(duckdb::ClientContext& context,
-                                          duckdb::Expression& expr,
-                                          std::string_view fn,
-                                          std::string_view arg) {
+std::optional<duckdb::Value> FoldArgument(
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
+  std::string_view fn, std::string_view arg) {
+  const auto& expr = *input.GetArguments()[index];
   if (expr.HasParameter() || !expr.IsFoldable()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
   }
-  auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+  auto value = input.GetConstant(index);
   if (value.IsNull()) {
     return std::nullopt;
   }
   return value;
 }
 
-std::optional<std::string> FoldString(duckdb::ClientContext& context,
-                                      duckdb::Expression& expr,
-                                      std::string_view fn,
+std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
+                                      duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg) {
-  auto value = FoldArgument(context, expr, fn, arg);
+  auto value = FoldArgument(input, index, fn, arg);
   if (!value) {
     return std::nullopt;
   }

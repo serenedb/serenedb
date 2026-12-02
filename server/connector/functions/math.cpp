@@ -429,26 +429,20 @@ bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
 duckdb::unique_ptr<duckdb::FunctionData> BindDateBin(
   duckdb::BindScalarFunctionInput& input) {
   const auto stride = input.TryGetConstant(0);
-  const auto interval =
-    stride ? stride->DefaultTryCastAs(duckdb::LogicalType::INTERVAL)
-           : std::optional<duckdb::Value>{};
   const auto origin = input.TryGetConstant(2);
-  const auto start =
-    origin ? origin->DefaultTryCastAs(duckdb::LogicalType::TIMESTAMP)
-           : std::optional<duckdb::Value>{};
   const auto valid_stride = [&] {
-    if (interval->IsNull()) {
+    if (stride->IsNull()) {
       return true;
     }
-    const auto value = interval->GetValue<duckdb::interval_t>();
+    const auto value = stride->GetValue<duckdb::interval_t>();
     int64_t micros = 0;
     return value.months == 0 && TryStrideMicros(value, micros) && micros > 0;
   };
   const auto valid_origin = [&] {
-    return start->IsNull() ||
-           duckdb::Value::IsFinite(start->GetValue<duckdb::timestamp_t>());
+    return origin->IsNull() ||
+           duckdb::Value::IsFinite(origin->GetValue<duckdb::timestamp_t>());
   };
-  if (!interval || !start || !valid_stride() || !valid_origin()) {
+  if (!stride || !origin || !valid_stride() || !valid_origin()) {
     input.GetBoundFunction().SetFallible();
   }
   return nullptr;

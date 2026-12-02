@@ -324,16 +324,14 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
 
 duckdb::unique_ptr<duckdb::FunctionData> TextBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
   const auto& spec = FindSpec(fn.GetName().GetIdentifierName());
-  auto& args = input.GetArguments();
   size_t index = spec.second_type == Second::None ? 1 : 2;
 
   std::optional<duckdb::Value> second;
   if (spec.second_type != Second::None) {
-    second = FoldArgument(context, *args[spec.input_second ? 0 : 1], spec.name,
-                          spec.second);
+    second =
+      FoldArgument(input, spec.input_second ? 0 : 1, spec.name, spec.second);
     if (!second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -342,13 +340,13 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
   }
   std::optional<std::string> option;
   if (!spec.option.empty()) {
-    option = FoldString(context, *args[index++], spec.name, spec.option);
+    option = FoldString(input, index++, spec.name, spec.option);
   }
 
   auto bind = duckdb::make_uniq<TextBindData>();
   bind->spec = &spec;
-  bind->chat = BindChat(context, spec.name, std::span{args}.subspan(index),
-                        spec.temperature, bind->endpoint);
+  bind->chat =
+    BindChat(input, spec.name, index, spec.temperature, bind->endpoint);
 
   auto& system = bind->system;
   switch (spec.kind) {

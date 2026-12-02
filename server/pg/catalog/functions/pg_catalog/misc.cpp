@@ -34,6 +34,7 @@
 #include <duckdb/catalog/dependency_manager.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/operator/comparison_operators.hpp>
 #include <duckdb/common/string_util.hpp>
 #include <duckdb/common/types/bit.hpp>
@@ -579,6 +580,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     } else {
       duckdb::PhysicalReset::ResetVariable(context, setting, scope);
     }
+    SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     duckdb::Value current;
     const bool ok = context.TryGetCurrentSetting(setting, current);
     SDB_ASSERT(ok);

@@ -2244,6 +2244,19 @@ void FinishCsvField(SerializationContext& ctx,
   std::string_view field;
   if (writer.Contiguous(mark)) [[likely]] {
     field = writer.Since(mark);
+    if (!force && !CsvNeedsQuotes(ctx, field)) {
+      return;
+    }
+    const auto extra =
+      duckdb::CsvEscapes(field, ctx.csv_quote, ctx.csv_escape) + 2;
+    if (writer.Room() >= extra) {
+      const auto size = field.size();
+      CheckMessageSize(writer.Written() + extra);
+      static_cast<void>(writer.Alloc(extra));
+      duckdb::CsvQuoteInPlace(const_cast<char*>(writer.Since(mark).data()),
+                              size, ctx.csv_quote, ctx.csv_escape);
+      return;
+    }
   } else {
     ctx.csv_scratch.clear();
     writer.AppendSince(mark, ctx.csv_scratch);

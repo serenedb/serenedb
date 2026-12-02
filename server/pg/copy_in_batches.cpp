@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -333,7 +334,10 @@ void CopyInBatches::WaitForPush(Lock& lock) {
   lock.unlock();
   Starve();
   SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_blocked");
-  signal->Await();
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    signal->Await();
+  }
   lock.lock();
 }
 

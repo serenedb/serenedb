@@ -114,16 +114,27 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
 }
 
 bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
+  Guard guard{_waiters.lock};
+  if (_taken != _pushed || _finished || _aborted || _nudged || _error) {
+    return false;
+  }
+  _waiters.BlockTask(state);
+  ++_parked;
+  return true;
+}
+
+void CopyInBatches::Parked() const {
+  Starve();
+  SDB_PARK_ONCE_ON_FAILURE("pause_copy_take_blocked");
+}
+
+void CopyInBatches::WakeParked() {
+  std::vector<duckdb::InterruptState> waiters;
   {
     Guard guard{_waiters.lock};
-    if (_taken != _pushed || _finished || _aborted || _nudged || _error) {
-      return false;
-    }
-    _waiters.BlockTask(state);
-    ++_parked;
+    waiters = TakeAllWaiters();
   }
-  Starve();
-  return true;
+  Wake(waiters);
 }
 
 void CopyInBatches::Release(message::Chain released) {

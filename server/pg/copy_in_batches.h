@@ -102,6 +102,8 @@ class CopyInBatches {
 
   CopyBatchLease Next();
   bool ParkUntilPush(const duckdb::InterruptState& state);
+  void Parked() const;
+  void WakeParked();
   void Done(uint64_t seq);
 
  private:

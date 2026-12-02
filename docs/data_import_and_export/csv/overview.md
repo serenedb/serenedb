@@ -64,10 +64,12 @@ Below are parameters that can be passed to the [`read_csv` function](#csv-functi
 | `delim`                                                                        | Delimiter character used to separate columns within each line, e.g., `,` `;` `\t`. The delimiter character can be up to 4 bytes, e.g., 🌊, and cannot contain a line break. Alias for `sep`.                                                                                                                                                                                                     | `VARCHAR`                | `,`                                            |
 | `delimiter`                                                                    | Alias for `delim`; only available in the `COPY` statement.                                                                                                                                                                                                                                                                                                      | `VARCHAR`                | `,`                                            |
 | `escape`                                                                       | String used to escape the `quote` character within quoted values. It cannot be a line break.                                                                                                                                                                                                                                                                                               | `VARCHAR`                | `"`                                            |
+| `escape_sequences` | Decode the backslash sequences of PostgreSQL's text format in unquoted values: `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, octal `\ooo`, hex `\xhh`; a backslash before any other character stands for that character. Requires `quote = ''`, `escape = '\'`, a single-byte `delim` and at most one `nullstr`; `nullstr = '\N'` is allowed with it. See [PostgreSQL Text and CSV Files](#postgresql-text-and-csv-files). | `BOOL` | `false` |
 | `encoding`                                                                     | Encoding used by the CSV file. Options are `utf-8`, `utf-16`, `latin-1`. Not available in the `COPY` statement (which always uses `utf-8`).                                                                                                                                                                                                                     | `VARCHAR`                | `utf-8`                                        |
 | `file_row_number`                                                              | Add a `file_row_number` column with the byte offset of the first byte of each row in its file. See [Row Positions](#row-positions).                                                                                                                                                                                                                              | `BOOL`                   | `false`                                        |
 | `filename`                                                                     | Add path of the containing file to each row, as a string column named `filename`. Relative or absolute paths are returned depending on the path or glob pattern provided to `read_csv`, not just filenames. `filename` column is added automatically as a virtual column and this option is only kept for compatibility reasons.                                | `BOOL`                   | `false`                                        |
 | `force_not_null`                                                               | Do not match values in the specified columns against the `NULL` string. In the default case where the `NULL` string is empty, this means that empty values are read as zero-length strings instead of `NULL`s.                                                                                                                                                  | `VARCHAR[]`              | `[]`                                           |
+| `force_null` | Read a quoted value equal to the `NULL` string as `NULL` in the specified columns, even when `allow_quoted_nulls` is `false`. | `VARCHAR[]` | `[]` |
 | `header`                                                                       | First line of each file contains the column names.                                                                                                                                                                                                                                                                                                              | `BOOL`                   | `false`                                        |
 | `hive_partitioning`                                                            | Interpret the path as a [Hive partitioned path](../../data_import_and_export/partitioning/hive_partitioning.md).                                                                                                                                                                                                                                                | `BOOL`                   | (auto-detected)                                |
 | `ignore_errors`                                                                | Ignore any parsing errors encountered.                                                                                                                                                                                                                                                                                                                          | `BOOL`                   | `false`                                        |
@@ -113,6 +115,31 @@ Usage example:
 <SqlLogicTest id="data_import_and_export/csv/overview/example_006" />
 
 The default value for the `auto_type_candidates` option is `['NULL', 'BOOLEAN', 'BIGINT', 'DOUBLE', 'TIME', 'DATE', 'TIMESTAMP', 'VARCHAR']`.
+
+## PostgreSQL Text and CSV Files
+
+`read_csv` reads files in PostgreSQL's text and CSV formats, such as files written by `COPY ... TO` in those formats, with these parameters:
+
+| Parameter | CSV (auto detected) | PostgreSQL CSV | PostgreSQL text |
+| :-- | :-- | :-- | :-- |
+| `delim` | detected | `','` | `E'\t'` |
+| `quote` | detected | `'"'` | `''` |
+| `escape` | detected | `'"'` | `'\'` |
+| `escape_sequences` | `false` | `false` | `true` |
+| `nullstr` | `''` | `''` | `'\N'` |
+| `allow_quoted_nulls` | `true` | `false` | (no quoting) |
+| `force_null`, `force_not_null` | | as needed | |
+| `header`, `columns` | detected | as the file needs | as the file needs |
+
+A PostgreSQL text file:
+
+<SqlLogicTest id="data_import_and_export/csv/overview/example_015" />
+
+A PostgreSQL CSV file where a quoted empty value in `note` reads as `NULL`:
+
+<SqlLogicTest id="data_import_and_export/csv/overview/example_016" />
+
+The end-of-data line `\.`, `DEFAULT` and `HEADER MATCH` belong to `COPY ... FROM` and are not `read_csv` parameters.
 
 ## CSV Functions
 

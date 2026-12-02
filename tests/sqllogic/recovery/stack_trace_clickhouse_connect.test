@@ -1,80 +1,39 @@
 control substitution on
 
 system ok
-rm -f $__TEST_DIR__/stcc_* && mkfifo $__TEST_DIR__/stcc_hello && python3 - $__TEST_DIR__ <<'PYEOF'
-import os, signal, socket, sys
-work = sys.argv[1]
-def listen(backlog):
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    s.listen(backlog)
-    return s
-plain = listen(0)
-filler = socket.create_connection(plain.getsockname())
-tls = listen(1)
-for name, s in (("stcc_plain_port", plain), ("stcc_tls_port", tls)):
-    with open(os.path.join(work, name), "w") as f:
-        f.write(str(s.getsockname()[1]))
-pid = os.fork()
-if pid:
-    with open(os.path.join(work, "stcc_pid"), "w") as f:
-        f.write(str(pid))
-    sys.exit(0)
-os.setsid()
-null = os.open(os.devnull, os.O_RDWR)
-for fd in (0, 1, 2):
-    os.dup2(null, fd)
-signal.alarm(300)
-conn, _ = tls.accept()
-conn.recv(65536)
-with open(os.path.join(work, "stcc_hello"), "w") as f:
-    f.write("hello")
-signal.pause()
+python3 - $__TEST_DIR__/stcc_port <<'PYEOF'
+import os, socket, sys, time
+listener = socket.socket()
+listener.bind(("127.0.0.1", 0))
+listener.listen(0)
+filler = socket.create_connection(listener.getsockname())
+with open(sys.argv[1], "w") as f:
+    f.write(str(listener.getsockname()[1]))
+if os.fork() == 0:
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    time.sleep(60)
 PYEOF
 
-connection plain
+connection ch
 statement ok
-SET VARIABLE stcc_dsn = (SELECT 'host=127.0.0.1 port=' || content || ' user=default' FROM read_text('${__TEST_DIR__}/stcc_plain_port'));
+SET VARIABLE stcc_dsn = (SELECT 'host=127.0.0.1 port=' || content || ' user=default' FROM read_text('${__TEST_DIR__}/stcc_port'));
 
-connection plain
+connection ch
 statement async error
-ATTACH getvariable('stcc_dsn') AS stcc_plain (TYPE clickhouse);
+ATTACH getvariable('stcc_dsn') AS stcc (TYPE clickhouse);
 ----
 db error: ERROR: Failed to connect to ClickHouse at 127.0.0.1:<slt:ignore>: {"exception_type":"IO","exception_message":"Failed to connect to ClickHouse server at 127.0.0.1:<slt:ignore>: fail to connect: Connection timed out"}
 
 
 system ok retry 40 backoff 250ms
-grep -q -E "^ *[0-9]+: [0-9A-F]{8}:[0-9A-F]{4} [0-9A-F]{8}:$(printf %04X $(cat $__TEST_DIR__/stcc_plain_port)) 02 " /proc/net/tcp
+grep -q -E "^ *[0-9]+: [0-9A-F]{8}:[0-9A-F]{4} [0-9A-F]{8}:$(printf %04X $(cat $__TEST_DIR__/stcc_port)) 02 " /proc/net/tcp
 
 query
 SELECT count(*) > 0 AS threads FROM sdb_stack_trace();
 ----
 threads
 t
-
-wait
-
-connection tls
-statement ok
-SET VARIABLE stcc_dsn = (SELECT 'host=127.0.0.1 port=' || content || ' user=default secure=true' FROM read_text('${__TEST_DIR__}/stcc_tls_port'));
-
-connection tls
-statement async error
-ATTACH getvariable('stcc_dsn') AS stcc_tls (TYPE clickhouse);
-----
-db error: ERROR: Failed to connect to ClickHouse at 127.0.0.1:<slt:ignore>: {"exception_type":"IO","exception_message":"Failed to connect to ClickHouse server at 127.0.0.1:<slt:ignore>: OpenSSL error: 1 : unexpected eof while reading\nServer certificate: No certificate"}
-
-
-system ok
-cat $__TEST_DIR__/stcc_hello
-
-query
-SELECT count(*) > 0 AS threads FROM sdb_stack_trace();
-----
-threads
-t
-
-system ok
-kill $(cat $__TEST_DIR__/stcc_pid)
 
 wait

@@ -590,8 +590,8 @@ constexpr duckdb::SettingAccess kInternalSetting{
   duckdb::SettingContext::INTERNAL};
 constexpr duckdb::SettingAccess kHiddenInternalSetting{
   duckdb::SettingContext::INTERNAL, false, true};
-constexpr duckdb::SettingAccess kSuperuserReadSetting{
-  duckdb::SettingContext::SUPERUSER, true};
+constexpr duckdb::SettingAccess kSecretSetting{
+  .context = duckdb::SettingContext::SUPERUSER, .secret = true};
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
   duckdb::SettingContext::SUPERUSER, false, true};
 
@@ -798,7 +798,7 @@ constexpr std::pair<std::string_view, VariableDescription>
     {
       "hba",
       {
-        kSuperuserReadSetting,
+        kSecretSetting,
         LogicalTypeId::VARCHAR,
         "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
         "string: one rule per line, first match wins, applied to connections "

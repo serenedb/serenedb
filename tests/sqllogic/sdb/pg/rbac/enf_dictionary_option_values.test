@@ -30,7 +30,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY edov_stop AS generate_ngrams(min_gram := length(current_setting('http_proxy_password')), max_gram := 3);
 ----
 db error: ERROR: permission denied to examine "http_proxy_password"
-DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
+DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
 query

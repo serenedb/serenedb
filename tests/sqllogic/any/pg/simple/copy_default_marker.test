@@ -23,6 +23,21 @@ id	b	c	d
 4	x	NULL	z
 
 
+statement ok
+CREATE TABLE cdm_where (id INTEGER, b TEXT DEFAULT 'dflt', c INTEGER DEFAULT 7, d TEXT);
+
+
+statement count 1
+COPY cdm_where FROM '${__TEST_DIR__}/cdm.csv' (FORMAT csv, DEFAULT 'D') WHERE b = 'dflt';
+
+
+query
+SELECT id, b, c, d FROM cdm_where;
+----
+id	b	c	d
+1	dflt	7	x
+
+
 statement count 2
 COPY (SELECT * FROM (VALUES ('5	D	D	x'), ('6	\D	8	\N')) v(l))
 TO '${__TEST_DIR__}/cdm.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');

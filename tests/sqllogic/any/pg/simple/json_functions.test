@@ -520,3 +520,9 @@ DROP TABLE jsonfn_docs
 
 statement ok
 DROP TYPE jsonfn_pair
+
+query TTTT
+SELECT j -> 'ab' AS a, j ->> 'ab' AS b, j #> '{ab}' AS c, j #>> '{ab,c}' AS d FROM (SELECT ('{"a' || chr(92) || 'u0062": {"c": 2}}')::json AS j)
+----
+a	b	c	d
+{"c": 2}	{"c": 2}	{"c": 2}	2

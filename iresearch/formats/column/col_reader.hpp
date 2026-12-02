@@ -23,7 +23,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
+#include <duckdb/main/database.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -31,28 +34,19 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/store/directory.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
-namespace duckdb {
-
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
-
-class NormColumnReader;
 
 inline constexpr std::string_view kFormatExt = "col";
 
 inline constexpr duckdb::field_id_t kColFieldColumns = 0;
 inline constexpr duckdb::field_id_t kColFieldNormColumns = 1;
-inline constexpr duckdb::field_id_t kColFieldBlockSize = 2;
 inline constexpr duckdb::field_id_t kColFieldRowGroupStarts = 3;
 
 inline std::string FileName(std::string_view segment_name) {
@@ -62,20 +56,22 @@ inline std::string FileName(std::string_view segment_name) {
 struct ColFooter {
   std::vector<ColumnMeta> columns;
   std::vector<NormColumnSpec> norms;
-  uint64_t block_size = DEFAULT_BLOCK_ALLOC_SIZE;
   std::vector<uint64_t> row_group_starts;
 };
 
 class ColReader final {
  public:
-  ColReader(const Directory& dir, std::string_view segment_name,
-            duckdb::DatabaseInstance& db, IOAdvice advice);
-  ColReader(duckdb::DatabaseInstance& db, IndexInput::ptr in, ColFooter footer);
+  ColReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+            std::string_view root, std::string_view segment_name, bool present,
+            duckdb::MappedFileAccess access);
+  ColReader(duckdb::DatabaseInstance& db,
+            duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
   ColReader(duckdb::DatabaseInstance& db,
             std::vector<std::unique_ptr<ColumnReader>> columns);
   ColReader(duckdb::DatabaseInstance& db,
             std::vector<std::unique_ptr<ColumnReader>> columns,
-            IndexInput::ptr norms_in, std::vector<NormColumnSpec> norms);
+            duckdb::shared_ptr<duckdb::InputFile> norms_file,
+            std::vector<NormColumnSpec> norms);
   ColReader(const ColReader& base,
             std::vector<std::shared_ptr<const ColumnReader>> replaced);
   ~ColReader();
@@ -92,16 +88,10 @@ class ColReader final {
   const NormColumnReader* NormColumn(field_id id) const noexcept;
   ReadContext& Ctx() noexcept { return _ctx; }
 
-  IndexInput::ptr ReopenIn() const {
-    if (_base) {
-      return _base->ReopenIn();
-    }
-    return _ctx.HasIn() ? _ctx.In().Reopen() : nullptr;
+  const duckdb::InputFile* File() const noexcept {
+    return _base ? _base->File() : _file.get();
   }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
-  duckdb::idx_t BlockAllocSize() const noexcept {
-    return _base ? _base->BlockAllocSize() : _ctx.GetBlockAllocSize();
-  }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
     return _base ? _base->RowGroupStarts() : _row_group_starts;
   }
@@ -111,6 +101,7 @@ class ColReader final {
   void Adopt(ColFooter footer);
 
   duckdb::DatabaseInstance* _db;
+  duckdb::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
   const ColReader* _base = nullptr;
   std::vector<std::unique_ptr<ColumnReader>> _owned;

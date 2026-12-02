@@ -48,9 +48,9 @@ inline bytes_view Unescape(bytes_view in, bstring& out) {
 }
 
 template<typename Term, typename Prefix, typename WildCard>
-auto ExecuteWildcard(bstring& buf, bytes_view term, Term&& t, Prefix&& p,
-                     WildCard&& w) {
-  switch (ComputeWildcardType(term)) {
+auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
+                     Prefix&& p, WildCard&& w) {
+  switch (ComputeWildcardType(term, bytes)) {
     case WildcardType::TermEscaped:
       term = Unescape(term, buf);
       [[fallthrough]];
@@ -83,14 +83,16 @@ struct ByWildcardOptions : ByWildcardFilterOptions {
   using filter_options = ByWildcardFilterOptions;
   using ByWildcardFilterOptions::ByWildcardFilterOptions;
 
+  ScoreMergeType merge{ScoreMergeType::Max};
+
   bool operator==(const ByWildcardOptions& rhs) const noexcept = default;
 };
 
 Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
                              score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict, bytes_view term,
-                          score_t boost, bool bytes);
+Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
+                          const ByWildcardOptions& options, score_t boost);
 
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:

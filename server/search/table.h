@@ -21,8 +21,6 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
@@ -31,16 +29,18 @@
 #include <atomic>
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/types/column/column_data_collection.hpp>
 #include <duckdb/main/database.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_meta.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/store/directory_attributes.hpp>
+#include <iresearch/utils/compression.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
@@ -71,7 +71,15 @@ constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
 irs::doc_id_t PieceDocs(const irs::IndexWriter::Transaction& trx) noexcept;
 
 struct PatchedRows {
-  Tick tick = 0;
+  PatchedRows(Tick tick_p, std::shared_ptr<const irs::DocumentMask> rows_p);
+
+  bool Intersects(const irs::DocumentMask& docs, irs::doc_id_t docs_first,
+                  irs::doc_id_t docs_last) const noexcept;
+  std::shared_ptr<const irs::DocumentMask> Rows() const;
+
+  Tick tick;
+  irs::doc_id_t first;
+  irs::doc_id_t last;
   std::shared_ptr<const irs::DocumentMask> rows;
 };
 
@@ -107,13 +115,18 @@ struct LoggedRows {
   std::vector<connector::ColumnId> columns;
   size_t chunks = 0;
   absl::AnyInvocable<void(ChunkVisit visit) const> scan;
+  irs::compression::Compressed staged;
 };
+
+using StagedValues =
+  std::vector<std::shared_ptr<const irs::compression::Compressed>>;
 
 struct UnitDelta {
   uint64_t unit = 0;
   std::shared_ptr<const irs::DocumentMask> deleted;
   std::vector<irs::FieldPatch> patches;
   std::shared_ptr<const irs::DocumentMask> patched;
+  StagedValues staged;
 };
 
 struct TableDelta {
@@ -133,6 +146,7 @@ struct UnitPatch {
   std::vector<irs::FieldPatch> fields;
   bool same_rows = false;
   std::vector<std::shared_ptr<const irs::DocumentMask>> rows;
+  StagedValues staged;
 };
 
 void UniteRows(UnitPatch& patch);
@@ -179,7 +193,7 @@ struct MovedUnit {
 };
 
 using MovedUnits =
-  absl::flat_hash_map<uint64_t, std::shared_ptr<const MovedUnit>>;
+  irs::containers::FlatHashMap<uint64_t, std::shared_ptr<const MovedUnit>>;
 
 struct TableState {
   TableState() = default;
@@ -189,6 +203,7 @@ struct TableState {
       config{other.config},
       manifest{other.manifest},
       tick{other.tick},
+      layout{other.layout},
       memory_end{other.memory_end} {}
   TableState& operator=(const TableState&) = delete;
 
@@ -197,15 +212,16 @@ struct TableState {
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;
   Tick tick = 0;
+  Tick layout = 0;
   uint64_t memory_end = 0;
-  irs::DirectoryReader reader;
+  irs::CompositeReader reader;
 };
 
 struct TableRead {
   std::shared_ptr<const TableState> state;
-  std::optional<irs::DirectoryReader> own;
+  std::optional<irs::CompositeReader> own;
 
-  const irs::DirectoryReader& Reader() const noexcept {
+  const irs::CompositeReader& Reader() const noexcept {
     return own ? *own : state->reader;
   }
 };
@@ -279,7 +295,9 @@ class LiveUnits {
 
 class Table final {
  public:
-  Table(irs::Directory& dir, irs::IndexReaderOptions options,
+  Table(duckdb::FileSystem& fs, std::string root,
+        irs::IndexReaderOptions options,
+        std::shared_ptr<irs::ReleasedSegments> released,
         std::shared_ptr<const catalog::InvertedIndexConfig> config);
   ~Table();
 
@@ -290,16 +308,16 @@ class Table final {
   }
   VersionChain<TableState>& Versions() noexcept { return _versions; }
 
-  static const irs::DirectoryReader& Reader(const TableState& state) noexcept {
+  static const irs::CompositeReader& Reader(const TableState& state) noexcept {
     return state.reader;
   }
-  irs::DirectoryReader View(const TableState& state,
+  irs::CompositeReader View(const TableState& state,
                             const OwnWrites& own) const;
   TableRead Read(const OwnWrites& own) const;
-  irs::DirectoryReader ColdView() const {
+  irs::CompositeReader ColdView() const {
     return Build(*State(), {}, Scope::Cold);
   }
-  irs::DirectoryReader PieceView(
+  irs::CompositeReader PieceView(
     std::span<const std::shared_ptr<const TableUnit>> pieces,
     bool keep_deleted) const;
   StoreStats Stats() const;
@@ -356,6 +374,9 @@ class Table final {
                                             Replacement&& replacement);
   std::shared_ptr<TableUnit> SegmentUnit(OwnSegment&& segment) const;
 
+  void Reopen(Tick tick, std::span<const uint64_t> units)
+    ABSL_LOCKS_EXCLUDED(_state_mutex);
+
   bool Collectable(Tick oldest) const;
   void Collect(Tick tick, Tick oldest);
   void SetConfig(std::shared_ptr<const catalog::InvertedIndexConfig> config)
@@ -383,18 +404,20 @@ class Table final {
 
   const TableVersion& Head() const noexcept { return _versions.Head(); }
 
-  irs::DirectoryReader Build(const TableState& state, const OwnWrites& own,
+  irs::CompositeReader Build(const TableState& state, const OwnWrites& own,
                              Scope scope) const;
-  irs::DirectoryReader BuildReader(const TableState& prev,
+  irs::CompositeReader BuildReader(const TableState& prev,
                                    const TableState& next) const;
   std::shared_ptr<TableState> SameUnits() const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
-  void Publish(std::shared_ptr<TableState> state, Tick tick)
+  void Publish(std::shared_ptr<TableState> state, Tick tick, Tick layout)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_state_mutex);
   void CountPieces(const TableState& state) noexcept;
 
-  irs::Directory& _dir;
+  duckdb::FileSystem& _fs;
+  std::string _root;
   irs::IndexReaderOptions _options;
+  std::shared_ptr<irs::ReleasedSegments> _released;
   mutable absl::Mutex _state_mutex;
   std::shared_ptr<const catalog::InvertedIndexConfig> _config
     ABSL_GUARDED_BY(_state_mutex);

@@ -54,6 +54,8 @@ They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE
 
 Temporary tables reside in memory rather than on disk, and their rows stay in memory even when memory becomes constrained.
 
+A temporary table can have [inverted indexes](../create_index/inverted.md). They are kept in memory with the table, are visible only to the session, and are dropped with the table. What a temporary table writes out of its newest rows is packed so that queries read it as fast as a table on a local disk; [`VACUUM (PACK_TABLE)`](../vacuum/index.md#packing-in-memory-tables--pack_table) packs what was written when memory was short. The text search dictionaries of its indexes come from the session's database, and dropping a dictionary that such an index uses makes queries on the index fail. Neither a temporary table nor its indexes can be placed in a [tablespace](../create_tablespace/index.md).
+
 Create a temporary table from a CSV file (automatically detecting column names and types):
 
 <SqlLogicTest id="sql/statements/create_table/index/example_009" />
@@ -104,6 +106,10 @@ Or:
 
 It is not possible to create tables using CTAS statements with constraints (primary keys, check constraints, etc.).
 
+## Tablespace
+
+`TABLESPACE name` puts the files of a table and of its indexes in a [tablespace](../create_tablespace/index.md): after `WITH (...)` and `ON COMMIT`, or before `AS` in a CTAS. Without it, a table goes to the tablespace `default_tablespace` names, else to its database's.
+
 ## Table Options
 
 `CREATE TABLE ... WITH (option = value, ...)` sets how the table stores and maintains its rows and the [inverted indexes](../../indexes/inverted/index.md) on it:
@@ -116,7 +122,7 @@ It is not possible to create tables using CTAS statements with constraints (prim
 | `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
 | `segment_memory_max` | `268435456` (256 MB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
 | `row_group_size` | `122880` | Rows in a row group of the table's columns; a multiple of 2048 |
-| `block_size` | `262144` | Size in bytes of the blocks the table's columns are compressed in; a power of two from 16384 to 262144 |
+| `block_size` | `262144` | Sets the size of the segments the table's text columns are compressed in, about twice this many bytes; a power of two from 16384 to 262144 |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |
 
 The settings of the same names give the defaults of a new table, and the `default_block_size` setting that of `block_size`; `row_group_size` and `block_size` take the database's `ROW_GROUP_SIZE` and `BLOCK_SIZE` first (see [`CREATE DATABASE`](../create_database/index.md#storage-options)). The four `compaction_*` options can be changed later with [`ALTER TABLE ... SET` and `RESET`](../alter_table/index.md#set--reset-table-options); the others are fixed when the table is created. Any other option fails with `unrecognized parameter "<name>"`. See [Maintenance](../../indexes/inverted/maintenance.md) for what the options trade.

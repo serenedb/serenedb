@@ -23,8 +23,9 @@
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/make.hpp"
+#include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/wildcard_ngram_slots.hpp"
+#include "iresearch/search/detail/verified_slots.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/fill/walk.hpp"
@@ -64,7 +65,8 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
 
   const auto recipe = query.MakeRecipe();
   const auto make = [&]<typename Approx>(auto&&... args) -> Result {
-    return f.template operator()<WildcardNGramSlots<Approx>>(
+    using Slots = VerifiedSlots<Approx, WildcardNGramQuery::Recipe, !kProbed>;
+    return f.template operator()<Slots>(
       std::piecewise_construct,
       std::forward_as_tuple(std::forward<decltype(args)>(args)...), recipe);
   };
@@ -103,7 +105,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
     kind == QueryKind::Term ? &AsTerm(ngrams).cookie : nullptr;
 
   if (single != nullptr) {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
       if constexpr (kProbed) {
         using Leaf = PostingProbe<Input>;
         return make.template operator()<Leaf>(
@@ -119,7 +121,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
   const auto& terms = AsTerms(ngrams).Terms();
   SDB_ASSERT(terms.size() > 1);
   if constexpr (kProbed) {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingProbe<Input>;
       return make.template operator()<probe::OrLeaves<Leaf>>(
         terms.size(), [&](Leaf& leaf, size_t i) {
@@ -128,7 +130,7 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
         });
     });
   } else {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(*DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingFill<Input>;
       using Optional = OrGroup<fill::SetLeaves<Leaf>>;
       using Node =
@@ -145,6 +147,12 @@ Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
         std::forward_as_tuple());
     });
   }
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const WildcardNGramQuery& query,
+                                  const Ctx& ctx) {
+  return MakeKind<Family, WildcardNGramKind>(query, ctx);
 }
 
 }  // namespace irs::detail

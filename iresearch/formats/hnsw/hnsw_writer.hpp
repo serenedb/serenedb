@@ -66,6 +66,7 @@ class HnswWriter final : public AnnWriter {
 
   AnnInfo _info;
   HnswBases* _bases;
+  const AnnBuildEnv* _env = nullptr;
   std::span<const MergeSource> _merge_sources;
   HnswGraphWriter _graph;
   std::vector<float> _vectors;
@@ -73,7 +74,6 @@ class HnswWriter final : public AnnWriter {
   std::vector<float> _norms;
   std::vector<float> _tails;
   bstring _codes;
-  bstring _stats_blob;
   std::unique_ptr<QuantizerWriter> _qw;
   std::vector<float> _centroid;
   uint32_t _d = 0;

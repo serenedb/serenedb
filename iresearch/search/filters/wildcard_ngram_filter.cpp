@@ -24,6 +24,7 @@
 #include "iresearch/search/filters/wildcard_ngram_filter.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <simdutf.h>
 
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -121,19 +122,44 @@ ByPhraseOptions LiteralGrams(analysis::NGramTokenizer& ngram,
   return part;
 }
 
+bytes_view WholeCharacters(bytes_view literal) {
+  SDB_ASSERT(!literal.empty());
+  const size_t head = literal.front() == kBoundary ? 1 : 0;
+  const size_t tail =
+    literal.size() > head && literal.back() == kBoundary ? 1 : 0;
+  auto body = literal.substr(head, literal.size() - head - tail);
+  size_t cut = 0;
+  while (cut != body.size() && (body[cut] & 0xC0) == 0x80) {
+    ++cut;
+  }
+  body.remove_prefix(cut);
+  const auto* chars = reinterpret_cast<const char*>(body.data());
+  const auto whole = simdutf::trim_partial_utf8(chars, body.size());
+  if (!simdutf::validate_utf8(chars, whole)) {
+    return {};
+  }
+  const size_t begin = cut == 0 ? 0 : head + cut;
+  const size_t end = whole == body.size() ? literal.size() : head + cut + whole;
+  return literal.substr(begin, end - begin);
+}
+
 bool SplitLiterals(const GramQuery& query, analysis::NGramTokenizer& ngram,
                    ValueAnalyzer& value_analyzer, ValueTokens<>& tokens,
-                   bool has_pos, bool bytes,
+                   bool has_pos, bool byte_grams,
                    std::vector<ByPhraseOptions>& grams) {
   if (query.kind == GramQuery::Kind::Literal) {
-    grams.emplace_back(
-      LiteralGrams(ngram, value_analyzer, tokens, query.literal, bytes));
-    return SymbolCount(query.literal, bytes) < ngram.min_gram() || has_pos;
+    const auto literal =
+      byte_grams ? bytes_view{query.literal} : WholeCharacters(query.literal);
+    const auto& part = grams.emplace_back(
+      literal.empty()
+        ? ByPhraseOptions{}
+        : LiteralGrams(ngram, value_analyzer, tokens, literal, byte_grams));
+    return part.size() == 1 || has_pos;
   }
   bool exact = true;
   for (const auto& child : query.children) {
-    exact &= SplitLiterals(child, ngram, value_analyzer, tokens, has_pos, bytes,
-                           grams);
+    exact &= SplitLiterals(child, ngram, value_analyzer, tokens, has_pos,
+                           byte_grams, grams);
   }
   return exact;
 }
@@ -192,8 +218,7 @@ class GramQueryPreparer {
     if (grams.size() == 1) {
       const auto& part = grams.begin()->part;
       if (const auto* prefix = std::get_if<ByPrefixOptions>(&part)) {
-        return ByPrefix::PrepareSegment(_segment, _sub_ctx, _reader,
-                                        prefix->term);
+        return ByPrefix::PrepareSegment(_segment, _sub_ctx, _reader, *prefix);
       }
       return ByTerm::PrepareSegment(_segment, _sub_ctx, _reader,
                                     std::get<ByTermOptions>(part).term);
@@ -269,14 +294,19 @@ QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   std::string_view like, analysis::WildcardTokenizer& analyzer,
-  bool has_positions, bool bytes)
+  bool has_positions, bool bytes, bool byte_grams)
   : ByWildcardNGramOptions{
       ViewCast<byte_type>(std::string_view{LikeRegexp(like, false)}),
-      RegexpSyntax::Perl, analyzer, has_positions, bytes} {}
+      RegexpSyntax::Perl,
+      analyzer,
+      has_positions,
+      bytes,
+      byte_grams} {}
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
   bytes_view regexp, RegexpSyntax regexp_syntax,
-  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes)
+  analysis::WildcardTokenizer& analyzer, bool has_positions, bool bytes,
+  bool byte_grams)
   : pattern{regexp},
     syntax{regexp_syntax},
     has_pos{has_positions},
@@ -289,7 +319,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     return;
   }
   std::optional<analysis::NGramTokenizer> byte_ngram;
-  if (bytes) {
+  if (byte_grams) {
     byte_ngram.emplace(analysis::NGramTokenizer::Options{
       ngram.min_gram(),
       ngram.max_gram(),
@@ -303,7 +333,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
   ValueTokens tokens;
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
-                  tokens, has_pos, bytes, grams) &&
+                  tokens, has_pos, byte_grams, grams) &&
     plan.exact;
   if (decided && !bytes && !analyzer.BinaryTerms()) {
     return;

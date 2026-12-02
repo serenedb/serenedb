@@ -57,8 +57,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
                "analyzer."));
   }
   CheckLikePattern(pattern);
-  const bool bytes =
-    column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB;
+  const bool bytes = ComparesBytes(column_info, func);
 
   if (column_info.tokenizer.analyzer->type() ==
       irs::Type<irs::analysis::WildcardTokenizer>::id()) {
@@ -74,6 +73,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
       (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
         irs::IndexFeatures::Pos,
       bytes,
+      column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB,
     };
     SDB_ASSERT(
       irs::field_limits::valid(column_info.tokenizer.tokenizer_column));

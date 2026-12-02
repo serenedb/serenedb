@@ -31,6 +31,8 @@ inline constexpr std::string_view kCompactionIntervalSetting =
   "compaction_interval";
 inline constexpr std::string_view kSegmentMemoryMaxSetting =
   "segment_memory_max";
+inline constexpr std::string_view kObjectCacheSizeSetting =
+  "sdb_object_cache_size";
 inline constexpr std::string_view kSearchBackfillGroupBytesSetting =
   "search_backfill_group_bytes";
 inline constexpr std::string_view kOptimizeTopKSetting = "optimize_top_k";
@@ -50,5 +52,7 @@ inline constexpr std::string_view kWalRetrieveRetryIntervalSetting =
 inline constexpr std::string_view kMaxSyncWorkersPerSubscriptionSetting =
   "max_sync_workers_per_subscription";
 inline constexpr std::string_view kMaxWalSizeSetting = "max_wal_size";
+inline constexpr std::string_view kDefaultTablespaceSetting =
+  "default_tablespace";
 
 }  // namespace sdb

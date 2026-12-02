@@ -107,7 +107,8 @@ class IvfQueryScan {
   std::vector<score_t> _window_err;
 };
 
-void ScanIvfClusters(const IndexInput& doc_in, const IndexInput& payload,
+void ScanIvfClusters(const duckdb::InputFile& doc_in,
+                     const duckdb::InputFile& payload,
                      const PayloadBlockSetting& setting,
                      std::span<const IvfCluster> clusters,
                      std::span<const IvfProbe> probes,

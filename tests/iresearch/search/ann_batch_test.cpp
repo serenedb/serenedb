@@ -25,7 +25,7 @@
 #include <duckdb.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/search/ann/batch.hpp>
@@ -36,15 +36,14 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/store_utils.hpp>
-#include <iresearch/utils/file_utils_ext.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -247,9 +246,10 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
     return out;
   }
 
-  irs::MemoryDirectory _dir;
+  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
+                         TestEnv::MemoryRoot()};
   tests::IndexWriter::ptr _writer;
-  irs::DirectoryReader _reader;
+  irs::CompositeReader _reader;
   std::vector<float> _queries;
   std::shared_ptr<const irs::Filter> _inner;
 };
@@ -329,21 +329,6 @@ TEST_P(AnnBatchTest, RemovalsMatchSingleQueries) {
   }
 }
 
-class RecordingInput final : public irs::BytesViewInput {
- public:
-  RecordingInput(irs::bytes_view data, std::vector<irs::FileRange>& hints)
-    : BytesViewInput{data}, _hints{&hints} {}
-
-  void Prefetch(uint64_t offset, uint64_t count) const noexcept final {
-    _hints->emplace_back(offset, offset + count);
-  }
-
-  ptr Dup() const final { return std::make_unique<RecordingInput>(*this); }
-
- private:
-  std::vector<irs::FileRange>* _hints;
-};
-
 constexpr irs::PayloadBlockSetting kSplit{
   .group_size = 32,
   .record_size = 400,
@@ -351,27 +336,6 @@ constexpr irs::PayloadBlockSetting kSplit{
   .fine_bytes = 32 * 300,
   .fine_record_size = 300,
 };
-
-TEST(VectorBlockReaderTest, HintsTheFineRunsOfMarkedRecords) {
-  const irs::bstring file(1 << 20, 0);
-  std::vector<irs::FileRange> hints;
-  irs::detail::VectorBlockReader pay{
-    std::make_unique<RecordingInput>(file, hints), kSplit};
-  constexpr uint64_t kBase = 1000;
-  pay.Reset(kBase);
-  std::vector<uint8_t> marks(3 * 32, 0);
-  marks[1] = marks[2] = marks[31] = 1;
-  marks[2 * 32 + 5] = 1;
-  pay.HintFine(32, marks);
-  const uint64_t group = kSplit.GroupBytes();
-  const uint64_t fine = kBase + group + kSplit.CoarseBytes();
-  const std::vector<irs::FileRange> want{
-    {fine + 300, fine + 900},
-    {fine + 31 * 300, fine + 32 * 300},
-    {fine + 2 * group + 5 * 300, fine + 2 * group + 6 * 300},
-  };
-  EXPECT_EQ(want, hints);
-}
 
 irs::PostingMeta ClusterMeta(uint64_t doc_start, uint64_t pay_start,
                              uint16_t lane, uint32_t docs) {
@@ -383,36 +347,15 @@ irs::PostingMeta ClusterMeta(uint64_t doc_start, uint64_t pay_start,
   return meta;
 }
 
-TEST(ClusterExtentsTest, HintsOnlyCoarseSpansAndMergesNeighbours) {
-  const irs::bstring file(1 << 20, 0);
-  std::vector<irs::FileRange> docs;
-  std::vector<irs::FileRange> pays;
-  const RecordingInput doc_in{file, docs};
-  const RecordingInput pay_in{file, pays};
+TEST(ClusterExtentsTest, CountsOnlyCoarseSpans) {
   const uint64_t group = kSplit.GroupBytes();
   const uint64_t coarse = kSplit.CoarseBytes();
   irs::detail::ClusterExtents extents{kSplit};
   EXPECT_EQ(2 * coarse, extents.Add(ClusterMeta(100, group, 8, 30)));
   EXPECT_EQ(2 * coarse, extents.Add(ClusterMeta(0, 0, 0, 40)));
-  extents.Hint(doc_in, pay_in);
-  const std::vector<irs::FileRange> want_docs{
-    {0, 100 + irs::file_utils::kPage},
-  };
-  const std::vector<irs::FileRange> want_pays{
-    {0, coarse},
-    {group, group + coarse},
-    {2 * group, 2 * group + coarse},
-  };
-  EXPECT_EQ(want_docs, docs);
-  EXPECT_EQ(want_pays, pays);
 }
 
-TEST(ClusterExtentsTest, HintsWholeExtentsWithoutAFinePart) {
-  const irs::bstring file(1 << 20, 0);
-  std::vector<irs::FileRange> docs;
-  std::vector<irs::FileRange> pays;
-  const RecordingInput doc_in{file, docs};
-  const RecordingInput pay_in{file, pays};
+TEST(ClusterExtentsTest, CountsWholeExtentsWithoutAFinePart) {
   auto setting = kSplit;
   setting.fine_bytes = 0;
   setting.fine_record_size = 0;
@@ -420,12 +363,6 @@ TEST(ClusterExtentsTest, HintsWholeExtentsWithoutAFinePart) {
   irs::detail::ClusterExtents extents{setting};
   EXPECT_EQ(group, extents.Add(ClusterMeta(0, 0, 0, 1)));
   EXPECT_EQ(2 * group, extents.Add(ClusterMeta(64, group, 8, 30)));
-  extents.Hint(doc_in, pay_in);
-  const std::vector<irs::FileRange> want_docs{
-    {64, 64 + irs::file_utils::kPage}};
-  EXPECT_EQ(want_docs, docs);
-  const std::vector<irs::FileRange> want_pays{{0, 3 * group}};
-  EXPECT_EQ(want_pays, pays);
 }
 
 using enum irs::VectorQuantization;

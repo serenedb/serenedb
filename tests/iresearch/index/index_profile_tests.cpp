@@ -23,15 +23,14 @@
 
 #include <absl/synchronization/notification.h>
 
-#include <iresearch/store/fs_directory.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/mmap_directory.hpp>
-#include <iresearch/utils/file_utils_ext.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/misc.hpp>
 #include <latch>
 #include <thread>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "index_tests.hpp"
 #include "insert_field.hpp"
 
@@ -57,8 +56,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
   void CommitTransaction(tests::IndexWriter::Transaction& trx) { trx.Commit(); }
 
  public:
-  IndexProfileTestCase() { irs::timer_utils::InitStats(true); }
-
   void ProfileBulkIndex(size_t num_insert_threads, size_t num_update_threads,
                         size_t batch_size,
                         tests::IndexWriter::ptr writer = nullptr,
@@ -88,8 +85,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
         fields[idx]->value(value);
       }
     };
-
-    irs::timer_utils::InitStats(true);
 
     std::atomic<size_t> parsed_docs_count(0);
     std::atomic<size_t> update_docs_count(0);
@@ -143,7 +138,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
             gen_skip = thread_count - 1;
 
             {
-              REGISTER_TIMER_NAMED_DETAILED("parse");
               csv_doc_template.init();
 
               if (!gen.next()) {
@@ -154,7 +148,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
             ++parsed_docs_count;
 
             {
-              REGISTER_TIMER_NAMED_DETAILED("load");
               auto ctx = writer->GetBatch();
               {
                 auto d = ctx.Insert();
@@ -175,7 +168,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
               }
 
               {
-                REGISTER_TIMER_NAMED_DETAILED("commit");
                 writer->RefreshCommit();
               }
 
@@ -186,7 +178,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
 
           {
             std::unique_lock commit_lock{_commit_mutex};
-            REGISTER_TIMER_NAMED_DETAILED("commit");
             writer->RefreshCommit();
           }
 
@@ -235,7 +226,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
             doc_skip = update_skip;
 
             {
-              REGISTER_TIMER_NAMED_DETAILED("parse");
               csv_doc_template.init();
 
               if (!gen.next()) {
@@ -267,7 +257,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
                 csv_doc_template.insert(std::move(f));
               }
 
-              REGISTER_TIMER_NAMED_DETAILED("update");
               {
                 auto ctx = writer->GetBatch();
                 ctx.Remove(std::move(removal));
@@ -294,7 +283,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
               }
 
               {
-                REGISTER_TIMER_NAMED_DETAILED("commit");
                 writer->RefreshCommit();
               }
 
@@ -305,7 +293,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
 
           {
             std::unique_lock commit_lock{_commit_mutex};
-            REGISTER_TIMER_NAMED_DETAILED("commit");
             writer->RefreshCommit();
           }
 
@@ -322,19 +309,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
       writer->RefreshCommit();
       EXPECT_FALSE(writer->RefreshCommit());
     }
-
-    auto path = test_dir();
-
-    path /= "profile_bulk_index.log";
-
-    std::ofstream out(path.native());
-
-    irs::timer_utils::FlushStats(out);
-
-    out.close();
-
-    irs::file_utils::EnsureAbsolute(path);
-    std::cout << "Path to timing log: " << path.string() << std::endl;
 
     auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
     // not all commits might produce a new segment,
@@ -375,7 +349,7 @@ class IndexProfileTestCase : public tests::IndexTestBase {
 
     std::jthread cleaner{[cleanup_interval, directory, &working]() -> void {
       while (working.load()) {
-        irs::DirectoryCleaner::clean(*directory);
+        directory->RemoveReleased();
         std::this_thread::sleep_for(
           std::chrono::milliseconds(cleanup_interval));
       }
@@ -407,7 +381,6 @@ class IndexProfileTestCase : public tests::IndexTestBase {
           while (working.load()) {
             {
               std::unique_lock commit_lock{_commit_mutex};
-              REGISTER_TIMER_NAMED_DETAILED("commit");
               writer->RefreshCommit();
             }
             ++writer_commit_count;
@@ -521,7 +494,7 @@ TEST_P(IndexProfileTestCase, profile_bulk_index_multithread_update_batched_mt) {
   ProfileBulkIndex(16, 5, 10000);  // 5 does not divide evenly into 16
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(index_profile_test, IndexProfileTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

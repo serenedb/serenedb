@@ -50,28 +50,10 @@ enum class CodebookUse : uint8_t {
   Range,
 };
 
-inline std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
-  const CentroidsTree& ivf, IndexInput& idx_in, VectorQuantization quant,
-  uint32_t d, VectorMetric metric) {
-  idx_in.Seek(ivf.QuantStatsOffset());
-  const auto stats_size = static_cast<size_t>(idx_in.ReadI64());
-  std::span<const byte_type> stats;
-  bstring owned;
-  if (stats_size != 0) {
-    if (const byte_type* p = idx_in.ReadVolatile(stats_size)) {
-      stats = {p, stats_size};
-    } else {
-      owned.resize(stats_size);
-      idx_in.ReadData(owned.data(), stats_size);
-      stats = owned;
-    }
-  }
-  return MakeQuantizerStats(quant, d, stats, metric);
-}
-
 inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
-  const IvfIndex& index, IndexInput& idx_in, VectorQuantization quant,
-  VectorMetric metric, std::span<const float> query, CodebookUse use) {
+  const IvfIndex& index, duckdb::InputFileReader& idx_in,
+  VectorQuantization quant, VectorMetric metric, std::span<const float> query,
+  CodebookUse use) {
   auto quant_stats = index.QuantStats(idx_in, quant, metric);
   if (!quant_stats) {
     return nullptr;
@@ -96,10 +78,7 @@ inline bool PrepareVectorState(const IvfIndex& index, const SubReader& segment,
     return false;
   }
 
-  auto idx_in = segment.ReopenAnn();
-  if (!idx_in) {
-    return false;
-  }
+  duckdb::InputFileReader idx_in{index.File()};
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 
@@ -112,7 +91,7 @@ inline bool PrepareVectorState(const IvfIndex& index, const SubReader& segment,
   }
 
   auto codebook =
-    ReadQuantizerCodebook(index, *idx_in, opts.quant, opts.metric, query, use);
+    ReadQuantizerCodebook(index, idx_in, opts.quant, opts.metric, query, use);
   if (!codebook) {
     return false;
   }
@@ -120,7 +99,7 @@ inline bool PrepareVectorState(const IvfIndex& index, const SubReader& segment,
 
   std::vector<uint32_t> fine_ids;
   std::vector<float> probed_centroids;
-  ivf.Search(query, *idx_in, nprobe, fine_ids,
+  ivf.Search(query, idx_in, nprobe, fine_ids,
              needs_centroids ? &probed_centroids : nullptr, beam);
   if (fine_ids.empty()) {
     return false;
@@ -131,7 +110,7 @@ inline bool PrepareVectorState(const IvfIndex& index, const SubReader& segment,
     return false;
   }
 
-  state.payload = postings->ReopenPayload();
+  state.payload = postings->Handles().pay;
   if (!state.payload) {
     return false;
   }

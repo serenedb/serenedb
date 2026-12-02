@@ -34,8 +34,8 @@
 #include "iresearch/search/detail/vector_filter_util.hpp"
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -60,8 +60,8 @@ uint32_t IvfSearchBeam(uint32_t nprobe, uint32_t min_fanout,
 
 VectorDistanceFn ResolveScoringDistance(VectorMetric metric) {
   VectorDistanceFn fn = nullptr;
-  ResolveEnum<VectorMetric>(
-    metric, [&]<VectorMetric Metric>() { fn = &ComputeDistance<Metric>; });
+  Resolve(metric,
+          [&]<VectorMetric Metric>() { fn = &ComputeDistance<Metric>; });
   return fn;
 }
 
@@ -108,14 +108,16 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
 }
 
 std::shared_ptr<const QuantizerStats> IvfIndex::QuantStats(
-  IndexInput& idx_in, VectorQuantization quant, VectorMetric metric) const {
+  duckdb::InputFileReader& idx_in, VectorQuantization quant,
+  VectorMetric metric) const {
   {
     absl::ReaderMutexLock lock{&_stats_mutex};
     if (_stats && _stats_quant == quant && _stats_metric == metric) {
       return _stats;
     }
   }
-  auto stats = ReadQuantizerStats(_tree, idx_in, quant,
+  idx_in.Seek(_tree.QuantStatsOffset());
+  auto stats = ReadQuantizerStats(idx_in, quant,
                                   static_cast<uint32_t>(_tree.Dim()), metric);
   absl::MutexLock lock{&_stats_mutex};
   _stats = stats;
@@ -147,7 +149,9 @@ QueryBuilder::ptr IvfIndex::PrepareKnn(const SubReader& segment,
 
   auto query = memory::make_tracked<KnnVectorQuery>(
     ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, ctx.boost, std::move(inner));
+    opts.metric, ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
   query->SetStats(ctx.Record());
   return query;
 }
@@ -168,7 +172,9 @@ QueryBuilder::ptr IvfIndex::PrepareRange(const SubReader& segment,
 
   auto query = memory::make_tracked<RangeVectorQuery>(
     ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, radius, inclusive, ctx.boost, std::move(inner));
+    opts.metric, radius, inclusive, ctx.boost,
+    PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
+                segment, ctx));
   query->SetStats(ctx.Record());
   return query;
 }

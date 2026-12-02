@@ -33,6 +33,8 @@ DUCKDB_CHECKOUT = "third_party/duckdb/.git"
 DUCKDB_DIRS = ("third_party/duckdb/src", "third_party/duckdb/extension")
 DUCKDB_FAULTS = frozenset(
     {
+        "recursive_cte_task_lost",
+        "remote_write_cache_block",
         "scheduler_enqueue_finds_no_free_slot",
         "slow_expression_bind",
         "slow_expression_rewrite",
@@ -43,14 +45,26 @@ DUCKDB_PARK_FAULTS = frozenset(
     {
         "async_write_failure_completed",
         "attached_database_close",
+        "block_load_before_loaded",
+        "block_unload_before_temporary_write",
         "catalog_all_schemas_listed",
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",
+        "recursive_cte_wait",
         "scheduler_woken_worker_pauses",
     }
 )
 DUCKDB_TEST_DIR = "third_party/duckdb/test"
-DUCKDB_TESTED_FAULTS = frozenset({"async_write_failure_completed"})
+DUCKDB_TESTED_FAULTS = frozenset(
+    {
+        "async_write_failure_completed",
+        "block_load_before_loaded",
+        "block_unload_before_temporary_write",
+        "recursive_cte_task_lost",
+        "recursive_cte_wait",
+        "remote_write_cache_block",
+    }
+)
 TEST_DIR = "tests"
 
 TEST_EXTS = (".test", ".test_slow")
@@ -90,8 +104,9 @@ TESTNET_LITERAL = re.compile(
     r'\s*\(\s*"([^"]+)"'
 )
 # Python driver tests activate faults through f-strings (`SET sdb_faults =
-# '{name}'`), so the SET literal itself carries no name; the names live in
-# module constants by convention: <SOMETHING>_FAULT = "name".
+# '{name}'`) or, for startup paths, through the SDB_FAULTS environment
+# variable, so the activation itself carries no name; the names live in module
+# constants by convention: <SOMETHING>_FAULT = "name".
 PY_FAULT_CONST = re.compile(r'FAULT\w*\s*=\s*"([^"]+)"')
 CPP_NAME_CONST = re.compile(r'constexpr\s+std::string_view\s+(\w+)\s*=\s*"([^"]+)"')
 
@@ -145,6 +160,10 @@ def lineno(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+def may_name_faults(text):
+    return "FAIL" in text or "Fail" in text or "FaultPoints" in text
+
+
 def scan_sources(dirs):
     # Substring pre-filters gate the regex: the bulk of the tree (notably the
     # ~630MB of sqlite-derived .test_slow files) contains no fault points, and a
@@ -153,7 +172,7 @@ def scan_sources(dirs):
     parks = set()
     for path in (p for d in dirs for p in walk_files(d, SOURCE_EXTS)):
         text = read(path)
-        if "FAIL" not in text and "Fail" not in text:
+        if not may_name_faults(text):
             continue
         for m in SOURCE_DEF.finditer(text):
             faults.setdefault(m.group(1), f"{rel(path)}:{lineno(text, m.start())}")
@@ -215,9 +234,10 @@ def main():
     for path in walk_files(TEST_DIR, TESTNET_EXTS):
         text = read(path)
         has_set = "sdb_faults" in text
-        has_lit = "FAIL" in text or "Fail" in text
+        has_lit = may_name_faults(text)
         has_points = "FaultPoints::" in text
-        if not has_set and not has_lit and not has_points:
+        has_env = "SDB_FAULTS" in text
+        if not has_set and not has_lit and not has_points and not has_env:
             continue
         normalized = rel(path)
         is_recovery = normalized.startswith(RECOVERY_DIR + "/")
@@ -241,7 +261,7 @@ def main():
         if has_lit:
             for m in TESTNET_LITERAL.finditer(text):
                 exercised.add(m.group(1))
-        if path.endswith(".py") and (has_set or has_lit):
+        if path.endswith(".py") and (has_set or has_lit or has_env):
             for m in PY_FAULT_CONST.finditer(text):
                 exercised.add(m.group(1))
         if has_points:

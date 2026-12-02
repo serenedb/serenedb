@@ -35,6 +35,7 @@
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/queries/docs_mask_query.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -63,10 +64,10 @@ struct VectorFilterOptions {
   float rescore_width = 0.f;
   HnswFilterMode hnsw_filter_mode = HnswFilterMode::Auto;
   HnswColumnFilter hnsw_column_filter = HnswColumnFilter::Auto;
+  bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
-  std::shared_ptr<const Filter> index_only;
+  std::shared_ptr<const Filter> index_part;
   uint32_t maxsim_depth = 0;
-  bool dual = false;
   bool maxsim = false;
   bool exact = false;
 
@@ -106,6 +107,7 @@ class AnnIndex {
                            std::span<ann::Collector> collectors) const;
 
   virtual AnnExactCodes PrepareExact(const SubReader& /*segment*/,
+                                     const PrepareContext& /*ctx*/,
                                      std::span<const float> /*query*/,
                                      VectorMetric /*metric*/) const {
     return {};
@@ -125,7 +127,7 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
   auto inner_ctx = ctx;
   inner_ctx.collector = nullptr;
   if (inner) {
-    out = inner->PrepareSegment(segment, inner_ctx);
+    out = PrepareFilter(*inner, segment, inner_ctx);
     if (out == nullptr || QueryBuilder::IsEmpty(*out)) {
       return false;
     }
@@ -134,6 +136,22 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
   }
   out = WithDocsMask(std::move(out), segment, inner_ctx);
   return true;
+}
+
+struct VectorPrefilter {
+  QueryBuilder::ptr inner;
+  QueryBuilder::ptr index_part;
+  bool has_column_part = false;
+};
+
+inline VectorPrefilter PrefilterOf(
+  QueryBuilder::ptr&& inner, const std::shared_ptr<const Filter>& index_part,
+  bool has_column_part, const SubReader& segment, const PrepareContext& ctx) {
+  VectorPrefilter prefilter{.inner = std::move(inner)};
+  prefilter.has_column_part =
+    has_column_part &&
+    PrepareInnerFilter(index_part, segment, ctx, prefilter.index_part);
+  return prefilter;
 }
 
 }  // namespace irs

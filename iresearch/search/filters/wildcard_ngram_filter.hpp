@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -59,11 +60,20 @@ class WildcardNGramVerifier {
     SDB_ASSERT(_matcher);
   }
 
-  bool Check(doc_id_t doc) {
-    return MatchStoredTerms(*_matcher, _cursor.FetchDoc(doc));
+  bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
+
+  void Check(std::span<const doc_id_t> docs, auto& matched) {
+    _cursor.FetchDocs(docs);
+    for (size_t i = 0; i < docs.size(); ++i) {
+      matched[i] = Matches(_cursor.Fetched(i));
+    }
   }
 
  private:
+  bool Matches(bytes_view terms) const {
+    return MatchStoredTerms(*_matcher, terms);
+  }
+
   std::shared_ptr<const re2::RE2> _matcher;
   ColumnReader::BlobPointReader _cursor;
 };
@@ -109,8 +119,6 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
 
   score_t Boost() const noexcept final { return _boost; }
 
-  void SetBoost(score_t value) noexcept final { _boost = value; }
-
  private:
   std::shared_ptr<const re2::RE2> _matcher;
   QueryBuilder::ptr _approx;
@@ -149,10 +157,12 @@ struct ByWildcardNGramOptions {
 
   ByWildcardNGramOptions(std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes = false,
+                         bool byte_grams = false);
   ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions, bool bytes = false);
+                         bool has_positions, bool bytes = false,
+                         bool byte_grams = false);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {

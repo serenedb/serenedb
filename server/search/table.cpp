@@ -31,12 +31,13 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -191,7 +192,7 @@ std::shared_ptr<const irs::SegmentReaderImpl> OwnRowsReader(
     meta, id, std::make_unique<irs::ColReader>(db, std::move(readers)));
 }
 
-using Mapped = absl::flat_hash_map<uint64_t, irs::DocumentMaskBuilder>;
+using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
 
 void Follow(const TableState& state, uint64_t id, const irs::DocumentMask& docs,
             Mapped& out) {
@@ -209,8 +210,10 @@ void Follow(const TableState& state, uint64_t id, const irs::DocumentMask& docs,
 
 bool PatchedAfter(const TableUnit& unit, const irs::DocumentMask& docs,
                   Tick snapshot) {
+  const auto first = docs.Min();
+  const auto last = docs.Max();
   return absl::c_any_of(unit.patched, [&](const PatchedRows& entry) {
-    return entry.tick > snapshot && docs.Intersects(*entry.rows);
+    return entry.tick > snapshot && entry.Intersects(docs, first, last);
   });
 }
 
@@ -294,24 +297,34 @@ void FollowPatch(const TableState& state, uint64_t id, irs::field_id field,
   }
 }
 
+bool Current(const TableState& state, const UnitPatch& patch) {
+  return FindUnit(state, patch.unit) || !FindMoved(state, patch.unit);
+}
+
 bool PatchesCurrent(const TableState& state,
                     std::span<const UnitPatch> patches) {
-  return absl::c_all_of(patches, [&](const UnitPatch& patch) {
-    return FindUnit(state, patch.unit) || !FindMoved(state, patch.unit);
-  });
+  return absl::c_all_of(
+    patches, [&](const UnitPatch& patch) { return Current(state, patch); });
 }
 
 std::vector<UnitPatch> FollowPatches(const TableState& state,
-                                     std::span<const UnitPatch> patches) {
-  std::vector<UnitPatch> followed;
-  for (const auto& patch : patches) {
-    for (const auto& [field, column] : patch.fields) {
-      const auto entries = column->EntriesSince(nullptr);
-      FollowPatch(state, patch.unit, field, column->Type(), entries.rows,
-                  entries.values, followed);
+                                     std::vector<UnitPatch> patches) {
+  std::vector<UnitPatch> result;
+  std::vector<UnitPatch> next;
+  for (auto& patch : patches) {
+    next.clear();
+    if (Current(state, patch)) {
+      next.push_back(std::move(patch));
+    } else {
+      for (const auto& [field, column] : patch.fields) {
+        const auto entries = column->EntriesSince(nullptr);
+        FollowPatch(state, patch.unit, field, column->Type(), entries.rows,
+                    entries.values, next);
+      }
     }
+    MergeUnitPatches(result, std::move(next));
   }
-  return followed;
+  return result;
 }
 
 void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
@@ -376,6 +389,37 @@ bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
 }
 
 }  // namespace
+
+PatchedRows::PatchedRows(Tick tick_p,
+                         std::shared_ptr<const irs::DocumentMask> rows_p)
+  : tick{tick_p}, first{rows_p->Min()}, last{rows_p->Max()} {
+  if (rows_p->Count() > 2) {
+    rows = std::move(rows_p);
+  }
+}
+
+bool PatchedRows::Intersects(const irs::DocumentMask& docs,
+                             irs::doc_id_t docs_first,
+                             irs::doc_id_t docs_last) const noexcept {
+  if (first > docs_last || docs_first > last) {
+    return false;
+  }
+  if (rows) {
+    return docs.Intersects(*rows);
+  }
+  return docs.Contains(first) || docs.Contains(last);
+}
+
+std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
+  if (rows) {
+    return rows;
+  }
+  irs::DocumentMaskBuilder built;
+  built.Add(first);
+  built.Add(last);
+  return std::make_shared<const irs::DocumentMask>(
+    std::move(built).Finish(irs::DocumentMaskBuilder::kCanonical));
+}
 
 void MergePatches(std::vector<irs::FieldPatch>& patches,
                   std::span<const irs::FieldPatch> added, Tick tick,
@@ -455,6 +499,7 @@ void AddUnitPatch(std::vector<UnitPatch>& patches, uint64_t unit,
 void UnitPatchBuilder::Add(
   uint64_t unit, std::span<const uint64_t> rows,
   absl::FunctionRef<duckdb::Vector(size_t column)> values) {
+  SDB_ASSERT(!_columns.empty());
   if (_last >= _units.size() || _units[_last].unit != unit) {
     const auto it = absl::c_find_if(
       _units, [&](const Unit& entry) { return entry.unit == unit; });
@@ -526,7 +571,7 @@ std::vector<UnitPatch> ResolvePatches(const TableState& state,
   if (PatchesCurrent(state, patches)) {
     return std::move(patches);
   }
-  return FollowPatches(state, patches);
+  return FollowPatches(state, std::move(patches));
 }
 
 void MergeUnitPatches(std::vector<UnitPatch>& into,
@@ -548,6 +593,7 @@ void MergeUnitPatches(std::vector<UnitPatch>& into,
     } else {
       it->rows.clear();
     }
+    it->staged.clear();
     MergePatches(it->fields, patch.fields, 0);
   }
 }
@@ -632,10 +678,14 @@ const LiveUnits::Unit* LiveUnits::Find(uint64_t id) const noexcept {
   return it != _units.end() && it->unit->id == id ? &*it : nullptr;
 }
 
-Table::Table(irs::Directory& dir, irs::IndexReaderOptions options,
+Table::Table(duckdb::FileSystem& fs, std::string root,
+             irs::IndexReaderOptions options,
+             std::shared_ptr<irs::ReleasedSegments> released,
              std::shared_ptr<const catalog::InvertedIndexConfig> config)
-  : _dir{dir},
+  : _fs{fs},
+    _root{std::move(root)},
     _options{std::move(options)},
+    _released{std::move(released)},
     _config{config},
     _versions{InitialState(std::move(config))} {}
 
@@ -645,15 +695,16 @@ std::shared_ptr<const TableState> Table::State() const {
   return _versions.Latest(catalog::Transactions::Get().SharedWalks());
 }
 
-void Table::Publish(std::shared_ptr<TableState> state, Tick tick) {
+void Table::Publish(std::shared_ptr<TableState> state, Tick tick, Tick layout) {
   state->tick = tick;
+  state->layout = layout;
   state->config = _config;
   CountPieces(*state);
   state->reader = BuildReader(*Head().state, *state);
   _versions.Publish(std::move(state), tick);
 }
 
-irs::DirectoryReader Table::BuildReader(const TableState& prev,
+irs::CompositeReader Table::BuildReader(const TableState& prev,
                                         const TableState& next) const {
   std::vector<irs::SegmentReader> readers;
   readers.reserve(next.units.size());
@@ -661,7 +712,7 @@ irs::DirectoryReader Table::BuildReader(const TableState& prev,
     readers.emplace_back(unit->reader);
   }
   if (prev.units.empty()) {
-    return {_dir, _options, std::move(readers), /*stats=*/true};
+    return {std::move(readers), /*stats=*/true};
   }
   irs::containers::FlatHashMap<uint64_t, const TableUnit*> before;
   before.reserve(prev.units.size());
@@ -726,19 +777,15 @@ OwnSegment Table::OpenSegment(uint64_t id, uint8_t kinds,
   meta.kinds = kinds;
   meta.docs_count = rows;
   meta.live_docs_count = rows;
-  for (const auto& file : irs::SegmentFiles(meta.name, kinds)) {
-    uint64_t size = 0;
-    if (!_dir.length(size, file)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                      ERR_MSG("segment file '", file, "' is missing"));
-    }
-    meta.byte_size += size;
-  }
-  opened.reader = irs::SegmentReaderImpl::Open(_dir, meta, _options);
+  opened.reader = irs::SegmentReaderImpl::Open(
+    irs::DuckDBEngine::Instance().instance(), _fs, _root, meta, _options,
+    std::make_shared<const irs::FileTracker>(_fs, _root, meta.name, kinds,
+                                             _released));
+  meta.byte_size = opened.reader->Meta().byte_size;
   return opened;
 }
 
-irs::DirectoryReader Table::View(const TableState& state,
+irs::CompositeReader Table::View(const TableState& state,
                                  const OwnWrites& own) const {
   SDB_ASSERT(HasOwn(own));
   return Build(state, own, Scope::All);
@@ -752,9 +799,8 @@ TableRead Table::Read(const OwnWrites& own) const {
   return read;
 }
 
-irs::DirectoryReader Table::Build(const TableState& state, const OwnWrites& own,
+irs::CompositeReader Table::Build(const TableState& state, const OwnWrites& own,
                                   Scope scope) const {
-  auto& db = *_options.db;
   Mapped own_removed;
   for (const auto& removal : own.removals) {
     for (const auto& group : removal->groups) {
@@ -792,7 +838,7 @@ irs::DirectoryReader Table::Build(const TableState& state, const OwnWrites& own,
   std::vector<UnitPatch> followed;
   auto own_patches = own.patches;
   if (!PatchesCurrent(state, own_patches)) {
-    followed = FollowPatches(state, own_patches);
+    followed = FollowPatches(state, {own_patches.begin(), own_patches.end()});
     own_patches = followed;
   }
   const auto with_patches =
@@ -832,15 +878,16 @@ irs::DirectoryReader Table::Build(const TableState& state, const OwnWrites& own,
     auto reader = with_patches(
       own.rows_id, {},
       with_own(own.rows_id, nullptr,
-               OwnRowsReader(db, own.rows_id, *own.rows, own.row_columns)));
+               OwnRowsReader(irs::DuckDBEngine::Instance().instance(),
+                             own.rows_id, *own.rows, own.row_columns)));
     added.emplace_back(reader);
     add(std::move(reader));
   }
   if (scope == Scope::Cold) {
-    return {_dir, _options, std::move(readers), /*stats=*/false};
+    return {std::move(readers), /*stats=*/false};
   }
   if (state.units.empty()) {
-    return {_dir, _options, std::move(readers), /*stats=*/true};
+    return {std::move(readers), /*stats=*/true};
   }
   return {state.reader, std::move(readers), added, patched, {}};
 }
@@ -875,7 +922,7 @@ uint64_t Table::ByteSize() const {
   return bytes;
 }
 
-irs::DirectoryReader Table::PieceView(
+irs::CompositeReader Table::PieceView(
   std::span<const std::shared_ptr<const TableUnit>> pieces,
   bool keep_deleted) const {
   std::vector<irs::SegmentReader> readers;
@@ -885,7 +932,7 @@ irs::DirectoryReader Table::PieceView(
                            ? piece->reader->WithDocsMask(nullptr)
                            : piece->reader);
   }
-  return {_dir, _options, std::move(readers), /*stats=*/false};
+  return {std::move(readers), /*stats=*/false};
 }
 
 Table::Memory Table::InMemory() const {
@@ -1090,6 +1137,11 @@ TableDelta Table::CommitDelta(const TableCommit& commit,
       target->patches.empty() && patch.same_rows && patch.rows.size() == 1
         ? patch.rows.front()
         : nullptr;
+    if (!patch.staged.empty()) {
+      SDB_ASSERT(patch.staged.size() == patch.fields.size());
+      target->staged.resize(target->patches.size());
+      absl::c_copy(patch.staged, std::back_inserter(target->staged));
+    }
     absl::c_copy(patch.fields, std::back_inserter(target->patches));
   }
   delta.manifest = commit.manifest;
@@ -1149,10 +1201,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
     }
   }
   const auto oldest = catalog::Transactions::Get().Oldest();
-  const auto parallel = [&](size_t count,
-                            absl::FunctionRef<void(size_t)> body) {
-    ParallelFor(context, count, body);
-  };
+  const auto parallel = ParallelOn(context);
   parallel(changes.size(), [&](size_t c) {
     auto& change = changes[c];
     auto unit = std::make_shared<TableUnit>(*units[change.index]);
@@ -1163,7 +1212,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
     if (change.patch) {
       ApplyPatches(*unit, change.patch->fields, tick, parallel);
       if (change.index < committed) {
-        unit->patched.push_back({.tick = tick, .rows = RowsOf(*change.patch)});
+        unit->patched.emplace_back(tick, RowsOf(*change.patch));
       }
     }
     change.rewritten = std::move(unit);
@@ -1172,7 +1221,7 @@ bool Table::Apply(duckdb::ClientContext& context, Tick tick,
     units[change.index] = std::move(change.rewritten);
   }
   const bool emptied = LeaveDead(*next, tick);
-  Publish(std::move(next), tick);
+  Publish(std::move(next), tick, tick);
   return emptied || tracked;
 }
 
@@ -1209,9 +1258,10 @@ Table::Replacement Table::PrepareReplace(
       irs::MapDocs(map, *source->deleted, carried[map.target]);
     }
   }
-  absl::flat_hash_map<uint64_t, std::vector<irs::FieldPatch>> carried_patches;
-  absl::flat_hash_map<uint64_t,
-                      absl::flat_hash_map<Tick, irs::DocumentMaskBuilder>>
+  irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
+    carried_patches;
+  irs::containers::FlatHashMap<
+    uint64_t, irs::containers::FlatHashMap<Tick, irs::DocumentMaskBuilder>>
     carried_rows;
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
@@ -1239,13 +1289,14 @@ Table::Replacement Table::PrepareReplace(
         }
       }
     }
-    for (const auto& [tick, rows] : source->patched) {
-      if (tick <= oldest) {
+    for (const auto& entry : source->patched) {
+      if (entry.tick <= oldest) {
         continue;
       }
       for (const auto& map : replacement.maps) {
         if (map.source == replaced[r]) {
-          irs::MapDocs(map, *rows, carried_rows[map.target][tick]);
+          irs::MapDocs(map, *entry.Rows(),
+                       carried_rows[map.target][entry.tick]);
         }
       }
     }
@@ -1269,10 +1320,10 @@ Table::Replacement Table::PrepareReplace(
     if (auto it = carried_rows.find(unit->id); it != carried_rows.end()) {
       for (auto& [tick, rows] : it->second) {
         if (!rows.Empty()) {
-          unit->patched.push_back(
-            {.tick = tick,
-             .rows = std::make_shared<const irs::DocumentMask>(
-               std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical))});
+          unit->patched.emplace_back(
+            tick,
+            std::make_shared<const irs::DocumentMask>(
+              std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical)));
         }
       }
     }
@@ -1326,8 +1377,45 @@ std::shared_ptr<const TableState> Table::Replace(Tick tick,
     }
   }
   LeaveDead(*next, tick);
-  Publish(next, tick);
+  Publish(next, tick, tick);
   return next;
+}
+
+void Table::Reopen(Tick tick, std::span<const uint64_t> units) {
+  absl::MutexLock lock{&_state_mutex};
+  auto next = SameUnits();
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  bool reopened = false;
+  for (const auto id : units) {
+    const auto i = IndexOf(next->units, id);
+    if (i == next->units.size()) {
+      continue;
+    }
+    auto unit = std::make_shared<TableUnit>(*next->units[i]);
+    irs::SegmentMeta meta;
+    meta.name = irs::FileName(id);
+    meta.kinds = unit->meta.kinds;
+    meta.docs_count = unit->docs;
+    meta.live_docs_count = unit->docs;
+    unit->reader = irs::SegmentReaderImpl::Open(db, _fs, _root, meta, _options,
+                                                unit->reader->Files());
+    if (unit->deleted) {
+      unit->reader = unit->reader->WithDocsMask(unit->deleted);
+    }
+    if (!unit->patches.empty()) {
+      unit->reader = unit->reader->WithPatches(unit->patches);
+    }
+    next->units[i] = std::move(unit);
+    reopened = true;
+  }
+  if (!reopened) {
+    return;
+  }
+  next->tick = tick;
+  next->config = _config;
+  CountPieces(*next);
+  next->reader = BuildReader(TableState{}, *next);
+  _versions.Publish(std::move(next), tick);
 }
 
 bool Table::Collectable(Tick oldest) const {
@@ -1370,7 +1458,7 @@ void Table::Collect(Tick tick, Tick oldest) {
       unit = std::move(pruned);
     }
   }
-  Publish(std::move(next), tick);
+  Publish(std::move(next), tick, state.layout);
 }
 
 void Table::SetConfig(
@@ -1382,7 +1470,7 @@ void Table::SetConfig(
 void Table::PublishConfig(Tick tick) {
   absl::MutexLock lock{&_state_mutex};
   if (Head().state->config != _config) {
-    Publish(SameUnits(), tick);
+    Publish(SameUnits(), tick, tick);
   }
 }
 

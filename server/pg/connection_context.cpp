@@ -36,6 +36,7 @@
 #include <duckdb/main/config.hpp>
 #include <duckdb/main/settings.hpp>
 #include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -54,9 +55,10 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/database.h"
 #include "catalog/entry/role.h"
+#include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
+#include "network/send_gate.h"
 #include "pg/catalog/oids.h"
-#include "server/utils/app_server.h"
 
 namespace sdb::pg {
 
@@ -68,12 +70,15 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname,
     duckdb::idx_t oid = 0;
     bool can_login = false;
     bool superuser = false;
+    duckdb::vector<std::string> settings;
   } role;
-  if (!catalog::ReadRole(user, [&](const catalog::RoleCatalogEntry& entry) {
-        role.oid = entry.oid;
-        role.can_login = entry.CanLogin();
-        role.superuser = entry.IsSuperuser();
-      })) {
+  if (!catalog::ReadEntry<catalog::RoleCatalogEntry>(
+        user, [&](const catalog::RoleCatalogEntry& entry) {
+          role.oid = entry.oid;
+          role.can_login = entry.CanLogin();
+          role.superuser = entry.IsSuperuser();
+          role.settings = entry.Config();
+        })) {
     return {.error = SQL_ERROR_DATA(
               ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
               ERR_MSG("role \"", user, "\" does not exist"))};
@@ -91,7 +96,9 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname,
               ERR_MSG("permission denied for database \"", dbname, "\""),
               ERR_DETAIL("User does not have CONNECT privilege."))};
   }
-  return {.role = role.oid, .superuser = role.superuser};
+  return {.role = role.oid,
+          .superuser = role.superuser,
+          .settings = std::move(role.settings)};
 }
 
 }  // namespace sdb::pg
@@ -123,7 +130,7 @@ void LogRollbackFailure(std::string_view database,
 
 ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
                                      const SessionIdentity& identity)
-  : duckdb::ClientContext{db.shared_from_this()},
+  : duckdb::ClientContext{db.shared_from_this(), identity.temporary},
     _user{identity.user},
     _system_user{identity.system_user},
     _database_name{identity.database},
@@ -131,9 +138,11 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
     _send_buffer{identity.send_buffer},
+    _send_gate{identity.send_gate},
     _login_role_id{identity.role},
     _session_role_id{identity.role},
     _effective_role_id{identity.role},
+    _owns_temporary_objects{!identity.temporary},
     _progress{std::make_shared<pg::ProgressSource>()},
     _slot{catalog::Transactions::Get().Join()} {
   session_user = _user;
@@ -143,6 +152,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   _progress->database = _database_name;
   _progress->client_backend = identity.client_backend;
   _progress->backend_start_us = duckdb::Timestamp::GetCurrentTimestamp().value;
+  _progress->status.Write({.state_change_us = _progress->backend_start_us});
   _progress->ctx = this;
   if (_database_name.empty()) {
     return;
@@ -171,6 +181,9 @@ ConnectionContext::~ConnectionContext() {
     try {
       Destroy();
     } catch (...) {
+    }
+    if (_owns_temporary_objects) {
+      client_data->temporary_objects->OnDetach(*this);
     }
   }
   ConsumeNotices([](auto&) {});
@@ -424,8 +437,24 @@ bool ConnectionContext::EmitWarning(const char* message) {
 
 bool ConnectionContext::IsSettingVisible(const std::string& name) {
   static const irs::containers::FlatHashSet<std::string_view> kHidden = {
-    "sdb_faults", "debug_verification", "is_superuser", "role",
-    "session_authorization"};
+    "sdb_faults",
+    "debug_verification",
+    "duckdb_api",
+    "is_superuser",
+    "session_authorization",
+    "role",
+    "allow_community_extensions",
+    "allow_extension_repositories",
+    "allow_extensions_metadata_mismatch",
+    "allow_unsigned_extensions",
+    "autoinstall_extension_repository",
+    "autoinstall_known_extensions",
+    "autoload_known_extensions",
+    "custom_extension_repository",
+    "extension_directories",
+    "extension_directory",
+    "extension_repository_directory",
+  };
   return !kHidden.contains(name);
 }
 
@@ -469,10 +498,16 @@ void ConnectionContext::OnQueryBegin() {
       !transaction.IsAutoCommit()) {
     transaction.ActiveTransaction().RefreshStartTime();
   }
-  if (_internal_statements == 0) {
-    _query_in_transaction = true;
+  if (_internal_statements != 0) {
+    return;
   }
-  _progress->BeginQuery(GetCurrentQuery());
+  const bool continues = std::exchange(_query_in_transaction, true);
+  _progress->BeginQuery(
+    GetCurrentQuery(),
+    continues || !transaction.HasActiveTransaction()
+      ? duckdb::Timestamp::GetCurrentTimestamp().value
+      : transaction.ActiveTransaction().start_timestamp.value,
+    continues);
   if (pending_copy_command != pg::ProgressCommand::None) {
     auto& metrics = _progress->metrics;
     metrics.SetCommand(pending_copy_command);
@@ -491,11 +526,17 @@ void ConnectionContext::OnQueryBegin() {
 void ConnectionContext::OnQueryEnd() {
   copy_stdin_open_count = 0;
   copy_stdin_done = false;
-  _progress->EndQuery();
+  if (!_progress->client_backend && _internal_statements == 0) {
+    ReportIdle();
+  }
   RefreshCatalogEpoch();
   if (_transaction) {
     _transaction->ResetSearchPins(!IsStableSnapshot());
   }
+}
+
+void ConnectionContext::ReportIdle() {
+  _progress->ReportIdle(pg::IdleState(transaction));
 }
 
 void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
@@ -576,6 +617,14 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
   auth::EnforcePlan(*this, *this, binder, plan);
 }
 
+duckdb::optional_ptr<duckdb::CopyOutputGate>
+ConnectionContext::GetCopyOutputGate(const std::string& file_path) {
+  if (file_path != connector::kDevStdout) {
+    return nullptr;
+  }
+  return _send_gate;
+}
+
 duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
   duckdb::DatabaseInstance& db) {
   auto& manager = db.GetDatabaseManager();
@@ -622,7 +671,8 @@ SystemConnection::SystemConnection(const SystemSession& session,
                          .role = session.role,
                          .database = session.database,
                          .database_id = session.database_id,
-                         .backend_pid = session.backend_pid})},
+                         .backend_pid = session.backend_pid,
+                         .temporary = session.temporary})},
     progress{ConnectionContext::Get(*conn->context).ProgressSource()},
     notices{notices} {}
 

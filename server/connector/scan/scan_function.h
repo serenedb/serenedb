@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <duckdb.hpp>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include "connector/scan/scan_plan.h"
+#include "connector/search_filter_printer.hpp"
 
 namespace sdb::connector {
 
@@ -73,6 +75,9 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
 
 duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
 IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input);
+
+irs::FilterTree IndexFilterTree(const ScanBindData& bind,
+                                const irs::Filter& filter);
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data,
                                       const duckdb::LogicalIndex& col_idx);
@@ -126,8 +131,10 @@ struct SegmentRowGroups {
   uint64_t docs = 0;
 };
 
-std::vector<ScanRowGroup> OffsetSkippedRowGroups(
-  const ScanBindData& bind, const irs::IndexReader& reader);
+void SelectScannedRowGroups(const ScanBindData& bind,
+                            const irs::IndexReader& reader, bool order_prunes,
+                            bool limit_prunes,
+                            absl::FunctionRef<void(ScanRowGroup)> scan);
 
 duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
   duckdb::ClientContext& context,

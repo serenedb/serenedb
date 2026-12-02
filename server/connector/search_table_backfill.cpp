@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -37,7 +36,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/planner/expression/bound_reference_expression.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -46,6 +45,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_reader_impl.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -90,8 +90,8 @@ struct RowSource {
 };
 
 struct ColumnPlan {
-  absl::flat_hash_set<ColumnId> scanned;
-  absl::flat_hash_set<ColumnId> copied;
+  irs::containers::FlatHashSet<ColumnId> scanned;
+  irs::containers::FlatHashSet<ColumnId> copied;
   std::vector<ColumnId> carried;
 };
 
@@ -555,7 +555,7 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
   std::optional<RowSource> source;
   writes.TakeIndexedPatches(
     context, *target.shard,
-    [&](const irs::DirectoryReader& reader, size_t index,
+    [&](const irs::CompositeReader& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
         InitRowSource(context, target, source.emplace());
@@ -580,9 +580,9 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
   if (positions.Empty()) {
     return;
   }
-  rows.Flush();
   writes.AddRemoval(context, target.shard, std::move(positions));
-  rows.HandOver(context, table, writes);
+  rows.Combine(context, table, writes);
+  FinishSearchSink(context, table, writes);
 }
 
 }  // namespace

@@ -474,6 +474,31 @@ def test_reset_restores_the_session_start():
         admin.close()
 
 
+def test_role_settings_apply_at_login():
+    login = f"drv_role_settings_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN")
+        admin.execute(f"ALTER ROLE {login} SET search_path = 'pg_catalog'")
+        admin.execute(f"ALTER ROLE {login} SET statement_timeout = '123s'")
+        query = ("SELECT current_setting('search_path'), "
+                 "current_setting('statement_timeout')")
+        with psycopg.connect(**{**conn_kwargs(), "user": login},
+                             autocommit=True) as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+            c.execute("SET statement_timeout = '1s'")
+            c.execute("RESET statement_timeout")
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             options="-c statement_timeout=5s") as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "5s")
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            assert c.execute(query).fetchone()[1] == "0"
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.close()
+
+
 def test_binder_error_sqlstates():
     """BINDER errors get distinct SQLSTATEs, not a blanket undefined_column:
     ambiguous column -> 42702, grouping -> 42803, genuinely-missing -> 42703.
@@ -528,6 +553,27 @@ def test_job_error_sqlstates():
             cases = [
                 ("SELECT * FROM execute_job(NULL)", "22004"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
+            ]
+            for sql, code in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+    finally:
+        c.close()
+
+
+def test_file_error_sqlstates():
+    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
+    (undefined_file for a missing directory), and an I/O error without one is
+    io_error (58030), never connection_exception (08000).
+    """
+    missing = f"/serenedb_missing_{os.getpid()}/x.csv"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cases = [
+                (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
+                (f"SELECT * FROM read_csv('{missing}')", "58030"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -1003,7 +1049,7 @@ def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
                 "COPY (SELECT i AS id, 'row ' || i AS body "
                 f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
             notices.clear()
-            cur.execute(f"SELECT * FROM serenedb_reindex('{name}_idx')")
+            cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
             assert cur.fetchall() == [("delta", 1, 0, 0, 0)]
         assert notices == ["PID -1 is not a PostgreSQL backend process"] * 2, notices
     finally:

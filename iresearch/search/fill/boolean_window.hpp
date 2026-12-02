@@ -104,7 +104,7 @@ class BooleanWindow : detail::WindowClauses<Lead, Others, Optional, Excludes> {
     if constexpr (kRetracts) {
       const auto next = _optional.Fill(min, max, _own.data(), _scores);
       const auto words = detail::WindowWords(min, max);
-      irs::ResolveMergeType(_score.inner, [&]<ScoreMergeType Inner> {
+      Resolve(_score.inner, [&]<ScoreMergeType Inner> IRS_FORCE_INLINE {
         Fold<Inner>(mask, scores, words);
       });
       return next;
@@ -114,7 +114,7 @@ class BooleanWindow : detail::WindowClauses<Lead, Others, Optional, Excludes> {
       }
       const auto next = _optional.Fill(min, max, _own.data(), scores);
       const auto words = detail::WindowWords(min, max);
-      irs::ResolveMergeType(_score.inner, [&]<ScoreMergeType Inner> {
+      Resolve(_score.inner, [&]<ScoreMergeType Inner> IRS_FORCE_INLINE {
         Absorb<Inner>(mask, scores, words);
       });
       return next;
@@ -133,16 +133,10 @@ class BooleanWindow : detail::WindowClauses<Lead, Others, Optional, Excludes> {
                                score_t* IRS_RESTRICT scores,
                                size_t words) noexcept {
     for (size_t w = 0; w != words; ++w) {
-      auto bits = std::exchange(_own[w], uint64_t{0});
-      mask[w] |= bits;
-      const size_t base = w * detail::kWindowBits;
-      while (bits != 0) {
-        irs::Merge<Inner>(
-          scores[base + static_cast<uint32_t>(std::countr_zero(bits))],
-          _score.absorbed);
-        bits = PopBit(bits);
-      }
+      mask[w] |= _own[w];
     }
+    irs::MergeAtBits<Inner>(scores, _own.data(), words, _score.absorbed);
+    detail::Clear(_own.data(), words);
   }
 
   template<ScoreMergeType Inner>

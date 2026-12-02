@@ -23,10 +23,8 @@
 
 #include <core_functions/array_kernels.hpp>
 #include <cstdint>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/utils/bytes_output.hpp>
-#include <iresearch/utils/resource_manager.hpp>
 #include <limits>
 #include <memory>
 #include <random>
@@ -69,24 +67,20 @@ Cluster MakeCluster(const irs::AnnInfo::Quantizer& quant, uint32_t d,
   writer->Train(train.data(), kTrain);
   const std::vector<float> centroid(d, 0.f);
   writer->SetClusterCentroid(centroid.data());
-  irs::MemoryFile file{irs::IResourceManager::gNoop};
-  {
-    irs::MemoryIndexOutput out{file};
-    const auto rows = Gaussian(kRows, d, kSeed + 1);
-    writer->Encode(out, rows.data(), kRows);
-    writer->Finish(out);
-    out.Flush();
-  }
+  duckdb::MemoryStream out;
+  const auto rows = Gaussian(kRows, d, kSeed + 1);
+  writer->Encode(out, rows.data(), kRows);
+  writer->Finish(out);
   Cluster c;
-  c.block.resize(file.Length());
-  irs::MemoryIndexInput in{file};
-  in.ReadData(0, c.block.data(), c.block.size());
-  irs::bstring framed;
-  irs::BytesOutput stats_out{framed};
+  c.block.assign(out.GetData(), out.GetData() + out.GetPosition());
+  duckdb::MemoryStream stats_out;
   writer->Serialize(stats_out);
-  const auto stats = irs::MakeQuantizerStats(
-    quant.kind, d,
-    std::span<const irs::byte_type>{framed}.subspan(sizeof(uint64_t)), metric);
+  const auto stats =
+    irs::MakeQuantizerStats(quant.kind, d,
+                            std::span<const irs::byte_type>{
+                              stats_out.GetData(), stats_out.GetPosition()}
+                              .subspan(sizeof(uint64_t)),
+                            metric);
   const auto q = Gaussian(queries, d, kSeed + 2);
   for (size_t i = 0; i < queries; ++i) {
     auto& reader = c.readers.emplace_back(irs::MakeQuantizerReader(

@@ -34,12 +34,14 @@
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/single_posting.hpp"
+#include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::probe {
 
-template<typename Result, typename Make>
+template<typename Result, typename P = NoPins, typename Make>
 Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
@@ -47,12 +49,10 @@ Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
     return make.template operator()<SinglePostingDocs>(meta);
   }
   const auto& own = *posting.state.reader;
-  return detail::ResolveInput(
-    *detail::DocOf(own), [&]<typename Input> -> Result {
-      return make.template operator()<detail::PostingProbe<Input>>(
-        meta, *detail::DocOf(own), detail::LayoutOf(own),
-        detail::BoundsOf(own));
-    });
+  return Resolve<P>(*detail::DocOf(own), [&]<typename Input> -> Result {
+    return make.template operator()<detail::PostingProbe<Input>>(
+      meta, *detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
+  });
 }
 
 template<typename Scoring>
@@ -83,7 +83,7 @@ Node::ptr MakeSparseDisjunction(
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return detail::ResolveArity<detail::kRunArity, detail::kRunFloor>(
+      return Resolve<detail::ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return MakeSparse<utils::Empty,
                             OrLeaves<Leaf, N, detail::kScores<Scoring>>,
@@ -102,7 +102,7 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
                                 const detail::TermScoring& scoring,
                                 const detail::ScoredCtx& ctx,
                                 score_t absorbed) {
-  const IndexInput* doc = nullptr;
+  const duckdb::InputFile* doc = nullptr;
   std::vector<detail::FillNode::ptr> rest;
   if (!detail::CollectDense(terms, filters, field, doc, rest,
                             [&](const QueryBuilder& child) {
@@ -121,6 +121,35 @@ Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
     });
 }
 
+template<typename Term>
+bool TakeTermSetsWindow(std::span<const Term> terms,
+                        std::span<const QueryBuilder::ptr> filters,
+                        const TermReader* field, doc_id_t docs_count,
+                        uint64_t interrogations) {
+  const duckdb::InputFile* doc =
+    terms.empty() ? nullptr
+                  : detail::DocOf(detail::FieldOf(terms.front(), field));
+  size_t leaves = terms.size();
+  uint64_t docs = detail::SumDocs(terms);
+  for (const auto& child : filters) {
+    if (child->Kind() != QueryKind::Terms) {
+      return false;
+    }
+    if (!doc) {
+      doc = detail::DocOf(
+        *irs::utils::downCast<MultiTermQuery>(*child).State().Reader());
+    }
+    leaves += child->Leaves();
+    docs += child->Postings();
+  }
+  if (!doc) {
+    return false;
+  }
+  return detail::TakeFold(
+    detail::FoldProbeIsFaster(interrogations, leaves, docs, docs_count), leaves,
+    *doc, docs_count);
+}
+
 template<typename Term, typename Scoring>
 Node::ptr MakeDisjunction(std::span<const Term> terms,
                           std::span<const QueryBuilder::ptr> filters,
@@ -128,6 +157,17 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
                           uint64_t interrogations, const Scoring& scoring,
                           const detail::ScoredCtx& ctx, score_t absorbed = 0) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
+  if constexpr (detail::kScores<Scoring>) {
+    if (!filters.empty() &&
+        TakeTermSetsWindow(terms, filters, field,
+                           static_cast<doc_id_t>(segment.docs_count()),
+                           interrogations)) {
+      if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
+                                                ctx, absorbed)) {
+        return windowed;
+      }
+    }
+  }
   if (filters.empty() && !terms.empty()) {
     const auto* const doc =
       detail::DocOf(detail::FieldOf(terms.front(), field));
@@ -163,7 +203,7 @@ Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Densest, scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return detail::ResolveArity<detail::kRunArity, detail::kRunFloor>(
+      return Resolve<detail::ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return MakeSparse<utils::Empty,
                             ThresholdLeaves<Leaf, N, detail::kScores<Scoring>>,

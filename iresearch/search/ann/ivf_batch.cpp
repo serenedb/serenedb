@@ -41,7 +41,6 @@
 #include "iresearch/search/detail/vector_slots.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/file_utils_ext.hpp"
 
 namespace irs {
 namespace ann {
@@ -55,7 +54,8 @@ bool Admitted(const uint64_t* admitted, doc_id_t doc) noexcept {
 
 class ClusterReadahead {
  public:
-  ClusterReadahead(const IndexInput& doc_in, const IndexInput& payload,
+  ClusterReadahead(const duckdb::InputFile& doc_in,
+                   const duckdb::InputFile& payload,
                    const PayloadBlockSetting& setting,
                    std::span<const IvfCluster> clusters)
     : _doc_in{doc_in},
@@ -69,7 +69,7 @@ class ClusterReadahead {
       _ahead -= _bytes[i];
     }
     for (; _next < _clusters.size() &&
-           (_next <= i || _ahead < file_utils::kMaxReadahead);
+           (_next <= i || _ahead < duckdb::InputFile::MAX_HINTED);
          ++_next) {
       _bytes[_next] = _extents.Add(_clusters[_next].meta);
       if (_next > i) {
@@ -80,8 +80,8 @@ class ClusterReadahead {
   }
 
  private:
-  const IndexInput& _doc_in;
-  const IndexInput& _payload;
+  const duckdb::InputFile& _doc_in;
+  const duckdb::InputFile& _payload;
   irs::detail::ClusterExtents _extents;
   std::span<const IvfCluster> _clusters;
   std::vector<uint64_t> _bytes;
@@ -226,14 +226,12 @@ uint32_t IvfQueryScan::Narrow(uint32_t n) {
   return live;
 }
 
-void ScanIvfClusters(const IndexInput& doc_in, const IndexInput& payload,
-                     const PayloadBlockSetting& setting,
-                     std::span<const IvfCluster> clusters,
-                     std::span<const IvfProbe> probes,
-                     std::span<IvfQueryScan> scans,
-                     std::span<Collector> collectors,
-                     const uint64_t* admitted) {
-  irs::detail::VectorBlockReader pay{payload.Dup(), setting};
+void ScanIvfClusters(
+  const duckdb::InputFile& doc_in, const duckdb::InputFile& payload,
+  const PayloadBlockSetting& setting, std::span<const IvfCluster> clusters,
+  std::span<const IvfProbe> probes, std::span<IvfQueryScan> scans,
+  std::span<Collector> collectors, const uint64_t* admitted) {
+  irs::detail::VectorBlockReader pay{payload, setting};
   ClusterReadahead readahead{doc_in, payload, setting, clusters};
   const uint32_t gs = setting.group_size;
   std::vector<QuantizerReader*> readers;
@@ -241,7 +239,7 @@ void ScanIvfClusters(const IndexInput& doc_in, const IndexInput& payload,
   std::vector<score_t> scores;
   std::vector<uint8_t> marks;
   std::vector<uint8_t> fine;
-  irs::detail::ResolveInput(doc_in, [&]<typename InputType>() {
+  Resolve(doc_in, [&]<typename InputType>() {
     for (size_t c = 0; c < clusters.size(); ++c) {
       readahead.Before(c);
       const auto& cluster = clusters[c];
@@ -257,8 +255,9 @@ void ScanIvfClusters(const IndexInput& doc_in, const IndexInput& payload,
         readers.front()->StartBlocks(readers);
       }
       pay.Reset(cluster.meta.pay_start);
-      irs::detail::PostingLead<InputType> list{cluster.meta, doc_in,
-                                               IndexFeatures::None, false};
+      pay.ReadAheadUntil(layout.records);
+      irs::detail::PostingLead<InputType> list;
+      list.Prepare(cluster.meta, doc_in, IndexFeatures::None, false);
       uint32_t base = 0;
       for (auto doc = list.Next(); !doc_limits::eof(doc);
            doc = list.NextLeaf()) {
@@ -276,7 +275,7 @@ void ScanIvfClusters(const IndexInput& doc_in, const IndexInput& payload,
           const uint32_t window = end - first;
           scores.resize(group.size() * size_t{window});
           marks.resize(group.size() * size_t{window});
-          const auto block = pay.Read(first, window);
+          const auto block = pay.Read(first, window, window);
           if (readers.front()->ComputeBlocks(readers, block, floors,
                                              scores.data(), marks.data())) {
             fine.assign(marks.begin(), marks.begin() + window);
@@ -321,11 +320,11 @@ void IvfIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
     return;
   }
   const auto* postings = segment.field(opts.ann_id);
-  auto idx_in = segment.ReopenAnn();
-  if (!postings || !idx_in) {
+  if (!postings) {
     return;
   }
-  auto payload = postings->ReopenPayload();
+  duckdb::InputFileReader idx_in{_file};
+  const auto* payload = postings->Handles().pay;
   const auto* doc_in = detail::DocOf(*postings);
   auto terms = postings->iterator();
   if (!payload || !doc_in || !terms) {
@@ -344,7 +343,7 @@ void IvfIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
   const auto beam =
     IvfSearchBeam(nprobe, opts.min_search_fanout, opts.max_search_fanout);
 
-  const auto stats = QuantStats(*idx_in, opts.quant, opts.metric);
+  const auto stats = QuantStats(idx_in, opts.quant, opts.metric);
   if (!stats) {
     return;
   }
@@ -371,7 +370,7 @@ void IvfIndex::SearchBatch(const SubReader& segment, const PrepareContext& ctx,
   const bool centroids = QuantizerNeedsCentroid(opts.quant);
 
   BatchRoutes routes;
-  _tree.SearchBatch(queries, *idx_in, nprobe, beam, routes);
+  _tree.SearchBatch(queries, idx_in, nprobe, beam, routes);
   auto& probes = routes.probes;
   absl::c_sort(probes, [](const CentroidProbe& l, const CentroidProbe& r) {
     return std::tie(l.cluster, r.score) < std::tie(r.cluster, l.score);

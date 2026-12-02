@@ -33,11 +33,11 @@
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
-#include <iresearch/utils/ngram_match_utils.hpp>
 
 #include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
 #include "tests_shared.hpp"
+#include "utils/ngram_match_utils.hpp"
 
 namespace tests {
 namespace {
@@ -1513,7 +1513,7 @@ TEST_P(NGramSimilarityFilterTestCase, negation_regression) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(ngram_similarity_test, NGramSimilarityFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

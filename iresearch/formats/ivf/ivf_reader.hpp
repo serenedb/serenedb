@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
@@ -46,8 +47,7 @@ class ColReader;
 inline constexpr size_t kCentroidTermWidth = 4;
 
 inline void EncodeCentroidTerm(uint32_t id, byte_type* out) noexcept {
-  auto* p = out;
-  irs::WriteBE<uint32_t>(id, p);
+  absl::big_endian::Store32(out, id);
 }
 
 using VectorDistanceFn = float (*)(const byte_type*, const byte_type*, size_t);
@@ -85,10 +85,13 @@ class IvfVectorReader {
 
 class IvfIndex final : public AnnIndex {
  public:
-  explicit IvfIndex(CentroidsTree&& tree) noexcept : _tree{std::move(tree)} {}
+  IvfIndex(CentroidsTree&& tree, const duckdb::InputFile& file) noexcept
+    : _tree{std::move(tree)}, _file{file} {}
 
   CentroidsTree& Tree() noexcept { return _tree; }
   const CentroidsTree& Tree() const noexcept { return _tree; }
+
+  const duckdb::InputFile& File() const noexcept { return _file; }
 
   AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
 
@@ -118,12 +121,13 @@ class IvfIndex final : public AnnIndex {
                    const ann::QueryBatch& batch, uint32_t effort,
                    std::span<ann::Collector> collectors) const final;
 
-  std::shared_ptr<const QuantizerStats> QuantStats(IndexInput& idx_in,
-                                                   VectorQuantization quant,
-                                                   VectorMetric metric) const;
+  std::shared_ptr<const QuantizerStats> QuantStats(
+    duckdb::InputFileReader& idx_in, VectorQuantization quant,
+    VectorMetric metric) const;
 
  private:
   CentroidsTree _tree;
+  const duckdb::InputFile& _file;
   mutable absl::Mutex _stats_mutex;
   mutable std::shared_ptr<const QuantizerStats> _stats
     ABSL_GUARDED_BY(_stats_mutex);

@@ -97,9 +97,6 @@ struct IndexReader {
 
   virtual ~IndexReader() = default;
 
-  // count memory
-  virtual uint64_t CountMappedMemory() const = 0;
-
   // number of live documents
   virtual uint64_t live_docs_count() const = 0;
 
@@ -138,9 +135,8 @@ struct SubReader : public IndexReader, public NormProvider {
 
   uint64_t docs_count() const final { return Meta().docs_count; }
 
-  const SubReader& operator[](size_t i) const noexcept final {
+  const SubReader& operator[]([[maybe_unused]] size_t i) const noexcept final {
     SDB_ASSERT(i == 0);
-    IRS_IGNORE(i);
     return *this;
   }
 
@@ -175,7 +171,6 @@ struct SubReader : public IndexReader, public NormProvider {
     return nullptr;
   }
   virtual const AnnIndex* Ann(field_id /*field*/) const { return nullptr; }
-  virtual IndexInput::ptr ReopenAnn() const { return nullptr; }
 };
 
 }  // namespace irs

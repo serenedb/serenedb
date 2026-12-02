@@ -276,7 +276,7 @@ def _read_state(server: Serened) -> State:
                 "WHERE table_catalog = 'postgres' AND starts_with(table_name, 'ddl_')"):
             ddl[int(name[4:])] = [x for (x,) in conn.execute(f"SELECT x FROM {name}")]
         names = [name for (name,) in conn.execute(
-            "SELECT database_name FROM duckdb_databases() "
+            "SELECT database_name FROM sdb_databases() "
             "WHERE starts_with(database_name, 'db_')")]
     databases: dict[int, list[int] | None] = {}
     for name in names:
@@ -497,12 +497,14 @@ def _retained_backup(tmp_path: Path) -> Path:
                 conn.execute("CHECKPOINT st")
             conn.execute("RESET debug_checkpoint_abort")
             conn.execute("INSERT INTO docs SELECT i, 'fourth' FROM range(3000, 3010) r(i)")
-            conn.execute("CREATE TABLE pad (id BIGINT, body TEXT) WITH "
+            conn.execute("CREATE TABLE pad (id BIGINT, body BYTEA) WITH "
                          "(compaction_interval = 0, "
                          "compaction_floor_segment_bytes = 67108864)")
-            for _ in range(10):
-                conn.execute("INSERT INTO pad SELECT i, repeat('x', 1000) || i "
-                             "FROM range(2000) r(i)")
+            for n in range(20):
+                conn.execute(
+                    "INSERT INTO pad SELECT i, unhex(array_to_string(list_transform("
+                    f"range(64), lambda x: md5(concat(i, '/', x, '/{n}'))), '')) "
+                    "FROM range(2000) r(i)")
 
         copy = tmp_path / "copy"
         with _connect(source) as backup:

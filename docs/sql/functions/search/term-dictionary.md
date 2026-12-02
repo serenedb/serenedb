@@ -40,7 +40,7 @@ The `ts_dict_*` aggregates read an inverted index's on-disk dictionary, so they 
 | [`ts_dict_min(column)`](#ts_dict_min) | The smallest live term. |
 | [`ts_dict_max(column)`](#ts_dict_min) | The greatest live term. |
 
-`ts_dict_agg`, `ts_dict_min` and `ts_dict_max` return text, so they reject a column whose dictionary emits binary terms, such as [`collate_tokens`](./tokenizers/collate_tokens.md) or [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md), with `column has no text term dictionary`; `ts_dict_raw_agg` lists those terms.
+`ts_dict_agg`, `ts_dict_min` and `ts_dict_max` return text, so they reject a `BYTEA` column and a column whose dictionary emits binary terms, such as [`collate_tokens`](./tokenizers/collate_tokens.md) or [`generate_wildcard_ngrams`](./tokenizers/generate_wildcard_ngrams.md), with `column has no text term dictionary`; `ts_dict_raw_agg` lists those terms, and the aligned lists work on them as on text.
 
 #### `ts_dict_agg` and the aligned lists {#ts_dict_agg}
 
@@ -62,7 +62,7 @@ A `WHERE` clause splits by what each conjunct means:
 
 - **Term matching** — comparisons on the enumerated field (`=`, `IN`, `LIKE 'x%'`, `BETWEEN`, range comparisons and boolean combinations of them) select terms directly and push into the scan as one fused filter tree: the conjuncts on the field become one dictionary walk — an exact `=` drives it by lookup, as does a pattern that can only match a short list of words, and otherwise up to four patterns (`LIKE` with wildcards, a regex) and one fuzzy match (`@@ ts_levenshtein` on a keyword column) step through the dictionary together, pruning every branch any of them rules out; `=`, prefix and range conjuncts bound the walk to their key range, disjunctions union into one automaton that matches exactly the terms each alternative matches on its own, and the rest are checked per emitted term. On a keyword column this is also exactly document filtering, since each document carries one term.
 - **Document filtering** — any [`@@ ts_*`](./full-text.md#tsquery-constructors) matcher on a tokenized column, and conditions on *other* indexed columns, filter documents: the aggregate returns **all terms of matching documents** with counts over that document set. `ts_dict_agg(cat) ... WHERE body @@ ts_starts_with('err')` is facet counting: category terms over the documents that match. The filter executes once per segment; each candidate term's postings are intersected with the cached result.
-- **Scalar predicates** on the enumerated field the index cannot claim (`length(col) = 5`, expressions over the term text) post-filter the emitted term rows.
+- **Scalar predicates** on the enumerated field the index cannot claim (`length(col) = 5`, expressions over the term text) post-filter the emitted term rows. On a `BYTEA` column they see the terms as bytes; a column whose dictionary emits binary terms rejects them with `ts_dict_agg() WHERE evaluates scalar post-filters over text terms only`.
 
 Filtering the *emitted terms* by arbitrary conditions belongs to the outer query (or a `HAVING` on the term key): `SELECT t FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM idx) sub WHERE t LIKE 'ap%'` pushes down into the enumeration the same way as a claimed term acceptor.
 
@@ -76,6 +76,8 @@ An unfiltered enumeration answers from term metadata and costs one dictionary wa
 
 :::note Scores follow the driver
 `ts_dict_score` reflects the driving acceptor only, so scores need a term-driving acceptor — a comparison or a matcher on a keyword column, not a `@@ ts_*` document filter over a tokenized column. In `cat @@ ts_starts_with('p') AND cat @@ ts_levenshtein('phon', 2)` the prefix drives, so every score is `1`; swap the query so the fuzzy matcher drives and the scores become similarities.
+
+Some ORs score like the `ts_levenshtein` alone and take the top-*k* bound below: those that pair a `ts_levenshtein` with exact matches it already accepts at distance 0. That is its own text, and with `starts_with := true` also a `ts_starts_with` whose text starts with it. So `cat @@ (ts_starts_with('phon') || ts_levenshtein('phon', 1, starts_with := true))` ranks the exact completions first, at `1`. Any other OR scores every term `1`.
 :::
 
 :::note The fuzzy expansion cap follows the field

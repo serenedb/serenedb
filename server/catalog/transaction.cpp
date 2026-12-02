@@ -40,12 +40,13 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/record.h"
+#include "iresearch/utils/log.hpp"
 #include "pg/connection_context.h"
-#include "scheduler/background_scheduler.h"
+#include "runtime/runtime.h"
+#include "search/engine.h"
 #include "search/task.h"
 #include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
-#include "storage_engine/search_engine.h"
 
 namespace sdb::catalog {
 namespace {
@@ -180,6 +181,12 @@ void SessionTransaction::Refresh() {
   _catalog_epoch.store(transactions.CatalogEpoch(snapshot),
                        std::memory_order_release);
   transactions.Ended(previous);
+}
+
+void SessionTransaction::Push(Change change) {
+  _changes.push_back(std::move(change));
+  _change_epoch.store(Transactions::Get().NextId(), std::memory_order_release);
+  _change_count.store(_changes.size(), std::memory_order_release);
 }
 
 void ApplyLsnUpdate(const LsnUpdate& update, duckdb::transaction_t commit) {
@@ -420,7 +427,7 @@ void Transactions::GarbageQueued() noexcept {
 }
 
 void Transactions::RequestCollect() noexcept {
-  if (!BackgroundScheduler::gInstance || lifecycle::IsStopping()) {
+  if (lifecycle::IsStopping()) {
     return;
   }
   auto state = _collect_state.load(std::memory_order_acquire);
@@ -439,7 +446,7 @@ void Transactions::RequestCollect() noexcept {
     }
   }
   try {
-    BackgroundScheduler::instance().Run([this] { RunCollector(); }).Detach();
+    Runtime::Get().Run([this] { RunCollector(); }).Detach();
   } catch (...) {
     _collect_state.store(CollectState::Idle, std::memory_order_release);
   }
@@ -670,9 +677,8 @@ void Transactions::MaintainLog(Lsn end) {
     return;
   }
   if (!_log->HasNext() && end - _log->NewestChunk() > Log::kChunkBytes / 2 &&
-      BackgroundScheduler::gInstance &&
       !_preparing_next.exchange(true, std::memory_order_acq_rel)) {
-    BackgroundScheduler::instance()
+    Runtime::Get()
       .Run([this] {
         absl::Cleanup done = [this] {
           _preparing_next.store(false, std::memory_order_release);
@@ -709,11 +715,11 @@ void Transactions::SettleLog() {
 }
 
 void Transactions::TruncateInBackground() {
-  if (search::IsBackupActive() || !BackgroundScheduler::gInstance ||
+  if (search::IsBackupActive() ||
       _truncating.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
-  BackgroundScheduler::instance()
+  Runtime::Get()
     .Run([this] {
       absl::Cleanup done = [this] {
         _truncating.store(false, std::memory_order_release);
@@ -725,7 +731,8 @@ void Transactions::TruncateInBackground() {
     .Detach();
 }
 
-absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort) {
+absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
+                                       duckdb::ClientContext* context) {
   if (!_log || _replaying) {
     return absl::OkStatus();
   }
@@ -756,7 +763,7 @@ absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort) {
     tables = search::CaptureSnapshot(view);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
-  const auto records = search::SnapshotRecords(tables);
+  const auto records = search::SnapshotRecords(tables, context);
   tables.clear();
   _log->Sync(covered);
   if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
@@ -1001,7 +1008,8 @@ void TransactionManager::Checkpoint(duckdb::ClientContext& context, bool) {
                     ERR_HINT("Retry after pg_backup_stop()."));
   }
   if (const auto status = Transactions::Get().TruncateLog(
-        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context));
+        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context),
+        &context);
       !status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Checkpoint failed for database ",

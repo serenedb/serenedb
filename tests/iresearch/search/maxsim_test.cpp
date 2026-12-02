@@ -25,7 +25,7 @@
 #include <duckdb.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/index_writer.hpp>
 #include <iresearch/search/ann/maxsim.hpp>
@@ -33,7 +33,7 @@
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <random>
 #include <span>
@@ -42,6 +42,7 @@
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -240,9 +241,10 @@ class MaxSimTest : public ::testing::TestWithParam<irs::AnnKind> {
     }
   }
 
-  irs::MemoryDirectory _dir;
+  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
+                         TestEnv::MemoryRoot()};
   tests::IndexWriter::ptr _writer;
-  irs::DirectoryReader _reader;
+  irs::CompositeReader _reader;
   std::vector<uint32_t> _first;
   std::vector<float> _tokens;
   std::vector<float> _queries;

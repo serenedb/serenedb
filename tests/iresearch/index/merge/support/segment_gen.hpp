@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/common/types/value.hpp>
+#include <duckdb/main/client_context.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
@@ -171,6 +172,11 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      size_t threads = 1, const irs::MergeProgress& progress = {},
                      irs::MergeProfile* profile = nullptr,
                      bool presorted = true);
+
+SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
+                     std::span<const irs::SegmentView* const> inputs,
+                     const irs::SegmentWriterOptions& options,
+                     const irs::MergeProgress& progress = {});
 
 struct PlannedMerge {
   uint64_t id = 0;

@@ -1,0 +1,95 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "iresearch/index/merge/merge_plan.hpp"
+
+namespace irs {
+
+class MergeWork {
+ public:
+  MergeWork(std::span<const MergeUnit> units, bool ivf, size_t threads,
+            bool shuffled = false);
+
+  std::optional<size_t> Pick() const;
+  void Start(size_t unit);
+  void Finish(size_t unit);
+
+  bool Done() const noexcept { return _finished == _units.size(); }
+  bool Running() const noexcept { return _running != 0; }
+
+ private:
+  static constexpr size_t kNone = std::numeric_limits<size_t>::max();
+
+  enum class State : uint8_t {
+    Waiting,
+    Running,
+    Done,
+  };
+
+  bool Is(size_t unit, State state) const noexcept {
+    return unit != kNone && _state[unit] == state;
+  }
+  uint64_t CostOf(size_t unit) const noexcept {
+    return unit == kNone ? 0 : _units[unit].cost;
+  }
+  bool PostingsOpen() const noexcept;
+  uint64_t PartsTail() const noexcept;
+  uint64_t AfterColumns() const noexcept;
+
+  std::span<const MergeUnit> _units;
+  std::vector<State> _state;
+  std::vector<size_t> _norms;
+  std::vector<size_t> _columns;
+  std::vector<size_t> _parts;
+  std::vector<size_t> _part_of;
+  std::vector<size_t> _links;
+  size_t _footer = kNone;
+  size_t _norms_commit = kNone;
+  size_t _ann = kNone;
+  size_t _index = kNone;
+  size_t _norm_next = 0;
+  size_t _column_next = 0;
+  size_t _part_next = 0;
+  size_t _link_next = 0;
+  size_t _norms_left = 0;
+  size_t _columns_left = 0;
+  size_t _running = 0;
+  size_t _finished = 0;
+  uint64_t _norms_rem = 0;
+  uint64_t _columns_rem = 0;
+  uint64_t _parts_rem = 0;
+  uint64_t _links_rem = 0;
+  uint64_t _threads;
+  bool _ivf;
+  bool _shuffled;
+  bool _norm_running = false;
+  bool _link_running = false;
+};
+
+}  // namespace irs

@@ -38,6 +38,7 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -107,7 +108,10 @@ class SplitDict {
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const;
 
-  [[nodiscard]] bool RunPart(size_t part, uint32_t ordinal_bytes);
+  std::unique_ptr<MergeItem> StartPart(size_t part, uint32_t ordinal_bytes);
+  bool PartFailed(size_t part) const noexcept {
+    return _parts[part].terms->Failed();
+  }
   term_dict::DictPart& Part(size_t part) noexcept {
     return *_parts[part].writer;
   }

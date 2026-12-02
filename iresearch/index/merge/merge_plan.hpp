@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -40,7 +42,9 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/key_merge.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
+#include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merge_workers.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
@@ -72,7 +76,30 @@ struct MergeUnit {
   field_id id = field_limits::invalid();
   uint64_t cost = 0;
   uint32_t part = 0;
-  std::vector<size_t> deps;
+};
+
+class MergeUnitItem final : public MergeItem {
+ public:
+  MergeUnitItem(MergeProfile& profile, MergeStep step,
+                const MergeProgress& progress, std::unique_ptr<MergeItem> steps,
+                absl::AnyInvocable<bool()> finish) noexcept
+    : _profile{profile},
+      _step{step},
+      _progress{progress},
+      _steps{std::move(steps)},
+      _finish{std::move(finish)} {}
+
+  bool Step() final;
+
+  bool Failed() const noexcept { return _failed; }
+
+ private:
+  MergeProfile& _profile;
+  MergeStep _step;
+  const MergeProgress& _progress;
+  std::unique_ptr<MergeItem> _steps;
+  absl::AnyInvocable<bool()> _finish;
+  bool _failed = false;
 };
 
 inline constexpr uint64_t kMergeDocsMax =
@@ -109,8 +136,13 @@ class MergePlan {
   MergePlan& operator=(const MergePlan&) = delete;
 
   bool Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool);
+  bool Prepare(MergeWorkers workers);
 
   std::span<const MergeUnit> Units() const noexcept { return _units; }
+
+  bool Ivf() const noexcept { return _ivf; }
+
+  std::unique_ptr<MergeUnitItem> StartUnit(size_t unit);
 
   bool RunUnit(size_t unit);
 
@@ -128,8 +160,9 @@ class MergePlan {
 
   std::vector<ColumnBytes> DecodedColumns() const;
 
-  MergeWorkers Workers() const {
-    return {duckdb::TaskScheduler::GetScheduler(_db), _pool, _threads};
+  const MergeWorkers& Workers() const noexcept {
+    SDB_ASSERT(_merge_workers);
+    return *_merge_workers;
   }
 
  private:
@@ -168,19 +201,21 @@ class MergePlan {
                                           std::vector<ColumnRange> unsplit,
                                           uint64_t target) const;
 
-  uint64_t AddColumns(const std::vector<size_t>& after_norms);
+  uint64_t AddColumns();
 
   bool PlanTermSplits();
 
   void PlanUnits(std::span<const field_id> norm_fields);
 
-  bool MergeColumn(const MergeUnit& unit);
+  std::unique_ptr<MergeItem> MergeColumn(const MergeUnit& unit);
 
   uint32_t OrdinalWidth() const;
 
-  bool MergePostings(size_t link);
+  std::unique_ptr<MergeItem> MergePostings(size_t link);
 
-  bool WriteIndex(MergeStepClock& clock);
+  bool EndPostings(size_t link);
+
+  bool WriteIndex();
 
   std::shared_ptr<const SegmentDirectory> _directory;
   FileTracker& _tracker;
@@ -195,7 +230,7 @@ class MergePlan {
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
   size_t _threads = 1;
-  duckdb::shared_ptr<duckdb::DedicatedPool> _pool;
+  std::optional<MergeWorkers> _merge_workers;
   MergeProfile _profile;
   doc_id_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};

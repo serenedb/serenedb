@@ -121,6 +121,7 @@ add_executable(
     index/merge/merge_executor_tests.cpp
     index/merge/merge_oracle_tests.cpp
     index/merge/merge_plan_tests.cpp
+    index/merge/merge_work_tests.cpp
     index/merge/merged_postings_tests.cpp
     index/merge/norms_unit_tests.cpp
     index/merge/sorted_merge_tests.cpp

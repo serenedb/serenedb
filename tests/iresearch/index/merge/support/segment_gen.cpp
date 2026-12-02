@@ -368,6 +368,16 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
     MergePool(threads), progress, profile, presorted));
 }
 
+SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
+                     std::span<const irs::SegmentView* const> inputs,
+                     const irs::SegmentWriterOptions& options,
+                     const irs::MergeProgress& progress) {
+  auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
+  return Own(irs::MergeSegments(context, out.Directory(),
+                                irs::NextSegmentId(out.SegmentIds()), doc_map,
+                                options, progress));
+}
+
 std::shared_ptr<const irs::SegmentView> AllDeleted(
   const irs::SegmentView& segment) {
   irs::DocumentMaskBuilder all;

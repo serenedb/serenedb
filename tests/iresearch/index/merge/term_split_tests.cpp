@@ -21,17 +21,21 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <duckdb/common/exception.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -39,6 +43,7 @@
 #include <optional>
 #include <random>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -114,6 +119,27 @@ std::vector<std::string> MergePartFiles() {
     absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge"),
     [&](const std::string& name, bool) { files.push_back(name); });
   return files;
+}
+
+std::vector<size_t> Drive(irs::MergeWork& work,
+                          absl::FunctionRef<bool(size_t)> held) {
+  std::vector<size_t> started;
+  for (bool finished = true; finished;) {
+    finished = false;
+    std::vector<size_t> ready;
+    while (const auto unit = work.Pick()) {
+      work.Start(*unit);
+      ready.push_back(*unit);
+    }
+    for (const auto unit : ready) {
+      started.push_back(unit);
+      if (!held(unit)) {
+        work.Finish(unit);
+        finished = true;
+      }
+    }
+  }
+  return started;
 }
 
 class TermSplitTest : public ::testing::Test {
@@ -217,10 +243,10 @@ class TermSplitTest : public ::testing::Test {
 class TermSplitOracleTest
   : public TermSplitTest,
     public ::testing::WithParamInterface<
-      std::tuple<irs::MergedDocOrder, size_t, bool>> {};
+      std::tuple<irs::MergedDocOrder, size_t, bool, bool>> {};
 
 TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
-  const auto [order, threads, shuffled] = GetParam();
+  const auto [order, threads, shuffled, statement] = GetParam();
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
   const bool sorted = order != irs::MergedDocOrder::Concatenated;
   Open(order == irs::MergedDocOrder::Interleaved ? spec
@@ -229,7 +255,8 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   const auto inputs = Snapshot();
   ASSERT_EQ(12, inputs.size());
   SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(order), ", ", threads,
-                            " threads, ", shuffled ? "shuffled" : "scheduled"));
+                            " threads, ", shuffled ? "shuffled" : "scheduled",
+                            statement ? ", statement" : ", pool"));
   const auto expected =
     sorted ? ExpectedSortedMerge(inputs, spec) : ExpectedMerge(inputs);
   const auto out = MemoryDir();
@@ -237,7 +264,14 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   auto& plan =
     MakePlan(out, inputs, sorted ? &spec : nullptr, {},
              order != irs::MergedDocOrder::Permuted, &bm25);
-  ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+  const MergeSession session{threads};
+  if (statement) {
+    ASSERT_TRUE(plan.Prepare(irs::MergeWorkersOf(session.Context())));
+    ASSERT_EQ(std::min<size_t>(threads, plan.Workers().scheduler.NumberOfThreads()),
+              plan.Workers().threads);
+  } else {
+    ASSERT_TRUE(plan.Prepare(MergePool(threads)));
+  }
   const auto parts = TermParts(plan);
   if (threads == 1) {
     EXPECT_TRUE(parts.empty());
@@ -249,7 +283,11 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
     }
   }
   const ShuffledUnits shuffle{shuffled};
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  if (statement) {
+    ASSERT_TRUE(irs::ExecuteMerge(session.Context(), plan));
+  } else {
+    ASSERT_TRUE(irs::ExecuteMerge(plan));
+  }
   EXPECT_EQ("", MergedDifference(out, expected));
   const auto merged = Merged(out);
   ASSERT_NE(nullptr, merged);
@@ -264,7 +302,8 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Combine(::testing::Values(irs::MergedDocOrder::Concatenated,
                                        irs::MergedDocOrder::Interleaved,
                                        irs::MergedDocOrder::Permuted),
-                     ::testing::Values(1, 2, 8), ::testing::Bool()));
+                     ::testing::Values(1, 2, 8), ::testing::Bool(),
+                     ::testing::Bool()));
 
 std::string DictionaryStats(const irs::SegmentView& segment) {
   std::string out;
@@ -504,18 +543,51 @@ TEST_F(TermSplitTest, EachAppendWaitsOnlyForItsOwnPart) {
     }
   }
   ASSERT_EQ(parts.size(), links.size());
+  ASSERT_LT(3, parts.size());
   const auto commit = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
     return unit.kind == MergeUnitKind::NormsCommit;
   });
   ASSERT_NE(units.end(), commit);
   const auto commit_unit = static_cast<size_t>(commit - units.begin());
+  std::vector<size_t> by_part(parts.size());
   for (size_t i = 0; i != parts.size(); ++i) {
-    EXPECT_EQ(std::vector<size_t>{commit_unit}, units[parts[i]].deps) << i;
     EXPECT_EQ(i, units[links[i]].part);
-    const std::vector<size_t> deps{i == 0 ? commit_unit : links[i - 1],
-                                   parts[i]};
-    EXPECT_EQ(deps, units[links[i]].deps) << i;
+    by_part[units[parts[i]].part] = parts[i];
   }
+  const auto is_part = [&](size_t unit) {
+    return units[unit].kind == MergeUnitKind::TermPart;
+  };
+  const auto is_link = [&](size_t unit) {
+    return units[unit].kind == MergeUnitKind::Postings;
+  };
+  irs::MergeWork work{units, plan.Ivf(), 8};
+  auto started = Drive(
+    work, [&](size_t unit) { return unit == commit_unit || is_part(unit); });
+  EXPECT_TRUE(absl::c_linear_search(started, commit_unit));
+  EXPECT_TRUE(absl::c_none_of(started, is_part));
+  EXPECT_TRUE(absl::c_none_of(started, is_link));
+  work.Finish(commit_unit);
+  started = Drive(work, is_part);
+  absl::c_sort(started);
+  EXPECT_EQ(parts, started);
+  std::vector<size_t> order{1, 0};
+  for (size_t part = parts.size() - 1; part != 1; --part) {
+    order.push_back(part);
+  }
+  std::vector<bool> done(parts.size());
+  size_t appended = 0;
+  for (const auto part : order) {
+    work.Finish(by_part[part]);
+    done[part] = true;
+    std::vector<size_t> expected;
+    for (; appended != done.size() && done[appended]; ++appended) {
+      expected.push_back(links[appended]);
+    }
+    started = Drive(work, [](size_t) { return false; });
+    std::erase_if(started, [&](size_t unit) { return !is_link(unit); });
+    EXPECT_EQ(expected, started) << part;
+  }
+  EXPECT_TRUE(work.Done());
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
 }
@@ -536,6 +608,82 @@ TEST_F(TermSplitTest, StoppedMergesFailAndLeaveNoPartFiles) {
                                  [&] { return ++calls < stop_at; }));
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
+}
+
+TEST_F(TermSplitTest, StoppedStatementsFailAndLeaveNoPartFiles) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const MergeSession session{4};
+  std::atomic_size_t total{0};
+  const auto merged = MergeInto(session.Context(), MemoryDir(), inputs,
+                                options, [&] { return ++total != 0; });
+  ASSERT_NE(nullptr, merged);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
+  for (const auto stop_at : {size_t{1}, total / 4, total / 2, total * 3 / 4,
+                             total - 1}) {
+    SCOPED_TRACE(stop_at);
+    std::atomic_size_t calls{0};
+    EXPECT_EQ(nullptr, MergeInto(session.Context(), MemoryDir(), inputs,
+                                 options, [&] { return ++calls < stop_at; }));
+    EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+  }
+}
+
+TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const MergeSession session{4};
+  std::atomic_size_t total{0};
+  ASSERT_NE(nullptr, MergeInto(session.Context(), MemoryDir(), inputs, options,
+                               [&] { return ++total != 0; }));
+  for (const auto throw_at : {total / 4, total / 2, total * 3 / 4, total - 1}) {
+    SCOPED_TRACE(throw_at);
+    std::atomic_size_t calls{0};
+    EXPECT_THROW(std::ignore = MergeInto(session.Context(), MemoryDir(), inputs,
+                                         options,
+                                         [&] {
+                                           if (++calls == throw_at) {
+                                             throw std::runtime_error{"stop"};
+                                           }
+                                           return true;
+                                         }),
+                 std::runtime_error);
+    EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+  }
+  const auto merged =
+    MergeInto(session.Context(), MemoryDir(), inputs, options);
+  ASSERT_NE(nullptr, merged);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
+}
+
+TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
+  Open();
+  AddSegments(6);
+  const auto inputs = Snapshot();
+  const irs::SegmentWriterOptions options{.field_options = &_field_options};
+  const MergeSession session{4};
+  std::atomic_size_t total{0};
+  ASSERT_NE(nullptr, MergeInto(session.Context(), MemoryDir(), inputs, options,
+                               [&] { return ++total != 0; }));
+  std::atomic_size_t calls{0};
+  std::atomic_size_t after{0};
+  EXPECT_THROW(std::ignore = MergeInto(session.Context(), MemoryDir(), inputs,
+                                       options,
+                                       [&] {
+                                         if (++calls == total / 2) {
+                                           session.Context().Interrupt();
+                                         } else if (calls > total / 2) {
+                                           ++after;
+                                         }
+                                         return true;
+                                       }),
+               duckdb::InterruptException);
+  EXPECT_GT(total / 4, after.load());
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
 }
 
 TEST_F(TermSplitTest, AnAbortedPlanRemovesItsUnappendedParts) {
@@ -696,14 +844,21 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   });
   ASSERT_NE(units.end(), ann);
   const auto ann_unit = static_cast<size_t>(ann - units.begin());
-  size_t parts = 0;
-  for (const auto& unit : units) {
-    if (unit.kind == MergeUnitKind::TermPart) {
-      ++parts;
-      EXPECT_TRUE(absl::c_linear_search(unit.deps, ann_unit));
-    }
-  }
-  EXPECT_LE(2, parts);
+  const auto is_part = [&](size_t unit) {
+    return units[unit].kind == MergeUnitKind::TermPart;
+  };
+  EXPECT_LE(2, absl::c_count_if(units, [](const irs::MergeUnit& unit) {
+              return unit.kind == MergeUnitKind::TermPart;
+            }));
+  ASSERT_TRUE(plan.Ivf());
+  irs::MergeWork work{units, plan.Ivf(), 4};
+  auto started = Drive(work, [&](size_t unit) { return unit == ann_unit; });
+  EXPECT_TRUE(absl::c_linear_search(started, ann_unit));
+  EXPECT_TRUE(absl::c_none_of(started, is_part));
+  work.Finish(ann_unit);
+  started = Drive(work, [](size_t) { return false; });
+  EXPECT_TRUE(absl::c_any_of(started, is_part));
+  EXPECT_TRUE(work.Done());
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   const auto merged = Merged(out);
   ASSERT_NE(nullptr, merged);

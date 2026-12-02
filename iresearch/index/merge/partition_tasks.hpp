@@ -74,7 +74,7 @@ template<typename Work>
 void ForEachPartition(size_t count, const MergeWorkers& workers,
                       const Work& work) {
   ForEachPartition(count, workers.threads, work, [&] {
-    return duckdb::TaskExecutor{workers.scheduler, MergeAccount(workers)};
+    return duckdb::TaskExecutor{workers.scheduler, workers.account};
   });
 }
 

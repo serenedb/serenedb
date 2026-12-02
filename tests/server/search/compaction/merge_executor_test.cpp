@@ -509,8 +509,8 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
   const auto units = plan.Units();
   const auto column = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
-    return unit.deps.empty() && (unit.kind == irs::MergeUnitKind::Column ||
-                                 unit.kind == irs::MergeUnitKind::ColumnCopy);
+    return unit.kind == irs::MergeUnitKind::Column ||
+           unit.kind == irs::MergeUnitKind::ColumnCopy;
   });
   ASSERT_NE(column, units.end());
   const auto running = static_cast<size_t>(column - units.begin());

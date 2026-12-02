@@ -187,7 +187,8 @@ std::unique_ptr<SplitTerms> SplitDict::MakeTerms(size_t part) const {
                  });
 }
 
-bool SplitDict::RunPart(size_t index, uint32_t ordinal_bytes) {
+std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,
+                                                uint32_t ordinal_bytes) {
   auto& part = _parts[index];
   SDB_ASSERT(!part.writer);
   part.files = std::make_unique<FileTracker>(
@@ -205,8 +206,7 @@ bool SplitDict::RunPart(size_t index, uint32_t ordinal_bytes) {
   part.writer = std::make_unique<term_dict::DictPart>(
     state, *part.terms, Stride(_key_width), _fsst, _docs, ordinal_bytes,
     index == 0);
-  PartItem item{*part.writer};
-  return RunSteps(item, _progress) && !part.terms->Failed();
+  return std::make_unique<PartItem>(*part.writer);
 }
 
 void SplitDict::Release() noexcept {

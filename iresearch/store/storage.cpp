@@ -121,13 +121,14 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 
 FileTracker::~FileTracker() {
   if (_released) {
-    _released->Release(std::move(_name), _kinds);
+    _released->Release(std::move(_name), Kinds());
   }
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(_fs, _root,
-                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
+  RemoveIndexFiles(
+    _fs, _root,
+    SegmentFileNames(_name, _kinds.exchange(0, std::memory_order_relaxed)));
 }
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

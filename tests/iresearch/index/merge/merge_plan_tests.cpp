@@ -38,6 +38,7 @@
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iterator>
 #include <numeric>
@@ -378,15 +379,22 @@ TEST_F(MergePlanTest, BigColumnsSplitIntoRowRanges) {
     });
     for (uint32_t part = 0; part != parts.size(); ++part) {
       EXPECT_EQ(part, units[parts[part]].part);
-      EXPECT_TRUE(
-        std::ranges::equal(units[numbers[0]].deps, units[parts[part]].deps));
     }
   }
-  const auto footer =
-    static_cast<size_t>(std::ranges::find(units, MergeUnitKind::ColumnsFooter,
-                                          &irs::MergeUnit::kind) -
-                        units.begin());
-  EXPECT_EQ(footer, units[footer].deps.size());
+  irs::MergeWork work{units, plan.Ivf(), 64};
+  std::vector<bool> started(units.size(), false);
+  while (const auto unit = work.Pick()) {
+    work.Start(*unit);
+    started[*unit] = true;
+  }
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    const auto kind = units[unit].kind;
+    EXPECT_EQ(kind == MergeUnitKind::Column ||
+                kind == MergeUnitKind::ColumnCopy ||
+                (kind == MergeUnitKind::Norms && unit == 0),
+              started[unit])
+      << unit;
+  }
   ASSERT_TRUE(irs::ExecuteMerge(plan));
   EXPECT_EQ("", MergedDifference(out, plan));
 }

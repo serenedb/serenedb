@@ -548,15 +548,13 @@ TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
     split_map.emplace_back(input, irs::IResourceManager::gNoop);
     stopped_map.emplace_back(input, irs::IResourceManager::gNoop);
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
   irs::KeyOrder serial{serial_map, spec, nullptr};
   ASSERT_TRUE(
-    serial.Prepare(1, [] { return true; }, {scheduler, MergePool(1)}));
+    serial.Prepare(1, [] { return true; }, PoolWorkers(1)));
 
   irs::KeyOrder split{split_map, spec, nullptr};
   ASSERT_TRUE(
-    split.Prepare(4, [] { return true; }, {scheduler, MergePool(2), 4}));
+    split.Prepare(4, [] { return true; }, PoolWorkers(2, 4)));
   const auto ids = [](const irs::MergeOrder& order) {
     const auto inputs = order.Inputs();
     std::vector<size_t> out(inputs.size());
@@ -575,7 +573,7 @@ TEST_F(SortedMergeTest, PartitionsExpandedOnSeveralThreadsGiveOneOrder) {
 
   irs::KeyOrder stopped{stopped_map, spec, nullptr};
   EXPECT_FALSE(
-    stopped.Prepare(4, [] { return false; }, {scheduler, MergePool(4), 4}));
+    stopped.Prepare(4, [] { return false; }, PoolWorkers(4, 4)));
 }
 
 TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
@@ -612,10 +610,8 @@ TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
     map.emplace_back(input, irs::IResourceManager::gNoop);
     stopped_map.emplace_back(input, irs::IResourceManager::gNoop);
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
   irs::KeyOrder order{map, spec, nullptr, false};
-  ASSERT_TRUE(order.Prepare(1, [] { return true; }, {scheduler, MergePool(1)}));
+  ASSERT_TRUE(order.Prepare(1, [] { return true; }, PoolWorkers(1)));
   const auto& merged = order.Order();
   ASSERT_TRUE(merged.Permuted());
   const auto permutation = merged.Permutation();
@@ -657,7 +653,7 @@ TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
 
   irs::KeyOrder stopped{stopped_map, spec, nullptr, false};
   EXPECT_FALSE(
-    stopped.Prepare(1, [] { return false; }, {scheduler, MergePool(1)}));
+    stopped.Prepare(1, [] { return false; }, PoolWorkers(1)));
 }
 
 TEST_F(SortedMergeTest, UnsortedInputsWithoutTheKeySortItAsNull) {
@@ -675,10 +671,8 @@ TEST_F(SortedMergeTest, UnsortedInputsWithoutTheKeySortItAsNull) {
   for (const auto* input : inputs) {
     map.emplace_back(input, irs::IResourceManager::gNoop);
   }
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
   irs::KeyOrder order{map, spec, nullptr, false};
-  ASSERT_TRUE(order.Prepare(1, [] { return true; }, {scheduler, MergePool(1)}));
+  ASSERT_TRUE(order.Prepare(1, [] { return true; }, PoolWorkers(1)));
   const auto& merged = order.Order();
   ASSERT_TRUE(merged.Permuted());
   const auto permutation = merged.Permutation();
@@ -755,8 +749,6 @@ TEST_F(SortedMergeTest, UnsortedInputsLargerThanARunMergeTheirSortedRuns) {
     {.column = kText},
     {.column = kBigint, .order = duckdb::OrderType::DESCENDING}};
   const std::vector<irs::SortKey> by_bigint{{.column = kBigint}};
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
   for (const auto* spec : {&by_text, &by_bigint}) {
     SCOPED_TRACE(spec == &by_text ? "text" : "bigint");
     irs::MergeDocMap map{{irs::IResourceManager::gNoop}};
@@ -771,7 +763,7 @@ TEST_F(SortedMergeTest, UnsortedInputsLargerThanARunMergeTheirSortedRuns) {
         ++steps;
         return true;
       },
-      {scheduler, MergePool(1)}));
+      PoolWorkers(1)));
     EXPECT_EQ(expected_steps, steps);
 
     const auto& merged = order.Order();
@@ -836,8 +828,6 @@ TEST_F(SortedMergeTest, KeyOrderMapsAtMostAStepOfDocsAtATime) {
   RemoveTerms(*_writer, kIdField, removed);
   const auto inputs = Snapshot();
   ASSERT_EQ(2, inputs.size());
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
   const std::vector<irs::SortKey> by_bigint{{.column = kBigint}};
   const std::vector<irs::SortKey> by_missing{{.column = kMissing}};
   for (const auto* spec : {&by_bigint, &by_missing}) {
@@ -868,7 +858,7 @@ TEST_F(SortedMergeTest, KeyOrderMapsAtMostAStepOfDocsAtATime) {
         before = now;
         return true;
       },
-      {scheduler, MergePool(1)}));
+      PoolWorkers(1)));
     const auto live = inputs[0]->LiveDocs() + inputs[1]->LiveDocs();
     ASSERT_EQ(live, mapped());
     EXPECT_LE(widest, irs::kMergeStepRows);

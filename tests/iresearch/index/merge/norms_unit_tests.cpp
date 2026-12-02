@@ -204,11 +204,7 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
     map.emplace_back(input.reader, irs::IResourceManager::gNoop);
   }
   irs::KeyOrder order{map, _sort, nullptr, false};
-  ASSERT_TRUE(order.Prepare(
-    1, [] { return true; },
-    {duckdb::TaskScheduler::GetScheduler(
-       irs::DuckDBEngine::Instance().instance()),
-     MergePool(1)}));
+  ASSERT_TRUE(order.Prepare(1, [] { return true; }, PoolWorkers(1)));
   const auto& merged = order.Order();
   ASSERT_TRUE(merged.Permuted());
   std::vector<irs::MergeSource> sources;

@@ -16,6 +16,7 @@ target_sources(
         merge/merge_executor.cpp
         merge/merge_order.cpp
         merge/merge_plan.cpp
+        merge/merge_work.cpp
         merge/merged_postings.cpp
         merge/norms_unit.cpp
         merge/postings_unit.cpp

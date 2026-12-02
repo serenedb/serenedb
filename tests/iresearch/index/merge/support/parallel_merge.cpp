@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/main/client_config.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests::merge {
@@ -44,6 +45,11 @@ void DisarmShuffle() {
 }
 
 }  // namespace
+
+MergeSession::MergeSession(size_t threads)
+  : _connection{irs::DuckDBEngine::Instance().instance()} {
+  duckdb::ClientConfig::GetConfig(*_connection.context).threads = threads;
+}
 
 ShuffledUnits::ShuffledUnits(bool shuffled) : _armed{ArmShuffle(shuffled)} {}
 
@@ -69,6 +75,16 @@ duckdb::shared_ptr<duckdb::DedicatedPool> MergePool(size_t threads) {
     pool = NewMergePool(threads);
   }
   return pool;
+}
+
+irs::MergeWorkers PoolWorkers(size_t pool_threads, size_t threads) {
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
+    irs::DuckDBEngine::Instance().instance());
+  return {
+    .scheduler = scheduler,
+    .account = scheduler.CreateAccount(MergePool(pool_threads)),
+    .threads = threads,
+  };
 }
 
 }  // namespace tests::merge

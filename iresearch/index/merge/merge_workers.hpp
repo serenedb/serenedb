@@ -27,13 +27,8 @@ namespace irs {
 
 struct MergeWorkers {
   duckdb::TaskScheduler& scheduler;
-  duckdb::shared_ptr<duckdb::DedicatedPool> pool;
+  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
   size_t threads = 1;
 };
-
-inline duckdb::shared_ptr<duckdb::SchedulerAccount> MergeAccount(
-  const MergeWorkers& workers) {
-  return workers.scheduler.CreateAccount(workers.pool);
-}
 
 }  // namespace irs

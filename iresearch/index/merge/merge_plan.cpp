@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database.hpp>
@@ -69,6 +70,17 @@ constexpr uint64_t kRangesPerThread = 4;
 constexpr uint64_t kRowsPerOrderPartition = uint64_t{1} << 18;
 constexpr uint64_t kTermsPerPart = 4096;
 constexpr uint64_t kPartsPerThread = 4;
+
+class FunctionItem final : public MergeItem {
+ public:
+  explicit FunctionItem(absl::AnyInvocable<bool()> step) noexcept
+    : _step{std::move(step)} {}
+
+  bool Step() final { return _step(); }
+
+ private:
+  absl::AnyInvocable<bool()> _step;
+};
 
 uint64_t NextPartRoot() noexcept {
   static constinit std::atomic_uint64_t gNext{0};
@@ -392,7 +404,7 @@ std::vector<MergePlan::ColumnRange> MergePlan::SplitStretches(
   return out;
 }
 
-uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
+uint64_t MergePlan::AddColumns() {
   std::vector<std::vector<ColumnRange>> unsplit;
   uint64_t bytes = 0;
   uint64_t total = 0;
@@ -417,7 +429,6 @@ uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
         .kind = MergeUnitKind::Column,
         .id = id,
         .cost = column_ranges[0].cost,
-        .deps = after_norms,
       });
       continue;
     }
@@ -430,7 +441,6 @@ uint64_t MergePlan::AddColumns(const std::vector<size_t>& after_norms) {
         .id = id,
         .cost = range.cost,
         .part = part,
-        .deps = after_norms,
       });
     }
     _ranges.emplace(id, std::move(column_ranges));
@@ -559,23 +569,12 @@ bool MergePlan::PlanTermSplits() {
 }
 
 void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
-  std::vector<size_t> after_norms;
   for (const auto id : norm_fields) {
-    const auto norms = AddUnit({
-      .kind = MergeUnitKind::Norms,
-      .id = id,
-      .cost = _docs,
-      .deps = after_norms,
-    });
-    after_norms = {norms};
+    AddUnit({.kind = MergeUnitKind::Norms, .id = id, .cost = _docs});
   }
-  const auto column_bytes = AddColumns(after_norms);
-  const auto footer = AddUnit({.kind = MergeUnitKind::ColumnsFooter});
-  for (size_t unit = 0; unit != footer; ++unit) {
-    _units[footer].deps.push_back(unit);
-  }
-  std::vector<size_t> before_postings{
-    AddUnit({.kind = MergeUnitKind::NormsCommit, .deps = after_norms})};
+  const auto column_bytes = AddColumns();
+  AddUnit({.kind = MergeUnitKind::ColumnsFooter});
+  AddUnit({.kind = MergeUnitKind::NormsCommit});
   if (_field_options) {
     uint64_t vector_bytes = 0;
     bool vectors = false;
@@ -590,15 +589,8 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       }
     }
     if (vectors) {
-      const auto ann = AddUnit({
-        .kind = MergeUnitKind::Ann,
-        .cost = vector_bytes,
-        .deps = {footer},
-      });
-      if (ivf) {
-        before_postings.push_back(ann);
-        _ivf = true;
-      }
+      AddUnit({.kind = MergeUnitKind::Ann, .cost = vector_bytes});
+      _ivf = ivf;
     }
   }
   uint64_t input_bytes = 0;
@@ -608,59 +600,44 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const uint64_t postings_bytes =
     input_bytes > column_bytes ? input_bytes - column_bytes : 0;
   uint64_t split_bytes = 0;
-  std::vector<size_t> part_units;
-  part_units.reserve(_term_parts.size());
+  std::vector<uint64_t> part_costs;
+  part_costs.reserve(_term_parts.size());
   for (uint32_t i = 0; i != _term_parts.size(); ++i) {
     const auto& split = *_splits[_term_parts[i].split];
     const auto bytes =
       math::Proportion(postings_bytes, split.Volume(), _term_volume) /
       split.PartCount();
     split_bytes += bytes;
-    part_units.push_back(AddUnit({
+    part_costs.push_back(bytes);
+    AddUnit({
       .kind = MergeUnitKind::TermPart,
       .id = split.Key().id,
       .cost = bytes,
       .part = i,
-      .deps = before_postings,
-    }));
+    });
   }
-  auto link_deps = std::move(before_postings);
-  const auto links = std::max<size_t>(part_units.size(), 1);
+  const auto links = std::max<size_t>(part_costs.size(), 1);
   for (uint32_t link = 0; link != links; ++link) {
-    uint64_t cost = 0;
-    if (link < part_units.size()) {
-      link_deps.push_back(part_units[link]);
-      cost = _units[part_units[link]].cost / kCopyCostDivisor;
-    }
+    uint64_t cost = link < part_costs.size() ? part_costs[link] / kCopyCostDivisor : 0;
     if (link + 1 == links) {
       cost += postings_bytes - std::min(postings_bytes, split_bytes);
     }
-    link_deps = {AddUnit({
-      .kind = MergeUnitKind::Postings,
-      .cost = cost,
-      .part = link,
-      .deps = std::move(link_deps),
-    })};
+    AddUnit({.kind = MergeUnitKind::Postings, .cost = cost, .part = link});
   }
-  const auto index = AddUnit({.kind = MergeUnitKind::Index});
-  for (size_t unit = footer; unit != index; ++unit) {
-    _units[index].deps.push_back(unit);
-  }
+  AddUnit({.kind = MergeUnitKind::Index});
 }
 
-bool MergePlan::MergeColumn(const MergeUnit& unit) {
+std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   const auto it = _ranges.find(unit.id);
   if (it == _ranges.end()) {
-    return RunSteps(*_columns->MergeColumn(unit.id, *_col_writer), _progress);
+    return _columns->MergeColumn(unit.id, *_col_writer);
   }
   const auto& range = it->second[unit.part];
-  const auto item =
-    range.input == kEncode
-      ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
-                             *_col_writer)
-      : _columns->CopyRange(unit.id, unit.part, range.input, range.first,
-                            range.begin, range.end, *_col_writer);
-  return RunSteps(*item, _progress);
+  return range.input == kEncode
+           ? _columns->MergeRange(unit.id, unit.part, range.begin, range.end,
+                                  *_col_writer)
+           : _columns->CopyRange(unit.id, unit.part, range.input, range.first,
+                                 range.begin, range.end, *_col_writer);
 }
 
 uint32_t MergePlan::OrdinalWidth() const {
@@ -668,16 +645,13 @@ uint32_t MergePlan::OrdinalWidth() const {
                                  (_ivf ? _idx->Clusters().size() : 0));
 }
 
-bool MergePlan::MergePostings(size_t link) {
+std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
   if (!_postings_item) {
     for (const auto* reader : _idx->Clusters()) {
       _index_features |= reader->properties().index_features;
     }
-    if (!_progress()) {
-      return false;
-    }
     if (_docs == 0) {
-      return true;
+      return nullptr;
     }
     const FlushState state{
       .tracker = _tracker,
@@ -693,7 +667,14 @@ bool MergePlan::MergePostings(size_t link) {
       _merged_norm_ids, KeyedDicts(_field_meta_map), _splits, _postings);
   }
   _postings_item->AllowParts(std::min(link + 1, _term_parts.size()));
-  if (!RunSteps(*_postings_item, _progress) || _postings_item->Failed()) {
+  return std::make_unique<FunctionItem>([this] { return _postings_item->Step(); });
+}
+
+bool MergePlan::EndPostings(size_t link) {
+  if (!_postings_item) {
+    return true;
+  }
+  if (_postings_item->Failed()) {
     return false;
   }
   if (link + 1 >= _term_parts.size()) {
@@ -702,19 +683,26 @@ bool MergePlan::MergePostings(size_t link) {
   return true;
 }
 
-bool MergePlan::WriteIndex(MergeStepClock& clock) {
+bool MergePlan::WriteIndex() {
   _inputs = _idx->Commit(std::move(_postings), std::move(_norms));
-  if (!_progress()) {
-    return false;
-  }
-  clock.Lap(MergeStep::Commit);
-  return _docs != 0;
+  return _progress() && _docs != 0;
 }
 
 bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
   SDB_ASSERT(pool);
-  _pool = std::move(pool);
-  _threads = _pool->Threads();
+  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_db);
+  const auto threads = pool->Threads();
+  return Prepare(MergeWorkers{
+    .scheduler = scheduler,
+    .account = scheduler.CreateAccount(std::move(pool)),
+    .threads = threads,
+  });
+}
+
+bool MergePlan::Prepare(MergeWorkers workers) {
+  SDB_ASSERT(workers.account);
+  _threads = std::max<size_t>(workers.threads, 1);
+  _merge_workers.emplace(std::move(workers));
   MergeStepClock clock{_profile};
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {
@@ -843,63 +831,96 @@ std::vector<ColumnBytes> MergePlan::DecodedColumns() const {
   return decoded;
 }
 
-bool MergePlan::RunUnit(size_t unit) {
+bool MergeUnitItem::Step() {
+  const auto begin = std::chrono::steady_clock::now();
+  bool more = false;
+  if (!_progress()) {
+    _failed = true;
+  } else if (_steps && _steps->Step()) {
+    more = true;
+  } else {
+    _failed = !_finish();
+  }
+  _profile.Add(_step, static_cast<uint64_t>(
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                          std::chrono::steady_clock::now() - begin)
+                          .count()));
+  return more;
+}
+
+std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
   SDB_ASSERT(unit < _units.size());
   SDB_PARK_ONCE_ON_FAILURE("pause_merge_unit");
   SDB_IF_FAILURE("irs::MergeUnit") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  SDB_IF_FAILURE("irs::MergeUnit::Skip") { return true; }
-  if (!_progress()) {
-    return false;
-  }
-  MergeStepClock clock{_profile};
-  const auto lap = [&](MergeStep step) {
-    clock.Lap(step);
-    return true;
+  const auto make = [&](MergeStep step, std::unique_ptr<MergeItem> steps,
+                        absl::AnyInvocable<bool()> finish) {
+    return std::make_unique<MergeUnitItem>(_profile, step, _progress,
+                                           std::move(steps), std::move(finish));
   };
+  const auto done = [] { return true; };
   const auto& work = _units[unit];
+  SDB_IF_FAILURE("irs::MergeUnit::Skip") {
+    return make(MergeStep::Prepare, nullptr, done);
+  }
   switch (work.kind) {
     case MergeUnitKind::Norms: {
       const auto it = _merged_norm_ids.find(work.id);
       SDB_ASSERT(it != _merged_norm_ids.end());
-      return RunSteps(*MergeNormColumn(_norms_writer->Stream(it->second),
-                                       work.id, _sources, Order()),
-                      _progress) &&
-             lap(MergeStep::Norms);
+      return make(MergeStep::Norms,
+                  MergeNormColumn(_norms_writer->Stream(it->second), work.id,
+                                  _sources, Order()),
+                  done);
     }
     case MergeUnitKind::NormsCommit:
-      _norms = _norms_writer->Commit(_docs);
-      return lap(MergeStep::Postings);
+      return make(MergeStep::Postings, nullptr, [this] {
+        _norms = _norms_writer->Commit(_docs);
+        return true;
+      });
     case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
-      return MergeColumn(work) && lap(MergeStep::Columns);
+      return make(MergeStep::Columns, MergeColumn(work), done);
     case MergeUnitKind::ColumnsFooter:
-      if (_record_decoded) {
-        _col_writer->SetDecodedBytes(DecodedColumns());
-      }
-      if (!_col_writer->Commit(_docs, _progress)) {
-        return false;
-      }
-      _col_reader = _col_writer->TakeReader();
-      return lap(MergeStep::ColumnsCommit);
+      return make(MergeStep::ColumnsCommit, nullptr, [this] {
+        if (_record_decoded) {
+          _col_writer->SetDecodedBytes(DecodedColumns());
+        }
+        if (!_col_writer->Commit(_docs, _progress)) {
+          return false;
+        }
+        _col_reader = _col_writer->TakeReader();
+        return true;
+      });
     case MergeUnitKind::Ann:
-      return _idx->BuildVectors(
-               *_col_reader, _field_options,
-               _key_order ? std::span<const MergeSource>{} : _sources,
-               _directory->Hnsw(), *_workers, _progress) &&
-             lap(MergeStep::Ann);
+      return make(MergeStep::Ann, nullptr, [this] {
+        return _idx->BuildVectors(
+          *_col_reader, _field_options,
+          _key_order ? std::span<const MergeSource>{} : _sources,
+          _directory->Hnsw(), *_workers, _progress);
+      });
     case MergeUnitKind::TermPart: {
       const auto [split, part] = _term_parts[work.part];
-      return _splits[split]->RunPart(part, OrdinalWidth()) &&
-             lap(MergeStep::Postings);
+      return make(MergeStep::Postings,
+                  _splits[split]->StartPart(part, OrdinalWidth()),
+                  [this, split, part] {
+                    return !_splits[split]->PartFailed(part);
+                  });
     }
     case MergeUnitKind::Postings:
-      return MergePostings(work.part) && lap(MergeStep::Postings);
+      return make(MergeStep::Postings, MergePostings(work.part),
+                  [this, link = work.part] { return EndPostings(link); });
     case MergeUnitKind::Index:
-      return WriteIndex(clock);
+      return make(MergeStep::Commit, nullptr, [this] { return WriteIndex(); });
   }
   SDB_UNREACHABLE();
+}
+
+bool MergePlan::RunUnit(size_t unit) {
+  const auto item = StartUnit(unit);
+  while (item->Step()) {
+  }
+  return !item->Failed();
 }
 
 }  // namespace irs

@@ -4747,6 +4747,29 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Combine(::testing::ValuesIn(::tests::kDirParams)),
   ::tests::DirectoryTestCaseBase::to_string);
 
+TEST(DirectoryTest, file_tracker_counts_files_closed_concurrently) {
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  const ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  irs::FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
+  constexpr uint64_t kRounds = 100000;
+  std::vector<std::thread> threads;
+  for (size_t index = 0; index != irs::kFileKinds; ++index) {
+    threads.emplace_back([&tracker, index] {
+      const auto kind = static_cast<uint8_t>(1 << index);
+      for (uint64_t round = 0; round != kRounds; ++round) {
+        tracker.Add(kind);
+        tracker.Closed(kind, {.file = round + 1});
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  EXPECT_EQ((1 << irs::kFileKinds) - 1, tracker.Kinds());
+  EXPECT_EQ(irs::kFileKinds * kRounds * (kRounds + 1) / 2, tracker.Bytes());
+  tracker.Disown();
+}
+
 TEST(DirectoryTest, memory_reader_reads_removed_files) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   const ::tests::IndexDir files{db, TestEnv::MemoryRoot()};

@@ -27,6 +27,7 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -158,43 +159,65 @@ size_t Find(const irs::MergePlan& plan, MergeUnitKind kind,
   return static_cast<size_t>(it - units.begin());
 }
 
-std::vector<size_t> Roots(const irs::MergePlan& plan) {
-  std::vector<size_t> roots;
-  const auto units = plan.Units();
-  for (size_t unit = 0; unit != units.size(); ++unit) {
-    if (units[unit].deps.empty()) {
-      roots.push_back(unit);
-    }
+std::vector<size_t> StartReady(irs::MergeWork& work) {
+  std::vector<size_t> started;
+  while (const auto unit = work.Pick()) {
+    work.Start(*unit);
+    started.push_back(*unit);
   }
-  return roots;
+  absl::c_sort(started);
+  return started;
 }
 
-TEST_F(MergeExecutorTest, NormsChainBeforeTheColumnsAndPostings) {
+std::vector<size_t> UnitsOf(const irs::MergePlan& plan, MergeUnitKind kind) {
+  std::vector<size_t> out;
+  const auto units = plan.Units();
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    if (units[unit].kind == kind) {
+      out.push_back(unit);
+    }
+  }
+  return out;
+}
+
+void FinishNorms(irs::MergeWork& work, std::span<const size_t> norms) {
+  for (size_t i = 0; i + 1 < norms.size(); ++i) {
+    work.Finish(norms[i]);
+    EXPECT_EQ(std::vector<size_t>{norms[i + 1]}, StartReady(work)) << i;
+  }
+  work.Finish(norms.back());
+}
+
+TEST_F(MergeExecutorTest, NormsChainWhileColumnsMergeAndPostingsWaitForTheCommit) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _plain);
-  const auto units = plan->Units();
-  const auto norms = static_cast<size_t>(
-    std::ranges::count(units, MergeUnitKind::Norms, &irs::MergeUnit::kind));
-  ASSERT_GE(norms, 2);
-  const auto postings = Find(*plan, MergeUnitKind::Postings);
+  const auto norms = UnitsOf(*plan, MergeUnitKind::Norms);
+  const auto columns = UnitsOf(*plan, MergeUnitKind::Column);
+  ASSERT_GE(norms.size(), 2);
+  ASSERT_EQ(7, columns.size());
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
   const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
+  const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
-  EXPECT_EQ((std::vector<size_t>{0}), Roots(*plan));
-  for (size_t unit = 1; unit != norms; ++unit) {
-    EXPECT_EQ(std::vector<size_t>{unit - 1}, units[unit].deps) << unit;
+  irs::MergeWork work{plan->Units(), plan->Ivf(), 4};
+  auto first = columns;
+  first.push_back(norms.front());
+  absl::c_sort(first);
+  EXPECT_EQ(first, StartReady(work));
+  FinishNorms(work, norms);
+  EXPECT_EQ(std::vector<size_t>{norms_commit}, StartReady(work));
+  work.Finish(norms_commit);
+  EXPECT_EQ(std::vector<size_t>{postings}, StartReady(work));
+  work.Finish(postings);
+  EXPECT_EQ(std::vector<size_t>{}, StartReady(work));
+  for (const auto column : columns) {
+    work.Finish(column);
   }
-  ASSERT_EQ(norms + 7, footer);
-  for (size_t unit = norms; unit != footer; ++unit) {
-    EXPECT_EQ(MergeUnitKind::Column, units[unit].kind) << unit;
-    EXPECT_EQ(std::vector<size_t>{norms - 1}, units[unit].deps) << unit;
-  }
-  EXPECT_EQ(footer, units[footer].deps.size());
-  EXPECT_EQ(footer + 1, norms_commit);
-  EXPECT_EQ(std::vector<size_t>{norms - 1}, units[norms_commit].deps);
-  EXPECT_EQ(std::vector<size_t>{norms_commit}, units[postings].deps);
-  EXPECT_EQ((std::vector<size_t>{footer, norms_commit, postings}),
-            units[index].deps);
+  EXPECT_EQ(std::vector<size_t>{footer}, StartReady(work));
+  work.Finish(footer);
+  EXPECT_EQ(std::vector<size_t>{index}, StartReady(work));
+  work.Finish(index);
+  EXPECT_TRUE(work.Done());
   ASSERT_TRUE(irs::ExecuteMerge(*plan));
   EXPECT_EQ("", MergedDifference(out, *plan));
 }
@@ -214,23 +237,34 @@ TEST_F(MergeExecutorTest, ColumnsAndPostingsCarryTheirCost) {
 TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, _vectors);
+  const auto norms = UnitsOf(*plan, MergeUnitKind::Norms);
+  const auto columns = UnitsOf(*plan, MergeUnitKind::Column);
   const auto footer = Find(*plan, MergeUnitKind::ColumnsFooter);
   const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
   const auto ann = Find(*plan, MergeUnitKind::Ann);
   const auto postings = Find(*plan, MergeUnitKind::Postings);
   const auto index = Find(*plan, MergeUnitKind::Index);
-  ASSERT_EQ(footer + 1, norms_commit);
-  ASSERT_EQ(footer + 2, ann);
   const auto units = plan->Units();
   EXPECT_EQ(1, std::ranges::count(units, MergeUnitKind::Ann,
                                   &irs::MergeUnit::kind));
-  EXPECT_TRUE(std::ranges::equal(std::vector<size_t>{footer}, units[ann].deps));
-  ASSERT_FALSE(units[postings].deps.empty());
-  EXPECT_EQ(ann, units[postings].deps.back());
-  EXPECT_TRUE(std::ranges::equal(
-    std::vector<size_t>{footer, norms_commit, ann, postings},
-    units[index].deps));
   EXPECT_GT(units[ann].cost, 0);
+  ASSERT_TRUE(plan->Ivf());
+  irs::MergeWork work{units, plan->Ivf(), 4};
+  StartReady(work);
+  FinishNorms(work, norms);
+  EXPECT_EQ(std::vector<size_t>{norms_commit}, StartReady(work));
+  work.Finish(norms_commit);
+  EXPECT_EQ(std::vector<size_t>{}, StartReady(work));
+  for (const auto column : columns) {
+    work.Finish(column);
+  }
+  EXPECT_EQ(std::vector<size_t>{footer}, StartReady(work));
+  work.Finish(footer);
+  EXPECT_EQ(std::vector<size_t>{ann}, StartReady(work));
+  work.Finish(ann);
+  EXPECT_EQ(std::vector<size_t>{postings}, StartReady(work));
+  work.Finish(postings);
+  EXPECT_EQ(std::vector<size_t>{index}, StartReady(work));
 
   if (!duckdb::FaultPoints::Arm("irs::MergeUnit::Skip")) {
     GTEST_SKIP() << "built without fault injection";
@@ -252,9 +286,15 @@ TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
     std::move(hnsw_anns)};
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, hnsw_only);
-  const auto ann = Find(*plan, MergeUnitKind::Ann);
-  const auto& postings = plan->Units()[Find(*plan, MergeUnitKind::Postings)];
-  EXPECT_FALSE(absl::c_linear_search(postings.deps, ann));
+  ASSERT_FALSE(plan->Ivf());
+  const auto norms_commit = Find(*plan, MergeUnitKind::NormsCommit);
+  const auto postings = Find(*plan, MergeUnitKind::Postings);
+  irs::MergeWork work{plan->Units(), plan->Ivf(), 4};
+  StartReady(work);
+  FinishNorms(work, UnitsOf(*plan, MergeUnitKind::Norms));
+  EXPECT_EQ(std::vector<size_t>{norms_commit}, StartReady(work));
+  work.Finish(norms_commit);
+  EXPECT_EQ(std::vector<size_t>{postings}, StartReady(work));
 }
 
 TEST_F(MergeExecutorTest, FailedUnitStopsTheOthers) {

@@ -21,9 +21,23 @@
 #pragma once
 
 #include <cstddef>
+#include <duckdb/main/connection.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/index/merge/merge_workers.hpp>
 
 namespace tests::merge {
+
+class MergeSession {
+ public:
+  explicit MergeSession(size_t threads);
+
+  duckdb::ClientContext& Context() const noexcept {
+    return *_connection.context;
+  }
+
+ private:
+  duckdb::Connection _connection;
+};
 
 class ShuffledUnits {
  public:
@@ -40,5 +54,7 @@ class ShuffledUnits {
 duckdb::shared_ptr<duckdb::DedicatedPool> MergePool(size_t threads);
 
 duckdb::shared_ptr<duckdb::DedicatedPool> NewMergePool(size_t threads);
+
+irs::MergeWorkers PoolWorkers(size_t pool_threads, size_t threads = 1);
 
 }  // namespace tests::merge

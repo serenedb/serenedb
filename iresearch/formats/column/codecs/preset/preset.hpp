@@ -452,6 +452,26 @@ class IntReader {
   uint64_t _rle_end = 0;
 };
 
+void EncodeFloatsAuto(std::span<const double> values, const AutoParams& params,
+                      AutoScratch& scratch, std::string& out,
+                      AutoChoice* choice = nullptr);
+std::string DescribeFloats(const uint8_t* in);
+
+class FloatReader {
+ public:
+  FloatReader();
+  ~FloatReader();
+
+  void Open(const uint8_t* in, uint64_t rows);
+  void Read(uint64_t begin, std::span<double> out);
+  double Get(uint64_t row);
+  void Gather(std::span<const uint32_t> rows, std::span<double> out);
+
+ private:
+  struct State;
+  std::unique_ptr<State> _state;
+};
+
 inline uint64_t Pick(bool cond, uint64_t a, uint64_t b) noexcept {
 #if defined(__x86_64__)
   asm("test %[c], %[c]\n\tcmovnz %[a], %[b]"

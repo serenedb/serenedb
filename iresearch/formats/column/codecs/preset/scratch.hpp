@@ -59,6 +59,7 @@ struct WriterScratch final : codecs::State {
   DictionaryScratch encode;
   AutoScratch ints;
   std::vector<int64_t> numbers;
+  std::vector<double> doubles;
   std::string encoded;
 };
 

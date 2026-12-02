@@ -11,6 +11,7 @@ target_sources(
         column/codecs/numeric/alp.cpp
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
+        column/codecs/preset/floats.cpp
         column/codecs/preset/ints.cpp
         column/codecs/preset/leaves.cpp
         column/codecs/preset/numbers.cpp

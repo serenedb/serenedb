@@ -105,6 +105,160 @@ constexpr CompressionFunction kCompress{
   .compress = CompressPreset<T>,
 };
 
+bool CompressDouble(const Codec& codec, ColumnDataCheckpointData& data) {
+  std::shared_ptr<State> local;
+  auto& scratch = preset::ScratchOf(data, local);
+  auto& values = scratch.doubles;
+  values.clear();
+  values.reserve(data.rows.count);
+  auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
+  double last = 0;
+  for (const auto& chunk : data.rows.chunks) {
+    duckdb::UnifiedVectorFormat format;
+    chunk.data.ToUnifiedFormat(format);
+    const auto* source = duckdb::UnifiedVectorFormat::GetData<double>(format);
+    for (idx_t i = 0; i < chunk.count; ++i) {
+      const auto idx = format.sel->get_index(i);
+      if (!format.validity.RowIsValid(idx)) {
+        stats.SetHasNullFast();
+        values.push_back(last);
+        continue;
+      }
+      const auto value = source[idx];
+      stats.SetHasNoNullFast();
+      stats.UpdateNumericStats<double>(value);
+      last = value;
+      values.push_back(value);
+    }
+  }
+  auto& bytes = scratch.encoded;
+  bytes.clear();
+  scratch.ints.plans.clear();
+  preset::EncodeFloatsAuto(values, ParamsOf(codec.type), scratch.ints, bytes);
+  data.flush(codec, std::move(stats), values.size(), bytes, {});
+  return true;
+}
+
+constexpr CompressionFunction kCompressDouble{
+  .compress = CompressDouble,
+};
+
+struct DoubleScan final : SegmentScanState {
+  explicit DoubleScan(duckdb::BufferHandle handle_p, uint64_t rows)
+    : handle{std::move(handle_p)} {
+    reader.Open(handle.Ptr(), rows);
+  }
+
+  duckdb::BufferHandle handle;
+  preset::FloatReader reader;
+  std::vector<double> wide;
+};
+
+std::unique_ptr<SegmentScanState> InitDoubleScan(const ColumnSegment& segment) {
+  return std::make_unique<DoubleScan>(segment.Pin(), segment.count);
+}
+
+void ScanDouble(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
+                duckdb::Vector& result, idx_t result_offset,
+                duckdb::ScanVectorType) {
+  state.scan_state->Cast<DoubleScan>().reader.Read(
+    state.GetPositionInSegment(),
+    {duckdb::FlatVector::GetDataMutable<double>(result) + result_offset,
+     scan_count});
+}
+
+void SelectDouble(const ColumnSegment&, ColumnScanState& state,
+                  idx_t vector_count, duckdb::Vector& result,
+                  idx_t result_offset, const duckdb::SelectionVector& sel,
+                  idx_t sel_count, duckdb::ScanVectorType) {
+  auto& scan = state.scan_state->Cast<DoubleScan>();
+  const auto start = state.GetPositionInSegment();
+  auto* out =
+    duckdb::FlatVector::GetDataMutable<double>(result) + result_offset;
+  if (sel_count * 16 < vector_count) {
+    for (idx_t i = 0; i < sel_count; ++i) {
+      out[i] = scan.reader.Get(start + sel.get_index(i));
+    }
+    return;
+  }
+  scan.wide.resize(vector_count);
+  scan.reader.Read(start, scan.wide);
+  for (idx_t i = 0; i < sel_count; ++i) {
+    out[i] = scan.wide[sel.get_index(i)];
+  }
+}
+
+void FilterDouble(const ColumnSegment& segment, ColumnScanState& state,
+                  idx_t vector_count, duckdb::Vector& result,
+                  duckdb::SelectionVector& sel, idx_t& sel_count,
+                  const duckdb::TableFilter&,
+                  duckdb::TableFilterState& filter_state) {
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  ScanDouble(segment, state, vector_count, result, 0,
+             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+  FilterRows(sel, result, filter_state, vector_count, sel_count);
+}
+
+struct DoubleFetch final : SegmentScanState {
+  DoubleFetch(const duckdb::BufferHandle& handle, uint64_t rows) {
+    reader.Open(handle.Ptr(), rows);
+  }
+
+  preset::FloatReader reader;
+  std::vector<uint32_t> sorted;
+  std::vector<double> values;
+};
+
+void FetchDoubles(const ColumnSegment& segment, ColumnFetchState& state,
+                  const idx_t* rows, idx_t count, duckdb::Vector& result,
+                  const duckdb::SelectionVector& result_sel,
+                  idx_t result_offset) {
+  auto& fetch = state.GetOrCreateSegmentState<DoubleFetch>([&] {
+    return std::make_unique<DoubleFetch>(state.GetOrInsertHandle(segment),
+                                         segment.count);
+  });
+  auto* data = duckdb::FlatVector::GetDataMutable<double>(result);
+  if (count == 1 || !std::is_sorted(rows, rows + count)) {
+    for (idx_t i = 0; i < count; ++i) {
+      data[result_offset + result_sel.get_index(i)] = fetch.reader.Get(rows[i]);
+    }
+    return;
+  }
+  fetch.sorted.resize(count);
+  fetch.values.resize(count);
+  for (idx_t i = 0; i < count; ++i) {
+    fetch.sorted[i] = static_cast<uint32_t>(rows[i]);
+  }
+  fetch.reader.Gather(fetch.sorted, fetch.values);
+  for (idx_t i = 0; i < count; ++i) {
+    data[result_offset + result_sel.get_index(i)] = fetch.values[i];
+  }
+}
+
+duckdb::InsertionOrderPreservingMap<std::string> DoubleInfo(
+  const ColumnSegment& segment) {
+  auto handle = segment.Pin();
+  duckdb::InsertionOrderPreservingMap<std::string> info;
+  info["encoding"] = preset::DescribeFloats(handle.Ptr());
+  return info;
+}
+
+constexpr DecompressionFunction kDoubleDecompression{
+  .init_scan = InitDoubleScan,
+  .scan = ScanDouble,
+  .select = SelectDouble,
+  .filter = FilterDouble,
+  .fetch_rows = FetchDoubles,
+  .get_segment_info = DoubleInfo,
+};
+
+template<duckdb::CompressionType kType>
+constexpr Codec kDoubles{
+  .type = kType,
+  .compression = {&kCompressDouble, 1},
+  .decompression = kDoubleDecompression,
+};
+
 struct NumberScan final : SegmentScanState {
   explicit NumberScan(duckdb::BufferHandle handle_p, uint64_t rows)
     : handle{std::move(handle_p)} {
@@ -302,6 +456,8 @@ const Codec* NumbersOf(duckdb::PhysicalType physical) {
       return &kNumbers<uint32_t, kType>;
     case PhysicalType::UINT64:
       return &kNumbers<uint64_t, kType>;
+    case PhysicalType::DOUBLE:
+      return &kDoubles<kType>;
     default:
       return nullptr;
   }

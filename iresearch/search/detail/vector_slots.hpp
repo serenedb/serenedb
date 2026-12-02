@@ -378,7 +378,7 @@ class VectorCluster {
         if (doc < min) {
           continue;
         }
-        const auto offset = doc - min;
+        const auto offset = static_cast<uint32_t>(doc - min);
         SetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
         window[offset] = _dist[_pos];
@@ -559,9 +559,13 @@ class VectorClusters {
     return target <= _doc ? _doc : From(target);
   }
 
-  score_t Distance() const noexcept { return _window[_doc - _min]; }
+  score_t Distance() const noexcept {
+    return _window[static_cast<uint32_t>(_doc - _min)];
+  }
 
-  score_t Error() const noexcept { return _errors[_doc - _min]; }
+  score_t Error() const noexcept {
+    return _errors[static_cast<uint32_t>(_doc - _min)];
+  }
 
   void SetThreshold(score_t threshold) noexcept {
     for (auto& cluster : _clusters) {

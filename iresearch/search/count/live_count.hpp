@@ -160,7 +160,7 @@ class LiveTermCount : public Root,
 
   bool Far(doc_id_t stop) noexcept {
     return _walk.Armed() &&
-           int64_t{stop} - _last > std::max<doc_id_t>(2 * _width, kBlock);
+           stop - std::max<doc_id_t>(2 * _width, kBlock) > _last;
   }
 
   uint32_t Jump(doc_id_t stop) {

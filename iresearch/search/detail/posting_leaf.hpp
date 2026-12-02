@@ -142,7 +142,7 @@ IRS_FORCE_INLINE void AddDoc(doc_id_t doc, score_t score, doc_id_t min,
                              uint64_t* IRS_RESTRICT mask,
                              score_t* IRS_RESTRICT window) noexcept {
   static constexpr auto kBits = BitsRequired<uint64_t>();
-  const size_t offset = doc - min;
+  const auto offset = static_cast<uint32_t>(doc - min);
   if constexpr (Counts) {
     ++counts[offset];
   }
@@ -351,7 +351,7 @@ class PostingLeaf {
     if (_doc >= max) {
       return false;
     }
-    if (int64_t{min} > int64_t{_last} + doc_limits::kBlockSize && Armed())
+    if (min - _last > static_cast<doc_id_t>(doc_limits::kBlockSize) && Armed())
       [[unlikely]] {
       Land(min);
       if (doc_limits::eof(_doc)) {
@@ -359,8 +359,8 @@ class PostingLeaf {
       }
     }
     if constexpr (Shape.reads == LeafReads::Whole) {
-      if (int64_t{max} + kHintDocs / 2 > _hinted_end && Armed() &&
-          !_walk.Pending()) [[unlikely]] {
+      if (max > _hinted_end - kHintDocs / 2 && Armed() && !_walk.Pending())
+        [[unlikely]] {
         HintFrom(std::max(min, _hinted_end), max);
       }
     }
@@ -563,7 +563,7 @@ class PostingLeaf {
       return true;
     }
     const auto span = _last - _cursor.base;
-    const bool avoid_seek = int64_t{target} - _last <= span ||
+    const bool avoid_seek = target - span <= _last ||
                             target <= _walk.UpperBound() ||
                             target <= doc_limits::kMin;
 

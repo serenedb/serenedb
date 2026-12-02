@@ -185,14 +185,14 @@ class PrunedConjunction : public Root {
       } else {
         _span = 1;
       }
-      const uint64_t range = last - doc + 1;
+      const uint64_t range = static_cast<uint32_t>(last - doc) + 1;
       doc = Walk(doc, last, std::numeric_limits<score_t>::max(), collector);
       bucket.doc_reads = bucket.doc_reads / 2 + _others.TakeReads();
       bucket.doc_range = bucket.doc_range / 2 + range;
       return doc;
     }
     _span = 1;
-    const uint64_t range = last - doc + 1;
+    const uint64_t range = static_cast<uint32_t>(last - doc) + 1;
     FlushBatch(collector);
     const auto [seen, dropped] = ScoreFirst(last, others_max, collector);
     bucket.sf_seen = bucket.sf_seen / 2 + seen;
@@ -291,8 +291,9 @@ class PrunedConjunction : public Root {
   }
 
   uint32_t WindowMembers(doc_id_t min, doc_id_t last) {
-    const auto max = static_cast<doc_id_t>(std::min<int64_t>(
-      int64_t{last} + 1, int64_t{min} + irs::detail::kWindowDocs));
+    const auto max = last - min < irs::detail::kWindowDocs
+                       ? last + 1
+                       : min + irs::detail::kWindowDocs;
     uint32_t n = 0;
     _lead.ForEachDocs(max, [&](const doc_id_t* docs, const uint32_t* freqs,
                                uint32_t len) IRS_FORCE_INLINE {
@@ -318,13 +319,13 @@ class PrunedConjunction : public Root {
       }
     };
     if (uint64_t{n} * irs::detail::kSparseInverse <
-        static_cast<uint64_t>(max - min)) {
+        static_cast<uint32_t>(max - min)) {
       return kExcludes ? keep(included) : n;
     }
     irs::detail::PutDocs(min, _window_docs, n, _mask.data());
     _joined.Restrict(min, max, _mask.data());
     const auto members = keep([&](doc_id_t member) IRS_FORCE_INLINE {
-      const auto offset = member - min;
+      const auto offset = static_cast<uint32_t>(member - min);
       return CheckBit(_mask[offset / irs::detail::kWindowBits],
                       offset % irs::detail::kWindowBits) &&
              included(member);

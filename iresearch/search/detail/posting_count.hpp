@@ -68,7 +68,7 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
       if (_left_in_leaf != 0) {
         const auto* it = ScanNotBelow(end - _left_in_leaf, end, min);
         while (it != end && *it < max) {
-          ++counts[*it - min];
+          ++counts[static_cast<uint32_t>(*it - min)];
           ++it;
         }
         _left_in_leaf = static_cast<uint32_t>(end - it);

@@ -139,7 +139,7 @@ Result<Family> MakeWindowDisjunctionOfTerms(std::span<const Term> terms,
 
 inline bool DisjointDisjunctionIsCheaper(size_t terms, uint64_t docs,
                                          doc_id_t docs_count) noexcept {
-  const uint64_t windows = docs_count / kWindowDocs + 1;
+  const uint64_t windows = static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
   return docs * std::bit_width(terms) <=
          std::min(SegmentWords(docs_count), terms * windows);
 }

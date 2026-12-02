@@ -34,13 +34,13 @@ class SingleDocs {
   explicit SingleDocs(doc_id_t doc) noexcept : _doc{doc} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    return FillOrImpl(min, max, mask, [](size_t) noexcept {});
+    return FillOrImpl(min, max, mask, [](uint32_t) noexcept {});
   }
 
   template<ScoreMergeType M>
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT scores, score_t constant) {
-    return FillOrImpl(min, max, mask, [=](size_t offset) IRS_FORCE_INLINE {
+    return FillOrImpl(min, max, mask, [=](uint32_t offset) IRS_FORCE_INLINE {
       Merge<M>(scores[offset], constant);
     });
   }
@@ -50,7 +50,7 @@ class SingleDocs {
       return _doc;
     }
     if (_doc >= min) {
-      const size_t offset = _doc - min;
+      const auto offset = static_cast<uint32_t>(_doc - min);
       UnsetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
     }
@@ -65,7 +65,7 @@ class SingleDocs {
       return _doc;
     }
     if (_doc >= min) {
-      const size_t offset = _doc - min;
+      const auto offset = static_cast<uint32_t>(_doc - min);
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       write(offset);
     }

@@ -283,7 +283,7 @@ class CountAgainst {
     }
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) {
+  IRS_FORCE_INLINE void Doc(uint32_t doc) {
     if (doc < _min || doc >= _max) [[unlikely]] {
       return;
     }

@@ -73,8 +73,8 @@ class BooleanWindow
   uint32_t Run(doc_id_t begin, doc_id_t end, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
     if (begin > _min) {
-      const uint64_t off = begin - _min;
-      const auto skip = static_cast<uint32_t>(off / BitsRequired<uint64_t>());
+      const auto off = static_cast<uint32_t>(begin - _min);
+      const auto skip = off / BitsRequired<uint64_t>();
       if (skip >= _words_end) {
         for (; _word != _words_end; ++_word) {
           Drop(_word, _mask[_word], BitsRequired<uint64_t>());
@@ -101,9 +101,9 @@ class BooleanWindow
     for (;;) {
       const score_t* IRS_RESTRICT const window = _window;
       const auto min = _min;
-      const uint64_t avail = end > min ? end - min : 0;
-      const auto limit = static_cast<uint32_t>(
-        std::min<uint64_t>(_words_end, avail / BitsRequired<uint64_t>()));
+      const uint32_t avail = end > min ? static_cast<uint32_t>(end - min) : 0;
+      const auto limit =
+        std::min<uint32_t>(_words_end, avail / BitsRequired<uint64_t>());
       for (; _word != limit; ++_word) {
         const auto base = _word * BitsRequired<uint64_t>();
         const auto word = _mask[_word];
@@ -217,11 +217,11 @@ class BooleanWindow
         const auto full = first + ((n - first) & ~uint32_t{7});
         for (auto i = first; i != full; i += 8) {
           for (uint32_t j = 0; j != 8; ++j) {
-            scores[i + j] = window[out[i + j] - min];
+            scores[i + j] = window[static_cast<uint32_t>(out[i + j] - min)];
           }
         }
         for (auto i = full; i != n; ++i) {
-          scores[i] = window[out[i] - min];
+          scores[i] = window[static_cast<uint32_t>(out[i] - min)];
         }
         std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);
         return;
@@ -256,11 +256,11 @@ class BooleanWindow
     const auto full = first + ((n - first) & ~uint32_t{7});
     for (auto i = first; i != full; i += 8) {
       for (uint32_t j = 0; j != 8; ++j) {
-        scores[i + j] = window[out[i + j] - min];
+        scores[i + j] = window[static_cast<uint32_t>(out[i + j] - min)];
       }
     }
     for (auto i = full; i != n; ++i) {
-      scores[i] = window[out[i] - min];
+      scores[i] = window[static_cast<uint32_t>(out[i] - min)];
     }
     if constexpr (kResets) {
       std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);

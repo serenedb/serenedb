@@ -131,8 +131,8 @@ class DocsMaskBase {
     std::fill_n(dead, count, uint64_t{0});
     Self().template Apply<false>(min, max, dead);
     if constexpr (kPadTail) {
-      if ((max - min) % 64 != 0) {
-        dead[count - 1] |= HeadMask(max - min);
+      if (const auto span = static_cast<uint32_t>(max - min); span % 64 != 0) {
+        dead[count - 1] |= HeadMask(span);
       }
     }
     return count;

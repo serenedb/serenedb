@@ -48,7 +48,7 @@ class WalkDocs {
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const auto offset = static_cast<uint32_t>(doc - min);
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       doc = _leaf.Next();
     }
@@ -58,7 +58,7 @@ class WalkDocs {
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const auto offset = static_cast<uint32_t>(doc - min);
       UnsetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
       doc = _leaf.Next();
@@ -103,7 +103,7 @@ class WalkScored {
     auto doc = From(min);
     scores_size_t n = 0;
     while (doc < max) {
-      const uint32_t offset = doc - min;
+      const auto offset = static_cast<uint32_t>(doc - min);
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       docs[n] = doc;
       _leaf.FetchScoreArgs(n);
@@ -136,7 +136,8 @@ class WalkScored {
               score_t* IRS_RESTRICT scores) const {
     Resolve(_merge, [&]<ScoreMergeType Merge> IRS_FORCE_INLINE {
       for (scores_size_t i = 0; i != n; ++i) {
-        irs::Merge<Merge>(scores[docs[i] - min], batch[i]);
+        irs::Merge<Merge>(scores[static_cast<uint32_t>(docs[i] - min)],
+                          batch[i]);
       }
     });
   }

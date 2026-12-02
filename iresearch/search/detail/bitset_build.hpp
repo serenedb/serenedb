@@ -47,11 +47,11 @@ namespace irs::detail {
 inline constexpr uint64_t kBitsetDensity = 8;
 
 inline uint64_t SegmentWords(doc_id_t docs_count) noexcept {
-  return static_cast<uint64_t>(docs_count) / BitsetStorage::kBits + 1;
+  return static_cast<uint32_t>(docs_count) / BitsetStorage::kBits + 1;
 }
 
 inline uint64_t SegmentWindows(doc_id_t docs_count) noexcept {
-  return static_cast<uint64_t>(docs_count) / kWindowDocs + 1;
+  return static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
 }
 
 inline bool DensePosting(uint64_t docs, doc_id_t docs_count) noexcept {
@@ -97,7 +97,7 @@ struct OrBits {
     OrBlock(words, prev + 1, src, n);
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
     SetBit(words[doc / kBits], doc % kBits);
   }
 
@@ -121,7 +121,7 @@ struct ClearBits {
     ClearBlock(words, prev + 1, src, n);
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
     UnsetBit(words[doc / kBits], doc % kBits);
   }
 
@@ -186,7 +186,7 @@ struct RetainBits {
     keep = (uint64_t{2} << (max % kBits)) - 1;
   }
 
-  IRS_FORCE_INLINE void Doc(size_t doc) noexcept {
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
     Reach(doc);
     keep |= uint64_t{1} << (doc % kBits);
   }

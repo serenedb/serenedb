@@ -557,13 +557,13 @@ class Chunked : public DocsMaskBase<Derived> {
       return total;
     }
     const auto count = _layout.Count();
-    const auto end = static_cast<uint64_t>(max);
+    const uint64_t end = static_cast<uint32_t>(max);
     for (auto i = _layout.LowerBound(min >> kChunkShift); i < count; ++i) {
       const auto base = uint64_t{_layout.KeyAt(i)} << kChunkShift;
       if (base >= end) {
         break;
       }
-      const auto lo = std::max<uint64_t>(min, base);
+      const auto lo = std::max<uint64_t>(static_cast<uint32_t>(min), base);
       const auto hi = std::min<uint64_t>(end, base + kChunkDocs);
       total += _layout.At(i).Count(static_cast<uint32_t>(lo - base),
                                    static_cast<uint32_t>(hi - base));
@@ -575,9 +575,10 @@ class Chunked : public DocsMaskBase<Derived> {
                     uint32_t* IRS_RESTRICT out) noexcept {
     SDB_ASSERT(count != 0);
     SDB_ASSERT(count <= detail::kWindowDocs);
-    const auto max = static_cast<uint64_t>(min) + count;
+    const uint64_t first = static_cast<uint32_t>(min);
+    const auto max = first + count;
     auto* const begin = out;
-    uint64_t next = min;
+    uint64_t next = first;
     const auto chunks = _layout.Count();
     auto i = Locate(min);
     if constexpr (!kSingle) {
@@ -590,7 +591,7 @@ class Chunked : public DocsMaskBase<Derived> {
         break;
       }
       if (base > next) {
-        out = Sequence(static_cast<uint32_t>(next - min),
+        out = Sequence(static_cast<uint32_t>(next - first),
                        static_cast<uint32_t>(base - next), out);
         next = base;
       }
@@ -602,7 +603,7 @@ class Chunked : public DocsMaskBase<Derived> {
       }
     }
     if (next < max) {
-      out = Sequence(static_cast<uint32_t>(next - min),
+      out = Sequence(static_cast<uint32_t>(next - first),
                      static_cast<uint32_t>(max - next), out);
     }
     return static_cast<uint32_t>(out - begin);
@@ -625,7 +626,7 @@ class Chunked : public DocsMaskBase<Derived> {
     for (; i < count; ++i) {
       Select(i);
       const auto base = uint64_t{_layout.KeyAt(i)} << kChunkShift;
-      const auto at = static_cast<uint64_t>(doc);
+      const uint64_t at = static_cast<uint32_t>(doc);
       const auto low = at > base ? static_cast<uint32_t>(at - base) : 0;
       Range range;
       if (_cursor.chunk.Next(low, range)) {
@@ -648,7 +649,7 @@ class Chunked : public DocsMaskBase<Derived> {
     if constexpr (!kSingle) {
       _cursor.from = max;
     }
-    const auto end = static_cast<uint64_t>(max);
+    const uint64_t end = static_cast<uint32_t>(max);
     for (; i < count; ++i) {
       Select(i);
       const auto base = uint64_t{_layout.KeyAt(i)} << kChunkShift;
@@ -656,7 +657,7 @@ class Chunked : public DocsMaskBase<Derived> {
         break;
       }
       _cursor.chunk.template Apply<kAndNot>(
-        base, std::max<uint64_t>(min, base),
+        base, std::max<uint64_t>(static_cast<uint32_t>(min), base),
         std::min<uint64_t>(end, base + kChunkDocs), min, max, words);
       if (base + kChunkDocs >= end) {
         break;

@@ -350,7 +350,7 @@ class BlockCursor {
     _pos_start = meta.pos_start;
     _pay_start = meta.pay_start;
     _pos_offset = meta.pos_offset;
-    _offs = meta.doc_start + meta.doc_delta;
+    _offs = meta.doc_start + static_cast<uint32_t>(meta.doc_delta);
     _docs_count = meta.docs_count;
     _shape = shape;
     _pending = true;

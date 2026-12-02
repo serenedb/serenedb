@@ -46,6 +46,8 @@ class PrunedDisjunction : public Root {
  public:
   static constexpr doc_id_t kExhaustiveWindowsMin = 2;
   static constexpr doc_id_t kExhaustiveWindowsMax = 16;
+  static_assert(irs::detail::kWindowDocs * kExhaustiveWindowsMax <=
+                doc_limits::kHeadroom);
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
 
   template<typename Init, typename ExcludesArgs>
@@ -370,7 +372,7 @@ class PrunedDisjunction : public Root {
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       postings += _sorted[i]->cost;
     }
-    return postings >= static_cast<uint64_t>(_docs_end);
+    return postings >= static_cast<uint32_t>(_docs_end);
   }
 
   doc_id_t ComputeOuterWindow(doc_id_t min) {

@@ -158,6 +158,8 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
   using Base::_layout;
 
+  static constexpr auto kEnd = static_cast<uint32_t>(doc_limits::kEOF);
+
   template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
@@ -238,27 +240,25 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
     }
     const auto low = offset & docs_mask::kChunkLow;
     const auto rest = _layout.At(chunk).Words()[low / 64] & HeadMask(low);
-    const auto found = static_cast<uint64_t>(doc) - low % 64 +
-                       static_cast<uint64_t>(std::countr_zero(rest));
-    return static_cast<doc_id_t>(std::min<uint64_t>(found, doc_limits::kEOF));
+    const auto found = static_cast<uint32_t>(doc) - low % 64 +
+                       static_cast<uint32_t>(std::countr_zero(rest));
+    return static_cast<doc_id_t>(std::min(found, kEnd));
   }
 
   IRS_FORCE_INLINE doc_id_t NextLive(doc_id_t doc) const noexcept {
-    const auto begin = static_cast<uint64_t>(_layout.Begin());
-    auto at = static_cast<uint64_t>(doc);
-    while (at < doc_limits::kEOF) {
+    const auto begin = static_cast<uint32_t>(_layout.Begin());
+    auto at = static_cast<uint32_t>(doc);
+    while (at < kEnd) {
       const auto offset = at - begin;
       if (at < begin || (offset >> docs_mask::kChunkShift) >= _layout.Count()) {
         return static_cast<doc_id_t>(at);
       }
-      const auto low = static_cast<uint32_t>(offset & docs_mask::kChunkLow);
+      const auto low = offset & docs_mask::kChunkLow;
       const auto live =
-        _layout.At(static_cast<uint32_t>(offset >> docs_mask::kChunkShift))
-          .NextUnset(low);
+        _layout.At(offset >> docs_mask::kChunkShift).NextUnset(low);
       at += live - low;
       if (live != docs_mask::kChunkDocs) {
-        return at < doc_limits::kEOF ? static_cast<doc_id_t>(at)
-                                     : doc_limits::kEOF;
+        return static_cast<doc_id_t>(std::min(at, kEnd));
       }
     }
     return doc_limits::kEOF;

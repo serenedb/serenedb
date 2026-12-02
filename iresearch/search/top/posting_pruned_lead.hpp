@@ -190,7 +190,7 @@ class PostingPrunedLead : public PrunedLeafBase<InputType, false> {
 
   IRS_NO_INLINE doc_id_t SeekSlow(doc_id_t target) {
     if (!_needs_reposition && _left_in_list != 0 &&
-        int64_t{target} - _last <= _last - _base) {
+        target - (_last - _base) <= _last) {
       ReadLeaf(_last);
       if (target <= _last) [[likely]] {
         return _doc = Scan(target);

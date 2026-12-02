@@ -136,7 +136,7 @@ inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
     return 0;
   }
   return meta.docs_count > doc_limits::kBlockSize
-           ? static_cast<uint64_t>(meta.doc_delta)
+           ? static_cast<uint32_t>(meta.doc_delta)
            : duckdb::PageResidency::PAGE_SIZE;
 }
 

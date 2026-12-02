@@ -323,7 +323,7 @@ uint64_t FoldReadClause(std::span<const Term> terms, doc_id_t docs_count,
 
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
                          doc_id_t docs_count) noexcept {
-  const uint64_t windows = docs_count / kWindowDocs + 1;
+  const uint64_t windows = static_cast<uint32_t>(docs_count) / kWindowDocs + 1;
   return terms * docs >= per_window * windows;
 }
 

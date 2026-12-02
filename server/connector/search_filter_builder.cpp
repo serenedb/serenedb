@@ -2427,11 +2427,12 @@ absl::Status FromComparisonExpression(
   const auto* left = &duckdb::BoundComparisonExpression::Left(cmp);
   const auto* right = &duckdb::BoundComparisonExpression::Right(cmp);
   auto cmp_type = cmp.GetExpressionType();
-  if (TryGetConstant(*left) && !TryGetConstant(*right)) {
-    std::swap(left, right);
-    cmp_type = duckdb::FlipComparisonExpression(cmp_type);
-  }
-  if (ctx.expr_getter && !TryGetConstant(*left) && !TryGetConstant(*right)) {
+  if (TryGetConstant(*left)) {
+    if (!TryGetConstant(*right)) {
+      std::swap(left, right);
+      cmp_type = duckdb::FlipComparisonExpression(cmp_type);
+    }
+  } else if (ctx.expr_getter && !TryGetConstant(*right)) {
     if (FindColumnInfoForExpr(ctx, cmp)) {
       const duckdb::BoundConstantExpression value{duckdb::Value::BOOLEAN(true)};
       return FromBinaryEq<true>(filter, ctx, cmp, value, false);

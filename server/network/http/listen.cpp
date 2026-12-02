@@ -50,7 +50,8 @@ ABSL_FLAG(std::string, auth_bearer_token, "",
 
 ABSL_FLAG(std::string, http_cors_origins, "",
           "CORS allow-origin list for the HTTP/ES API: comma-separated origins "
-          "or '*' (empty disables CORS). Echoes an allowed Origin and answers "
+          "or '*' (empty disables CORS). Echoes a listed Origin with "
+          "credentials allowed, answers '*' without them, and answers "
           "preflight OPTIONS.");
 
 ABSL_FLAG(

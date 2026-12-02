@@ -728,8 +728,6 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           break;
         }
 
-        // CORS: echo an allowed Origin (credentials-safe), answer preflight
-        // here.
         std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
@@ -744,9 +742,12 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
             }
           }
           if (allowed) {
-            cors_headers = absl::StrCat(
-              "Access-Control-Allow-Origin: ", origin,
-              "\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n");
+            cors_headers =
+              _cors_origins == "*"
+                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
+                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
+                               "\r\nAccess-Control-Allow-Credentials: "
+                               "true\r\nVary: Origin\r\n");
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",

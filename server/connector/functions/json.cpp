@@ -91,6 +91,26 @@ simdjson::padded_string_view PadJson(std::string_view json,
                                       buffer.size()};
 }
 
+enum class RawKeyMatch : uint8_t {
+  No,
+  Yes,
+  Escaped,
+};
+
+RawKeyMatch MatchRawKey(const char* raw, std::string_view name) {
+  for (size_t i = 0;; ++i) {
+    if (raw[i] == '\\') {
+      return RawKeyMatch::Escaped;
+    }
+    if (raw[i] == '"') {
+      return i == name.size() ? RawKeyMatch::Yes : RawKeyMatch::No;
+    }
+    if (i == name.size() || raw[i] != name[i]) {
+      return RawKeyMatch::No;
+    }
+  }
+}
+
 template<typename T>
 T Unwrap(simdjson::simdjson_result<T>&& result) {
   T value;
@@ -149,11 +169,17 @@ class JsonParser {
       if (auto error = std::move(field_result).get(field)) {
         return error;
       }
-      auto key = field.escaped_key();
-      if (key.find('\\') != std::string_view::npos) {
-        if (auto error = field.unescaped_key().get(key)) {
-          return error;
-        }
+      switch (MatchRawKey(field.key().raw(), name)) {
+        case RawKeyMatch::No:
+          continue;
+        case RawKeyMatch::Yes:
+          return std::move(field).value();
+        case RawKeyMatch::Escaped:
+          break;
+      }
+      std::string_view key;
+      if (auto error = field.unescaped_key().get(key)) {
+        return error;
       }
       if (key == name) {
         return std::move(field).value();

@@ -52,7 +52,7 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 <DocCallout type="tip" title="Forgot the superuser password?">
 
-Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of `pg_hba.conf` in the server directory and start the server again. Then connect with `psql -h 127.0.0.1 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and remove the line with `SET hba` or `RESET hba`. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
+Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of its rules file and start the server again: `pg_hba.conf` in the server directory, or the file the `--hba_config` flag names. The container image writes that file from `SERENEDB_HOST_AUTH_METHOD` at every start, so there start the container with `SERENEDB_HOST_AUTH_METHOD=trust` instead. Then connect with `psql -h 127.0.0.1 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and remove the line with `SET hba` or `RESET hba`. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
 
 </DocCallout>
 

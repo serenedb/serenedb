@@ -27,6 +27,7 @@
 #include <cerrno>
 #include <cstring>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/main/database.hpp>
@@ -181,11 +182,20 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     }
     struct stat status{};
     if (::stat(path.c_str(), &status) != 0 ||
-        ((status.st_mode & (S_IRWXG | S_IRWXO)) != 0 &&
-         ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0)) {
-      SDB_FATAL(GENERAL, "Unable to make directory '", path,
-                "' private to the server's user: ", std::strerror(errno),
-                "; make it accessible to its owner only (chmod 700)");
+        (status.st_mode & (S_IRWXG | S_IRWXO)) == 0) {
+      return created;
+    }
+    bool refused = false;
+    SDB_IF_FAILURE("server_directory_chmod_fails") {
+      refused = true;
+      errno = EPERM;
+    }
+    if (refused || ::chmod(path.c_str(), status.st_mode & S_IRWXU) != 0) {
+      SDB_WARN(STARTUP, "directory '", path,
+               "' stays accessible to other users: ", std::strerror(errno),
+               "; the files the server creates there are private to its "
+               "user, and making the directory private to its owner "
+               "(chmod 700) protects the files it already holds");
     }
     return created;
   };

@@ -216,6 +216,31 @@ SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
 LISTENERS_FAULT = "listeners_start_throws"
+CHMOD_FAULT = "server_directory_chmod_fails"
+
+
+def test_a_directory_open_to_other_users_is_made_private(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o755)
+    datadir.chmod(0o755)
+    _run_until_ready(datadir)
+    assert datadir.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.faults
+def test_a_directory_the_server_cannot_make_private_still_starts(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir(mode=0o755)
+    datadir.chmod(0o755)
+    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.stop()
+    assert f"directory '{datadir}' stays accessible to other users" in \
+        server.output(), server.output()
+    assert datadir.stat().st_mode & 0o777 == 0o755
 
 
 @pytest.mark.faults

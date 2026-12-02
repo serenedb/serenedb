@@ -37,7 +37,7 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 From there, create the roles your application needs and grant them exactly the privileges they require — the following pages walk through each layer.
 
-The server directory, the WAL directory and the temporary directory hold passwords, secrets and data, so `serened` keeps them accessible to its own operating-system user only: it creates its files without group or other access, and at start it removes group and other access from these directories. A directory it cannot change stops the start with a message.
+The server directory, the WAL directory and the temporary directory hold passwords, secrets and data, so `serened` keeps them accessible to its own operating-system user only: it creates its files without group or other access, and at start it removes group and other access from these directories. A directory it cannot change, such as one another user owns, keeps its access, and the start logs a warning.
 
 ## See also
 

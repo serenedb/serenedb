@@ -40,8 +40,8 @@ namespace {
 using duckdb::idx_t;
 
 const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
-  static const preset::AutoParams kSpeed{
-    1.0, 10.0, {256, 1024, 4096}, false, true, 0.0005};
+  static const preset::AutoParams kSpeed{1.0,   10.0, {256, 1024, 4096},
+                                         false, true, 0.0005};
   static const preset::AutoParams kSize{0.0, 1.0, {256, 1024, 4096}};
   return type == duckdb::CompressionType::COMPRESSION_BEST_SIZE ? kSize
                                                                 : kSpeed;
@@ -136,8 +136,7 @@ void ReadRows(NumberScan& scan, uint64_t start, idx_t count, T* out) {
 
 template<typename T>
 void Scan(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
-          duckdb::Vector& result, idx_t result_offset,
-          duckdb::ScanVectorType) {
+          duckdb::Vector& result, idx_t result_offset, duckdb::ScanVectorType) {
   ReadRows(state.scan_state->Cast<NumberScan>(), state.GetPositionInSegment(),
            scan_count,
            duckdb::FlatVector::GetDataMutable<T>(result) + result_offset);
@@ -188,10 +187,10 @@ duckdb::FilterPropagateResult Verdict(const ColumnSegment& segment,
     }
     constexpr auto kMin = static_cast<int64_t>(std::numeric_limits<T>::min());
     constexpr auto kMax = static_cast<int64_t>(std::numeric_limits<T>::max());
-    duckdb::NumericStats::SetMin<T>(
-      *scan.bounds, static_cast<T>(std::clamp(lo, kMin, kMax)));
-    duckdb::NumericStats::SetMax<T>(
-      *scan.bounds, static_cast<T>(std::clamp(hi, kMin, kMax)));
+    duckdb::NumericStats::SetMin<T>(*scan.bounds,
+                                    static_cast<T>(std::clamp(lo, kMin, kMax)));
+    duckdb::NumericStats::SetMax<T>(*scan.bounds,
+                                    static_cast<T>(std::clamp(hi, kMin, kMax)));
     return checker.Check(*scan.bounds, nullptr);
   }
 }
@@ -200,11 +199,12 @@ template<typename T>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector& sel, idx_t& sel_count,
-            const duckdb::TableFilter&, duckdb::TableFilterState& filter_state) {
+            const duckdb::TableFilter&,
+            duckdb::TableFilterState& filter_state) {
   using enum duckdb::FilterPropagateResult;
   auto& scan = state.scan_state->Cast<NumberScan>();
-  const auto verdict = Verdict<T>(
-    segment, scan, state.GetPositionInSegment(), vector_count, filter_state);
+  const auto verdict = Verdict<T>(segment, scan, state.GetPositionInSegment(),
+                                  vector_count, filter_state);
   if (verdict == FILTER_ALWAYS_FALSE || verdict == FILTER_FALSE_OR_NULL) {
     sel_count = 0;
     return;
@@ -315,8 +315,7 @@ const Codec* PresetCodec(duckdb::CompressionType type,
     return PresetTextCodec(type);
   }
   return type == duckdb::CompressionType::COMPRESSION_BEST_SIZE
-           ? NumbersOf<duckdb::CompressionType::COMPRESSION_BEST_SIZE>(
-               physical)
+           ? NumbersOf<duckdb::CompressionType::COMPRESSION_BEST_SIZE>(physical)
            : NumbersOf<duckdb::CompressionType::COMPRESSION_BEST_SPEED>(
                physical);
 }

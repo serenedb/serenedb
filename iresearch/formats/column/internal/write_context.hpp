@@ -29,7 +29,6 @@ namespace irs::codecs {
 struct State;
 
 }  // namespace irs::codecs
-
 namespace irs {
 
 class WriteContext final {

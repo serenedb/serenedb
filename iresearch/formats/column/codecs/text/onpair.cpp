@@ -20,8 +20,6 @@
 
 #include "iresearch/formats/column/codecs/text/onpair.hpp"
 
-#include "iresearch/utils/simd.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
@@ -53,6 +51,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -286,7 +288,7 @@ void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
   if (latents.empty()) {
     return;
   }
-  const auto min = *std::ranges::min_element(latents);
+  const auto min = *absl::c_min_element(latents);
   PutVarint(out, min);
   const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
   std::vector<uint64_t> lows(minis);
@@ -391,7 +393,7 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
   if (latents.empty()) {
     return;
   }
-  const auto min = *std::ranges::min_element(latents);
+  const auto min = *absl::c_min_element(latents);
   const auto width = PatchedWidth(latents, min);
   PutVarint(out, min);
   out.push_back(static_cast<char>(width));
@@ -416,8 +418,8 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
   for (const auto row : rows) {
     ++counts[row / kMiniblock];
   }
-  const auto count_width = BitWidth(*std::ranges::max_element(counts));
-  const auto high_width = BitWidth(*std::ranges::max_element(highs));
+  const auto count_width = BitWidth(*absl::c_max_element(counts));
+  const auto high_width = BitWidth(*absl::c_max_element(highs));
   out.push_back(static_cast<char>(count_width));
   out.push_back(static_cast<char>(high_width));
   std::string bits;
@@ -553,7 +555,7 @@ void MergeBins(std::vector<Bin>& bins, double scale) {
   }
   while (!deltas.empty()) {
     const auto at =
-      static_cast<size_t>(std::ranges::min_element(deltas) - deltas.begin());
+      static_cast<size_t>(absl::c_min_element(deltas) - deltas.begin());
     if (deltas[at] >= 0 && bins.size() <= kMaxBins) {
       break;
     }
@@ -676,7 +678,7 @@ void EncodeBins(ByteCoder coder, std::span<const uint64_t> latents,
     return;
   }
   std::vector<uint64_t> sorted{latents.begin(), latents.end()};
-  std::ranges::sort(sorted);
+  absl::c_sort(sorted);
   const auto bins = BuildBins(sorted);
   std::vector<uint64_t> lowers;
   lowers.reserve(bins.size());
@@ -685,7 +687,7 @@ void EncodeBins(ByteCoder coder, std::span<const uint64_t> latents,
   }
   std::vector<uint8_t> ids(latents.size());
   for (size_t i = 0; i < latents.size(); ++i) {
-    const auto it = std::ranges::upper_bound(lowers, latents[i]);
+    const auto it = absl::c_upper_bound(lowers, latents[i]);
     ids[i] = static_cast<uint8_t>(it - lowers.begin() - 1);
   }
   PutBins(coder, bins, latents, ids, page, out);
@@ -710,7 +712,7 @@ void SortSample(std::span<uint64_t> sample) {
   const auto [lo, hi] = std::ranges::minmax(sample);
   const auto passes = (BitWidth(hi - lo) + kDigit - 1) / kDigit;
   if (passes > kMaxPasses || sample.size() < 64) {
-    std::ranges::sort(sample);
+    absl::c_sort(sample);
     return;
   }
   std::vector<uint64_t> other(sample.size());
@@ -814,7 +816,7 @@ void EncodeBinsSampled(ByteCoder coder, std::span<const uint64_t> latents,
   }
   auto heavy_at = kBinsSample / kMaxBins;
   if (runs.size() > kMaxHeavy) {
-    std::ranges::nth_element(runs, runs.begin() + kMaxHeavy, std::greater{});
+    absl::c_nth_element(runs, runs.begin() + kMaxHeavy, std::greater{});
     heavy_at = std::max(heavy_at, runs[kMaxHeavy] + 1);
   }
   size_t heavy_runs = 0;
@@ -935,7 +937,7 @@ uint64_t UnpackFixed(const uint8_t* bits, uint64_t pos, uint64_t lower,
 uint64_t UnpackFixed(const uint8_t* bits, uint64_t pos, uint64_t lower,
                      unsigned width, std::span<uint64_t> latents) {
   if (width == 0) {
-    std::ranges::fill(latents, lower);
+    absl::c_fill(latents, lower);
     return pos;
   }
   return width <= kNarrowBits
@@ -1206,7 +1208,7 @@ void EncodeBytes(ByteCoder coder, std::span<const uint8_t> bytes,
     PutVarint(out, 0);
     return;
   }
-  if (std::ranges::all_of(bytes, [&](uint8_t b) { return b == bytes[0]; })) {
+  if (absl::c_all_of(bytes, [&](uint8_t b) { return b == bytes[0]; })) {
     out.push_back(static_cast<char>(ByteCoder::Rle));
     PutVarint(out, n);
     out.push_back(static_cast<char>(bytes[0]));
@@ -1348,7 +1350,7 @@ void EncodePagedBytes(ByteCoder coder, std::span<const uint8_t> bytes,
   const auto n = bytes.size();
   if (page == 0 || n <= page ||
       (coder != ByteCoder::Huf && coder != ByteCoder::Fse) ||
-      std::ranges::all_of(bytes, [&](uint8_t b) { return b == bytes[0]; })) {
+      absl::c_all_of(bytes, [&](uint8_t b) { return b == bytes[0]; })) {
     EncodeBytes(coder, bytes, out);
     return;
   }
@@ -1403,7 +1405,7 @@ void EncodePagedBytes(ByteCoder coder, std::span<const uint8_t> bytes,
   for (size_t k = 0; k < pages; ++k) {
     const auto part =
       bytes.subspan(k * page, std::min<size_t>(page, n - k * page));
-    if (std::ranges::all_of(part, [&](uint8_t b) { return b == part[0]; })) {
+    if (absl::c_all_of(part, [&](uint8_t b) { return b == part[0]; })) {
       data.push_back(static_cast<char>(part[0]));
       sizes[k] = 1;
       continue;
@@ -1938,8 +1940,8 @@ bool LeafCursor::Bounds(uint64_t begin, uint64_t count, uint64_t& lo,
     const auto base = Base(m);
     const unsigned width = _widths[m];
     lo = std::min(lo, base);
-    hi = std::max(hi, width >= 64 ? UINT64_MAX
-                                  : base + ((uint64_t{1} << width) - 1));
+    hi = std::max(
+      hi, width >= 64 ? UINT64_MAX : base + ((uint64_t{1} << width) - 1));
   }
   return true;
 }
@@ -2161,7 +2163,7 @@ size_t BitpackLeafBytes(std::span<const uint64_t> latents) {
   if (latents.empty()) {
     return bytes;
   }
-  const auto min = *std::ranges::min_element(latents);
+  const auto min = *absl::c_min_element(latents);
   const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
   bytes += varint(min) + minis + 1 + kPadding;
   uint64_t top = 0;
@@ -2288,7 +2290,7 @@ uint64_t BitpackSize(std::span<const uint64_t> lows,
   if (count == 0) {
     return 1 + VarintSize(0);
   }
-  const auto min = *std::ranges::min_element(lows);
+  const auto min = *absl::c_min_element(lows);
   uint64_t top = 0;
   uint64_t data = 0;
   for (size_t m = 0; m < lows.size(); ++m) {

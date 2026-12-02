@@ -18,17 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
+#include <absl/algorithm/container.h>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -36,6 +31,8 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs::codecs::preset {
 namespace {
@@ -169,8 +166,8 @@ struct Block {
 
   std::string Name() const {
     std::string name{KindName(kind)};
-    if (std::ranges::all_of(
-          parts, [&](const auto& part) { return part == parts[0]; })) {
+    if (absl::c_all_of(parts,
+                       [&](const auto& part) { return part == parts[0]; })) {
       return name + "_" + parts[0];
     }
     for (size_t i = 0; i < parts.size(); ++i) {
@@ -217,7 +214,7 @@ std::string PutFor(std::span<const int64_t> values,
                    std::span<const Leaf> leaves, bool sampled, uint32_t page,
                    std::string& out) {
   const auto base = static_cast<uint64_t>(
-    values.empty() ? int64_t{0} : *std::ranges::min_element(values));
+    values.empty() ? int64_t{0} : *absl::c_min_element(values));
   const auto gcd = ScaleOf(values, base);
   std::vector<uint64_t> latents(values.size());
   for (size_t i = 0; i < values.size(); ++i) {
@@ -307,7 +304,7 @@ std::string PutFrame(std::span<const int64_t> values, uint8_t log,
                      std::span<const Leaf> leaves, bool sampled, uint32_t page,
                      std::string& out) {
   const auto base = static_cast<uint64_t>(
-    values.empty() ? int64_t{0} : *std::ranges::min_element(values));
+    values.empty() ? int64_t{0} : *absl::c_min_element(values));
   const auto gcd = ScaleOf(values, base);
   std::vector<uint64_t> bases;
   std::vector<uint64_t> latents;
@@ -387,7 +384,7 @@ void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
   if (n == 0) {
     return;
   }
-  const auto lo = *std::ranges::min_element(values);
+  const auto lo = *absl::c_min_element(values);
   if (Span(values) < kDirectSpan * n) {
     std::vector<uint32_t> table(Span(values) + 1, 0);
     for (size_t i = 0; i < n; ++i) {
@@ -400,7 +397,7 @@ void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
         }
       }
     }
-    std::ranges::sort(dict);
+    absl::c_sort(dict);
     for (size_t c = 0; c < dict.size(); ++c) {
       table[static_cast<uint64_t>(dict[c]) - static_cast<uint64_t>(lo)] =
         static_cast<uint32_t>(c);
@@ -411,7 +408,7 @@ void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
     }
     return;
   }
-  absl::flat_hash_map<int64_t, uint64_t> index;
+  containers::FlatHashMap<int64_t, uint64_t> index;
   for (size_t i = 0; i < n; ++i) {
     if (i == 0 || values[i] != values[i - 1]) {
       index.try_emplace(values[i], 0);
@@ -421,7 +418,7 @@ void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
   for (const auto& entry : index) {
     dict.push_back(entry.first);
   }
-  std::ranges::sort(dict);
+  absl::c_sort(dict);
   for (size_t i = 0; i < dict.size(); ++i) {
     index[dict[i]] = i;
   }
@@ -558,7 +555,7 @@ void FreqDict(std::span<const int64_t> values, std::vector<int64_t>& dict,
   }
   std::vector<uint32_t> order(dict.size());
   std::iota(order.begin(), order.end(), 0);
-  std::ranges::stable_sort(
+  absl::c_stable_sort(
     order, [&](uint32_t a, uint32_t b) { return count[a] > count[b]; });
   std::vector<uint32_t> rank(dict.size());
   std::vector<int64_t> ranked(dict.size());
@@ -576,7 +573,7 @@ void PutDictFreq(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<int64_t> dict;
   std::vector<uint64_t> codes;
   FreqDict(values, dict, codes);
-  const auto base = dict.empty() ? 0 : *std::ranges::min_element(dict);
+  const auto base = dict.empty() ? 0 : *absl::c_min_element(dict);
   std::vector<uint64_t> latents(dict.size());
   for (size_t i = 0; i < dict.size(); ++i) {
     latents[i] = static_cast<uint64_t>(dict[i]) - static_cast<uint64_t>(base);
@@ -705,13 +702,8 @@ constexpr double kPatchHeadBytes = 4;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kTrialGap = 0.25;
-static size_t EnvSize(const char* name, size_t fallback) {
-  const char* v = std::getenv(name);
-  return v == nullptr ? fallback : static_cast<size_t>(std::atoll(v));
-}
-static const size_t kEstimateChunks = EnvSize("SDB_EST_CHUNKS", 8);
-static const size_t kEstimateChunk = EnvSize("SDB_EST_CHUNK", 2048);
-static const bool kMemoRelaxed = EnvSize("SDB_MEMO_RELAXED", 0) != 0;
+constexpr size_t kEstimateChunks = 8;
+constexpr size_t kEstimateChunk = 2048;
 constexpr bool kEstimateSampled = true;
 
 double VarintBytes(uint64_t v) noexcept {
@@ -920,7 +912,7 @@ Stream EstimateLatents(std::span<const uint64_t> l, AutoScratch& s) {
   out.bp = static_cast<double>(BitpackSize(lows, highs, l.size()));
   out.width = bits / out.count;
   {
-    const auto min = *std::ranges::min_element(lows);
+    const auto min = *absl::c_min_element(lows);
     Histogram hist{};
     for (const auto v : l) {
       ++hist[std::bit_width(v - min)];
@@ -1117,7 +1109,7 @@ void EstimateDict(std::span<const int64_t> values, const AutoParams& params,
   dict.clear();
   const auto span = Span(s.runs);
   if (span < kDirectSpan * values.size()) {
-    const auto lo = static_cast<uint64_t>(*std::ranges::min_element(s.runs));
+    const auto lo = static_cast<uint64_t>(*absl::c_min_element(s.runs));
     auto& present = s.bitmap;
     present.assign(span / 64 + 1, 0);
     for (const auto v : s.runs) {
@@ -1131,13 +1123,13 @@ void EstimateDict(std::span<const int64_t> values, const AutoParams& params,
       }
     }
   } else {
-    absl::flat_hash_set<int64_t> seen;
+    containers::FlatHashSet<int64_t> seen;
     seen.reserve(static_cast<size_t>(distinct * 1.25) + 16);
     for (const auto v : s.runs) {
       seen.insert(v);
     }
     dict.assign(seen.begin(), seen.end());
-    std::ranges::sort(dict);
+    absl::c_sort(dict);
   }
   const auto d = dict.size();
   auto& deltas = s.lengths;
@@ -1148,8 +1140,7 @@ void EstimateDict(std::span<const int64_t> values, const AutoParams& params,
   }
   const auto dict_stream = EstimateLatents(deltas, s);
   const auto rank = [&](int64_t v) {
-    return static_cast<uint64_t>(std::ranges::lower_bound(dict, v) -
-                                 dict.begin());
+    return static_cast<uint64_t>(absl::c_lower_bound(dict, v) - dict.begin());
   };
   Stream codes;
   codes.count = n;
@@ -1198,7 +1189,7 @@ void EstimateDict(std::span<const int64_t> values, const AutoParams& params,
   }
   std::vector<uint32_t> order(d);
   std::iota(order.begin(), order.end(), 0);
-  std::ranges::stable_sort(
+  absl::c_stable_sort(
     order, [&](uint32_t a, uint32_t b) { return counts[a] > counts[b]; });
   std::vector<uint32_t> frank(d);
   for (uint32_t r = 0; r < d; ++r) {
@@ -1363,7 +1354,7 @@ void EstimateFrame(std::span<const int64_t> values, const AutoParams& params,
   if (n < 4 * (size_t{1} << kFrameLogs.back())) {
     return;
   }
-  const auto base = static_cast<uint64_t>(*std::ranges::min_element(values));
+  const auto base = static_cast<uint64_t>(*absl::c_min_element(values));
   const auto g = ScaleOf(values, base);
   const auto count = static_cast<double>(n);
   for (const auto log : kFrameLogs) {
@@ -1412,7 +1403,7 @@ void EstimateSplit(std::span<const int64_t> values, const AutoParams& params,
     if (span < 2 * day || span / day > n) {
       continue;
     }
-    absl::flat_hash_map<int64_t, uint32_t> freq;
+    containers::FlatHashMap<int64_t, uint32_t> freq;
     uint32_t top = 0;
     for (size_t i = 0; i < kSamples; ++i) {
       const auto v = values[SampleAt(i, n / kSamples)];
@@ -1428,7 +1419,9 @@ void EstimateSplit(std::span<const int64_t> values, const AutoParams& params,
     for (const auto* part : {&days, &times}) {
       const auto c =
         EstimateAll(*part, part == &days ? whole : params, scratch);
-      const auto best = std::ranges::min_element(c, {}, &Candidate::cost);
+      const auto best = absl::c_min_element(
+        c,
+        [](const Candidate& a, const Candidate& b) { return a.cost < b.cost; });
       if (best == c.end()) {
         return;
       }
@@ -1933,33 +1926,33 @@ uint64_t CountBlock(IntScratch& st, const uint8_t* p, size_t rows,
       p = GetDict(p, dict);
       const std::span sorted{reinterpret_cast<const int64_t*>(dict.data()),
                              dict.size()};
-      const auto it = std::ranges::lower_bound(sorted, value);
+      const auto it = absl::c_lower_bound(sorted, value);
       if (it == sorted.end() || *it != value) {
         return 0;
       }
       const auto code = static_cast<uint64_t>(it - sorted.begin());
       const auto codes = Scratch(st.b, rows);
       DecodeLeaf(p, codes);
-      return static_cast<uint64_t>(std::ranges::count(codes, code));
+      return static_cast<uint64_t>(absl::c_count(codes, code));
     }
     case Kind::DictFreq: {
       ++p;
       const auto size = GetVarint(p);
       const auto dict = Scratch(st.a, size);
       p = GetDictFreq(p, dict);
-      const auto it = std::ranges::find(dict, probe);
+      const auto it = absl::c_find(dict, probe);
       if (it == dict.end()) {
         return 0;
       }
       const auto code = static_cast<uint64_t>(it - dict.begin());
       const auto codes = Scratch(st.b, rows);
       DecodeLeaf(p, codes);
-      return static_cast<uint64_t>(std::ranges::count(codes, code));
+      return static_cast<uint64_t>(absl::c_count(codes, code));
     }
     default: {
       const auto all = Scratch(st.c, rows);
       DecodeBlock(st, p, all);
-      return static_cast<uint64_t>(std::ranges::count(all, probe));
+      return static_cast<uint64_t>(absl::c_count(all, probe));
     }
   }
 }
@@ -2179,8 +2172,8 @@ void IntReader::Read(uint64_t begin, std::span<int64_t> out) {
       auto end = _rle_end;
       if (_rle_row != begin) {
         k = PageFor(begin);
-        const auto len = static_cast<size_t>(std::min<uint64_t>(
-          _page, _items - static_cast<uint64_t>(k) * _page));
+        const auto len = static_cast<size_t>(
+          std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
         const auto lengths = _codes.Prefix(k, len);
         end = _starts[k] + lengths[0] + 1;
         j = 0;
@@ -2190,8 +2183,8 @@ void IntReader::Read(uint64_t begin, std::span<int64_t> out) {
       }
       size_t i = 0;
       while (true) {
-        const auto len = static_cast<size_t>(std::min<uint64_t>(
-          _page, _items - static_cast<uint64_t>(k) * _page));
+        const auto len = static_cast<size_t>(
+          std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
         const auto lengths = _codes.Prefix(k, len);
         const auto values = _values.Values(k, len);
         while (true) {
@@ -2629,48 +2622,13 @@ void IntReader::Gather(std::span<const uint32_t> rows, std::span<int64_t> out) {
   }
 }
 
-
-struct IntsReport {
-  std::atomic<uint64_t> calls{0}, rows{0}, hits{0}, sig{0}, size{0}, cap{0},
-    fresh{0}, nomemo{0}, small{0}, est_ns{0}, trial_ns{0}, hit_ns{0};
-  void Tick() {
-    if (calls.fetch_add(1) % 8192 == 8191) {
-      std::fprintf(stderr,
-                   "INTS calls %lu rows %lu hits %lu sig %lu size %lu cap %lu "
-                   "fresh %lu nomemo %lu small %lu est_ms %.0f trial_ms %.0f "
-                   "hit_ms %.0f\n",
-                   calls.load(), rows.load(), hits.load(), sig.load(),
-                   size.load(), cap.load(), fresh.load(), nomemo.load(),
-                   small.load(), est_ns.load() / 1e6, trial_ns.load() / 1e6,
-                   hit_ns.load() / 1e6);
-    }
-  }
-};
-static IntsReport gIntsReport;
-
-static uint64_t NowNs() {
-  return static_cast<uint64_t>(
-    std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::steady_clock::now().time_since_epoch())
-      .count());
-}
-
 void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     AutoScratch& scratch, std::string& out, AutoChoice* choice,
                     AutoMemo* memo) {
   constexpr uint32_t kMemoReuses = 15;
-  static const double kMemoSlack =
-    1.0 + static_cast<double>(EnvSize("SDB_MEMO_SLACK_PCT", 10)) / 100.0;
+  constexpr double kMemoSlack = 1.1;
   uint8_t span_bits = 0;
   uint8_t run_bits = 0;
-  gIntsReport.Tick();
-  gIntsReport.rows += values.size();
-  const auto t0 = NowNs();
-  if (memo == nullptr) {
-    ++gIntsReport.nomemo;
-  } else if (!memo->valid) {
-    ++gIntsReport.fresh;
-  }
   if (memo != nullptr && !values.empty()) {
     const auto [mn, mx] = std::ranges::minmax(values);
     size_t runs = 1;
@@ -2679,20 +2637,9 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
     span_bits = static_cast<uint8_t>(
       std::bit_width(static_cast<uint64_t>(mx) - static_cast<uint64_t>(mn)));
-    run_bits = static_cast<uint8_t>(kMemoRelaxed
-                                      ? std::bit_width(values.size() / runs)
-                                      : std::bit_width(runs));
-    const auto near = [](uint8_t a, uint8_t b) {
-      return (a > b ? a - b : b - a) <= (kMemoRelaxed ? 1 : 0);
-    };
-    const bool similar =
-      near(memo->span_bits, span_bits) && near(memo->run_bits, run_bits);
-    if (memo->valid && memo->reuses >= kMemoReuses) {
-      ++gIntsReport.cap;
-    } else if (memo->valid && !similar) {
-      ++gIntsReport.sig;
-    }
-    if (memo->valid && memo->reuses < kMemoReuses && similar) {
+    run_bits = static_cast<uint8_t>(std::bit_width(runs));
+    if (memo->valid && memo->reuses < kMemoReuses &&
+        memo->span_bits == span_bits && memo->run_bits == run_bits) {
       const auto first = static_cast<Leaf>(memo->first);
       const auto second = static_cast<Leaf>(memo->second);
       const Plan plan{.first = {&first, 1},
@@ -2702,17 +2649,11 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                       .page = memo->page,
                       .frame = memo->frame,
                       .params = &params};
-      auto block =
-        EncodeBlock(static_cast<Kind>(memo->kind), values, plan);
+      auto block = EncodeBlock(static_cast<Kind>(memo->kind), values, plan);
       const auto per_row = static_cast<double>(block.bytes.size()) /
                            static_cast<double>(values.size());
-      if (per_row > memo->bytes_per_row * kMemoSlack + 1.0 / 64) {
-        ++gIntsReport.size;
-      }
       if (per_row <= memo->bytes_per_row * kMemoSlack + 1.0 / 64) {
         out += block.bytes;
-        ++gIntsReport.hits;
-        gIntsReport.hit_ns += NowNs() - t0;
         ++memo->reuses;
         if (choice != nullptr) {
           choice->name = block.Name();
@@ -2725,7 +2666,7 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
   }
   Candidates c;
-  const auto plan = std::ranges::find_if(scratch.plans, [&](const AutoPlan& p) {
+  const auto plan = absl::c_find_if(scratch.plans, [&](const AutoPlan& p) {
     return p.data == values.data() && p.size == values.size() &&
            p.params == &params;
   });
@@ -2751,21 +2692,22 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     from + static_cast<ptrdiff_t>(kEstimateChunk));
     }
     c = EstimateAll(sample, params, scratch);
-    const auto scale = static_cast<double>(values.size()) /
-                       static_cast<double>(sample.size());
+    const auto scale =
+      static_cast<double>(values.size()) / static_cast<double>(sample.size());
     for (auto& x : c) {
       x.est.bytes *= scale;
       x.est.ns *= scale;
       x.cost = params.Cost(x.est, static_cast<double>(values.size()));
     }
-    std::ranges::stable_sort(c, {}, &Candidate::cost);
+    absl::c_stable_sort(c, [](const Candidate& a, const Candidate& b) {
+      return a.cost < b.cost;
+    });
   } else {
-    ++gIntsReport.small;
     c = EstimateAll(values, params, scratch);
-    std::ranges::stable_sort(c, {}, &Candidate::cost);
+    absl::c_stable_sort(c, [](const Candidate& a, const Candidate& b) {
+      return a.cost < b.cost;
+    });
   }
-  const auto t1 = NowNs();
-  gIntsReport.est_ns += t1 - t0;
   std::array<size_t, 2> trials{0, 0};
   size_t count = c.empty() ? 0 : 1;
   for (size_t i = 1; i < c.size() && count < trials.size() &&
@@ -2800,7 +2742,6 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
     }
   }
   out += best.bytes;
-  gIntsReport.trial_ns += NowNs() - t1;
   if (memo != nullptr && !c.empty() && !values.empty()) {
     const auto& x = c[which];
     *memo = {.valid = true,
@@ -2840,7 +2781,8 @@ double DistinctInts(std::span<const int64_t> values, AutoScratch& scratch) {
 AutoEstimate EstimateIntsAuto(std::span<const int64_t> values,
                               const AutoParams& params, AutoScratch& scratch) {
   auto c = EstimateAll(values, params, scratch);
-  std::ranges::stable_sort(c, {}, &Candidate::cost);
+  absl::c_stable_sort(
+    c, [](const Candidate& a, const Candidate& b) { return a.cost < b.cost; });
   auto& plan = scratch.plans.emplace_back();
   plan.data = values.data();
   plan.size = values.size();
@@ -2868,4 +2810,4 @@ uint64_t CountInts(IntScratch& scratch, const uint8_t* in, size_t rows,
   return CountBlock(scratch, in, rows, value);
 }
 
-}  // namespace codec_x
+}  // namespace irs::codecs::preset

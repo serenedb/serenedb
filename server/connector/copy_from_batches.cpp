@@ -668,9 +668,7 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::GlobalTableFunctionState*) {
   auto result = duckdb::make_uniq<CopyFromLocalState>();
   result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
-  result->filters.Initialize(
-    context.client, input.filters.get(),
-    duckdb::TableFunctionFileInitInput::Get(input).filter_order);
+  result->filters.Initialize(context.client, input.filters.get());
   return result;
 }
 
@@ -696,6 +694,7 @@ void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
+  l.filters.UseOrder(input.filter_order);
   auto& parser = *l.parser;
   auto& scan = l.scan;
   absl::Cleanup fail = [&] { g.ranges->FailIntake(); };

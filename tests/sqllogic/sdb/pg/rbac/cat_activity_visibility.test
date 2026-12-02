@@ -116,6 +116,38 @@ query
 
 connection default
 statement ok
+GRANT pg_read_all_stats TO chin_activity_boss;
+
+
+connection boss user=chin_activity_boss password=chin_activity_pw
+query
+SELECT query LIKE '%pudge_activity_self%' AS stats_reader_sees_query
+FROM sdb_progress
+WHERE usename = 'pudge_activity_spy';
+----
+stats_reader_sees_query
+t
+
+
+connection boss user=chin_activity_boss password=chin_activity_pw
+query
+SELECT count(*) > 0 AS superuser_sessions,
+       bool_and(query = '<insufficient privilege>') AS hidden,
+       bool_and(state IS NULL AND query_start IS NULL) AS no_details
+FROM pg_stat_activity
+WHERE usename = 'postgres';
+----
+superuser_sessions	hidden	no_details
+t	t	t
+
+
+connection default
+statement ok
+REVOKE pg_read_all_stats FROM chin_activity_boss;
+
+
+connection default
+statement ok
 CREATE ROLE pudge_activity_twin LOGIN PASSWORD 'pudge_activity_twin_pw';
 
 

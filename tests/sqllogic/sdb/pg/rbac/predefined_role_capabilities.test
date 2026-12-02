@@ -60,9 +60,19 @@ connection c_monitor user=prc_monitor password=prc_pw
 query
 SELECT count(*) > 0 AS sees_others, bool_and(query <> '<insufficient privilege>') AS shown
 FROM sdb_progress
-WHERE usename <> current_user;
+WHERE usename <> current_user AND usename IN (SELECT rolname FROM pg_roles WHERE NOT rolsuper);
 ----
 sees_others	shown
+t	t
+
+
+connection c_monitor user=prc_monitor password=prc_pw
+query
+SELECT count(*) > 0 AS superuser_sessions, bool_and(query = '<insufficient privilege>') AS hidden
+FROM sdb_progress
+WHERE usename IN (SELECT rolname FROM pg_roles WHERE rolsuper);
+----
+superuser_sessions	hidden
 t	t
 
 

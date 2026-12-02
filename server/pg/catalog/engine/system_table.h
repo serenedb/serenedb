@@ -626,6 +626,9 @@ class SystemScan {
                    std::span<const duckdb::LogicalIndex> column);
   bool ShowsActivityOf(duckdb::idx_t role, std::string_view database) const {
     const auto& observer = _context.security.AccessIn(_role, database);
+    if (duckdb::Role(_context, role).is_superuser) {
+      return observer.is_superuser;
+    }
     return duckdb::Check<duckdb::AclMode::Usage>(
              _context, observer,
              duckdb::PrivilegeTarget::Role(

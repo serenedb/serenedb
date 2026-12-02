@@ -986,34 +986,28 @@ struct MoneyBinCore {
   }
 };
 
-int64_t TimestampSecondsToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
+template<typename T, typename Finite>
+T InfinityToWire(T value, Finite finite) {
+  if (value == std::numeric_limits<T>::max()) {
     return value;
   }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
+  if (value == -std::numeric_limits<T>::max()) {
+    return std::numeric_limits<T>::min();
   }
-  return (value - kGapSec) * 1'000'000;
+  return finite(value);
+}
+
+int64_t TimestampSecondsToWire(int64_t value) {
+  return InfinityToWire(value,
+                        [](int64_t v) { return (v - kGapSec) * 1'000'000; });
 }
 
 int64_t TimestampMillisToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return (value - kGapMs) * 1000;
+  return InfinityToWire(value, [](int64_t v) { return (v - kGapMs) * 1000; });
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return value / 1000 - kGapUs;
+  return InfinityToWire(value, [](int64_t v) { return v / 1000 - kGapUs; });
 }
 
 struct TimestampSecBinCore {
@@ -1050,23 +1044,12 @@ struct TimestampMsBinCore {
 };
 
 int64_t TimestampMicrosToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return value - kGapUs;
+  return InfinityToWire(value, [](int64_t v) { return v - kGapUs; });
 }
 
 int32_t DateDaysToWire(int32_t days) {
-  if (days == std::numeric_limits<int32_t>::max()) {
-    return days;
-  }
-  if (days == -std::numeric_limits<int32_t>::max()) {
-    return std::numeric_limits<int32_t>::min();
-  }
-  return static_cast<int32_t>(days - kGapDays);
+  return InfinityToWire(
+    days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
 }
 
 template<WrapContext InContainer, bool kCopyDelim = false>

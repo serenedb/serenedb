@@ -251,7 +251,7 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
   settings.supports_lookup =
     [](duckdb::optional_ptr<const duckdb::FunctionData>) { return true; };
   settings.row_storage = true;
-  settings.row_id_names = {"file_index", "file_row_number"};
+  settings.row_id_names = {"file_index", "file_offset"};
   return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(
     std::move(single), duckdb::Identifier("read_pg_binary"),
     std::move(settings));

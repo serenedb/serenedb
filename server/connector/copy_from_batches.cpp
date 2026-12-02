@@ -381,6 +381,9 @@ class BinaryRanges {
     const auto got = _file->Rows().ReadFully(header.data(), header.size(), 0);
     _start =
       header.size() + pg::BinaryCopyHeaderExtension({header.data(), got});
+    if (!_file->Stream() && _start > size) {
+      pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
+    }
     if (_file->Stream()) {
       for (auto at = header.size(); at < _start;) {
         const auto want = std::min(_start - at, header.size());
@@ -389,10 +392,6 @@ class BinaryRanges {
         }
         at += want;
       }
-    } else if (_start > size) {
-      pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
-    }
-    if (_file->Stream()) {
       _file->ReadInOrder();
       _stream_bytes = duckdb::RowInput::StreamBytes(_file->HostStream());
       _views = _file->Rows().Viewable();
@@ -605,7 +604,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
-  duckdb::GlobalTableFunctionState*) {
+  duckdb::GlobalTableFunctionState* global) {
   auto result = duckdb::make_uniq<CopyFromLocalState>();
   result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
   if (const auto& virtuals =
@@ -620,6 +619,9 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
     }
   }
   result->filters.Initialize(context.client, input.filters.get());
+  result->parser.emplace(
+    context.client, global->Cast<CopyFromGlobalState>().target, result->outputs,
+    result->filters.Empty() ? nullptr : &result->filters, result->row_number);
   return result;
 }
 
@@ -627,10 +629,6 @@ bool ClaimCopyFromRange(duckdb::ClientContext& context,
                         duckdb::TableFunctionInput& input) {
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
-  if (!l.parser) {
-    l.parser.emplace(context, g.target, l.outputs,
-                     l.filters.Empty() ? nullptr : &l.filters, l.row_number);
-  }
   l.read = false;
   return !g.errors.Failed() && g.ranges->Claim(l.scan);
 }
@@ -693,10 +691,6 @@ void LookupCopyFrom(duckdb::ClientContext& context,
                     duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
-  if (!l.parser) {
-    l.parser.emplace(context, g.target, l.outputs,
-                     l.filters.Empty() ? nullptr : &l.filters, l.row_number);
-  }
   l.filters.UseOrder(input.filter_order);
   if (!l.lookup) {
     l.lookup = g.ranges->Lookup();

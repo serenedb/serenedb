@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "connector/duckdb_pg_text_copy.h"
 #include "pg/command_tag.h"
 #include "pg/copy_binary.h"
 #include "pg/protocol.h"
@@ -147,16 +148,13 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
 
 void WriteCopyHeader(message::Buffer& out,
                      std::span<const duckdb::Identifier> names,
-                     sdb::pg::SerializationContext& context, bool csv) {
+                     sdb::pg::SerializationContext& context,
+                     const duckdb::CopyFormatOptions& options) {
   message::Writer w{out};
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
   auto* const writer = std::exchange(context.writer, &w);
-  if (csv) {
-    sdb::pg::SerializeCopyCsvHeader(context, names);
-  } else {
-    sdb::pg::SerializeCopyTextHeader(context, names);
-  }
+  sdb::connector::SerializeCopyHeader(context, options, names);
   context.writer = writer;
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(

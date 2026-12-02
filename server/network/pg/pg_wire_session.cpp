@@ -27,7 +27,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
-#include <simdutf.h>
 
 #include <algorithm>
 #include <array>
@@ -1616,8 +1615,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
     sdb::connector::SetCopyFormat(wire->proto, options,
                                   prepared->ColumnCount());
     if (options.header) {
-      WriteCopyHeader(this->_send, prepared->GetNames(), wire->proto,
-                      format == CopyFormat::Csv);
+      WriteCopyHeader(this->_send, prepared->GetNames(), wire->proto, options);
     }
   }
   duckdb::vector<duckdb::Value> params;
@@ -2095,8 +2093,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     std::exception_ptr error;
     if ((format == sdb::pg::VarFormat::Text ||
          (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
-        (!simdutf::validate_utf8(field.data(), field.size()) ||
-         std::memchr(field.data(), '\0', field.size()))) {
+        !duckdb::CopyValidText(field)) {
       error = std::make_exception_ptr(irs::SqlException{
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                        ERR_MSG(duckdb::CopyInvalidUtf8(field))),

@@ -100,9 +100,7 @@ class PgTextCopyBindData final : public CopyToFileBindData {
     message::Writer writer{out};
     writer.Write(_options.prefix);
     if (_options.header) {
-      sdb::pg::SerializationContext ctx;
-      sdb::pg::FillContext(ConnectionContext::Get(context), ctx);
-      SetCopyFormat(ctx, _options, _sql_types.size());
+      auto ctx = TextCopyContext(context, _options, _sql_types.size());
       ctx.writer = &writer;
       SerializeCopyHeader(ctx, _options, _names);
     }

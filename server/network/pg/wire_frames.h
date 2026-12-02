@@ -24,6 +24,7 @@
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <duckdb/formats/copy_options.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <span>
@@ -86,7 +87,8 @@ void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns);
 
 void WriteCopyHeader(message::Buffer& out,
                      std::span<const duckdb::Identifier> names,
-                     sdb::pg::SerializationContext& context, bool csv);
+                     sdb::pg::SerializationContext& context,
+                     const duckdb::CopyFormatOptions& options);
 
 // The int16 -1 PGCOPY trailer as its own CopyData frame (end of the rows).
 void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header);

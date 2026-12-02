@@ -97,6 +97,7 @@ inline constexpr Api kSystemOneApi{
 struct Endpoint {
   std::string fn;
   std::string url;
+  std::string shown;
   std::string api_key;
   std::string model;
   std::string_view usage_key;

@@ -196,11 +196,11 @@ std::string ProviderError(std::string_view body) {
 [[noreturn]] void ThrowReplyError(const Endpoint& endpoint,
                                   const Response& response) {
   if (response.status == 0) {
-    ThrowRowError(absl::StrCat(endpoint.fn, ": request to '", endpoint.url,
-                               "' failed: ", ReadableText(response.body)));
+    ThrowRowError(absl::StrCat(endpoint.fn, ": request to ", endpoint.shown,
+                               " failed: ", ReadableText(response.body)));
   }
   auto message =
-    absl::StrCat(endpoint.fn, ": '", endpoint.url, "' returned HTTP ",
+    absl::StrCat(endpoint.fn, ": ", endpoint.shown, " returned HTTP ",
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
@@ -272,15 +272,20 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
       !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint '",
-              base_url, "'"),
+      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
+              ref.superuser ? absl::StrCat(" '", base_url, "'") : ""),
       ERR_HINT("Use an https:// base_url, or SET "
                "sdb_ai_allow_insecure_endpoint = true to send requests over "
                "plain HTTP to hosts other than localhost."));
   }
+  auto url = JoinUrl(std::move(base_url), get(api.path_key, api.path));
+  auto shown = ref.superuser
+                 ? absl::StrCat("'", url, "'")
+                 : absl::StrCat("the endpoint of secret '", name, "'");
   Endpoint endpoint{
     .fn = ref.fn,
-    .url = JoinUrl(std::move(base_url), get(api.path_key, api.path)),
+    .url = std::move(url),
+    .shown = std::move(shown),
     .api_key = get("api_key", ""),
     .model = ref.model ? *ref.model : get("model", api.default_model),
     .usage_key = api.usage_key,

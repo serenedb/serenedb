@@ -102,6 +102,31 @@ db error: ERROR: ai_generate: permission denied for secret 'rss_private'
 HINT: Only roles with the SUPERUSER attribute may use a secret other than the server-wide sdb_ai_text_default_secret.
 
 
+statement ok
+CREATE SECRET rss_model (TYPE openai, base_url 'http://rss_user:rss_url_password@127.0.0.1:9', model 'm');
+
+
+statement ok
+SET GLOBAL sdb_ai_text_default_secret = 'rss_model';
+
+
+connection c_ved user=rss_vedernikoff password=rss_pw
+statement ok
+SET sdb_ai_max_retries = 0;
+
+
+connection c_ved user=rss_vedernikoff password=rss_pw
+statement error
+SELECT ai_generate('x');
+----
+db error: ERROR: ai_generate: request to the endpoint of secret 'rss_model' failed: <slt:ignore>
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+SET GLOBAL sdb_ai_text_default_secret = 'rss_shared';
+
+
 connection c_ved user=rss_vedernikoff password=rss_pw
 statement error
 SET lock_configuration = true;

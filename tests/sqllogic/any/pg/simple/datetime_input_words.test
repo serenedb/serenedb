@@ -1,0 +1,64 @@
+statement ok
+SET TimeZone = 'UTC'
+
+
+query
+SELECT '02:30:00 PM'::time AS pm, '02:30:00 am'::time AS am, '12:00:00 AM'::time AS midnight, '12:30 PM'::time AS noon, '11:59:30.5 pm'::time AS late, '00:30 AM'::time AS zero_am
+----
+pm	am	midnight	noon	late	zero_am
+14:30:00	02:30:00	00:00:00	12:30:00	23:59:30.5	00:30:00
+
+
+query
+SELECT '2024-01-02 02:30:00 PM'::timestamp AS ts_pm, '2024-01-02 12:15 AM'::timestamp AS ts_am, '2024-01-02 12:15:00 pm'::timestamp AS ts_noon
+----
+ts_pm	ts_am	ts_noon
+2024-01-02 14:30:00	2024-01-02 00:15:00	2024-01-02 12:15:00
+
+
+query
+SELECT '2024-01-02 02:30:00 PM +04'::timestamptz AS tstz_pm
+----
+tstz_pm
+2024-01-02 10:30:00+00
+
+
+query
+SELECT '02:30:00 PM +04'::timetz AS tz_pm, '2024-01-02 02:30:00+04'::timetz AS tz_with_date, '2024-01-02 02:30:00 PM -05:30'::timetz AS tz_date_pm
+----
+tz_pm	tz_with_date	tz_date_pm
+14:30:00+04	02:30:00+04	14:30:00-05:30
+
+
+statement error (date/time field value out of range|time field value out of range)
+SELECT '13:00:00 PM'::time
+
+
+statement error (date/time field value out of range|timestamp field value out of range)
+SELECT '2024-01-02 13:00:00 PM'::timestamp
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '02:30:00xx'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '02:30:00 America/New_York'::time
+
+
+query
+SELECT '0001-01-01'::date - '0001-12-31 BC'::date AS one_day, '0001-01-01'::date - '0001-01-01 BC'::date AS leap_year, '2024-01-02 BC'::date < '0001-01-01'::date AS before_ad, '2024-01-02 AD'::date AS ad
+----
+one_day	leap_year	before_ad	ad
+1	366	t	2024-01-02
+
+
+query
+SELECT '0001-01-01 00:00:00'::timestamp - '0001-12-31 12:00:00 BC'::timestamp AS half_day, '0001-01-01 00:00:00+00'::timestamptz - '0001-12-31 10:00:00+02 BC'::timestamptz AS tz_half_day, '0001-01-01'::date - '0001-12-31 BC'::timestamp::date AS from_timestamp
+----
+half_day	tz_half_day	from_timestamp
+12:00:00	16:00:00	1
+
+
+statement error (inconsistent use of year|invalid date field format|date/time field value out of range)
+SELECT '0000-01-01 BC'::date

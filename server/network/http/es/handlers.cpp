@@ -44,6 +44,7 @@
 #include "network/http/prepared_source.h"
 #include "pg/connection_context.h"
 #include "pg/types/float.h"
+#include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
 namespace {
@@ -68,10 +69,10 @@ int64_t TookMs(std::chrono::steady_clock::time_point start) {
     .count();
 }
 
-void AppendScore(simdjson::builder::string_builder& sb, float score) {
+void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
   char buffer[sdb::pg::kNumberStrMaxLen];
   const auto* end = sdb::pg::WriteShortestFloat(score, buffer);
-  sb.append_raw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
+  sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 
 constexpr std::string_view kConstantExplanation =
@@ -190,9 +191,9 @@ class BulkHandler final : public HttpHandler {
     const std::string head = absl::StrCat("{\"took\":", TookMs(start),
                                           ",\"errors\":false,\"items\":[");
     static constexpr std::string_view kTail = "]}";
-    simdjson::builder::string_builder index_json;
-    index_json.escape_and_append_with_quotes(index);
-    const std::string_view index_token = index_json.view().value();
+    sdb::utils::JsonBuilder index_json;
+    index_json.AppendQuoted(index);
+    const std::string_view index_token = index_json.View();
     size_t length = head.size() + kTail.size();
     size_t count = 0;
     for (const auto& chunk : items) {
@@ -246,15 +247,15 @@ class DocHandler final : public HttpHandler {
     if (!co_await RunSql(ctx, sql, writer, index, /*writes=*/true)) {
       co_return {};
     }
-    simdjson::builder::string_builder sb;
-    sb.append_raw(R"({"_index":)");
-    sb.escape_and_append_with_quotes(index);
-    sb.append_raw(R"(,"_id":)");
-    sb.escape_and_append_with_quotes(std::string_view{id});
-    sb.append_raw(R"(,"_version":1,"result":"created","_shards":{"total":1,)"
-                  R"("successful":1,"failed":0},"_seq_no":0,)"
-                  R"("_primary_term":1})");
-    WriteJson(writer, HttpStatus::Created, std::string_view{sb.view().value()});
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"_index":)");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(,"_id":)");
+    sb.AppendQuoted(std::string_view{id});
+    sb.AppendRaw(R"(,"_version":1,"result":"created","_shards":{"total":1,)"
+                 R"("successful":1,"failed":0},"_seq_no":0,)"
+                 R"("_primary_term":1})");
+    WriteJson(writer, HttpStatus::Created, std::string_view{sb.View()});
     co_return {};
   }
 };
@@ -290,24 +291,23 @@ class GetDocHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    simdjson::builder::string_builder sb;
-    sb.append_raw(R"({"_index":)");
-    sb.escape_and_append_with_quotes(index);
-    sb.append_raw(R"(,"_id":)");
-    sb.escape_and_append_with_quotes(id);
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"_index":)");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(,"_id":)");
+    sb.AppendQuoted(id);
     if (result->RowCount() == 0) {
-      sb.append_raw(R"(,"found":false})");
-      WriteJson(writer, HttpStatus::NotFound,
-                std::string_view{sb.view().value()});
+      sb.AppendRaw(R"(,"found":false})");
+      WriteJson(writer, HttpStatus::NotFound, std::string_view{sb.View()});
       co_return {};
     }
     const auto source =
       result->Collection().GetValue(0, 0).GetValue<std::string>();
-    sb.append_raw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
-                  R"("found":true,"_source":)");
-    sb.append_raw(source);
-    sb.append_raw("}");
-    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.view().value()});
+    sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
+                 R"("found":true,"_source":)");
+    sb.AppendRaw(source);
+    sb.AppendRaw("}");
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
 };
@@ -350,33 +350,31 @@ std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
 }
 
 // A sort value the way ES renders it: dates as epoch milliseconds.
-void AppendSortValue(simdjson::builder::string_builder& sb,
-                     const duckdb::Value& value) {
+void AppendSortValue(sdb::utils::JsonBuilder& sb, const duckdb::Value& value) {
   if (value.IsNull()) {
-    sb.append_raw("null");
+    sb.AppendRaw("null");
     return;
   }
   switch (value.type().id()) {
     case duckdb::LogicalTypeId::VARCHAR:
-      sb.escape_and_append_with_quotes(
-        std::string_view{duckdb::StringValue::Get(value)});
+      sb.AppendQuoted(std::string_view{duckdb::StringValue::Get(value)});
       return;
     case duckdb::LogicalTypeId::BIGINT:
     case duckdb::LogicalTypeId::INTEGER:
-      sb.append(value.GetValue<int64_t>());
+      sb.Append(value.GetValue<int64_t>());
       return;
     case duckdb::LogicalTypeId::DOUBLE:
     case duckdb::LogicalTypeId::FLOAT:
-      sb.append(value.GetValue<double>());
+      sb.Append(value.GetValue<double>());
       return;
     case duckdb::LogicalTypeId::BOOLEAN:
-      sb.append_raw(value.GetValue<bool>() ? "true" : "false");
+      sb.AppendRaw(value.GetValue<bool>() ? "true" : "false");
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
-      sb.append(value.GetValue<duckdb::timestamp_t>().value / 1000);
+      sb.Append(value.GetValue<duckdb::timestamp_t>().value / 1000);
       return;
     default:
-      sb.escape_and_append_with_quotes(std::string_view{value.ToString()});
+      sb.AppendQuoted(std::string_view{value.ToString()});
       return;
   }
 }
@@ -405,23 +403,23 @@ struct ScrollState {
 };
 
 std::string EncodeScrollId(const ScrollState& state) {
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"i":)");
-  sb.escape_and_append_with_quotes(std::string_view{state.index});
-  sb.append_raw(R"(,"q":)");
-  sb.escape_and_append_with_quotes(std::string_view{state.query});
-  sb.append_raw(R"(,"a":)");
-  sb.escape_and_append_with_quotes(std::string_view{state.last_id});
-  sb.append_raw(R"(,"s":)");
-  sb.append(state.size);
-  sb.append_raw(R"(,"t":)");
-  sb.append(state.total);
-  sb.append_raw(R"(,"src":)");
-  sb.append_raw(state.include_source ? "true" : "false");
-  sb.append_raw(R"(,"d":)");
-  sb.append_raw(state.done ? "true" : "false");
-  sb.append_raw("}");
-  return absl::WebSafeBase64Escape(std::string_view{sb.view().value()});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"i":)");
+  sb.AppendQuoted(std::string_view{state.index});
+  sb.AppendRaw(R"(,"q":)");
+  sb.AppendQuoted(std::string_view{state.query});
+  sb.AppendRaw(R"(,"a":)");
+  sb.AppendQuoted(std::string_view{state.last_id});
+  sb.AppendRaw(R"(,"s":)");
+  sb.Append(state.size);
+  sb.AppendRaw(R"(,"t":)");
+  sb.Append(state.total);
+  sb.AppendRaw(R"(,"src":)");
+  sb.AppendRaw(state.include_source ? "true" : "false");
+  sb.AppendRaw(R"(,"d":)");
+  sb.AppendRaw(state.done ? "true" : "false");
+  sb.AppendRaw("}");
+  return absl::WebSafeBase64Escape(std::string_view{sb.View()});
 }
 
 bool DecodeScrollId(std::string_view id, ScrollState& state) {
@@ -493,34 +491,34 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
       state.last_id = duckdb::StringValue::Get(table->GetValue(0, rows - 1));
     }
   }
-  simdjson::builder::string_builder sb;
-  sb.append_raw("{\"_scroll_id\":");
-  sb.escape_and_append_with_quotes(std::string_view{EncodeScrollId(state)});
-  sb.append_raw(",\"took\":");
-  sb.append(took);
-  sb.append_raw(R"(,"timed_out":false,"_shards":{"total":1,"successful":1,)"
-                R"("skipped":0,"failed":0},"hits":{"total":{"value":)");
-  sb.append(state.total);
-  sb.append_raw(R"(,"relation":"eq"},"max_score":null,"hits":[)");
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw("{\"_scroll_id\":");
+  sb.AppendQuoted(std::string_view{EncodeScrollId(state)});
+  sb.AppendRaw(",\"took\":");
+  sb.Append(took);
+  sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,"successful":1,)"
+               R"("skipped":0,"failed":0},"hits":{"total":{"value":)");
+  sb.Append(state.total);
+  sb.AppendRaw(R"(,"relation":"eq"},"max_score":null,"hits":[)");
   for (duckdb::idx_t row = 0; row < rows; ++row) {
     if (row > 0) {
-      sb.append_raw(",");
+      sb.AppendRaw(",");
     }
-    sb.append_raw(R"({"_index":)");
-    sb.escape_and_append_with_quotes(std::string_view{state.index});
-    sb.append_raw(R"(,"_id":)");
-    sb.escape_and_append_with_quotes(
+    sb.AppendRaw(R"({"_index":)");
+    sb.AppendQuoted(std::string_view{state.index});
+    sb.AppendRaw(R"(,"_id":)");
+    sb.AppendQuoted(
       std::string_view{duckdb::StringValue::Get(table->GetValue(0, row))});
-    sb.append_raw(",\"_score\":null");
+    sb.AppendRaw(",\"_score\":null");
     if (state.include_source) {
-      sb.append_raw(",\"_source\":");
-      sb.append_raw(
+      sb.AppendRaw(",\"_source\":");
+      sb.AppendRaw(
         std::string_view{duckdb::StringValue::Get(table->GetValue(1, row))});
     }
-    sb.append_raw("}");
+    sb.AppendRaw("}");
   }
-  sb.append_raw("]}}");
-  WriteJson(writer, HttpStatus::Ok, std::string_view{sb.view().value()});
+  sb.AppendRaw("]}}");
+  WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
 }
 
 // The keyset page statement shared by the initial scroll search and
@@ -547,7 +545,7 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
                                   const std::string& relation,
                                   const std::string& where,
                                   std::string_view index,
-                                  simdjson::builder::string_builder& sb,
+                                  sdb::utils::JsonBuilder& sb,
                                   http::HttpResponseWriter& writer) {
   const auto field = SqlIdentifier(agg.field);
   const std::string_view filter =
@@ -604,8 +602,8 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
   if (!result) {
     co_return false;
   }
-  sb.escape_and_append_with_quotes(std::string_view{agg.name});
-  sb.append_raw(":");
+  sb.AppendQuoted(std::string_view{agg.name});
+  sb.AppendRaw(":");
   switch (agg.kind) {
     case Aggregation::Kind::kTerms: {
       const auto rows = result->RowCount();
@@ -614,61 +612,61 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
       const int64_t all =
         rows > 0 ? table.GetValue(2, 0).GetValue<int64_t>() : 0;
       std::string buckets;
-      simdjson::builder::string_builder bucket_sb;
+      sdb::utils::JsonBuilder bucket_sb;
       for (duckdb::idx_t row = 0; row < rows; ++row) {
         if (row > 0) {
-          bucket_sb.append_raw(",");
+          bucket_sb.AppendRaw(",");
         }
-        bucket_sb.append_raw(R"({"key":)");
+        bucket_sb.AppendRaw(R"({"key":)");
         AppendSortValue(bucket_sb, table.GetValue(0, row));
-        bucket_sb.append_raw(R"(,"doc_count":)");
+        bucket_sb.AppendRaw(R"(,"doc_count":)");
         const auto count = table.GetValue(1, row).GetValue<int64_t>();
         shown += count;
-        bucket_sb.append(count);
-        bucket_sb.append_raw("}");
+        bucket_sb.Append(count);
+        bucket_sb.AppendRaw("}");
       }
-      sb.append_raw(R"({"doc_count_error_upper_bound":0,)"
-                    R"("sum_other_doc_count":)");
-      sb.append(all - shown);
-      sb.append_raw(R"(,"buckets":[)");
-      sb.append_raw(std::string_view{bucket_sb.view().value()});
-      sb.append_raw("]}");
+      sb.AppendRaw(R"({"doc_count_error_upper_bound":0,)"
+                   R"("sum_other_doc_count":)");
+      sb.Append(all - shown);
+      sb.AppendRaw(R"(,"buckets":[)");
+      sb.AppendRaw(std::string_view{bucket_sb.View()});
+      sb.AppendRaw("]}");
       co_return true;
     }
     case Aggregation::Kind::kDateHistogram: {
       const auto table = result->Collection().GetRows();
-      sb.append_raw(R"({"buckets":[)");
+      sb.AppendRaw(R"({"buckets":[)");
       for (duckdb::idx_t row = 0; row < table.size(); ++row) {
         if (row > 0) {
-          sb.append_raw(",");
+          sb.AppendRaw(",");
         }
-        sb.append_raw(R"({"key_as_string":)");
-        sb.escape_and_append_with_quotes(
+        sb.AppendRaw(R"({"key_as_string":)");
+        sb.AppendQuoted(
           std::string_view{duckdb::StringValue::Get(table.GetValue(1, row))});
-        sb.append_raw(R"(,"key":)");
-        sb.append(table.GetValue(0, row).GetValue<int64_t>());
-        sb.append_raw(R"(,"doc_count":)");
-        sb.append(table.GetValue(2, row).GetValue<int64_t>());
-        sb.append_raw("}");
+        sb.AppendRaw(R"(,"key":)");
+        sb.Append(table.GetValue(0, row).GetValue<int64_t>());
+        sb.AppendRaw(R"(,"doc_count":)");
+        sb.Append(table.GetValue(2, row).GetValue<int64_t>());
+        sb.AppendRaw("}");
       }
-      sb.append_raw("]}");
+      sb.AppendRaw("]}");
       co_return true;
     }
     default: {
       const auto value = result->Collection().GetValue(0, 0);
-      sb.append_raw(R"({"value":)");
+      sb.AppendRaw(R"({"value":)");
       if (value.IsNull()) {
-        sb.append_raw("null");
+        sb.AppendRaw("null");
       } else if (agg.kind == Aggregation::Kind::kValueCount ||
                  agg.kind == Aggregation::Kind::kCardinality) {
-        sb.append(value.GetValue<int64_t>());
+        sb.Append(value.GetValue<int64_t>());
       } else if (agg.kind == Aggregation::Kind::kAvg ||
                  agg.kind == Aggregation::Kind::kSum) {
-        sb.append(value.GetValue<double>());
+        sb.Append(value.GetValue<double>());
       } else {
         AppendSortValue(sb, value);
       }
-      sb.append_raw("}");
+      sb.AppendRaw("}");
       co_return true;
     }
   }
@@ -838,90 +836,90 @@ class SearchHandler final : public HttpHandler {
     auto score_of = [&](duckdb::idx_t row) {
       return table.GetValue(score_column, row).GetValue<float>();
     };
-    simdjson::builder::string_builder sb;
-    sb.append_raw("{\"took\":");
-    sb.append(TookMs(start));
-    sb.append_raw(R"(,"timed_out":false,"_shards":{"total":1,)"
-                  R"("successful":1,"skipped":0,"failed":0},"hits":{)");
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw("{\"took\":");
+    sb.Append(TookMs(start));
+    sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,)"
+                 R"("successful":1,"skipped":0,"failed":0},"hits":{)");
     if (request.Query("rest_total_hits_as_int") == "true") {
-      sb.append_raw("\"total\":");
-      sb.append(total);
+      sb.AppendRaw("\"total\":");
+      sb.Append(total);
     } else {
-      sb.append_raw(R"("total":{"value":)");
-      sb.append(total);
-      sb.append_raw(R"(,"relation":"eq"})");
+      sb.AppendRaw(R"("total":{"value":)");
+      sb.Append(total);
+      sb.AppendRaw(R"(,"relation":"eq"})");
     }
-    sb.append_raw(",\"max_score\":");
+    sb.AppendRaw(",\"max_score\":");
     if (rows == 0 || !scored) {
-      sb.append_raw("null");
+      sb.AppendRaw("null");
     } else if (relevance) {
       AppendScore(sb, score_of(0));
     } else {
-      sb.append_raw("1.0");
+      sb.AppendRaw("1.0");
     }
-    sb.append_raw(",\"hits\":[");
+    sb.AppendRaw(",\"hits\":[");
     for (duckdb::idx_t row = 0; row < rows; ++row) {
       if (row > 0) {
-        sb.append_raw(",");
+        sb.AppendRaw(",");
       }
-      sb.append_raw(R"({"_index":)");
-      sb.escape_and_append_with_quotes(index);
-      sb.append_raw(R"(,"_id":)");
-      sb.escape_and_append_with_quotes(
+      sb.AppendRaw(R"({"_index":)");
+      sb.AppendQuoted(index);
+      sb.AppendRaw(R"(,"_id":)");
+      sb.AppendQuoted(
         std::string_view{duckdb::StringValue::Get(table.GetValue(0, row))});
-      sb.append_raw(",\"_score\":");
+      sb.AppendRaw(",\"_score\":");
       if (!scored) {
-        sb.append_raw("null");
+        sb.AppendRaw("null");
       } else if (relevance) {
         AppendScore(sb, score_of(row));
       } else {
-        sb.append_raw("1.0");
+        sb.AppendRaw("1.0");
       }
       if (spec.explain) {
-        sb.append_raw(",\"_explanation\":");
+        sb.AppendRaw(",\"_explanation\":");
         if (explains) {
-          sb.append_raw(
+          sb.AppendRaw(
             table.GetValue(explanation_column, row).GetValue<std::string>());
         } else {
-          sb.append_raw(kConstantExplanation);
+          sb.AppendRaw(kConstantExplanation);
         }
       }
       if (spec.include_source) {
-        sb.append_raw(",\"_source\":");
+        sb.AppendRaw(",\"_source\":");
         const auto id = table.GetValue(0, row).GetValue<std::string>();
         const auto it = source_by_id.find(id);
         // A doc deleted between rank and fetch leaves an empty object.
-        sb.append_raw(it != source_by_id.end() ? std::string_view{it->second}
-                                               : std::string_view{"{}"});
+        sb.AppendRaw(it != source_by_id.end() ? std::string_view{it->second}
+                                              : std::string_view{"{}"});
       }
       if (!spec.sort_fields.empty()) {
-        sb.append_raw(",\"sort\":[");
+        sb.AppendRaw(",\"sort\":[");
         for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
           if (i > 0) {
-            sb.append_raw(",");
+            sb.AppendRaw(",");
           }
           AppendSortValue(sb, table.GetValue(sort_base + i, row));
         }
-        sb.append_raw("]");
+        sb.AppendRaw("]");
       }
-      sb.append_raw("}");
+      sb.AppendRaw("}");
     }
-    sb.append_raw("]}");
+    sb.AppendRaw("]}");
     if (!spec.aggs.empty()) {
-      sb.append_raw(",\"aggregations\":{");
+      sb.AppendRaw(",\"aggregations\":{");
       for (size_t i = 0; i < spec.aggs.size(); ++i) {
         if (i > 0) {
-          sb.append_raw(",");
+          sb.AppendRaw(",");
         }
         if (!co_await RunAggregation(ctx, spec.aggs[i], relation, spec.where,
                                      index, sb, writer)) {
           co_return {};
         }
       }
-      sb.append_raw("}");
+      sb.AppendRaw("}");
     }
-    sb.append_raw("}");
-    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.view().value()});
+    sb.AppendRaw("}");
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
 
@@ -1133,30 +1131,29 @@ class ExplainHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    simdjson::builder::string_builder sb;
-    sb.append_raw(R"({"_index":)");
-    sb.escape_and_append_with_quotes(index);
-    sb.append_raw(R"(,"_id":)");
-    sb.escape_and_append_with_quotes(id);
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"_index":)");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(,"_id":)");
+    sb.AppendQuoted(id);
     if (result->RowCount() == 0) {
-      sb.append_raw(R"(,"matched":false})");
-      WriteJson(writer, HttpStatus::NotFound,
-                std::string_view{sb.view().value()});
+      sb.AppendRaw(R"(,"matched":false})");
+      WriteJson(writer, HttpStatus::NotFound, std::string_view{sb.View()});
       co_return {};
     }
     const auto hit = result->Collection().GetValue(0, 0);
     if (hit.IsNull()) {
-      sb.append_raw(R"(,"matched":false,"explanation":{"value":0.0,)"
-                    R"("description":"the document does not match the query",)"
-                    R"("details":[]}})");
+      sb.AppendRaw(R"(,"matched":false,"explanation":{"value":0.0,)"
+                   R"("description":"the document does not match the query",)"
+                   R"("details":[]}})");
     } else {
-      sb.append_raw(R"(,"matched":true,"explanation":)");
-      sb.append_raw(spec.uses_match
-                      ? std::string_view{duckdb::StringValue::Get(hit)}
-                      : kConstantExplanation);
-      sb.append_raw("}");
+      sb.AppendRaw(R"(,"matched":true,"explanation":)");
+      sb.AppendRaw(spec.uses_match
+                     ? std::string_view{duckdb::StringValue::Get(hit)}
+                     : kConstantExplanation);
+      sb.AppendRaw("}");
     }
-    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.view().value()});
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
 };
@@ -1392,28 +1389,28 @@ class MgetHandler final : public HttpHandler {
       source_by_id.emplace(table.GetValue(0, row).GetValue<std::string>(),
                            table.GetValue(1, row).GetValue<std::string>());
     }
-    simdjson::builder::string_builder sb;
-    sb.append_raw(R"({"docs":[)");
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"docs":[)");
     for (size_t i = 0; i < ids.size(); ++i) {
       if (i > 0) {
-        sb.append_raw(",");
+        sb.AppendRaw(",");
       }
-      sb.append_raw(R"({"_index":)");
-      sb.escape_and_append_with_quotes(index);
-      sb.append_raw(R"(,"_id":)");
-      sb.escape_and_append_with_quotes(std::string_view{ids[i]});
+      sb.AppendRaw(R"({"_index":)");
+      sb.AppendQuoted(index);
+      sb.AppendRaw(R"(,"_id":)");
+      sb.AppendQuoted(std::string_view{ids[i]});
       const auto it = source_by_id.find(ids[i]);
       if (it == source_by_id.end()) {
-        sb.append_raw(R"(,"found":false})");
+        sb.AppendRaw(R"(,"found":false})");
       } else {
-        sb.append_raw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
-                      R"("found":true,"_source":)");
-        sb.append_raw(std::string_view{it->second});
-        sb.append_raw("}");
+        sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
+                     R"("found":true,"_source":)");
+        sb.AppendRaw(std::string_view{it->second});
+        sb.AppendRaw("}");
       }
     }
-    sb.append_raw("]}");
-    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.view().value()});
+    sb.AppendRaw("]}");
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
 

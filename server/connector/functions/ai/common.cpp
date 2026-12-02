@@ -49,6 +49,7 @@
 #include <utility>
 
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -646,9 +647,9 @@ void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
 }
 
 std::string ToJson(std::string_view text) {
-  simdjson::builder::string_builder builder(text.size() + 8);
-  builder.escape_and_append_with_quotes(text);
-  return std::string{builder.view().value()};
+  sdb::utils::JsonBuilder builder(text.size() + 8);
+  builder.AppendQuoted(text);
+  return std::string{builder.View()};
 }
 
 std::string MinifyJson(std::string_view json) {

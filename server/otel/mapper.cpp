@@ -100,14 +100,10 @@ void SerdeWrite(Context ctx, NullableNumber number) {
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb;
+  sdb::utils::JsonBuilder sb;
   utils::JsonSink sink{sb};
   irs::utils::WriteObject(sink, value);
-  auto view = sb.view();
-  if (view.error() != simdjson::SUCCESS) {
-    return "null";
-  }
-  return std::string{view.value()};
+  return std::string{sb.View()};
 }
 
 std::string FormatTimestampNs(uint64_t unix_nano) {

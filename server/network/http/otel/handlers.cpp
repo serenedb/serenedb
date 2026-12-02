@@ -56,6 +56,7 @@
 #include "otel/protojson.h"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
+#include "utils/json_builder.h"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp
@@ -113,16 +114,13 @@ void WriteStatus(HttpResponseWriter& writer, HttpStatus status, int32_t code,
     writer.Fixed(status, kProtobufContentType, EncodeStatus(code, message));
     return;
   }
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"code":)");
-  sb.append(static_cast<int64_t>(code));
-  sb.append_raw(R"(,"message":)");
-  sb.escape_and_append_with_quotes(message);
-  sb.append_raw(R"(,"details":[]})");
-  auto view = sb.view();
-  writer.Json(status, view.error() == simdjson::SUCCESS
-                        ? view.value()
-                        : std::string_view{R"({"code":13})"});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"code":)");
+  sb.Append(static_cast<int64_t>(code));
+  sb.AppendRaw(R"(,"message":)");
+  sb.AppendQuoted(message);
+  sb.AppendRaw(R"(,"details":[]})");
+  writer.Json(status, sb.View());
 }
 
 // A full success is the empty Export<Signal>ServiceResponse; a partial one
@@ -140,18 +138,15 @@ void WriteExportResponse(HttpResponseWriter& writer, std::string_view field,
     }
     return;
   }
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"partialSuccess":{")");
-  sb.append_raw(field);
-  sb.append_raw(R"(":)");
-  sb.append(rejected);
-  sb.append_raw(R"(,"errorMessage":)");
-  sb.escape_and_append_with_quotes(error_message);
-  sb.append_raw("}}");
-  auto view = sb.view();
-  writer.Json(HttpStatus::Ok, view.error() == simdjson::SUCCESS
-                                ? view.value()
-                                : std::string_view{"{}"});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"partialSuccess":{")");
+  sb.AppendRaw(field);
+  sb.AppendRaw(R"(":)");
+  sb.Append(rejected);
+  sb.AppendRaw(R"(,"errorMessage":)");
+  sb.AppendQuoted(error_message);
+  sb.AppendRaw("}}");
+  writer.Json(HttpStatus::Ok, sb.View());
 }
 
 bool IsJsonRequest(const HttpRequest& request) {

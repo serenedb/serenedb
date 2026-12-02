@@ -501,8 +501,8 @@ void EsMappingExecute(duckdb::ClientContext& context,
       }
     });
 
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"properties":{)");
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"properties":{)");
   bool first = true;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -515,18 +515,18 @@ void EsMappingExecute(duckdb::ClientContext& context,
       continue;
     }
     if (!first) {
-      sb.append_comma();
+      sb.Comma();
     }
     first = false;
-    sb.escape_and_append_with_quotes(name);
-    sb.append_raw(R"(:{"type":")");
-    sb.append_raw(es_type);
-    sb.append_raw(R"("})");
+    sb.AppendQuoted(name);
+    sb.AppendRaw(R"(:{"type":")");
+    sb.AppendRaw(es_type);
+    sb.AppendRaw(R"("})");
   }
-  sb.append_raw("}}");
+  sb.AppendRaw("}}");
 
   output.SetChildCardinality(1);
-  output.SetValue(0, 0, duckdb::Value{sb.view().value()});
+  output.SetValue(0, 0, duckdb::Value{sb.View()});
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(

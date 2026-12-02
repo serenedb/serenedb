@@ -60,6 +60,7 @@
 #include "connector/common.h"
 #include "connector/functions/function_alias.h"
 #include "pg/types/json.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
@@ -81,14 +82,6 @@ T Unwrap(simdjson::simdjson_result<T>&& result) {
     pg::ThrowInvalidJson(error);
   }
   return value;
-}
-
-void AppendQuoted(std::string& out, std::string_view text) {
-  const auto at = out.size();
-  out.resize(at + duckdb::JSONStringWriter::MaxStringLength(text.size()));
-  const auto* end = duckdb::JSONStringWriter::WriteString(
-    out.data() + at, text, duckdb::JSONWriteFlags::NONE);
-  out.resize(static_cast<size_t>(end - out.data()));
 }
 
 bool IsNanOrInfinity(std::string_view token) {
@@ -991,9 +984,9 @@ class RecordWriter {
     if (value.kind != JsonKind::String) {
       return value.text;
     }
-    _escaped.clear();
-    AppendQuoted(_escaped, value.text);
-    return _escaped;
+    _escaped.Clear();
+    _escaped.AppendQuoted(value.text);
+    return _escaped.View();
   }
 
   duckdb::Value TextValue(std::string_view text,
@@ -1090,7 +1083,7 @@ class RecordWriter {
   const RecordLayout& _layout;
   duckdb::DataChunk _staging;
   JsonParser _nested;
-  std::string _escaped;
+  utils::JsonBuilder _escaped;
   std::vector<DeferredField> _deferred;
 };
 
@@ -1304,10 +1297,10 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
 }
 
 template<typename Members>
-std::string_view WriteJsonObject(std::string& out, duckdb::idx_t count,
+std::string_view WriteJsonObject(utils::JsonBuilder& out, duckdb::idx_t count,
                                  Members members) {
-  out.clear();
-  out += '{';
+  out.Clear();
+  out.StartObject();
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto [key, value] = members(i);
     if (!key.IsValid()) {
@@ -1315,18 +1308,18 @@ std::string_view WriteJsonObject(std::string& out, duckdb::idx_t count,
                       ERR_MSG("null value not allowed for object key"));
     }
     if (i != 0) {
-      out += ", ";
+      out.AppendRaw(", ");
     }
-    AppendQuoted(out, key.GetValue().AsView());
-    out += " : ";
+    out.AppendQuoted(key.GetValue().AsView());
+    out.AppendRaw(" : ");
     if (value.IsValid()) {
-      AppendQuoted(out, value.GetValue().AsView());
+      out.AppendQuoted(value.GetValue().AsView());
     } else {
-      out += "null";
+      out.Null();
     }
   }
-  out += '}';
-  return out;
+  out.EndObject();
+  return out.View();
 }
 
 void WriteJsonObjectValue(duckdb::VectorWriter<duckdb::string_t>& writer,
@@ -1341,7 +1334,7 @@ void JsonObjectFromPairsFunction(duckdb::DataChunk& args,
     args.data[0].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  std::string out;
+  utils::JsonBuilder out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1369,7 +1362,7 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
         duckdb::VectorListType<duckdb::VectorListType<duckdb::string_t>>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  std::string out;
+  utils::JsonBuilder out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto list = lists[row];
     if (!list.IsValid()) {
@@ -1419,7 +1412,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
     args.data[1].Values<duckdb::VectorListType<duckdb::string_t>>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  std::string out;
+  utils::JsonBuilder out;
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto key_list = keys[row];
     const auto value_list = values[row];

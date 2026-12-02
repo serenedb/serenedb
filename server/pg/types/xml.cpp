@@ -56,6 +56,7 @@
 #include "pg/types/float.h"
 #include "pg/types/logical.h"
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::pg {
 namespace {
@@ -425,12 +426,12 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
 
 bool XmlToJson(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
-  simdjson::builder::string_builder json;
+  sdb::utils::JsonBuilder json;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count, [&](duckdb::string_t xml) {
-      json.clear();
-      json.escape_and_append_with_quotes(xml.AsView());
-      return duckdb::StringVector::AddString(result, json.view().value());
+      json.Clear();
+      json.AppendQuoted(xml.AsView());
+      return duckdb::StringVector::AddString(result, json.View());
     });
   return true;
 }

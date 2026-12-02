@@ -4,7 +4,6 @@ split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
-import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB has special literal types for representing `NULL`, integer and string literals in queries. These have their own binding and conversion rules.
 
@@ -16,9 +15,7 @@ The `NULL` literal is denoted with the keyword `NULL`. The `NULL` literal can be
 
 Integer literals are denoted as a sequence of one or more decimal digits. At runtime, these result in values of the `INTEGER_LITERAL` type. `INTEGER_LITERAL` types can be implicitly converted to any [fixed-width integer type](../../sql/data_types/numeric.md#fixed-width-integer-types) in which the value fits. For example, the integer literal `42` can be implicitly converted to a `TINYINT`, but the integer literal `1000` cannot be.
 
-<DocCallout type="tip">
-SereneDB does not support hexadecimal or binary literals directly. However, strings or string literals in hexadecimal or binary notation with `0x` or `0b` prefixes respectively, can be cast to integer types, e.g., `'0xFF'::INT = 255` or `0b101::INT = 5`.
-</DocCallout>
+Integer literals can also be written in hexadecimal, octal or binary notation, with the prefix `0x`, `0o` or `0b` in either case: `0xFF` is `255`, `0o17` is `15` and `0b101` is `5`. Such a literal takes the narrowest integer type that holds it. A string in hexadecimal or binary notation can be cast to an integer type too, e.g., `'0xFF'::INT = 255`.
 
 ## Other Numeric Literals
 
@@ -36,7 +33,7 @@ The exponential part indicates that the preceding value should be multiplied by 
 
 SereneDB's SQL dialect allows using the underscore character `_` in numeric literals as an optional separator. The rules for using underscores are as follows:
 
--   Underscores are allowed in integer, decimal, hexadecimal and binary notation.
+-   Underscores are allowed in integer, decimal, hexadecimal, octal and binary notation.
 -   Underscores cannot be the first or last character in a literal.
 -   Underscores have to have an integer/numeric part on either side of them, i.e., there cannot be multiple underscores in a row and underscores cannot appear immediately before or after a decimal or exponent.
 

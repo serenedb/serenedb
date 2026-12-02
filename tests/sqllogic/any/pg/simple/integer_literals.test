@@ -1,0 +1,47 @@
+query
+SELECT 0o273 AS octal, 0O17 AS upper_octal, 0x1E AS hex, 0X1e AS upper_hex, 0b101 AS bin, -0o17 AS negative,
+       0o_1_7 AS underscores;
+----
+octal	upper_octal	hex	upper_hex	bin	negative	underscores
+187	15	30	30	5	-15	15
+
+
+query
+SELECT pg_typeof(0o17) AS small, pg_typeof(0o777777777777) AS big, 0o777777777777 AS big_value;
+----
+small	big	big_value
+integer	bigint	68719476735
+
+
+query
+SELECT 0B11 AS upper_bin, 0x_1F AS hex_underscore;
+----
+upper_bin	hex_underscore
+3	31
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 0o8;
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 0b2;
+
+
+statement error (trailing junk after numeric literal|syntax error)
+SELECT 0o1.5;
+
+
+skipif serenedb
+query
+SELECT 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF AS wide;
+----
+wide
+5444517870735015415413993718908291383295
+
+
+onlyif serenedb
+statement error
+SELECT 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF AS wide;
+----
+db error: ERROR: integer literal "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" is out of range

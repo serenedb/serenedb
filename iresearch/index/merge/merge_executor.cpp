@@ -20,9 +20,7 @@
 
 #include "iresearch/index/merge/merge_executor.hpp"
 
-#include <absl/base/thread_annotations.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -32,12 +30,10 @@
 #include <duckdb/execution/physical_plan_generator.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/query_result.hpp>
-#include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/parser/statement/logical_plan_statement.hpp>
 #include <duckdb/planner/operator/logical_extension_operator.hpp>
 #include <duckdb/storage/temporary_memory_manager.hpp>
-#include <optional>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
@@ -56,83 +52,6 @@ bool Shuffled() {
 std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit) {
   return unit.prep ? plan.StartPrepUnit(unit.unit) : plan.StartUnit(unit.unit);
 }
-
-class MergeRun {
- public:
-  MergeRun(MergePlan& plan, size_t threads)
-    : _plan{plan}, _stages{plan, threads, Shuffled()} {}
-
-  MergeRun(const MergeRun&) = delete;
-  MergeRun& operator=(const MergeRun&) = delete;
-
-  void Work();
-
-  bool Failed() const {
-    absl::MutexLock lock{&_mutex};
-    return _failed;
-  }
-
- private:
-  bool Ready() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    return _failed || _stages.Done() || _stages.Pick() || !_stages.Running();
-  }
-
-  std::optional<StageUnit> Take();
-  void Finish(StageUnit unit, bool ok);
-
-  MergePlan& _plan;
-  mutable absl::Mutex _mutex;
-  MergeStages _stages ABSL_GUARDED_BY(_mutex);
-  bool _failed ABSL_GUARDED_BY(_mutex) = false;
-};
-
-std::optional<StageUnit> MergeRun::Take() {
-  absl::MutexLock lock{&_mutex};
-  _mutex.Await(absl::Condition{this, &MergeRun::Ready});
-  if (_failed || _stages.Done()) {
-    return std::nullopt;
-  }
-  const auto unit = _stages.Pick();
-  SDB_ASSERT(unit);
-  if (!unit) [[unlikely]] {
-    _failed = true;
-    return std::nullopt;
-  }
-  _stages.Start(*unit);
-  return unit;
-}
-
-void MergeRun::Finish(StageUnit unit, bool ok) {
-  absl::MutexLock lock{&_mutex};
-  _stages.Finish(unit);
-  if (!ok) {
-    _failed = true;
-    _plan.Abort();
-  }
-}
-
-void MergeRun::Work() {
-  while (const auto unit = Take()) {
-    absl::Cleanup failed = [&]() noexcept { Finish(*unit, false); };
-    const auto item = StartStageUnit(_plan, *unit);
-    while (item->Step()) {
-    }
-    const bool ok = !item->Failed();
-    std::move(failed).Cancel();
-    Finish(*unit, ok);
-  }
-}
-
-class UnitTask final : public duckdb::BaseExecutorTask {
- public:
-  UnitTask(duckdb::TaskExecutor& executor, MergeRun& run) noexcept
-    : BaseExecutorTask{executor}, _run{run} {}
-
-  void ExecuteTask() final { _run.Work(); }
-
- private:
-  MergeRun& _run;
-};
 
 struct StatementRun {
   StatementRun(MergePlan& plan, size_t threads)
@@ -319,64 +238,11 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
   duckdb::idx_t _threads;
 };
 
-template<typename Run>
-WrittenSegment Merge(std::shared_ptr<const SegmentDirectory> directory,
-                     uint64_t id, MergeDocMap& doc_map,
-                     const SegmentWriterOptions& options,
-                     const MergeProgress& progress, MergeProfile* profile,
-                     bool presorted, Run&& run) {
-  FileTracker tracker{directory->Fs(), directory->Root(), FileName(id), 0,
-                      directory->Released()};
-  bool merged = false;
-  absl::Cleanup remove = [&]() noexcept {
-    if (!merged) [[unlikely]] {
-      tracker.Remove();
-    }
-  };
-  MergePlan plan{directory, tracker, doc_map, options, progress, presorted};
-  absl::Cleanup report = [&plan, profile]() noexcept {
-    if (profile) {
-      *profile = plan.Profile();
-    }
-  };
-  if (!run(plan)) {
-    return {};
-  }
-  WrittenSegment written{
-    .segment = OpenWritten(directory, tracker, id, plan.Docs(),
-                           plan.TakeColumns(), plan.TakeInputs(), {}),
-  };
-  merged = true;
-  return written;
-}
-
 }  // namespace
-
-MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
-  return {
-    .scheduler = duckdb::TaskScheduler::GetScheduler(context),
-    .account = context.GetSchedulerAccount(),
-    .threads = duckdb::TaskScheduler::QueryThreads(context),
-  };
-}
-
-bool ExecuteMerge(MergePlan& plan) {
-  SDB_IF_FAILURE("irs::ExecuteMerge") { return false; }
-  const auto& workers = plan.Workers();
-  MergeRun run{plan, workers.threads};
-  duckdb::TaskExecutor executor{workers.scheduler, workers.account};
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  const auto tasks = std::max<size_t>(workers.threads, 1);
-  for (size_t task = 0; task != tasks; ++task) {
-    executor.ScheduleTask(duckdb::make_uniq<UnitTask>(executor, run));
-  }
-  executor.AwaitTasks();
-  return !run.Failed();
-}
 
 bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
   SDB_IF_FAILURE("irs::ExecuteMerge") { return false; }
-  const auto threads = plan.Workers().threads;
+  const auto threads = plan.Threads();
   StatementRun run{plan, threads};
   auto root = duckdb::make_uniq<LogicalMergeWork>(run, threads);
   root->ResolveOperatorTypes();
@@ -391,29 +257,36 @@ bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
   return !run.failed;
 }
 
-WrittenSegment MergeSegments(std::shared_ptr<const SegmentDirectory> directory,
-                             uint64_t id, MergeDocMap& doc_map,
-                             const SegmentWriterOptions& options,
-                             duckdb::shared_ptr<duckdb::DedicatedPool> pool,
-                             const MergeProgress& progress,
-                             MergeProfile* profile, bool presorted) {
-  return Merge(std::move(directory), id, doc_map, options, progress, profile,
-               presorted, [&](MergePlan& plan) {
-                 return plan.Prepare(std::move(pool)) && ExecuteMerge(plan);
-               });
-}
-
 WrittenSegment MergeSegments(duckdb::ClientContext& context,
                              std::shared_ptr<const SegmentDirectory> directory,
                              uint64_t id, MergeDocMap& doc_map,
                              const SegmentWriterOptions& options,
                              const MergeProgress& progress,
                              MergeProfile* profile, bool presorted) {
-  return Merge(std::move(directory), id, doc_map, options, progress, profile,
-               presorted, [&](MergePlan& plan) {
-                 return plan.Prepare(MergeWorkersOf(context)) &&
-                        ExecuteMerge(context, plan);
-               });
+  FileTracker tracker{directory->Fs(), directory->Root(), FileName(id), 0,
+                      directory->Released()};
+  bool merged = false;
+  absl::Cleanup remove = [&]() noexcept {
+    if (!merged) [[unlikely]] {
+      tracker.Remove();
+    }
+  };
+  MergePlan plan{directory, tracker, doc_map, options, progress, presorted};
+  absl::Cleanup report = [&plan, profile]() noexcept {
+    if (profile) {
+      *profile = plan.Profile();
+    }
+  };
+  if (!plan.Prepare(duckdb::TaskScheduler::QueryThreads(context)) ||
+      !ExecuteMerge(context, plan)) {
+    return {};
+  }
+  WrittenSegment written{
+    .segment = OpenWritten(directory, tracker, id, plan.Docs(),
+                           plan.TakeColumns(), plan.TakeInputs(), {}),
+  };
+  merged = true;
+  return written;
 }
 
 }  // namespace irs

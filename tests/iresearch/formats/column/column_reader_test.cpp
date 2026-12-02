@@ -141,11 +141,10 @@ irs::WrittenSegment MergeColumnsOf(
   const irs::MergeProgress& progress = {}) {
   const auto options = tests::FieldOptions();
   auto doc_map = irs::MakeMergeDocMap(segments, irs::IResourceManager::gNoop);
-  return irs::MergeSegments(
-    dir.Directory(), irs::NextSegmentId(dir.SegmentIds()), doc_map,
-    {.field_options = options.get()},
-    duckdb::TaskScheduler::GetScheduler(dir.Db()).CreateDedicatedPool(1),
-    progress);
+  const tests::merge::MergeSession session{1};
+  return irs::MergeSegments(session.Context(), dir.Directory(),
+                            irs::NextSegmentId(dir.SegmentIds()), doc_map,
+                            {.field_options = options.get()}, progress);
 }
 
 bool CopiedVerbatim(const irs::SegmentColumns& source,

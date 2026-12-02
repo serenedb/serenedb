@@ -78,8 +78,14 @@ SearchEngine::SearchEngine(Runtime& runtime)
   gInstance = this;
 }
 
-MergeContexts::Lease::Lease(MergeContexts& pool,
-                            const irs::MergeWorkers& workers)
+MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
+  return {
+    .account = context.GetSchedulerAccount(),
+    .threads = duckdb::TaskScheduler::QueryThreads(context),
+  };
+}
+
+MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   : _pool{pool} {
   {
     absl::MutexLock lock{&pool._mutex};

@@ -811,18 +811,6 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
   }
 }
 
-WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
-                                  const Workers* workers, bool presorted) {
-  auto options = _options;
-  if (workers) {
-    options.workers = workers;
-  }
-  return MergeSegments(
-    _directory, id, _readers, options,
-    duckdb::TaskScheduler::GetScheduler(_directory->Db()).CreateDedicatedPool(1),
-    progress, nullptr, presorted);
-}
-
 WrittenSegment MergeWriter::Flush(duckdb::ClientContext& context, uint64_t id,
                                   const FlushProgress& progress,
                                   const Workers* workers, bool presorted) {

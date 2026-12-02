@@ -184,16 +184,15 @@ class MergeExecutorTest : public ::testing::Test {
     _dir.Commit(trx);
   }
 
-  irs::WrittenSegment Compact(
-    duckdb::shared_ptr<duckdb::DedicatedPool> pool = tests::merge::MergePool(1),
-    const irs::MergeProgress& progress = {},
-    irs::MergeProfile* profile = nullptr) {
+  irs::WrittenSegment Compact(size_t threads = 1,
+                              const irs::MergeProgress& progress = {},
+                              irs::MergeProfile* profile = nullptr) {
     const auto reader = _dir.Read();
     auto doc_map = DocMapOf(reader);
-    return irs::MergeSegments(_dir.Directory(),
+    const tests::merge::MergeSession session{threads};
+    return irs::MergeSegments(session.Context(), _dir.Directory(),
                               irs::NextSegmentId(_dir.SegmentIds()), doc_map,
-                              _options.Writer(), std::move(pool), progress,
-                              profile);
+                              _options.Writer(), progress, profile);
   }
 
   static std::vector<int64_t> Read(const irs::SegmentView& segment,
@@ -286,7 +285,7 @@ TEST_F(MergeExecutorTest, MergesKeepEveryRow) {
   const auto before = Rows();
   ASSERT_EQ(4, _dir.Read().size());
   irs::MergeProfile profile;
-  const auto merged = Compact(tests::merge::MergePool(1), {}, &profile);
+  const auto merged = Compact(1, {}, &profile);
   ASSERT_TRUE(merged.segment);
   EXPECT_GT(profile.TotalNanos(), 0);
   const auto view = merged.View();
@@ -311,67 +310,10 @@ TEST_F(MergeExecutorTest, MergesNeedNoSchedulerWorker) {
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
-class NotifyTask final : public duckdb::Task {
- public:
-  explicit NotifyTask(absl::Notification& done) : _done{done} {}
-
-  duckdb::TaskExecutionResult Execute(duckdb::TaskExecutionMode) final {
-    _done.Notify();
-    return duckdb::TaskExecutionResult::TASK_FINISHED;
-  }
-
- private:
-  absl::Notification& _done;
-};
-
-TEST_F(MergeExecutorTest, UnitsLeaveTheSchedulerWorkersToOtherTasks) {
-  const auto reader = _dir.Read();
-  auto doc_map = DocMapOf(reader);
-  std::atomic<bool> armed{false};
-  std::atomic<std::thread::id> driver;
-  std::atomic<bool> held{false};
-  absl::Notification worker_inside;
-  absl::Notification ran;
-  const irs::MergeProgress progress = [&] {
-    if (!armed.load()) {
-      return true;
-    }
-    if (std::this_thread::get_id() == driver.load()) {
-      worker_inside.WaitForNotificationWithTimeout(absl::Seconds(10));
-    } else if (!held.exchange(true)) {
-      worker_inside.Notify();
-      ran.WaitForNotificationWithTimeout(absl::Seconds(10));
-    }
-    return true;
-  };
-  const auto out = MemoryDir();
-  const auto planned = PlanOutput(out);
-  const irs::SegmentWriterOptions options{};
-  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
-                      progress};
-  ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
-  const auto restore = PinWorkers(1, 0);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(TestDb());
-  armed = true;
-  bool merged = false;
-  std::thread merge{[&] {
-    driver = std::this_thread::get_id();
-    merged = irs::ExecuteMerge(plan);
-  }};
-  EXPECT_TRUE(worker_inside.WaitForNotificationWithTimeout(absl::Seconds(10)));
-  const auto producer = scheduler.CreateProducer(
-    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(*producer, duckdb::make_shared_ptr<NotifyTask>(ran));
-  EXPECT_TRUE(ran.WaitForNotificationWithTimeout(absl::Seconds(5)));
-  merge.join();
-  EXPECT_TRUE(merged);
-}
-
 TEST_F(MergeExecutorTest, StoppedMergeKeepsTheInputs) {
   const auto before = Rows();
   std::atomic<size_t> calls{0};
-  const auto merged = Compact(tests::merge::MergePool(1),
-                              [&] { return calls.fetch_add(1) < 2; });
+  const auto merged = Compact(1, [&] { return calls.fetch_add(1) < 2; });
   EXPECT_FALSE(merged.segment);
   EXPECT_EQ(4, _dir.Read().size());
   EXPECT_EQ(before, Rows());
@@ -386,10 +328,10 @@ TEST_F(MergeExecutorTest, StopAtAnyPointFailsTheMerge) {
     const irs::SegmentWriterOptions options{};
     irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
                         progress};
-    if (!plan.Prepare(tests::merge::MergePool(8))) {
+    if (!plan.Prepare(8)) {
       return false;
     }
-    return irs::ExecuteMerge(plan);
+    return tests::merge::ExecutePlan(plan);
   };
   std::atomic<size_t> calls{0};
   ASSERT_TRUE(merge([&] {
@@ -416,7 +358,7 @@ TEST_F(MergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   const auto before = Rows();
   const auto postings = Postings();
   irs::MergeProfile profile;
-  const auto merged = Compact(tests::merge::MergePool(1), {}, &profile);
+  const auto merged = Compact(1, {}, &profile);
   ASSERT_TRUE(merged.segment);
   EXPECT_GT(profile.Nanos(irs::MergeStep::Prepare), 0);
   const auto view = merged.View();
@@ -424,7 +366,7 @@ TEST_F(MergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   EXPECT_EQ(postings, Postings({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, SortedMergesPartitionOnTheirPool) {
+TEST_F(MergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
   Reopen(std::vector<irs::SortKey>{{{.column = kGeneratedPKId}}});
   for (int64_t segment = 0; segment != 6; ++segment) {
     std::vector<int64_t> rowids(3000);
@@ -436,7 +378,7 @@ TEST_F(MergeExecutorTest, SortedMergesPartitionOnTheirPool) {
   const auto before = Rows();
   const auto postings = Postings();
   irs::MergeProfile profile;
-  const auto merged = Compact(tests::merge::MergePool(4), {}, &profile);
+  const auto merged = Compact(4, {}, &profile);
   ASSERT_TRUE(merged.segment);
   EXPECT_GT(profile.Nanos(irs::MergeStep::Postings), 0);
   const auto view = merged.View();
@@ -455,8 +397,9 @@ TEST_F(MergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
   const auto planned = PlanOutput(out);
   const irs::SegmentWriterOptions options{.sort = &spec};
   irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options, {}};
-  ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(4)));
-  EXPECT_THROW(std::ignore = irs::ExecuteMerge(plan), irs::SqlException);
+  ASSERT_TRUE(plan.Prepare(4));
+  EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
+               irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
 }
 
@@ -477,8 +420,7 @@ TEST_F(MergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
   const auto planned = PlanOutput(out);
   const irs::SegmentWriterOptions options{.sort = &spec};
   irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options, {}};
-  EXPECT_THROW(tests::merge::PreparePlan(plan, tests::merge::MergePool(4)),
-               irs::SqlException);
+  EXPECT_THROW(tests::merge::PreparePlan(plan, 4), irs::SqlException);
   EXPECT_TRUE(plan.Units().empty());
 }
 
@@ -492,54 +434,45 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   };
   const auto reader = _dir.Read();
   const tests::merge::MergeSession session{4};
-  for (const bool statement : {false, true}) {
-    SCOPED_TRACE(statement ? "statement" : "pool");
-    auto doc_map = DocMapOf(reader);
-    std::atomic<std::thread::id> watched;
-    size_t calls = 0;
-    absl::Notification inside;
-    absl::Notification failed;
-    const irs::MergeProgress progress = [&] {
-      if (std::this_thread::get_id() == watched.load() && ++calls == 2) {
-        inside.Notify();
-        failed.WaitForNotification();
-      }
-      return true;
-    };
-    const auto out = MemoryDir();
-    const auto planned = PlanOutput(out);
-    const irs::SegmentWriterOptions options{};
-    irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
-                        progress};
-    ASSERT_TRUE(statement ? tests::merge::PreparePlan(
-                              plan, irs::MergeWorkersOf(session.Context()))
-                          : tests::merge::PreparePlan(
-                              plan, tests::merge::MergePool(1)));
-    const auto units = plan.Units();
-    const auto column = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
-      return unit.kind == irs::MergeUnitKind::Column ||
-             unit.kind == irs::MergeUnitKind::ColumnCopy;
-    });
-    ASSERT_NE(column, units.end());
-    const auto running = static_cast<size_t>(column - units.begin());
-    bool finished = true;
-    std::thread unit{[&] {
-      watched = std::this_thread::get_id();
-      finished = plan.RunUnit(running);
-    }};
-    inside.WaitForNotification();
-    duckdb::FaultPoints::Arm("irs::MergeUnit");
-    if (statement) {
-      EXPECT_THROW(std::ignore = irs::ExecuteMerge(session.Context(), plan),
-                   irs::SqlException);
-    } else {
-      EXPECT_THROW(std::ignore = irs::ExecuteMerge(plan), irs::SqlException);
+  auto doc_map = DocMapOf(reader);
+  std::atomic<std::thread::id> watched;
+  size_t calls = 0;
+  absl::Notification inside;
+  absl::Notification failed;
+  const irs::MergeProgress progress = [&] {
+    if (std::this_thread::get_id() == watched.load() && ++calls == 2) {
+      inside.Notify();
+      failed.WaitForNotification();
     }
-    duckdb::FaultPoints::Disarm("irs::MergeUnit");
-    failed.Notify();
-    unit.join();
-    EXPECT_FALSE(finished);
-  }
+    return true;
+  };
+  const auto out = MemoryDir();
+  const auto planned = PlanOutput(out);
+  const irs::SegmentWriterOptions options{};
+  irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map, options,
+                      progress};
+  ASSERT_TRUE(tests::merge::PreparePlan(
+    plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
+  const auto units = plan.Units();
+  const auto column = absl::c_find_if(units, [](const irs::MergeUnit& unit) {
+    return unit.kind == irs::MergeUnitKind::Column ||
+           unit.kind == irs::MergeUnitKind::ColumnCopy;
+  });
+  ASSERT_NE(column, units.end());
+  const auto running = static_cast<size_t>(column - units.begin());
+  bool finished = true;
+  std::thread unit{[&] {
+    watched = std::this_thread::get_id();
+    finished = plan.RunUnit(running);
+  }};
+  inside.WaitForNotification();
+  duckdb::FaultPoints::Arm("irs::MergeUnit");
+  EXPECT_THROW(std::ignore = irs::ExecuteMerge(session.Context(), plan),
+               irs::SqlException);
+  duckdb::FaultPoints::Disarm("irs::MergeUnit");
+  failed.Notify();
+  unit.join();
+  EXPECT_FALSE(finished);
 }
 
 TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
@@ -552,8 +485,9 @@ TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
   const irs::SegmentWriterOptions options{};
   irs::MergePlan plan{failing.Directory(), *planned.tracker, doc_map, options,
                       {}};
-  ASSERT_TRUE(plan.Prepare(tests::merge::MergePool(1)));
-  EXPECT_THROW(std::ignore = irs::ExecuteMerge(plan), irs::SqlException);
+  ASSERT_TRUE(plan.Prepare(1));
+  EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
+               irs::SqlException);
 }
 
 }  // namespace

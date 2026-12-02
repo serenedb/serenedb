@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "index_dir.hpp"
@@ -317,8 +318,10 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const ::tests::IndexOptions options;
   MergeWriter writer{written_dir.Directory(), options.Writer()};
   writer.Reset(source);
+  const ::tests::merge::MergeSession session{1};
   const auto written =
-    writer.Flush(NextSegmentId(written_dir.SegmentIds()), [] { return true; });
+    writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
+                 [] { return true; });
   ASSERT_NE(nullptr, written.segment);
   ExpectSameSegment(flushed[0], written.View());
 }
@@ -374,9 +377,10 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   const auto merge_options = make_options(true);
   MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
   writer.Reset(source);
+  const ::tests::merge::MergeSession session{1};
   const auto written =
-    writer.Flush(NextSegmentId(written_dir.SegmentIds()), [] { return true; },
-                 nullptr, /*presorted=*/false);
+    writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
+                 [] { return true; }, nullptr, /*presorted=*/false);
   ASSERT_NE(nullptr, written.segment);
   ExpectSameSegment(flushed[0], written.View());
   const auto values = ::tests::merge::LiveValues(written.View(), kKey);
@@ -588,7 +592,9 @@ TEST(PieceTest, MergedPiecesKnowTheirDecodedColumnSizes) {
     source.Add(std::array{first, second});
     MergeWriter writer{dir.Directory(), options.Writer()};
     writer.Reset(source);
-    return writer.Flush(NextSegmentId(dir.SegmentIds()), [] { return true; });
+    const ::tests::merge::MergeSession session{1};
+    return writer.Flush(session.Context(), NextSegmentId(dir.SegmentIds()),
+                        [] { return true; });
   };
 
   const auto a = seal(0, 300, true);

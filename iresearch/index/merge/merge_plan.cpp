@@ -731,21 +731,8 @@ bool MergePlan::WriteIndex() {
   return _progress() && _docs != 0;
 }
 
-bool MergePlan::Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
-  SDB_ASSERT(pool);
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(_db);
-  const auto threads = pool->Threads();
-  return Prepare(MergeWorkers{
-    .scheduler = scheduler,
-    .account = scheduler.CreateAccount(std::move(pool)),
-    .threads = threads,
-  });
-}
-
-bool MergePlan::Prepare(MergeWorkers workers) {
-  SDB_ASSERT(workers.account);
-  _threads = std::max<size_t>(workers.threads, 1);
-  _merge_workers.emplace(std::move(workers));
+bool MergePlan::Prepare(size_t threads) {
+  _threads = std::max<size_t>(threads, 1);
   MergeStepClock clock{_profile};
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {

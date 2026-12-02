@@ -164,7 +164,7 @@ class MergePlanTest : public ::testing::Test {
 TEST_F(MergePlanTest, UnitsComeInDependencyOrder) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   std::vector<MergeUnitKind> kinds;
   std::vector<irs::field_id> norms;
   for (const auto& unit : plan.Units()) {
@@ -181,7 +181,7 @@ TEST_F(MergePlanTest, UnitsComeInDependencyOrder) {
   EXPECT_EQ(0, std::ranges::count(kinds, MergeUnitKind::Ann));
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Postings));
   EXPECT_EQ(1, std::ranges::count(kinds, MergeUnitKind::Index));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, plan));
 }
 
@@ -195,9 +195,9 @@ TEST_F(MergePlanTest, OnlyDeletedDocsGiveNoSegment) {
   }
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
-  EXPECT_FALSE(irs::ExecuteMerge(plan));
+  EXPECT_FALSE(ExecutePlan(plan));
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Postings), 0);
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Commit), 0);
 }
@@ -213,7 +213,7 @@ TEST_F(MergePlanTest, MergeUpToTheDocIdLimitIsPlanned) {
   _doc_map.emplace_back(&one, irs::IResourceManager::gNoop);
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(irs::kMergeDocsMax, plan.Docs());
   EXPECT_FALSE(plan.Units().empty());
 }
@@ -247,7 +247,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
     before = now;
     return true;
   });
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   const auto masked = first.LiveDocs() + last.LiveDocs();
   EXPECT_EQ(masked, mapped());
   EXPECT_LE(widest, irs::kMergeStepRows);
@@ -282,7 +282,7 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   size_t calls = 0;
   const auto stopped_out = MemoryDir();
   auto stopped = MakePlan(stopped_out, nullptr, [&] { return ++calls < 2; });
-  EXPECT_FALSE(PreparePlan(stopped, MergePool(1)));
+  EXPECT_FALSE(PreparePlan(stopped, 1));
   EXPECT_EQ(2, calls);
 }
 
@@ -294,7 +294,7 @@ TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {
   _doc_map.emplace_back(&one, irs::IResourceManager::gNoop);
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  EXPECT_FALSE(PreparePlan(plan, MergePool(1)));
+  EXPECT_FALSE(PreparePlan(plan, 1));
   EXPECT_TRUE(plan.Units().empty());
   EXPECT_LT(irs::kMergeDocsMax + irs::doc_limits::min(),
             irs::doc_limits::eof());
@@ -306,7 +306,7 @@ TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
     ResetMerge();
     const auto out = MemoryDir();
     auto plan = MakePlan(out);
-    ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+    ASSERT_TRUE(PreparePlan(plan, 1));
     const auto units = plan.Units();
     const auto footer = std::ranges::find(units, MergeUnitKind::ColumnsFooter,
                                           &irs::MergeUnit::kind);
@@ -325,7 +325,7 @@ TEST_F(MergePlanTest, NormAndColumnUnitsMergeInAnyOrder) {
 TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   const auto units = plan.Units();
   std::vector<irs::field_id> planned;
   for (const auto& unit : units) {
@@ -355,7 +355,7 @@ TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
 TEST_F(MergePlanTest, OneThreadKeepsEveryColumnWhole) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out, &_small_row_groups);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   const auto units = plan.Units();
   EXPECT_EQ(
     7, std::ranges::count(units, MergeUnitKind::Column, &irs::MergeUnit::kind));
@@ -364,7 +364,7 @@ TEST_F(MergePlanTest, OneThreadKeepsEveryColumnWhole) {
 TEST_F(MergePlanTest, BigColumnsSplitIntoRowRanges) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out, &_small_row_groups);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(64)));
+  ASSERT_TRUE(PreparePlan(plan, 64));
   const auto units = plan.Units();
   const auto numbers = UnitsOf(units, MergeUnitKind::Column, kBigintColumn);
   ASSERT_LT(1, numbers.size());
@@ -395,7 +395,7 @@ TEST_F(MergePlanTest, BigColumnsSplitIntoRowRanges) {
               started[unit])
       << unit;
   }
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, plan));
 }
 
@@ -406,9 +406,9 @@ TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
       ResetMerge();
       const auto out = MemoryDir();
       auto plan = MakePlan(out, &_small_row_groups);
-      ASSERT_TRUE(PreparePlan(plan, MergePool(threads)));
+      ASSERT_TRUE(PreparePlan(plan, threads));
       const ShuffledUnits shuffle;
-      ASSERT_TRUE(irs::ExecuteMerge(plan));
+      ASSERT_TRUE(ExecutePlan(plan));
       EXPECT_EQ("", MergedDifference(out, plan));
     }
   }
@@ -417,11 +417,11 @@ TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
 TEST_F(MergePlanTest, SplitTextWithoutATrainedCodecMerges) {
   const auto out = MemoryDir();
   auto plan = MakePlan(out, &_uncompressed_text);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(64)));
+  ASSERT_TRUE(PreparePlan(plan, 64));
   const auto units = plan.Units();
   ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kTextColumn).size());
   const ShuffledUnits shuffle;
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, plan));
 }
 
@@ -433,10 +433,10 @@ TEST_F(MergePlanTest, CancelledSplitUnitsStopTheMerge) {
     std::atomic<size_t> calls{0};
     auto plan =
       MakePlan(out, &_small_row_groups, [&] { return ++calls < fail_at; });
-    if (!PreparePlan(plan, MergePool(64))) {
+    if (!PreparePlan(plan, 64)) {
       continue;
     }
-    ASSERT_FALSE(irs::ExecuteMerge(plan));
+    ASSERT_FALSE(ExecutePlan(plan));
     if (plan.Profile().Nanos(irs::MergeStep::ColumnsCommit) != 0) {
       break;
     }
@@ -557,7 +557,7 @@ class ColumnSplitTest : public ::testing::Test {
     _plan = std::make_unique<irs::MergePlan>(
       out.Directory(), *_planned.tracker, _doc_map, _planned.options,
       _progress);
-    EXPECT_TRUE(PreparePlan(*_plan, MergePool(threads)));
+    EXPECT_TRUE(PreparePlan(*_plan, threads));
     return _plan->Units();
   }
 
@@ -569,7 +569,7 @@ class ColumnSplitTest : public ::testing::Test {
       *units = planned;
     }
     const ShuffledUnits shuffle{!_serial};
-    EXPECT_TRUE(irs::ExecuteMerge(*_plan));
+    EXPECT_TRUE(ExecutePlan(*_plan));
     return OpenMerged(out, _planned, *_plan);
   }
 

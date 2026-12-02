@@ -49,12 +49,9 @@ class MergeWriter : public util::Noncopyable {
 
   void Reset(std::span<const SegmentView> sources);
 
-  WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
-                       const Workers* workers = nullptr,
-                       bool presorted = true);
-
   WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
-                       const FlushProgress& progress, const Workers* workers,
+                       const FlushProgress& progress = {},
+                       const Workers* workers = nullptr,
                        bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);

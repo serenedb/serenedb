@@ -107,15 +107,15 @@ class MergeExecutorTest : public ::testing::Test {
 
   std::unique_ptr<irs::MergePlan> MakePlan(
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
-    duckdb::shared_ptr<duckdb::DedicatedPool> pool = MergePool(1),
-    const irs::MergeProgress& progress = {}, bool planned = true) {
+    size_t threads = 1, const irs::MergeProgress& progress = {},
+    bool planned = true) {
     _id = irs::NextSegmentId(out.SegmentIds());
     _tracker = &out.Tracker(irs::FileName(_id));
     _options = {.field_options = &field_options};
     auto plan = std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
                                                  _doc_map, _options, progress);
-    EXPECT_TRUE(planned ? PreparePlan(*plan, std::move(pool))
-                        : plan->Prepare(std::move(pool)));
+    EXPECT_TRUE(planned ? PreparePlan(*plan, threads)
+                        : plan->Prepare(threads));
     EXPECT_EQ(planned, plan->Planned());
     return plan;
   }
@@ -220,7 +220,7 @@ TEST_F(MergeExecutorTest, NormsChainWhileColumnsMergeAndPostingsWaitForTheCommit
   EXPECT_EQ(std::vector<size_t>{index}, StartReady(work));
   work.Finish(index);
   EXPECT_TRUE(work.Done());
-  ASSERT_TRUE(irs::ExecuteMerge(*plan));
+  ASSERT_TRUE(ExecutePlan(*plan));
   EXPECT_EQ("", MergedDifference(out, *plan));
 }
 
@@ -274,7 +274,7 @@ TEST_F(MergeExecutorTest, VectorsBuildAfterTheFooterBeforePostings) {
   const absl::Cleanup disarm = [] {
     duckdb::FaultPoints::Disarm("irs::MergeUnit::Skip");
   };
-  EXPECT_TRUE(irs::ExecuteMerge(*plan));
+  EXPECT_TRUE(ExecutePlan(*plan));
 }
 
 TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
@@ -308,12 +308,12 @@ TEST_F(MergeExecutorTest, FailedUnitStopsTheOthers) {
   };
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
-  const auto plan = MakePlan(out, _plain, MergePool(1), [&] {
+  const auto plan = MakePlan(out, _plain, 1, [&] {
     calls.fetch_add(1);
     return true;
   });
   const auto prepared = calls.load();
-  EXPECT_THROW(std::ignore = irs::ExecuteMerge(*plan), irs::SqlException);
+  EXPECT_THROW(std::ignore = ExecutePlan(*plan), irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   for (size_t unit = 0; unit != plan->Units().size(); ++unit) {
     EXPECT_FALSE(plan->RunUnit(unit)) << unit;
@@ -327,10 +327,9 @@ TEST_F(MergeExecutorTest, NoUnitStartsAfterAFailure) {
     const auto out = MemoryDir();
     std::atomic_bool prepared{false};
     const auto plan = MakePlan(
-      out, _plain, MergePool(1),
-      [&] { return !prepared.load() || progress(); }, false);
+      out, _plain, 1, [&] { return !prepared.load() || progress(); }, false);
     prepared.store(true);
-    return irs::ExecuteMerge(*plan);
+    return ExecutePlan(*plan);
   };
   std::atomic<size_t> total{0};
   ASSERT_TRUE(merge([&] {
@@ -350,7 +349,7 @@ TEST_F(MergeExecutorTest, AnAbortedPlanRunsNoUnit) {
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
   const auto plan = MakePlan(
-    out, _plain, MergePool(1),
+    out, _plain, 1,
     [&] {
       calls.fetch_add(1);
       return true;
@@ -358,7 +357,7 @@ TEST_F(MergeExecutorTest, AnAbortedPlanRunsNoUnit) {
     false);
   const auto prepared = calls.load();
   plan->Abort();
-  EXPECT_FALSE(irs::ExecuteMerge(*plan));
+  EXPECT_FALSE(ExecutePlan(*plan));
   EXPECT_EQ(prepared, calls.load());
 }
 
@@ -367,10 +366,10 @@ TEST_F(MergeExecutorTest, StoppedMergeFails) {
   std::atomic<size_t> calls{0};
   const auto out = MemoryDir();
   const auto plan = MakePlan(
-    out, _plain, MergePool(1),
+    out, _plain, 1,
     [&] { return !executing.load() || calls.fetch_add(1) < 3; }, false);
   executing = true;
-  EXPECT_FALSE(irs::ExecuteMerge(*plan));
+  EXPECT_FALSE(ExecutePlan(*plan));
 }
 
 TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {
@@ -394,8 +393,8 @@ TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {
     SCOPED_TRACE(threads);
     ResetDocMap();
     const auto out = MemoryDir();
-    const auto plan = MakePlan(out, _plain, MergePool(threads), {}, false);
-    ASSERT_TRUE(irs::ExecuteMerge(*plan));
+    const auto plan = MakePlan(out, _plain, threads, {}, false);
+    ASSERT_TRUE(ExecutePlan(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
@@ -405,10 +404,9 @@ TEST_F(MergeExecutorTest, ShuffledMergesMatchTheInputs) {
     SCOPED_TRACE(seed);
     ResetDocMap();
     const auto out = MemoryDir();
-    const auto plan =
-      MakePlan(out, _plain, MergePool(1 + seed % 4), {}, false);
+    const auto plan = MakePlan(out, _plain, 1 + seed % 4, {}, false);
     const ShuffledUnits shuffle;
-    ASSERT_TRUE(irs::ExecuteMerge(*plan));
+    ASSERT_TRUE(ExecutePlan(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
@@ -418,11 +416,10 @@ TEST_F(MergeExecutorTest, SerialShuffledMergesMatchTheInputs) {
     SCOPED_TRACE(seed);
     ResetDocMap();
     const auto out = MemoryDir();
-    const auto pool = NewMergePool(seed);
-    const auto plan = MakePlan(out, _plain, pool, {}, false);
-    pool->SetThreads(1);
+    const auto plan = MakePlan(out, _plain, seed, {}, false);
+    const MergeSession serial{1};
     const ShuffledUnits shuffle;
-    ASSERT_TRUE(irs::ExecuteMerge(*plan));
+    ASSERT_TRUE(irs::ExecuteMerge(serial.Context(), *plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }

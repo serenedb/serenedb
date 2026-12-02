@@ -57,6 +57,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "store/simulated_object_store.hpp"
 #include "tests_param.hpp"
@@ -961,8 +962,11 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
-  ASSERT_NE(nullptr,
-            merger.Flush(irs::NextSegmentId(merged.SegmentIds())).segment);
+  const tests::merge::MergeSession session{1};
+  ASSERT_NE(nullptr, merger
+                       .Flush(session.Context(),
+                              irs::NextSegmentId(merged.SegmentIds()))
+                       .segment);
   EXPECT_LT(store.Requests().get, blocks / 3);
 }
 

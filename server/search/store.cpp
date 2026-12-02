@@ -182,7 +182,7 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
                              const irs::MergeWriter::FlushProgress& progress,
                              const irs::Workers& workers,
-                             const irs::MergeWorkers& merge,
+                             const MergeWorkers& merge,
                              bool presorted = true) {
   const MergeContexts::Lease context{GetSearchEngine().Merges(), merge};
   return merger.Flush(*context, id, progress, &workers, presorted);
@@ -810,7 +810,7 @@ ResultWithTime Store::CompactUnsafe(
   utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
   const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
   const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
-  const irs::MergeWorkers& merge) {
+  const MergeWorkers& merge) {
   empty_compaction = false;
   if (!maintenance) {
     return ResultWithTime{BackupInProgressError(), 0};
@@ -833,7 +833,7 @@ absl::Status Store::CompactUnsafeImpl(
   const irs::CompactionPolicy& policy,
   const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
   const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
-  const irs::MergeWorkers& merge) {
+  const MergeWorkers& merge) {
   empty_compaction = false;
   _merges.fetch_add(1, std::memory_order_relaxed);
   absl::Cleanup counted = [this] {
@@ -923,7 +923,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   GetSearchEngine().Maintenance().Enter(context).reset();
   WriteOut();
   const ManualCompactionSlot slot;
-  const auto merge = irs::MergeWorkersOf(context);
+  const auto merge = MergeWorkersOf(context);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {
@@ -972,7 +972,7 @@ void Store::AwaitPublished() const {
 Store::GroupCompaction Store::CompactGroup(
   duckdb::ClientContext& context, std::span<const uint64_t> ids,
   const irs::MergeWriter::FlushProgress& progress, const irs::Workers& workers,
-  const irs::MergeWorkers& merge) {
+  const MergeWorkers& merge) {
   GroupCompaction result;
   const irs::CompactionPolicy group =
     [ids, &result](irs::Compaction& candidates,

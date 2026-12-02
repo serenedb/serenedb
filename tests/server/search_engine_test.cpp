@@ -96,9 +96,8 @@ TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
   auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
   const duckdb::ClientContext* leased = nullptr;
   {
-    const MergeContexts::Lease merge{
-      engine.Merges(),
-      {.scheduler = scheduler, .account = session, .threads = 1}};
+    const MergeContexts::Lease merge{engine.Merges(),
+                                     {.account = session, .threads = 1}};
     leased = &*merge;
     EXPECT_EQ((*merge).GetSchedulerAccount(), session);
     EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge), 1U);

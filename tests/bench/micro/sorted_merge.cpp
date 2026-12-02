@@ -67,6 +67,7 @@
 #include <thread>
 #include <vector>
 
+#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 
@@ -230,9 +231,7 @@ void BM_Merge(benchmark::State& state) {
     DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
-  const auto pool = duckdb::TaskScheduler::GetScheduler(
-                      irs::DuckDBEngine::Instance().instance())
-                      .CreateDedicatedPool(threads);
+  const tests::merge::MergeSession session{threads};
   for (auto _ : state) {
     state.PauseTiming();
     const auto base_kb = ResetPeakKb();
@@ -245,9 +244,9 @@ void BM_Merge(benchmark::State& state) {
     auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments(),
                                         irs::IResourceManager::gNoop);
     irs::MergeProfile profile;
-    const auto merged =
-      irs::MergeSegments(out.Directory(), irs::NextSegmentId(out.SegmentIds()),
-                         doc_map, options, pool, {}, &profile);
+    const auto merged = irs::MergeSegments(
+      session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+      doc_map, options, {}, &profile);
     if (!merged.segment) {
       state.SkipWithError("merge failed");
       return;

@@ -20,14 +20,11 @@
 
 #include "index/merge/support/parallel_merge.hpp"
 
-#include <absl/container/flat_hash_map.h>
-#include <absl/synchronization/mutex.h>
-
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/client_config.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <utility>
 
 namespace tests::merge {
 namespace {
@@ -61,34 +58,6 @@ ShuffledUnits::~ShuffledUnits() {
   }
 }
 
-duckdb::shared_ptr<duckdb::DedicatedPool> NewMergePool(size_t threads) {
-  return duckdb::TaskScheduler::GetScheduler(
-           irs::DuckDBEngine::Instance().instance())
-    .CreateDedicatedPool(threads);
-}
-
-duckdb::shared_ptr<duckdb::DedicatedPool> MergePool(size_t threads) {
-  static absl::Mutex mutex;
-  static absl::flat_hash_map<size_t, duckdb::shared_ptr<duckdb::DedicatedPool>>
-    pools;
-  absl::MutexLock lock{&mutex};
-  auto& pool = pools[threads];
-  if (!pool) {
-    pool = NewMergePool(threads);
-  }
-  return pool;
-}
-
-irs::MergeWorkers PoolWorkers(size_t pool_threads, size_t threads) {
-  auto& scheduler = duckdb::TaskScheduler::GetScheduler(
-    irs::DuckDBEngine::Instance().instance());
-  return {
-    .scheduler = scheduler,
-    .account = scheduler.CreateAccount(MergePool(pool_threads)),
-    .threads = threads,
-  };
-}
-
 bool RunSteps(irs::MergeItem& item, const irs::MergeProgress& progress) {
   do {
     if (!progress()) {
@@ -113,13 +82,13 @@ bool RunPrep(irs::MergePlan& plan) {
   return work.Done() && plan.Planned();
 }
 
-bool PreparePlan(irs::MergePlan& plan,
-                 duckdb::shared_ptr<duckdb::DedicatedPool> pool) {
-  return plan.Prepare(std::move(pool)) && RunPrep(plan);
+bool PreparePlan(irs::MergePlan& plan, size_t threads) {
+  return plan.Prepare(threads) && RunPrep(plan);
 }
 
-bool PreparePlan(irs::MergePlan& plan, irs::MergeWorkers workers) {
-  return plan.Prepare(std::move(workers)) && RunPrep(plan);
+bool ExecutePlan(irs::MergePlan& plan) {
+  const MergeSession session{plan.Threads()};
+  return irs::ExecuteMerge(session.Context(), plan);
 }
 
 bool OrderKeys(irs::KeyOrder& order, size_t partitions,

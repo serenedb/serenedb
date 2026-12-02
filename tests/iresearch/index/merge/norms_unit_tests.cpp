@@ -151,8 +151,8 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     const auto id = irs::NextSegmentId(_out.SegmentIds());
     auto& tracker = _out.Tracker(irs::FileName(id));
     irs::MergePlan plan{_out.Directory(), tracker, _doc_map, options, {}};
-    ASSERT_TRUE(plan.Prepare(MergePool(1)));
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    ASSERT_TRUE(plan.Prepare(1));
+    ASSERT_TRUE(ExecutePlan(plan));
     _merged = Own({.segment = irs::OpenWritten(
                      _out.Directory(), tracker, id, plan.Docs(),
                      plan.TakeColumns(), plan.TakeInputs(), {})});

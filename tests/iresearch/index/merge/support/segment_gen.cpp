@@ -363,9 +363,10 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      const irs::MergeProgress& progress,
                      irs::MergeProfile* profile, bool presorted) {
   auto doc_map = irs::MakeMergeDocMap(inputs, irs::IResourceManager::gNoop);
+  const MergeSession session{threads};
   return Own(irs::MergeSegments(
-    out.Directory(), irs::NextSegmentId(out.SegmentIds()), doc_map, options,
-    MergePool(threads), progress, profile, presorted));
+    session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+    doc_map, options, progress, profile, presorted));
 }
 
 SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,

@@ -21,7 +21,10 @@ target_include_directories(
     iresearch-test-writer
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/iresearch
 )
-target_link_libraries(iresearch-test-writer PUBLIC iresearch)
+target_link_libraries(
+    iresearch-test-writer
+    PUBLIC iresearch iresearch-merge-support
+)
 
 add_subdirectory(bench EXCLUDE_FROM_ALL)
 

@@ -33,6 +33,8 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
+#include "index/merge/support/parallel_merge.hpp"
+
 namespace tests {
 namespace {
 
@@ -173,7 +175,8 @@ size_t Reader::Merge(
   }
   irs::MergeWriter merger{directory, options};
   merger.Reset(sources);
-  auto merged = merger.Flush(id, progress);
+  const tests::merge::MergeSession session{1};
+  auto merged = merger.Flush(session.Context(), id, progress);
   if (!merged.segment) {
     return 0;
   }

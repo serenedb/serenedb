@@ -28,11 +28,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
-#include <iresearch/index/merge/merge_workers.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <vector>
@@ -52,6 +52,13 @@ class SearchEngine;
 
 const irs::Workers& BuildWorkers();
 
+struct MergeWorkers {
+  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  size_t threads = 1;
+};
+
+[[nodiscard]] MergeWorkers MergeWorkersOf(duckdb::ClientContext& context);
+
 class MergeContexts final {
   struct Idle {
     duckdb::unique_ptr<duckdb::Connection> connection;
@@ -61,7 +68,7 @@ class MergeContexts final {
  public:
   class [[nodiscard]] Lease {
    public:
-    Lease(MergeContexts& pool, const irs::MergeWorkers& workers);
+    Lease(MergeContexts& pool, const MergeWorkers& workers);
     ~Lease();
 
     Lease(const Lease&) = delete;
@@ -159,9 +166,8 @@ class SearchEngine final {
   bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
   utils::DrainGate& Maintenance() noexcept { return _maintenance; }
 
-  irs::MergeWorkers BackgroundMerges() const noexcept {
+  MergeWorkers BackgroundMerges() const noexcept {
     return {
-      .scheduler = _build_workers.scheduler,
       .account = _merge_account,
       .threads = _build_workers.scheduler.NumberOfThreads(),
     };

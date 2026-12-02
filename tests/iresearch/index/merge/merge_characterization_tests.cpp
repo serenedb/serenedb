@@ -80,9 +80,10 @@ SegmentPtr MergeWith(const tests::IndexDir& out,
                      const irs::MergeProgress& progress,
                      irs::IResourceManager& memory, size_t threads) {
   auto doc_map = irs::MakeMergeDocMap(inputs, memory);
-  return Own(irs::MergeSegments(out.Directory(),
+  const MergeSession session{threads};
+  return Own(irs::MergeSegments(session.Context(), out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, MergePool(threads), progress));
+                                options, progress));
 }
 
 MergeResult RunMerge(

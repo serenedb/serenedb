@@ -397,10 +397,10 @@ TEST_F(SortedMergeTest, InputsWithDisjointKeysCopyTheirBlocks) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(2, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kBigint));
   EXPECT_EQ(2, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kDouble));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -412,10 +412,10 @@ TEST_F(SortedMergeTest, InterleavedInputsAreGathered) {
     {{.column = kBigint, .order = duckdb::OrderType::DESCENDING}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, 4));
   EXPECT_EQ(0, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kBigint));
   EXPECT_LT(1, CountUnits(plan.Units(), MergeUnitKind::Column, kText));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -427,9 +427,9 @@ TEST_F(SortedMergeTest, CopiedInputsKeepTheirRowGroupsAfterInterleavedOnes) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, 4));
   EXPECT_EQ(1, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, kBigint));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
   const auto merged =
     Merged(out);
@@ -475,7 +475,7 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   const auto interleaved =
     inputs[0]->LiveDocs() + inputs[1]->LiveDocs();
   for (const auto id : {kBigint, kDouble}) {
@@ -504,7 +504,7 @@ TEST_F(SortedMergeTest, ContiguousInputsThatCannotBeCopiedCostTheirOwnBytes) {
       costs);
   }
   EXPECT_EQ(0, ColumnBytes(*inputs[3], kDouble));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -517,7 +517,7 @@ TEST_F(SortedMergeTest, UnsortedInputsFailTheMerge) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_SQL_ERROR(PreparePlan(plan, MergePool(4)), ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(PreparePlan(plan, 4), ERRCODE_INDEX_CORRUPTED);
 }
 
 TEST_F(SortedMergeTest, AnUnsortedInputThatLooksApartFailsTheMerge) {
@@ -529,7 +529,7 @@ TEST_F(SortedMergeTest, AnUnsortedInputThatLooksApartFailsTheMerge) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_SQL_ERROR(PreparePlan(plan, MergePool(1)), ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(PreparePlan(plan, 1), ERRCODE_INDEX_CORRUPTED);
   EXPECT_TRUE(plan.Units().empty());
 }
 
@@ -894,13 +894,13 @@ TEST_F(SortedMergeTest, UnsortedInputsMergeWholeColumns) {
     {{.column = kBigint, .order = duckdb::OrderType::DESCENDING}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec, {}, false);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(4)));
+  ASSERT_TRUE(PreparePlan(plan, 4));
   for (const auto id : {kBigint, kDouble, kText}) {
     SCOPED_TRACE(id);
     EXPECT_EQ(1, CountUnits(plan.Units(), MergeUnitKind::Column, id));
     EXPECT_EQ(0, CountUnits(plan.Units(), MergeUnitKind::ColumnCopy, id));
   }
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -929,8 +929,8 @@ TEST_F(SortedMergeTest, KeysMissingOrNullAtTheEndSortAsNulls) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -947,7 +947,7 @@ TEST_F(SortedMergeTest, AnIncompleteOrderFailsTheMerge) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_SQL_ERROR(PreparePlan(plan, MergePool(1)), ERRCODE_INTERNAL_ERROR);
+  ASSERT_SQL_ERROR(PreparePlan(plan, 1), ERRCODE_INTERNAL_ERROR);
   EXPECT_TRUE(plan.Units().empty());
 }
 
@@ -959,8 +959,8 @@ TEST_F(SortedMergeTest, EqualKeysKeepTheInputOrder) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
@@ -971,9 +971,9 @@ TEST_F(SortedMergeTest, KeysNoInputHasKeepTheInputOrder) {
   const std::vector<irs::SortKey> spec{{{.column = kFirstColumn + 50}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_FALSE(plan.Units().empty());
-  ASSERT_TRUE(irs::ExecuteMerge(plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   const auto merged =
     Merged(out);
   ASSERT_NE(nullptr, merged);
@@ -993,17 +993,17 @@ TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
     const std::vector<irs::SortKey> spec{{{.column = column}}};
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, with_deleted, spec);
-    ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    ASSERT_TRUE(PreparePlan(plan, 1));
+    ASSERT_TRUE(ExecutePlan(plan));
     EXPECT_EQ("", MergedDifference(out, with_deleted, spec));
   }
   const std::vector<const irs::SegmentView*> only_deleted{deleted.get()};
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, only_deleted, spec);
-  ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
+  ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
-  EXPECT_FALSE(irs::ExecuteMerge(plan));
+  EXPECT_FALSE(ExecutePlan(plan));
 }
 
 TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {
@@ -1030,8 +1030,8 @@ TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {
     SCOPED_TRACE(threads);
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, inputs, spec);
-    ASSERT_TRUE(PreparePlan(plan, MergePool(threads)));
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    ASSERT_TRUE(PreparePlan(plan, threads));
+    ASSERT_TRUE(ExecutePlan(plan));
     EXPECT_EQ("", MergedDifference(out, inputs, spec));
   }
 }
@@ -1100,11 +1100,11 @@ TEST_F(SortedMergeTest, EveryCancellationStopsTheMerge) {
     const auto out = MemoryDir();
     std::atomic<size_t> calls{0};
     auto& plan = MakePlan(out, inputs, spec, [&] { return ++calls < fail_at; });
-    if (!PreparePlan(plan, MergePool(4))) {
+    if (!PreparePlan(plan, 4)) {
       ++refused;
       continue;
     }
-    if (irs::ExecuteMerge(plan)) {
+    if (ExecutePlan(plan)) {
       break;
     }
     ++stopped;
@@ -1129,7 +1129,7 @@ TEST_F(SortedMergeTest, DocMapsThatCannotBeChargedRefuseTheMerge) {
     PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
   irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map,
                       planned.options, {}};
-  EXPECT_THROW(PreparePlan(plan, MergePool(1)), std::runtime_error);
+  EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
 }
 
 TEST_F(SortedMergeTest, AnOrderThatCannotBeChargedRefusesTheMerge) {
@@ -1148,7 +1148,7 @@ TEST_F(SortedMergeTest, AnOrderThatCannotBeChargedRefusesTheMerge) {
     PlanMerge(out, {.field_options = &_field_options, .sort = &spec});
   irs::MergePlan plan{out.Directory(), *planned.tracker, doc_map,
                       planned.options, {}};
-  EXPECT_THROW(PreparePlan(plan, MergePool(1)), std::runtime_error);
+  EXPECT_THROW(PreparePlan(plan, 1), std::runtime_error);
 }
 
 TEST_F(SortedMergeTest, InputsWithoutAColumnStoreSortAsNulls) {
@@ -1163,8 +1163,8 @@ TEST_F(SortedMergeTest, InputsWithoutAColumnStoreSortAsNulls) {
         std::vector<const irs::SegmentView*>{&storeless, inputs[0]}}) {
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, mixed, spec);
-    ASSERT_TRUE(PreparePlan(plan, MergePool(1)));
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    ASSERT_TRUE(PreparePlan(plan, 1));
+    ASSERT_TRUE(ExecutePlan(plan));
     EXPECT_EQ("", MergedDifference(out, mixed, spec));
   }
 }
@@ -1181,8 +1181,8 @@ TEST_F(SortedMergeTest, MoreInputsThanAByteNamesAreInterleaved) {
     SCOPED_TRACE(threads);
     const auto out = MemoryDir();
     auto& plan = MakePlan(out, inputs, spec);
-    ASSERT_TRUE(PreparePlan(plan, MergePool(threads)));
-    ASSERT_TRUE(irs::ExecuteMerge(plan));
+    ASSERT_TRUE(PreparePlan(plan, threads));
+    ASSERT_TRUE(ExecutePlan(plan));
     EXPECT_EQ("", MergedDifference(out, inputs, spec));
   }
 }
@@ -1242,7 +1242,7 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, many, spec);
-  EXPECT_FALSE(PreparePlan(plan, MergePool(1)));
+  EXPECT_FALSE(PreparePlan(plan, 1));
 }
 
 uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation,
@@ -1331,7 +1331,7 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
     _planned = PlanMerge(out, {.field_options = &options, .sort = &spec});
     auto& plan = _plan.emplace(out.Directory(), *_planned.tracker, _doc_map,
                                _planned.options, irs::MergeProgress{});
-    ASSERT_TRUE(PreparePlan(plan, MergePool(8)));
+    ASSERT_TRUE(PreparePlan(plan, 8));
     EXPECT_LE(id_maps, plan.Memory().Held());
     for (size_t unit = 0; unit != plan.Units().size(); ++unit) {
       const auto kind = plan.Units()[unit].kind;

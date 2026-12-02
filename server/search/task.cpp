@@ -134,7 +134,7 @@ bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
 }
 
 // Fan out one CompactUnsafe per currently-free global slot. Each merge is
-// independent: the tier policy + the writer's _compacting exclusion set hand
+// independent: the tier policy + the store's compaction claims hand
 // every concurrent call a disjoint candidate window, so concurrency is bounded
 // only by the slot gate; the smaller policy
 // when the gate is full keeps the pool draining. noexcept on purpose: a slot is

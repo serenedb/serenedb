@@ -46,7 +46,6 @@
 #include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/merge_workers.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
@@ -151,8 +150,7 @@ class MergePlan {
   MergePlan(const MergePlan&) = delete;
   MergePlan& operator=(const MergePlan&) = delete;
 
-  bool Prepare(duckdb::shared_ptr<duckdb::DedicatedPool> pool);
-  bool Prepare(MergeWorkers workers);
+  bool Prepare(size_t threads);
 
   std::span<const PrepUnit> PrepUnits() const noexcept { return _prep_units; }
 
@@ -186,10 +184,7 @@ class MergePlan {
 
   std::vector<ColumnBytes> DecodedColumns() const;
 
-  const MergeWorkers& Workers() const noexcept {
-    SDB_ASSERT(_merge_workers);
-    return *_merge_workers;
-  }
+  size_t Threads() const noexcept { return _threads; }
 
  private:
   static constexpr size_t kEncode = std::numeric_limits<size_t>::max();
@@ -277,7 +272,6 @@ class MergePlan {
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
   size_t _threads = 1;
-  std::optional<MergeWorkers> _merge_workers;
   MergeMemory _memory;
   MergeProfile _profile;
   doc_id_t _docs = 0;

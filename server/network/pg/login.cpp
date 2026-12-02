@@ -28,6 +28,7 @@
 #include <duckdb/common/types/timestamp.hpp>
 
 #include "catalog/cluster.h"
+#include "network/credentials.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -80,7 +81,8 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
       user, [&](const duckdb::RoleEntry& role) {
         if (!role.Password().empty()) {
           decision.kind = hba::Decision::Kind::Method;
-          decision.method = hba::Method::Md5;
+          decision.method = IsMd5Verifier(role.Password()) ? hba::Method::Md5
+                                                           : hba::Method::Scram;
         }
       });
   }

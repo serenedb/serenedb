@@ -76,8 +76,7 @@ class BinaryCopyDecoder {
   size_t Walk(std::string_view data, size_t max_rows);
   duckdb::idx_t Decode(duckdb::DataChunk& output, duckdb::idx_t row,
                        size_t rows);
-  duckdb::idx_t DecodeFiltered(duckdb::DataChunk& output, duckdb::idx_t row,
-                               size_t rows);
+  duckdb::idx_t DecodeFiltered(duckdb::DataChunk& output, size_t rows);
   void WriteRowNumbers(duckdb::Vector& target, duckdb::idx_t at, size_t rows,
                        const duckdb::SelectionVector* sources) const;
   void FailRow(uint64_t record, std::exception_ptr error, size_t column);
@@ -88,17 +87,18 @@ class BinaryCopyDecoder {
   std::vector<std::string_view> _fields;
   std::vector<uint64_t> _failed;
   std::vector<size_t> _outputs;
+  std::vector<size_t> _sources;
+  std::vector<size_t> _texts;
   size_t _row_number;
   std::vector<int64_t> _starts;
   uint64_t _segment_base = 0;
   std::span<const int64_t> _row_starts;
   size_t _next_start = 0;
   duckdb::PushedFilters* _filters = nullptr;
-  duckdb::DataChunk _filtered;
   std::vector<std::string_view> _gathered;
   CopyRowError _error;
   uint64_t _lines = 0;
-  int32_t _bad_fields = -1;
+  std::exception_ptr _walk_error;
   const pg::CopyBatch* _batch = nullptr;
   uint64_t _seq = 0;
   size_t _segment = 0;

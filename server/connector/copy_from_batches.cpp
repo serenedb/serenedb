@@ -34,9 +34,10 @@
 #include <duckdb/execution/operator/csv_scanner/csv_reader_options.hpp>
 #include <duckdb/formats/copy_from.hpp>
 #include <duckdb/formats/range_lines.hpp>
+#include <duckdb/formats/row_chain.hpp>
 #include <duckdb/formats/row_input.hpp>
+#include <duckdb/formats/row_ranges.hpp>
 #include <duckdb/function/table_function.hpp>
-#include <duckdb/parallel/task_executor.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -88,7 +89,7 @@ int32_t BinaryWidth(const duckdb::LogicalType& type) {
 bool PlausibleRows(std::string_view bytes, size_t pos,
                    std::span<const int32_t> widths) {
   for (size_t row = 0; row < kProbeRows; ++row) {
-    const auto stop = pg::StepBinaryRow(bytes, pos, widths);
+    const auto stop = pg::StepBinaryRow(bytes, pos, widths.size(), widths);
     if (stop == pg::BinaryStop::Trailer) {
       return row != 0 && bytes.size() - pos == sizeof(int16_t);
     }
@@ -112,46 +113,27 @@ size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
 
 constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
 constexpr duckdb::idx_t kMaxRangeBytes = duckdb::idx_t{1} << 23;
-constexpr duckdb::idx_t kWalkAheadBytesPerThread = duckdb::idx_t{1} << 22;
+constexpr duckdb::idx_t kLookupBytes = duckdb::RowLookup::STREAM_READ_BYTES;
 constexpr size_t kProbeBytes = size_t{1} << 16;
 constexpr size_t kNoPos = std::string_view::npos;
 
-std::exception_ptr StopError(pg::BinaryStop stop, std::string_view view,
-                             size_t pos, size_t rest, size_t columns) {
-  try {
-    switch (stop) {
-      case pg::BinaryStop::Trailer:
-        if (rest != sizeof(int16_t)) {
-          pg::ThrowCopyFormat("received copy data after EOF marker");
-        }
-        break;
-      case pg::BinaryStop::NegativeCount:
-        pg::ThrowBinaryFieldCount(
-          static_cast<int16_t>(absl::big_endian::Load16(view.data() + pos)),
-          columns);
-      case pg::BinaryStop::NegativeLength:
-        pg::ThrowCopyFormat("invalid field size");
-      case pg::BinaryStop::More:
-        if (rest == 0) {
-          break;
-        }
-        if (rest >= sizeof(int16_t)) {
-          const auto fields =
-            static_cast<int16_t>(absl::big_endian::Load16(view.data() + pos));
-          if (static_cast<size_t>(fields) != columns) {
-            pg::ThrowBinaryFieldCount(fields, columns);
-          }
-        }
-        pg::ThrowCopyFormat("unexpected EOF in COPY data");
-      case pg::BinaryStop::Row:
-      case pg::BinaryStop::Width:
-        SDB_UNREACHABLE();
-    }
-  } catch (...) {
-    return std::current_exception();
+struct BinaryEntry {
+  size_t begin = kNoPos;
+  size_t end = kNoPos;
+  bool computed = false;
+};
+
+struct BinaryStart {
+  size_t offset = kNoPos;
+
+  uint8_t Origin() const { return 0; }
+  bool Accepts(const BinaryEntry& entry) const {
+    return offset == kNoPos || entry.begin == offset;
   }
-  return nullptr;
-}
+  BinaryStart Next(const BinaryEntry& entry) const {
+    return {offset == kNoPos ? kNoPos : entry.end};
+  }
+};
 
 struct BinaryRangeScan {
   std::unique_ptr<duckdb::RowWindow> window;
@@ -159,12 +141,6 @@ struct BinaryRangeScan {
   pg::CopyBatch batch;
   duckdb::idx_t range = 0;
   std::exception_ptr error;
-};
-
-struct BinaryWalk {
-  std::unique_ptr<duckdb::RowWindow> window;
-  std::exception_ptr error;
-  bool ready = false;
 };
 
 class BinaryRanges {
@@ -178,49 +154,41 @@ class BinaryRanges {
 
   double Progress() const { return _file->Progress(); }
 
-  bool ReadRow(duckdb::idx_t offset, size_t columns, std::string& out) const {
-    const auto start = out.size();
-    size_t want = 64 * 1024;
-    while (true) {
-      out.resize(start + want);
-      const auto got =
-        _file->Rows().ReadFully(out.data() + start, want, offset);
-      const std::string_view bytes{out.data() + start, got};
-      size_t at = 0;
-      const auto need = [&](size_t n) { return at + n <= bytes.size(); };
-      bool complete = false;
-      if (need(sizeof(int16_t)) &&
-          static_cast<size_t>(static_cast<int16_t>(
-            absl::big_endian::Load16(bytes.data()))) == columns) {
-        at = sizeof(int16_t);
-        complete = true;
-        for (size_t column = 0; column < columns && complete; ++column) {
-          if (!need(sizeof(int32_t))) {
-            complete = false;
-            break;
-          }
-          const auto length =
-            static_cast<int32_t>(absl::big_endian::Load32(bytes.data() + at));
-          at += sizeof(int32_t);
-          if (length > 0) {
-            complete = need(static_cast<size_t>(length));
-            at += static_cast<size_t>(length);
-          }
-        }
-      }
-      if (complete) {
-        out.resize(start + at);
-        return true;
-      }
-      if (got < want) {
-        out.resize(start);
-        return false;
-      }
-      want *= 2;
-    }
+  std::unique_ptr<duckdb::RowLookup> Lookup() const {
+    return std::make_unique<duckdb::RowLookup>(*_ranges);
   }
 
-  ~BinaryRanges() { _walker.CancelAndDrain(); }
+  bool ReadRow(duckdb::RowLookup& lookup, duckdb::idx_t offset, size_t columns,
+               std::string& out) const {
+    if (offset < _start) {
+      return false;
+    }
+    const auto found = lookup.Find(offset, offset, kLookupBytes);
+    if (!found.IsValid()) {
+      return false;
+    }
+    const auto base = found.GetIndex();
+    auto stop = pg::BinaryStop::More;
+    size_t end = 0;
+    lookup.ReadUntil(kLookupBytes, [&]() -> duckdb::optional_idx {
+      end = 0;
+      stop = pg::StepBinaryRow({lookup.At(base), lookup.End() - base}, end,
+                               columns, {});
+      if (stop == pg::BinaryStop::More) {
+        return {};
+      }
+      return base + end;
+    });
+    if (stop == pg::BinaryStop::Row) {
+      out.append(lookup.At(base), end);
+      return true;
+    }
+    const std::string_view bytes{lookup.At(base), lookup.End() - base};
+    if (auto error = pg::BinaryStopError(stop, bytes, 0, columns)) {
+      std::rethrow_exception(error);
+    }
+    return false;
+  }
 
   bool Claim(BinaryRangeScan& scan) {
     duckdb::idx_t range;
@@ -245,26 +213,49 @@ class BinaryRanges {
     if (_ranges->Intake()) {
       return NextPiece(scan, range);
     }
-    size_t exact = kNoPos;
-    size_t end = kNoPos;
-    try {
-      ScheduleWalks(range);
-      size_t guess = kNoPos;
-      exact = Take(range, scan, guess, end);
-      if (exact != kNoPos && (exact != guess || end == kNoPos)) {
-        bool stopped = false;
-        end = Walk(*scan.window, exact, _ranges->RangeEnd(range), &scan.error,
-                   &stopped);
-        Exact(range, end, stopped);
+    auto& window = Window(scan);
+    const auto begin = _ranges->RangeBegin(range);
+    const auto limit = _ranges->RangeEnd(range);
+    const auto count = _ranges->RangeCount();
+    window.Start(begin, true);
+    Ensure(window, begin, limit + kProbeBytes);
+    if (range != 0) {
+      _chain.Computing(range, true);
+      absl::Cleanup computed = [&] { _chain.Computing(range, false); };
+      if (const auto guess = Guess(window, begin, limit); guess != kNoPos) {
+        if (const auto walked = Walk(window, guess, limit, nullptr);
+            walked != kNoPos) {
+          _chain.Publish(range, 0, {guess, walked, true}, count);
+        }
       }
-    } catch (...) {
-      Fail();
-      throw;
     }
-    if (exact != kNoPos && end > exact) {
-      const auto& bytes = *scan.window->bytes;
-      scan.batch.offset = exact;
-      scan.batch.AddView({bytes.data + (exact - bytes.offset), end - exact});
+    const auto start = _chain.StartState(
+      range, count, [&](duckdb::idx_t missing, const BinaryStart& from) {
+        duckdb::RowWindow other{*_ranges};
+        other.Start(_ranges->RangeBegin(missing), true);
+        std::exception_ptr ignored;
+        size_t stop = 0;
+        return Exact(other, missing, from, ignored, stop);
+      });
+    if (start.offset == kNoPos) {
+      return true;
+    }
+    auto end = kNoPos;
+    if (const auto entry = _chain.Entry(range, 0);
+        entry.computed && entry.begin == start.offset && entry.end != kNoPos) {
+      end = entry.end;
+      Ensure(window, begin, end);
+    } else {
+      _chain.Computing(range, true);
+      absl::Cleanup computed = [&] { _chain.Computing(range, false); };
+      _chain.Publish(range, 0, Exact(window, range, start, scan.error, end),
+                     count, true);
+    }
+    if (end > start.offset) {
+      const auto& bytes = *window.bytes;
+      scan.batch.offset = start.offset;
+      scan.batch.AddView(
+        {bytes.data + (start.offset - bytes.offset), end - start.offset});
     }
     return true;
   }
@@ -370,7 +361,7 @@ class BinaryRanges {
       return true;
     }
     intake.Cut(window.read_to);
-    if (auto error = StopError(stop, view, at, left, _widths.size())) {
+    if (auto error = pg::BinaryStopError(stop, view, at, _widths.size())) {
       scan.error = std::move(error);
     }
     return true;
@@ -380,10 +371,7 @@ class BinaryRanges {
                std::unique_ptr<duckdb::ScanFile> file,
                std::span<const duckdb::LogicalType> types)
     : _file{std::move(file)},
-      _allocator{duckdb::BufferAllocator::Get(context)},
-      _walker{context},
-      _ahead_limit{duckdb::TaskScheduler::QueryThreads(context) *
-                   kWalkAheadBytesPerThread} {
+      _allocator{duckdb::BufferAllocator::Get(context)} {
     _widths.reserve(types.size());
     for (const auto& type : types) {
       _widths.push_back(BinaryWidth(type));
@@ -419,12 +407,8 @@ class BinaryRanges {
     _ranges = std::make_unique<duckdb::RowRanges>(
       duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
       range_bytes, true);
-    const auto count = std::max<duckdb::idx_t>(_ranges->RangeCount(), 1);
-    _walks = std::vector<BinaryWalk>(count);
-    _guess.assign(count, kNoPos);
-    _walked.assign(count, kNoPos);
-    _exact.assign(count + 1, kNoPos);
-    _exact[0] = _start;
+    _chain.Assign(std::max<duckdb::idx_t>(_ranges->RangeCount(), 1),
+                  BinaryStart{_start});
   }
 
   void Ensure(duckdb::RowWindow& window, size_t keep, size_t to) {
@@ -439,96 +423,25 @@ class BinaryRanges {
     }
   }
 
-  void WalkAhead(duckdb::idx_t range) {
-    auto window = std::make_unique<duckdb::RowWindow>(*_ranges);
-    size_t guess = kNoPos;
-    size_t walked = kNoPos;
-    std::exception_ptr error;
-    try {
-      const auto begin = _ranges->RangeBegin(range);
-      const auto limit = _ranges->RangeEnd(range);
-      window->Start(begin, true);
-      Ensure(*window, begin, limit + kProbeBytes);
-      guess = range == 0 ? _start : Guess(*window, begin, limit);
-      walked = guess == kNoPos ? kNoPos : Walk(*window, guess, limit, nullptr);
-    } catch (...) {
-      error = std::current_exception();
+  duckdb::RowWindow& Window(BinaryRangeScan& scan) {
+    if (!scan.window) {
+      scan.window = std::make_unique<duckdb::RowWindow>(*_ranges);
     }
-    absl::MutexLock lock{&_lock};
-    auto& walk = _walks[range];
-    walk.window = std::move(window);
-    walk.error = std::move(error);
-    walk.ready = true;
-    if (!walk.error) {
-      _guess[range] = guess;
-      _walked[range] = walked;
-      Advance();
-    }
+    return *scan.window;
   }
 
-  void ScheduleWalks(duckdb::idx_t claimed) {
-    duckdb::idx_t from;
-    duckdb::idx_t to;
-    {
-      absl::MutexLock lock{&_lock};
-      from = _scheduled;
-      while (_scheduled < _walks.size() &&
-             (_scheduled <= claimed || _ahead < _ahead_limit)) {
-        _ahead += RangeSize(_scheduled++);
-      }
-      to = _scheduled;
+  BinaryEntry Exact(duckdb::RowWindow& window, duckdb::idx_t range,
+                    const BinaryStart& from, std::exception_ptr& error,
+                    size_t& stop) {
+    if (from.offset == kNoPos) {
+      return {kNoPos, kNoPos, true};
     }
-    for (auto range = from; range < to; ++range) {
-      _walker.ScheduleTask([this, range] { WalkAhead(range); },
-                           "binary copy walk");
-    }
-  }
-
-  size_t Take(duckdb::idx_t range, BinaryRangeScan& scan, size_t& guess,
-              size_t& walked) {
-    const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
-      const auto& walk = _walks[range];
-      return _failed || (walk.ready && (walk.error || _resolved >= range));
-    };
-    duckdb::shared_ptr<duckdb::Task> task;
-    while (true) {
-      {
-        absl::MutexLock lock{&_lock};
-        if (ready()) {
-          return Taken(range, scan, guess, walked);
-        }
-      }
-      if (!_walker.GetTask(task)) {
-        break;
-      }
-      task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
-      task.reset();
-    }
-    duckdb::TaskScheduler::BlockingScope blocking;
-    absl::MutexLock lock{&_lock};
-    _lock.Await(absl::Condition(&ready));
-    return Taken(range, scan, guess, walked);
-  }
-
-  size_t Taken(duckdb::idx_t range, BinaryRangeScan& scan, size_t& guess,
-               size_t& walked) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
-    auto& walk = _walks[range];
-    if (walk.error) {
-      _failed = true;
-      std::rethrow_exception(walk.error);
-    }
-    if (!walk.ready || _resolved < range) {
-      return kNoPos;
-    }
-    _ahead -= RangeSize(range);
-    scan.window = std::move(walk.window);
-    guess = _guess[range];
-    walked = _walked[range];
-    return _exact[range];
-  }
-
-  duckdb::idx_t RangeSize(duckdb::idx_t range) const {
-    return _ranges->RangeEnd(range) - _ranges->RangeBegin(range);
+    const auto limit = _ranges->RangeEnd(range);
+    Ensure(window, window.bytes ? window.bytes->offset : from.offset,
+           std::max(from.offset, limit) + kProbeBytes);
+    bool stopped = false;
+    stop = Walk(window, from.offset, limit, &error, &stopped);
+    return {from.offset, stopped ? kNoPos : stop, true};
   }
 
   size_t Guess(duckdb::RowWindow& window, size_t begin, size_t limit) {
@@ -560,54 +473,20 @@ class BinaryRanges {
         return kNoPos;
       }
       *stopped = true;
-      if (auto stop_error =
-            StopError(stop, view, at, size - pos, _widths.size())) {
-        *error = std::move(stop_error);
+      if (stop == pg::BinaryStop::Trailer) {
+        Ensure(window, keep, pos + sizeof(int16_t) + 1);
       }
+      const auto& end_bytes = *window.bytes;
+      *error = pg::BinaryStopError(
+        stop, {end_bytes.data, window.read_to - end_bytes.offset},
+        pos - end_bytes.offset, _widths.size());
       break;
     }
     return pos;
   }
 
-  void Exact(duckdb::idx_t range, size_t end, bool stopped) {
-    absl::MutexLock lock{&_lock};
-    _guess[range] = _exact[range];
-    _walked[range] = end;
-    _stopped = _stopped || stopped;
-    Advance();
-  }
-
-  void Fail() {
-    absl::MutexLock lock{&_lock};
-    _failed = true;
-  }
-
-  void Advance() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
-    while (_resolved < _guess.size()) {
-      const auto range = _resolved;
-      if (_stopped && _exact[range] != kNoPos && _walked[range] != kNoPos &&
-          _guess[range] == _exact[range]) {
-        _exact[range + 1] = kNoPos;
-        ++_resolved;
-        continue;
-      }
-      if (_exact[range] == kNoPos) {
-        _exact[range + 1] = kNoPos;
-        ++_resolved;
-        continue;
-      }
-      if (_walked[range] == kNoPos || _guess[range] != _exact[range]) {
-        return;
-      }
-      _exact[range + 1] = _walked[range];
-      ++_resolved;
-    }
-  }
-
   std::unique_ptr<duckdb::ScanFile> _file;
   duckdb::Allocator& _allocator;
-  duckdb::TaskExecutor _walker;
-  const duckdb::idx_t _ahead_limit;
   std::unique_ptr<duckdb::RowRanges> _ranges;
   std::vector<int32_t> _widths;
   size_t _start = 0;
@@ -615,16 +494,7 @@ class BinaryRanges {
   bool _views = false;
   std::atomic_bool _trailer{false};
   std::atomic_bool _halted{false};
-  absl::Mutex _lock;
-  std::vector<BinaryWalk> _walks ABSL_GUARDED_BY(_lock);
-  duckdb::idx_t _scheduled ABSL_GUARDED_BY(_lock) = 0;
-  duckdb::idx_t _ahead ABSL_GUARDED_BY(_lock) = 0;
-  std::vector<size_t> _guess ABSL_GUARDED_BY(_lock);
-  std::vector<size_t> _walked ABSL_GUARDED_BY(_lock);
-  std::vector<size_t> _exact ABSL_GUARDED_BY(_lock);
-  duckdb::idx_t _resolved ABSL_GUARDED_BY(_lock) = 0;
-  bool _stopped ABSL_GUARDED_BY(_lock) = false;
-  bool _failed ABSL_GUARDED_BY(_lock) = false;
+  duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;
 };
 
 using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
@@ -702,6 +572,7 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   bool read = false;
   std::vector<duckdb::column_t> outputs;
   size_t row_number = formats::kNoColumn;
+  std::unique_ptr<duckdb::RowLookup> lookup;
   std::string lookup_bytes;
   std::vector<int64_t> lookup_starts;
   std::vector<duckdb::idx_t> lookup_index;
@@ -761,18 +632,7 @@ bool ClaimCopyFromRange(duckdb::ClientContext& context,
                      l.filters.Empty() ? nullptr : &l.filters, l.row_number);
   }
   l.read = false;
-  if (g.errors.Failed() || !g.ranges->Claim(l.scan)) {
-    return false;
-  }
-  if (g.ranges->Intake()) {
-    return true;
-  }
-  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
-  g.ranges->Read(l.scan);
-  std::move(fail).Cancel();
-  l.read = true;
-  l.parser->Start(l.scan.batch);
-  return true;
+  return !g.errors.Failed() && g.ranges->Claim(l.scan);
 }
 
 void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
@@ -799,6 +659,7 @@ void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   }
   duckdb::idx_t row = 0;
   while (parser.Active() && row < STANDARD_VECTOR_SIZE) {
+    const auto before = row;
     row = parser.Parse(output, row);
     if (parser.Failed()) {
       output.SetChildCardinality(0);
@@ -819,6 +680,8 @@ void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
         std::move(fail).Cancel();
         return;
       }
+    } else if (row == before) {
+      break;
     }
   }
   std::move(fail).Cancel();
@@ -835,13 +698,16 @@ void LookupCopyFrom(duckdb::ClientContext& context,
                      l.filters.Empty() ? nullptr : &l.filters, l.row_number);
   }
   l.filters.UseOrder(input.filter_order);
+  if (!l.lookup) {
+    l.lookup = g.ranges->Lookup();
+  }
   l.lookup_bytes.clear();
   l.lookup_starts.clear();
   l.lookup_index.clear();
   for (duckdb::idx_t i = 0; i < input.pk_lookups.size(); ++i) {
     const auto offset = input.pk_lookups[i];
     if (offset >= 0 &&
-        g.ranges->ReadRow(static_cast<duckdb::idx_t>(offset),
+        g.ranges->ReadRow(*l.lookup, static_cast<duckdb::idx_t>(offset),
                           g.target.types.size(), l.lookup_bytes)) {
       l.lookup_starts.push_back(offset);
       l.lookup_index.push_back(i);

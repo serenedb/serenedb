@@ -69,52 +69,10 @@ size_t BinaryCopyHeaderExtension(std::string_view header) {
   return static_cast<size_t>(ext);
 }
 
-BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos,
-                         std::span<const int32_t> widths) noexcept {
-  const char* const data = bytes.data();
-  const size_t size = bytes.size();
-  if (size - pos < sizeof(int16_t)) {
-    return BinaryStop::More;
-  }
-  const auto fields =
-    static_cast<int16_t>(absl::big_endian::Load16(data + pos));
-  if (fields < 0) {
-    return fields == kPgCopyTrailer ? BinaryStop::Trailer
-                                    : BinaryStop::NegativeCount;
-  }
-  if (!widths.empty() && static_cast<size_t>(fields) != widths.size()) {
-    return BinaryStop::Width;
-  }
-  auto at = pos + sizeof(int16_t);
-  for (int16_t field = 0; field < fields; ++field) {
-    if (size - at < sizeof(int32_t)) {
-      return BinaryStop::More;
-    }
-    const auto length =
-      static_cast<int32_t>(absl::big_endian::Load32(data + at));
-    at += sizeof(int32_t);
-    if (length == kPgCopyNull) {
-      continue;
-    }
-    if (length < 0) {
-      return BinaryStop::NegativeLength;
-    }
-    if (!widths.empty() && widths[field] >= 0 && length != widths[field]) {
-      return BinaryStop::Width;
-    }
-    if (size - at < static_cast<size_t>(length)) {
-      return BinaryStop::More;
-    }
-    at += static_cast<size_t>(length);
-  }
-  pos = at;
-  return BinaryStop::Row;
-}
-
 BinaryStop WalkBinaryRows(std::string_view bytes, size_t& pos,
                           size_t limit) noexcept {
   while (pos < limit) {
-    if (const auto stop = StepBinaryRow(bytes, pos, {});
+    if (const auto stop = StepBinaryRow(bytes, pos, 0, {});
         stop != BinaryStop::Row) {
       return stop;
     }
@@ -152,27 +110,80 @@ bool CopyBatchBuilder::Feed(std::string_view bytes, bool stable) {
   return AddRows(bytes, stable);
 }
 
+std::exception_ptr BinaryStopError(BinaryStop stop, std::string_view bytes,
+                                   size_t pos, size_t columns) {
+  const auto rest = bytes.size() - pos;
+  try {
+    switch (stop) {
+      case BinaryStop::Trailer:
+        if (rest != sizeof(int16_t)) {
+          ThrowCopyFormat("received copy data after EOF marker");
+        }
+        return nullptr;
+      case BinaryStop::NegativeCount:
+      case BinaryStop::FieldCount:
+        ThrowBinaryFieldCount(
+          static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos)),
+          columns);
+      case BinaryStop::NegativeLength:
+        ThrowCopyFormat("invalid field size");
+      case BinaryStop::More:
+        if (rest == 0) {
+          return nullptr;
+        }
+        if (rest >= sizeof(int16_t)) {
+          const auto fields =
+            static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos));
+          if (static_cast<size_t>(fields) != columns) {
+            ThrowBinaryFieldCount(fields, columns);
+          }
+        }
+        ThrowCopyFormat("unexpected EOF in COPY data");
+      case BinaryStop::Row:
+      case BinaryStop::Width:
+        return nullptr;
+    }
+  } catch (...) {
+    return std::current_exception();
+  }
+  return nullptr;
+}
+
 void CopyBatchBuilder::EndAt(std::string_view bytes, size_t pos,
                              BinaryStop stop) {
-  switch (stop) {
-    case BinaryStop::Trailer:
-      if (pos + sizeof(int16_t) != bytes.size()) {
-        ThrowCopyFormat("received copy data after EOF marker");
-      }
-      _partial.clear();
+  if (auto error = BinaryStopError(stop, bytes, pos, _expected_fields)) {
+    std::rethrow_exception(error);
+  }
+  if (stop == BinaryStop::Trailer) {
+    _partial.clear();
+    _open = false;
+    _ended = true;
+  }
+}
+
+size_t CopyBatchBuilder::FinishPartial(std::string_view bytes) {
+  size_t used = 0;
+  while (true) {
+    size_t end = 0;
+    size_t need = 0;
+    const auto stop =
+      StepBinaryRow(_partial, end, 0, {}, NoBinaryField{}, &need);
+    if (stop == BinaryStop::Row) {
+      Current().AddOwned(std::exchange(_partial, {}));
       _open = false;
-      _ended = true;
-      return;
-    case BinaryStop::NegativeCount:
-      ThrowBinaryFieldCount(
-        static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos)),
-        _expected_fields);
-    case BinaryStop::NegativeLength:
-      ThrowCopyFormat("invalid field size");
-    case BinaryStop::Row:
-    case BinaryStop::More:
-    case BinaryStop::Width:
-      return;
+      return used;
+    }
+    if (stop != BinaryStop::More) {
+      EndAt(_partial, 0, stop);
+      return used;
+    }
+    const auto take = std::min(need - _partial.size(), bytes.size() - used);
+    _partial.reserve(need + message::kChunkPadding);
+    _partial.append(bytes.substr(used, take));
+    used += take;
+    if (_partial.size() < need) {
+      return used;
+    }
   }
 }
 
@@ -185,21 +196,13 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
   }
   size_t pos = 0;
   if (_open) {
-    const size_t had = _partial.size();
-    _partial.append(bytes);
-    size_t end = 0;
-    const auto stop = StepBinaryRow(_partial, end, {});
-    if (stop == BinaryStop::More) {
+    pos = FinishPartial(bytes);
+    if (_open || _ended) {
+      if (_ended && pos != bytes.size()) {
+        ThrowCopyFormat("received copy data after EOF marker");
+      }
       return false;
     }
-    if (stop != BinaryStop::Row) {
-      EndAt(_partial, 0, stop);
-      return false;
-    }
-    pos = end - had;
-    _partial.resize(end);
-    Current().AddOwned(std::exchange(_partial, {}));
-    _open = false;
   }
   const size_t from = pos;
   const auto stop = WalkBinaryRows(bytes, pos, bytes.size());
@@ -220,14 +223,8 @@ void CopyBatchBuilder::Finish() {
   if (_format != CopyBatchFormat::Binary || !_open) {
     return;
   }
-  if (_partial.size() >= sizeof(int16_t)) {
-    const auto fields =
-      static_cast<int16_t>(absl::big_endian::Load16(_partial.data()));
-    if (static_cast<size_t>(fields) != _expected_fields) {
-      ThrowBinaryFieldCount(fields, _expected_fields);
-    }
-  }
-  ThrowCopyFormat("unexpected EOF in COPY data");
+  std::rethrow_exception(
+    BinaryStopError(BinaryStop::More, _partial, 0, _expected_fields));
 }
 
 }  // namespace sdb::pg

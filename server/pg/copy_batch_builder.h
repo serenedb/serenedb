@@ -20,14 +20,18 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "pg/copy_binary.h"
 #include "pg/copy_in_batches.h"
 
 namespace sdb::pg {
@@ -38,14 +42,72 @@ enum class BinaryStop : uint8_t {
   Trailer,
   NegativeCount,
   NegativeLength,
+  FieldCount,
   Width,
 };
 
-BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos,
-                         std::span<const int32_t> widths) noexcept;
+struct NoBinaryField {
+  void operator()(size_t, std::string_view) const noexcept {}
+};
+
+template<typename Field = NoBinaryField>
+BinaryStop StepBinaryRow(std::string_view bytes, size_t& pos, size_t columns,
+                         std::span<const int32_t> widths, Field&& field = {},
+                         size_t* need = nullptr) noexcept {
+  const char* const data = bytes.data();
+  const size_t size = bytes.size();
+  const auto more = [&](size_t want) {
+    if (need) {
+      *need = want;
+    }
+    return BinaryStop::More;
+  };
+  if (size - pos < sizeof(int16_t)) {
+    return more(pos + sizeof(int16_t));
+  }
+  const auto fields =
+    static_cast<int16_t>(absl::big_endian::Load16(data + pos));
+  if (fields < 0) {
+    return fields == kPgCopyTrailer ? BinaryStop::Trailer
+                                    : BinaryStop::NegativeCount;
+  }
+  if (columns != 0 && static_cast<size_t>(fields) != columns) {
+    return widths.empty() ? BinaryStop::FieldCount : BinaryStop::Width;
+  }
+  auto at = pos + sizeof(int16_t);
+  for (int16_t column = 0; column < fields; ++column) {
+    if (size - at < sizeof(int32_t)) {
+      return more(at + sizeof(int32_t));
+    }
+    const auto length =
+      static_cast<int32_t>(absl::big_endian::Load32(data + at));
+    at += sizeof(int32_t);
+    if (length == kPgCopyNull) {
+      field(static_cast<size_t>(column), std::string_view{});
+      continue;
+    }
+    if (length < 0) {
+      return BinaryStop::NegativeLength;
+    }
+    if (!widths.empty() && widths[column] >= 0 && length != widths[column]) {
+      return BinaryStop::Width;
+    }
+    if (size - at < static_cast<size_t>(length)) {
+      return more(at + static_cast<size_t>(length));
+    }
+    field(static_cast<size_t>(column),
+          std::string_view{data + at, static_cast<size_t>(length)});
+    at += static_cast<size_t>(length);
+  }
+  pos = at;
+  return BinaryStop::Row;
+}
 
 BinaryStop WalkBinaryRows(std::string_view bytes, size_t& pos,
                           size_t limit) noexcept;
+
+std::exception_ptr BinaryStopError(BinaryStop stop, std::string_view bytes,
+                                   size_t pos, size_t columns);
 
 size_t BinaryCopyHeaderExtension(std::string_view header);
 
@@ -79,6 +141,7 @@ class CopyBatchBuilder {
   bool Full() const noexcept { return _batch && _batch->bytes >= _target; }
   CopyBatch& Current();
   bool FeedBinary(std::string_view bytes, bool stable);
+  size_t FinishPartial(std::string_view bytes);
   void EndAt(std::string_view bytes, size_t pos, BinaryStop stop);
 
   const CopyBatchFormat _format;

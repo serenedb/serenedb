@@ -31,7 +31,7 @@ relation	objsubid	privtype	initprivs
 pg_authid	0	i	{postgres=arwdDxtm/postgres}
 pg_class	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
 pg_tables	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
-sdb_flags	0	i	{postgres=arwdDxtm/postgres,=r/postgres}
+sdb_flags	0	i	{postgres=arwdDxtm/postgres}
 
 
 query

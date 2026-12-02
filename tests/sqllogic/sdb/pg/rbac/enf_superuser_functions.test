@@ -194,6 +194,20 @@ db error: ERROR: permission denied for function enable_logging
 
 connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
+SELECT write_log('esf forged line', scope := 'database', level := 'warning');
+----
+db error: ERROR: permission denied for function write_log
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
+SELECT count(*) FROM sdb_flags;
+----
+db error: ERROR: permission denied for table sdb_flags
+
+
+connection c_ved user=esf_vedernikoff password=esf_pw
+statement error
 CALL dbgen(sf = 0);
 ----
 db error: ERROR: permission denied for function dbgen

@@ -339,6 +339,7 @@ class ColumnReader {
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
+      std::unique_ptr<codecs::SharedScanState> shared_state;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);

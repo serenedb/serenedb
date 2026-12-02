@@ -59,6 +59,81 @@ class Table {
       });
   }
 
+  uint32_t Size() const noexcept { return _count; }
+  uint32_t Length(uint64_t id) const noexcept { return _tokens[id] >> 24; }
+
+  std::string_view Token(uint64_t id) const noexcept {
+    const auto token = _tokens[id];
+    return {_bytes.data() + (token & 0xFFFFFF), token >> 24};
+  }
+
+  uint32_t CodeAt(const uint8_t* stream, uint64_t t) const noexcept {
+    if (_bits == 16) {
+      uint16_t code;
+      std::memcpy(&code, stream + 2 * t, sizeof(code));
+      return code;
+    }
+    const auto bit = t * _bits;
+    uint32_t word = 0;
+    std::memcpy(&word, stream + bit / 8, 3);
+    return (word >> (bit % 8)) & _mask;
+  }
+
+  uint64_t DecodeIds(std::span<const uint64_t> ids, char* out) const {
+    const auto* tokens = _tokens.data();
+    const auto* bytes = _bytes.data();
+    uint64_t off = 0;
+    for (const auto id : ids) {
+      if (id >= _count) [[unlikely]] {
+        Corrupted();
+      }
+      const auto token = tokens[id];
+      std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
+      off += token >> 24;
+    }
+    return off;
+  }
+
+  void DecodeEntries(const uint8_t* stream, std::span<const uint64_t> ends,
+                     char* out, uint64_t* offsets) const {
+    const auto* tokens = _tokens.data();
+    const auto* bytes = _bytes.data();
+    const uint64_t bits = _bits;
+    uint64_t off = 0;
+    offsets[0] = 0;
+    if (bits == 16) {
+      for (size_t e = 1; e < ends.size(); ++e) {
+        for (auto t = ends[e - 1]; t < ends[e]; ++t) {
+          uint16_t code;
+          std::memcpy(&code, stream + 2 * t, sizeof(code));
+          if (code >= _count) [[unlikely]] {
+            Corrupted();
+          }
+          const auto token = tokens[code];
+          std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
+          off += token >> 24;
+        }
+        offsets[e] = off;
+      }
+      return;
+    }
+    for (size_t e = 1; e < ends.size(); ++e) {
+      for (auto t = ends[e - 1]; t < ends[e]; ++t) {
+        const auto bit = t * bits;
+        uint32_t word = 0;
+        std::memcpy(&word, stream + bit / 8, 3);
+        const auto code = (word >> (bit % 8)) & _mask;
+        if (code >= _count) [[unlikely]] {
+          Corrupted();
+        }
+        const auto token = tokens[code];
+        std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
+        off += token >> 24;
+      }
+      offsets[e] = off;
+    }
+  }
+
  private:
   template<bool kTail>
   uint64_t Copy(const uint8_t* stream, uint64_t first, uint64_t count,
@@ -131,7 +206,8 @@ class Codec {
  public:
   Codec();
 
-  void Train(std::span<const duckdb::string_t> entries, uint64_t raw);
+  void Train(std::span<const duckdb::string_t> entries, uint64_t raw,
+             uint8_t bits = kDictionaryBits);
 
   void Encode(std::span<const duckdb::string_t> entries,
               std::span<uint16_t> codes, std::span<uint32_t> counts) const;

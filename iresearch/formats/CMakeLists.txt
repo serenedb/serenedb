@@ -11,6 +11,11 @@ target_sources(
         column/codecs/numeric/alp.cpp
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
+        column/codecs/preset/ints.cpp
+        column/codecs/preset/leaves.cpp
+        column/codecs/preset/numbers.cpp
+        column/codecs/preset/rlz.cpp
+        column/codecs/preset/text.cpp
         column/codecs/registry.cpp
         column/codecs/text/fsst_front.cpp
         column/codecs/text/fsst_plus.cpp

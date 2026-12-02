@@ -241,6 +241,7 @@ void ColFilterChain::FinishBind() {
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
   for (auto& c : _cols) {
+    c.scan.st.values_unused = c.output_slots.empty();
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
@@ -279,7 +280,8 @@ void ColFilterChain::FinishBind() {
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
+        c.null_check == NullCheckKind::None &&
+        c.reader->Type().InternalType() != duckdb::PhysicalType::VARCHAR) {
       _dense = executor.get();
     }
   }
@@ -764,6 +766,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
     f.scan.st.dynamic_filter = f.is_dynamic;
+    f.scan.st.values_unused = f.output_slots.empty();
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);

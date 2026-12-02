@@ -1,0 +1,311 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+#include <duckdb/common/types/vector.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/common/vector/unified_vector_format.hpp>
+#include <duckdb/planner/filter/zonemap_checker.hpp>
+#include <duckdb/planner/table_filter_state.hpp>
+#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <limits>
+#include <memory>
+#include <type_traits>
+#include <vector>
+
+#include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/preset/preset.hpp"
+
+namespace irs::codecs {
+namespace {
+
+using duckdb::idx_t;
+
+const preset::AutoParams& ParamsOf(duckdb::CompressionType type) {
+  static const preset::AutoParams kSpeed{
+    1.0, 10.0, {256, 1024, 4096}, false, true, 0.0005};
+  static const preset::AutoParams kSize{0.0, 1.0, {256, 1024, 4096}};
+  return type == duckdb::CompressionType::COMPRESSION_BEST_SIZE ? kSize
+                                                                : kSpeed;
+}
+
+struct NumberMemo final : State {
+  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
+  preset::AutoMemo memo;
+  preset::AutoScratch scratch;
+};
+
+NumberMemo& MemoOf(const Codec& codec, ColumnDataCheckpointData& data) {
+  auto* memo = dynamic_cast<NumberMemo*>(data.tuning.model.get());
+  if (memo == nullptr || memo->type != codec.type) {
+    auto fresh = std::make_shared<NumberMemo>();
+    fresh->type = codec.type;
+    memo = fresh.get();
+    data.tuning.model = std::move(fresh);
+  }
+  return *memo;
+}
+
+template<typename T>
+bool CompressPreset(const Codec& codec, ColumnDataCheckpointData& data) {
+  std::vector<int64_t> values;
+  values.reserve(data.rows.count);
+  auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
+  int64_t last = 0;
+  for (const auto& chunk : data.rows.chunks) {
+    duckdb::UnifiedVectorFormat format;
+    chunk.data.ToUnifiedFormat(format);
+    const auto* source = duckdb::UnifiedVectorFormat::GetData<T>(format);
+    for (idx_t i = 0; i < chunk.count; ++i) {
+      const auto idx = format.sel->get_index(i);
+      if (!format.validity.RowIsValid(idx)) {
+        stats.SetHasNullFast();
+        values.push_back(last);
+        continue;
+      }
+      const auto value = source[idx];
+      stats.SetHasNoNullFast();
+      stats.UpdateNumericStats<T>(value);
+      last = static_cast<int64_t>(value);
+      values.push_back(last);
+    }
+  }
+  std::string bytes;
+  auto& memo = MemoOf(codec, data);
+  memo.scratch.plans.clear();
+  preset::EncodeIntsAuto(values, ParamsOf(codec.type), memo.scratch, bytes,
+                         nullptr, &memo.memo);
+  data.flush(codec, std::move(stats), values.size(), bytes, {});
+  return true;
+}
+
+template<typename T>
+constexpr CompressionFunction kCompress{
+  .compress = CompressPreset<T>,
+};
+
+struct NumberScan final : SegmentScanState {
+  explicit NumberScan(duckdb::BufferHandle handle_p, uint64_t rows)
+    : handle{std::move(handle_p)} {
+    reader.Open(handle.Ptr(), rows);
+  }
+
+  duckdb::BufferHandle handle;
+  preset::IntReader reader;
+  std::vector<int64_t> wide;
+  duckdb::unique_ptr<duckdb::BaseStatistics> bounds;
+};
+
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
+  return std::make_unique<NumberScan>(segment.Pin(), segment.count);
+}
+
+template<typename T>
+void ReadRows(NumberScan& scan, uint64_t start, idx_t count, T* out) {
+  if constexpr (sizeof(T) == sizeof(int64_t)) {
+    scan.reader.Read(start, {reinterpret_cast<int64_t*>(out), count});
+  } else {
+    scan.wide.resize(count);
+    scan.reader.Read(start, scan.wide);
+    for (idx_t i = 0; i < count; ++i) {
+      out[i] = static_cast<T>(scan.wide[i]);
+    }
+  }
+}
+
+template<typename T>
+void Scan(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
+          duckdb::Vector& result, idx_t result_offset,
+          duckdb::ScanVectorType) {
+  ReadRows(state.scan_state->Cast<NumberScan>(), state.GetPositionInSegment(),
+           scan_count,
+           duckdb::FlatVector::GetDataMutable<T>(result) + result_offset);
+}
+
+template<typename T>
+void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
+            duckdb::Vector& result, idx_t result_offset,
+            const duckdb::SelectionVector& sel, idx_t sel_count,
+            duckdb::ScanVectorType) {
+  auto& scan = state.scan_state->Cast<NumberScan>();
+  const auto start = state.GetPositionInSegment();
+  auto* out = duckdb::FlatVector::GetDataMutable<T>(result) + result_offset;
+  if (sel_count * 16 < vector_count) {
+    for (idx_t i = 0; i < sel_count; ++i) {
+      out[i] = static_cast<T>(scan.reader.Get(start + sel.get_index(i)));
+    }
+    return;
+  }
+  scan.wide.resize(vector_count);
+  scan.reader.Read(start, scan.wide);
+  for (idx_t i = 0; i < sel_count; ++i) {
+    out[i] = static_cast<T>(scan.wide[sel.get_index(i)]);
+  }
+}
+
+template<typename T>
+duckdb::FilterPropagateResult Verdict(const ColumnSegment& segment,
+                                      NumberScan& scan, uint64_t start,
+                                      idx_t count,
+                                      duckdb::TableFilterState& filter_state) {
+  using enum duckdb::FilterPropagateResult;
+  if constexpr (std::is_same_v<T, uint64_t>) {
+    return NO_PRUNING_POSSIBLE;
+  } else {
+    const auto& checker =
+      *filter_state.Cast<duckdb::ExpressionFilterState>().zonemap_checker;
+    int64_t lo = 0;
+    int64_t hi = 0;
+    if (!checker.IsFullyCompiled() ||
+        !scan.reader.Bounds(start, count, lo, hi)) {
+      return NO_PRUNING_POSSIBLE;
+    }
+    if (!scan.bounds) {
+      scan.bounds =
+        duckdb::NumericStats::CreateEmpty(segment.stats.GetType()).ToUnique();
+      scan.bounds->SetHasNoNullFast();
+    }
+    constexpr auto kMin = static_cast<int64_t>(std::numeric_limits<T>::min());
+    constexpr auto kMax = static_cast<int64_t>(std::numeric_limits<T>::max());
+    duckdb::NumericStats::SetMin<T>(
+      *scan.bounds, static_cast<T>(std::clamp(lo, kMin, kMax)));
+    duckdb::NumericStats::SetMax<T>(
+      *scan.bounds, static_cast<T>(std::clamp(hi, kMin, kMax)));
+    return checker.Check(*scan.bounds, nullptr);
+  }
+}
+
+template<typename T>
+void Filter(const ColumnSegment& segment, ColumnScanState& state,
+            idx_t vector_count, duckdb::Vector& result,
+            duckdb::SelectionVector& sel, idx_t& sel_count,
+            const duckdb::TableFilter&, duckdb::TableFilterState& filter_state) {
+  using enum duckdb::FilterPropagateResult;
+  auto& scan = state.scan_state->Cast<NumberScan>();
+  const auto verdict = Verdict<T>(
+    segment, scan, state.GetPositionInSegment(), vector_count, filter_state);
+  if (verdict == FILTER_ALWAYS_FALSE || verdict == FILTER_FALSE_OR_NULL) {
+    sel_count = 0;
+    return;
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  Scan<T>(segment, state, vector_count, result, 0,
+          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+  if (verdict == FILTER_ALWAYS_TRUE) {
+    return;
+  }
+  FilterRows(sel, result, filter_state, vector_count, sel_count);
+}
+
+struct NumberFetch final : SegmentScanState {
+  NumberFetch(const duckdb::BufferHandle& handle, uint64_t rows) {
+    reader.Open(handle.Ptr(), rows);
+  }
+
+  preset::IntReader reader;
+  std::vector<uint32_t> sorted;
+  std::vector<int64_t> values;
+};
+
+template<typename T>
+void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
+               const idx_t* rows, idx_t count, duckdb::Vector& result,
+               const duckdb::SelectionVector& result_sel, idx_t result_offset) {
+  auto& fetch = state.GetOrCreateSegmentState<NumberFetch>([&] {
+    return std::make_unique<NumberFetch>(state.GetOrInsertHandle(segment),
+                                         segment.count);
+  });
+  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
+  const bool sorted = std::is_sorted(rows, rows + count);
+  if (count == 1 || !sorted) {
+    for (idx_t i = 0; i < count; ++i) {
+      data[result_offset + result_sel.get_index(i)] =
+        static_cast<T>(fetch.reader.Get(rows[i]));
+    }
+    return;
+  }
+  fetch.sorted.resize(count);
+  fetch.values.resize(count);
+  for (idx_t i = 0; i < count; ++i) {
+    fetch.sorted[i] = static_cast<uint32_t>(rows[i]);
+  }
+  fetch.reader.Gather(fetch.sorted, fetch.values);
+  for (idx_t i = 0; i < count; ++i) {
+    data[result_offset + result_sel.get_index(i)] =
+      static_cast<T>(fetch.values[i]);
+  }
+}
+
+template<typename T>
+constexpr DecompressionFunction kDecompression{
+  .init_scan = InitScan,
+  .scan = Scan<T>,
+  .select = Select<T>,
+  .filter = Filter<T>,
+  .fetch_rows = FetchRows<T>,
+};
+
+template<typename T, duckdb::CompressionType kType>
+constexpr Codec kNumbers{
+  .type = kType,
+  .compression = {&kCompress<T>, 1},
+  .decompression = kDecompression<T>,
+};
+
+template<duckdb::CompressionType kType>
+const Codec* NumbersOf(duckdb::PhysicalType physical) {
+  using duckdb::PhysicalType;
+  switch (physical) {
+    case PhysicalType::INT8:
+      return &kNumbers<int8_t, kType>;
+    case PhysicalType::INT16:
+      return &kNumbers<int16_t, kType>;
+    case PhysicalType::INT32:
+      return &kNumbers<int32_t, kType>;
+    case PhysicalType::INT64:
+      return &kNumbers<int64_t, kType>;
+    case PhysicalType::UINT8:
+      return &kNumbers<uint8_t, kType>;
+    case PhysicalType::UINT16:
+      return &kNumbers<uint16_t, kType>;
+    case PhysicalType::UINT32:
+      return &kNumbers<uint32_t, kType>;
+    case PhysicalType::UINT64:
+      return &kNumbers<uint64_t, kType>;
+    default:
+      return nullptr;
+  }
+}
+
+}  // namespace
+
+const Codec* PresetCodec(duckdb::CompressionType type,
+                         duckdb::PhysicalType physical) {
+  if (physical == duckdb::PhysicalType::VARCHAR) {
+    return PresetTextCodec(type);
+  }
+  return type == duckdb::CompressionType::COMPRESSION_BEST_SIZE
+           ? NumbersOf<duckdb::CompressionType::COMPRESSION_BEST_SIZE>(
+               physical)
+           : NumbersOf<duckdb::CompressionType::COMPRESSION_BEST_SPEED>(
+               physical);
+}
+
+}  // namespace irs::codecs

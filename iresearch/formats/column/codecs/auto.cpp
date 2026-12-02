@@ -206,9 +206,9 @@ constexpr CodecSet kAlwaysAsked =
     .set(std::to_underlying(COMPRESSION_COL_DELTA));
 
 constexpr duckdb::CompressionType kNamedOnly[] = {
-  COMPRESSION_COL_DELTA,
-  COMPRESSION_COL_DELTA_LZ4,
-  COMPRESSION_COL_DELTA_ZSTD,
+  COMPRESSION_COL_DELTA,      COMPRESSION_COL_DELTA_LZ4,
+  COMPRESSION_COL_DELTA_ZSTD, COMPRESSION_BEST_SPEED,
+  COMPRESSION_BEST_SIZE,
 };
 
 static_assert([] {

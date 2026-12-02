@@ -308,8 +308,6 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   auto& ctx = WriteCtx();
   bool flushed = false;
   bool needs_validity = false;
-  std::string shared;
-  SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
                          duckdb::BaseStatistics stats, uint64_t block_rows,
                          std::string_view bytes,
@@ -318,13 +316,15 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     needs_validity =
       needs_validity || codec.decompression.validity ==
                           codecs::CompressionValidity::RequiresValidity;
-    if (!shared_bytes.empty() && shared != shared_bytes) {
-      staged = {AppendAligned(ctx.Out(), shared_bytes), shared_bytes.size()};
-      shared = shared_bytes;
+    if (!shared_bytes.empty() && tuning.shared != shared_bytes) {
+      tuning.shared_offset = AppendAligned(ctx.Out(), shared_bytes);
+      tuning.shared = shared_bytes;
     }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
-                 shared_bytes.empty() ? SharedBlock{} : staged, ctx.Out(),
-                 sink);
+                 shared_bytes.empty()
+                   ? SharedBlock{}
+                   : SharedBlock{tuning.shared_offset, shared_bytes.size()},
+                 ctx.Out(), sink);
   };
   codecs::ColumnDataCheckpointData data{
     .type = type,

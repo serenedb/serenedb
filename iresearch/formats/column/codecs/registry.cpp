@@ -73,6 +73,9 @@ const Codec* GetCodec(duckdb::CompressionType type, PhysicalType physical) {
       return ConstantCodec(physical);
     case COMPRESSION_EMPTY:
       return EmptyCodec(physical);
+    case COMPRESSION_BEST_SPEED:
+    case COMPRESSION_BEST_SIZE:
+      return PresetCodec(type, physical);
     default:
       break;
   }

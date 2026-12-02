@@ -111,6 +111,10 @@ struct Sparse {
     return lo;
   }
 
+  uint32_t LowerBound(uint64_t key) const noexcept {
+    return key == 0 ? 0 : UpTo(key - 1);
+  }
+
   uint32_t Find(uint64_t key) const noexcept {
     const uint32_t up_to = UpTo(key);
     return up_to != 0 && KeyAt(up_to - 1) == key ? up_to - 1 : count;
@@ -178,7 +182,13 @@ class RecordDecoder {
     }
     _i = i;
     _multi = _view.MultiRank(i);
+    _stream = _view.StreamRank(_multi);
+    _big = kUnranked;
+    _pair = kUnranked;
     Decode(meta);
+    if (_was_multi && _view.Stream(_multi) != _was_stream) [[unlikely]] {
+      Corrupted("posting record");
+    }
   }
 
   void Next(PostingMeta& meta) {
@@ -186,6 +196,7 @@ class RecordDecoder {
       Corrupted("posting record");
     }
     _multi += uint32_t{_was_multi};
+    _stream += uint32_t{_was_stream};
     ++_i;
     Decode(meta);
   }
@@ -219,10 +230,23 @@ class RecordDecoder {
   }
 
  private:
+  static constexpr uint32_t kUnranked = std::numeric_limits<uint32_t>::max();
+
+  uint32_t Take(const Sparse& sparse, uint32_t& at) {
+    if (at == kUnranked) {
+      at = sparse.LowerBound(_multi);
+    }
+    if (at >= sparse.count || sparse.KeyAt(at) != _multi) [[unlikely]] {
+      Corrupted("posting record");
+    }
+    return at++;
+  }
+
   void Decode(PostingMeta& meta) {
     const auto& view = _view;
     meta.clear();
     _was_multi = view.Multi(_i);
+    _was_stream = false;
     meta.first = static_cast<doc_id_t>(view.first_base + view.firsts.At(_i));
     if (!_was_multi) {
       meta.docs_count = 1;
@@ -242,29 +266,21 @@ class RecordDecoder {
       meta.freq = meta.docs_count + static_cast<uint32_t>(view.excess.At(_i));
     }
     const auto shape = ShapeOf(meta);
-    if (view.Stream(_multi) != (shape == PostingShape::Stream)) [[unlikely]] {
-      Corrupted("posting record");
-    }
     if (shape == PostingShape::Stream) {
-      meta.doc_start =
-        view.start_base + view.starts.At(view.StreamRank(_multi));
+      if (_stream >= view.streams) [[unlikely]] {
+        Corrupted("posting record");
+      }
+      _was_stream = true;
+      meta.doc_start = view.start_base + view.starts.At(_stream);
       if (meta.docs_count > doc_limits::kBlockSize) {
-        const uint32_t j = view.big.Find(_multi);
-        if (j == view.big.count) [[unlikely]] {
-          Corrupted("posting record");
-        }
-        meta.index = static_cast<uint32_t>(view.big.values[0].At(j));
+        meta.index =
+          static_cast<uint32_t>(view.big.values[0].At(Take(view.big, _big)));
       }
     } else if (shape == PostingShape::Pair) {
-      if (meta.freq > 2) {
-        const uint32_t j = view.pair_freqs.Find(_multi);
-        if (j == view.pair_freqs.count) [[unlikely]] {
-          Corrupted("posting record");
-        }
-        meta.index = 1 + static_cast<uint32_t>(view.pair_freqs.values[0].At(j));
-      } else {
-        meta.index = meta.freq / 2;
-      }
+      meta.index = meta.freq > 2
+                     ? 1 + static_cast<uint32_t>(view.pair_freqs.values[0].At(
+                             Take(view.pair_freqs, _pair)))
+                     : meta.freq / 2;
     }
   }
 
@@ -272,7 +288,11 @@ class RecordDecoder {
   RunView _view;
   uint32_t _i = 0;
   uint32_t _multi = 0;
+  uint32_t _stream = 0;
+  uint32_t _big = kUnranked;
+  uint32_t _pair = kUnranked;
   bool _was_multi = false;
+  bool _was_stream = false;
 };
 
 class RecordRun {

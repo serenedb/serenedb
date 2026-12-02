@@ -356,11 +356,8 @@ void BooleanBuilder::Order(BooleanQuery::PreparedBucket& bucket,
       return ascending ? lhs.docs_count < rhs.docs_count
                        : lhs.docs_count > rhs.docs_count;
     }
-    if (lhs.doc_start != rhs.doc_start) {
-      return ascending ? lhs.doc_start < rhs.doc_start
-                       : lhs.doc_start > rhs.doc_start;
-    }
-    return ascending ? lhs.first < rhs.first : lhs.first > rhs.first;
+    return ascending ? lhs.doc_start < rhs.doc_start
+                     : lhs.doc_start > rhs.doc_start;
   });
   absl::c_sort(bucket.filters, [=](const auto& l, const auto& r) {
     return ascending ? l->EstimateMax() < r->EstimateMax()

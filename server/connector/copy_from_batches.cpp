@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstring>
 #include <duckdb/common/allocator.hpp>
+#include <duckdb/common/multi_file/table_function_multi_file.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_buffer_manager.hpp>
 #include <duckdb/execution/operator/csv_scanner/csv_reader_options.hpp>
 #include <duckdb/formats/copy_from.hpp>
@@ -221,10 +222,6 @@ class BinaryRanges {
   void Finish(duckdb::idx_t range) { _ranges->Finish(range); }
 
   void FailIntake() { _ranges->FailIntake(); }
-
-  bool Live() const { return _ranges->stream && _file->Rows().Live(); }
-
-  bool Park(duckdb::TableFunctionInput& input) { return _ranges->Park(input); }
 
  private:
   bool NextViews(BinaryRangeScan& scan, duckdb::idx_t range) {
@@ -636,96 +633,79 @@ class CopyErrors {
 struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
   CopyFromGlobalState(duckdb::ClientContext& context,
                       std::unique_ptr<BinaryRanges> ranges_p,
-                      pg::CopyInTarget target, bool ordered)
+                      pg::CopyInTarget target)
     : target{std::move(target)},
-      ordered{ordered},
       max_threads{duckdb::TaskScheduler::QueryThreads(context)},
       ranges{std::move(ranges_p)} {}
 
   duckdb::idx_t MaxThreads() const final { return max_threads; }
 
   pg::CopyInTarget target;
-  bool ordered;
   duckdb::idx_t max_threads;
   CopyErrors errors{target};
   std::unique_ptr<BinaryRanges> ranges;
 };
 
 struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
+  std::vector<duckdb::column_t> outputs;
   duckdb::PushedFilters filters;
   std::optional<formats::BinaryCopyDecoder> parser;
-  duckdb::idx_t batch_index = 0;
-  std::optional<BinaryRangeScan> scan;
+  BinaryRangeScan scan;
 };
-
-duckdb::OperatorPartitionData CopyFromPartitionData(
-  duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
-  if (input.partition_info.RequiresPartitionColumns()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("COPY FROM: partition columns are not supported"));
-  }
-  return duckdb::OperatorPartitionData{
-    input.local_state->Cast<CopyFromLocalState>().batch_index};
-}
 
 }  // namespace
 
-bool BindCopyFrom(duckdb::ClientContext& context,
-                  duckdb::CopyFromFunctionBindInput& input) {
-  const bool ordered = duckdb::CopyFromKeepsOrder(context, input.info);
-  if (ordered) {
-    input.tf.get_partition_data = CopyFromPartitionData;
-  } else {
-    input.tf.get_partition_data = nullptr;
-    input.tf.order_preservation_type = duckdb::OrderPreservationType::NO_ORDER;
-  }
-  return ordered;
-}
-
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
   duckdb::ClientContext& context, const std::string& path,
-  pg::CopyInTarget target, bool ordered) {
+  pg::CopyInTarget target) {
   auto ranges = BinaryRanges::Open(context, path, target.types);
   return duckdb::make_uniq<CopyFromGlobalState>(context, std::move(ranges),
-                                                std::move(target), ordered);
+                                                std::move(target));
 }
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   auto result = duckdb::make_uniq<CopyFromLocalState>();
-  result->filters.Initialize(context.client, input.filters.get(), nullptr);
+  result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
+  result->filters.Initialize(
+    context.client, input.filters.get(),
+    duckdb::TableFunctionFileInitInput::Get(input).filter_order);
   return result;
 }
 
-void ScanRanges(CopyFromGlobalState& g, CopyFromLocalState& l,
-                duckdb::TableFunctionInput& input,
-                formats::BinaryCopyDecoder& parser, duckdb::DataChunk& output) {
-  auto& ranges = *g.ranges;
-  if (!l.scan) {
-    l.scan.emplace();
+bool ClaimCopyFromRange(duckdb::ClientContext& context,
+                        duckdb::TableFunctionInput& input) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  if (!l.parser) {
+    l.parser.emplace(context, g.target, l.outputs,
+                     l.filters.Empty() ? nullptr : &l.filters);
   }
-  auto& scan = *l.scan;
+  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
+  const bool claimed = !g.errors.Failed() && g.ranges->Next(l.scan);
+  std::move(fail).Cancel();
+  if (!claimed) {
+    return false;
+  }
+  l.parser->Start(l.scan.batch);
+  return true;
+}
+
+void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+                  duckdb::DataChunk& output) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  auto& parser = *l.parser;
+  auto& scan = l.scan;
+  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
   duckdb::idx_t row = 0;
-  while (row < STANDARD_VECTOR_SIZE) {
-    if (!parser.Active()) {
-      if (g.errors.Failed() || (row != 0 && (g.ordered || ranges.Live()))) {
-        break;
-      }
-      if (row == 0 && ranges.Park(input)) {
-        output.SetChildCardinality(0);
-        return;
-      }
-      if (!ranges.Next(scan)) {
-        break;
-      }
-      l.batch_index = scan.range;
-      parser.Start(scan.batch);
-    }
+  while (parser.Active() && row < STANDARD_VECTOR_SIZE) {
     row = parser.Parse(output, row);
     if (parser.Failed()) {
       output.SetChildCardinality(0);
       g.errors.FailRow(parser.Seq(), parser.Error());
+      std::move(fail).Cancel();
       return;
     }
     if (parser.Exhausted()) {
@@ -733,30 +713,18 @@ void ScanRanges(CopyFromGlobalState& g, CopyFromLocalState& l,
       parser.Stop();
       scan.batch = {};
       scan.views.clear();
-      ranges.Finish(scan.range);
+      g.ranges->Finish(scan.range);
       g.errors.Finish(scan.range, lines);
       if (scan.error) {
         output.SetChildCardinality(0);
         g.errors.FailStream(scan.range, std::move(scan.error), lines);
+        std::move(fail).Cancel();
         return;
       }
     }
   }
-  output.SetChildCardinality(row);
-}
-
-void ScanCopyFrom(duckdb::ClientContext& context,
-                  duckdb::TableFunctionInput& input,
-                  duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<CopyFromGlobalState>();
-  auto& l = input.local_state->Cast<CopyFromLocalState>();
-  if (!l.parser) {
-    l.parser.emplace(context, g.target,
-                     l.filters.Empty() ? nullptr : &l.filters);
-  }
-  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
-  ScanRanges(g, l, input, *l.parser, output);
   std::move(fail).Cancel();
+  output.SetChildCardinality(row);
 }
 
 }  // namespace sdb::connector

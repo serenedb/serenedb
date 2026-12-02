@@ -66,7 +66,7 @@ struct CopyBatch {
 };
 
 struct CopyInTarget {
-  std::string table;
+  std::string source;
   std::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
 };

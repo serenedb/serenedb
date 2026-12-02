@@ -29,12 +29,9 @@
 
 namespace sdb::connector {
 
-bool BindCopyFrom(duckdb::ClientContext& context,
-                  duckdb::CopyFromFunctionBindInput& input);
-
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
   duckdb::ClientContext& context, const std::string& path,
-  pg::CopyInTarget target, bool ordered);
+  pg::CopyInTarget target);
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
@@ -42,5 +39,8 @@ duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
 
 void ScanCopyFrom(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input, duckdb::DataChunk& output);
+
+bool ClaimCopyFromRange(duckdb::ClientContext& context,
+                        duckdb::TableFunctionInput& input);
 
 }  // namespace sdb::connector

@@ -51,6 +51,7 @@ struct CopyRowError {
 class BinaryCopyDecoder {
  public:
   BinaryCopyDecoder(duckdb::ClientContext& context, pg::CopyInTarget target,
+                    std::span<const duckdb::column_t> outputs,
                     duckdb::PushedFilters* filters = nullptr);
 
   void Start(const pg::CopyBatch& batch);
@@ -82,6 +83,7 @@ class BinaryCopyDecoder {
   pg::DeserializeContext _dctx;
   std::vector<std::string_view> _fields;
   std::vector<uint64_t> _failed;
+  std::vector<size_t> _outputs;
   duckdb::PushedFilters* _filters = nullptr;
   duckdb::DataChunk _filtered;
   std::vector<std::string_view> _gathered;

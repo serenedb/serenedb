@@ -21,16 +21,22 @@
 #include "connector/duckdb_pg_binary_copy.h"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
 
 #include <cstdint>
+#include <duckdb/common/bind_helpers.hpp>
+#include <duckdb/common/multi_file/table_function_multi_file.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/vector.hpp>
+#include <duckdb/formats/copy_from.hpp>
 #include <duckdb/formats/copy_options.hpp>
 #include <duckdb/function/copy_function.hpp>
 #include <duckdb/function/table_function.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -123,44 +129,96 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
     sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }
 
-struct PgBinaryCopyFromBindData final : public duckdb::TableFunctionData {
-  PgBinaryCopyFromBindData(std::string table_p,
-                           duckdb::vector<duckdb::LogicalType> types,
-                           std::vector<std::string> names_p, std::string path)
-    : table{std::move(table_p)},
-      sql_types{std::move(types)},
-      names{std::move(names_p)},
-      file_path{std::move(path)} {}
-  std::string table;
-  duckdb::vector<duckdb::LogicalType> sql_types;
+struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
+  std::string path;
+  std::string source;
+  duckdb::vector<duckdb::LogicalType> types;
   std::vector<std::string> names;
-  std::string file_path;
-  bool ordered = false;
+
+  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return duckdb::make_uniq<ReadPgBinaryBindData>(*this);
+  }
+
+  bool Equals(const duckdb::FunctionData& other) const final {
+    const auto& o = other.Cast<ReadPgBinaryBindData>();
+    return path == o.path && source == o.source && types == o.types &&
+           names == o.names;
+  }
 };
+
+duckdb::unique_ptr<duckdb::FunctionData> BindRead(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  duckdb::vector<duckdb::LogicalType>& return_types,
+  duckdb::vector<duckdb::Identifier>& names) {
+  auto result = duckdb::make_uniq<ReadPgBinaryBindData>();
+  result->path = duckdb::TableFunctionFileBindInput::GetFile(input).path;
+  const auto& file_input = duckdb::TableFunctionFileBindInput::Get(input);
+  if (file_input.HasExpectedSchema()) {
+    names = *file_input.expected_names;
+    return_types = *file_input.expected_types;
+  } else {
+    for (const auto& [key, value] : input.named_parameters) {
+      if (key == "columns") {
+        duckdb::ParseColumnsParameter(context, value, "read_pg_binary", names,
+                                      return_types);
+      }
+    }
+    if (names.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("read_pg_binary needs the columns of the file: columns := "
+                "{'name': 'type', ...}"));
+    }
+  }
+  result->types = return_types;
+  result->names = CopyNames(names);
+  result->source = file_input.copy_rules
+                     ? absl::StrCat("COPY ", file_input.copy_rules->table)
+                     : absl::StrCat("read_pg_binary '", result->path, "'");
+  return result;
+}
+
+duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  const auto& bind = input.bind_data->Cast<ReadPgBinaryBindData>();
+  return InitCopyFromGlobal(context, bind.path,
+                            pg::CopyInTarget{
+                              .source = bind.source,
+                              .types = {bind.types.begin(), bind.types.end()},
+                              .names = bind.names,
+                            });
+}
+
+duckdb::TableFunctionSet ReadPgBinaryFunction() {
+  duckdb::TableFunction single("read_single_pg_binary_file",
+                               duckdb::FunctionSignature().AddPositionalOnly(
+                                 "path", duckdb::LogicalType::VARCHAR),
+                               ScanCopyFrom, BindRead, InitGlobalRead,
+                               InitCopyFromLocal);
+  single.GetSignature().WithTypedKwargs(
+    "options", [](duckdb::TypedKwargs& options) {
+      options.Add("columns", duckdb::LogicalType::ANY);
+    });
+  single.projection_pushdown = true;
+  single.filter_pushdown = true;
+  duckdb::TableFunctionMultiFileSettings settings;
+  settings.reader_type = "PostgreSQL binary";
+  settings.claim_batch = ClaimCopyFromRange;
+  return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(
+    std::move(single), duckdb::Identifier("read_pg_binary"),
+    std::move(settings));
+}
 
 duckdb::unique_ptr<duckdb::FunctionData> BindFrom(
   duckdb::ClientContext& context, duckdb::CopyFromFunctionBindInput& input,
   duckdb::vector<duckdb::Identifier>& expected_names,
   duckdb::vector<duckdb::LogicalType>& expected_types) {
-  CheckBinaryOptions(input.info, true);
-  auto result = duckdb::make_uniq<PgBinaryCopyFromBindData>(
-    input.info.GetQualifiedName().Name().GetIdentifierName(), expected_types,
-    CopyNames(expected_names), input.info.file_path);
-  result->ordered = BindCopyFrom(context, input);
-  return result;
-}
-
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalFrom(
-  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = input.bind_data->Cast<PgBinaryCopyFromBindData>();
-  return InitCopyFromGlobal(
-    context, bind.file_path,
-    pg::CopyInTarget{
-      .table = bind.table,
-      .types = {bind.sql_types.begin(), bind.sql_types.end()},
-      .names = bind.names,
-    },
-    bind.ordered);
+  auto rules = duckdb::make_shared_ptr<duckdb::CopyFromRules>();
+  rules->options = CheckBinaryOptions(input.info, true);
+  rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
+  rules->names = CopyNames(expected_names);
+  return duckdb::TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
+    context, input, expected_names, expected_types, std::move(rules));
 }
 
 }  // namespace
@@ -174,12 +232,11 @@ void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
     return CopyToSelect(input, {}, {}, duckdb::ValueRendering::POSTGRES);
   };
   SetCopyToFileCallbacks(func);
+  auto read = ReadPgBinaryFunction();
   func.copy_from_bind = BindFrom;
-  func.copy_from_function =
-    duckdb::TableFunction("pg_binary_copy_from", {}, ScanCopyFrom,
-                          /*bind=*/nullptr, InitGlobalFrom, InitCopyFromLocal);
-  func.copy_from_function.filter_pushdown = true;
+  func.copy_from_function = *read.functions[0];
   loader.RegisterFunction(std::move(func));
+  loader.RegisterFunction(std::move(read));
 }
 
 }  // namespace sdb::connector

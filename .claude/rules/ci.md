@@ -41,6 +41,7 @@ paths:
 
 - The store holds the build bundles, results (and an index of the failures), timings and coverage profiles under `/store/`, and the shared ccache under `/ccache/`; only the CI and dev machines reach it. Bundles, coverage profiles and artifacts go after 3 days, and the oldest of them earlier while the store's disk has less than 200 GB free; results stay 120 days. Results and timings are Parquet, read and written with the release image's `serened shell` (`scripts/ci/ci.py`).
 - Its address is the `SDB_STORE_HOST` secret, which every CI job gets as an environment variable; on a dev machine, export it yourself. Without it, a local run uses no store. An infrastructure address never goes into the repository: it is public.
+- Only CI writes to the store: its secret carries the write credential as `http://<user>:<password>@<host>:<port>`, and an address without one only reads.
 
 ## CI images
 

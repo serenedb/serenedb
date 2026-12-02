@@ -72,7 +72,19 @@ hba::Decision DecideLogin(const LoginPeer& peer, std::string_view user,
   }
   client.user = user;
   client.database = database;
-  return hba::Decide(*hba::GetHbaRuleset(), client, is_member);
+  const auto ruleset = hba::GetHbaRuleset();
+  auto decision = hba::Decide(*ruleset, client, is_member);
+  if (decision.kind == hba::Decision::Kind::Trust && decision.rule &&
+      decision.rule->line_number == 0) {
+    catalog::ReadEntry<duckdb::RoleEntry>(
+      user, [&](const duckdb::RoleEntry& role) {
+        if (!role.Password().empty()) {
+          decision.kind = hba::Decision::Kind::Method;
+          decision.method = hba::Method::Md5;
+        }
+      });
+  }
+  return decision;
 }
 
 bool AddressIn(const asio_ns::ip::address& address,

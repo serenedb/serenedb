@@ -802,9 +802,11 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
         "string: one rule per line, first match wins, applied to connections "
-        "opened after the SET. An un-removable local + loopback trust rule is "
-        "force-prepended so a bad ruleset cannot lock you out; an empty value "
-        "restores the default (SCRAM for every role). Server-global.",
+        "opened after the SET. An un-removable local + loopback rule for the "
+        "bootstrap superuser is force-prepended so a bad ruleset cannot lock "
+        "you out; it asks for the superuser's password once it has one. An "
+        "empty value restores the default (SCRAM for every role). "
+        "Server-global.",
         [] { return duckdb::Value{""}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           if (auto err =

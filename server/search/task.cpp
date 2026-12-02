@@ -115,6 +115,16 @@ bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
 
   const auto progress = [] { return !ShouldStop(); };
 
+  if (auto inherited = idx->InheritedSegments(); !inherited.empty()) {
+    policy = [tier = std::move(policy), inherited = std::move(inherited)](
+               irs::Compaction& candidates,
+               std::span<const irs::SegmentView> segments,
+               const irs::CompactingSegments& busy) {
+      auto unavailable = inherited;
+      unavailable.insert(busy.begin(), busy.end());
+      tier(candidates, segments, unavailable);
+    };
+  }
   bool empty_compaction = false;
   auto [res, time_ms] = idx->CompactUnsafe(policy, progress, empty_compaction,
                                            options.get(), BuildWorkers());

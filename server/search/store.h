@@ -218,6 +218,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const StoreVersion> Replace(Tick tick,
                                               Replacement&& replacement);
   std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
+  std::shared_ptr<const StoreVersion> ForkVersion(
+    const StoreVersion& source) const ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   void Reopen(Tick tick, std::span<const uint64_t> segments)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
@@ -318,12 +320,21 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool FinishReplay();
   std::shared_ptr<const StoreVersion> PreloadState() const;
 
+  bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   std::shared_ptr<const StoreVersion> SnapshotState(
     Tick snapshot, catalog::WalkCounters& walks);
   catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
                                        irs::Parallel parallel) const;
+  StoreDelta CarryDelta(const Store& source, const StoreVersion& state,
+                        irs::Parallel parallel) const;
+  irs::CompactingSegments InheritedSegments() const;
 
  private:
+  StoreDelta SnapshotDelta(
+    const StoreVersion& state,
+    const irs::containers::FlatHashSet<irs::field_id>& stored,
+    irs::Parallel parallel) const;
+
   template<typename Options>
   void SetTasksSettings(const Options& options) {
     absl::MutexLock lock{&_settings_mutex};
@@ -366,7 +377,6 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   void OpenWriter();
   void EnsureOpen();
-  bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
   void RemoveReleasedFiles();

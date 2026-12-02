@@ -709,14 +709,47 @@ std::shared_ptr<const StoreVersion> Store::SnapshotState(
 
 catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
-  const auto stored = TableColumnIds();
+  return catalog::SearchRecord(
+    _db_id, _id, SnapshotDelta(state, TableColumnIds(), parallel));
+}
+
+StoreDelta Store::CarryDelta(const Store& source, const StoreVersion& state,
+                             irs::Parallel parallel) const {
+  auto delta = source.SnapshotDelta(state, TableColumnIds(), parallel);
+  for (auto& added : delta.add) {
+    added.inherited = true;
+  }
+  delta.manifest = nullptr;
+  return delta;
+}
+
+irs::CompactingSegments Store::InheritedSegments() const {
+  irs::CompactingSegments inherited;
+  if (!_versions) {
+    return inherited;
+  }
+  for (const auto& entry : State()->entries) {
+    if (entry->inherited && !entry->piece) {
+      inherited.insert(entry->Id());
+    }
+  }
+  return inherited;
+}
+
+StoreDelta Store::SnapshotDelta(
+  const StoreVersion& state,
+  const irs::containers::FlatHashSet<irs::field_id>& stored,
+  irs::Parallel parallel) const {
   StoreDelta delta;
   for (const auto& entry : state.entries) {
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back(
-        {.files = entry->segment->Files(), .rows = entry->Docs()});
+      delta.add.push_back({
+        .files = entry->segment->Files(),
+        .rows = entry->Docs(),
+        .inherited = entry->inherited,
+      });
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -767,7 +800,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
   }
   PackDelta(delta, irs::compression::kFrameBytes, parallel);
   delta.manifest = state.manifest;
-  return catalog::SearchRecord(_db_id, _id, delta);
+  return delta;
 }
 
 void Store::ApplyOptions(const catalog::InvertedIndexSettings& options) {

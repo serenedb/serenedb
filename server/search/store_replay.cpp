@@ -135,11 +135,11 @@ StoreReplay StoreReplay::Fork() {
         segment.base ? irs::DocumentMask::Union(segment.base, added)
                      : std::move(added));
     }
-    fork._segments.try_emplace(id, Segment{
-                                     .logged = segment.logged,
-                                     .base = segment.base,
-                                     .patches = segment.patches,
-                                   });
+    auto& forked = fork._segments[id];
+    forked.logged = segment.logged;
+    forked.logged.inherited = true;
+    forked.base = segment.base;
+    forked.patches = segment.patches;
   }
   fork._chunks.reserve(_chunks.size());
   for (const auto& chunk : _chunks) {
@@ -155,7 +155,6 @@ StoreReplay StoreReplay::Fork() {
     });
   }
   fork._memory_patches = _memory_patches;
-  fork._manifest = _manifest;
   fork._catalog = _catalog;
   fork._memory_end = _memory_end;
   fork._top = _top;
@@ -238,6 +237,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
+    entry->inherited = segment.logged.inherited;
     finish(std::move(entry), segment.base, segment.deleted, segment.patches);
   }
   for (auto& piece : _pieces) {

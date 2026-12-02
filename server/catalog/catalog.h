@@ -86,6 +86,8 @@ class SereneDBCatalog final : public BaseCatalog {
                           duckdb::idx_t tablespace);
   void Place(duckdb::CatalogTransaction transaction, duckdb::CreateInfo& info,
              std::string_view refusal);
+  std::string CreatedStoragePath(duckdb::ClientContext& context,
+                                 const duckdb::CreateInfo& info);
   CatalogSnapshots& Snapshots() noexcept { return _snapshots; }
   EntrySet& Servers() noexcept { return _servers; }
   EntrySet& Subscriptions() noexcept { return _subscriptions; }

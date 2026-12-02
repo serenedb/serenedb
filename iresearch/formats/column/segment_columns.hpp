@@ -52,11 +52,14 @@ struct ColFooter {
   std::vector<uint64_t> row_group_starts;
 };
 
+uint64_t NewFileId() noexcept;
+
 class SegmentColumns final {
  public:
   SegmentColumns(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                  std::string_view root, std::string_view segment_name,
-                 FileSizes sizes, duckdb::MappedFileAccess access);
+                 FileSizes sizes, duckdb::MappedFileAccess access,
+                 uint64_t file_id = NewFileId());
   SegmentColumns(duckdb::DatabaseInstance& db,
                  duckdb::shared_ptr<duckdb::InputFile> file, ColFooter footer);
   SegmentColumns(duckdb::DatabaseInstance& db,
@@ -74,6 +77,7 @@ class SegmentColumns final {
   ReadContext& Ctx() noexcept { return _ctx; }
 
   const duckdb::InputFile* File() const noexcept { return _file.get(); }
+  uint64_t FileId() const noexcept { return _file_id; }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
   std::span<const uint64_t> RowGroupStarts() const noexcept {
     return _row_group_starts;
@@ -81,10 +85,11 @@ class SegmentColumns final {
 
  private:
   void Index(const ColumnReader& column);
-  void Adopt(ColFooter footer);
+  void Adopt(ColFooter footer, uint64_t file_id);
 
   duckdb::DatabaseInstance* _db;
   duckdb::shared_ptr<duckdb::InputFile> _file;
+  uint64_t _file_id = 0;
   ReadContext _ctx;
   std::vector<std::unique_ptr<ColumnReader>> _owned;
   std::vector<const ColumnReader*> _columns;

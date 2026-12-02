@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
@@ -42,10 +44,13 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes, irs::Parallel parallel);
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta);
 
+using ForkSource =
+  absl::FunctionRef<StoreReplay*(uint64_t catalog, uint64_t table)>;
+
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
-                      duckdb::StorageVersion version);
+                      duckdb::StorageVersion version, ForkSource fork_source);
 
 }  // namespace sdb::search

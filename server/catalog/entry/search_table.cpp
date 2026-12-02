@@ -218,6 +218,24 @@ SearchTableOptions ResolveOptions(const WithOptions& options) {
   return result;
 }
 
+void FillOptions(duckdb::ClientContext& context, const duckdb::Catalog& catalog,
+                 WithOptions& options, bool fresh) {
+  if (fresh) {
+    ReadEntry<DatabaseCatalogEntry>(
+      catalog.GetName().GetIdentifierName(),
+      [&](const DatabaseCatalogEntry& database) {
+        const auto& defaults = database.Options();
+        for (const auto name : {kRowGroupSizeSetting, kBlockSizeSetting}) {
+          const auto it = defaults.find(name);
+          if (it != defaults.end() && !FindConstant(options, name)) {
+            options.insert_or_assign(name, OptionConstant(it->second));
+          }
+        }
+      });
+  }
+  BindOptions(context, options, fresh);
+}
+
 void RequireAlterableOption(std::string_view name) {
   if (absl::c_contains(kSearchTableMaintenanceSettings, name)) {
     return;
@@ -382,6 +400,17 @@ duckdb::CompressionType CheckColumnCodec(
   return codec;
 }
 
+SearchTableOptions CreatedTableOptions(duckdb::ClientContext& context,
+                                       const duckdb::Catalog& catalog,
+                                       const duckdb::CreateTableInfo& info) {
+  WithOptions options;
+  for (const auto& [name, value] : info.options) {
+    options.emplace(name, value ? value->Copy() : nullptr);
+  }
+  FillOptions(context, catalog, options, true);
+  return ResolveOptions(options);
+}
+
 SearchTableEntry::SearchTableEntry(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
   duckdb::BoundCreateTableInfo& info, duckdb::CatalogTransaction transaction,
@@ -403,6 +432,9 @@ SearchTableEntry::SearchTableEntry(
     } else {
       column.SetCatalogOid(oids.NextOid());
     }
+    if (column.StorageFieldId()) {
+      oids.ClaimOid(column.StorageFieldId());
+    }
   }
   const auto assign = [&](duckdb::idx_t& oid) {
     if (oid) {
@@ -418,20 +450,7 @@ SearchTableEntry::SearchTableEntry(
     }
   }
   auto& base = info.Base();
-  if (base.oid == 0) {
-    ReadEntry<DatabaseCatalogEntry>(
-      catalog.GetName().GetIdentifierName(),
-      [&](const DatabaseCatalogEntry& database) {
-        const auto& defaults = database.Options();
-        for (const auto name : {kRowGroupSizeSetting, kBlockSizeSetting}) {
-          const auto it = defaults.find(name);
-          if (it != defaults.end() && !FindConstant(base.options, name)) {
-            base.options.insert_or_assign(name, OptionConstant(it->second));
-          }
-        }
-      });
-  }
-  BindOptions(*transaction.context, base.options, base.oid == 0);
+  FillOptions(*transaction.context, catalog, base.options, base.oid == 0);
   _options = ResolveOptions(base.options);
   const bool fresh = !_storage;
   if (fresh) {

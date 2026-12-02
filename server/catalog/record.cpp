@@ -882,25 +882,32 @@ void ReplaySection(duckdb::ClientContext& context, ReplayTarget target,
                    duckdb::BinaryDeserializer& object,
                    duckdb::MemoryStream& stream,
                    duckdb::StorageVersion version) {
+  const auto replay_of = [&](duckdb::idx_t id,
+                             duckdb::idx_t oid) -> search::StoreReplay* {
+    auto* catalog = target(id);
+    if (!catalog) {
+      return nullptr;
+    }
+    auto entry =
+      catalog->LookupOid(catalog->GetCatalogTransaction(context), oid);
+    if (!entry) {
+      return nullptr;
+    }
+    std::shared_ptr<search::Store> store;
+    if (IsSearchTable(*entry)) {
+      store = entry->Cast<SearchTableEntry>().Storage();
+    } else if (entry->type == duckdb::CatalogType::INDEX_ENTRY) {
+      store = entry->Cast<InvertedIndexEntry>().Storage();
+    }
+    SDB_ENSURE(store, "the WAL writes a missing table ", oid);
+    return store->Replay();
+  };
   const auto id = object.ReadProperty<duckdb::idx_t>(100, "catalog");
   const auto oid = object.ReadProperty<duckdb::idx_t>(101, "table");
-  search::StoreReplay* replay = nullptr;
-  auto* catalog = target(id);
-  if (catalog) {
-    if (auto entry =
-          catalog->LookupOid(catalog->GetCatalogTransaction(context), oid)) {
-      std::shared_ptr<search::Store> store;
-      if (IsSearchTable(*entry)) {
-        store = entry->Cast<SearchTableEntry>().Storage();
-      } else if (entry->type == duckdb::CatalogType::INDEX_ENTRY) {
-        store = entry->Cast<InvertedIndexEntry>().Storage();
-      }
-      SDB_ENSURE(store, "the WAL writes a missing table ", oid);
-      replay = store->Replay();
-    }
-  }
+  auto* replay = replay_of(id, oid);
   object.ReadObject(102, "delta", [&](duckdb::BinaryDeserializer& delta) {
-    search::ReplayStoreDelta(context, replay, catalog, delta, stream, version);
+    search::ReplayStoreDelta(context, replay, target(id), delta, stream,
+                             version, replay_of);
   });
 }
 

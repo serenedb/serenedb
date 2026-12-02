@@ -188,6 +188,43 @@ def _placement(conn: psycopg.Connection, names: list[str]) -> dict[str, str]:
         "WHERE c.relname = ANY(%s::text[])", (names,)).fetchall())
 
 
+def test_a_prepared_copy_is_placed_when_it_runs(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    other = tmp_path / "other"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE other LOCATION '{other}'")
+            conn.execute("CREATE TABLE src (id INT, body TEXT)")
+            conn.execute("INSERT INTO src SELECT i, 'row ' || i "
+                         "FROM range(0, 100) t(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) src")
+            parsed = conn.pgconn.prepare(
+                b"copy", b"CREATE TABLE dst AS SELECT * FROM src")
+            assert parsed.status == psycopg.pq.ExecStatus.COMMAND_OK, \
+                parsed.error_message
+            conn.execute("SET default_tablespace = 'other'")
+            executed = conn.pgconn.exec_prepared(b"copy", [])
+            assert executed.status == psycopg.pq.ExecStatus.COMMAND_OK, \
+                executed.error_message
+            conn.execute("VACUUM (FLUSH_TABLE) dst")
+            assert _placement(conn, ["dst"]) == {"dst": "other"}
+            assert _files(conn, ["dst"]) == len(
+                list((other / "segments").iterdir())) > 0
+    finally:
+        server.stop()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            assert conn.execute(
+                "SELECT count(*), sum(id) FROM dst").fetchone() == (100, 4950)
+    finally:
+        again.stop()
+
+
 def test_a_database_in_a_tablespace_keeps_its_objects_there(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"

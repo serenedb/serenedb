@@ -31,6 +31,7 @@
 #include <duckdb/common/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
+#include <duckdb/main/config.hpp>
 #include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <optional>
@@ -49,6 +50,8 @@
 namespace irs {
 
 class ColWriter;
+
+duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config);
 
 void DropAllValidMask(WriteChunk& chunk);
 

@@ -472,7 +472,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
 bool Empty(const StoreDelta& delta) noexcept {
   return delta.drop.empty() && delta.drop_memory == 0 && delta.add.empty() &&
          delta.rows.empty() && delta.segments.empty() && delta.pieces.empty() &&
-         !delta.manifest;
+         !delta.manifest && delta.fork_table == 0;
 }
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
@@ -731,6 +731,28 @@ irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   opened.segment = std::make_shared<const irs::Segment>(_segments, segment.rows,
                                                         segment.files);
   return opened;
+}
+
+std::shared_ptr<const StoreVersion> Store::ForkVersion(
+  const StoreVersion& source) const {
+  absl::MutexLock lock{&_state_mutex};
+  const auto& head = *Head().state;
+  SDB_ASSERT(head.entries.empty());
+  auto version = std::make_shared<StoreVersion>(head);
+  version->entries.reserve(source.entries.size());
+  for (const auto& from : source.entries) {
+    auto entry = std::make_shared<StoreEntry>(*from);
+    entry->patched.clear();
+    entry->inherited = true;
+    if (!from->piece) {
+      entry->segment = std::make_shared<const irs::Segment>(
+        _segments, from->Docs(), from->segment->Files());
+    }
+    version->entries.push_back(std::move(entry));
+  }
+  version->memory_end = source.memory_end;
+  version->Seal(&head);
+  return version;
 }
 
 std::unique_ptr<const StoreVersion> Store::View(const StoreVersion& state,
@@ -995,7 +1017,7 @@ std::vector<SegmentPatch> Store::Resolve(
 StoreDelta Store::CommitDelta(const StoreCommit& commit,
                               LoggedRows&& rows) const {
   absl::MutexLock lock{&_state_mutex};
-  const auto& state = *Head().state;
+  const auto& state = commit.fork ? *commit.fork : *Head().state;
   StoreDelta delta;
   irs::containers::FlatHashMap<uint64_t,
                                std::shared_ptr<const irs::DocumentMask>>
@@ -1119,10 +1141,15 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
   auto& entries = next->entries;
+  if (commit.fork) {
+    SDB_ASSERT(entries.empty());
+    entries = commit.fork->entries;
+    next->memory_end = commit.fork->memory_end;
+  }
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);
   }
-  if (commit.piece.segment || !commit.segments.empty() ||
+  if (commit.fork || commit.piece.segment || !commit.segments.empty() ||
       !commit.removals.empty() || !commit.patches.empty()) {
     _last_write.store(tick, std::memory_order_release);
   }

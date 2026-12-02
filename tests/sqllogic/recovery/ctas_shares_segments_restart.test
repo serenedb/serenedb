@@ -1,0 +1,341 @@
+control substitution on
+
+# Copies that share their source's segments come back whole after a crash:
+# replayed from a reference to the source, from the source's state as of an
+# older snapshot, from a checkpoint, and once the source is dropped. No restart
+# removes a file a copy still holds.
+
+statement ok
+CREATE TABLE src (id INT, body TEXT, score DOUBLE) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i, i / 4 FROM range(0, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i, i / 4 FROM range(3000, 3100) t(i);
+
+
+statement ok
+DELETE FROM src WHERE id = 3050;
+
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE TABLE files_before (n BIGINT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO files_before SELECT segment_files();
+
+
+statement ok
+CREATE TABLE copy_ref WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+DELETE FROM copy_ref WHERE id < 100 OR id = 3001;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE copy_tx WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+DELETE FROM copy_tx WHERE id = 3005 OR id = 205;
+
+
+statement ok
+INSERT INTO copy_tx VALUES (-1, 'own row', 0);
+
+
+statement ok
+COMMIT;
+
+
+connection rr
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection rr
+query
+SELECT count(*) AS n FROM src;
+----
+n
+2799
+
+
+statement ok
+DELETE FROM src WHERE id BETWEEN 1000 AND 1099 OR id = 3010;
+
+
+connection rr
+statement ok
+CREATE TABLE copy_carry WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+connection rr
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE TABLE copy_copy WITH (compaction_interval = 0) AS SELECT score AS s, id, body FROM copy_ref;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM src
+UNION ALL SELECT 'copy_ref', count(*), sum(id), sum(length(body)), sum(score) FROM copy_ref
+UNION ALL SELECT 'copy_tx', count(*), sum(id), sum(length(body)), sum(score) FROM copy_tx
+UNION ALL SELECT 'copy_carry', count(*), sum(id), sum(length(body)), sum(score) FROM copy_carry
+UNION ALL SELECT 'copy_copy', count(*), sum(id), sum(length(body)), sum(s) FROM copy_copy;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2708	4344399	22444	1085048
+copy_tx	2798	4348689	23027	1086086
+src	2708	4254390	22251	1062546
+
+
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS no_new_files;
+----
+no_new_files
+t
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_log
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_log
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2708	4344399	22444	1085048
+copy_tx	2798	4348689	23027	1086086
+src	2708	4254390	22251	1062546
+
+
+connection after_log
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+----
+same_files
+t
+
+
+connection after_log
+statement ok
+INSERT INTO copy_ref VALUES (-2, 'after restart', 0);
+
+
+connection after_log
+statement ok
+DELETE FROM copy_ref WHERE id = 3002 OR id = 301;
+
+
+connection after_log
+query
+SELECT count(*) FILTER (WHERE id = -2) AS added, count(*) FILTER (WHERE id IN (3002, 301)) AS deleted,
+       (SELECT count(*) FROM src WHERE id IN (3002, 301)) AS src_kept
+FROM copy_ref;
+----
+added	deleted	src_kept
+1	0	2
+
+
+connection after_log
+statement ok
+CHECKPOINT;
+
+
+connection after_log
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2707	4341094	22437	1084223
+copy_tx	2798	4348689	23027	1086086
+src	2708	4254390	22251	1062546
+
+
+connection after_log
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_log
+statement error connection closed
+SELECT 1;
+
+
+connection after_checkpoint
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_checkpoint
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2707	4341094	22437	1084223
+copy_tx	2798	4348689	23027	1086086
+src	2708	4254390	22251	1062546
+
+
+connection after_checkpoint
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+----
+same_files
+t
+
+
+connection after_checkpoint
+statement ok
+DROP VIEW digests;
+
+
+connection after_checkpoint
+statement ok
+DROP TABLE src;
+
+
+connection after_checkpoint
+statement ok
+CREATE VIEW digests AS
+SELECT 'copy_ref' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM copy_ref
+UNION ALL SELECT 'copy_tx', count(*), sum(id), sum(length(body)), sum(score) FROM copy_tx
+UNION ALL SELECT 'copy_carry', count(*), sum(id), sum(length(body)), sum(score) FROM copy_carry
+UNION ALL SELECT 'copy_copy', count(*), sum(id), sum(length(body)), sum(s) FROM copy_copy;
+
+
+connection after_checkpoint
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2707	4341094	22437	1084223
+copy_tx	2798	4348689	23027	1086086
+
+
+connection after_checkpoint
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_checkpoint
+statement error connection closed
+SELECT 1;
+
+
+connection after_drop
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_drop
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies	scores
+copy_carry	2799	4351900	23036	1086888
+copy_copy	2708	4344399	22444	1085048
+copy_ref	2707	4341094	22437	1084223
+copy_tx	2798	4348689	23027	1086086
+
+
+connection after_drop
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+----
+same_files
+t
+
+
+connection after_drop
+statement ok
+DROP VIEW digests;
+
+
+connection after_drop
+statement ok
+DROP TABLE copy_copy;
+
+
+connection after_drop
+statement ok
+DROP TABLE copy_ref;
+
+
+connection after_drop
+statement ok
+DROP TABLE copy_tx;
+
+
+connection after_drop
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS held_by_copy_carry;
+----
+held_by_copy_carry
+t
+
+
+connection after_drop
+statement ok
+DROP TABLE copy_carry;
+
+
+connection after_drop
+query retry 40 backoff 250ms
+SELECT segment_files() AS files;
+----
+files
+0

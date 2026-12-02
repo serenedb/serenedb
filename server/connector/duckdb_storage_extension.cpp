@@ -33,6 +33,7 @@
 #include "catalog/boot.h"
 #include "catalog/catalog.h"
 #include "catalog/foreign_database.h"
+#include "connector/duckdb_physical_shared_copy.h"
 #include "connector/optimizer/iresearch_plan.h"
 #include "connector/optimizer/wrap_unsupported_types.h"
 #include "pg/catalog/functions/functions.h"
@@ -87,6 +88,7 @@ void RegisterSereneDBOptimizers(duckdb::DatabaseInstance& db) {
       .get_sql_value_function = &pg::SystemUserValueFunction,
     });
   optimizer::RegisterIResearchPlanOptimizer(db);
+  RegisterSharedCopy(db);
 }
 
 }  // namespace sdb::connector

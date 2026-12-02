@@ -55,6 +55,7 @@ target_sources(
         duckdb_physical_search_delete.cpp
         duckdb_physical_search_insert.cpp
         duckdb_physical_search_update.cpp
+        duckdb_physical_shared_copy.cpp
         duckdb_pg_binary_copy.cpp
         duckdb_pg_text_copy.cpp
         copy_from_batches.cpp

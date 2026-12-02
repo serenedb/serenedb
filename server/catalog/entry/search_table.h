@@ -109,6 +109,10 @@ struct TableOption {
 
 using persistence::SearchTableOptions;
 
+SearchTableOptions CreatedTableOptions(duckdb::ClientContext& context,
+                                       const duckdb::Catalog& catalog,
+                                       const duckdb::CreateTableInfo& info);
+
 class SearchTableEntry final : public duckdb::TableCatalogEntry {
  public:
   SearchTableEntry(duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
@@ -149,6 +153,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
   duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
 
   duckdb::Value Option(std::string_view name) const;
+  const SearchTableOptions& StorageOptions() const noexcept { return _options; }
   std::vector<TableOption> ExplicitOptions() const;
 
   duckdb::virtual_column_map_t GetVirtualColumns() const final;

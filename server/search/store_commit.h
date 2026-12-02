@@ -64,6 +64,7 @@ struct LoggedSegment {
 
   irs::SegmentFiles files;
   irs::doc_id_t rows = 0;
+  bool inherited = false;
 };
 
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
@@ -95,6 +96,8 @@ struct StoreDelta {
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
   std::shared_ptr<const FileManifest> manifest;
+  uint64_t fork_catalog = 0;
+  uint64_t fork_table = 0;
 };
 
 bool Empty(const StoreDelta& delta) noexcept;
@@ -177,6 +180,7 @@ struct StoreCommit {
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
+  std::shared_ptr<const StoreVersion> fork;
 };
 
 [[noreturn]] void ThrowConcurrentUpdate();

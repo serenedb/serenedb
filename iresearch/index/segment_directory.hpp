@@ -85,6 +85,9 @@ class SegmentFileHold {
   const std::shared_ptr<const SegmentDirectory>& Directory() const noexcept {
     return _directory;
   }
+  uint64_t CacheId(uint64_t opened) const noexcept {
+    return _shared ? _shared->CacheId(opened) : opened;
+  }
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;

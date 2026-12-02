@@ -140,6 +140,32 @@ TEST(segment_registry_tests, holding_a_queued_part_again_cancels_its_removal) {
   ASSERT_EQ(1, stores.registry->Take().size());
 }
 
+TEST(segment_registry_tests, stores_read_a_part_under_its_first_cache_id) {
+  Stores stores;
+  auto first = stores.Hold(stores.a);
+  auto second = stores.Hold(stores.b);
+  ASSERT_EQ(10, first->CacheId(10));
+  ASSERT_EQ(10, second->CacheId(11));
+  ASSERT_EQ(10, first->CacheId(12));
+  ASSERT_EQ(13, stores.Hold(stores.a, kPart + 1)->CacheId(13));
+}
+
+TEST(segment_registry_tests, a_part_held_again_takes_a_new_cache_id) {
+  Stores stores;
+  auto first = stores.Hold(stores.a);
+  ASSERT_EQ(20, first->CacheId(20));
+  first.reset();
+  ASSERT_EQ(21, stores.Hold(stores.b)->CacheId(21));
+}
+
+TEST(segment_registry_tests, without_a_registry_each_reader_has_its_cache_id) {
+  Stores stores;
+  const irs::SegmentFileHold hold{stores.Directory(stores.a, nullptr), kPart,
+                                  kKinds};
+  ASSERT_EQ(30, hold.CacheId(30));
+  ASSERT_EQ(31, hold.CacheId(31));
+}
+
 TEST(segment_registry_tests, without_a_registry_the_store_takes_the_files) {
   Stores stores;
   irs::SegmentFileHold{stores.Directory(stores.a, nullptr), kPart, kKinds};

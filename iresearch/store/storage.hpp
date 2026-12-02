@@ -86,12 +86,20 @@ class SharedSegment : private util::Noncopyable {
   uint64_t Number() const noexcept { return _number; }
   uint8_t Kinds() const noexcept { return _kinds; }
   void Keep() noexcept { _keep.store(true, std::memory_order_relaxed); }
+  uint64_t CacheId(uint64_t opened) noexcept {
+    uint64_t adopted = 0;
+    return _cache_id.compare_exchange_strong(adopted, opened,
+                                             std::memory_order_relaxed)
+             ? opened
+             : adopted;
+  }
 
  private:
   std::shared_ptr<SegmentRegistry> _registry;
   uint64_t _number;
   uint8_t _kinds;
   std::atomic_bool _keep{false};
+  std::atomic<uint64_t> _cache_id{0};
 };
 
 class SegmentRegistry final

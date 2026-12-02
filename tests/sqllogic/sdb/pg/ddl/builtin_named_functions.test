@@ -67,6 +67,57 @@ x	m	a
 
 
 statement ok
+COMMENT ON FUNCTION fsum(bigint) IS 'own fsum';
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION median(bigint) TO PUBLIC;
+
+
+statement ok
+ALTER FUNCTION hash(text) RENAME TO bnf_hash;
+
+
+query
+SELECT obj_description('public.fsum(bigint)'::regprocedure, 'pg_proc') AS comment, bnf_hash('a') AS h;
+----
+comment	h
+own fsum	h:a
+
+
+statement ok
+ALTER FUNCTION bnf_hash(text) RENAME TO hash;
+
+
+statement error
+DROP FUNCTION fsum;
+----
+db error: ERROR: function name "fsum" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+statement error
+DROP FUNCTION lower(text);
+----
+db error: ERROR: Cannot drop internal catalog entry "lower"!
+
+
+statement ok
+CREATE FUNCTION read_text(x int) RETURNS TABLE (n int) LANGUAGE sql AS 'SELECT x + 1';
+
+
+query
+SELECT n FROM read_text(41);
+----
+n
+42
+
+
+statement ok
+DROP FUNCTION read_text(int);
+
+
+statement ok
 CREATE VIEW bnf_types AS SELECT DISTINCT typeof(x) AS t FROM bnf_t;
 
 

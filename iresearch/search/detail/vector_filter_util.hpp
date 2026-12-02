@@ -98,8 +98,14 @@ inline bool PrepareVectorState(
 
   std::vector<uint32_t> fine_ids;
   std::vector<float> probed_centroids;
+  std::optional<score_t> shell;
+  if (opts.floor_mode != VectorFloor::None) {
+    state.beyond = opts.floor_mode;
+    state.beyond_edge = RadiusThreshold(opts.metric, opts.floor);
+    shell = state.beyond_edge;
+  }
   ivf.Search(query, idx_in, nprobe, fine_ids,
-             needs_centroids ? &probed_centroids : nullptr, beam);
+             needs_centroids ? &probed_centroids : nullptr, beam, shell);
   if (fine_ids.empty()) {
     return false;
   }

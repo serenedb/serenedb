@@ -158,7 +158,7 @@ class ExactChain : public Root {
     _codes.bound->Bounds({batch.approx, coded}, batch.lower, batch.upper);
     if (_ranked) {
       for (uint32_t j = 0; j < coded; ++j) {
-        if (_scanner.Inside(batch.lower[j])) {
+        if (_scanner.SurelyInside(batch.lower[j], batch.upper[j])) {
           Offer(batch.lower[j]);
         }
       }
@@ -170,8 +170,10 @@ class ExactChain : public Root {
     uint32_t kept = 0;
     for (uint32_t i = 0, j = 0; i < n; ++i) {
       if (j < coded && batch.slots[j] == i) {
+        const auto lower = batch.lower[j];
         const auto upper = batch.upper[j++];
-        if (upper <= bar || upper < floor || !_scanner.Inside(upper)) {
+        if (upper <= bar || upper < floor ||
+            !_scanner.MayInside(lower, upper)) {
           continue;
         }
       }

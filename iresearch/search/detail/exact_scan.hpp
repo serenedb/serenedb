@@ -46,9 +46,15 @@ class ExactScanner {
                bool admits_missing)
     : _reader{query.Column(), query.Columns(),
               static_cast<uint32_t>(query.Column().ArraySize())},
-      _threshold{query.Threshold()},
+      _upper{
+        query.Threshold().value_or(std::numeric_limits<score_t>::lowest())},
+      _floor{query.FloorMode() == VectorFloor::None
+               ? std::numeric_limits<score_t>::max()
+               : query.Floor()},
       _inclusive{query.Inclusive()},
-      _keep_missing{admits_missing && !_threshold} {
+      _floor_inclusive{query.FloorMode() == VectorFloor::AtOrBeyond},
+      _gated{query.Threshold() || query.FloorMode() != VectorFloor::None},
+      _keep_missing{admits_missing && !_gated} {
     _reader.SetQuery(query.Query(), query.Metric());
     const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
     _last = doc_limits::min() + rows;
@@ -76,7 +82,7 @@ class ExactScanner {
         return 0;
       }
       Distances({docs, n}, dists);
-      if (!_threshold) {
+      if (!_gated) {
         return n;
       }
       uint32_t kept = 0;
@@ -97,14 +103,27 @@ class ExactScanner {
     return Gated() ? Next(docs, dists) : NextDocs(docs);
   }
 
-  bool Gated() const noexcept { return static_cast<bool>(_threshold); }
+  bool Gated() const noexcept { return _gated; }
 
   bool Inside(score_t distance) const noexcept {
-    if (!_threshold) {
+    if (!_gated) {
       return true;
     }
-    const auto edge = *_threshold;
-    return (distance > edge) | (_inclusive & (distance == edge));
+    return Above(distance) && Below(distance);
+  }
+
+  bool SurelyInside(score_t lower, score_t upper) const noexcept {
+    if (!_gated) {
+      return true;
+    }
+    return Above(lower) && Below(upper);
+  }
+
+  bool MayInside(score_t lower, score_t upper) const noexcept {
+    if (!_gated) {
+      return true;
+    }
+    return Above(upper) && Below(lower);
   }
 
   uint32_t NextDocs(doc_id_t* docs) {
@@ -171,6 +190,14 @@ class ExactScanner {
     Present present;
   };
 
+  bool Above(score_t distance) const noexcept {
+    return (distance > _upper) | (_inclusive & (distance == _upper));
+  }
+
+  bool Below(score_t distance) const noexcept {
+    return (distance < _floor) | (_floor_inclusive & (distance == _floor));
+  }
+
   uint32_t Collect(doc_id_t* docs) {
     if (!_matches) {
       uint32_t n = 0;
@@ -200,8 +227,11 @@ class ExactScanner {
   uint32_t _at = 0;
   uint32_t _len = 0;
   std::optional<Validity> _validity;
-  std::optional<score_t> _threshold;
+  score_t _upper;
+  score_t _floor;
   bool _inclusive;
+  bool _floor_inclusive;
+  bool _gated;
   bool _keep_missing;
   doc_id_t _doc;
   doc_id_t _end;

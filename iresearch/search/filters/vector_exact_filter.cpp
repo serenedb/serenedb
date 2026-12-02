@@ -34,7 +34,8 @@ QueryBuilder::ptr PrepareExactVectors(
   std::span<const float> query, field_id ann_id, VectorMetric metric,
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
-  float radius, bool inclusive, score_t boost) {
+  float radius, bool inclusive, float floor, VectorFloor floor_mode,
+  score_t boost) {
   const auto* column = segment.Column(column_id);
   if (!column || !column->Child() || column->ArraySize() != query.size() ||
       column->RowCount() == 0) {
@@ -56,7 +57,10 @@ QueryBuilder::ptr PrepareExactVectors(
     ctx.memory, segment, *column, segment.Base().Columns(),
     std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
-    std::move(codes), threshold, inclusive);
+    std::move(codes), threshold, inclusive,
+    floor_mode == VectorFloor::None ? score_t{0}
+                                    : RadiusThreshold(metric, floor),
+    floor_mode);
   built->SetStats(ctx.Record());
   return built;
 }
@@ -67,7 +71,7 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
   return PrepareExactVectors(segment, ctx, field_id(), opts.query, opts.ann_id,
                              opts.metric, opts.inner, opts.index_part,
                              opts.has_column_part, opts.radius, opts.inclusive,
-                             GetBoost());
+                             opts.floor, opts.floor_mode, GetBoost());
 }
 
 PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,

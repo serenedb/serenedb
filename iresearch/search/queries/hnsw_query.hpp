@@ -59,14 +59,19 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
-  template<typename Dist>
+  template<VectorFloor Floor, typename Dist>
   void RunRadius(Dist& dist, detail::TableFilter* table,
                  HnswSearchScratch& scratch) const;
 
-  template<typename Dist>
+  template<typename Dist, typename Keep>
   void RunFiltered(Dist& dist, detail::TableFilter* table,
-                   detail::TableFilter* columns,
-                   HnswSearchScratch& scratch) const;
+                   detail::TableFilter* columns, HnswSearchScratch& scratch,
+                   const Keep& keep) const;
+
+  template<typename Dist, typename Keep>
+  void RunTopK(Dist& dist, detail::TableFilter* table,
+               detail::TableFilter* columns, HnswSearchScratch& scratch,
+               const Keep& keep) const;
 
   void PrepareDistance() const;
 
@@ -94,10 +99,12 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   uint32_t _top_k;
   float _rescore_width;
   score_t _threshold;
+  score_t _floor;
   size_t _max_results;
   score_t _boost;
   HnswFilterMode _filter_mode;
   HnswColumnFilter _column_filter;
+  VectorFloor _floor_mode;
   bool _has_column_part;
   bool _inclusive;
 };

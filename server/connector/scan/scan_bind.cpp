@@ -378,7 +378,8 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
 template<typename AnnFilter>
 std::unique_ptr<AnnFilter> MakeAnnFilter(
   const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
-  std::shared_ptr<const irs::Filter> index_part, bool has_column_part) {
+  float floor, std::shared_ptr<const irs::Filter> index_part,
+  bool has_column_part) {
   auto f = std::make_unique<AnnFilter>();
   *f->mutable_field_id() = vs.field_id;
   auto* o = f->mutable_options();
@@ -387,6 +388,8 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
   o->ann_id = vs.ann_id;
   o->metric = vs.metric;
   o->quant = vs.quant;
+  o->floor = floor;
+  o->floor_mode = vs.FloorMode();
   o->inner = std::move(inner);
   o->index_part = std::move(index_part);
   o->has_column_part = has_column_part;
@@ -865,7 +868,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
 
 irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
                                   std::shared_ptr<const irs::Filter> inner,
-                                  float radius,
+                                  float radius, float floor,
                                   std::shared_ptr<const irs::Filter> index_part,
                                   bool has_column_part) {
   if (vs.exact) {
@@ -877,6 +880,8 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
     o->metric = vs.metric;
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
+    o->floor = floor;
+    o->floor_mode = vs.FloorMode();
     o->inner = std::move(inner);
     o->index_part = std::move(index_part);
     o->has_column_part = has_column_part;
@@ -884,14 +889,14 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   }
   if (vs.radius != std::numeric_limits<float>::max()) {
     auto f = MakeAnnFilter<irs::ByRadius>(
-      vs, std::move(inner), std::move(index_part), has_column_part);
+      vs, std::move(inner), floor, std::move(index_part), has_column_part);
     auto* o = f->mutable_options();
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
     return f;
   }
   auto f = MakeAnnFilter<irs::ByVectorSimilarity>(
-    vs, std::move(inner), std::move(index_part), has_column_part);
+    vs, std::move(inner), floor, std::move(index_part), has_column_part);
   auto* o = f->mutable_options();
   o->nprobe = vs.nprobe;
   o->min_search_fanout = vs.min_search_fanout;

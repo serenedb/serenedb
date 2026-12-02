@@ -313,6 +313,14 @@ std::string_view VectorMetricName(VectorMetric metric) {
   return "?";
 }
 
+void AddFloor(ExplainNode& node, VectorFloor mode, float floor) {
+  if (mode == VectorFloor::None) {
+    return;
+  }
+  node.attributes["Floor"] =
+    absl::StrCat(mode == VectorFloor::AtOrBeyond ? ">= " : "> ", floor);
+}
+
 struct FilterPrinter {
   const FieldNameResolver& name_of;
   const FieldTypeResolver& type_of;
@@ -662,6 +670,7 @@ struct FilterPrinter {
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Radius"] =
         absl::StrCat(o.inclusive ? "<= " : "< ", o.radius);
+      AddFloor(node, o.floor_mode, o.floor);
       if (o.inner) {
         node.children.push_back(Build(*o.inner));
       }
@@ -675,6 +684,7 @@ struct FilterPrinter {
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Radius"] =
         absl::StrCat(o.inclusive ? "<= " : "< ", o.radius);
+      AddFloor(node, o.floor_mode, o.floor);
       node.attributes["Exact"] = "brute force over the stored vectors";
       if (o.inner) {
         node.children.push_back(Build(*o.inner));
@@ -688,6 +698,7 @@ struct FilterPrinter {
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
       node.attributes["Metric"] = std::string{VectorMetricName(o.metric)};
       node.attributes["Top"] = absl::StrCat(o.top_k);
+      AddFloor(node, o.floor_mode, o.floor);
       if (o.inner) {
         node.children.push_back(Build(*o.inner));
       }

@@ -385,7 +385,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   if (ss.score.vector) {
     const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
     state->owned_filter =
-      MakeVectorFilter(vs, where, vs.EffectiveRadius(),
+      MakeVectorFilter(vs, where, vs.EffectiveRadius(), vs.EffectiveFloor(),
                        state->ClaimedIndexOnly(), !state->dual_filters.empty());
     state->filter = state->owned_filter.get();
   } else {

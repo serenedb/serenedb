@@ -57,6 +57,8 @@ struct VectorFilterOptions {
   uint32_t top_k = 0;
   uint32_t posting_size = 0;
   float rescore_width = 0.f;
+  float floor = 0.f;
+  VectorFloor floor_mode = VectorFloor::None;
   HnswFilterMode hnsw_filter_mode = HnswFilterMode::Auto;
   HnswColumnFilter hnsw_column_filter = HnswColumnFilter::Auto;
   bool has_column_part = false;

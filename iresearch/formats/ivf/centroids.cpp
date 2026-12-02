@@ -453,8 +453,8 @@ CentroidsTree CentroidsTree::Deserialize(duckdb::InputFileReader& in,
 void CentroidsTree::Search(std::span<const float> query,
                            duckdb::InputFileReader& in, uint32_t nprobe,
                            std::vector<uint32_t>& out_ids,
-                           std::vector<float>* out_centroids,
-                           uint32_t beam) const {
+                           std::vector<float>* out_centroids, uint32_t beam,
+                           std::optional<score_t> shell) const {
   if (_root.size == 0) {
     out_ids.push_back(0);
     return;
@@ -471,9 +471,11 @@ void CentroidsTree::Search(std::span<const float> query,
   std::vector<LayerBuffers> layers;
   std::vector<CentroidsNode::Candidate> leaves;
   Resolve(_head.metric, [&]<VectorMetric Metric>() {
-    CentroidsNode::Search<Metric>(query, in, width, _root.level,
-                                  std::span{&root_view, 1}, 0, _root.size,
-                                  layers, leaves);
+    Resolve(shell.has_value(), [&]<bool Shell>() {
+      CentroidsNode::Search<Metric, Shell>(
+        query, in, width, _root.level, std::span{&root_view, 1}, 0, _root.size,
+        layers, leaves, shell.value_or(0));
+    });
     const auto k = std::min<size_t>(nprobe, leaves.size());
     const auto mid = leaves.begin() + k;
     const auto by_dist_desc = [](const CentroidsNode::Candidate& l,

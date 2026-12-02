@@ -188,23 +188,9 @@ std::optional<std::string> SetHbaFromTextString(std::string_view text);
 }  // namespace network::pg::hba
 namespace {
 
-void RejectNull(std::string_view name, const duckdb::Value& value) {
-  if (value.IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", name, "\": NULL"));
-  }
-}
-
-template<irs::utils::detail::FixedString Name>
-void NotNull(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-  RejectNull(std::string_view{Name}, value);
-}
-
 template<irs::utils::detail::FixedString Name>
 void RejectZero(duckdb::ClientContext&, duckdb::SetScope,
                 duckdb::Value& value) {
-  RejectNull(std::string_view{Name}, value);
   if (value.GetValue<uint64_t>() == 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -241,7 +227,6 @@ void StackTraceTimeout(duckdb::ClientContext& context, duckdb::SetScope scope,
 template<irs::utils::detail::FixedString Name>
 void PositiveOrMinusOne(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
-  RejectNull(std::string_view{Name}, value);
   const auto n = value.GetValue<int32_t>();
   if (n == 0 || n < -1) {
     THROW_SQL_ERROR(
@@ -276,7 +261,6 @@ template<irs::utils::detail::FixedString Name>
 void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
   constexpr std::string_view kName{Name};
-  RejectNull(kName, value);
   duckdb::Value current;
   if (!ctx.TryGetCurrentSetting(duckdb::Identifier{kName}, current)) {
     return;
@@ -284,7 +268,7 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
   bool equal = false;
   if (current.type().id() == duckdb::LogicalTypeId::VARCHAR &&
       value.type().id() == duckdb::LogicalTypeId::VARCHAR &&
-      !current.IsNull()) {
+      !current.IsNull() && !value.IsNull()) {
     equal = absl::EqualsIgnoreCase(current.ToString(), value.ToString());
   } else {
     equal = duckdb::Value::NotDistinctFrom(current, value);
@@ -368,7 +352,6 @@ void SetObjectCacheSize(duckdb::ClientContext& context,
   RequireSuperuser(context, kObjectCacheSizeSetting,
                    "Only roles with the SUPERUSER attribute may change the "
                    "size of the server-wide object cache.");
-  RejectNull(kObjectCacheSizeSetting, value);
   auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
@@ -459,7 +442,6 @@ void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
 
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                      duckdb::Value& value) {
-  RejectNull("role", value);
   const auto name = value.ToString();
   if (name.empty() || absl::EqualsIgnoreCase(name, "none")) {
     ResetRoleCallback(ctx, scope);
@@ -482,7 +464,6 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                             duckdb::Value& value) {
-  RejectNull("session_authorization", value);
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
   const auto& role = RoleNamed(ctx, name);
@@ -535,7 +516,9 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
 
 void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
                    duckdb::Value& value) {
-  RejectNull("TimeZone", value);
+  if (value.IsNull()) {
+    return;
+  }
   const auto& raw = duckdb::StringValue::Get(value);
   const auto text = absl::StripAsciiWhitespace(raw);
   double hours = 0;
@@ -565,7 +548,9 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckDateStyle(duckdb::ClientContext&, duckdb::SetScope,
                     duckdb::Value& value) {
-  RejectNull("DateStyle", value);
+  if (value.IsNull()) {
+    return;
+  }
   const std::string raw = value.ToString();
   for (std::string_view field : absl::StrSplit(raw, ',', absl::SkipEmpty())) {
     const auto token = absl::AsciiStrToUpper(absl::StripAsciiWhitespace(field));
@@ -584,7 +569,9 @@ void CheckDateStyle(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckIntervalStyle(duckdb::ClientContext&, duckdb::SetScope,
                         duckdb::Value& value) {
-  RejectNull("IntervalStyle", value);
+  if (value.IsNull()) {
+    return;
+  }
   const auto token = absl::AsciiStrToUpper(value.ToString());
   if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
       token != "SQL_STANDARD" && token != "ISO_8601") {
@@ -597,7 +584,9 @@ void CheckIntervalStyle(duckdb::ClientContext&, duckdb::SetScope,
 
 void CheckApplicationName(duckdb::ClientContext&, duckdb::SetScope,
                           duckdb::Value& value) {
-  RejectNull("application_name", value);
+  if (value.IsNull()) {
+    return;
+  }
   const std::string raw = value.ToString();
   std::string clean;
   clean.reserve(raw.size());
@@ -658,7 +647,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "validation (422) and exhausted-quota (429 insufficient_quota) errors "
         "always fail the query. Default: true.",
         [] { return duckdb::Value::BOOLEAN(true); },
-        NotNull<"sdb_ai_throw_on_error">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -669,7 +658,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "sdb_ai_max_output_tokens_per_query fails the query; when false, the "
         "remaining rows return NULL. Default: true.",
         [] { return duckdb::Value::BOOLEAN(true); },
-        NotNull<"sdb_ai_throw_on_quota_exceeded">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -679,7 +668,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Maximum number of AI provider requests a single query may send. "
         "0 = unlimited. Default: 0.",
         [] { return duckdb::Value::UINTEGER(0); },
-        NotNull<"sdb_ai_max_api_calls_per_query">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -690,7 +679,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "single query may consume; checked before each request, so requests "
         "already in flight may exceed it. 0 = unlimited. Default: 0.",
         [] { return duckdb::Value::UINTEGER(0); },
-        NotNull<"sdb_ai_max_output_tokens_per_query">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -700,7 +689,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "How many times an AI provider request is retried after a connection "
         "error or HTTP 408, 429, 5xx or 529. Default: 3.",
         [] { return duckdb::Value::UINTEGER(3); },
-        NotNull<"sdb_ai_max_retries">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -712,7 +701,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "header overrides it, up to 60 "
         "seconds. Default: 500.",
         [] { return duckdb::Value::UINTEGER(500); },
-        NotNull<"sdb_ai_retry_initial_delay_ms">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -755,7 +744,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "127.0.0.0/8 or ::1, because the prompts and the API key would "
         "travel unencrypted. Default: false.",
         [] { return duckdb::Value::BOOLEAN(false); },
-        NotNull<"sdb_ai_allow_insecure_endpoint">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -765,7 +754,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Sets the number of digits displayed for floating-point values.",
         [] { return duckdb::Value{"1"}; },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("extra_float_digits", value);
           auto n = value.GetValue<int32_t>();
           if (!(-15 <= n && n <= 3)) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -890,7 +878,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "up tests in debug builds. Default: false.",
         [] { return duckdb::Value::BOOLEAN(false); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("debug_verification", value);
           duckdb::g_debug_verify_enabled.store(value.GetValue<bool>(),
                                                std::memory_order_relaxed);
         },
@@ -1013,7 +1000,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "code leaves it a chance at the top k. Default false, which leaves the "
         "choice to the engine.",
         [] { return duckdb::Value::BOOLEAN(false); },
-        NotNull<"sdb_ann_force_exact">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1025,7 +1012,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "CREATE INDEX. Any value in (0, 1]. Default 0.2.",
         [] { return duckdb::Value::DOUBLE(0.2); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("sdb_ivf_sample_factor", value);
           auto f = value.GetValue<double>();
           if (f <= 0.0 || f > 1.0) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1045,7 +1031,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "centroid trees (useful for testing). Default 1024.",
         [] { return duckdb::Value::INTEGER(1024); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("sdb_ivf_posting_size", value);
           auto n = value.GetValue<int32_t>();
           if (n < 1) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1079,7 +1064,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Unquantized (quant = \'none\') indexes are never rescored.",
         [] { return duckdb::Value::DOUBLE(-1); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("sdb_ann_rescore_width", value);
           auto n = value.GetValue<double>();
           if (!std::isfinite(n) || (n < 0.0 && n != -1.0)) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1102,7 +1086,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "distance matches. Default 50.",
         [] { return duckdb::Value::INTEGER(50); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("sdb_levenshtein_max_terms", value);
           auto n = value.GetValue<int32_t>();
           if (n < 0) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1127,7 +1110,6 @@ constexpr std::pair<std::string_view, VariableDescription>
           return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
         },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull("sdb_pattern_cache_size", value);
           irs::PatternCache::Instance().SetCapacity(value.GetValue<uint64_t>());
         },
         [](duckdb::ClientContext&, duckdb::SetScope) {
@@ -1167,7 +1149,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         [] {
           return duckdb::Value::UBIGINT(JobScheduler::kDefaultHistorySize);
         },
-        NotNull<"sdb_job_history_size">,
+        nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
       },
@@ -1180,7 +1162,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "a job's body executes another job; a run that would go deeper fails. "
         "Default 16. Server-global.",
         [] { return duckdb::Value::UINTEGER(16); },
-        NotNull<"sdb_job_max_depth">,
+        nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
       },
@@ -1204,7 +1186,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "LIMIT k` into the inverted-index scan, so block-max score pruning "
         "never engages. Default: false (optimization on).",
         [] { return duckdb::Value::BOOLEAN(false); },
-        NotNull<"sdb_disable_top_k_optimization">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1215,7 +1197,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "parts of its execution plans, at a cost per document. Default: "
         "false.",
         [] { return duckdb::Value::BOOLEAN(false); },
-        NotNull<"sdb_index_profile_nodes">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1226,7 +1208,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "source columns reads the row keys from the index in one LOOKUP_JOIN "
         "and the source columns in a second one. Default: false.",
         [] { return duckdb::Value::BOOLEAN(false); },
-        NotNull<"sdb_lookup_join_source_hop">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1239,7 +1221,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "and stops there, so no single merge holds the whole table. A table "
         "with N segments or fewer is left as it is. Default 1.",
         [] { return duckdb::Value::UINTEGER(1); },
-        NotNull<"sdb_compact_target_segments">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1252,7 +1234,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         "122'880.",
         [] { return duckdb::Value::UINTEGER(DEFAULT_ROW_GROUP_SIZE); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          RejectNull(kRowGroupSizeSetting, value);
           const auto n = value.GetValue<uint32_t>();
           if (n == 0 || n % STANDARD_VECTOR_SIZE != 0) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1279,7 +1260,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "sources refresh from the background only when the GLOBAL "
         "unsafe_enable_version_guessing is set. Default: 0.",
         [] { return duckdb::Value::UINTEGER(0); },
-        NotNull<"reindex_interval">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1292,7 +1273,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "disables background compaction; VACUUM (COMPACT_*) still merges on "
         "demand. Default: 1000.",
         [] { return duckdb::Value::UINTEGER(1000); },
-        NotNull<"compaction_interval">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1356,7 +1337,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "(segment_docs_max = ...) overrides it. 0 = unlimited (memory limit "
         "governs).",
         [] { return duckdb::Value::UINTEGER(0); },
-        NotNull<"segment_docs_max">,
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
       },
     },
     {
@@ -1646,7 +1627,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "How many tables one subscription copies at the same time during "
         "its initial synchronization. Server-wide, superuser only.",
         [] { return duckdb::Value::UINTEGER(2); },
-        NotNull<"max_sync_workers_per_subscription">,
+        nullptr,
         nullptr,
         duckdb::SetScope::GLOBAL,
       },
@@ -1850,7 +1831,6 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
                               const duckdb::Value& value) {
   if (name == kBlockSizeSetting) {
-    RejectNull(kBlockSizeSetting, value);
     auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
     const auto n = result.GetValue<uint32_t>();
     if (!duckdb::IsPowerOfTwo(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||

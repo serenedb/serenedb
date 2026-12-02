@@ -81,13 +81,6 @@ RESET GLOBAL sdb_job_max_depth;
 
 
 connection default
-statement error
-SET GLOBAL sdb_job_max_depth = NULL;
-----
-db error: ERROR: invalid value for parameter "sdb_job_max_depth": NULL
-
-
-connection default
 statement ok
 EXECUTE JOB jmd_first;
 

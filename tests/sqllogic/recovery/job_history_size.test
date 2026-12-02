@@ -107,20 +107,5 @@ count
 
 
 connection default
-statement error
-SET GLOBAL sdb_job_history_size = NULL;
-----
-db error: ERROR: invalid value for parameter "sdb_job_history_size": NULL
-
-
-connection other
-query
-SELECT count(*) FROM sdb_job_runs();
-----
-count
-2
-
-
-connection default
 statement ok
 DROP JOB jhs_tick;

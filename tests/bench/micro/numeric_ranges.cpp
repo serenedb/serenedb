@@ -440,7 +440,7 @@ double Levels(const Data& data) {
 irs::TermPostings::ptr OpenDocs(const Data& data,
                                 const irs::PostingMeta& meta) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
-                                          irs::IndexFeatures::None, meta,
+                                          irs::IndexFeatures::None, meta, {},
                                           data.field->HasScoreBounds());
 }
 

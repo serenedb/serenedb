@@ -21,7 +21,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/formats/empty_term_reader.hpp>
 #include <iresearch/search/explain/explanation.hpp>
+#include <iresearch/search/explain/names.hpp>
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/explain/stats.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
@@ -201,8 +203,9 @@ class ExplainTest : public IndexTestBase {
                                                  float tolerance) {
     auto& run = *_runs.emplace_back(std::make_unique<ExplainRun>());
     run.index = open_reader();
-    const auto& prepared =
-      run.prepared.emplace(filter, run.index, &scorer, run.counter);
+    const auto& prepared = run.prepared.emplace(
+      filter, run.index, &scorer, run.counter, nullptr,
+      tests::PreparedFilter::CollectMode::Single, nullptr, true);
     filter.ExplainStats(prepared.Collector(), run.stats);
     const auto rows = Execute(prepared);
     EXPECT_FALSE(rows.empty());
@@ -627,6 +630,29 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
       EXPECT_EQ(it->score, ValueOf(plan->Explain(it->doc, it->score)));
     }
   }
+}
+
+TEST(ExplainNamesTest, positions_tell_apart_terms_with_equal_postings) {
+  const irs::EmptyTermReader reader{1};
+  const irs::PostingMeta meta{.docs_count = 1, .freq = 1, .doc_delta = 7};
+  const irs::PostingPositions first{};
+  const irs::PostingPositions second{.pos_offset = 1};
+  const irs::PostingPositions unknown{.pos_start = 42};
+  irs::explain::TermNames names;
+  names.Add(reader, meta, first, Bytes("fox"));
+  names.Add(reader, meta, second, Bytes("grey"));
+  ASSERT_NE(nullptr, names.Find(reader, meta, first));
+  EXPECT_EQ(Bytes("fox"), *names.Find(reader, meta, first));
+  ASSERT_NE(nullptr, names.Find(reader, meta, second));
+  EXPECT_EQ(Bytes("grey"), *names.Find(reader, meta, second));
+  EXPECT_EQ(nullptr, names.Find(reader, meta, unknown));
+  EXPECT_EQ(nullptr, names.Find(reader, {.docs_count = 1, .freq = 2}, unknown));
+
+  irs::explain::TermNames single;
+  single.Add(reader, meta, second, Bytes("grey"));
+  single.Add(reader, meta, second, Bytes("grey"));
+  ASSERT_NE(nullptr, single.Find(reader, meta, unknown));
+  EXPECT_EQ(Bytes("grey"), *single.Find(reader, meta, unknown));
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

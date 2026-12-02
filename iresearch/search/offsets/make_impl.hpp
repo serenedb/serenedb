@@ -63,21 +63,23 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
     return {};
   }
   const std::span metas{state.metas.data(), state.metas.size()};
+  const std::span positions{state.positions.data(), state.positions.size()};
   return Resolve<detail::BoundsAxis>(h.bounds, [&]<bool Bounds> -> Root::ptr {
     return Resolve(h.doc, [&]<typename Input> -> Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       if constexpr (M == detail::NGramMatch::All) {
         using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(metas, h.doc, h.Layout(), *h.pos,
-                                          h.pay, query.TotalTerms());
+        return memory::make_managed<Node>(metas, positions, h.doc, h.Layout(),
+                                          *h.pos, h.pay, query.TotalTerms());
       } else {
         using Slots = detail::NGramSlots<Leaf, false, true>;
         using Node = Impl<NGram<Slots>>;
         return memory::make_managed<Node>(
           metas.size(),
           [&](Leaf& leaf, size_t i) {
-            leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
+            leaf.Prepare(metas[i], positions[i], h.doc, h.Layout(), *h.pos,
+                         h.pay);
           },
           static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
       }
@@ -89,6 +91,7 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
 namespace irs::detail {
 
 inline offsets::Root::ptr MakePostingOffsets(const PostingMeta& meta,
+                                             const PostingPositions& positions,
                                              const PhraseHandles& h) {
   if (!h.HasOffsets() || meta.docs_count == 0) {
     return {};
@@ -97,7 +100,8 @@ inline offsets::Root::ptr MakePostingOffsets(const PostingMeta& meta,
     return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       using Impl = offsets::Impl<offsets::Posting<Leaf>>;
-      return memory::make_managed<Impl>(meta, h.doc, h.Layout(), *h.pos, h.pay);
+      return memory::make_managed<Impl>(meta, positions, h.doc, h.Layout(),
+                                        *h.pos, h.pay);
     });
   });
 }

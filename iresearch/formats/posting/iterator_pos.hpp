@@ -31,7 +31,8 @@ namespace irs {
 struct DocState {
   const duckdb::InputFile* pos_in;
   const duckdb::InputFile* pay_in;
-  const PostingMeta* term_state;
+  const PostingPositions* positions;
+  uint32_t freq;
   uint32_t* enc_buf;
   bool scan = false;
 };
@@ -153,24 +154,24 @@ class PositionImpl final : public PosAttr {
         }
       }
     }
-    _pos.in.Seek(state.term_state->pos_start);
+    const auto& positions = *state.positions;
+    _pos.in.Seek(positions.pos_start);
     if (!state.scan) {
       _pos.in.ReadAheadUntil(
-        state.term_state->pos_start + PosExtent(*state.term_state),
+        positions.pos_start + PositionsExtent(state.freq, 1),
         duckdb::ReadAheadSteps::SKIPPING);
     }
     _enc_buf = state.enc_buf;
 
     if constexpr (IteratorTraits::Offset()) {
-      _pay.in.Seek(state.term_state->pay_start);
+      _pay.in.Seek(positions.pay_start);
       if (!state.scan) {
         _pay.in.ReadAheadUntil(
-          state.term_state->pay_start + PayExtent(*state.term_state),
+          positions.pay_start + PositionsExtent(state.freq, 2),
           duckdb::ReadAheadSteps::SKIPPING);
       }
     }
-    Land(state.term_state->pos_start, state.term_state->pay_start,
-         state.term_state->pos_offset);
+    Land(positions.pos_start, positions.pay_start, positions.pos_offset);
   }
 
   // notifies iterator that doc iterator has skipped to a new block

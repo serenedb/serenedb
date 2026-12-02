@@ -58,7 +58,7 @@ class Format10TestCase : public tests::FormatTestCase {
 
     // attributes for term
     irs::PostingsWriter writer;
-    irs::PostingMeta posting_meta;
+    irs::PostingRecord posting_meta;
 
     // write postings for field
     {
@@ -113,19 +113,19 @@ class Format10TestCase : public tests::FormatTestCase {
 
       // read term attributes
       {
-        irs::PostingMeta read_meta;
+        irs::PostingRecord read_meta;
         begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
         // check PostingMeta
         {
-          ASSERT_EQ(posting_meta.docs_count, read_meta.docs_count);
-          if (posting_meta.docs_count != 1) {
-            ASSERT_EQ(posting_meta.doc_start, read_meta.doc_start);
+          ASSERT_EQ(posting_meta.meta.docs_count, read_meta.meta.docs_count);
+          if (posting_meta.meta.docs_count != 1) {
+            ASSERT_EQ(posting_meta.meta.doc_start, read_meta.meta.doc_start);
           }
-          ASSERT_EQ(posting_meta.pos_start, read_meta.pos_start);
-          ASSERT_EQ(posting_meta.pay_start, read_meta.pay_start);
-          ASSERT_EQ(posting_meta.pos_offset, read_meta.pos_offset);
-          ASSERT_EQ(posting_meta.doc_delta, read_meta.doc_delta);
+          ASSERT_EQ(posting_meta.pos.pos_start, read_meta.pos.pos_start);
+          ASSERT_EQ(posting_meta.pos.pay_start, read_meta.pos.pay_start);
+          ASSERT_EQ(posting_meta.pos.pos_offset, read_meta.pos.pos_offset);
+          ASSERT_EQ(posting_meta.meta.doc_delta, read_meta.meta.doc_delta);
         }
 
         const auto handles = reader.Handles();
@@ -245,7 +245,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
   // docs & attributes for term0
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{{6, 10}};
   irs::PostingsWriter writer;
-  irs::PostingMeta meta0, meta1;
+  irs::PostingRecord meta0, meta1;
 
   // write postings
   {
@@ -271,7 +271,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
       // check PostingMeta
       {
-        auto& meta = static_cast<irs::PostingMeta&>(meta0);
+        auto& meta = meta0.meta;
         ASSERT_EQ(1, meta.docs_count);
         ASSERT_EQ(3, meta.doc_delta);
       }
@@ -287,7 +287,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
       // check PostingMeta
       {
-        auto& meta = static_cast<irs::PostingMeta&>(meta1);
+        auto& meta = meta1.meta;
         ASSERT_EQ(1, meta.docs_count);
         ASSERT_EQ(6, meta.doc_delta);
       }
@@ -298,11 +298,11 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // check doc positions for term0 & term1
     {
-      ASSERT_EQ(meta0.docs_count, meta1.docs_count);
-      ASSERT_EQ(meta0.doc_start, meta1.doc_start);
-      ASSERT_EQ(meta0.pos_start, meta1.pos_start);
-      ASSERT_EQ(meta0.pay_start, meta1.pay_start);
-      ASSERT_EQ(meta0.pos_offset, meta1.pos_offset);
+      ASSERT_EQ(meta0.meta.docs_count, meta1.meta.docs_count);
+      ASSERT_EQ(meta0.meta.doc_start, meta1.meta.doc_start);
+      ASSERT_EQ(meta0.pos.pos_start, meta1.pos.pos_start);
+      ASSERT_EQ(meta0.pos.pay_start, meta1.pos.pay_start);
+      ASSERT_EQ(meta0.pos.pos_offset, meta1.pos.pos_offset);
     }
 
     // finish writing
@@ -328,23 +328,24 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // read term0 attributes & postings
     {
-      irs::PostingMeta read_meta;
+      irs::PostingRecord read_meta;
 
       begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       // check PostingMeta for term0
       {
-        ASSERT_EQ(meta0.docs_count, read_meta.docs_count);
-        ASSERT_EQ(meta0.doc_start, read_meta.doc_start);
-        ASSERT_EQ(meta0.pos_start, read_meta.pos_start);
-        ASSERT_EQ(meta0.pay_start, read_meta.pay_start);
-        ASSERT_EQ(meta0.pos_offset, read_meta.pos_offset);
-        ASSERT_EQ(meta0.doc_delta, read_meta.doc_delta);
+        ASSERT_EQ(meta0.meta.docs_count, read_meta.meta.docs_count);
+        ASSERT_EQ(meta0.meta.doc_start, read_meta.meta.doc_start);
+        ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
+        ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
+        ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta0.meta.doc_delta, read_meta.meta.doc_delta);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
+                                            irs::IndexFeatures::None,
+                                            read_meta.meta, read_meta.pos,
                                             /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
@@ -353,22 +354,23 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // check PostingMeta for term1
     {
-      irs::PostingMeta read_meta;
+      irs::PostingRecord read_meta;
       begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       {
-        ASSERT_EQ(meta1.docs_count, read_meta.docs_count);
-        ASSERT_EQ(0, read_meta.doc_start); /* we don't read doc start in
+        ASSERT_EQ(meta1.meta.docs_count, read_meta.meta.docs_count);
+        ASSERT_EQ(0, read_meta.meta.doc_start); /* we don't read doc start in
                                               case of singleton */
-        ASSERT_EQ(meta1.pos_start, read_meta.pos_start);
-        ASSERT_EQ(meta1.pay_start, read_meta.pay_start);
-        ASSERT_EQ(meta1.pos_offset, read_meta.pos_offset);
-        ASSERT_EQ(meta1.doc_delta, read_meta.doc_delta);
+        ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
+        ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
+        ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta1.meta.doc_delta, read_meta.meta.doc_delta);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
+                                            irs::IndexFeatures::None,
+                                            read_meta.meta, read_meta.pos,
                                             /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
@@ -393,7 +395,7 @@ TEST_P(Format10TestCase, postings_read_write) {
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{
     {2, 10}, {7, 10}, {9, 10}, {19, 10}};
   irs::PostingsWriter writer;
-  irs::PostingMeta meta0, meta1;  // must be destroyed before writer
+  irs::PostingRecord meta0, meta1;  // must be destroyed before writer
 
   // write postings
   {
@@ -451,7 +453,7 @@ TEST_P(Format10TestCase, postings_read_write) {
     const auto* begin = records.data.get();
 
     // cumulative attribute
-    irs::PostingMeta read_meta;
+    irs::PostingRecord read_meta;
 
     // read term0 attributes
     {
@@ -459,17 +461,18 @@ TEST_P(Format10TestCase, postings_read_write) {
 
       // check PostingMeta
       {
-        ASSERT_EQ(meta0.docs_count, read_meta.docs_count);
-        ASSERT_EQ(meta0.doc_start, read_meta.doc_start);
-        ASSERT_EQ(meta0.pos_start, read_meta.pos_start);
-        ASSERT_EQ(meta0.pay_start, read_meta.pay_start);
-        ASSERT_EQ(meta0.pos_offset, read_meta.pos_offset);
-        ASSERT_EQ(meta0.doc_delta, read_meta.doc_delta);
+        ASSERT_EQ(meta0.meta.docs_count, read_meta.meta.docs_count);
+        ASSERT_EQ(meta0.meta.doc_start, read_meta.meta.doc_start);
+        ASSERT_EQ(meta0.pos.pos_start, read_meta.pos.pos_start);
+        ASSERT_EQ(meta0.pos.pay_start, read_meta.pos.pay_start);
+        ASSERT_EQ(meta0.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta0.meta.doc_delta, read_meta.meta.doc_delta);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
+                                            irs::IndexFeatures::None,
+                                            read_meta.meta, read_meta.pos,
                                             /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
@@ -482,17 +485,18 @@ TEST_P(Format10TestCase, postings_read_write) {
 
       // check PostingMeta
       {
-        ASSERT_EQ(meta1.docs_count, read_meta.docs_count);
-        ASSERT_EQ(meta1.doc_start, read_meta.doc_start);
-        ASSERT_EQ(meta1.pos_start, read_meta.pos_start);
-        ASSERT_EQ(meta1.pay_start, read_meta.pay_start);
-        ASSERT_EQ(meta1.pos_offset, read_meta.pos_offset);
-        ASSERT_EQ(meta1.doc_delta, read_meta.doc_delta);
+        ASSERT_EQ(meta1.meta.docs_count, read_meta.meta.docs_count);
+        ASSERT_EQ(meta1.meta.doc_start, read_meta.meta.doc_start);
+        ASSERT_EQ(meta1.pos.pos_start, read_meta.pos.pos_start);
+        ASSERT_EQ(meta1.pos.pay_start, read_meta.pos.pay_start);
+        ASSERT_EQ(meta1.pos.pos_offset, read_meta.pos.pos_offset);
+        ASSERT_EQ(meta1.meta.doc_delta, read_meta.meta.doc_delta);
       }
 
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
-                                            irs::IndexFeatures::None, read_meta,
+                                            irs::IndexFeatures::None,
+                                            read_meta.meta, read_meta.pos,
                                             /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
@@ -543,7 +547,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -573,7 +577,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -602,7 +606,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -631,7 +635,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -659,7 +663,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -685,7 +689,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
 
     writer.Prepare(state);
     writer.BeginField(field);
-    irs::PostingMeta meta;
+    irs::PostingRecord meta;
     writer.Write(docs, meta);
     writer.End();
   }
@@ -740,7 +744,7 @@ TEST_P(Format10TestCase, ires336) {
   auto it = field->iterator();
   ASSERT_TRUE(it->seek(term));
 
-  const irs::PostingMeta term_meta = it->cookie();
+  const irs::PostingRecord term_meta{it->cookie(), it->positions()};
   const auto handles = field->Handles();
   const auto layout = field->meta().index_features;
   const bool bounds = field->HasScoreBounds();
@@ -897,7 +901,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
       auto dir = get_directory(*this);
 
       irs::PostingsWriter writer;
-      irs::PostingMeta posting_meta;
+      irs::PostingRecord posting_meta;
 
       // write postings
       {
@@ -941,7 +945,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
         auto records = tests::ReadRecords(in);
         const auto* begin = records.data.get();
 
-        irs::PostingMeta read_meta;
+        irs::PostingRecord read_meta;
         begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
         const auto handles = reader.Handles();

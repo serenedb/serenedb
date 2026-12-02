@@ -89,7 +89,8 @@ std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
       position.gap_max = query.positions[i].offs_max - 1;
     }
     for (auto j = state.offsets[i]; j != state.offsets[i + 1]; ++j) {
-      const auto* name = names.Find(*state.reader, state.metas[j]);
+      const auto* name =
+        names.Find(*state.reader, state.metas[j], state.positions[j]);
       if (!name) {
         return {};
       }
@@ -358,7 +359,8 @@ class Builder {
     const auto* stats = StatsOf(_stats, args.stats);
     auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
-      if (const auto* name = Names().Find(field, clause.state.cookie)) {
+      if (const auto* name =
+            Names().Find(field, clause.state.cookie, clause.state.positions)) {
         subject.terms.push_back(*name);
       }
     }
@@ -446,9 +448,14 @@ class Builder {
     GroupPart group{Planner{}, query.MergeType() == ScoreMergeType::Max,
                     std::nullopt};
     const auto* const scorer = query.Stats(Scoring()).scorer;
-    for (const auto& entry : state.Terms()) {
-      group.Add(MakeClause(
-        detail::ClauseOf(entry, state.Reader(), scorer, query.Boost())));
+    const auto& terms = state.Terms();
+    for (size_t i = 0; i != terms.size(); ++i) {
+      auto clause =
+        detail::ClauseOf(terms[i], state.Reader(), scorer, query.Boost());
+      if (const auto* positions = state.PositionsAt(i)) {
+        clause.state.positions = *positions;
+      }
+      group.Add(MakeClause(clause));
     }
     return group;
   }

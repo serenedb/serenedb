@@ -562,8 +562,12 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   field.LookupBatch(
     probes.size(),
     [&](size_t i) { return ViewCast<byte_type>(std::string_view{probes[i]}); },
-    [&](size_t i, const PostingMeta& meta) {
+    [&](size_t i, const PostingMeta& meta, TermReader::PositionsOf positions) {
       EXPECT_NE(0, meta.docs_count);
+      EXPECT_EQ(
+        field.LookupRecord(ViewCast<byte_type>(std::string_view{probes[i]}))
+          .pos,
+        positions());
       found.push_back(i);
     });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);

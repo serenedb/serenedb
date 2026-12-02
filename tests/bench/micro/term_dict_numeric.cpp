@@ -465,7 +465,9 @@ void LookupBatch(benchmark::State& state, Variant variant) {
     uint64_t sum = 0;
     data.field->LookupBatch(
       batch.size(), [&](size_t i) { return bytes_view{batch[i]}; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(

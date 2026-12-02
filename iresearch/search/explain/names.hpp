@@ -21,6 +21,7 @@
 #pragma once
 
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
@@ -43,24 +44,26 @@ template<typename H>
 H AbslHashValue(H state, const PostingKey& key) {
   const auto& meta = key.meta;
   return H::combine(std::move(state), key.reader, meta.doc_start,
-                    meta.doc_delta, meta.pos_start, meta.pos_offset);
+                    meta.doc_delta, meta.docs_count, meta.freq);
 }
 
 class TermNames {
  public:
-  void Add(const TermReader& reader, const PostingMeta& meta, bytes_view term);
+  void Add(const TermReader& reader, const PostingMeta& meta,
+           const PostingPositions& positions, bytes_view term);
 
   void AddAll(const TermReader& reader, TermIterator& terms);
 
-  const bstring* Find(const TermReader& reader, const PostingMeta& meta) const;
+  const bstring* Find(const TermReader& reader, const PostingMeta& meta,
+                      const PostingPositions& positions) const;
 
  private:
   struct Name {
+    PostingPositions positions;
     bstring term;
-    bool ambiguous = false;
   };
 
-  containers::NodeHashMap<PostingKey, Name> _names;
+  containers::NodeHashMap<PostingKey, std::vector<Name>> _names;
 };
 
 }  // namespace irs::explain

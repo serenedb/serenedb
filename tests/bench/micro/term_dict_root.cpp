@@ -310,7 +310,9 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(

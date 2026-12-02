@@ -488,7 +488,8 @@ class PreparedFilter {
                  irs::IResourceManager& memory = irs::IResourceManager::gNoop,
                  const irs::AttributeProvider* ctx = nullptr,
                  CollectMode mode = CollectMode::Single,
-                 irs::IResourceManager* exec_memory = nullptr);
+                 irs::IResourceManager* exec_memory = nullptr,
+                 bool needs_terms = false);
 
   PreparedFilter(const irs::Filter& filter, const irs::SegmentView& segment,
                  const irs::Scorer* scorer = nullptr,

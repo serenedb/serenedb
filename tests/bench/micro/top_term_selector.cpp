@@ -54,6 +54,8 @@ class SeekTermIterator : public irs::SeekTermIterator {
 
   const irs::PostingMeta& cookie() const final { return _meta; }
 
+  irs::PostingPositions positions() const final { return {}; }
+
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
     return type == irs::Type<irs::TermAttr>::id() ? &_value : nullptr;
   }

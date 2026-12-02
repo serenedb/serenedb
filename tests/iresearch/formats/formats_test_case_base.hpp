@@ -60,13 +60,13 @@ inline Records ReadRecords(duckdb::InputFileReader& in) {
 }
 
 inline void WriteRecord(irs::PostingsWriter& writer, duckdb::WriteStream& out,
-                        const irs::PostingMeta& meta) {
-  writer.Encode(out, meta);
+                        const irs::PostingRecord& record) {
+  writer.Encode(out, record);
 }
 
 inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
-                         irs::PostingMeta& meta) {
-  return irs::PostingsReader::decode(in, features, meta);
+                         irs::PostingRecord& record) {
+  return irs::PostingsReader::decode(in, features, record);
 }
 
 class SeekPostings : public irs::lead::Node {
@@ -135,11 +135,12 @@ inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
   };
 }
 
-inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
+inline SeekPostings::ptr MakeSeekPostings(const irs::PostingRecord& record,
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,
                                           bool has_score_bounds) {
+  const auto& meta = record.meta;
   return irs::Resolve<irs::InputAxis>(
     handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
@@ -153,11 +154,11 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
               (required & irs::IndexFeatures::Offs)) {
             return irs::memory::make_managed<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
-              meta, handles.doc, layout, *handles.pos, handles.pay);
+              meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
           }
           return irs::memory::make_managed<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
-            meta, handles.doc, layout, *handles.pos, handles.pay);
+            meta, record.pos, handles.doc, layout, *handles.pos, handles.pay);
         });
     });
 }
@@ -455,6 +456,8 @@ class FormatTestCase : public IndexTestBase {
     // Every term in this source carries the same doc list, so its record is
     // the same too.
     const irs::PostingMeta& cookie() const noexcept final { return _meta; }
+
+    irs::PostingPositions positions() const noexcept final { return {}; }
 
     irs::TermPostings::ptr postings(
       irs::IndexFeatures /*features*/) const final {

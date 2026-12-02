@@ -179,7 +179,7 @@ class MultiTermVisitor : util::Noncopyable {
  public:
   MultiTermVisitor(const PrepareContext& ctx, MultiTermState& state,
                    const TermReader& field)
-    : _state{state}, _thread{ctx.thread} {
+    : _state{state}, _thread{ctx.thread}, _positions{ctx.needs_terms} {
     _state.Prepare(&field);
     if (ctx.collector == nullptr) {
       return;
@@ -193,12 +193,17 @@ class MultiTermVisitor : util::Noncopyable {
     _collector->Field(_thread).Collect(field);
   }
 
-  void Visit(bytes_view term, const PostingMeta& meta, score_t boost) {
+  void Visit(bytes_view term, const PostingMeta& meta, score_t boost,
+             TermReader::PositionsOf positions) {
     const byte_type* stats = _stats;
     if (_collector != nullptr) {
       stats = _collector->Collect(_thread, term, meta);
     }
-    _state.Push(meta, boost, stats);
+    if (_positions) {
+      _state.Push(meta, positions(), boost, stats);
+    } else {
+      _state.Push(meta, boost, stats);
+    }
   }
 
  private:
@@ -206,12 +211,14 @@ class MultiTermVisitor : util::Noncopyable {
   MultiTermCollector* _collector = nullptr;
   const byte_type* _stats = nullptr;
   uint32_t _thread;
+  bool _positions;
 };
 
 template<typename Terms>
 void VisitTerms(Terms& terms, MultiTermVisitor& visitor) {
   do {
-    visitor.Visit(terms.value(), terms.cookie(), BoostOf(terms));
+    visitor.Visit(terms.value(), terms.cookie(), BoostOf(terms),
+                  [&] { return terms.positions(); });
   } while (terms.next());
 }
 

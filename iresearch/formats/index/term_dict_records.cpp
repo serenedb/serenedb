@@ -92,7 +92,6 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
     }
     view.freq_anchors.bits = bits();
     sparse(view.crossings, PositionValues(features));
-    sparse(view.extents, PositionValues(features));
   } else if (IsSubsetOf(IndexFeatures::Vec, features)) {
     view.vec_base = vread<uint64_t>(p);
     view.vec_starts.bits = bits();
@@ -132,7 +131,6 @@ RunView ParseRun(const byte_type* p, IndexFeatures features) {
   if (IsSubsetOf(IndexFeatures::Pos, features)) {
     column(view.freq_anchors, Anchors(count));
     sparse_data(view.crossings, count, PositionValues(features));
-    sparse_data(view.extents, count, PositionValues(features));
   } else if (IsSubsetOf(IndexFeatures::Vec, features)) {
     column(view.vec_starts, count);
     column(view.lanes, count);
@@ -152,10 +150,11 @@ void RecordRun::Clear() noexcept {
   _lanes.clear();
   _big.Clear();
   _crossings.Clear();
-  _extents.Clear();
 }
 
-RecordRun::Stats RecordRun::Stage(const PostingMeta& meta) const {
+RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
+  const auto& meta = record.meta;
+  const auto& pos = record.pos;
   SDB_ASSERT(meta.docs_count != 0);
   Stats s = _stats;
   const uint32_t i = s.count++;
@@ -175,23 +174,23 @@ RecordRun::Stats RecordRun::Stage(const PostingMeta& meta) const {
   }
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     if (i == 0) {
-      s.pos_start = meta.pos_start;
-      s.pay_start = meta.pay_start;
-      s.pos_offset = meta.pos_offset;
+      s.pos_start = pos.pos_start;
+      s.pay_start = pos.pay_start;
+      s.pos_offset = pos.pos_offset;
     } else {
       const uint64_t at = s.pos_offset + s.freq;
       const uint64_t group = at / PosGroup::kPositions;
       const bool crossed = group != s.last_group;
       SDB_ENSURE(
-        meta.pos_offset == at % PosGroup::kPositions &&
-          crossed == (meta.pos_start != s.pos_start + s.crossings.max[0]) &&
-          (crossed || meta.pay_start == s.pay_start + s.crossings.max[1]),
+        pos.pos_offset == at % PosGroup::kPositions &&
+          crossed == (pos.pos_start != s.pos_start + s.crossings.max[0]) &&
+          (crossed || pos.pay_start == s.pay_start + s.crossings.max[1]),
         "term dictionary: positions of a term do not follow the previous "
         "term's");
       if (crossed) {
-        s.crossings.Add(i, meta.pos_start - s.pos_start,
+        s.crossings.Add(i, pos.pos_start - s.pos_start,
                         IsSubsetOf(IndexFeatures::Offs, _features)
-                          ? meta.pay_start - s.pay_start
+                          ? pos.pay_start - s.pay_start
                           : 0);
       }
       s.last_group = group;
@@ -200,19 +199,16 @@ RecordRun::Stats RecordRun::Stage(const PostingMeta& meta) const {
       s.freq_anchor = s.freq;
     }
     s.freq += meta.freq;
-    if (meta.freq > pos_limits::kBlockSize) {
-      s.extents.Add(
-        i, meta.pos_extent,
-        IsSubsetOf(IndexFeatures::Offs, _features) ? meta.pay_extent : 0);
-    }
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-    s.vec_starts.Add(meta.pay_start);
-    s.lanes = std::max<uint64_t>(s.lanes, meta.pos_offset);
+    s.vec_starts.Add(pos.pay_start);
+    s.lanes = std::max<uint64_t>(s.lanes, pos.pos_offset);
   }
   return s;
 }
 
-void RecordRun::Commit(const PostingMeta& meta, const Stats& staged) {
+void RecordRun::Commit(const PostingRecord& record, const Stats& staged) {
+  const auto& meta = record.meta;
+  const auto& pos = record.pos;
   const auto& old = _stats;
   const auto& s = staged;
   SDB_ASSERT(s.count == old.count + 1);
@@ -236,19 +232,14 @@ void RecordRun::Commit(const PostingMeta& meta, const Stats& staged) {
       _freq_anchors.push_back(old.freq);
     }
     if (s.crossings.count != old.crossings.count) {
-      _crossings.Add(i, meta.pos_start - s.pos_start,
+      _crossings.Add(i, pos.pos_start - s.pos_start,
                      IsSubsetOf(IndexFeatures::Offs, _features)
-                       ? meta.pay_start - s.pay_start
+                       ? pos.pay_start - s.pay_start
                        : 0);
     }
-    if (s.extents.count != old.extents.count) {
-      _extents.Add(
-        i, meta.pos_extent,
-        IsSubsetOf(IndexFeatures::Offs, _features) ? meta.pay_extent : 0);
-    }
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-    _vec_starts.push_back(meta.pay_start);
-    _lanes.push_back(meta.pos_offset);
+    _vec_starts.push_back(pos.pay_start);
+    _lanes.push_back(pos.pos_offset);
   }
   _stats = s;
 }
@@ -287,8 +278,7 @@ uint64_t RecordRun::SizeOf(const Stats& s) const noexcept {
       VSize(s.pos_start) + VSize(s.pos_offset) +
       (IsSubsetOf(IndexFeatures::Offs, _features) ? VSize(s.pay_start) : 0) +
       1 + PackedBytes(Anchors(s.count), Bits(s.freq_anchor)) +
-      SparseBytes(s.crossings, PositionValues(_features)) +
-      SparseBytes(s.extents, PositionValues(_features));
+      SparseBytes(s.crossings, PositionValues(_features));
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
     size += VSize(s.vec_starts.min) + 2 +
             PackedBytes(s.count, s.vec_starts.Bits()) +
@@ -349,7 +339,6 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
     }
     out.Write<byte_type>(static_cast<byte_type>(Bits(s.freq_anchor)));
     sparse_header(s.crossings, extras);
-    sparse_header(s.extents, extras);
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
     out.WriteVarint<uint64_t>(s.vec_starts.min);
     out.Write<byte_type>(static_cast<byte_type>(s.vec_starts.Bits()));
@@ -374,7 +363,6 @@ void RecordRun::Write(duckdb::WriteStream& out) const {
     WritePacked(out, _freq_anchors.size(), Bits(s.freq_anchor),
                 [&](uint64_t j) { return _freq_anchors[j]; });
     WriteSparse(out, s.crossings, _crossings, extras);
-    WriteSparse(out, s.extents, _extents, extras);
   } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
     WritePacked(out, s.count, s.vec_starts.Bits(),
                 [&](uint64_t j) { return _vec_starts[j] - s.vec_starts.min; });

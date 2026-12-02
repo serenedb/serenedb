@@ -413,7 +413,8 @@ void KeyProbe::ForEachSorted(
     }
     source.field->LookupBatch(
       rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta) {
+      [&](size_t i, const irs::PostingMeta& meta,
+          irs::TermReader::PositionsOf) {
         source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
           if (source.masks.Contains(doc)) {
             return true;

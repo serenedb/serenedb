@@ -45,9 +45,9 @@ class PostingsStream : public TermPostings {
  public:
   PostingsStream() noexcept {}
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
-               const duckdb::InputFile* pos_in, const duckdb::InputFile* pay_in,
-               bool has_score_bounds) {
+  void Prepare(const PostingMeta& meta, const PostingPositions& positions,
+               const duckdb::InputFile* doc_in, const duckdb::InputFile* pos_in,
+               const duckdb::InputFile* pay_in, bool has_score_bounds) {
     SDB_ASSERT(meta.docs_count != 0);
 
     _max_in_leaf = doc_limits::kInvalid;
@@ -81,7 +81,8 @@ class PostingsStream : public TermPostings {
       const DocState state{
         .pos_in = pos_in,
         .pay_in = pay_in,
-        .term_state = &meta,
+        .positions = &positions,
+        .freq = meta.freq,
         .enc_buf = _enc_buf,
         .scan = true,
       };

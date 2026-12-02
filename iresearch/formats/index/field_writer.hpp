@@ -62,12 +62,12 @@ class FieldWriter final : public FieldSink {
   void WriteTerms(DictRef dict, const BasicTermReader& reader);
   void Begin(field_id id, DictRef dict) noexcept;
   void BeginSlot(field_id id, DictRef dict);
-  void EndSlot(field_id id, const PostingMeta& meta);
+  void EndSlot(field_id id, const PostingRecord& posting);
   bool OwnsBlock() const noexcept;
-  void Add(bytes_view term, const PostingMeta& meta);
-  void Commit(bytes_view term, const PostingMeta& meta);
+  void Add(bytes_view term, const PostingRecord& record);
+  void Commit(bytes_view term, const PostingRecord& record);
   void FeedIndex();
-  bool Append(bytes_view term, const PostingMeta& meta);
+  bool Append(bytes_view term, const PostingRecord& record);
   void Cut();
   duckdb::WriteStream& Out();
   void WriteBlock(uint64_t size);
@@ -92,7 +92,7 @@ class FieldWriter final : public FieldSink {
   std::vector<DictSections> _sections;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
-  PostingMeta _single;
+  PostingRecord _single;
   IndexWriter* _idx = nullptr;
   duckdb::WriteStream* _out = nullptr;
   uint64_t _docs = 0;

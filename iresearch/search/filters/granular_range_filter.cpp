@@ -41,7 +41,7 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
   const bool covered =
     reader.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
       docs += meta.docs_count;
-      mtv.Visit(term, meta, kNoBoost);
+      mtv.Visit(term, meta, kNoBoost, [] { return PostingPositions{}; });
       return true;
     });
   if (covered) {

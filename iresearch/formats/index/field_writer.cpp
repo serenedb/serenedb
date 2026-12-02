@@ -95,18 +95,18 @@ void FieldWriter::WriteSlot(field_id id, DictRef dict,
                             std::span<const doc_id_t> docs) {
   WriteClustersBefore(id, dict.member);
   BeginSlot(id, dict);
-  PostingMeta meta;
+  PostingRecord record;
   _pw.WritePostings(
-    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, meta);
-  EndSlot(id, meta);
+    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, record);
+  EndSlot(id, record);
 }
 
 void FieldWriter::WriteSlot(field_id id, DictRef dict, TermPostings& docs) {
   WriteClustersBefore(id, dict.member);
   BeginSlot(id, dict);
-  PostingMeta meta;
-  _pw.Write(docs, meta);
-  EndSlot(id, meta);
+  PostingRecord record;
+  _pw.Write(docs, record);
+  EndSlot(id, record);
 }
 
 void FieldWriter::BeginSlot(field_id id, DictRef dict) {
@@ -116,19 +116,19 @@ void FieldWriter::BeginSlot(field_id id, DictRef dict) {
   _pw.BeginField({});
 }
 
-void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
+void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {
   _pw.EndField();
-  if (meta.docs_count == 0) {
+  if (posting.meta.docs_count == 0) {
     return;
   }
   RecordOutput record;
-  _pw.Encode(record, meta);
+  _pw.Encode(record, posting);
   _heads.push_back({
     .id = id,
     .layout = _dict.layout,
     .member = _dict.member,
     .term_count = 1,
-    .doc_count = meta.docs_count,
+    .doc_count = posting.meta.docs_count,
     .record = std::string{ViewCast<char>(record.View())},
   });
 }
@@ -165,7 +165,8 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
   const bool freq_exists =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
 
-  const auto consume = [&](bytes_view term, const PostingMeta& meta) {
+  const auto consume = [&](bytes_view term, const PostingRecord& record) {
+    const auto& meta = record.meta;
     if (freq_exists) {
       total_freq += meta.freq;
     }
@@ -176,7 +177,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
     if (!freq_exists) {
       total_freq += meta.docs_count;
     }
-    Add(term, meta);
+    Add(term, record);
     if (_ranges.Active()) {
       _ranges.Add(term, meta);
     }
@@ -188,10 +189,10 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
   const auto tee = _ranges.Tee();
   if (_compaction) {
     while (terms->next()) {
-      PostingMeta meta;
+      PostingRecord record;
       auto postings = terms->postings(props.index_features);
-      _pw.Write(*postings, meta, tee);
-      consume(terms->value(), meta);
+      _pw.Write(*postings, record, tee);
+      consume(terms->value(), record);
     }
   } else {
     constexpr size_t kTermBatch = 128;
@@ -200,9 +201,9 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
     while (const size_t n = terms->NextTermsWithPostings(
              term_batch, posting_batch, props.index_features)) {
       for (size_t i = 0; i != n; ++i) {
-        PostingMeta meta;
-        _pw.WritePostings(posting_batch[i], meta, tee);
-        consume(term_batch[i], meta);
+        PostingRecord record;
+        _pw.WritePostings(posting_batch[i], record, tee);
+        consume(term_batch[i], record);
       }
     }
   }
@@ -230,7 +231,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     const uint32_t count = _ranges.Count(level);
     for (uint32_t i = 0; i != count; ++i) {
       const auto entry = _ranges.At(level, i);
-      Add(entry.key, entry.meta);
+      Add(entry.key, PostingRecord{.meta = entry.meta});
     }
     SDB_ASSERT(_terms == count && count > 1);
     auto& dict = head.levels.emplace_back();
@@ -247,10 +248,10 @@ void FieldWriter::WriteLevels(FieldHead& head) {
   }
 }
 
-void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
+void FieldWriter::Add(bytes_view term, const PostingRecord& record) {
   if (_terms++ == 0) {
     _min.assign(term);
-    _single = meta;
+    _single = record;
     return;
   }
   if (_terms == 2) {
@@ -261,16 +262,16 @@ void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
     AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
     Commit(_min, _single);
   }
-  Commit(term, meta);
+  Commit(term, record);
 }
 
-void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
-  if (!Append(term, meta)) {
+void FieldWriter::Commit(bytes_view term, const PostingRecord& record) {
+  if (!Append(term, record)) {
     if (_first_block != kNoBlock) {
       FeedIndex();
     }
     Cut();
-    Append(term, meta);
+    Append(term, record);
   }
   if (_first_block == kNoBlock) {
     _first_block = _blocks;
@@ -279,14 +280,14 @@ void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
   }
 }
 
-bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
+bool FieldWriter::Append(bytes_view term, const PostingRecord& record) {
   auto& run = _records.Open();
-  const auto staged = run.Stage(meta);
+  const auto staged = run.Stage(record);
   const uint64_t records = _records.Bytes() + run.SizeOf(staged);
   if (!_encoder.Append(_key_prefix, term, records, OwnsBlock())) {
     return false;
   }
-  run.Commit(meta, staged);
+  run.Commit(record, staged);
   return true;
 }
 

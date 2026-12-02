@@ -480,6 +480,8 @@ struct TermIterator : TermOnlyIterator {
   // was taken on. The reference is the iterator's own storage and dies with the
   // next move; copy to keep it.
   [[nodiscard]] virtual const PostingMeta& cookie() const = 0;
+
+  [[nodiscard]] virtual PostingPositions positions() const = 0;
 };
 
 // Represents a result of seek operation

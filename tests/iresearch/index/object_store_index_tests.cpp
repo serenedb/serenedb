@@ -694,12 +694,16 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto phrase_query = phrase.PrepareSegment(segment, {});
   const auto [text, quick] = meta(kText, "quick");
+  const auto quick_pos =
+    segment.Field(kText)
+      ->LookupRecord(irs::ViewCast<irs::byte_type>(std::string_view{"quick"}))
+      .pos;
   ASSERT_NE(nullptr, text.pos);
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*phrase_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 
   irs::ByPrefix prefix;
   *prefix.mutable_field_id() = kWords;
@@ -719,10 +723,10 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto variadic_query = variadic.PrepareSegment(segment, {});
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*variadic_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 }
 
 TEST(ObjectStoreIndexTest, random_reads_fetch_only_their_blocks) {

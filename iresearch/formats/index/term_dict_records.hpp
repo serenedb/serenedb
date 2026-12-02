@@ -136,7 +136,6 @@ struct RunView {
   Packed lanes;
   Sparse big;
   Sparse crossings;
-  Sparse extents;
   uint64_t single_base = 0;
   uint64_t start_base = 0;
   uint64_t pos_start = 0;
@@ -162,14 +161,6 @@ class RecordDecoder {
     }
     _i = i;
     _multi = _view.MultiRank(i);
-    if (IsSubsetOf(IndexFeatures::Pos, _features)) {
-      const uint32_t anchor = i / kRecordAnchor;
-      const uint32_t from = anchor * kRecordAnchor;
-      const uint32_t multi = _view.MultiRank(from);
-      _freq = (anchor == 0 ? 0 : _view.freq_anchors.At(anchor - 1)) +
-              (i - from) + (_multi - multi) + _view.docs.Sum(multi, _multi) +
-              _view.excess.Sum(from, i);
-    }
     Decode(meta);
   }
 
@@ -177,10 +168,37 @@ class RecordDecoder {
     if (_i + 1 >= _view.count) [[unlikely]] {
       Corrupted("posting record");
     }
-    _freq += _last_freq;
     _multi += uint32_t{_was_multi};
     ++_i;
     Decode(meta);
+  }
+
+  PostingPositions Positions() const {
+    const auto& view = _view;
+    PostingPositions pos;
+    if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+      const uint32_t anchor = _i / kRecordAnchor;
+      const uint32_t from = anchor * kRecordAnchor;
+      const uint32_t multi = view.MultiRank(from);
+      const uint64_t freq =
+        (anchor == 0 ? 0 : view.freq_anchors.At(anchor - 1)) + (_i - from) +
+        (_multi - multi) + view.docs.Sum(multi, _multi) +
+        view.excess.Sum(from, _i);
+      const uint64_t at = view.pos_offset + freq;
+      pos.pos_offset = static_cast<uint32_t>(at % PosGroup::kPositions);
+      pos.pos_start = view.pos_start;
+      pos.pay_start = view.pay_start;
+      if (const uint32_t up_to = view.crossings.UpTo(_i); up_to != 0) {
+        pos.pos_start += view.crossings.values[0].At(up_to - 1);
+        if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+          pos.pay_start += view.crossings.values[1].At(up_to - 1);
+        }
+      }
+    } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
+      pos.pay_start = view.vec_base + view.vec_starts.At(_i);
+      pos.pos_offset = static_cast<uint32_t>(view.lanes.At(_i));
+    }
+    return pos;
   }
 
  private:
@@ -196,50 +214,22 @@ class RecordDecoder {
         if (j == view.big.count) [[unlikely]] {
           Corrupted("posting record");
         }
-        meta.doc_delta = static_cast<uint32_t>(view.big.values[0].At(j));
+        meta.doc_delta = static_cast<doc_id_t>(view.big.values[0].At(j));
       }
     } else {
       meta.docs_count = 1;
       meta.doc_delta =
-        static_cast<uint32_t>(view.single_base + view.singles.At(_i - _multi));
+        static_cast<doc_id_t>(view.single_base + view.singles.At(_i - _multi));
     }
     if (IsSubsetOf(IndexFeatures::Freq, _features)) {
       meta.freq = meta.docs_count + static_cast<uint32_t>(view.excess.At(_i));
-    }
-    _last_freq = meta.freq;
-    if (IsSubsetOf(IndexFeatures::Pos, _features)) {
-      const uint64_t at = view.pos_offset + _freq;
-      meta.pos_offset = static_cast<uint16_t>(at % PosGroup::kPositions);
-      meta.pos_start = view.pos_start;
-      meta.pay_start = view.pay_start;
-      if (const uint32_t up_to = view.crossings.UpTo(_i); up_to != 0) {
-        meta.pos_start += view.crossings.values[0].At(up_to - 1);
-        if (IsSubsetOf(IndexFeatures::Offs, _features)) {
-          meta.pay_start += view.crossings.values[1].At(up_to - 1);
-        }
-      }
-      if (meta.freq > pos_limits::kBlockSize) {
-        const uint32_t j = view.extents.Find(_i);
-        if (j == view.extents.count) [[unlikely]] {
-          Corrupted("posting record");
-        }
-        meta.pos_extent = static_cast<uint32_t>(view.extents.values[0].At(j));
-        if (IsSubsetOf(IndexFeatures::Offs, _features)) {
-          meta.pay_extent = static_cast<uint32_t>(view.extents.values[1].At(j));
-        }
-      }
-    } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-      meta.pay_start = view.vec_base + view.vec_starts.At(_i);
-      meta.pos_offset = static_cast<uint16_t>(view.lanes.At(_i));
     }
   }
 
   IndexFeatures _features;
   RunView _view;
-  uint64_t _freq = 0;
   uint32_t _i = 0;
   uint32_t _multi = 0;
-  uint32_t _last_freq = 0;
   bool _was_multi = false;
 };
 
@@ -282,7 +272,6 @@ class RecordRun {
     Range vec_starts;
     SparseStats big;
     SparseStats crossings;
-    SparseStats extents;
     uint64_t docs = 0;
     uint64_t excess = 0;
     uint64_t pos_start = 0;
@@ -304,9 +293,9 @@ class RecordRun {
   void Clear() noexcept;
   bool Empty() const noexcept { return _stats.count == 0; }
   uint64_t Bytes() const noexcept { return SizeOf(_stats); }
-  Stats Stage(const PostingMeta& meta) const;
+  Stats Stage(const PostingRecord& record) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
-  void Commit(const PostingMeta& meta, const Stats& staged);
+  void Commit(const PostingRecord& record, const Stats& staged);
   void Write(duckdb::WriteStream& out) const;
 
  private:
@@ -343,7 +332,6 @@ class RecordRun {
   std::vector<uint64_t> _lanes;
   SparseColumn _big;
   SparseColumn _crossings;
-  SparseColumn _extents;
 };
 
 class BlockRecords {

@@ -33,9 +33,11 @@ namespace irs {
 struct TermReader;
 
 struct PostingsState {
-  explicit PostingsState(IResourceManager& memory) noexcept : metas{{memory}} {}
+  explicit PostingsState(IResourceManager& memory) noexcept
+    : metas{{memory}}, positions{{memory}} {}
 
   ManagedVector<PostingMeta> metas;
+  ManagedVector<PostingPositions> positions;
   const TermReader* reader{};
   detail::PhraseHandles handles;
 };

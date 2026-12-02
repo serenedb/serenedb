@@ -347,15 +347,18 @@ class BlockCursor {
   void Arm(const PostingMeta& meta, BlockIndexShape shape) noexcept {
     SDB_ASSERT(meta.docs_count > doc_limits::kBlockSize);
     _doc_start = meta.doc_start;
-    _pos_start = meta.pos_start;
-    _pay_start = meta.pay_start;
-    _pos_offset = meta.pos_offset;
     _offs = meta.doc_start + static_cast<uint32_t>(meta.doc_delta);
     _docs_count = meta.docs_count;
     _shape = shape;
     _pending = true;
     _block = 0;
     _upper = doc_limits::kInvalid;
+  }
+
+  void Position(const PostingPositions& positions) noexcept {
+    _pos_start = positions.pos_start;
+    _pay_start = positions.pay_start;
+    _pos_offset = positions.pos_offset;
   }
 
   void Disarm() noexcept {

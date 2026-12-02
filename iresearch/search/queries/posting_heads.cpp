@@ -39,13 +39,13 @@ class PostingHeads final : public PreparedStateVisitor {
   bool Visit(const BooleanQuery&, score_t) final { return true; }
   bool Visit(const ByNestedQuery&, score_t) final { return true; }
   bool Visit(const TermState& state, score_t) final {
-    Add(state.reader, state.cookie, false);
+    Add(state.reader, state.cookie, nullptr);
     return true;
   }
   bool Visit(const MultiTermQuery&, const MultiTermState& state,
              score_t) final {
     for (const auto& entry : state.Terms()) {
-      Add(state.Reader(), entry.cookie, false);
+      Add(state.Reader(), entry.cookie, nullptr);
     }
     return true;
   }
@@ -92,12 +92,13 @@ class PostingHeads final : public PreparedStateVisitor {
   };
 
   void AddAll(const PostingsState& state) {
-    for (const auto& meta : state.metas) {
-      Add(state.reader, meta, true);
+    for (size_t i = 0; i != state.metas.size(); ++i) {
+      Add(state.reader, state.metas[i], &state.positions[i]);
     }
   }
 
-  void Add(const TermReader* reader, const PostingMeta& meta, bool positions) {
+  void Add(const TermReader* reader, const PostingMeta& meta,
+           const PostingPositions* positions) {
     if (reader == nullptr) {
       return;
     }
@@ -109,9 +110,9 @@ class PostingHeads final : public PreparedStateVisitor {
         _doc.Add(*handles.doc, meta.doc_start + meta.doc_delta);
       }
     }
-    if (positions && handles.pos && meta.docs_count != 0) {
+    if (positions != nullptr && handles.pos && meta.docs_count != 0) {
       ++_lists;
-      _pos.Add(*handles.pos, meta.pos_start);
+      _pos.Add(*handles.pos, positions->pos_start);
     }
   }
 

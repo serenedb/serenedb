@@ -140,16 +140,10 @@ inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
            : duckdb::PageResidency::PAGE_SIZE;
 }
 
-inline uint64_t PosExtent(const PostingMeta& meta) noexcept {
-  return pos_limits::kBlockSize < meta.freq
-           ? meta.pos_extent
-           : 2 * (PosGroup::kHeaderBytes + block_codec::kMaxBlockBytes);
-}
-
-inline uint64_t PayExtent(const PostingMeta& meta) noexcept {
-  return pos_limits::kBlockSize < meta.freq
-           ? meta.pay_extent
-           : 2 * (PosGroup::kHeaderBytes + 2 * block_codec::kMaxBlockBytes);
+inline uint64_t PositionsExtent(uint32_t freq, uint32_t streams) noexcept {
+  const uint64_t blocks = freq / pos_limits::kBlockSize + 2;
+  return blocks * streams * block_codec::kMaxBlockBytes +
+         (blocks / PosGroup::kBlocks + 2) * PosGroup::kHeaderBytes;
 }
 
 inline void PrefetchDocs(const duckdb::InputFile& file,

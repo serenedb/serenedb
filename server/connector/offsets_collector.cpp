@@ -47,8 +47,12 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
   }
   entry.root =
     std::visit(absl::Overload{
-                 [&](const irs::PostingMeta* cookie) {
-                   return irs::offsets::MakePosting(*cookie, handles);
+                 [&](const TermEntry& term) -> irs::offsets::Root::ptr {
+                   if (term.positions == nullptr) {
+                     return {};
+                   }
+                   return irs::offsets::MakePosting(*term.cookie,
+                                                    *term.positions, handles);
                  },
                  [](const auto* query) { return irs::offsets::Make(*query); }},
                entry.filter);
@@ -110,13 +114,14 @@ FieldState* OffsetsCollector::FindFieldState(
 namespace {
 
 void RecordCookie(FieldState& field, const irs::TermReader* reader,
-                  const irs::PostingMeta& cookie) {
+                  const irs::PostingMeta& cookie,
+                  const irs::PostingPositions* positions) {
   if (cookie.docs_count == 0) {
     return;
   }
   if (field.seen_cookies.insert(&cookie).second) {
     field.reader = reader;
-    field.entries.emplace_back(&cookie);
+    field.entries.emplace_back(TermEntry{&cookie, positions});
   }
 }
 
@@ -124,7 +129,7 @@ void RecordCookie(FieldState& field, const irs::TermReader* reader,
 
 bool OffsetsCollector::Visit(const irs::TermState& state, irs::score_t) {
   if (auto* field = FindFieldState(state.reader)) {
-    RecordCookie(*field, state.reader, state.cookie);
+    RecordCookie(*field, state.reader, state.cookie, &state.positions);
   }
   return true;
 }
@@ -138,8 +143,8 @@ bool OffsetsCollector::Visit(const irs::MultiTermQuery&,
   // A term set is not a disjunction here: offsets have no algebra, so each
   // of its terms is a leaf of its own and the dedup is what keeps a term
   // reached twice from reporting twice.
-  for (const auto& entry : state.Terms()) {
-    RecordCookie(*field, state.Reader(), entry.cookie);
+  for (size_t i = 0; const auto& entry : state.Terms()) {
+    RecordCookie(*field, state.Reader(), entry.cookie, state.PositionsAt(i++));
   }
   return true;
 }

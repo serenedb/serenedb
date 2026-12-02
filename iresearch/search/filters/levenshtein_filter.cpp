@@ -63,8 +63,12 @@ IRS_FORCE_INLINE score_t Similarity(uint32_t distance, uint32_t size) noexcept {
 struct AggregatedStatsVisitor : util::Noncopyable {
   AggregatedStatsVisitor(MultiTermState& state,
                          BlendedTermsCollector* collector, uint32_t thread,
-                         const byte_type* stats) noexcept
-    : state{state}, collector{collector}, thread{thread}, stats{stats} {}
+                         const byte_type* stats, bool positions) noexcept
+    : state{state},
+      collector{collector},
+      thread{thread},
+      stats{stats},
+      positions{positions} {}
 
   void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);
@@ -74,13 +78,18 @@ struct AggregatedStatsVisitor : util::Noncopyable {
     if (collector) {
       collector->Collect(thread, term, cookie);
     }
-    state.Push(cookie, boost, stats);
+    if (positions) {
+      state.Push(cookie, state.Reader()->LookupRecord(term).pos, boost, stats);
+    } else {
+      state.Push(cookie, boost, stats);
+    }
   }
 
   MultiTermState& state;
   BlendedTermsCollector* collector;
   uint32_t thread;
   const byte_type* stats;
+  bool positions;
   bytes_view term;
   score_t boost{kNoBoost};
 };
@@ -273,6 +282,7 @@ class SelectedTermsIterator : public TermIterator {
   bytes_view value() const noexcept final { return _impl->value(); }
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
+  PostingPositions positions() const final { return _impl->positions(); }
 
   TermPostings::ptr postings(IndexFeatures features) const final {
     return _impl->postings(features);
@@ -329,12 +339,12 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
 
   const auto stats = ctx.Record().stats;
   if (!terms_limit) {
-    AllTermsVisitor term_collector{query->State(), collector, ctx.thread,
-                                   stats};
+    AllTermsVisitor term_collector{query->State(), collector, ctx.thread, stats,
+                                   ctx.needs_terms};
     VisitImpl(segment, *reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
-                                           ctx.thread, stats};
+                                           ctx.thread, stats, ctx.needs_terms};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
         segment, *reader, options, terms_limit, aggregate_stats);

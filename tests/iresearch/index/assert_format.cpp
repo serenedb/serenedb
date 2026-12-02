@@ -429,6 +429,8 @@ class TermIterator : public irs::SeekTermIterator {
 
   const irs::PostingMeta& cookie() const final { return _meta; }
 
+  irs::PostingPositions positions() const final { return {}; }
+
  private:
   void Position() {
     _value.value = _prev->value;

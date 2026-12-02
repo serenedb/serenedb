@@ -46,6 +46,7 @@ class WrappedTermIterator : public TermIterator {
  public:
   bytes_view value() const noexcept final { return _impl->value(); }
   const PostingMeta& cookie() const final { return _impl->cookie(); }
+  PostingPositions positions() const final { return _impl->positions(); }
   TermPostings::ptr postings(IndexFeatures features) const final {
     return _impl->postings(features);
   }
@@ -155,6 +156,8 @@ class BoundedTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
+  PostingPositions positions() const final { return _impl->positions(); }
+
   TermPostings::ptr postings(IndexFeatures features) const final {
     return _impl->postings(features);
   }
@@ -244,6 +247,15 @@ class ByTermIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _meta; }
 
+  PostingPositions positions() const final {
+    if (_meta.docs_count == 0) {
+      return {};
+    }
+    auto it = _reader->iterator();
+    SDB_ASSERT(it);
+    return it->seek(_term.value) ? it->positions() : PostingPositions{};
+  }
+
   TermPostings::ptr postings(IndexFeatures features) const final {
     if (_meta.docs_count == 0) {
       return TermPostings::empty();
@@ -314,6 +326,7 @@ class FilteredTermIterator : public TermIterator {
   }
   bytes_view value() const noexcept final { return _inner->value(); }
   const PostingMeta& cookie() const final { return _inner->cookie(); }
+  PostingPositions positions() const final { return _inner->positions(); }
   TermPostings::ptr postings(IndexFeatures features) const final {
     return _inner->postings(features);
   }

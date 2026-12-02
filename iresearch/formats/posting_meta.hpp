@@ -30,25 +30,29 @@
 namespace irs {
 
 struct PostingMeta {
-  void clear() noexcept {
-    docs_count = freq = 0;
-    doc_start = pos_start = pay_start = 0;
-    doc_delta = 0;
-    pos_extent = pay_extent = 0;
-    pos_offset = 0;
-  }
+  void clear() noexcept { *this = {}; }
 
   bool operator==(const PostingMeta&) const noexcept = default;
 
   uint32_t docs_count = 0;  // How many documents a particular term contains
   uint32_t freq = 0;  // How many times a particular term occur in documents
   uint64_t doc_start = 0;  // where this term's postings start in the .doc file
+  doc_id_t doc_delta = 0;
+};
+
+struct PostingPositions {
+  bool operator==(const PostingPositions&) const noexcept = default;
+
   uint64_t pos_start = 0;  // where this term's postings start in the .pos file
   uint64_t pay_start = 0;  // where this term's postings start in the .pay file
-  doc_id_t doc_delta = 0;
-  uint32_t pos_extent = 0;
-  uint32_t pay_extent = 0;
-  uint16_t pos_offset = 0;
+  uint32_t pos_offset = 0;
+};
+
+struct PostingRecord {
+  bool operator==(const PostingRecord&) const noexcept = default;
+
+  PostingMeta meta;
+  PostingPositions pos;
 };
 
 // What a query over a term this segment does not have stands on.

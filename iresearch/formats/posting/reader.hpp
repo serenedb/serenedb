@@ -48,11 +48,13 @@ class PostingsReader final {
   }
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
-                       PostingMeta& state);
+                       PostingRecord& state);
 
   TermPostings::ptr Postings(IndexFeatures field_features,
                              IndexFeatures required_features,
-                             const PostingMeta& meta, bool has_score_bounds,
+                             const PostingMeta& meta,
+                             const PostingPositions& positions,
+                             bool has_score_bounds,
                              TermPostings::ptr reuse = {}) const;
 
  private:
@@ -70,16 +72,18 @@ class PostingsReader final {
 
 inline size_t PostingsReader::decode(const byte_type* in,
                                      IndexFeatures features,
-                                     PostingMeta& posting_meta) {
+                                     PostingRecord& record) {
   const auto* p = in;
 
   SDB_ASSERT(IndexFeatures::None == (features & IndexFeatures::Vec) ||
              IndexFeatures::None ==
                (features & (IndexFeatures::Pos | IndexFeatures::Offs)));
 
+  auto& posting_meta = record.meta;
+  auto& pos = record.pos;
   const bool has_freq = IsSubsetOf(IndexFeatures::Freq, features);
   const bool has_pos = IsSubsetOf(IndexFeatures::Pos, features);
-  const uint64_t next = uint64_t{posting_meta.pos_offset} + posting_meta.freq;
+  const uint64_t next = uint64_t{pos.pos_offset} + posting_meta.freq;
   const auto layout = RecordLayoutOf(has_freq, has_pos);
   const auto head = vread<uint64_t>(p);
   const bool single = (head & 1) != 0;
@@ -101,27 +105,20 @@ inline size_t PostingsReader::decode(const byte_type* in,
   }
   if (has_pos) {
     if (!follows || next >= PosGroup::kPositions) {
-      posting_meta.pos_start += vread<uint64_t>(p);
+      pos.pos_start += vread<uint64_t>(p);
       if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-        posting_meta.pay_start += vread<uint64_t>(p);
+        pos.pay_start += vread<uint64_t>(p);
       }
     }
-    posting_meta.pos_offset = static_cast<uint16_t>(
-      follows ? next % PosGroup::kPositions : vread<uint32_t>(p));
+    pos.pos_offset = static_cast<uint32_t>(follows ? next % PosGroup::kPositions
+                                                   : vread<uint32_t>(p));
   } else if (IndexFeatures::None != (features & IndexFeatures::Vec)) {
-    posting_meta.pay_start += vread<uint64_t>(p);
-    posting_meta.pos_offset = static_cast<uint16_t>(vread<uint32_t>(p));
+    pos.pay_start += vread<uint64_t>(p);
+    pos.pos_offset = vread<uint32_t>(p);
   }
 
   if (doc_limits::kBlockSize < posting_meta.docs_count) {
     posting_meta.doc_delta = vread<uint32_t>(p);
-  }
-
-  if (has_pos && pos_limits::kBlockSize < posting_meta.freq) {
-    posting_meta.pos_extent = vread<uint32_t>(p);
-    if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-      posting_meta.pay_extent = vread<uint32_t>(p);
-    }
   }
 
   SDB_ASSERT(p >= in);
@@ -193,8 +190,8 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
 
 inline TermPostings::ptr PostingsReader::Postings(
   IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, bool has_score_bounds,
-  TermPostings::ptr reuse) const {
+  const PostingMeta& meta, const PostingPositions& positions,
+  bool has_score_bounds, TermPostings::ptr reuse) const {
   if (meta.docs_count == 0) {
     return TermPostings::empty();
   }
@@ -209,7 +206,7 @@ inline TermPostings::ptr PostingsReader::Postings(
             reuse = memory::make_managed<Stream>();
           }
           utils::downCast<Stream>(*reuse).Prepare(
-            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+            meta, positions, _doc_file.get(), _pos_file.get(), _pay_file.get(),
             has_score_bounds);
           return std::move(reuse);
         });

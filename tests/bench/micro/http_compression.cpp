@@ -75,10 +75,10 @@ struct ResultResponse {
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb;
+  sdb::utils::JsonBuilder sb;
   sdb::utils::JsonSink sink{sb};
   irs::utils::WriteObject(sink, value);
-  return std::string{sb.view().value()};
+  return std::string{sb.View()};
 }
 
 std::string ReadDocResponse(std::string text) {

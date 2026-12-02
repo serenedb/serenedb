@@ -33,7 +33,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "utils/json_builder.h"
+#include "server/utils/json_builder.h"
 
 namespace sdb::utils {
 

@@ -1060,6 +1060,10 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   }
   auto history = compact(parts);
   const auto index = SegmentsRecord(segments);
+  SDB_IF_FAILURE("fail_log_snapshot_write") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("could not write the log snapshot"));
+  }
   uint64_t size = 0;
   irs::WriteWhole(
     _fs, _snapshot_path,

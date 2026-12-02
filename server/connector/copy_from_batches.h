@@ -50,4 +50,8 @@ void ScanCopyFrom(duckdb::ClientContext& context,
 bool ClaimCopyFromRange(duckdb::ClientContext& context,
                         duckdb::TableFunctionInput& input);
 
+void LookupCopyFrom(duckdb::ClientContext& context,
+                    duckdb::TableFunctionInput& input,
+                    duckdb::DataChunk& output);
+
 }  // namespace sdb::connector

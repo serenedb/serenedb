@@ -52,9 +52,11 @@ class BinaryCopyDecoder {
  public:
   BinaryCopyDecoder(duckdb::ClientContext& context, pg::CopyInTarget target,
                     std::span<const duckdb::column_t> outputs,
-                    duckdb::PushedFilters* filters = nullptr);
+                    duckdb::PushedFilters* filters = nullptr,
+                    size_t row_number = kNoColumn);
 
-  void Start(const pg::CopyBatch& batch);
+  void Start(const pg::CopyBatch& batch,
+             std::span<const int64_t> row_starts = {});
   bool Active() const noexcept { return static_cast<bool>(_batch); }
   bool Exhausted() const noexcept {
     return _segment == _batch->segments.size();
@@ -76,6 +78,8 @@ class BinaryCopyDecoder {
                        size_t rows);
   duckdb::idx_t DecodeFiltered(duckdb::DataChunk& output, duckdb::idx_t row,
                                size_t rows);
+  void WriteRowNumbers(duckdb::Vector& target, duckdb::idx_t at, size_t rows,
+                       const duckdb::SelectionVector* sources) const;
   void FailRow(uint64_t record, std::exception_ptr error, size_t column);
 
   pg::CopyInTarget _target;
@@ -84,6 +88,11 @@ class BinaryCopyDecoder {
   std::vector<std::string_view> _fields;
   std::vector<uint64_t> _failed;
   std::vector<size_t> _outputs;
+  size_t _row_number;
+  std::vector<int64_t> _starts;
+  uint64_t _segment_base = 0;
+  std::span<const int64_t> _row_starts;
+  size_t _next_start = 0;
   duckdb::PushedFilters* _filters = nullptr;
   duckdb::DataChunk _filtered;
   std::vector<std::string_view> _gathered;

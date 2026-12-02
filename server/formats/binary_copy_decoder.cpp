@@ -62,11 +62,14 @@ size_t FirstSet(const uint64_t* words, size_t count) {
 BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
                                      pg::CopyInTarget target,
                                      std::span<const duckdb::column_t> outputs,
-                                     duckdb::PushedFilters* filters)
+                                     duckdb::PushedFilters* filters,
+                                     size_t row_number)
   : _target{std::move(target)},
     _fields(_target.types.size() * STANDARD_VECTOR_SIZE),
     _failed(kWords),
     _outputs(_target.types.size(), kNoColumn),
+    _row_number{row_number},
+    _starts(STANDARD_VECTOR_SIZE),
     _filters{filters} {
   for (size_t i = 0; i < outputs.size(); ++i) {
     if (outputs[i] < _outputs.size()) {
@@ -84,12 +87,25 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
   pg::FillDeserializeContext(context, _dctx);
 }
 
-void BinaryCopyDecoder::Start(const pg::CopyBatch& batch) {
+void BinaryCopyDecoder::Start(const pg::CopyBatch& batch,
+                              std::span<const int64_t> row_starts) {
   _batch = &batch;
+  _row_starts = row_starts;
+  _next_start = 0;
   _seq = batch.seq;
   _segment = 0;
   _pos = 0;
   _lines = 0;
+  _segment_base = 0;
+}
+
+void BinaryCopyDecoder::WriteRowNumbers(
+  duckdb::Vector& target, duckdb::idx_t at, size_t rows,
+  const duckdb::SelectionVector* sources) const {
+  auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(target);
+  for (size_t i = 0; i < rows; ++i) {
+    data[at + i] = _starts[sources ? sources->get_index(i) : i];
+  }
 }
 
 void BinaryCopyDecoder::FailRow(uint64_t record, std::exception_ptr error,
@@ -115,7 +131,11 @@ size_t BinaryCopyDecoder::Walk(std::string_view data, size_t max_rows) {
   const char* p = data.data() + _pos;
   const char* const end = data.data() + data.size();
   size_t rows = 0;
+  const auto base = _batch->offset + _segment_base;
   while (rows < max_rows && p != end) {
+    _starts[rows] = _row_starts.empty()
+                      ? static_cast<int64_t>(base + (p - data.data()))
+                      : _row_starts[_next_start++];
     const auto fields = static_cast<int16_t>(absl::big_endian::Load16(p));
     if (static_cast<size_t>(fields) != columns) {
       _bad_fields = fields;
@@ -161,6 +181,9 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
       first_column = column;
       first_error = std::exchange(_dctx.column_error, nullptr);
     }
+  }
+  if (_row_number != kNoColumn) {
+    WriteRowNumbers(output.data[_row_number], row, rows, nullptr);
   }
   if (first_row == rows) {
     return rows;
@@ -208,8 +231,21 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
       duckdb::FlatVector::SetSize(_filtered.data[out], duckdb::count_t(rows));
     }
   }
+  const bool numbers_filtered =
+    _row_number != kNoColumn && _filters->Filters(_row_number);
+  if (numbers_filtered) {
+    WriteRowNumbers(_filtered.data[_row_number], 0, rows, nullptr);
+    duckdb::FlatVector::SetSize(_filtered.data[_row_number],
+                                duckdb::count_t(rows));
+  }
   const auto kept = _filters->Scan(_filtered, rows);
   const auto* survivors = kept < rows ? &_filters->Rows() : nullptr;
+  if (numbers_filtered) {
+    duckdb::VectorOperations::Copy(_filtered.data[_row_number],
+                                   output.data[_row_number], kept, 0, row);
+  } else if (_row_number != kNoColumn) {
+    WriteRowNumbers(output.data[_row_number], row, kept, survivors);
+  }
   for (size_t column = 0; column < _decoders.size(); ++column) {
     const auto out = _outputs[column];
     if (out == kNoColumn) {
@@ -247,6 +283,7 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
          !Failed()) {
     const auto data = segments[_segment];
     if (_pos == data.size()) {
+      _segment_base += data.size();
       ++_segment;
       _pos = 0;
       continue;

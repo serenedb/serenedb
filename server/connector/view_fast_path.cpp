@@ -132,16 +132,19 @@ const RegistryEntry kRegistry[] = {
     .function_name = "read_markdown",
     .single_pk_spec = PkSpec::FileRowNumber,
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+    .supports_filters = true,
   },
   {
     .function_name = "read_markdown_sections",
     .single_pk_spec = PkSpec::FileRowNumber,
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+    .supports_filters = true,
   },
   {
     .function_name = "read_markdown_blocks",
     .single_pk_spec = PkSpec::FileRowNumber,
     .glob_pk_spec = PkSpec::FileIndexPlusRowNumber,
+    .supports_filters = true,
   },
   {
     .function_name = "read_duckdb",
@@ -151,6 +154,12 @@ const RegistryEntry kRegistry[] = {
   },
   {
     .function_name = "read_avro",
+    .single_pk_spec = PkSpec::FileOffset,
+    .glob_pk_spec = PkSpec::FileIndexPlusOffset,
+    .supports_filters = true,
+  },
+  {
+    .function_name = "read_pg_binary",
     .single_pk_spec = PkSpec::FileOffset,
     .glob_pk_spec = PkSpec::FileIndexPlusOffset,
     .supports_filters = true,

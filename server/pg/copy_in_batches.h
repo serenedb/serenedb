@@ -47,6 +47,7 @@ inline constexpr size_t kCopyBatchesInFlight = 64;
 
 struct CopyBatch {
   uint64_t seq = 0;
+  uint64_t offset = 0;
   std::vector<std::string_view> segments;
   std::deque<std::string> owned;
   std::shared_ptr<void> owner;

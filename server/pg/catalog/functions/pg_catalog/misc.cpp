@@ -559,7 +559,6 @@ void SignalBackendFunction(duckdb::DataChunk& args,
 void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
-  absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto values = args.data[1].Values<duckdb::string_t>();
   const auto locals = args.data[2].Values<bool>();

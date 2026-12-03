@@ -64,8 +64,8 @@
 #include "pg/copy_batch_builder.h"
 #include "pg/copy_in_stream.h"
 #include "pg/input_error.h"
-#include "query/config.h"
 #include "pg/serialize.h"
+#include "query/config.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/metrics.h"
 

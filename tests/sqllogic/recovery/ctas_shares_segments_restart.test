@@ -3,7 +3,12 @@ control substitution on
 # Copies that share their source's segments come back whole after a crash:
 # replayed from a reference to the source, from the source's state as of an
 # older snapshot, from a checkpoint, and once the source is dropped. No restart
-# removes a file a copy still holds.
+# removes a file a copy still holds. The rewrite a fork schedules is deferred,
+# so every copy keeps its forked units until the crash.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
 
 statement ok
 CREATE TABLE src (id INT, body TEXT, score DOUBLE) WITH (compaction_interval = 0);

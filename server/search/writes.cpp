@@ -2238,6 +2238,9 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
         if (!w.commit.segments.empty()) {
           w.store->NudgeCompaction();
         }
+        if (w.fork) {
+          RegisterFork(*w.fork->source, w.store, w.fork->state);
+        }
         if (table.Apply(context, tick, std::move(w.commit))) {
           QueueReleaseCleanup(w.store, tick);
         }
@@ -2277,6 +2280,9 @@ void Writes::Finish() noexcept {
       SDB_WAIT_ON_FAILURE("pause_search_commit_after_irs");
       if (!w.table) {
         SDB_IF_FAILURE("Search::CrashAfterCommit") { SDB_IMMEDIATE_ABORT(); }
+      }
+      if (w.fork) {
+        w.store->RequestMaterialize();
       }
       w.store->PiecesAdded();
     }

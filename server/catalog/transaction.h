@@ -214,6 +214,9 @@ class Transactions final {
   void CommitStorage(absl::Mutex& table,
                      absl::FunctionRef<std::optional<RecordBuffer>()> build,
                      absl::FunctionRef<void(duckdb::transaction_t)> apply);
+  void CommitStorage(std::vector<absl::Mutex*> tables,
+                     absl::FunctionRef<std::optional<RecordBuffer>()> build,
+                     absl::FunctionRef<void(duckdb::transaction_t)> apply);
   void AwaitPublished(duckdb::transaction_t commit) const;
 
   static constexpr uint64_t kDefaultMaxLogBytes = 1'000'000'000;

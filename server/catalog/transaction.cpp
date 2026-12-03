@@ -664,13 +664,22 @@ void Transactions::Commit(SessionTransaction& transaction,
 void Transactions::CommitStorage(
   absl::Mutex& table, absl::FunctionRef<std::optional<RecordBuffer>()> build,
   absl::FunctionRef<void(duckdb::transaction_t)> apply) {
+  CommitStorage(std::vector<absl::Mutex*>{&table}, build, apply);
+}
+
+void Transactions::CommitStorage(
+  std::vector<absl::Mutex*> tables,
+  absl::FunctionRef<std::optional<RecordBuffer>()> build,
+  absl::FunctionRef<void(duckdb::transaction_t)> apply) {
+  absl::c_sort(tables);
+  SDB_ASSERT(absl::c_adjacent_find(tables) == tables.end());
   std::optional<RecordBuffer> record;
   Log::Range range;
   Lsn end = 0;
   duckdb::transaction_t commit = 0;
   {
     absl::ReaderMutexLock gate{&_commit_gate};
-    absl::MutexLock lock{&table};
+    const TableLocks locks{std::move(tables)};
     record = build();
     {
       absl::MutexLock sequence{&_sequence_mutex};

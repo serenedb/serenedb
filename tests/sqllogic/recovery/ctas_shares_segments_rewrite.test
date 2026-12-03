@@ -1,0 +1,424 @@
+control substitution on
+
+# Rows a copy shares in memory, and the deletes and updates it shares, are
+# rewritten once per copied state into segments that the source and every copy
+# of that state adopt. A fork's commit defers its rewrite here, so each rewrite
+# runs when a table settles.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i FROM range(0, 200) t(i);
+
+
+statement ok
+CREATE TABLE c1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c2 WITH (compaction_interval = 0) AS FROM src;
+
+
+# The source and both copies hold the same rows in memory, and nothing is
+# written for the copies.
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('src', 'c1', 'c2') ORDER BY t;
+----
+t	buffered
+c1	200
+c2	200
+src	200
+
+
+query
+SELECT segment_files() AS files;
+----
+files
+0
+
+
+# Settling one copy writes those rows once, and all three tables adopt that
+# one segment.
+statement ok
+VACUUM (FLUSH_TABLE) c1;
+
+
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('src', 'c1', 'c2') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+c1	0	1
+c2	0	1
+src	0	1
+
+
+query
+SELECT segment_files() = (SELECT value FROM table_metrics WHERE t = 'src' AND metric = 'num_files') AS one_segment;
+----
+one_segment
+t
+
+
+# Deletes and updates on the shared segment, a copy of that state, then writes
+# on both sides before the rewrite, and a newer copy that also holds rows in
+# memory.
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+CREATE TABLE c3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+DELETE FROM src WHERE id = 1;
+
+
+statement ok
+DELETE FROM c3 WHERE id = 2;
+
+
+statement ok
+UPDATE c3 SET body = 'c3 ' || id WHERE id = 3;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i FROM range(200, 300) t(i);
+
+
+statement ok
+CREATE TABLE c4 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'c1', count(*), sum(id), sum(length(body)) FROM c1
+UNION ALL SELECT 'c2', count(*), sum(id), sum(length(body)) FROM c2
+UNION ALL SELECT 'c3', count(*), sum(id), sum(length(body)) FROM c3
+UNION ALL SELECT 'c4', count(*), sum(id), sum(length(body)) FROM c4;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	200	19900	1290
+c2	200	19900	1290
+c3	179	17998	1259
+c4	279	42949	2060
+src	279	42949	2060
+
+
+# Settling the source rewrites the older copied state first, which the source
+# and both copies adopt, then the newer one, rebased onto it.
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	200	19900	1290
+c2	200	19900	1290
+c3	179	17998	1259
+c4	279	42949	2060
+src	279	42949	2060
+
+
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_docs') - max(value) FILTER (WHERE metric = 'num_live_docs') AS deleted,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('src', 'c1', 'c2', 'c3', 'c4') GROUP BY t ORDER BY t;
+----
+t	buffered	deleted	segments
+c1	0	0	1
+c2	0	0	1
+c3	0	1	1
+c4	0	0	2
+src	0	0	2
+
+
+query
+SELECT id, body FROM c3 WHERE id BETWEEN 0 AND 7 ORDER BY id;
+----
+id	body
+1	row 1
+3	c3 3
+4	row 4
+5	row 5
+6	row 6
+7	patched 7
+
+
+# A copy made while the rewrite waits to commit, by a snapshot older than it,
+# adopts the same segment afterwards, and the source dropped meanwhile adopts
+# nothing.
+statement ok
+CREATE TABLE s2 (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO s2 SELECT i, 'row ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+CREATE TABLE files_before (n BIGINT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO files_before SELECT segment_files();
+
+
+connection rr
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection rr
+query
+SELECT count(*) AS n FROM s2;
+----
+n
+100
+
+
+connection default
+statement ok
+CREATE TABLE d1 WITH (compaction_interval = 0) AS FROM s2;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_materialize_before_commit';
+
+
+connection settler
+statement async ok
+VACUUM (FLUSH_TABLE) d1;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_materialize_before_commit:parked';
+
+
+connection rr
+statement ok
+CREATE TABLE d2 WITH (compaction_interval = 0) AS FROM s2;
+
+
+connection rr
+statement ok
+COMMIT;
+
+
+connection default
+statement ok
+DROP TABLE s2;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_materialize_before_commit:release';
+
+
+connection settler
+wait
+
+
+connection default
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('d1', 'd2') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+d1	0	1
+d2	0	1
+
+
+connection default
+query
+SELECT segment_files() - (SELECT n FROM files_before) = (SELECT value FROM table_metrics WHERE t = 'd1' AND metric = 'num_files') AS one_segment,
+       (SELECT count(*) FROM d1) AS d1, (SELECT count(*) FROM d2) AS d2;
+----
+one_segment	d1	d2
+t	100	100
+
+
+# Without the deferral a fork's commit schedules its rewrite itself.
+connection default
+statement ok
+SET sdb_faults = '-search_materialize_deferred';
+
+
+connection default
+statement ok
+INSERT INTO c4 SELECT i, 'tail ' || i FROM range(300, 350) t(i);
+
+
+connection default
+statement ok
+CREATE TABLE c5 WITH (compaction_interval = 0) AS FROM c4;
+
+
+connection default
+query retry 40 backoff 250ms
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('c4', 'c5') ORDER BY t;
+----
+t	buffered
+c4	0
+c5	0
+
+
+# A crash before the rewrite commits leaves the copy as it was forked, and its
+# written files are orphans.
+connection default
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+connection default
+statement ok
+CREATE TABLE s3 (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+connection default
+statement ok
+INSERT INTO s3 SELECT i, 'row ' || i FROM range(0, 100) t(i);
+
+
+connection default
+statement ok
+CREATE TABLE e1 WITH (compaction_interval = 0) AS FROM s3;
+
+
+connection default
+statement ok
+DELETE FROM files_before;
+
+
+connection default
+statement ok
+INSERT INTO files_before SELECT segment_files();
+
+
+connection default
+statement ok
+SET sdb_faults = 'crash_before_materialize_commit';
+
+
+connection default
+statement error connection closed
+VACUUM (FLUSH_TABLE) e1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT (SELECT count(*) FROM s3) AS s3, (SELECT count(*) FROM e1) AS e1,
+       segment_files() = (SELECT n FROM files_before) AS no_orphans;
+----
+s3	e1	no_orphans
+100	100	t
+
+
+connection after_crash
+query
+SELECT t, value AS buffered FROM table_metrics
+WHERE metric = 'num_buffered_docs' AND t IN ('s3', 'e1') ORDER BY t;
+----
+t	buffered
+e1	100
+s3	100
+
+
+# A crash right after the rewrite commits: replay gives the source and the
+# copy the shared segment.
+connection after_crash
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+connection after_crash
+statement ok
+CREATE TABLE e2 WITH (compaction_interval = 0) AS FROM s3;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_after_materialize_commit';
+
+
+connection after_crash
+statement error connection closed
+VACUUM (FLUSH_TABLE) e2;
+
+
+connection after_commit
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_commit
+query
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('s3', 'e1', 'e2') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+e1	100	0
+e2	0	1
+s3	0	1
+
+
+connection after_commit
+query
+SELECT (SELECT count(*) FROM s3) AS s3, (SELECT count(*) FROM e1) AS e1, (SELECT count(*) FROM e2) AS e2,
+       (SELECT count(*) FROM (SELECT * FROM s3 EXCEPT ALL SELECT * FROM e2)) AS differ;
+----
+s3	e1	e2	differ
+100	100	100	0
+
+
+connection after_commit
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	200	19900	1290
+c2	200	19900	1290
+c3	179	17998	1259
+c4	329	59174	2460
+src	279	42949	2060

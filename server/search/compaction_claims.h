@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>
@@ -90,6 +91,10 @@ class CompactionClaims {
                std::span<const irs::SegmentView> segments);
   FloorGuard ClaimFloor();
   bool Compacting() const;
+  bool Claimed(uint64_t id) const;
+
+  void Pin(std::span<const uint64_t> ids);
+  void Unpin(std::span<const uint64_t> ids) noexcept;
 
  private:
   static constexpr uint64_t kPendingFloor =
@@ -97,6 +102,8 @@ class CompactionClaims {
 
   mutable absl::Mutex _mutex;
   irs::CompactingSegments _segments ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashMap<uint64_t, uint32_t> _pinned
+    ABSL_GUARDED_BY(_mutex);
   uint64_t _floor ABSL_GUARDED_BY(_mutex) = 0;
 };
 

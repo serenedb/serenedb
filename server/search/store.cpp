@@ -395,7 +395,11 @@ std::shared_ptr<const StoreVersion> Store::BuildSnapshot() {
 }
 
 bool Store::Settle() {
-  if (!_versions || !Unsettled()) {
+  if (!_versions) {
+    return false;
+  }
+  MaterializePending();
+  if (!Unsettled()) {
     return false;
   }
   WriteOut();
@@ -540,6 +544,7 @@ bool Store::RewriteDirtiest() {
   if (!_versions || OwnerDropped()) {
     return false;
   }
+  MaterializePending();
   uint64_t target = 0;
   uint64_t most = 0;
   for (const auto& entry : State()->entries) {
@@ -618,7 +623,7 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   std::vector<std::shared_ptr<StoreEntry>> added, std::vector<irs::DocMap> maps,
   uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
-  std::optional<Store::Replacement> prepared;
+  std::optional<Replacement> prepared;
   std::shared_ptr<const StoreVersion> published;
   catalog::Transactions::Get().CommitStorage(
     CommitMutex(),
@@ -637,6 +642,125 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
       QueueReleaseCleanup(shared_from_this(), tick);
     });
   return published;
+}
+
+std::shared_ptr<Lineage> Store::ForkLineage() {
+  absl::MutexLock lock{&_state_mutex};
+  if (!_lineage) {
+    _lineage = std::make_shared<Lineage>();
+  }
+  return _lineage;
+}
+
+void Store::SetOrigin(std::shared_ptr<PendingVersion> origin) {
+  absl::MutexLock lock{&_state_mutex};
+  SDB_ASSERT(!_origin);
+  _origin = std::move(origin);
+}
+
+uint64_t Store::FrozenMemory() const {
+  absl::MutexLock lock{&_state_mutex};
+  return FrozenMemoryLocked();
+}
+
+uint64_t Store::FrozenMemoryLocked() const {
+  const uint64_t frozen = _origin ? _origin->Boundary() : 0;
+  return _lineage ? std::max(frozen, _lineage->FrozenMemory()) : frozen;
+}
+
+void Store::RequestMaterialize() noexcept {
+  SDB_IF_FAILURE("search_materialize_deferred") { return; }
+  RunCoalesced(
+    &Store::_materialize_requests,
+    [](Store& store) { store.MaterializePending(); },
+    "rewriting the segments its copies share");
+}
+
+void Store::MaterializePending() {
+  std::shared_ptr<PendingVersion> origin;
+  std::shared_ptr<Lineage> lineage;
+  {
+    absl::MutexLock lock{&_state_mutex};
+    origin = _origin;
+    lineage = _lineage;
+  }
+  if (origin) {
+    MaterializeUpTo(origin);
+  }
+  if (!lineage) {
+    return;
+  }
+  for (const auto& weak : lineage->Versions()) {
+    if (const auto version = weak.lock(); version && !version->Committed()) {
+      version->Materialize();
+    }
+  }
+}
+
+VersionOutput Store::WriteOutput(
+  std::span<const std::shared_ptr<const StoreEntry>> entries,
+  const irs::IndexFieldOptions* options, bool pieces) const {
+  VersionOutput output{.inputs = Ids(entries), .pieces = pieces};
+  output.folded.reserve(entries.size());
+  for (const auto& entry : entries) {
+    auto& fields = output.folded.emplace_back();
+    if (entry->patches) {
+      fields.assign(entry->patches->Fields().begin(),
+                    entry->patches->Fields().end());
+    }
+  }
+  const auto views = PieceView(entries, /*keep_deleted=*/false);
+  const auto id = irs::NextSegmentId(*catalog::SegmentIds());
+  irs::MergeWriter merger{_writes, MergeOptions(options)};
+  merger.Reset(views);
+  auto written = merger.Flush(id, [] { return true; }, &BuildWorkers());
+  if (written.segment) {
+    irs::SyncSegments({&written, 1});
+    output.maps = MergeMaps(entries, views, merger, id);
+    output.segment = std::move(written.segment);
+  }
+  return output;
+}
+
+std::optional<Replacement> Store::PrepareAdoption(
+  const VersionOutputs& version, const irs::IndexFieldOptions* own) const {
+  if (own && !IsCurrentConfig(own)) {
+    return std::nullopt;
+  }
+  absl::MutexLock lock{&_state_mutex};
+  return search::PrepareAdoption(
+    *Head().state, version,
+    [&](uint64_t id) { return !own || !_claims.Claimed(id); },
+    [&](const std::shared_ptr<const irs::Segment>& segment) {
+      auto entry = std::make_shared<StoreEntry>();
+      entry->segment = std::make_shared<const irs::Segment>(
+        _segments, segment->Docs(), segment->Files());
+      entry->inherited = !own;
+      return entry;
+    },
+    catalog::Transactions::Get().RefreshOldest());
+}
+
+void Store::Adopt(Tick tick, std::optional<Replacement>&& adoption,
+                  const PendingVersion& version) {
+  std::shared_ptr<PendingVersion> served;
+  {
+    absl::MutexLock lock{&_state_mutex};
+    if (_origin.get() == &version) {
+      served = std::move(_origin);
+    }
+    if (adoption) {
+      auto next = std::make_shared<StoreVersion>(*Head().state);
+      ApplyReplacement(*next, tick, std::move(*adoption));
+      Publish(std::move(next), tick, tick);
+    } else if (served) {
+      CountPieces(*Head().state);
+    }
+  }
+  if (adoption) {
+    _storage_tick.store(tick, std::memory_order_release);
+    QueueReleaseCleanup(shared_from_this(), tick);
+  }
 }
 
 void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
@@ -658,6 +782,7 @@ void Store::WriteOut() {
 }
 
 bool Store::WriteOutLocked() {
+  MaterializePending();
   auto memory = InMemory();
   auto& pieces = memory.pieces;
   if (pieces.empty()) {
@@ -1056,6 +1181,7 @@ void Store::AwaitMerges(duckdb::ClientContext& context) {
 
 CompactionClaims::FloorGuard Store::ArmCompactionFloor(
   duckdb::ClientContext& context) {
+  MaterializePending();
   auto floor = _claims.ClaimFloor();
   if (floor.Arm(*catalog::SegmentIds())) {
     return floor;

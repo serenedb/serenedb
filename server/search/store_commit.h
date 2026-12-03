@@ -215,4 +215,18 @@ class LiveSegments {
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
                                        uint64_t first);
 
+struct Replacement {
+  std::vector<uint64_t> replaced;
+  std::vector<std::shared_ptr<StoreEntry>> added;
+  std::vector<irs::DocMap> maps;
+  StoreDelta delta;
+};
+
+Replacement PrepareReplacement(
+  const StoreVersion& state, std::span<const uint64_t> replaced,
+  std::span<const std::span<const irs::FieldPatch>> folded,
+  std::vector<std::shared_ptr<StoreEntry>>&& added,
+  std::vector<irs::DocMap>&& maps, uint64_t memory_below, Tick oldest);
+void ApplyReplacement(StoreVersion& next, Tick tick, Replacement&& replacement);
+
 }  // namespace sdb::search

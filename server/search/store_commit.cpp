@@ -713,7 +713,12 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t dirty = 0;
   PieceRuns runs;
   bool run = false;
+  const bool pending = static_cast<bool>(_origin);
+  const auto frozen = FrozenMemoryLocked();
   for (const auto& entry : state.entries) {
+    if (pending && entry->inherited) {
+      continue;
+    }
     uint64_t inline_bytes = entry->deleted_bytes;
     if (entry->patches) {
       for (const auto& patch : entry->patches->Fields()) {
@@ -722,7 +727,9 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
     }
     if (entry->Piece()) {
       bytes += entry->segment->Bytes() + inline_bytes;
-      run = runs.Next(*entry) || run;
+      if (entry->first >= frozen) {
+        run = runs.Next(*entry) || run;
+      }
     } else {
       dirty += inline_bytes;
     }
@@ -928,6 +935,9 @@ Store::Memory Store::InMemory() const {
 
 std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
   auto pieces = InMemory().pieces;
+  const auto frozen = FrozenMemory();
+  std::erase_if(pieces,
+                [&](const auto& piece) { return piece->first < frozen; });
   PieceRuns runs;
   for (size_t i = 0; i < pieces.size(); ++i) {
     if (!runs.Next(*pieces[i])) {
@@ -1248,14 +1258,23 @@ std::shared_ptr<StoreEntry> Store::SegmentEntry(
   return entry;
 }
 
-Store::Replacement Store::PrepareReplace(
+Replacement Store::PrepareReplace(
   std::span<const uint64_t> replaced,
   std::span<const std::span<const irs::FieldPatch>> folded,
   std::vector<std::shared_ptr<StoreEntry>>&& added,
   std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
-  SDB_ASSERT(folded.size() == replaced.size());
   absl::MutexLock lock{&_state_mutex};
-  const auto& state = *Head().state;
+  return PrepareReplacement(*Head().state, replaced, folded, std::move(added),
+                            std::move(maps), memory_below,
+                            catalog::Transactions::Get().RefreshOldest());
+}
+
+Replacement PrepareReplacement(
+  const StoreVersion& state, std::span<const uint64_t> replaced,
+  std::span<const std::span<const irs::FieldPatch>> folded,
+  std::vector<std::shared_ptr<StoreEntry>>&& added,
+  std::vector<irs::DocMap>&& maps, uint64_t memory_below, Tick oldest) {
+  SDB_ASSERT(folded.size() == replaced.size());
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
@@ -1280,7 +1299,6 @@ Store::Replacement Store::PrepareReplace(
   irs::containers::FlatHashMap<
     uint64_t, irs::containers::FlatHashMap<Tick, irs::DocumentMaskBuilder>>
     carried_rows;
-  const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
     const auto* source = positions.Find(replaced[r]);
     if (!source) {
@@ -1349,8 +1367,11 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back(
-      {.files = entry->segment->Files(), .rows = entry->Docs()});
+    delta.add.push_back({
+      .files = entry->segment->Files(),
+      .rows = entry->Docs(),
+      .inherited = entry->inherited,
+    });
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;
@@ -1370,9 +1391,16 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
                                                    Replacement&& replacement) {
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
-  auto& entries = next->entries;
-  auto moved = next->moved ? std::make_shared<MovedSegments>(*next->moved)
-                           : std::make_shared<MovedSegments>();
+  ApplyReplacement(*next, tick, std::move(replacement));
+  Publish(next, tick, tick);
+  return next;
+}
+
+void ApplyReplacement(StoreVersion& next, Tick tick,
+                      Replacement&& replacement) {
+  auto& entries = next.entries;
+  auto moved = next.moved ? std::make_shared<MovedSegments>(*next.moved)
+                          : std::make_shared<MovedSegments>();
   const EntryPositions positions{
     entries, {replacement.replaced.begin(), replacement.replaced.end()}};
   irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
@@ -1394,7 +1422,7 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
   }
   std::erase_if(
     entries, [&](const auto& entry) { return sources.contains(entry->Id()); });
-  next->moved = std::move(moved);
+  next.moved = std::move(moved);
   for (auto& entry : replacement.added) {
     if (entry->piece) {
       entries.insert(entries.begin() + at++, std::move(entry));
@@ -1402,9 +1430,7 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
       entries.push_back(std::move(entry));
     }
   }
-  LeaveDead(*next, tick);
-  Publish(next, tick, tick);
-  return next;
+  LeaveDead(next, tick);
 }
 
 void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {

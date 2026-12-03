@@ -1005,15 +1005,27 @@ RecordBuffer SequenceRecord(const BaseCatalog& catalog,
   return CatalogOnly(record);
 }
 
-RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::StoreDelta& delta) {
+RecordBuffer SearchRecord(std::span<const SearchSection> sections) {
+  SDB_ASSERT(!sections.empty());
   RecordBuffer out;
   WriteCatalogPart(out, false, [](duckdb::BinarySerializer&) {});
-  WriteSearchPart(out, 1,
-                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-                    WriteSection(list, out, catalog, table, delta);
+  WriteSearchPart(out, sections.size(),
+                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+                    const auto& section = sections[i];
+                    WriteSection(list, out, section.catalog, section.table,
+                                 *section.delta);
                   });
   return out;
+}
+
+RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
+                          const search::StoreDelta& delta) {
+  const SearchSection section{
+    .catalog = catalog,
+    .table = table,
+    .delta = &delta,
+  };
+  return SearchRecord({&section, 1});
 }
 
 RecordBuffer ShutdownRecord() {

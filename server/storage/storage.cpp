@@ -175,9 +175,9 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
   struct stat version{};
   const bool initialized =
     !duckdb::Path::IsRemote(directory) &&
-    ::stat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
+    ::lstat(fs.JoinPath(directory, backup::kPgVersionFile).c_str(), &version) ==
       0 &&
-    version.st_uid == ::geteuid();
+    S_ISREG(version.st_mode) && version.st_uid == ::geteuid();
   const auto create = [&](const std::string& path) {
     bool created = false;
     try {

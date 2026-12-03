@@ -260,13 +260,12 @@ def test_a_directory_every_user_can_write_stops_the_start(
 
 
 @pytest.mark.faults
-@pytest.mark.skipif(os.geteuid() == 0, reason="root owns the planted file")
 def test_a_planted_pg_version_does_not_count_as_a_server(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     datadir.mkdir(mode=0o777)
     datadir.chmod(0o777)
-    (datadir / "PG_VERSION").symlink_to("/")
+    (datadir / "PG_VERSION").symlink_to("/proc/self/environ")
     server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
     try:
         assert server.proc.wait(timeout=60) == 1, server.output()

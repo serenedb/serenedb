@@ -115,3 +115,40 @@ SELECT pg_get_indexdef(i.indexrelid) AS def, i.indnatts, i.indnkeyatts FROM pg_i
 ----
 def	indnatts	indnkeyatts
 CREATE INDEX iebo_words_idx ON public.iebo_words USING inverted (id, body included) INCLUDE (note included (compression=zstd))	3	2
+
+statement ok
+CREATE TABLE iebo_codes (id INTEGER, code VARCHAR, note VARCHAR);
+
+statement ok
+CREATE UNIQUE INDEX iebo_codes_key ON iebo_codes USING inverted (id, code included) INCLUDE (note);
+
+statement ok
+INSERT INTO iebo_codes VALUES (1, 'a', 'x'), (1, 'b', 'y');
+
+statement error
+INSERT INTO iebo_codes VALUES (1, 'a', 'z');
+----
+db error: ERROR: duplicate key value violates unique constraint "iebo_codes_key"
+DETAIL: Key (id, code)=(1, a) already exists.
+
+
+statement ok
+CREATE UNIQUE INDEX iebo_codes_code ON iebo_codes USING inverted (code included);
+
+statement error
+INSERT INTO iebo_codes VALUES (2, 'a', 'w');
+----
+db error: ERROR: duplicate key value violates unique constraint "iebo_codes_code"
+DETAIL: Key (code)=(a) already exists.
+
+
+statement ok
+INSERT INTO iebo_codes VALUES (2, 'c', 'w');
+
+query
+SELECT id, code, note FROM iebo_codes ORDER BY id, code;
+----
+id	code	note
+1	a	x
+1	b	y
+2	c	w

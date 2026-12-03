@@ -346,7 +346,7 @@ IndexShape ShapeOf(const Session& session,
         ? &*index.column_opclass_options[i]
         : nullptr;
     const auto& expression = *index.parsed_expressions[i];
-    const bool included = IsIncluded(index, i);
+    const bool included = catalog::IsIncluded(index, i);
     IndexElement element{
       .attribute = IndexAttribute(expression),
       .in_include_clause = included && expression.GetExpressionClass() ==

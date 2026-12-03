@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "catalog/entry/inverted_index.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
@@ -81,7 +82,7 @@ struct IndexRow {
   size_t Keys() const {
     size_t included = 0;
     for (size_t i = 0; i < index.column_opclasses.size(); ++i) {
-      included += IsIncluded(index, i);
+      included += catalog::IsIncluded(index, i);
     }
     return Attnums().size() - included;
   }

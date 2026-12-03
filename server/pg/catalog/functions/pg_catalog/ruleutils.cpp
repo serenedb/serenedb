@@ -412,6 +412,8 @@ Definition IndexDefinition(const Session& session, int64_t oid, int64_t column,
   }
   std::vector<std::string_view> listed;
   std::vector<std::string_view> include_clause;
+  listed.reserve(shape->keys.size() + shape->includes.size());
+  include_clause.reserve(shape->includes.size());
   for (const auto& element : shape->keys) {
     listed.emplace_back(element.definition);
   }

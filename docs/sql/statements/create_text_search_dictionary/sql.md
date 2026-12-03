@@ -68,7 +68,7 @@ The expression's argument has the type of the value it reads: on a `BYTEA` colum
 
 A user-defined type the expression names is looked up through the `search_path` of the session that creates the dictionary and stored with its schema, so the dictionary reads the same type in every session: with `search_path = s1`, `(lambda x: x::mood)` is stored as `(lambda x: CAST(x AS s1.mood))`, and `EXPORT DATABASE` writes it so. A tokenizer value in a query looks the type up through the session's `search_path`, as the rest of the query does.
 
-- `sql: the expression depends on the session` — the result would follow from a setting rather than from the value alone, as `x::VARCHAR` on `BLOB` does through `bytea_output` and a cast to `TIMESTAMPTZ` does through `TimeZone`. A result whose text depends on a setting is refused the same way: a `TIMESTAMPTZ`, or a `STRUCT` holding a `BLOB`.
+- `sql: the expression depends on the session` — the result would follow from a setting rather than from the value alone, as `x::VARCHAR` on `BLOB` does through `bytea_output` and a cast to `TIMESTAMPTZ` does through `TimeZone`. A result whose text depends on a setting is refused the same way: a `TIMESTAMPTZ`, a `STRUCT` holding a `BLOB`, or a `REAL` or `DOUBLE`, whose text follows `extra_float_digits`.
 
 An error raised while the expression runs — a failed cast, an invalid regular expression argument — is not caught by the template. It propagates out of the statement that was analyzing the value, whether that is `INSERT`, `CREATE INDEX` or `ts_lexize`. `TRY` around `ts_lexize` returns `NULL` for the values the expression fails on.
 

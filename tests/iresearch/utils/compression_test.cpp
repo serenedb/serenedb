@@ -126,7 +126,7 @@ Bytes RoundTrip(compression::Method method, const Bytes& raw) {
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_TRUE(packed.frames.raw_sizes.empty());
   EXPECT_TRUE(packed.stored == Stored(compressed));
-  irs::OwnedArena arena{alloc};
+  irs::MemoryArena arena{alloc.Budget()};
   const auto decoded = compression::Decompress(packed, arena);
   return Bytes(decoded.begin(), decoded.end());
 }
@@ -290,7 +290,8 @@ Bytes PackedRoundTrip(const compression::Compressed& compressed) {
   const auto packed = ReadPacked(bytes);
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_EQ(packed.frames.raw_sizes, compressed.frames.raw_sizes);
-  irs::OwnedArena arena;
+  irs::LocalBudget budget;
+  irs::MemoryArena arena{budget};
   const auto decoded = compression::Decompress(packed, arena, Threads);
   return Bytes(decoded.begin(), decoded.end());
 }
@@ -594,7 +595,7 @@ TEST(Compression, CompressedBytesOutliveTheBudgetTheyWereChargedFrom) {
     const auto stored = Stored(taken);
     const compression::Packed packed{.frames = taken.frames, .stored = stored};
     irs::LocalBudget reader{session};
-    irs::OwnedArena arena{irs::TrackedAllocator<>{reader}};
+    irs::MemoryArena arena{reader};
     const auto decoded = compression::Decompress(packed, arena);
     EXPECT_TRUE(absl::c_equal(View(raw), decoded));
   }

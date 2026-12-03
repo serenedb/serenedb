@@ -34,7 +34,8 @@ inline irs::TrackedAllocator<> TestAlloc() {
 }
 
 struct TestFetcherArena {
-  irs::OwnedArena arena{TestAlloc()};
+  irs::LocalBudget budget{TestAlloc()};
+  irs::MemoryArena arena{budget};
 };
 
 class TestFetcher : TestFetcherArena, public irs::ColumnArgsFetcher {

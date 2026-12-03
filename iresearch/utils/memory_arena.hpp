@@ -44,139 +44,23 @@
 
 namespace irs {
 
-class ChunkPool {
- public:
-  struct alignas(16) Chunk {
-    Chunk* prev;
-    size_t size;
-    size_t used;
-  };
-
-  static constexpr size_t kMaxChunk = size_t{16} << 20;
-  static constexpr size_t kMaxFree = 4;
-
-  explicit ChunkPool(MemoryBudget& parent = gRootBudget,
-                     size_t keep = kMaxChunk)
-    : _budget{parent}, _keep{keep} {}
-  explicit ChunkPool(TrackedAllocator<> same_account, size_t keep = kMaxChunk)
-    : _budget{same_account}, _keep{keep} {}
-
-  ChunkPool(ChunkPool&& other) noexcept
-    : _budget{std::move(other._budget)},
-      _free{std::exchange(other._free, nullptr)},
-      _free_count{std::exchange(other._free_count, 0)},
-      _keep{other._keep} {}
-
-  ChunkPool& operator=(ChunkPool&& other) noexcept {
-    if (this != &other) {
-      ReleaseFree();
-      _budget = std::move(other._budget);
-      _free = std::exchange(other._free, nullptr);
-      _free_count = std::exchange(other._free_count, 0);
-      _keep = other._keep;
-    }
-    return *this;
-  }
-
-  ~ChunkPool() { ReleaseFree(); }
-
-  Chunk* Take(size_t size) {
-    if (_free && _free->size >= size) {
-      --_free_count;
-      auto* chunk = std::exchange(_free, _free->prev);
-      ASAN_UNPOISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
-      return chunk;
-    }
-    return ::new (TrackedAllocator<byte_type>{_budget}.allocate(size))
-      Chunk{.prev = nullptr, .size = size, .used = 0};
-  }
-
-  void Give(Chunk* chunks) noexcept {
-    Chunk* kept = nullptr;
-    while (chunks) {
-      auto* chunk = std::exchange(chunks, chunks->prev);
-      if (chunk->size > _keep) {
-        Release(chunk);
-        continue;
-      }
-      if (kept && kept->size >= chunk->size) {
-        Release(chunk);
-        continue;
-      }
-      if (kept) {
-        Release(kept);
-      }
-      kept = chunk;
-    }
-    if (kept) {
-      Keep(kept);
-    }
-  }
-
-  TrackedAllocator<> Account() noexcept { return TrackedAllocator<>{_budget}; }
-
- private:
-  void Keep(Chunk* chunk) noexcept {
-    ASAN_POISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
-    auto** at = &_free;
-    while (*at && (*at)->size > chunk->size) {
-      at = &(*at)->prev;
-    }
-    chunk->prev = *at;
-    *at = chunk;
-    if (++_free_count <= kMaxFree) {
-      return;
-    }
-    auto** last = &_free;
-    while ((*last)->prev) {
-      last = &(*last)->prev;
-    }
-    Release(std::exchange(*last, nullptr));
-    --_free_count;
-  }
-
-  void Release(Chunk* chunk) noexcept {
-    TrackedAllocator<byte_type>{_budget}.deallocate(
-      reinterpret_cast<byte_type*>(chunk), chunk->size);
-  }
-
-  void ReleaseFree() noexcept {
-    while (_free) {
-      Release(std::exchange(_free, _free->prev));
-    }
-    _free_count = 0;
-  }
-
-  LocalBudget _budget;
-  Chunk* _free = nullptr;
-  size_t _free_count = 0;
-  size_t _keep;
+struct ArenaChunks {
+  size_t first = size_t{4} << 10;
+  size_t keep = size_t{16} << 20;
 };
 
 class MemoryArena {
  public:
-  explicit MemoryArena(ChunkPool& pool) noexcept : _pool{&pool} {}
+  static constexpr size_t kMaxChunk = size_t{16} << 20;
+
+  explicit MemoryArena(LocalBudget& budget, ArenaChunks chunks = {}) noexcept
+    : _budget{&budget}, _next{chunks.first}, _chunks{chunks} {}
 
   MemoryArena(const MemoryArena&) = delete;
   MemoryArena& operator=(const MemoryArena&) = delete;
 
-  ~MemoryArena() { Rewind(); }
+  ~MemoryArena() { Release(); }
 
- protected:
-  MemoryArena(MemoryArena&& other, ChunkPool& pool) noexcept : _pool{&pool} {
-    Adopt(other);
-  }
-
-  void Adopt(MemoryArena& other) noexcept {
-    SDB_ASSERT(!_head && !_destructors);
-    _head = std::exchange(other._head, nullptr);
-    _pos = std::exchange(other._pos, nullptr);
-    _end = std::exchange(other._end, nullptr);
-    _next = std::exchange(other._next, kFirstChunk);
-    _destructors = std::exchange(other._destructors, nullptr);
-  }
-
- public:
   void* Allocate(size_t bytes) {
     if (bytes > static_cast<size_t>(_end - _pos)) [[unlikely]] {
       return AddChunk(bytes, 1);
@@ -272,17 +156,38 @@ class MemoryArena {
     }
   }
 
-  MemoryArena Local() noexcept { return MemoryArena{*_pool}; }
+  MemoryArena Local() noexcept { return MemoryArena{*_budget}; }
 
   void Rewind() noexcept {
     RunDestructors();
-    _pool->Give(std::exchange(_head, nullptr));
+    auto* kept = std::exchange(_spare, nullptr);
+    for (auto* chunk = std::exchange(_head, nullptr); chunk;) {
+      auto* prev = chunk->prev;
+      if (chunk->size <= _chunks.keep && (!kept || kept->size < chunk->size)) {
+        std::swap(kept, chunk);
+      }
+      if (chunk) {
+        FreeChunk(chunk);
+      }
+      chunk = prev;
+    }
+    if (kept) {
+      ASAN_POISON_MEMORY_REGION(kept + 1, kept->size - sizeof(Chunk));
+    }
+    _spare = kept;
     _pos = nullptr;
     _end = nullptr;
-    _next = kFirstChunk;
+    _next = _chunks.first;
   }
 
-  TrackedAllocator<> Account() noexcept { return _pool->Account(); }
+  void Release() noexcept {
+    Rewind();
+    if (_spare) {
+      FreeChunk(std::exchange(_spare, nullptr));
+    }
+  }
+
+  TrackedAllocator<> Account() noexcept { return TrackedAllocator<>{*_budget}; }
 
   size_t SizeInBytes() const noexcept {
     if (!_head) {
@@ -304,9 +209,11 @@ class MemoryArena {
   }
 
  private:
-  using Chunk = ChunkPool::Chunk;
-
-  static constexpr size_t kFirstChunk = size_t{4} << 10;
+  struct alignas(16) Chunk {
+    Chunk* prev;
+    size_t size;
+    size_t used;
+  };
 
   struct Destructor {
     void (*destroy)(void*) noexcept;
@@ -318,9 +225,24 @@ class MemoryArena {
     return reinterpret_cast<byte_type*>(const_cast<Chunk*>(chunk) + 1);
   }
 
+  Chunk* TakeChunk(size_t size) {
+    if (_spare && _spare->size >= size) {
+      auto* chunk = std::exchange(_spare, nullptr);
+      ASAN_UNPOISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
+      return chunk;
+    }
+    return ::new (TrackedAllocator<byte_type>{*_budget}.allocate(size))
+      Chunk{.prev = nullptr, .size = size, .used = 0};
+  }
+
+  void FreeChunk(Chunk* chunk) noexcept {
+    TrackedAllocator<byte_type>{*_budget}.deallocate(
+      reinterpret_cast<byte_type*>(chunk), chunk->size);
+  }
+
   void* AddChunk(size_t bytes, size_t alignment) {
     auto* chunk =
-      _pool->Take(std::max(sizeof(Chunk) + bytes + alignment - 1, _next));
+      TakeChunk(std::max(sizeof(Chunk) + bytes + alignment - 1, _next));
     void* p = Data(chunk);
     auto space = chunk->size - sizeof(Chunk);
     p = std::align(alignment, bytes, p, space);
@@ -340,7 +262,7 @@ class MemoryArena {
     _head = chunk;
     _pos = used;
     _end = end;
-    _next = std::min(2 * chunk->size, ChunkPool::kMaxChunk);
+    _next = std::min(2 * chunk->size, kMaxChunk);
     return p;
   }
 
@@ -350,38 +272,14 @@ class MemoryArena {
     }
   }
 
-  ChunkPool* _pool;
+  LocalBudget* _budget;
   Chunk* _head = nullptr;
+  Chunk* _spare = nullptr;
   byte_type* _pos = nullptr;
   byte_type* _end = nullptr;
-  size_t _next = kFirstChunk;
+  size_t _next;
+  ArenaChunks _chunks;
   Destructor* _destructors = nullptr;
-};
-
-class OwnedArena : ChunkPool, public MemoryArena {
- public:
-  OwnedArena() : OwnedArena{gRootBudget} {}
-  explicit OwnedArena(MemoryBudget& parent, size_t keep = kMaxChunk)
-    : ChunkPool{parent, keep}, MemoryArena{static_cast<ChunkPool&>(*this)} {}
-  explicit OwnedArena(TrackedAllocator<> same_account, size_t keep = kMaxChunk)
-    : ChunkPool{same_account, keep},
-      MemoryArena{static_cast<ChunkPool&>(*this)} {}
-
-  OwnedArena(OwnedArena&& other) noexcept
-    : ChunkPool{static_cast<ChunkPool&&>(other)},
-      MemoryArena{static_cast<MemoryArena&&>(other),
-                  static_cast<ChunkPool&>(*this)} {}
-
-  OwnedArena& operator=(OwnedArena&& other) noexcept {
-    if (this != &other) {
-      MemoryArena::Rewind();
-      ChunkPool::operator=(static_cast<ChunkPool&&>(other));
-      Adopt(other);
-    }
-    return *this;
-  }
-
-  using MemoryArena::Account;
 };
 
 // NOLINTBEGIN

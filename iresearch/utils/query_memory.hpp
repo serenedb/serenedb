@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <utility>
 
 #include "iresearch/utils/memory_arena.hpp"
@@ -37,12 +36,7 @@ enum class ArenaKind : uint8_t {
 template<ArenaKind>
 class ArenaMemory {
  public:
-  ArenaMemory() : ArenaMemory{gRootBudget} {}
-  explicit ArenaMemory(MemoryBudget& parent)
-    : _pool{std::in_place, parent}, _arena{*_pool} {}
-  explicit ArenaMemory(TrackedAllocator<> account)
-    : _pool{std::in_place, account}, _arena{*_pool} {}
-  explicit ArenaMemory(MemoryArena& parent) noexcept : _arena{parent.Local()} {}
+  explicit ArenaMemory(LocalBudget& budget) noexcept : _arena{budget} {}
 
   ArenaMemory(const ArenaMemory&) = delete;
   ArenaMemory& operator=(const ArenaMemory&) = delete;
@@ -59,7 +53,6 @@ class ArenaMemory {
   void Rewind() noexcept { _arena.Rewind(); }
 
  private:
-  std::optional<ChunkPool> _pool;
   MemoryArena _arena;
 };
 

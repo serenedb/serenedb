@@ -518,9 +518,8 @@ Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
                          });
-  Compressed out{.arena = OwnedArena{alloc}};
-  out.slots =
-    containers::Fixed<byte_type>{out.arena, raw.size(), memory::kAllocateOnly};
+  Compressed out{.slots = TrackedScratchVector<byte_type>{alloc}};
+  out.slots.resize(raw.size());
   plan.slots = out.slots.data();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
@@ -538,9 +537,9 @@ std::vector<Compressed> Compress(
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    auto& blob = out.emplace_back(Compressed{.arena = OwnedArena{alloc}});
-    blob.slots = containers::Fixed<byte_type>{blob.arena, plan.frames.raw_bytes,
-                                              memory::kAllocateOnly};
+    auto& blob = out.emplace_back(
+      Compressed{.slots = TrackedScratchVector<byte_type>{alloc}});
+    blob.slots.resize(plan.frames.raw_bytes);
     plan.slots = blob.slots.data();
   }
   EncodePlans(method, plans, parallel);

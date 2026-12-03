@@ -56,13 +56,15 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 
 ## Memory
 
-- Memory is counted through the allocator that obtains it, never charged as an estimate. An object shared across threads or outliving its creator owns its budget or arena; a statement charges its session, shared and background objects the root.
+- Memory is counted through the allocator that obtains it, never charged as an estimate. A statement charges its session, shared and background objects the root.
+- An `irs::LocalBudget` has one owner, the object that owns the work (a worker's state, a cache, a writer), and is used by one thread; an object shared across threads or outliving its creator owns one. Arenas, `QueryMemory`/`PlanMemory` and tracked allocators borrow a budget by reference and never own one.
 - Owned bytes and arrays, by what they hold:
-  - many values with one lifetime (pushed, frozen, dropped together): an `irs::MemoryArena` (an `OwnedArena` where nothing provides one), with `duckdb::string_t` strings and `std::span` arrays (`ArenaAppender` while the count is unknown). Query and plan objects live on their `QueryMemory`/`PlanMemory` and take what they keep from its `Arena()`; what a function needs only while it runs comes from a scope's `auto local = memory.Local();`, which gives its memory back when the scope ends;
+  - many values with one lifetime (pushed, frozen, dropped together): an `irs::MemoryArena` over the owner's budget, with `duckdb::string_t` strings and `std::span` arrays (`ArenaAppender` while the count is unknown). Query and plan objects live on their `QueryMemory`/`PlanMemory` and take what they keep from its `Arena()`; what a function needs only while it runs comes from a scope's `auto local = memory.Local();`, which gives its memory back when the scope ends;
   - one term, key or name that is reassigned: `TrackedString`/`TrackedBstring`, whose inline storage keeps short values off the heap;
   - a byte buffer written through `data()` after a resize, or holding large data: `TrackedScratchVector`;
-  - any other growable array: `TrackedVector`; a size fixed once allocated: `TrackedUniquePtr<T[]>`.
+  - any other array: `TrackedVector`.
 - Never a container whose elements carry their own allocator (vectors or maps of tracked strings, vectors of vectors): an arena, or one flat array plus offsets.
+- A map or set whose key or value holds a string is an arena one (`ArenaFlatHashMap`, `ArenaFlatHashSet`), with its strings in the same arena (`EmplaceString`).
 
 ## Concurrency
 

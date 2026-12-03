@@ -52,6 +52,7 @@
 #include <duckdb/planner/operator/logical_order.hpp>
 #include <duckdb/planner/operator/logical_projection.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
@@ -451,22 +452,11 @@ bool TryFoldQueryVector(duckdb::ClientContext& context,
     return false;
   }
   const auto& type = folded.type();
-  const bool array = type.id() == duckdb::LogicalTypeId::ARRAY;
-  const bool floats = (array || type.id() == duckdb::LogicalTypeId::LIST) &&
-                      (array ? duckdb::ArrayType::GetChildType(type)
-                             : duckdb::ListType::GetChildType(type))
-                          .id() == duckdb::LogicalTypeId::FLOAT;
-  duckdb::optional<duckdb::Value> casted;
-  if (!floats) {
-    casted = folded.DefaultTryCastAs(
-      duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dim));
-    if (!casted || casted->IsNull()) {
-      return false;
-    }
-  }
-  const auto& children = casted  ? duckdb::ArrayValue::GetChildren(*casted)
-                         : array ? duckdb::ArrayValue::GetChildren(folded)
-                                 : duckdb::ListValue::GetChildren(folded);
+  SDB_ASSERT(irs::analysis::ElementType(type).id() ==
+             duckdb::LogicalTypeId::FLOAT);
+  const auto& children = type.id() == duckdb::LogicalTypeId::ARRAY
+                           ? duckdb::ArrayValue::GetChildren(folded)
+                           : duckdb::ListValue::GetChildren(folded);
   if (children.size() != dim) {
     return false;
   }
@@ -1075,7 +1065,9 @@ void RewriteCallInExpr(duckdb::unique_ptr<duckdb::Expression>& expr,
     const auto& name = func.Function().GetName().GetIdentifierName();
     if (const bool explain = name == connector::kExplain;
         explain || IsScorerFunctionName(name)) {
-      if (StrictOverNull(func)) {
+      if (const auto* anchor = AnchorOf(func);
+          StrictOverNull(func) ||
+          (anchor && index.Emptied(anchor->Binding().table_index))) {
         expr = duckdb::make_uniq<duckdb::BoundConstantExpression>(
           duckdb::Value{func.GetReturnType()});
         return;
@@ -2322,10 +2314,9 @@ duckdb::unique_ptr<duckdb::Expression> ColumnFormOf(
 }
 
 std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
-  duckdb::ClientContext& context, const connector::ScanBindData& scan,
+  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
   connector::ColumnId col_id, bool column_stored) {
-  auto column_info =
-    ColumnInfoOf(scan, scan.relation.ResolveTokenizers(context), col_id);
+  auto column_info = ColumnInfoOf(scan, dicts, col_id);
   if (!column_info) {
     return std::nullopt;
   }

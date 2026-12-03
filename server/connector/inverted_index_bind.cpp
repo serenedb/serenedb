@@ -42,6 +42,7 @@
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/types.hpp>
@@ -50,6 +51,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -739,22 +741,15 @@ void ApplyHNSWOpclass(
             "'"));
 }
 
-bool IsGeoAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  return type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id() ||
-         type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
+bool IsGeoAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+           bound.config) ||
+         std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
+           bound.config);
 }
 
-bool IsGeoSourceAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  if (type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id()) {
-    return true;
-  }
-  if (type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id()) {
-    return irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer)
-             .coding() == irs::analysis::GeoJsonTokenizer::Coding::Source;
-  }
-  return false;
+bool IsGeoSourceAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return IsGeoAnalyzer(bound) && !irs::analysis::TraitsOf(bound).store;
 }
 
 using FieldIdSource = absl::FunctionRef<irs::field_id()>;
@@ -766,13 +761,13 @@ void EnsureId(irs::field_id& id, FieldIdSource next_id) {
 }
 
 void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
-                            const irs::analysis::Tokenizer& analyzer,
+                            const irs::analysis::BoundTokenizerOptions& bound,
                             FieldIdSource next_id,
                             catalog::InvertedIndexField& entry) {
+  const auto traits = irs::analysis::TraitsOf(bound);
   entry.features = dict.GetFeatures();
-  entry.is_keyword = analyzer.type() == irs::Type<irs::KeywordTokenizer>::id();
-  const bool wants_store =
-    analyzer.Traits().store && !IsGeoSourceAnalyzer(analyzer);
+  entry.is_keyword = traits.keyword;
+  const bool wants_store = traits.store;
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");
@@ -781,7 +776,7 @@ void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
   }
   // A geo analyzer consumes the GeoJSON object itself, which is what keeps it
   // out of the JSON leaf splitter.
-  entry.whole_value = IsGeoAnalyzer(analyzer);
+  entry.whole_value = IsGeoAnalyzer(bound);
 }
 
 void ValidateTermDictKey(std::string_view label,
@@ -871,40 +866,13 @@ void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
   }
 }
 
-void ValidateTokenizerVsColumn(std::string_view column_name,
-                               const duckdb::LogicalType& col_type,
-                               const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  const bool is_geojson =
-    type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
-  const bool is_geopoint =
-    type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id();
-  const auto col_id = col_type.id();
-
-  if (is_geojson || is_geopoint) {
-    if (col_id == duckdb::LogicalTypeId::GEOMETRY) {
+void ValidateColumn(std::string_view column_name,
+                    const duckdb::LogicalType& col_type,
+                    const irs::analysis::TokenizerOptions& definition) {
+  if (IsGeoAnalyzer(definition)) {
+    if (col_type.id() == duckdb::LogicalTypeId::GEOMETRY) {
       ValidateGeometryCRS84(col_type,
                             absl::StrCat("Column '", column_name, "'"));
-      if (is_geopoint) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the analyzer is geopoint; geopoint's "
-                  "latitude/longitude paths are JSON-only -- use a geojson "
-                  "analyzer for GEOMETRY columns"));
-      }
-      const auto& geojson =
-        irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer);
-      using Coding = irs::analysis::GeoJsonTokenizer::Coding;
-      const auto coding = geojson.coding();
-      if (coding != Coding::Source && coding != Coding::S2Point) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the geo analyzer uses a LatLng coding; ",
-                  "not yet supported for GEOMETRY columns -- use S2Point or "
-                  "source coding"));
-      }
     } else if (!col_type.IsJSONType()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -913,29 +881,21 @@ void ValidateTokenizerVsColumn(std::string_view column_name,
     }
     return;
   }
+  const auto& element = irs::analysis::ElementType(col_type);
+  if (element.id() != duckdb::LogicalTypeId::VARCHAR &&
+      element.id() != duckdb::LogicalTypeId::BLOB) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Column '", column_name,
+              "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
+              "VARCHAR/BLOB (got ",
+              col_type.ToString(), ")"));
+  }
+}
 
-  const auto is_string_leaf = [](duckdb::LogicalTypeId id) {
-    return id == duckdb::LogicalTypeId::VARCHAR ||
-           id == duckdb::LogicalTypeId::BLOB;
-  };
-  if (is_string_leaf(col_id)) {
-    return;
-  }
-  if (col_id == duckdb::LogicalTypeId::LIST ||
-      col_id == duckdb::LogicalTypeId::ARRAY) {
-    const auto& child_type = col_id == duckdb::LogicalTypeId::LIST
-                               ? duckdb::ListType::GetChildType(col_type)
-                               : duckdb::ArrayType::GetChildType(col_type);
-    if (is_string_leaf(child_type.id())) {
-      return;
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Column '", column_name,
-            "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
-            "VARCHAR/BLOB (got ",
-            col_type.ToString(), ")"));
+duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
+  const auto& element = irs::analysis::ElementType(type);
+  return element.IsJSONType() ? duckdb::LogicalType::VARCHAR : element;
 }
 
 // The opclass a CREATE INDEX key was written with. `options` is nullopt when
@@ -1003,10 +963,7 @@ void ValidateInvertedIndexKey(std::string_view label,
 bool TermDictIndexable(const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
   if (type.id() == LIST || type.id() == ARRAY) {
-    const auto child =
-      (type.id() == LIST ? duckdb::ListType::GetChildType(type)
-                         : duckdb::ArrayType::GetChildType(type))
-        .id();
+    const auto child = irs::analysis::ElementType(type).id();
     return child != GEOMETRY && term_dict::IsIndexable(child);
   }
   return type.id() != GEOMETRY && term_dict::IsIndexable(type);
@@ -1035,12 +992,7 @@ duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   }
   if (&dict->ParentCatalog() !=
       catalog::DictionaryCatalog(context, schema.ParentCatalog()).get()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cross-database references are not implemented: \"",
-              dict->ParentCatalog().GetName().GetIdentifierName(), ".",
-              dict->ParentSchema(context).name.GetIdentifierName(), ".",
-              dict->name.GetIdentifierName(), "\""));
+    catalog::ThrowCrossDatabaseReference(context, *dict);
   }
   return &dict->Cast<TokenizerCatalogEntry>();
 }
@@ -1084,10 +1036,17 @@ void ApplyOpclassToEntry(
     }
     ThrowUnknownOpclassError(opclass.name, label, schema_name);
   }
-  auto analyzer = dict->Acquire(context);
-  ValidateTokenizerVsColumn(label, value_type, *analyzer);
-  FillEntryFromTokenizer(*dict, *analyzer, next_id, entry);
-  if (IsGeoSourceAnalyzer(*analyzer)) {
+  ValidateColumn(label, value_type, dict->Config());
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+  try {
+    tokenizer = dict->Bind(context, ColumnInput(value_type));
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
+  }
+  entry.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(
+    irs::analysis::Clone(tokenizer->Config()));
+  FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
+  if (IsGeoSourceAnalyzer(tokenizer->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query
     // re-parses the column -- which only works if it is in the columnstore.
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);

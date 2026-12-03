@@ -256,14 +256,39 @@ void SereneDBCatalog::Place(
   duckdb::CatalogTransaction transaction, duckdb::CreateInfo& info,
   duckdb::optional_ptr<const duckdb::CatalogEntry> indexed) {
   if (info.oid == 0 && transaction.HasContext()) {
-    auto tablespace =
-      PlacementTablespace(transaction.GetContext(), info, indexed);
+    auto& context = transaction.GetContext();
+    auto tablespace = PlacementTablespace(context, info, indexed);
     info.tablespace_oid = tablespace ? tablespace->oid : 0;
     if (tablespace) {
       info.dependencies.AddDependency(*tablespace);
     }
+    if (!InMemory()) {
+      auto& cluster = ClusterOf(context);
+      const auto at = cluster.GetCatalogTransaction(context);
+      auto placed = indexed && indexed->type == duckdb::CatalogType::TABLE_ENTRY
+                      ? indexed->Cast<SearchTableEntry>().Tablespace()
+                      : info.tablespace_oid;
+      if (placed == 0) {
+        placed = OwnTablespace(context, at);
+      }
+      const auto location = cluster.TablespaceDirectoryOf(at, placed);
+      RequireStoreDir(StoreDirOf(location));
+      if (placed != pg::kPgDefaultTablespace &&
+          !duckdb::Path::IsRemote(location)) {
+        ClaimLocation(location);
+      }
+    }
   }
   info.tablespace = {};
+}
+
+duckdb::idx_t SereneDBCatalog::OwnTablespace(duckdb::ClientContext& context,
+                                             duckdb::CatalogTransaction at) {
+  if (const auto database =
+        ClusterOf(context).LookupOid(at, GetAttached().oid)) {
+    return database->Cast<duckdb::DatabaseEntry>().Tablespace();
+  }
+  return pg::kPgDefaultTablespace;
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
@@ -305,11 +330,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("only shared relations can be placed in pg_global tablespace"));
   }
-  duckdb::idx_t own = pg::kPgDefaultTablespace;
-  if (const auto database = cluster.LookupOid(at, GetAttached().oid)) {
-    own = database->Cast<duckdb::DatabaseEntry>().Tablespace();
-  }
-  if (tablespace->oid == own) {
+  if (tablespace->oid == OwnTablespace(context, at)) {
     return nullptr;
   }
   return tablespace;

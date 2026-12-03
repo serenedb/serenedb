@@ -36,6 +36,7 @@
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/attach_info.hpp>
 #include <duckdb/storage/temporary_file_manager.hpp>
+#include <filesystem>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/store/storage.hpp>
@@ -49,6 +50,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -85,7 +87,9 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
   auto owner = UniqueId::FromBytes(
     irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
   if (!owner) {
-    SDB_FATAL(STARTUP, "'", path, "' is damaged");
+    SDB_FATAL(STARTUP, "'", path,
+              "' is damaged: it must hold the last 16 bytes of the ",
+              kOwnerFile, " file of a WAL directory, the id of that directory");
   }
   return owner;
 }
@@ -125,6 +129,12 @@ UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
       ? UniqueId::FromBytes(
           std::string_view{owner.content}.substr(UniqueId::kBytes))
       : std::nullopt;
+  if (server && owner.content.size() == UniqueId::kBytes) {
+    SDB_FATAL(STARTUP, "'", owner.path,
+              "' names a server and no WAL directory, as the ", kOwnerFile,
+              " of a tablespace location or a temporary directory does: "
+              "give --wal_directory a directory of its own");
+  }
   if (!server || !wal) {
     SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
   }
@@ -305,13 +315,44 @@ ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
   }
   const auto owner = ReadServerOwner(fs, layout);
   if (!owner) {
+    const auto owner_path = fs.JoinPath(layout.directory, kOwnerFile);
     if (!restore && stored && !stored->clean) {
       SDB_FATAL(STARTUP, "the server directory '", layout.directory,
                 "' has no ", kOwnerFile,
                 ", and its snapshot needs the WAL directory that wrote it: "
-                "give ",
-                kOwnerFile,
-                " the id of that WAL directory and start the server with it");
+                "write the last 16 bytes of the ",
+                kOwnerFile, " file of that WAL directory to '", owner_path,
+                "' and start the server with that WAL directory");
+    }
+    if (!restore && stored) {
+      if (opened.wal_id.Hex() == start.abandon_wal) {
+        SDB_WARN(STARTUP, "starting '", layout.directory,
+                 "' from its snapshot: the WAL directory ", opened.wal_id.Hex(),
+                 " is cleared, with any commits it holds past the snapshot");
+      } else {
+        bool past = false;
+        try {
+          past = Log::HoldsPast(fs, layout.wal, *stored, &ChangesNothing);
+        } catch (const std::exception& e) {
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and its WAL directory '",
+                    layout.wal,
+                    "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+                    "; to drop what it holds, start with --abandon_wal=",
+                    opened.wal_id.Hex());
+        }
+        if (past) {
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and the WAL directory '",
+                    layout.wal,
+                    "' holds commits past its snapshot: when they are this "
+                    "server's, write the last 16 bytes of '",
+                    fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+                    "' and start again; to drop them, start with "
+                    "--abandon_wal=",
+                    opened.wal_id.Hex());
+        }
+      }
     }
     opened.owner = OwnerStart::kTaken;
     if (!restore) {
@@ -438,6 +479,20 @@ std::string ServerDirectory::BackupsDir() const {
   return duckdb::FileSystem::JoinPath(directory, kBackupsDir);
 }
 
+std::string_view ServerDirectory::KindOf(const std::string& path) const {
+  if (duckdb::Path::IsRemote(path)) {
+    return {};
+  }
+  std::error_code ec;
+  if (!wal.empty() && std::filesystem::equivalent(path, wal, ec)) {
+    return "the WAL directory";
+  }
+  if (!temp.empty() && std::filesystem::equivalent(path, temp, ec)) {
+    return "the temporary directory";
+  }
+  return {};
+}
+
 void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
             std::string_view type, duckdb::AccessMode access_mode,
             duckdb::AttachVisibility visibility,
@@ -562,13 +617,35 @@ void InitCatalog(const CatalogStart& start) {
     }
   });
   for (const auto& location : locations) {
-    if (clean && duckdb::Path::IsRemote(location)) {
+    const bool remote = duckdb::Path::IsRemote(location);
+    if (clean && remote) {
       continue;
+    }
+    if (!remote && !fs.DirectoryExists(location)) {
+      SDB_WARN(
+        STARTUP, "the tablespace location '", location,
+        "' does not exist, and no table or index can be placed in it "
+        "until it does: mount it, or create it with an empty directory '",
+        kStoreDir, "' in it");
+      continue;
+    }
+    if (const auto kind = layout.KindOf(location); !kind.empty()) {
+      SDB_FATAL(STARTUP, "the tablespace location '", location, "' is also ",
+                kind,
+                " of this server: give --wal_directory and --temp_directory "
+                "directories of their own");
     }
     try {
       ClaimLocation(location);
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    }
+    if (!remote && !fs.DirectoryExists(StoreDirOf(location))) {
+      SDB_WARN(STARTUP, "the tablespace location '", location,
+               "' has no directory '", kStoreDir,
+               "', and no table or index can be placed in it until it does: "
+               "mount the location if it is a mount point, or create '",
+               StoreDirOf(location), "' if the location was recreated empty");
     }
   }
   const bool sweep = !clean || !Pins::Get().Empty();

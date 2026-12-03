@@ -52,6 +52,7 @@ struct ServerDirectory {
   std::string SnapshotPath() const;
   std::string StoreDir() const;
   std::string BackupsDir() const;
+  std::string_view KindOf(const std::string& path) const;
 
   std::string directory;
   std::string wal;

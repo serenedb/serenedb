@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/catalog/permissions.hpp>
@@ -185,6 +186,23 @@ void AddBools(BoolTarget parent, const SearchColumnInfo& info,
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
 
+inline size_t PositionalArgumentCount(
+  const duckdb::BoundFunctionExpression& call) {
+  return call.GetChildren().size() - call.Function().GetNamedArguments().size();
+}
+
+inline const duckdb::Expression* NamedArgument(
+  const duckdb::BoundFunctionExpression& call, std::string_view name) {
+  const auto& names = call.Function().GetNamedArguments();
+  const auto it = absl::c_find(names, name);
+  if (it == names.end()) {
+    return nullptr;
+  }
+  return call
+    .GetChildren()[PositionalArgumentCount(call) + (it - names.begin())]
+    .get();
+}
+
 inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
   const duckdb::Value& value) {
   return value.type().id() == duckdb::LogicalTypeId::ARRAY
@@ -206,8 +224,7 @@ inline bool IsBlob(const duckdb::Expression& expr) {
 }
 inline bool ComparesBytes(const SearchColumnInfo& column_info,
                           const duckdb::BoundFunctionExpression& func) {
-  return column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB ||
-         IsBlob(*func.GetChildren()[0]);
+  return TermsAreBytes(column_info) || IsBlob(*func.GetChildren()[0]);
 }
 void GetIntArg(const duckdb::Expression& expr, int64_t& out, ArgError err);
 void GetBoolArg(const duckdb::Expression& expr, bool& out, ArgError err);

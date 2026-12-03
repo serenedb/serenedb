@@ -20,7 +20,7 @@ CAPABILITY_TEST = re.compile(
 ALLOWED = {
     "third_party/duckdb/src/planner/binder/tableref/bind_basetableref.cpp",
     "server/catalog/catalog_subscription.cpp",
-    "server/pg/tsdictionary.cpp",
+    "server/connector/functions/tokenizer_functions.cpp",
 }
 
 

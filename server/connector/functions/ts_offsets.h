@@ -38,7 +38,8 @@ namespace sdb::connector {
 
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
-  ColumnId column_id, const catalog::TokenizerRef& dict_tokenizer,
+  ColumnId column_id,
+  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
   duckdb::optional_ptr<duckdb::Binder> binder);
 
 struct OffsetsBindData final : duckdb::FunctionData {
@@ -46,7 +47,7 @@ struct OffsetsBindData final : duckdb::FunctionData {
   catalog::IndexTokenizers tokenizers;
   ColumnId column_id{};
 
-  catalog::TokenizerRef dict_tokenizer;
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> dict_tokenizer;
 
   size_t limit = 0;
   std::shared_ptr<const irs::Filter> filter;

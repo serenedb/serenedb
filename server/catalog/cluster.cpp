@@ -1059,6 +1059,11 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
                     ERR_MSG("tablespace location \"", info.location,
                             "\" is already used by tablespace \"", user, "\""));
   }
+  if (const auto kind = _layout.KindOf(info.location); !kind.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG("tablespace location \"", info.location, "\" is ",
+                            kind, " of this server"));
+  }
   AssignObjectOid(*this, info);
   auto entry =
     duckdb::make_uniq<TablespaceCatalogEntry>(*this, info, info.location);

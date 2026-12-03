@@ -1405,6 +1405,7 @@ def test_statement_timeout_interrupts_a_vacuum_merge():
         for _ in range(4):
             c.execute("INSERT INTO vacuum_merge_timeout "
                       "SELECT i, 'x' || i FROM range(500000) t(i)")
+        c.execute("VACUUM (FLUSH_TABLE) vacuum_merge_timeout")
         c.execute("SET statement_timeout = '1s'")
         c.execute("SET sdb_faults = 'slow_vacuum_merge'")
         start = time.monotonic()

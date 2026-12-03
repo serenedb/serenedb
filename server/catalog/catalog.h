@@ -239,6 +239,8 @@ class SereneDBCatalog final : public BaseCatalog {
                      const duckdb::AlterOwnedInfo& info);
   void DropOwned(duckdb::CatalogTransaction transaction,
                  const duckdb::AlterOwnedInfo& info);
+  duckdb::idx_t OwnTablespace(duckdb::ClientContext& context,
+                              duckdb::CatalogTransaction at);
 
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};

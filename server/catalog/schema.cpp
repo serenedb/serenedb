@@ -868,7 +868,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTokenizer(
     return nullptr;
   }
   if (info.config.empty()) {
-    pg::CompileTokenizer(transaction.GetContext(), info);
+    pg::CompileTokenizer(transaction.GetContext(), *this, info);
   }
   return Add(transaction,
              duckdb::make_uniq<TokenizerCatalogEntry>(catalog, *this, info),

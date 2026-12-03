@@ -343,12 +343,13 @@ catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
   duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
     search_path,
-  std::string_view name) {
+  std::string_view name, const duckdb::LogicalType& input) {
   const auto dict = FindTokenizer(context, role, search_path, name);
   if (!dict) {
     return {};
   }
-  return dict->Acquire(context);
+  return irs::analysis::TokenizerPool::Acquire(dict->Bind(context, input),
+                                               context);
 }
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(

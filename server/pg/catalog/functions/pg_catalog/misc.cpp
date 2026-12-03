@@ -730,6 +730,20 @@ void VersionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   result.Reference(value, duckdb::count_t(args.size()));
 }
 
+struct ServerStartInfo final : duckdb::ScalarFunctionInfo {
+  explicit ServerStartInfo(duckdb::timestamp_tz_t time) : time{time} {}
+
+  duckdb::timestamp_tz_t time;
+};
+
+duckdb::unique_ptr<duckdb::Expression> BindServerStart(
+  duckdb::FunctionBindExpressionInput& input) {
+  const auto& info =
+    input.bound_function.GetExtraFunctionInfo().Cast<ServerStartInfo>();
+  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    duckdb::Value::TIMESTAMPTZ(info.time));
+}
+
 void SearchPathCanonicalFunction(duckdb::DataChunk& args,
                                  duckdb::ExpressionState& state,
                                  duckdb::Vector& result) {
@@ -1682,6 +1696,17 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 
   ExtendScalar(loader, "version", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, text, VersionFunction}});
+
+  {
+    duckdb::ScalarFunction function{
+      {}, duckdb::LogicalType::TIMESTAMP_TZ, nullptr};
+    function.SetExtraFunctionInfo<ServerStartInfo>(
+      duckdb::timestamp_tz_t{duckdb::Timestamp::GetCurrentTimestamp()});
+    function.SetBindExpressionCallback(BindServerStart);
+    for (const auto name : {"pg_postmaster_start_time", "pg_conf_load_time"}) {
+      RegisterScalar(loader, pg_catalog, name, CONSISTENT, nullptr, {function});
+    }
+  }
 
   ExtendScalar(loader, "pg_backend_pid", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, int4, PgBackendPidFunction}});

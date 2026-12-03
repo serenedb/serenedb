@@ -152,7 +152,7 @@ catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
   duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
     search_path,
-  std::string_view name);
+  std::string_view name, const duckdb::LogicalType& input);
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
   duckdb::BindScalarFunctionInput& input, std::string_view name);

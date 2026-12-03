@@ -212,6 +212,22 @@ def test_a_directory_of_a_running_server_is_refused(
         first.stop()
 
 
+@pytest.mark.parametrize("spelling", ["{}", "{}/../shared/"])
+def test_one_directory_for_the_wal_and_the_temporary_files_is_refused(
+        tmp_path: Path, spelling: str) -> None:
+    shared = tmp_path / "shared"
+    temp = spelling.format(shared)
+    server = _Server(tmp_path / "data", args=(f"--wal_directory={shared}",
+                                              f"--temp_directory={temp}"))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert ("the WAL directory and the temporary directory are both "
+                f"'{temp}': give --wal_directory and --temp_directory "
+                "different directories" in server.output()), server.output()
+    finally:
+        server.stop()
+
+
 SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"

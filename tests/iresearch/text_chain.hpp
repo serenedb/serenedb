@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "test_resources.hpp"
 
 namespace tests {
@@ -39,12 +40,12 @@ struct TextChain {
   std::vector<std::string> stopwords;
 };
 
-inline irs::analysis::TokenizerConfig TextChainConfig(TextChain chain) {
+inline irs::analysis::TokenizerOptions TextChainConfig(TextChain chain) {
   using namespace irs::analysis;
   const auto locale = duckdb::text::Locale::FromName(chain.locale.c_str());
   PipelineTokenizer::Options opts;
-  const auto add = [&](TokenizerConfig cfg) {
-    opts.children.push_back(std::make_unique<TokenizerConfig>(std::move(cfg)));
+  const auto add = [&](TokenizerOptions cfg) {
+    opts.children.push_back(std::make_unique<TokenizerOptions>(std::move(cfg)));
   };
   add({TextTokenizer::Options{.convert = chain.convert}});
   if (!chain.accent) {
@@ -60,8 +61,7 @@ inline irs::analysis::TokenizerConfig TextChainConfig(TextChain chain) {
 }
 
 inline irs::analysis::Tokenizer::ptr MakeTextChain(TextChain chain) {
-  return irs::analysis::CreateTokenizer(TextChainConfig(std::move(chain)),
-                                        Cache());
+  return MakeBound(TextChainConfig(std::move(chain)));
 }
 
 }  // namespace tests

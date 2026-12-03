@@ -15,19 +15,19 @@ SET ROLE esn_plain;
 statement error
 SET TimeZone = NULL;
 ----
-db error: ERROR: invalid value for parameter "timezone": NULL
+db error: ERROR: timezone setting cannot be NULL
 
 
 statement error
 SET TimeZone = current_setting('esn.missing', true);
 ----
-db error: ERROR: invalid value for parameter "timezone": NULL
+db error: ERROR: timezone setting cannot be NULL
 
 
 statement error
 SET search_path = NULL;
 ----
-db error: ERROR: invalid value for parameter "search_path": NULL
+db error: ERROR: search_path setting cannot be NULL
 
 
 query
@@ -44,7 +44,7 @@ RESET ROLE;
 statement error
 SET sdb_stack_trace_timeout = NULL;
 ----
-db error: ERROR: invalid value for parameter "sdb_stack_trace_timeout": NULL
+db error: ERROR: sdb_stack_trace_timeout setting cannot be NULL
 
 
 statement ok
@@ -58,7 +58,7 @@ USE esn_mem_${__DATABASE__};
 statement error
 SET TimeZone = NULL;
 ----
-db error: ERROR: invalid value for parameter "TimeZone": NULL
+db error: ERROR: timezone setting cannot be NULL
 
 
 statement ok

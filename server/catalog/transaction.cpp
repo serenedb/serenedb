@@ -861,7 +861,12 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
     }
   }
   std::vector<search::TableSnapshot> tables;
-  return Capture(tables, false, nullptr);
+  auto checkpoint = Capture(tables, false, nullptr);
+  if (checkpoint) {
+    checkpoint->covered = std::max(checkpoint->covered, _log->End());
+    _log->Sync(checkpoint->covered);
+  }
+  return checkpoint;
 }
 
 bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {

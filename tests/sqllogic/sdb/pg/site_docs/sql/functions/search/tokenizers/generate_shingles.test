@@ -189,9 +189,11 @@ statement error unknown option "store_tokens"
 CREATE TEXT SEARCH DICTIONARY shingle_store AS
     generate_shingles(split_text_csv(' '), store_tokens := false);
 
+
 statement error unknown option "filler_token"
 CREATE TEXT SEARCH DICTIONARY shingle_filler AS
     generate_shingles(split_text_csv(' '), filler_token := '_');
+
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY shingle_offset AS

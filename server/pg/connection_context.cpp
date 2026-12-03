@@ -370,6 +370,9 @@ void ConnectionContext::KeepSettingAsDefault(std::string_view key) {
   duckdb::Identifier setting{key};
   duckdb::Value value;
   if (TryGetCurrentSetting(duckdb::NoCheck, setting, value)) {
+    if (const auto option = duckdb::DBConfig::GetOptionByName(setting)) {
+      setting = duckdb::Identifier{option->name};
+    }
     duckdb::ClientConfig::GetConfig(*this).session_defaults.insert_or_assign(
       std::move(setting), std::move(value));
   }

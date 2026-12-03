@@ -63,6 +63,41 @@ ignored_zone
 
 
 query
+SELECT '10:30:00UTC'::time AS glued_time, '2024-01-02 10:30:00UTC'::timestamp AS glued_ts, '10:30:00 EST'::time AS est, '2024-01-02 10:30 utc'::timestamp AS lower_utc, '2024-01-02 10:30:00GMT'::date AS glued_date
+----
+glued_time	glued_ts	est	lower_utc	glued_date
+10:30:00	2024-01-02 10:30:00	10:30:00	2024-01-02 10:30:00	2024-01-02
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00PN'::time
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30 PN'::timestamp
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00PN'::timestamp
+
+
+statement error (invalid input syntax for type date|invalid date field format|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00 PN'::date
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '2024-01-02 10:30:00 PN'::time
+
+
+query
 SELECT '0001-01-01'::date - '0001-12-31 BC'::date AS one_day, '0001-01-01'::date - '0001-01-01 BC'::date AS leap_year, '2024-01-02 BC'::date < '0001-01-01'::date AS before_ad, '2024-01-02 AD'::date AS ad
 ----
 one_day	leap_year	before_ad	ad

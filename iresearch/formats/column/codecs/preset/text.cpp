@@ -1002,6 +1002,9 @@ class DictionaryReader {
   }
 
   bool Empty(uint64_t e) {
+    if (_lengths.size() == _count) {
+      return _lengths[e] == 0;
+    }
     if (_indexed && !_all && _store != Store::Raw) {
       EnsureEnds();
       return _ends[e] == _ends[e + 1];
@@ -2805,6 +2808,12 @@ struct TextScan final : SegmentScanState {
           default:
             return false;
         }
+        if (full) {
+          for (uint64_t e = 0; e < entries; ++e) {
+            accept[e] = holds(values[e].AsView().compare(key)) ? 1 : 0;
+          }
+          return true;
+        }
         for (uint64_t e = 0; e < entries; ++e) {
           const int c =
             key.empty() ? (dict->Empty(e) ? 0 : 1) : dict->Compare(e, key);
@@ -2848,8 +2857,9 @@ struct TextScan final : SegmentScanState {
         accept.assign(entries, 0);
         for (uint64_t e = 0; e < entries; ++e) {
           for (const auto key : keys) {
-            if ((key.empty() && dict->Empty(e)) ||
-                (!key.empty() && dict->Compare(e, key) == 0)) {
+            if (full ? values[e].AsView() == key
+                     : (key.empty() && dict->Empty(e)) ||
+                         (!key.empty() && dict->Compare(e, key) == 0)) {
               accept[e] = 1;
               break;
             }
@@ -2908,7 +2918,10 @@ struct TextScan final : SegmentScanState {
     if (prefix) {
       accept.assign(entries, 0);
       for (uint64_t e = 0; e < entries; ++e) {
-        accept[e] = dict->StartsWith(e, key) ? 1 : 0;
+        accept[e] = (full ? values[e].AsView().starts_with(key)
+                          : dict->StartsWith(e, key))
+                      ? 1
+                      : 0;
       }
       return true;
     }

@@ -128,6 +128,32 @@ void OnPairEncode(benchmark::State& state) {
 
 BENCHMARK(OnPairEncode)->Unit(benchmark::kMillisecond);
 
+void OnPairTrain(benchmark::State& state) {
+  const auto& data = Data();
+  const char* limit = std::getenv("SDB_BENCH_ENCODE_ROWS");
+  const auto rows = limit ? std::min<size_t>(std::strtoull(limit, nullptr, 10),
+                                             data.entries.size())
+                          : data.entries.size();
+  const auto entries = std::span{data.entries}.first(rows);
+  uint64_t bytes = 0;
+  for (const auto& e : entries) {
+    bytes += e.GetSize();
+  }
+  uint32_t tokens = 0;
+  for (auto _ : state) {
+    irs::codecs::text::onpair::Codec codec;
+    codec.Train(entries, bytes, 16);
+    std::string table;
+    codec.Export(table);
+    tokens = static_cast<uint32_t>(table.size());
+    benchmark::DoNotOptimize(table.data());
+  }
+  state.counters["table"] = static_cast<double>(tokens);
+  state.counters["bytes"] = static_cast<double>(bytes);
+}
+
+BENCHMARK(OnPairTrain)->Unit(benchmark::kMillisecond);
+
 }  // namespace
 
 static int Main(int argc, char** argv) {

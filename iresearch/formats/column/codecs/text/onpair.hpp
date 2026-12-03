@@ -231,16 +231,29 @@ class Codec {
 
   using Key = unsigned __int128;
 
+  struct Token {
+    uint64_t hi;
+    uint64_t lo;
+    uint32_t len;
+
+    bool operator==(const Token&) const = default;
+
+    template<typename H>
+    friend H AbslHashValue(H h, const Token& token) {
+      return H::combine(std::move(h), token.hi, token.lo, token.len);
+    }
+  };
+
   static Key KeyOf(std::string_view bytes) noexcept;
 
   void Reset();
-  uint32_t Insert(std::string_view token);
+  uint32_t Insert(Key key, uint32_t len);
   Match Longest(const char* rest, size_t left) const;
   void Finalize();
 
-  containers::FlatHashMap<std::string, uint32_t> _ids;
+  containers::FlatHashMap<Token, uint32_t> _ids;
   std::unique_ptr<std::array<uint16_t, 65536>> _lengths;
-  std::vector<std::string> _tokens;
+  std::vector<uint8_t> _lens;
   std::vector<uint32_t> _order;
   containers::FlatHashMap<uint32_t, uint8_t> _pairs;
   std::vector<Key> _keys;

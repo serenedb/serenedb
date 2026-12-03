@@ -235,3 +235,47 @@ attname	type	attndims
 c	comp_cmp	0
 ca	comp_cmp[]	1
 da	d_cmp_pos[]	1
+
+# A window function result has the base type, as the result of a scalar or an aggregate function does: lag takes
+# its default value without the checks of the domain.
+
+query
+SELECT lag(v, 1, -5) OVER (ORDER BY id) AS l, pg_typeof(lag(v, 1, -5) OVER (ORDER BY id)) AS t FROM t_cmp ORDER BY id;
+----
+l	t
+-5	integer
+1	integer
+
+# Without another type to combine with, lag keeps the domain in PostgreSQL; serenedb gives it the base type, as for
+# any other function result.
+
+skipif serenedb
+query
+SELECT pg_typeof(lag(v) OVER (ORDER BY id)) AS t FROM t_cmp LIMIT 1;
+----
+t
+d_cmp_pos
+
+onlyif serenedb
+query
+SELECT pg_typeof(lag(v) OVER (ORDER BY id)) AS t FROM t_cmp LIMIT 1;
+----
+t
+integer
+
+# The recursive term of a recursive CTE takes the types of its first term, a domain included, and the domain checks
+# the values it takes. PostgreSQL refuses the differing types instead.
+
+onlyif serenedb
+query
+WITH RECURSIVE r(n) AS (SELECT 1::d_cmp_pos UNION ALL SELECT n + 1 FROM r WHERE n < 3)
+SELECT n, pg_typeof(n) AS t FROM r ORDER BY n;
+----
+n	t
+1	d_cmp_pos
+2	d_cmp_pos
+3	d_cmp_pos
+
+onlyif serenedb
+statement error db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"
+WITH RECURSIVE r(n) AS (SELECT 1::d_cmp_pos UNION ALL SELECT n - 2 FROM r WHERE n > -3) SELECT n FROM r;

@@ -128,7 +128,7 @@ class UserType {
       return StorageTypeOid(_entry.user_type);
     }
     // a domain over a domain names it; otherwise its base is the type under it
-    if (const auto base = _entry.domain_info->base_oid) {
+    if (const auto base = _entry.domain_info->base_domain_oid) {
       return static_cast<uint32_t>(base);
     }
     return CatalogTypeOid(

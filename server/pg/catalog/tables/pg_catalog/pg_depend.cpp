@@ -338,8 +338,8 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       // TODO: once domains and alias types are handled as one kind of type
       // over a base type, an alias type depends on its base here too
       const auto base =
-        domain.base_oid
-          ? static_cast<uint32_t>(domain.base_oid)
+        domain.base_domain_oid
+          ? static_cast<uint32_t>(domain.base_domain_oid)
           : CatalogTypeOid(
               duckdb::TypeCatalogEntry::WithoutDomain(type.user_type));
       if (Allows<"deptype">('n') && base >= kMaxSystem) {

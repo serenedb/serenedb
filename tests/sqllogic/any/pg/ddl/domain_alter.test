@@ -29,8 +29,43 @@ INSERT INTO t_sd (id) VALUES (1);
 statement ok
 CREATE TYPE e_not_dom AS ENUM ('a');
 
-statement error
+statement error db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom SET DEFAULT 'a';
+
+# SET SCHEMA and OWNER TO take only a domain too. A domain moved to another schema keeps its checks.
+
+statement ok
+CREATE SCHEMA s_dom_move;
+
+statement error db error: ERROR: e_not_dom is not a domain
+ALTER DOMAIN e_not_dom SET SCHEMA s_dom_move;
+
+statement error db error: ERROR: e_not_dom is not a domain
+ALTER DOMAIN e_not_dom OWNER TO CURRENT_USER;
+
+statement ok
+CREATE DOMAIN d_move AS int4 CHECK (VALUE > 0);
+
+statement ok
+ALTER DOMAIN d_move SET SCHEMA s_dom_move;
+
+statement ok
+ALTER DOMAIN s_dom_move.d_move OWNER TO CURRENT_USER;
+
+statement ok
+CREATE TABLE t_move (v s_dom_move.d_move);
+
+statement ok
+INSERT INTO t_move VALUES (1);
+
+statement error db error: ERROR: value for domain d_move violates check constraint "d_move_check"
+INSERT INTO t_move VALUES (-1);
+
+query
+SELECT n.nspname, t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE t.typname = 'd_move';
+----
+nspname	typname
+s_dom_move	d_move
 
 # ADD CONSTRAINT ... NOT VALID checks new values only and leaves the constraint not validated; a taken
 # constraint name is rejected.

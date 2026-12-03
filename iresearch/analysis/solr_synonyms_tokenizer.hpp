@@ -115,6 +115,4 @@ class SolrSynonymsTokenizer final
   duckdb::shared_ptr<const State> _state;
 };
 
-extern template class TypedTokenizer<SolrSynonymsTokenizer>;
-
 }  // namespace irs::analysis

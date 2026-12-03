@@ -53,6 +53,8 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
+  static ptr Make(const Options& opts, const MakeContext& ctx);
+
   explicit SplitByNonAlphaTokenizer(Options opts) noexcept
     : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
 
@@ -77,8 +79,6 @@ class SplitByNonAlphaTokenizer final
  private:
   Options _options;
 };
-
-extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
 
 }  // namespace irs::analysis
 namespace magic_enum {

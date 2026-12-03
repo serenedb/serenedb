@@ -126,6 +126,4 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   std::vector<uint32_t> _units;
 };
 
-extern template class TypedTokenizer<SparseNGramTokenizer>;
-
 }  // namespace irs::analysis

@@ -147,6 +147,4 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   std::vector<uint32_t> _tok_psum;
 };
 
-extern template class TypedTokenizer<ShingleTokenizer>;
-
 }  // namespace irs::analysis

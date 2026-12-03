@@ -113,8 +113,6 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   CasePath _case_path = CasePath::Fast;
 };
 
-extern template class TypedTokenizer<NormalizingTokenizer>;
-
 }  // namespace analysis
 }  // namespace irs
 namespace magic_enum {

@@ -88,6 +88,4 @@ class FilterTokensTokenizer final
   std::unique_ptr<SqlPredicate> _predicate;
 };
 
-extern template class TypedTokenizer<FilterTokensTokenizer>;
-
 }  // namespace irs::analysis

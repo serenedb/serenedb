@@ -64,6 +64,4 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
   duckdb::shared_ptr<const StopwordSet> _stopwords;
 };
 
-extern template class TypedTokenizer<StopwordsTokenizer>;
-
 }  // namespace irs::analysis

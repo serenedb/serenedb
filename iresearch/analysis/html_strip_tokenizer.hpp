@@ -54,6 +54,4 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
   std::string _word;
 };
 
-extern template class TypedTokenizer<HtmlStripTokenizer>;
-
 }  // namespace irs::analysis

@@ -91,6 +91,4 @@ class WordnetSynonymsTokenizer final
   duckdb::shared_ptr<const State> _state;
 };
 
-extern template class TypedTokenizer<WordnetSynonymsTokenizer>;
-
 }  // namespace irs::analysis

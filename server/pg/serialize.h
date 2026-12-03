@@ -31,6 +31,7 @@
 #include <duckdb/common/vector/unified_vector_format.hpp>
 #include <duckdb/formats/csv_encoder.hpp>
 #include <duckdb/formats/text_rows.hpp>
+#include <duckdb/formats/value_text.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
@@ -207,7 +208,11 @@ class ChunkSerializer {
   static void FieldWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
                          duckdb::idx_t count, char** cursors);
 
+  enum class ValueText : uint8_t { None, Framed, NullText };
+
   std::vector<ColumnSerializer> _columns;
+  std::vector<ValueText> _value_text;
+  std::vector<duckdb::ValueTextColumn> _values;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
   duckdb::vector<duckdb::TextColumn> _text;

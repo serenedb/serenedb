@@ -235,12 +235,6 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     return block_codec::BitsetBase(_cursor.base);
   }
 
-  IRS_FORCE_INLINE bool HasBit(doc_id_t doc) const noexcept {
-    const uint32_t bit = doc - Origin();
-    const uint64_t word = _bitset[std::min(bit / kBits, _words - 1)];
-    return (bit < _words * kBits) & (((word >> (bit % kBits)) & 1) != 0);
-  }
-
   doc_id_t NextBit(doc_id_t target) const noexcept {
     const auto origin = Origin();
     const uint32_t bit = target > origin ? target - origin : 0;
@@ -436,7 +430,20 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         });
         _at = at;
       } else if (_kind == Kind::Bitset) {
-        sweep([&](doc_id_t doc) IRS_FORCE_INLINE { return HasBit(doc); });
+        if (const auto base = _cursor.base; in[i] <= base) [[unlikely]] {
+          do {
+            out[kept] = in[i];
+            kept += static_cast<uint32_t>(!Keep);
+          } while (++i != n && in[i] <= base);
+          continue;
+        }
+        const auto origin = Origin();
+        const auto* const bitset = _bitset;
+        SDB_ASSERT(static_cast<uint32_t>(last - origin) < _words * kBits);
+        sweep([&](doc_id_t doc) IRS_FORCE_INLINE {
+          const auto bit = static_cast<uint32_t>(doc - origin);
+          return ((bitset[bit / kBits] >> (bit % kBits)) & 1) != 0;
+        });
       } else {
         const auto base = _cursor.base;
         sweep([&](doc_id_t doc) IRS_FORCE_INLINE { return doc > base; });

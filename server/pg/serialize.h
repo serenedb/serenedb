@@ -210,6 +210,8 @@ class ChunkSerializer {
     Framed,
     NullText,
     List,
+    CsvString,
+    CsvQuotedString,
   };
 
   std::vector<ColumnSerializer> _columns;
@@ -228,6 +230,7 @@ class ChunkSerializer {
 
   std::vector<duckdb::ValueTextColumn> _values;
   std::vector<duckdb::TextListColumn> _lists;
+  std::vector<duckdb::CsvStringColumn> _csv_strings;
   std::vector<FramedList> _framed;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;

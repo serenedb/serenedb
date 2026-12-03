@@ -2088,9 +2088,17 @@ bool CsvScanNeeded(const SerializationContext& context) {
          kAlphabet.contains(context.csv_quote);
 }
 
+duckdb::CsvQuoting CsvQuotingOf(const SerializationContext& ctx, bool force) {
+  return {.quote = ctx.csv_quote,
+          .escape = ctx.csv_escape,
+          .null_str = ctx.copy_null,
+          .specials = &ctx.csv_specials,
+          .end_marker = ctx.csv_single_column,
+          .force = force};
+}
+
 bool CsvNeedsQuotes(const SerializationContext& ctx, std::string_view field) {
-  return duckdb::CsvQuotes(ctx.csv_specials, field, ctx.copy_null) ||
-         (ctx.csv_single_column && field == "\\.");
+  return duckdb::CsvQuotes(CsvQuotingOf(ctx, false), field);
 }
 
 void WriteCsvQuoted(message::Writer& writer, std::string_view field, char quote,
@@ -2933,9 +2941,6 @@ void WriteStringColumn(SerializationContext& ctx, const RUVF& v,
   const auto& unified = v.unified;
   const auto* data =
     duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(unified);
-  constexpr bool kPlainCsv =
-    F == Framing::CsvField && std::is_same_v<Body, VarcharBody>;
-  SDB_ASSERT(!kPlainCsv || EscapesNothing(ctx));
   for (auto row = begin; row < end; ++row, ++cursors) {
     const auto idx = unified.sel->get_index(row);
     auto* d = *cursors;
@@ -2944,40 +2949,8 @@ void WriteStringColumn(SerializationContext& ctx, const RUVF& v,
       continue;
     }
     const std::string_view field{data[idx].GetData(), data[idx].GetSize()};
-    if constexpr (kPlainCsv) {
-      auto* out = reinterpret_cast<char*>(d);
-      if (CsvNeedsQuotes(ctx, field)) {
-        *cursors =
-          d + duckdb::CsvWriteQuoted(out, field, ctx.csv_quote, ctx.csv_escape);
-      } else {
-        std::memcpy(out, field.data(), field.size());
-        *cursors = d + field.size();
-      }
-    } else {
-      *cursors =
-        FinishField<F>(ctx, d, Body::Render(ctx, field, d + kBodyOffset<F>));
-    }
-  }
-}
-
-void SizeCsvStringColumn(const SerializationContext& ctx, const RUVF& v,
-                         duckdb::idx_t begin, duckdb::idx_t end,
-                         size_t* sizes) {
-  const auto& unified = v.unified;
-  const auto* data =
-    duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(unified);
-  const auto null_size = ctx.copy_null.size();
-  for (auto row = begin; row < end; ++row, ++sizes) {
-    const auto idx = unified.sel->get_index(row);
-    if (!unified.validity.RowIsValid(idx)) {
-      *sizes += null_size;
-      continue;
-    }
-    const std::string_view field{data[idx].GetData(), data[idx].GetSize()};
-    *sizes += CsvNeedsQuotes(ctx, field)
-                ? field.size() + 2 +
-                    duckdb::CsvEscapes(field, ctx.csv_quote, ctx.csv_escape)
-                : field.size();
+    *cursors =
+      FinishField<F>(ctx, d, Body::Render(ctx, field, d + kBodyOffset<F>));
   }
 }
 
@@ -3011,12 +2984,7 @@ ColumnSerializer SelectStringColumn(VarFormat format,
     format, context, [&]<Framing F, typename Body>() {
       auto column = StringColumn<F, Body>();
       constexpr bool kVarchar = std::is_same_v<Body, VarcharBody>;
-      if constexpr (F == Framing::CsvField && kVarchar) {
-        if (EscapesNothing(context)) {
-          column.bound = SizeCsvStringColumn;
-          column.exact = true;
-        }
-      } else if constexpr (F == Framing::CopyTextField && kVarchar) {
+      if constexpr (F == Framing::CopyTextField && kVarchar) {
         column.bound = SizeEscapedStringColumn;
         column.exact = true;
       } else {
@@ -4052,10 +4020,22 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
                                   context)) {
       value_text = ValueText::List;
     }
+    const bool string =
+      type.IsJSONType() ||
+      (!type.HasAlias() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
+                            type.id() == duckdb::LogicalTypeId::CHAR));
+    if (string && context.csv_quote != '\0' && EscapesNothing(context)) {
+      if (format == VarFormat::CopyCsv) {
+        value_text = ValueText::CsvString;
+      } else if (format == VarFormat::CopyCsvQuoted) {
+        value_text = ValueText::CsvQuotedString;
+      }
+    }
     _value_text.push_back(value_text);
   }
   _values.resize(types.size());
   _lists.resize(types.size());
+  _csv_strings.resize(types.size());
   _framed.resize(types.size());
   _bindings.resize(types.size());
   _rendered.resize(types.size());
@@ -4176,6 +4156,12 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
       text = {.size = FramedListSize,
               .write = FramedListWrite,
               .state = &_framed[column]};
+    } else if (_value_text[column] == ValueText::CsvString ||
+               _value_text[column] == ValueText::CsvQuotedString) {
+      text = _csv_strings[column].Bind(
+        CsvQuotingOf(context,
+                     _value_text[column] == ValueText::CsvQuotedString),
+        decoded[column].unified);
     } else if (_value_text[column] != ValueText::None) {
       text = _values[column].Bind<duckdb::TextForm::Postgres>(
         chunk.data[column].GetType(), decoded[column].unified,

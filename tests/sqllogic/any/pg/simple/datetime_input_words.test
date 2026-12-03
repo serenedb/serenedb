@@ -130,6 +130,17 @@ at_pdt	at_cest
 2024-07-01 17:30:00+00	2024-07-01 19:30:00
 
 
+query
+SELECT '2024-07-01 PDT'::date AS d, '2024-07-01 Europe/Berlin'::date AS d_zone, '2024-07-01 PDT'::timestamp AS ts, '2024-07-01 PDT'::timestamptz AS tstz, '2024-07-01 Europe/Berlin'::timestamptz AS tstz_zone, '2024-07-01 Z'::timestamptz AS tstz_z
+----
+d	d_zone	ts	tstz	tstz_zone	tstz_z
+2024-07-01	2024-07-01	2024-07-01 00:00:00	2024-07-01 07:00:00+00	2024-06-30 22:00:00+00	2024-07-01 00:00:00+00
+
+
+statement error (invalid input syntax for type date|invalid date field format)
+SELECT '2024-07-01 PN'::date
+
+
 statement error (invalid value for parameter "TimeZone"|Unknown TimeZone)
 SET TimeZone = 'PDT'
 

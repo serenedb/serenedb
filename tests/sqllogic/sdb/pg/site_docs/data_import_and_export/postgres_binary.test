@@ -11,7 +11,7 @@ COPY (SELECT * FROM (VALUES
 
 # DOCS_TEST_RAW
 #| SELECT *
-#| FROM read_pg_binary('scores.bin',
+#| FROM read_binary('scores.bin',
 #|     columns := {'id': 'INTEGER', 'name': 'TEXT', 'score': 'DOUBLE'})
 #| WHERE score > 2;
 
@@ -19,7 +19,7 @@ COPY (SELECT * FROM (VALUES
 
 query
 SELECT *
-FROM read_pg_binary('${__TEST_DIR__}/data_import_and_export_postgres_binary_example_001_1_scores_bin.bin',
+FROM read_binary('${__TEST_DIR__}/data_import_and_export_postgres_binary_example_001_1_scores_bin.bin',
     columns := {'id': 'INTEGER', 'name': 'TEXT', 'score': 'DOUBLE'})
 WHERE score > 2;
 ----

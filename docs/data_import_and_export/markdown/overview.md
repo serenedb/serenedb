@@ -137,8 +137,6 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 <SqlLogicTest id="data_import_and_export/markdown/overview/example_007" />
 
-A file larger than `maximum_file_size` is an error, with `ignore_errors` as well; a compressed file must not exceed it either before or after it is decompressed.
-
 ## Parameters
 
 | Name                 | Description                                                                                                                                                                                                                                                                              | Type      | Default    |
@@ -155,12 +153,11 @@ A file larger than `maximum_file_size` is an error, with `ignore_errors` as well
 | `max_content_length` | The length in bytes from which `content_mode = 'smart'` shortens the content of a section. `0` means 2000. `read_markdown_sections` only.                                                                                                                                                | `UBIGINT` | `0`        |
 | `max_depth`          | The number of heading levels returned, counted from `min_level`, from 1 to 6. `read_markdown_sections` only.                                                                                                                                                                             | `INTEGER` | `6`        |
 | `max_level`          | The largest heading level returned, `6` for `######`. `read_markdown_sections` only.                                                                                                                                                                                                     | `INTEGER` | `6`        |
-| `maximum_file_size`  | The largest file size in bytes; a larger file is an error. `0` means no limit.                                                                                                                                                                                                           | `UBIGINT` | `16777216` |
 | `min_level`          | The smallest heading level returned, `1` for `#`. `read_markdown_sections` only.                                                                                                                                                                                                         | `INTEGER` | `1`        |
 | `normalize_content`  | Turn `\r\n` and `\r` line breaks into `\n` before the file is parsed.                                                                                                                                                                                                                    | `BOOL`    | `true`     |
 | `section_filter`     | Return only the section with this `section_id` and the sections inside it. `read_markdown_sections` only.                                                                                                                                                                                | `VARCHAR` | (empty)    |
 
-`read_markdown_blocks` takes `extract_extensions`, `extract_metadata`, `filename`, `ignore_errors`, `maximum_file_size` and `normalize_content`.
+`read_markdown_blocks` takes `extract_extensions`, `extract_metadata`, `filename`, `ignore_errors` and `normalize_content`.
 
 ## Writing Markdown
 

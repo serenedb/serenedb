@@ -115,7 +115,7 @@ In the `text` format a row ends at a newline or at a carriage return followed by
 
 In the `text` format a line holding only `\.` ends the data. Anything after it is ignored, over STDIN and in a file, as in PostgreSQL. `COPY` reads its input with several threads at once, so one that has already loaded rows after the marker before finding it fails with `end-of-copy marker is followed by data`; with `SET threads = 1` it never does. A `\.` elsewhere in a line fails with `end-of-copy marker is not alone on its line`. In the `csv` format `\.` is data.
 
-A `binary` file can also be queried directly with [`read_pg_binary`](../../../data_import_and_export/postgres_binary.md).
+A `binary` file can also be queried directly with [`read_binary`](../../../data_import_and_export/postgres_binary.md).
 
 In the `binary` format the data ends at the file trailer or, as in PostgreSQL, at the end of a row. Data after the trailer fails with `received copy data after EOF marker`, and a part of a row at the end fails with `unexpected EOF in COPY data`, even a single byte, which PostgreSQL ignores.
 

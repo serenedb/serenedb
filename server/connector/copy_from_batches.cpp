@@ -551,6 +551,8 @@ struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
 
 struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   bool read = false;
+  bool claimed_externally = false;
+  bool holding = false;
   std::vector<duckdb::column_t> outputs;
   size_t row_number = formats::kNoColumn;
   std::unique_ptr<duckdb::RowLookup> lookup;
@@ -611,11 +613,14 @@ bool ClaimCopyFromRange(duckdb::ClientContext& context,
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
   l.read = false;
+  l.claimed_externally = true;
   return !g.errors.Failed() && g.ranges->Claim(l.scan);
 }
 
-void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
-                  duckdb::DataChunk& output) {
+namespace {
+
+void ScanClaimedRange(duckdb::TableFunctionInput& input,
+                      duckdb::DataChunk& output) {
   auto& g = input.global_state->Cast<CopyFromGlobalState>();
   auto& l = input.local_state->Cast<CopyFromLocalState>();
   l.filters.UseOrder(input.filter_order);
@@ -665,6 +670,39 @@ void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   }
   std::move(fail).Cancel();
   output.SetChildCardinality(row);
+}
+
+}  // namespace
+
+void ScanCopyFrom(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+                  duckdb::DataChunk& output) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  if (l.claimed_externally) {
+    ScanClaimedRange(input, output);
+    return;
+  }
+  while (true) {
+    if (!l.holding) {
+      if (g.errors.Failed() || !g.ranges->Claim(l.scan)) {
+        output.SetChildCardinality(0);
+        return;
+      }
+      l.holding = true;
+      l.read = false;
+    }
+    ScanClaimedRange(input, output);
+    if (input.async_result.GetResultType() ==
+        duckdb::AsyncResultType::BLOCKED) {
+      return;
+    }
+    if (l.read && !l.parser->Active()) {
+      l.holding = false;
+    }
+    if (output.size() != 0) {
+      return;
+    }
+  }
 }
 
 void LookupCopyFrom(duckdb::ClientContext& context,

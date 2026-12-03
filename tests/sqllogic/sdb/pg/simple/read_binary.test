@@ -1,0 +1,85 @@
+hash-threshold 100
+
+control substitution on
+
+statement ok
+CREATE TABLE src AS SELECT i::BIGINT AS id, (i % 7)::BIGINT AS grp, 'n' || i AS name, (i * 1.5)::DOUBLE AS amount FROM generate_series(0, 29999) t(i);
+
+
+statement count 10000
+COPY (SELECT * FROM src WHERE id < 10000) TO '${__TEST_DIR__}/read_binary_a.bin' (FORMAT binary);
+
+
+statement count 20000
+COPY (SELECT * FROM src WHERE id >= 10000) TO '${__TEST_DIR__}/read_binary_b.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) FROM (
+  (SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_*.bin', columns := {'id': 'BIGINT', 'grp': 'BIGINT', 'name': 'TEXT', 'amount': 'DOUBLE'}) EXCEPT ALL SELECT * FROM src)
+  UNION ALL
+  (SELECT * FROM src EXCEPT ALL SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_*.bin', columns := {'id': 'BIGINT', 'grp': 'BIGINT', 'name': 'TEXT', 'amount': 'DOUBLE'}))
+) t;
+----
+count
+0
+
+
+query
+SELECT count(*), sum(id), max(name)
+FROM read_binary('${__TEST_DIR__}/read_binary_*.bin', columns := {'id': 'BIGINT', 'grp': 'BIGINT', 'name': 'TEXT', 'amount': 'DOUBLE'})
+WHERE grp = 3 AND name LIKE 'n12%';
+----
+count	sum	max
+160	1806200	n12995
+
+
+query
+SELECT right(filename, 5) AS file, count(*)
+FROM read_binary('${__TEST_DIR__}/read_binary_*.bin', columns := {'id': 'BIGINT', 'grp': 'BIGINT', 'name': 'TEXT', 'amount': 'DOUBLE'})
+GROUP BY 1 ORDER BY 1;
+----
+file	count
+a.bin	10000
+b.bin	20000
+
+
+statement error read_binary needs the columns of the file
+SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_a.bin');
+
+
+statement ok
+CREATE TABLE narrow AS SELECT i::BIGINT AS id, (i * 1.5)::REAL AS amount FROM generate_series(0, 99) t(i);
+
+
+statement count 100
+COPY narrow TO '${__TEST_DIR__}/read_binary_real.bin' (FORMAT binary);
+
+
+statement error incorrect binary data format
+SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_real.bin', columns := {'id': 'BIGINT', 'amount': 'DOUBLE'});
+
+
+query
+SELECT count(*), sum(id) FROM read_binary('${__TEST_DIR__}/read_binary_real.bin', columns := {'id': 'BIGINT', 'amount': 'REAL'});
+----
+count	sum
+100	4950
+
+
+statement count 3000000
+COPY (SELECT i FROM range(3000000) t(i)) TO '${__TEST_DIR__}/read_binary_single.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n, sum(i) AS s FROM read_single_binary_file('${__TEST_DIR__}/read_binary_single.bin', columns := {'i': 'BIGINT'});
+----
+n	s
+3000000	4499998500000
+
+
+query
+SELECT count(*) AS n, sum(i) AS s FROM read_single_binary_file('${__TEST_DIR__}/read_binary_single.bin', columns := {'i': 'BIGINT'}) WHERE i % 1000000 = 7;
+----
+n	s
+3	3000021

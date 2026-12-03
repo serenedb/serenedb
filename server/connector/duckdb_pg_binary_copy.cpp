@@ -176,14 +176,14 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
   } else {
     for (const auto& [key, value] : input.named_parameters) {
       if (key == "columns") {
-        duckdb::ParseColumnsParameter(context, value, "read_pg_binary", names,
+        duckdb::ParseColumnsParameter(context, value, "read_binary", names,
                                       return_types);
       }
     }
     if (names.empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("read_pg_binary needs the columns of the file: columns := "
+        ERR_MSG("read_binary needs the columns of the file: columns := "
                 "{'name': 'type', ...}"));
     }
   }
@@ -191,7 +191,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindRead(
   result->names = CopyNames(names);
   result->source = file_input.copy_rules
                      ? absl::StrCat("COPY ", file_input.copy_rules->table)
-                     : absl::StrCat("read_pg_binary '", result->path, "'");
+                     : absl::StrCat("read_binary '", result->path, "'");
   auto file = OpenCopyFromFile(context, result->path);
   result->file_size = file->FileSize();
   if (!file_input.schema_only || file->Stream()) {
@@ -215,8 +215,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
                             });
 }
 
-duckdb::TableFunctionSet ReadPgBinaryFunction() {
-  duckdb::TableFunction single("read_single_pg_binary_file",
+duckdb::TableFunction ReadPgBinarySingleFunction() {
+  duckdb::TableFunction single("read_single_binary_file",
                                duckdb::FunctionSignature().AddPositionalOnly(
                                  "path", duckdb::LogicalType::VARCHAR),
                                ScanCopyFrom, BindRead, InitGlobalRead,
@@ -245,6 +245,10 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
        const duckdb::GlobalTableFunctionState* state) {
       return state ? CopyFromProgress(*state) : 0.0;
     };
+  return single;
+}
+
+duckdb::TableFunctionSet ReadPgBinaryFunction() {
   duckdb::TableFunctionMultiFileSettings settings;
   settings.reader_type = "PostgreSQL binary";
   settings.claim_batch = ClaimCopyFromRange;
@@ -254,7 +258,7 @@ duckdb::TableFunctionSet ReadPgBinaryFunction() {
   settings.row_storage = true;
   settings.row_id_names = {"file_index", "file_offset"};
   return duckdb::TableFunctionMultiFileWrapper::CreateFunctionSet(
-    std::move(single), duckdb::Identifier("read_pg_binary"),
+    ReadPgBinarySingleFunction(), duckdb::Identifier("read_binary"),
     std::move(settings));
 }
 
@@ -286,6 +290,9 @@ void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
   func.copy_from_function = *read.functions[0];
   loader.RegisterFunction(std::move(func));
   loader.RegisterFunction(std::move(read));
+  duckdb::TableFunctionSet single{"read_single_binary_file"};
+  single.AddFunction(ReadPgBinarySingleFunction());
+  loader.RegisterFunction(std::move(single));
 }
 
 }  // namespace sdb::connector

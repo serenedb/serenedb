@@ -243,10 +243,6 @@ int64_t TimestampUnitsFromWire(int64_t us, int64_t micros_per_unit,
   return us / micros_per_unit + gap;
 }
 
-bool IsTimeOfDay(int64_t us) {
-  return us >= 0 && us <= duckdb::Interval::MICROS_PER_DAY;
-}
-
 template<typename Write>
 struct WireTimestampBin {
   template<typename Sink>
@@ -286,7 +282,7 @@ struct TimeBin {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
-    if (!IsTimeOfDay(us)) {
+    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
       return false;
     }
     sink.Fixed(duckdb::dtime_t{us});
@@ -303,7 +299,8 @@ struct TimeTzBin {
     const auto us = absl::big_endian::Load<int64_t>(data.data());
     // PG zone is seconds WEST; DuckDB offset() is seconds EAST -- negate.
     const auto pg_zone = absl::big_endian::Load<int32_t>(data.data() + 8);
-    if (!IsTimeOfDay(us) || pg_zone < duckdb::dtime_tz_t::MIN_OFFSET ||
+    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY) ||
+        pg_zone < duckdb::dtime_tz_t::MIN_OFFSET ||
         pg_zone > duckdb::dtime_tz_t::MAX_OFFSET) {
       return false;
     }
@@ -387,7 +384,7 @@ struct TimeNsBin {
       return false;
     }
     const auto us = absl::big_endian::Load<int64_t>(data.data());
-    if (!IsTimeOfDay(us)) {
+    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
       return false;
     }
     sink.Fixed(duckdb::dtime_ns_t(us * 1000));

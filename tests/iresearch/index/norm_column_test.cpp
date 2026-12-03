@@ -480,10 +480,11 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   constexpr uint32_t kRows = 4096;
   constexpr uint32_t kWideEvery = 512;
   duckdb::MemoryStream written;
+  irs::OwnedArena arena{TestAlloc()};
   irs::NormColumnMeta meta;
   {
     irs::NormColumnWriter writer{
-      1, kRows, [&]() -> duckdb::WriteStream& { return written; }, TestAlloc()};
+      1, kRows, [&]() -> duckdb::WriteStream& { return written; }, arena};
     for (uint32_t i = 0; i != kRows; ++i) {
       writer.Append(i, i % kWideEvery == 0 ? 70000 + i : 1 + i % 3);
     }
@@ -501,7 +502,7 @@ TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
                                  region.exceptions);
   }
   const auto file = tests::OpenBytes(bytes);
-  const irs::NormColumnReader column{1, meta, file.get()};
+  const irs::NormColumnReader column{1, meta, file.get(), arena};
   const auto reader = irs::MakePersistedNormReader(column, TestAlloc());
   EXPECT_EQ(reader->Get(irs::doc_limits::min() + 1), 2u);
   EXPECT_ANY_THROW(reader->Get(irs::doc_limits::min()));

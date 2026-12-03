@@ -34,10 +34,12 @@ namespace sdb::search {
 
 inline constexpr uint32_t kLogFrameBytes = uint32_t{256} << 10;
 
-void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel);
+void PackRows(LoggedRows& rows, uint32_t frame_bytes,
+              irs::TrackedAllocator<> alloc, irs::Parallel parallel);
 void PackPatches(std::span<SegmentPatch> patches, uint32_t frame_bytes,
-                 irs::Parallel parallel);
-void PackDelta(StoreDelta& delta, uint32_t frame_bytes, irs::Parallel parallel);
+                 irs::TrackedAllocator<> alloc, irs::Parallel parallel);
+void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
+               irs::TrackedAllocator<> alloc, irs::Parallel parallel);
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta);

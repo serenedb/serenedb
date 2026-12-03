@@ -47,6 +47,7 @@
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/search_sink_rows.h"
+#include "pg/connection_context.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -273,7 +274,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       for (const auto& column : gstate.patched) {
         columns.push_back({.field = column.field, .type = column.type});
       }
-      lstate.patches.emplace(std::move(columns));
+      lstate.patches.emplace(std::move(columns),
+                             ConnectionContext::Get(context.client).Memory());
     }
     search::ForEachSegmentRows(
       reader, lstate.segment_rows,

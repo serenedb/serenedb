@@ -88,14 +88,14 @@ bool IndexWriter::BuildVectors(const SegmentColumns& columns,
       }
       auto info = *options->GetColumnOptions(ann).ann_info;
       if (info.kind == AnnKind::Hnsw) {
-        auto& hnsw = *_hnsw.emplace_back(MakeTrackedUnique<HnswWriter>(
-          _alloc, std::move(info), bases, _alloc));
+        auto& hnsw = *_hnsw.emplace_back(
+          _arena.Make<HnswWriter>(std::move(info), bases, _alloc));
         hnsw.Compute(*column, *_ctx, donors, workers);
         continue;
       }
       SDB_ASSERT(info.kind == AnnKind::Ivf);
-      auto& ivf = *_ivf.emplace_back(
-        MakeTrackedUnique<IvfWriter>(_alloc, std::move(info), _alloc));
+      auto& ivf =
+        *_ivf.emplace_back(_arena.Make<IvfWriter>(std::move(info), _alloc));
       ivf.Compute(*column, *_ctx);
       if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);
@@ -142,10 +142,10 @@ bool IndexWriter::Empty() const noexcept {
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
 #ifndef IRESEARCH_NO_VECTOR
-  for (const auto& ivf : _ivf) {
+  for (auto* ivf : _ivf.View()) {
     ivf->Flush(*this);
   }
-  for (const auto& hnsw : _hnsw) {
+  for (auto* hnsw : _hnsw.View()) {
     hnsw->Flush(*this, *_workers);
   }
 #endif

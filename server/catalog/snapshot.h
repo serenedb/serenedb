@@ -27,8 +27,9 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/dependency.hpp>
 #include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <mutex>

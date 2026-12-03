@@ -213,8 +213,7 @@ TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
   const auto fill = [&](irs::analysis::Tokenizer& a) {
     CountingConsumer consumer;
     irs::LocalBudget budget;
-    auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    irs::TokenSink writer{allocator};
+    irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
     writer.Bind(consumer, nullptr);
     const bool ok = a.Fill(
       duckdb::string_t{kPoint.data(), static_cast<uint32_t>(kPoint.size())},

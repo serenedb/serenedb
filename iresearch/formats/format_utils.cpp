@@ -54,8 +54,8 @@ void WritePackedMeta(duckdb::BinarySerializer& meta, duckdb::WriteStream& out,
   serializer.Begin();
   write(serializer);
   serializer.End();
-  const auto packed = compression::Compress(compression::kLz4,
-                                            {raw.GetData(), raw.GetPosition()});
+  const auto packed = compression::Compress(
+    compression::kLz4, {raw.GetData(), raw.GetPosition()}, alloc);
   const auto plain = raw.GetPosition() - sizeof(duckdb::field_id_t);
   if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >= plain) {
     out.WriteData(raw.GetData(), plain);
@@ -78,8 +78,9 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
     read(meta, data_len);
     return;
   }
-  auto raw = compression::Decompress(packed);
-  duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
+  OwnedArena arena;
+  auto raw = compression::Decompress(packed, arena);
+  duckdb::MemoryStream unpacked{raw.data(), packed.frames.raw_bytes};
   duckdb::BinaryDeserializer deserializer{unpacked};
   deserializer.Begin();
   read(deserializer, data_len);

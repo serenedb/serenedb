@@ -30,7 +30,8 @@
 #include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/blocking_once.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -63,9 +64,10 @@ class SegmentPatches {
  private:
   struct Overlay {
     explicit Overlay(TrackedAllocator<> alloc)
-      : patched{alloc}, columns{alloc}, by_field{alloc} {}
+      : arena{alloc}, columns{alloc}, by_field{alloc} {}
 
-    TrackedVector<TrackedUniquePtr<ColumnReader>> patched;
+    OwnedArena arena;
+    std::span<const ColumnReader*> patched;
     TrackedVector<const ColumnReader*> columns;
     containers::TrackedFlatHashMap<field_id, const ColumnReader*> by_field;
   };

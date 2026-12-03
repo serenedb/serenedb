@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/types/vector.hpp>
@@ -38,7 +39,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/internal/write_chunk.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -227,6 +228,7 @@ class ListIngest {
   uint64_t _off_chunks = 0;
   bool _sequence = true;
   uint32_t _prev = kNoRep;
+  duckdb::Allocator _buffers;
   TrackedVector<uint64_t> _codes;
   TrackedVector<uint64_t> _ends;
   TrackedVector<WriteChunk> _elems;

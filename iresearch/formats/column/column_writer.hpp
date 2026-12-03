@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
+#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
@@ -35,6 +36,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
@@ -45,6 +48,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 
@@ -54,12 +58,19 @@ void DropAllValidMask(WriteChunk& chunk);
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
-                    duckdb::Vector& hashes);
+                    duckdb::Vector& hashes, duckdb::Allocator& buffers);
+
+template<typename Make>
+containers::Fixed<WriteChunk> MakeChunks(MemoryArena& arena, size_t count,
+                                         Make&& make) {
+  return {arena, count, std::piecewise_construct,
+          [&](size_t i) { return std::tuple<WriteChunk>{make(i)}; }};
+}
 
 struct StagedColumn {
   field_id id;
   duckdb::LogicalType type;
-  TrackedVector<WriteChunk> chunks;
+  containers::Fixed<WriteChunk> chunks;
   DistinctStats distinct = DistinctStats::None;
 };
 
@@ -75,9 +86,15 @@ struct ColumnWriterOptions {
 };
 
 struct ColumnWriteState {
+  explicit ColumnWriteState(MemoryArena& arena) noexcept
+    : data{arena}, validity{arena}, variant_rgs{arena} {}
+
   codecs::ColumnTuning tuning;
   uint64_t list_running = 0;
   uint64_t list_distinct = 0;
+  ArenaAppender<ColumnBlockMeta*> data;
+  ArenaAppender<ColumnBlockMeta*> validity;
+  ArenaAppender<VariantRgMeta> variant_rgs;
   std::vector<ColumnWriteState> children;
 };
 
@@ -143,8 +160,8 @@ class ColumnWriter final {
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
-  TrackedVector<WriteChunk> Snapshot(uint64_t rows,
-                                     TrackedAllocator<> alloc) const;
+  containers::Fixed<WriteChunk> Snapshot(uint64_t rows,
+                                         MemoryArena& arena) const;
   size_t StagedBytes() const noexcept;
 
   void SetDistinct(duckdb::shared_ptr<duckdb::DistinctStatistics> distinct);
@@ -153,7 +170,7 @@ class ColumnWriter final {
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   const ColumnWriterOptions& Options() const noexcept { return _options; }
   const ColumnMeta& Meta() const noexcept { return _meta; }
-  ColumnMeta TakeMeta() noexcept { return std::move(_meta); }
+  ColumnMeta TakeMeta();
 
  private:
   template<typename Fill>
@@ -171,7 +188,7 @@ class ColumnWriter final {
   bool ValidityCopyable(const ColumnReader& column, uint64_t first,
                         uint64_t end) const noexcept;
   void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
-                 TrackedVector<ColumnBlockMeta>& sink);
+                 ArenaAppender<ColumnBlockMeta*>& sink);
   void CopyValidity(const ColumnReader& column, ReadContext& source,
                     uint64_t first, uint64_t end);
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
@@ -183,17 +200,17 @@ class ColumnWriter final {
 
   bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
                 duckdb::CompressionType method, codecs::ColumnTuning& tuning,
-                TrackedVector<ColumnBlockMeta>& sink);
+                ArenaAppender<ColumnBlockMeta*>& sink);
 
   bool Enabled(duckdb::CompressionType method,
                const duckdb::LogicalType& type) const noexcept;
 
   void CompressPlain(const duckdb::LogicalType& type,
                      duckdb::CompressionType codec, const WriteRows& rows,
-                     TrackedVector<ColumnBlockMeta>& sink);
+                     ArenaAppender<ColumnBlockMeta*>& sink);
 
   void SealValidity(const WriteRows& rows,
-                    TrackedVector<ColumnBlockMeta>& sink);
+                    ArenaAppender<ColumnBlockMeta*>& sink);
 
   void Claim(ColumnMeta& meta, const duckdb::LogicalType& type) const;
 
@@ -203,7 +220,7 @@ class ColumnWriter final {
 
   void SealStruct(const duckdb::LogicalType& type, const WriteRows& rows,
                   bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
-                  std::span<const TrackedUniquePtr<ListIngest>> ingest);
+                  std::span<ListIngest* const> ingest);
 
   void SealArray(const duckdb::LogicalType& type, const WriteRows& rows,
                  bool skip_validity, ColumnMeta& meta, ColumnWriteState& state);
@@ -216,12 +233,11 @@ class ColumnWriter final {
                      ColumnWriteState& state);
 
   void SealVariant(const duckdb::LogicalType& type, const WriteRows& rows,
-                   bool skip_validity, ColumnMeta& meta,
-                   ColumnWriteState& state);
+                   bool skip_validity, ColumnWriteState& state);
 
   void SealColumn(const duckdb::LogicalType& type, const WriteRows& rows,
                   bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
-                  std::span<const TrackedUniquePtr<ListIngest>> ingest = {});
+                  std::span<ListIngest* const> ingest = {});
 
   WriteContext& WriteCtx() const noexcept;
 
@@ -229,6 +245,7 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
+  duckdb::Allocator _buffers;
   duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
   duckdb::CompressionType _global_method =
     duckdb::CompressionType::COMPRESSION_AUTO;
@@ -247,7 +264,8 @@ class ColumnWriter final {
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;
-  std::vector<TrackedUniquePtr<ListIngest>> _ingest;
+  OwnedArena _arena;
+  std::span<ListIngest*> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
   ColumnMeta _meta;
   ColumnWriteState _state;

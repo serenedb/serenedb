@@ -6221,7 +6221,8 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
 }
 
 TEST_F(ColCodecsTest, ASegmentBufferThatCannotAllocateGivesBackItsReservation) {
-  auto& buffers = *irs::DuckDBEngine::TrackingBufferManager();
+  auto& buffers = duckdb::BufferManager::GetBufferManager(
+    irs::DuckDBEngine::Instance().instance());
   const auto limit = buffers.GetMaxMemory();
   buffers.SetMemoryLimit(uint64_t{8192} << 40);
   const absl::Cleanup restore = [&] { buffers.SetMemoryLimit(limit); };

@@ -39,7 +39,7 @@ void HotKeys::Add(irs::field_id field, std::string_view key,
     return;
   }
   absl::Cleanup erase = [&] { entry.newest.erase(it); };
-  it->first.key = _keys.AddBlob(key.data(), key.size());
+  it->first.key = _keys.String(key);
   std::move(erase).Cancel();
   it->second = doc;
 }
@@ -47,7 +47,7 @@ void HotKeys::Add(irs::field_id field, std::string_view key,
 void HotKeys::Clear() noexcept {
   absl::MutexLock lock{&_mutex};
   _fields.clear();
-  _keys.Destroy();
+  _keys.Rewind();
 }
 
 void HotKeys::ForEach(irs::field_id field, std::string_view key,

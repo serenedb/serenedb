@@ -79,8 +79,7 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     EnsureOut();
   }
   _by_id.emplace(id, _columns.size());
-  auto& writer =
-    _columns.emplace_back(ColumnEntry{.meta = ColumnMeta{_alloc}}).writer;
+  auto& writer = _columns.emplace_back().writer;
   writer = MakeTrackedUnique<ColumnWriter>(_alloc, *this, id, std::move(type),
                                            options, _deferred);
   return *writer;
@@ -114,19 +113,16 @@ void ColWriter::Rollback() noexcept {
   _out.reset();
 }
 
-std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows,
-                                              TrackedAllocator<> alloc) const {
-  std::vector<StagedColumn> columns;
-  columns.reserve(_columns.size());
-  for (const auto& entry : _columns) {
-    SDB_ASSERT(entry.writer);
-    const auto& writer = *entry.writer;
-    columns.push_back(StagedColumn{.id = writer.Id(),
-                                   .type = writer.Type(),
-                                   .chunks = writer.Snapshot(rows, alloc),
-                                   .distinct = writer.Options().distinct});
-  }
-  return columns;
+containers::Fixed<StagedColumn> ColWriter::Snapshot(uint64_t rows,
+                                                    MemoryArena& arena) const {
+  return {arena, _columns.size(), [&](StagedColumn& column, size_t i) {
+            SDB_ASSERT(_columns[i].writer);
+            const auto& writer = *_columns[i].writer;
+            column = StagedColumn{.id = writer.Id(),
+                                  .type = writer.Type(),
+                                  .chunks = writer.Snapshot(rows, arena),
+                                  .distinct = writer.Options().distinct};
+          }};
 }
 
 size_t ColWriter::StagedBytes() const noexcept {
@@ -155,7 +151,6 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  ColFooter footer;
   if (_columns.empty() && !_out) {
     _reader =
       std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
@@ -172,12 +167,12 @@ bool ColWriter::Commit(uint64_t target_row,
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
-  footer.row_group_starts.assign(_row_group_starts.begin(),
-                                 _row_group_starts.begin() + row_groups);
-  footer.columns.reserve(_columns.size());
-  for (auto& entry : _columns) {
-    footer.columns.push_back(std::move(entry.meta));
-  }
+  const ColFooter footer{
+    .columns = MakeArray<ColumnMeta>(
+      _arena, _columns.size(),
+      [&](size_t i) { return std::move(_columns[i].meta); }),
+    .row_group_starts = {_row_group_starts.data(), row_groups},
+  };
   const auto footer_len = format_utils::WriteFooter(
     *_out, _alloc, [&](duckdb::BinarySerializer& out) {
       out.WriteOptionalList(
@@ -196,8 +191,8 @@ bool ColWriter::Commit(uint64_t target_row,
     });
   auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
   _out.reset();
-  _reader = std::make_shared<const SegmentColumns>(*_db, std::move(file),
-                                                   std::move(footer));
+  _reader =
+    std::make_shared<const SegmentColumns>(*_db, std::move(file), footer);
   _committed = true;
   return true;
 }

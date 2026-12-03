@@ -388,7 +388,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
       for (const auto& column : _patched) {
         columns.push_back({.field = column.field, .type = column.type});
       }
-      lstate.patches.emplace(std::move(columns));
+      lstate.patches.emplace(std::move(columns),
+                             ConnectionContext::Get(context.client).Memory());
     }
     search::ForEachSegmentRows(
       gstate.sdb_txn->SearchTxn()

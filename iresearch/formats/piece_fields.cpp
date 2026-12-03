@@ -338,8 +338,8 @@ void PieceFieldWriter::BeginField() noexcept {
 void PieceFieldWriter::Add(bytes_view term, const PostingMeta& posting) {
   SDB_ASSERT(posting.docs_count != 0);
   SDB_ASSERT(_entries.empty() ||
-             bytes_view{_terms.data() + _entries.back().begin,
-                        _entries.back().size} < term);
+             (bytes_view{_terms.data() + _entries.back().begin,
+                         _entries.back().size} < term));
   _entries.push_back({.begin = static_cast<uint32_t>(_terms.size()),
                       .size = static_cast<uint32_t>(term.size()),
                       .meta = posting});

@@ -41,7 +41,7 @@ FieldWriter::FieldWriter(bool compaction, TrackedAllocator<> alloc)
     _records{alloc},
     _ranges{alloc},
     _meta{alloc},
-    _heads{*_meta.arena},
+    _heads{_meta.arena},
     _index{alloc},
     _min{alloc},
     _last{alloc},
@@ -147,7 +147,7 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   head.member = _dict.member;
   head.term_count = 1;
   head.doc_count = meta.docs_count;
-  head.record = _meta.arena->String(record.View());
+  head.record = _meta.arena.String(record.View());
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -235,7 +235,7 @@ void FieldWriter::WriteTerms(DictRef dict, const BasicTermReader& reader) {
 
 void FieldWriter::WriteLevels(FieldHead& head) {
   SDB_ASSERT(head.term_count > 1 && head.levels.empty());
-  ArenaAppender<FieldHead> levels{*_meta.arena};
+  ArenaAppender<FieldHead> levels{_meta.arena};
   for (size_t level = 0; level != _ranges.Height(); ++level) {
     _min.clear();
     _terms = 0;
@@ -256,7 +256,7 @@ void FieldWriter::WriteLevels(FieldHead& head) {
     dict.term_count = count;
     dict.doc_count = head.doc_count;
     dict.width = head.width;
-    dict.min = _meta.arena->String(Min());
+    dict.min = _meta.arena.String(Min());
     EndKeyed(dict);
     _records.Close();
   }
@@ -381,21 +381,21 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = _meta.arena->String(Min());
+  head.min = _meta.arena.String(Min());
   if (_terms == 1) {
     RecordOutput record;
     _pw.Encode(record, _single);
-    head.record = _meta.arena->String(record.View());
+    head.record = _meta.arena.String(record.View());
     return;
   }
-  head.fsst_table = _meta.arena->String(_encoder.FsstTable());
+  head.fsst_table = _meta.arena.String(_encoder.FsstTable());
   EndKeyed(head);
 }
 
 void FieldWriter::EndKeyed(FieldHead& head) {
   const uint32_t last = _encoder.Count() - 1;
   head.max =
-    _meta.arena->String(_encoder.Key(last).substr(_key_prefix.View().size()));
+    _meta.arena.String(_encoder.Key(last).substr(_key_prefix.View().size()));
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -422,10 +422,10 @@ void FieldWriter::Reset() noexcept {
   _ranges.Shrink();
   _encoder.Reset();
   _records.Clear();
-  _meta.arena->Rewind();
+  _meta.arena.Rewind();
   _meta.spans.clear();
   _meta.fields = {};
-  _heads = ArenaAppender<FieldHead>{*_meta.arena};
+  _heads = ArenaAppender<FieldHead>{_meta.arena};
   _last.clear();
   _separators.arena.clear();
   _separators.offsets.resize(1);

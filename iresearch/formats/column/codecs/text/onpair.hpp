@@ -30,10 +30,10 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -166,7 +166,7 @@ class Codec {
   static constexpr size_t kPairLengths = size_t{1} << 16;
 
   OwnedArena _arena;
-  ArenaStringMap<uint32_t> _ids{_arena};
+  ArenaFlatHashMap<duckdb::string_t, uint32_t> _ids{_arena};
   TrackedVector<uint16_t> _lengths;
   TrackedVector<duckdb::string_t> _tokens;
   TrackedVector<uint32_t> _order;

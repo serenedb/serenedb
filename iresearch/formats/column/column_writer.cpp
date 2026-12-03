@@ -161,10 +161,15 @@ struct SharedBlock {
   uint64_t size = 0;
 };
 
+void Push(MemoryArena& arena, ArenaAppender<ColumnBlockMeta*>& sink,
+          ColumnBlockMeta block) {
+  sink.push_back(arena.Make<ColumnBlockMeta>(std::move(block)));
+}
+
 void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
                   uint64_t tuple_count, std::string_view bytes,
                   SharedBlock shared, duckdb::WriteStream& blocks,
-                  TrackedVector<ColumnBlockMeta>& sink) {
+                  MemoryArena& arena, ArenaAppender<ColumnBlockMeta*>& sink) {
   if (tuple_count == 0) {
     return;
   }
@@ -180,7 +185,7 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
     m.shared_offset = shared.offset;
     m.shared_size = shared.size;
   }
-  sink.push_back(std::move(m));
+  Push(arena, sink, std::move(m));
 }
 
 void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
@@ -281,22 +286,43 @@ void RestartLists(ColumnWriteState& state) noexcept {
   }
 }
 
-void EmitEmptyValidity(uint64_t rows, TrackedVector<ColumnBlockMeta>& sink) {
+void EmitEmptyValidity(uint64_t rows, MemoryArena& arena,
+                       ArenaAppender<ColumnBlockMeta*>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
-  sink.push_back(std::move(m));
+  Push(arena, sink, std::move(m));
 }
 
-void ResizeChildren(ColumnMeta& meta, size_t count) {
-  auto& children = meta.children;
-  while (children.size() > count) {
-    children.pop_back();
+void ResizeChildren(MemoryArena& arena, ColumnMeta& meta,
+                    ColumnWriteState& state, size_t count) {
+  while (state.children.size() < count) {
+    state.children.emplace_back(arena);
   }
-  children.reserve(count);
-  while (children.size() < count) {
-    children.emplace_back(children.get_allocator());
+  SDB_ASSERT(state.children.size() == count);
+  if (!meta.children.empty()) {
+    SDB_ASSERT(meta.children.size() == count);
+    return;
+  }
+  meta.children =
+    MakeArray<ColumnMeta>(arena, count, [](size_t) { return ColumnMeta{}; });
+}
+
+std::span<ColumnBlockMeta> FreezeBlocks(MemoryArena& arena,
+                                        ArenaAppender<ColumnBlockMeta*>& sink) {
+  const auto blocks = sink.Finish();
+  return MakeArray<ColumnBlockMeta>(
+    arena, blocks.size(), [&](size_t i) { return std::move(*blocks[i]); });
+}
+
+void Freeze(MemoryArena& arena, ColumnMeta& meta, ColumnWriteState& state) {
+  meta.data = FreezeBlocks(arena, state.data);
+  meta.validity = FreezeBlocks(arena, state.validity);
+  meta.variant_rgs = state.variant_rgs.Finish();
+  SDB_ASSERT(meta.children.size() <= state.children.size());
+  for (size_t i = 0; i != meta.children.size(); ++i) {
+    Freeze(arena, meta.children[i], state.children[i]);
   }
 }
 
@@ -317,7 +343,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows,
                             duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
-                            TrackedVector<ColumnBlockMeta>& sink) {
+                            ArenaAppender<ColumnBlockMeta*>& sink) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
                                 [](uint64_t sum, const WriteChunk& chunk) {
                                   return sum + chunk.data.size();
@@ -342,7 +368,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
                  shared_bytes.empty() ? SharedBlock{} : staged, ctx.Out(),
-                 sink);
+                 _owner->Arena(), sink);
   };
   codecs::ColumnDataCheckpointData data{
     .type = type,
@@ -365,9 +391,9 @@ bool ColumnWriter::Enabled(duckdb::CompressionType method,
 }
 
 void ColumnWriter::SealValidity(const WriteRows& rows,
-                                TrackedVector<ColumnBlockMeta>& sink) {
+                                ArenaAppender<ColumnBlockMeta*>& sink) {
   if (rows.count == 0) {
-    EmitEmptyValidity(rows.count, sink);
+    EmitEmptyValidity(rows.count, _owner->Arena(), sink);
     return;
   }
   codecs::ColumnTuning tuning;
@@ -387,16 +413,15 @@ void ColumnWriter::SealNestedValidity(const WriteRows& rows, bool skip_validity,
                                       size_t child_count, ColumnMeta& meta,
                                       ColumnWriteState& state) {
   if (!skip_validity) {
-    SealValidity(rows, meta.validity);
+    SealValidity(rows, state.validity);
   }
-  ResizeChildren(meta, child_count);
-  state.children.resize(child_count);
+  ResizeChildren(_owner->Arena(), meta, state, child_count);
 }
 
-void ColumnWriter::SealStruct(
-  const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
-  ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const TrackedUniquePtr<ListIngest>> ingest) {
+void ColumnWriter::SealStruct(const duckdb::LogicalType& type,
+                              const WriteRows& rows, bool skip_validity,
+                              ColumnMeta& meta, ColumnWriteState& state,
+                              std::span<ListIngest* const> ingest) {
   const auto& child_types = duckdb::StructType::GetChildTypes(type);
   SealNestedValidity(rows, skip_validity, child_types.size(), meta, state);
   for (size_t i = 0; i < child_types.size(); ++i) {
@@ -456,7 +481,7 @@ void ColumnWriter::SealListParts(const duckdb::LogicalType& type,
     parts.codes.size()};
   CompressPlain(type, CodesCodec(parts, rows.count),
                 {{&codes, parts.codes.empty() ? 0U : 1U}, parts.codes.size()},
-                meta.data);
+                state.data);
   SealColumn(duckdb::ListType::GetChildType(type),
              {parts.elems, parts.elem_count}, /*skip_validity=*/false,
              meta.children[0], state.children[0]);
@@ -469,13 +494,13 @@ void ColumnWriter::SealListParts(const duckdb::LogicalType& type,
     parts.ends.size()};
   CompressPlain(duckdb::LogicalType::UBIGINT, COMPRESSION_COL_DELTA,
                 {{&end_chunk, parts.ends.empty() ? 0U : 1U}, parts.ends.size()},
-                ends.data);
+                state.children[1].data);
 }
 
 void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
                                  duckdb::CompressionType codec,
                                  const WriteRows& rows,
-                                 TrackedVector<ColumnBlockMeta>& sink) {
+                                 ArenaAppender<ColumnBlockMeta*>& sink) {
   codecs::ColumnTuning tuning;
   Compress(type, rows, Enabled(_global_method, type) ? _global_method : codec,
            tuning, sink);
@@ -483,9 +508,9 @@ void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
 
 void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
                                const WriteRows& rows, bool skip_validity,
-                               ColumnMeta& meta, ColumnWriteState& state) {
+                               ColumnWriteState& state) {
   if (!skip_validity) {
-    SealValidity(rows, meta.validity);
+    SealValidity(rows, state.validity);
   }
   duckdb::LogicalType shredded_type;
   if (_variant_min_shred_size != -1 &&
@@ -502,35 +527,38 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   }
   ColumnMeta* prev_unshredded = nullptr;
   ColumnMeta* prev_shredded = nullptr;
-  if (!meta.variant_rgs.empty()) {
-    prev_unshredded = meta.variant_rgs.back().unshredded.get();
-    prev_shredded = meta.variant_rgs.back().shredded.get();
+  if (!state.variant_rgs.empty()) {
+    prev_unshredded = state.variant_rgs.back().unshredded;
+    prev_shredded = state.variant_rgs.back().shredded;
   }
-  state.children.resize(2);
-  const auto next = [](ColumnWriteState& state, const ColumnMeta* prev,
-                       const duckdb::LogicalType& type) -> ColumnWriteState& {
+  auto& arena = _owner->Arena();
+  while (state.children.size() < 2) {
+    state.children.emplace_back(arena);
+  }
+  const auto next = [&arena](
+                      ColumnWriteState& state, const ColumnMeta* prev,
+                      const duckdb::LogicalType& type) -> ColumnWriteState& {
     if (prev && prev->type == type) {
       RestartLists(state);
     } else {
-      state = {};
+      state = ColumnWriteState{arena};
     }
     return state;
   };
-  auto& layout = meta.variant_rgs.emplace_back();
+  auto& layout = state.variant_rgs.emplace_back();
   layout.row_count = rows.count;
   if (shredded_type.id() != duckdb::LogicalTypeId::STRUCT ||
       duckdb::StructType::GetChildCount(shredded_type) != 2) {
     const auto unshredded_type = duckdb::VariantShredding::GetUnshreddedType();
-    const auto alloc = _owner->Allocator();
-    layout.unshredded = MakeTrackedUnique<ColumnMeta>(alloc, alloc);
+    layout.unshredded = arena.Make<ColumnMeta>();
     SealColumn(unshredded_type, rows,
                /*skip_validity=*/true, *layout.unshredded,
                next(state.children[0], prev_unshredded, unshredded_type));
+    Freeze(arena, *layout.unshredded, state.children[0]);
     return;
   }
 
   const auto alloc = _owner->Allocator();
-  auto buffers = DuckAllocator(alloc);
   TrackedVector<duckdb::Vector> shredded_hold{alloc};
   shredded_hold.reserve(rows.chunks.size());
   TrackedVector<WriteChunk> unshredded_chunks{alloc};
@@ -539,7 +567,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   shredded_chunks.reserve(rows.chunks.size());
   for (auto& c : rows.chunks) {
     auto& shredded_out = shredded_hold.emplace_back(
-      duckdb::VectorCache{buffers, shredded_type, c.count});
+      duckdb::VectorCache{_buffers, shredded_type, c.count});
     duckdb::VariantColumnData::ShredVariantData(c.data, shredded_out, c.count);
     auto& shred_entries = duckdb::StructVector::GetEntries(shredded_out);
     SDB_ASSERT(shred_entries.size() == 2);
@@ -551,23 +579,25 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
     duckdb::StructType::GetChildTypes(shredded_type);
   const auto& unshredded_type = shredded_children[0].second;
   const auto& typed_type = shredded_children[1].second;
-  layout.unshredded = MakeTrackedUnique<ColumnMeta>(alloc, alloc);
-  layout.shredded = MakeTrackedUnique<ColumnMeta>(alloc, alloc);
+  layout.unshredded = arena.Make<ColumnMeta>();
+  layout.shredded = arena.Make<ColumnMeta>();
   SealColumn(unshredded_type, {unshredded_chunks, rows.count},
              /*skip_validity=*/false, *layout.unshredded,
              next(state.children[0], prev_unshredded, unshredded_type));
   SealColumn(typed_type, {shredded_chunks, rows.count},
              /*skip_validity=*/false, *layout.shredded,
              next(state.children[1], prev_shredded, typed_type));
+  Freeze(arena, *layout.unshredded, state.children[0]);
+  Freeze(arena, *layout.shredded, state.children[1]);
 }
 
-void ColumnWriter::SealColumn(
-  const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
-  ColumnMeta& meta, ColumnWriteState& state,
-  std::span<const TrackedUniquePtr<ListIngest>> ingest) {
+void ColumnWriter::SealColumn(const duckdb::LogicalType& type,
+                              const WriteRows& rows, bool skip_validity,
+                              ColumnMeta& meta, ColumnWriteState& state,
+                              std::span<ListIngest* const> ingest) {
   Claim(meta, type);
   if (type.id() == duckdb::LogicalTypeId::VARIANT) {
-    SealVariant(type, rows, skip_validity, meta, state);
+    SealVariant(type, rows, skip_validity, state);
     return;
   }
   if (duckdb::StructType::IsStruct(type) ||
@@ -590,15 +620,15 @@ void ColumnWriter::SealColumn(
   }
 
   const bool nulls_covered_by_data =
-    Compress(type, rows, _method, state.tuning, meta.data);
+    Compress(type, rows, _method, state.tuning, state.data);
   if (skip_validity) {
     return;
   }
   if (nulls_covered_by_data) {
-    EmitEmptyValidity(rows.count, meta.validity);
+    EmitEmptyValidity(rows.count, _owner->Arena(), state.validity);
     return;
   }
-  SealValidity(rows, meta.validity);
+  SealValidity(rows, state.validity);
 }
 
 ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
@@ -608,8 +638,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _id{id},
     _type{std::move(type)},
     _options{options},
+    _buffers{DuckAllocator(owner.Allocator())},
     _deferred{deferred},
-    _meta{owner.Allocator()} {
+    _arena{owner.Allocator()},
+    _state{owner.Arena()} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
@@ -627,9 +659,9 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     return;
   }
   if (_type.InternalType() == duckdb::PhysicalType::LIST) {
-    const auto alloc = _owner->Allocator();
-    _ingest.emplace_back(
-      MakeTrackedUnique<ListIngest>(alloc, alloc, _type, /*borrow=*/false));
+    _ingest = {_arena.Allocate<ListIngest*>(1), 1};
+    _ingest[0] = _arena.Make<ListIngest>(_owner->Allocator(), _type,
+                                         /*borrow=*/false);
     return;
   }
   if (_type.id() != duckdb::LogicalTypeId::STRUCT) {
@@ -640,10 +672,12 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     if (fields[i].second.InternalType() != duckdb::PhysicalType::LIST) {
       continue;
     }
-    _ingest.resize(fields.size());
-    const auto alloc = _owner->Allocator();
-    _ingest[i] = MakeTrackedUnique<ListIngest>(alloc, alloc, fields[i].second,
-                                               /*borrow=*/false);
+    if (_ingest.empty()) {
+      _ingest = {_arena.Allocate<ListIngest*>(fields.size()), fields.size()};
+      absl::c_fill(_ingest, nullptr);
+    }
+    _ingest[i] = _arena.Make<ListIngest>(_owner->Allocator(), fields[i].second,
+                                         /*borrow=*/false);
   }
 }
 
@@ -789,8 +823,8 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
     return;
   }
   if (!_null_pad) {
-    _null_pad = std::make_unique<duckdb::Vector>(duckdb::VectorCache{
-      DuckDBEngine::TrackingAllocator(), _type, STANDARD_VECTOR_SIZE});
+    _null_pad = std::make_unique<duckdb::Vector>(
+      duckdb::VectorCache{_buffers, _type, STANDARD_VECTOR_SIZE});
     if (const auto physical = _type.InternalType();
         physical != duckdb::PhysicalType::STRUCT &&
         physical != duckdb::PhysicalType::ARRAY) {
@@ -853,7 +887,7 @@ duckdb::Vector& ColumnSource::Batch() {
 }
 
 void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
-                             TrackedVector<ColumnBlockMeta>& sink) {
+                             ArenaAppender<ColumnBlockMeta*>& sink) {
   ColumnBlockMeta m{
     .statistics = block.statistics.Copy(),
     .tuple_count = block.tuple_count,
@@ -875,7 +909,7 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     m.byte_size = block.byte_size;
     WriteBytes(source, block.file_offset, block.byte_size, out);
   }
-  sink.push_back(std::move(m));
+  Push(_owner->Arena(), sink, std::move(m));
 }
 
 bool ColumnWriter::ValidityCopyable(const ColumnReader& column, uint64_t first,
@@ -905,8 +939,9 @@ void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
     return;
   }
   const auto* validity = column.Validity();
+  auto& arena = _owner->Arena();
   if (!validity) {
-    EmitEmptyValidity(end - first, _meta.validity);
+    EmitEmptyValidity(end - first, arena, _state.validity);
     return;
   }
   const auto blocks = validity->DataBlocks();
@@ -921,11 +956,11 @@ void ColumnWriter::CopyValidity(const ColumnReader& column, ReadContext& source,
     const auto v_first = validity->DataBlockFirstRow(v);
     const auto v_end = v_first + blocks[v].tuple_count;
     if (v_first >= first && v_end <= end) {
-      CopyBlock(blocks[v], source, _meta.validity);
+      CopyBlock(blocks[v], source, _state.validity);
     } else {
       SDB_ASSERT(EmptyValidity(blocks[v]));
-      EmitEmptyValidity(std::min(v_end, end) - std::max(v_first, first),
-                        _meta.validity);
+      EmitEmptyValidity(std::min(v_end, end) - std::max(v_first, first), arena,
+                        _state.validity);
     }
   }
 }
@@ -1035,13 +1070,14 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
     SealRowGroup();
     const auto copy_end_row = copy_end / row_width;
     const auto rows = copy_end_row - copy_first;
-    auto* sink = &_meta.data;
+    auto& arena = _owner->Arena();
+    auto* sink = &_state.data;
     if (elements) {
-      ResizeChildren(_meta, 1);
+      ResizeChildren(arena, _meta, _state, 1);
       auto& child = _meta.children.front();
       child.id = _id;
       child.type = elements->Type();
-      sink = &child.data;
+      sink = &_state.children.front().data;
     }
     const auto copied = blocks.subspan(block, stop - block);
     BlockReadAhead ahead{source, copied};
@@ -1054,9 +1090,10 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
     }
     if (elements) {
       if (!_options.skip_validity) {
-        EmitEmptyValidity(rows, _meta.validity);
+        EmitEmptyValidity(rows, arena, _state.validity);
       }
-      EmitEmptyValidity(rows * row_width, _meta.children.front().validity);
+      EmitEmptyValidity(rows * row_width, arena,
+                        _state.children.front().validity);
     } else {
       CopyValidity(column, source, copy_first, copy_end_row);
     }
@@ -1082,7 +1119,7 @@ void ColumnWriter::SealRowGroup() {
   if (_options.distinct != DistinctStats::None) {
     for (auto& chunk : chunks) {
       UpdateDistinct(*_meta.distinct, _options.distinct, chunk.data,
-                     chunk.count, _distinct_hashes);
+                     chunk.count, _distinct_hashes, _buffers);
     }
   }
   const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
@@ -1109,6 +1146,7 @@ void ColumnWriter::SealRowGroup() {
       SealStaged(slice);
     }
   }
+  _meta.variant_rgs = _state.variant_rgs.View();
   for (duckdb::idx_t c = 0; c != _staged_chunks; ++c) {
     _staged[c].data.ResetFromCache(_staged_caches[c]);
   }
@@ -1117,26 +1155,28 @@ void ColumnWriter::SealRowGroup() {
   OpenRowGroup();
 }
 
-TrackedVector<WriteChunk> ColumnWriter::Snapshot(
-  uint64_t rows, TrackedAllocator<> alloc) const {
+containers::Fixed<WriteChunk> ColumnWriter::Snapshot(uint64_t rows,
+                                                     MemoryArena& arena) const {
   SDB_ASSERT(_deferred && _row_start == 0);
-  TrackedVector<WriteChunk> chunks{alloc};
-  auto left = std::min(rows, _staged_rows);
-  for (size_t i = 0; i < _staged_chunks && left != 0; ++i) {
+  const auto total = std::min(rows, _staged_rows);
+  size_t count = 0;
+  for (uint64_t covered = 0; count < _staged_chunks && covered < total;) {
+    covered += _staged[count++].count;
+  }
+  auto left = total;
+  return MakeChunks(arena, count, [&](size_t i) {
     const auto& chunk = _staged[i];
     const auto take =
       static_cast<duckdb::idx_t>(std::min<uint64_t>(left, chunk.count));
-    if (take == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      chunks.push_back(WriteChunk{duckdb::Vector::Ref(chunk.data), take});
-    } else {
-      duckdb::Vector copy{_type, take};
-      duckdb::VectorOperations::Copy(chunk.data, copy, take, 0, 0);
-      duckdb::FlatVector::SetSize(copy, take);
-      chunks.push_back(WriteChunk{std::move(copy), take});
-    }
     left -= take;
-  }
-  return chunks;
+    if (take == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
+      return WriteChunk{duckdb::Vector::Ref(chunk.data), take};
+    }
+    duckdb::Vector copy{_type, take};
+    duckdb::VectorOperations::Copy(chunk.data, copy, take, 0, 0);
+    duckdb::FlatVector::SetSize(copy, take);
+    return WriteChunk{std::move(copy), take};
+  });
 }
 
 size_t ColumnWriter::StagedBytes() const noexcept {
@@ -1153,14 +1193,18 @@ void ColumnWriter::SetDistinct(
   _options.distinct = DistinctStats::None;
 }
 
+ColumnMeta ColumnWriter::TakeMeta() {
+  Freeze(_owner->Arena(), _meta, _state);
+  return std::move(_meta);
+}
+
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,
-                    duckdb::Vector& hashes) {
+                    duckdb::Vector& hashes, duckdb::Allocator& buffers) {
   SDB_ASSERT(mode != DistinctStats::None);
   if (!hashes.GetBufferRef()) {
-    hashes.ResetFromCache(duckdb::VectorCache{DuckDBEngine::TrackingAllocator(),
-                                              hashes.GetType(),
-                                              STANDARD_VECTOR_SIZE});
+    hashes.ResetFromCache(
+      duckdb::VectorCache{buffers, hashes.GetType(), STANDARD_VECTOR_SIZE});
   }
   if (mode == DistinctStats::Exact) {
     distinct.Update(values, count, hashes);

@@ -25,7 +25,7 @@
 #include <span>
 
 #include "iresearch/index/inverter/fields_inverter.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -41,7 +41,8 @@ struct ScatterScratch {
   };
 
   explicit ScatterScratch(TrackedAllocator<> alloc)
-    : blocks{alloc},
+    : arena{alloc},
+      blocks{alloc},
       cursors{alloc},
       bounds{alloc},
       ranked{alloc},
@@ -52,7 +53,8 @@ struct ScatterScratch {
       offs_start{alloc},
       offs_end{alloc} {}
 
-  TrackedVector<TrackedScratchVector<uint32_t>> blocks;
+  OwnedArena arena;
+  TrackedVector<uint32_t*> blocks;
   TrackedVector<uint32_t> cursors;
   TrackedVector<uint32_t> bounds;
   TrackedVector<RankedTerm> ranked;

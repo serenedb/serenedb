@@ -29,7 +29,6 @@
 #include <duckdb/common/identifier.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/string_heap.hpp>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/common/vector_size.hpp>
 #include <duckdb/main/client_context.hpp>
@@ -38,7 +37,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
@@ -65,8 +64,6 @@ namespace sdb::search {
 struct StoreWrites {
   mutable absl::Mutex mutex;
   irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
@@ -122,13 +119,6 @@ struct StoreWrites {
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
   // the commit reads them.
-  struct KeyHeap {
-    irs::LocalBudget budget;
-    duckdb::Allocator allocator =
-      irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-    duckdb::StringHeap heap{allocator};
-  };
-  std::vector<std::unique_ptr<KeyHeap>> removed_heaps;
   struct RemovedKey {
     irs::field_id field = 0;
     duckdb::string_t key;
@@ -142,7 +132,7 @@ struct StoreWrites {
     bool complete = true;
   };
   std::vector<RemovedKeys> removed_keys;
-  duckdb::StringHeap removed_heap{allocator};
+  irs::OwnedArena removed_heap{irs::TrackedAllocator<>{budget}};
   bool removed_rows = false;
   struct StatementReference {
     uint32_t spec = 0;
@@ -150,7 +140,7 @@ struct StoreWrites {
   };
   irs::TrackedVector<StatementReference> statement_references{
     irs::TrackedAllocator<>{budget}};
-  duckdb::StringHeap statement_heap{allocator};
+  irs::OwnedArena statement_heap{irs::TrackedAllocator<>{budget}};
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
   irs::containers::FlatHashMap<duckdb::idx_t,
@@ -172,11 +162,10 @@ class ProposedKeys {
   struct Shard {
     mutable absl::Mutex mutex;
     irs::LocalBudget budget;
-    duckdb::Allocator allocator =
-      irs::DuckAllocator(irs::TrackedAllocator<>{budget});
     irs::containers::TrackedFlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq>
       keys ABSL_GUARDED_BY(mutex){irs::TrackedAllocator<>{budget}};
-    duckdb::StringHeap heap ABSL_GUARDED_BY(mutex){allocator};
+    irs::OwnedArena heap ABSL_GUARDED_BY(mutex){
+      irs::TrackedAllocator<>{budget}};
 
     bool Insert(std::string_view key, size_t hash)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);

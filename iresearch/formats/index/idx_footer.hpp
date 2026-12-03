@@ -86,6 +86,7 @@ struct HnswEntry {
 struct IdxFooter {
   std::vector<HnswEntry> hnsw;
   std::optional<term_dict::TermsMeta> terms;
+  OwnedArena norm_regions;
   std::vector<NormColumnSpec> norms;
 };
 

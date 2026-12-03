@@ -23,12 +23,15 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/col_writer.hpp"
@@ -267,18 +270,15 @@ class SegmentWriter {
     }
     if (!_token_sink) {
       _token_sink =
-        MakeTrackedUnique<TokenSink>(TrackedAlloc(), _token_allocator);
+        MakeTrackedUnique<TokenSink>(TrackedAlloc(), TrackedAlloc());
     }
     Target target{*this, *slot};
     _token_sink->Discard();
     _token_sink->Bind(target, store);
-    try {
-      func(*slot, *_token_sink);
-      _token_sink->Finish();
-    } catch (...) {
-      _token_sink->Discard();
-      throw;
-    }
+    absl::Cleanup discard = [&] { _token_sink->Discard(); };
+    func(*slot, *_token_sink);
+    _token_sink->Finish();
+    std::move(discard).Cancel();
     return _valid;
   }
 
@@ -298,7 +298,6 @@ class SegmentWriter {
   TrackedUniquePtr<ColWriter> _col_writer;
   std::optional<SegmentNormsWriter> _norms_writer;
   TrackedUniquePtr<term_dict::FieldWriter> _field_writer;
-  duckdb::Allocator _token_allocator{DuckAllocator(TrackedAlloc())};
   TrackedUniquePtr<TokenSink> _token_sink;
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;

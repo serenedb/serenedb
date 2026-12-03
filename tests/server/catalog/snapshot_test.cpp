@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/typedefs.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 
 #include "catalog/snapshot.h"
 #include "test_alloc.hpp"

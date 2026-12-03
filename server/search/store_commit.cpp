@@ -33,13 +33,17 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/tracked.hpp>
+#include <span>
+#include <tuple>
 #include <utility>
 
 #include "catalog/transaction.h"
@@ -195,38 +199,40 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
     id, static_cast<irs::doc_id_t>(rows.Count()), 0,
     std::make_unique<const irs::SegmentColumns>(
       db,
-      [&](irs::TrackedAllocator<> alloc) {
-        std::vector<irs::StagedColumn> staged;
-        staged.reserve(columns.size());
-        for (size_t i = 0; i < columns.size(); ++i) {
-          staged.push_back(irs::StagedColumn{
-            .id = columns[i],
-            .type = types[i],
-            .chunks = irs::TrackedVector<irs::WriteChunk>{alloc},
-          });
+      [&](irs::MemoryArena& arena) {
+        auto local = arena.Local();
+        const irs::containers::Fixed<duckdb::DataChunk> chunks{
+          local, rows.ChunkCount(), [&](duckdb::DataChunk& chunk, size_t c) {
+            rows.InitializeScanChunk(irs::DuckDBEngine::TrackingAllocator(),
+                                     chunk);
+            rows.FetchChunk(c, chunk);
+          }};
+        const std::span<const irs::ColumnReader*> readers{
+          arena.Allocate<const irs::ColumnReader*>(columns.size()),
+          columns.size()};
+        for (size_t i = 0; i != columns.size(); ++i) {
+          readers[i] = irs::HotColumnReader::Make(
+            db,
+            irs::StagedColumn{
+              .id = columns[i],
+              .type = types[i],
+              .chunks = irs::MakeChunks(
+                arena, chunks.size(),
+                [&](size_t c) {
+                  return irs::WriteChunk{duckdb::Vector::Ref(chunks[c].data[i]),
+                                         chunks[c].size()};
+                }),
+            },
+            nullptr, arena);
         }
-        for (duckdb::idx_t c = 0; c < rows.ChunkCount(); ++c) {
-          duckdb::DataChunk chunk;
-          rows.InitializeScanChunk(irs::DuckDBEngine::TrackingAllocator(),
-                                   chunk);
-          rows.FetchChunk(c, chunk);
-          for (size_t i = 0; i < staged.size(); ++i) {
-            staged[i].chunks.push_back(irs::WriteChunk{
-              duckdb::Vector::Ref(chunk.data[i]), chunk.size()});
-          }
-        }
-        std::vector<irs::TrackedUniquePtr<irs::ColumnReader>> readers;
-        readers.reserve(staged.size());
-        for (auto& column : staged) {
-          readers.push_back(
-            irs::HotColumnReader::Make(db, std::move(column), nullptr, alloc));
-        }
-        return readers;
+        return std::span<const irs::ColumnReader* const>{readers};
       }),
     std::make_unique<const irs::SegmentIndex>());
 }
 
-using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
+using Mapped = irs::ArenaFlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
+using FieldPatches =
+  std::vector<irs::FieldPatch, irs::ArenaStlAllocator<irs::FieldPatch>>;
 
 void Follow(const StoreVersion& state, uint64_t id,
             const irs::DocumentMask& docs, Mapped& out) {
@@ -287,7 +293,7 @@ bool Conflicting(const StoreVersion& state, const StoreEntry* entry,
   });
 }
 
-void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
+void MergeField(auto& fields, irs::field_id field,
                 const duckdb::LogicalType& type, std::span<const uint64_t> rows,
                 const duckdb::Vector& values) {
   const auto it = absl::c_lower_bound(
@@ -363,6 +369,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
                                         std::vector<SegmentPatch> patches) {
   irs::LocalBudget budget;
   const irs::TrackedAllocator<> alloc{budget};
+  auto buffers = irs::DuckAllocator(alloc);
   std::vector<SegmentPatch> result;
   std::vector<SegmentPatch> next;
   for (auto& patch : patches) {
@@ -371,7 +378,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        const auto entries = column->EntriesSince(nullptr, alloc);
+        const auto entries = column->EntriesSince(nullptr, alloc, buffers);
         FollowPatch(state, patch.segment, field, column->Type(), entries.rows,
                     entries.values, next, alloc);
       }
@@ -383,7 +390,7 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
 
 void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
                   const irs::ColumnPatch::Entries& entries,
-                  const irs::DocMap& map, std::vector<irs::FieldPatch>& out,
+                  const irs::DocMap& map, auto& out,
                   irs::TrackedAllocator<> alloc) {
   irs::TrackedVector<irs::MappedRow> mapped{alloc};
   MapEntries(
@@ -435,11 +442,12 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out) {
   irs::LocalBudget budget;
   const irs::TrackedAllocator<> alloc{budget};
+  auto buffers = irs::DuckAllocator(alloc);
   for (const auto& [field, patch] : patches) {
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    const auto entries = patch->EntriesSince(nullptr, alloc);
+    const auto entries = patch->EntriesSince(nullptr, alloc, buffers);
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
@@ -493,20 +501,21 @@ void SegmentPatchBuilder::Add(
   uint64_t segment, std::span<const uint64_t> rows,
   absl::FunctionRef<duckdb::Vector(size_t column)> values) {
   SDB_ASSERT(!_columns.empty());
-  if (_last >= _segments.size() || _segments[_last].segment != segment) {
-    const auto it = absl::c_find_if(_segments, [&](const Segment& entry) {
-      return entry.segment == segment;
+  const auto segments = _segments.View();
+  if (_last >= segments.size() || segments[_last]->segment != segment) {
+    const auto it = absl::c_find_if(segments, [&](const Segment* entry) {
+      return entry->segment == segment;
     });
-    _last = static_cast<size_t>(it - _segments.begin());
-    if (it == _segments.end()) {
-      auto& added = _segments.emplace_back(Segment{.segment = segment});
-      added.columns.reserve(_columns.size());
-      for (const auto& column : _columns) {
-        added.columns.emplace_back(column.type);
-      }
+    _last = static_cast<size_t>(it - segments.begin());
+    if (it == segments.end()) {
+      _segments.push_back(_arena.Make<Segment>(
+        segment,
+        irs::containers::Fixed<irs::ColumnPatch::Builder>{
+          _arena, _columns.size(), std::piecewise_construct,
+          [&](size_t c) { return std::forward_as_tuple(_columns[c].type); }}));
     }
   }
-  auto& columns = _segments[_last].columns;
+  auto& columns = _segments.View()[_last]->columns;
   for (size_t c = 0; c != columns.size(); ++c) {
     columns[c].Add(rows, values(c));
   }
@@ -515,7 +524,8 @@ void SegmentPatchBuilder::Add(
 std::vector<SegmentPatch> SegmentPatchBuilder::Finish() && {
   std::vector<SegmentPatch> patches;
   patches.reserve(_segments.size());
-  for (auto& [segment, columns] : _segments) {
+  for (auto* building : _segments.View()) {
+    auto& [segment, columns] = *building;
     auto& patch =
       patches.emplace_back(SegmentPatch{.segment = segment, .same_rows = true});
     patch.fields.reserve(columns.size());
@@ -527,7 +537,8 @@ std::vector<SegmentPatch> SegmentPatchBuilder::Finish() && {
       return lhs.field < rhs.field;
     });
   }
-  _segments.clear();
+  _segments = irs::ArenaAppender<Segment*>{_arena};
+  _arena.Rewind();
   _last = 0;
   return patches;
 }
@@ -603,13 +614,13 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   }
   const auto fields = std::move(it->fields);
   patches.erase(it);
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
-  std::vector<irs::ColumnPatch::Entries> entries;
-  entries.reserve(fields.size());
-  for (const auto& [field, patch] : fields) {
-    entries.push_back(patch->EntriesSince(nullptr, alloc));
-  }
+  irs::OwnedArena arena;
+  const auto alloc = arena.Account();
+  auto buffers = irs::DuckAllocator(alloc);
+  const irs::containers::Fixed<irs::ColumnPatch::Entries> entries{
+    arena, fields.size(), std::piecewise_construct, [&](size_t f) {
+      return std::tuple{fields[f].patch->EntriesSince(nullptr, alloc, buffers)};
+    }};
   std::vector<SegmentPatch> carried;
   for (const auto& map : maps) {
     if (map.source != source) {
@@ -636,28 +647,44 @@ LiveSegments::LiveSegments(
   std::shared_ptr<const StoreVersion> state,
   std::span<const std::shared_ptr<const irs::DocRemoval>> removals)
   : _state{std::move(state)} {
-  Mapped removed;
-  for (const auto& removal : removals) {
-    for (const auto& group : removal->groups) {
-      Follow(*_state, group.segment, group.docs, removed);
+  {
+    auto local = _arena.Local();
+    Mapped removed{local};
+    for (const auto& removal : removals) {
+      for (const auto& group : removal->groups) {
+        Follow(*_state, group.segment, group.docs, removed);
+      }
     }
-  }
-  _removed.reserve(removed.size());
-  for (auto& [id, docs] : removed) {
-    _removed.emplace(id, std::move(docs).Finish());
+    _removed = {_arena.Allocate<Removal>(removed.size()), removed.size()};
+    size_t i = 0;
+    for (auto& [id, docs] : removed) {
+      _removed[i++] = {
+        .id = id,
+        .docs = _arena.Make<irs::DocumentMask>(std::move(docs).Finish()),
+      };
+    }
+    absl::c_sort(_removed, [](const Removal& lhs, const Removal& rhs) {
+      return lhs.id < rhs.id;
+    });
   }
   const auto segments = _state->Segments();
-  _segments.reserve(segments.size());
-  for (const auto& segment : segments) {
-    const auto removed = _removed.find(segment.Id());
-    _segments.push_back({
-      .segment = &segment,
-      .removed = removed == _removed.end() ? nullptr : &removed->second,
-    });
+  _segments = {_arena.Allocate<Segment>(segments.size()), segments.size()};
+  for (size_t i = 0; i != segments.size(); ++i) {
+    _segments[i] = {
+      .segment = &segments[i],
+      .removed = Removed(segments[i].Id()),
+    };
   }
   absl::c_sort(_segments, [](const Segment& lhs, const Segment& rhs) {
     return lhs.segment->Id() < rhs.segment->Id();
   });
+}
+
+const irs::DocumentMask* LiveSegments::Removed(uint64_t id) const noexcept {
+  const auto it = absl::c_lower_bound(
+    _removed, id,
+    [](const Removal& removal, uint64_t key) { return removal.id < key; });
+  return it != _removed.end() && it->id == id ? it->docs : nullptr;
 }
 
 const LiveSegments::Segment* LiveSegments::Find(uint64_t id) const noexcept {
@@ -742,7 +769,8 @@ StoreRead Store::Read(const OwnWrites& own) const {
 std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
                                                  const OwnWrites& own,
                                                  Scope scope) const {
-  Mapped own_removed;
+  irs::OwnedArena arena;
+  Mapped own_removed{arena};
   for (const auto& removal : own.removals) {
     for (const auto& group : removal->groups) {
       Follow(state, group.segment, group.docs, own_removed);
@@ -937,7 +965,8 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   if (current) {
     return removal;
   }
-  Mapped mapped;
+  irs::OwnedArena arena;
+  Mapped mapped{arena};
   for (const auto& group : removal->groups) {
     Follow(*state, group.segment, group.docs, mapped);
   }
@@ -993,7 +1022,8 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   irs::containers::FlatHashMap<uint64_t,
                                std::shared_ptr<const irs::DocumentMask>>
     deletes;
-  Mapped removed;
+  irs::OwnedArena arena;
+  Mapped removed{arena};
   for (const auto& removal : commit.removals) {
     for (const auto& group : removal->groups) {
       const auto [it, first] = deletes.try_emplace(
@@ -1248,8 +1278,9 @@ Store::Replacement Store::PrepareReplace(
   std::vector<std::shared_ptr<StoreEntry>>&& added,
   std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
   SDB_ASSERT(folded.size() == replaced.size());
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
+  irs::OwnedArena arena;
+  const auto alloc = arena.Account();
+  auto buffers = irs::DuckAllocator(alloc);
   absl::MutexLock lock{&_state_mutex};
   const auto& state = *Head().state;
   Replacement replacement{.added = std::move(added), .maps = std::move(maps)};
@@ -1260,7 +1291,7 @@ Store::Replacement Store::PrepareReplace(
     ids.push_back(map.source);
   }
   const EntryPositions positions{state.entries, std::move(ids)};
-  Mapped carried;
+  Mapped carried{arena};
   for (const auto& map : replacement.maps) {
     const auto* source = positions.Find(map.source);
     if (!source) {
@@ -1271,11 +1302,10 @@ Store::Replacement Store::PrepareReplace(
       irs::MapDocs(map, *source->deleted, carried[map.target]);
     }
   }
-  irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
-    carried_patches;
-  irs::containers::FlatHashMap<
-    uint64_t, irs::containers::FlatHashMap<Tick, irs::DocumentMaskBuilder>>
-    carried_rows;
+  irs::ArenaFlatHashMap<uint64_t, FieldPatches> carried_patches{arena};
+  irs::ArenaFlatHashMap<uint64_t,
+                        irs::ArenaFlatHashMap<Tick, irs::DocumentMaskBuilder>>
+    carried_rows{arena};
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
     const auto* source = positions.Find(replaced[r]);
@@ -1293,14 +1323,16 @@ Store::Replacement Store::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      const auto entries = patch->EntriesSince(since, alloc);
+      const auto entries = patch->EntriesSince(since, alloc, buffers);
       if (entries.rows.empty()) {
         continue;
       }
       for (const auto& map : replacement.maps) {
         if (map.source == replaced[r]) {
-          CarryEntries(field, patch->Type(), entries, map,
-                       carried_patches[map.target], alloc);
+          CarryEntries(
+            field, patch->Type(), entries, map,
+            carried_patches.try_emplace(map.target, arena).first->second,
+            alloc);
         }
       }
     }
@@ -1311,7 +1343,8 @@ Store::Replacement Store::PrepareReplace(
       for (const auto& map : replacement.maps) {
         if (map.source == replaced[r]) {
           irs::MapDocs(map, *entry.Rows(),
-                       carried_rows[map.target][entry.tick]);
+                       carried_rows.try_emplace(map.target, arena)
+                         .first->second[entry.tick]);
         }
       }
     }

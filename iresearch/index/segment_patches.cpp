@@ -30,21 +30,23 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
   _built.Call([&] {
     const auto& base = segment.Columns();
-    const auto alloc = Allocator();
-    auto& overlay = _overlay.emplace(alloc);
-    overlay.patched.reserve(_fields.size());
-    for (const auto& [field, patch] : _fields) {
-      if (const auto* column = base.Column(field)) {
+    auto& overlay = _overlay.emplace(Allocator());
+    auto& arena = overlay.arena;
+    if (!_fields.empty()) {
+      overlay.patched = {arena.Allocate<const ColumnReader*>(_fields.size()),
+                         _fields.size()};
+    }
+    for (size_t i = 0; i != _fields.size(); ++i) {
+      const auto& [field, patch] = _fields[i];
+      const auto* column = base.Column(field);
+      if (column) {
         SDB_ASSERT(column->Type() == patch->Type());
-        overlay.patched.push_back(
-          MakeTrackedUnique<PatchedColumnReader>(alloc, *column, patch, alloc));
-        continue;
+      } else {
+        column = arena.Make<NullColumnReader>(
+          base.Database(), field, patch->Type(), segment.Docs(), arena);
       }
-      overlay.patched.push_back(MakeTrackedUnique<PatchedColumnReader>(
-        alloc,
-        MakeTrackedUnique<NullColumnReader>(
-          alloc, base.Database(), field, patch->Type(), segment.Docs(), alloc),
-        patch, alloc));
+      overlay.patched[i] =
+        arena.Make<PatchedColumnReader>(*column, patch, arena);
     }
     const auto index = [&](const ColumnReader& column) {
       overlay.by_field.emplace(column.Id(), &column);

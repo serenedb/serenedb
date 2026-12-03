@@ -339,7 +339,7 @@ Codec::Codec(TrackedAllocator<> alloc)
     _stack{alloc} {}
 
 void Codec::Reset() {
-  _ids = ArenaStringMap<uint32_t>{_arena};
+  _ids = ArenaFlatHashMap<duckdb::string_t, uint32_t>{_arena};
   _tokens.clear();
   _arena.Rewind();
   _pairs.clear();

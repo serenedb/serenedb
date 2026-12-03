@@ -667,6 +667,7 @@ std::shared_ptr<const StoreVersion> Store::SnapshotState(
 catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
+  irs::LocalBudget staged;
   StoreDelta delta;
   for (const auto& entry : state.entries) {
     const auto deleted =
@@ -725,7 +726,8 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
       }
     };
   }
-  PackDelta(delta, irs::compression::kFrameBytes, parallel);
+  PackDelta(delta, irs::compression::kFrameBytes,
+            irs::TrackedAllocator<>{staged}, parallel);
   delta.manifest = state.manifest;
   return catalog::SearchRecord(_db_id, _id, delta);
 }

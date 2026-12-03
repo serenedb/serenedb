@@ -422,6 +422,23 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     return terms;
   }
 
+  static irs::term_dict::TermsMeta CopyTerms(
+    const irs::term_dict::TermsMeta& terms) {
+    irs::term_dict::TermsMeta copy{TestAlloc()};
+    copy.blocks = terms.blocks;
+    copy.first_page = terms.first_page;
+    copy.spans.assign(terms.spans.begin(), terms.spans.end());
+    copy.blocks_end = terms.blocks_end;
+    irs::ArenaAppender<irs::term_dict::FieldHead> fields{copy.arena};
+    for (const auto& field : terms.fields) {
+      fields.push_back(field);
+    }
+    copy.fields = fields.Finish();
+    copy.separators = terms.separators;
+    copy.ordinal_bytes = terms.ordinal_bytes;
+    return copy;
+  }
+
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {
     RewriteTermsWith([&](duckdb::BinarySerializer& object) {
       irs::term_dict::WriteTerms(object, terms);
@@ -1649,11 +1666,13 @@ TEST_P(TermDictTest, seeks_find_every_term_in_any_order) {
   std::vector<size_t> order(entries.size());
   std::iota(order.begin(), order.end(), size_t{0});
   std::shuffle(order.begin(), order.end(), std::mt19937{17});
-  auto shared = reader->iterator();
+  irs::OwnedArena arena;
+  auto* shared = reader->iterator(arena);
   for (const size_t i : order) {
     SCOPED_TRACE(testing::Message("term ") << i);
-    auto fresh = reader->iterator();
-    for (auto* it : {fresh.get(), shared.get()}) {
+    irs::OwnedArena fresh_arena;
+    auto* fresh = reader->iterator(fresh_arena);
+    for (auto* it : {fresh, shared}) {
       ASSERT_TRUE(it->seek(entries[i].key));
       ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
       ASSERT_EQ(entries[i].docs.size(), it->cookie().docs_count);
@@ -2296,7 +2315,7 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
   ASSERT_EQ(1, terms.fields[2].term_count);
 
   const auto refused = [&](auto&& corrupt, int code) {
-    auto copy = terms;
+    auto copy = CopyTerms(terms);
     corrupt(copy);
     RewriteTerms(copy);
     ASSERT_SQL_ERROR(Open(dir()), code);
@@ -2311,8 +2330,9 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     ERRCODE_FEATURE_NOT_SUPPORTED);
   refused([](Terms& t) { t.fields[1].term_count = 0; },
           ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[2].record.clear(); },
-          ERRCODE_INDEX_CORRUPTED);
+  refused(
+    [](Terms& t) { t.fields[2].record = duckdb::string_t{std::string_view{}}; },
+    ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.ordinal_bytes = 0; }, ERRCODE_FEATURE_NOT_SUPPORTED);
   refused(
     [](Terms& t) { t.ordinal_bytes = irs::term_dict::kMaxOrdinalBytes + 1; },
@@ -2320,10 +2340,11 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
   refused(
     [](Terms& t) {
       const auto keyed = t.fields[1];
-      t.fields.assign(irs::term_dict::OrdinalLimit(1) + 1, keyed);
-      for (size_t i = 0; i != t.fields.size(); ++i) {
-        t.fields[i].id = i + 1;
+      irs::ArenaAppender<irs::term_dict::FieldHead> fields{t.arena};
+      for (size_t i = 0; i != irs::term_dict::OrdinalLimit(1) + 1; ++i) {
+        fields.emplace_back(keyed).id = i + 1;
       }
+      t.fields = fields.Finish();
       t.ordinal_bytes = 1;
     },
     ERRCODE_INDEX_CORRUPTED);
@@ -2360,11 +2381,16 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     ERRCODE_INDEX_CORRUPTED);
   ASSERT_FALSE(terms.fields[0].levels.empty());
   {
-    auto copy = terms;
-    auto& levels = copy.fields[0].levels;
-    while (levels.size() <= irs::term_dict::kMaxRangeLevels) {
-      levels.push_back(levels.back());
+    auto copy = CopyTerms(terms);
+    auto& head = copy.fields[0];
+    irs::ArenaAppender<irs::term_dict::FieldHead> levels{copy.arena};
+    for (const auto& level : head.levels) {
+      levels.push_back(level);
     }
+    while (levels.size() <= irs::term_dict::kMaxRangeLevels) {
+      levels.push_back(head.levels.back());
+    }
+    head.levels = levels.Finish();
     duckdb::MemoryStream stream;
     duckdb::BinarySerializer serializer{stream};
     serializer.Begin();
@@ -2763,7 +2789,8 @@ TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   ASSERT_TRUE(Blocks(*reader).Small());
   const irs::RegexpAcceptor acceptor{
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
-  auto it = reader->iterator(acceptor, TestAlloc());
+  irs::OwnedArena arena;
+  auto* it = reader->iterator(acceptor, arena);
   size_t found = 0;
   while (it->next()) {
     ++found;
@@ -2787,8 +2814,8 @@ TEST_P(TermDictTest, walks_are_charged_to_their_account) {
     irs::ViewCast<irs::byte_type>(std::string_view{".*stand.*"})};
   const auto base = TrackedMemory();
   {
-    irs::LocalBudget budget;
-    auto it = reader->iterator(acceptor, irs::TrackedAllocator<>{budget});
+    irs::OwnedArena arena;
+    auto* it = reader->iterator(acceptor, arena);
     EXPECT_LT(base, TrackedMemory());
     size_t found = 0;
     while (it->next()) {
@@ -2798,9 +2825,8 @@ TEST_P(TermDictTest, walks_are_charged_to_their_account) {
   }
   EXPECT_EQ(base, TrackedMemory());
   irs::MemoryBudget session{0};
-  irs::LocalBudget budget{session};
-  EXPECT_THROW(reader->iterator(acceptor, irs::TrackedAllocator<>{budget}),
-               duckdb::OutOfMemoryException);
+  irs::OwnedArena arena{session};
+  EXPECT_THROW(reader->iterator(acceptor, arena), duckdb::OutOfMemoryException);
 }
 
 TEST_P(TermDictTest, acceptor_walks) {
@@ -2889,7 +2915,8 @@ TEST_P(TermDictTest, walks_stay_inside_their_field) {
     const auto description = irs::MakeParametricDescription(1, false);
     const irs::BasicLevenshteinAcceptor<false> acceptor{
       description, {}, next.min()};
-    auto it = walked.iterator(acceptor, TestAlloc());
+    irs::OwnedArena arena;
+    auto* it = walked.iterator(acceptor, arena);
     ASSERT_FALSE(it->next());
   }
 }
@@ -3106,7 +3133,8 @@ TEST_P(TermDictTest, infix_hits_refuse_corrupt_fsst_suffixes) {
     copy[end - 1 - bytes.data()] = FSST_ESC;
     irs::term_dict::BlockCursor cursor{impl.Fsst()};
     cursor.Open({copy.data(), copy.size()}, irs::term_dict::kNoEntry);
-    irs::term_dict::InfixFilter filter{infix, TestAlloc()};
+    irs::OwnedArena arena;
+    irs::term_dict::InfixFilter filter{infix, arena};
     ASSERT_SQL_ERROR(
       {
         cursor.Next();
@@ -3261,7 +3289,8 @@ TEST_P(TermDictTest, fuzzy_walks_match_coded_and_raw_blocks) {
               expected.emplace_back(entry.key);
             }
           }
-          auto it = reader->iterator(acceptor, TestAlloc());
+          irs::OwnedArena arena;
+          auto* it = reader->iterator(acceptor, arena);
           size_t i = 0;
           for (; it->next(); ++i) {
             ASSERT_LT(i, expected.size());
@@ -3310,7 +3339,8 @@ TEST_P(TermDictTest, walks_skip_blocks_missing_required_bytes) {
   }
   ASSERT_LT(4 * holding, impl.Blocks());
   size_t found = 0;
-  for (auto it = reader->iterator(rare, TestAlloc()); it->next();) {
+  irs::OwnedArena arena;
+  for (auto* it = reader->iterator(rare, arena); it->next();) {
     ++found;
   }
   ASSERT_EQ(80, found);
@@ -3325,7 +3355,7 @@ TEST_P(TermDictTest, walks_skip_blocks_missing_required_bytes) {
     }
   }
   ASSERT_FALSE(expected.empty());
-  auto it = reader->iterator(fuzzy, TestAlloc());
+  auto* it = reader->iterator(fuzzy, arena);
   size_t i = 0;
   for (; it->next(); ++i) {
     ASSERT_LT(i, expected.size());
@@ -3407,7 +3437,8 @@ TEST_P(TermDictTest, fuzzy_walks_over_random_keys_read_near_their_matches) {
       const auto expected = absl::c_count_if(entries, [&](const Entry& entry) {
         return acceptor.Matches(entry.key);
       });
-      auto it = reader->iterator(acceptor, TestAlloc());
+      irs::OwnedArena arena;
+      auto* it = reader->iterator(acceptor, arena);
       ptrdiff_t found = 0;
       for (; it->next(); ++found) {
         ASSERT_TRUE(acceptor.Matches(it->value()));
@@ -3460,8 +3491,9 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
 
   for (const std::string_view pattern : {"a{20}b.*", "a{40}q", "c{50}q.*"}) {
     SCOPED_TRACE(testing::Message("dead pattern ") << pattern);
-    auto it = reader->iterator(
-      irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)}, TestAlloc());
+    irs::OwnedArena arena;
+    auto* it = reader->iterator(
+      irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)}, arena);
     ASSERT_FALSE(it->next());
   }
 
@@ -3476,7 +3508,8 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
         expected.emplace_back(entry.key);
       }
     }
-    auto it = reader->iterator(acceptor, TestAlloc());
+    irs::OwnedArena arena;
+    auto* it = reader->iterator(acceptor, arena);
     size_t found = 0;
     for (; it->next(); ++found) {
       ASSERT_LT(found, expected.size());
@@ -3517,7 +3550,8 @@ TEST_P(TermDictTest, walks_match_short_and_edge_byte_terms) {
           expected.emplace_back(entry.key);
         }
       }
-      auto it = reader->iterator(acceptor, TestAlloc());
+      irs::OwnedArena arena;
+      auto* it = reader->iterator(acceptor, arena);
       size_t found = 0;
       for (; it->next(); ++found) {
         ASSERT_LT(found, expected.size());
@@ -3574,13 +3608,15 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
     const auto& entries = field.entries;
     std::vector<std::pair<irs::PostingMeta, std::vector<irs::doc_id_t>>> saved;
     {
-      auto it = reader->iterator();
+      irs::OwnedArena arena;
+      auto* it = reader->iterator(arena);
       for (size_t i = 0; it->next(); ++i) {
         saved.emplace_back(it->cookie(), docs_of(entries[i]));
       }
     }
     {
-      auto it = reader->iterator();
+      irs::OwnedArena arena;
+      auto* it = reader->iterator(arena);
       for (size_t i = 0; i < entries.size(); i += 7) {
         ASSERT_TRUE(it->seek(entries[i].key));
         saved.emplace_back(it->cookie(), docs_of(entries[i]));
@@ -3611,7 +3647,8 @@ TEST_P(TermDictTest, cookies_outlive_their_iterators) {
                          });
     }
     {
-      auto it = reader->iterator();
+      irs::OwnedArena arena;
+      auto* it = reader->iterator(arena);
       while (it->next()) {
       }
     }
@@ -3939,7 +3976,8 @@ struct Prefixed {
   std::vector<irs::bstring> terms;
   std::vector<uint32_t> blocks;
   irs::term_dict::Separators separators{TestAlloc()};
-  irs::term_dict::FieldHead head{TestAlloc()};
+  irs::term_dict::FieldHead head;
+  irs::OwnedArena keys;
   std::unique_ptr<irs::term_dict::DictIndex> index;
 };
 
@@ -3958,11 +3996,12 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
     if (i != 0 && block != out->blocks[i - 1]) {
       const irs::bytes_view prev = out->terms[i - 1];
       const irs::bytes_view first = out->terms[i];
-      out->separators.arena.append(key_prefix);
-      out->separators.arena.append(
-        first.substr(0, irs::CommonPrefixLength(prev, first) + 1));
-      out->separators.offsets.push_back(
-        static_cast<uint32_t>(out->separators.arena.size()));
+      const auto separator =
+        first.substr(0, irs::CommonPrefixLength(prev, first) + 1);
+      auto& arena = out->separators.arena;
+      arena.insert(arena.end(), key_prefix.begin(), key_prefix.end());
+      arena.insert(arena.end(), separator.begin(), separator.end());
+      out->separators.offsets.push_back(static_cast<uint32_t>(arena.size()));
     }
   }
   auto& head = out->head;
@@ -3972,14 +4011,15 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   head.max = irs::ViewCast<char>(irs::bytes_view{out->terms.back()});
   constexpr auto kAll = ~uint64_t{0};
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    head, key_prefix, out->blocks.back() + 1, out->separators,
+    head, key_prefix, out->blocks.back() + 1,
+    irs::term_dict::Slice(out->separators),
     irs::term_dict::DictSections{
       .trie = builder.Finish(),
       .held = {.words = {kAll, kAll, kAll, kAll}},
       .selected = irs::TrackedVector<irs::byte_type>{TestAlloc()},
       .masks = irs::TrackedVector<uint64_t>{TestAlloc()},
     },
-    TestAlloc());
+    out->keys, TestAlloc());
   return out;
 }
 
@@ -4262,7 +4302,7 @@ void AssertRoot(std::vector<irs::bstring> separators) {
                                            separators.end()};
   irs::term_dict::Separators owned{TestAlloc()};
   for (const auto separator : views) {
-    owned.arena.append(separator);
+    owned.arena.insert(owned.arena.end(), separator.begin(), separator.end());
     owned.offsets.push_back(static_cast<uint32_t>(owned.arena.size()));
   }
   const Root root{irs::term_dict::Slice(owned), TestAlloc()};
@@ -4517,8 +4557,9 @@ TEST(TermDictPrefixTrieTest, split_children_keep_their_own_terms) {
 }
 
 struct MaskedIndex {
-  irs::term_dict::FieldHead head{TestAlloc()};
+  irs::term_dict::FieldHead head;
   irs::term_dict::Separators separators{TestAlloc()};
+  irs::OwnedArena keys;
   std::unique_ptr<irs::term_dict::DictIndex> index;
 };
 
@@ -4533,9 +4574,9 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
     builder.Add(static_cast<uint32_t>(run.size()),
                 [&](uint32_t i) { return irs::bytes_view{run[i]}; });
     if (block != 0) {
-      out->separators.arena.append(run.front());
-      out->separators.offsets.push_back(
-        static_cast<uint32_t>(out->separators.arena.size()));
+      auto& arena = out->separators.arena;
+      arena.insert(arena.end(), run.front().begin(), run.front().end());
+      out->separators.offsets.push_back(static_cast<uint32_t>(arena.size()));
     }
     terms += run.size();
   }
@@ -4546,7 +4587,8 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   head.max = irs::ViewCast<char>(irs::bytes_view{blocks.back().back()});
   out->index = std::make_unique<irs::term_dict::DictIndex>(
     head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
-    out->separators, builder.Finish(), TestAlloc());
+    irs::term_dict::Slice(out->separators), builder.Finish(), out->keys,
+    TestAlloc());
   return out;
 }
 
@@ -4629,8 +4671,12 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
     written.Write(stream);
     const auto size = stream.GetPosition();
     stream.Rewind();
+    irs::OwnedArena keys;
     const irs::term_dict::DictIndex read{
-      dict->head, {}, written.Blocks(), dict->separators, stream, TestAlloc()};
+      dict->head,       {},
+      written.Blocks(), irs::term_dict::Slice(dict->separators),
+      stream,           keys,
+      TestAlloc()};
     ASSERT_EQ(size, stream.GetPosition());
     ASSERT_EQ(written.Trie().Nodes(), read.Trie().Nodes());
     ASSERT_EQ(written.Trie().Chain(), read.Trie().Chain());

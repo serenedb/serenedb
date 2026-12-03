@@ -77,9 +77,9 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
     for (const auto member : LayoutMembers(entry.layout)) {
       const DictRef dict{.layout = entry.layout, .member = member};
       if (!IsTermMember(member)) {
-        if (const auto& docs = _docs[entry.docs + DocIndex(member)];
+        if (const auto docs = _docs[entry.docs + DocIndex(member)].View();
             !docs.empty()) {
-          fw.WriteSlot(id, dict, {docs.data(), docs.size()});
+          fw.WriteSlot(id, dict, docs);
         }
         continue;
       }

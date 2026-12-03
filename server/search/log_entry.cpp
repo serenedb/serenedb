@@ -35,12 +35,13 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -96,7 +97,7 @@ void WriteStaged(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
                  const irs::compression::Compressed& staged) {
   if (irs::compression::IsPlain(staged)) {
     object.OnPropertyBegin(plain.field, plain.tag);
-    out.WriteData(staged.slots.get(), staged.frames.raw_bytes);
+    out.WriteData(staged.slots.data(), staged.frames.raw_bytes);
     object.OnPropertyEnd();
     return;
   }
@@ -213,16 +214,15 @@ void WriteChunks(duckdb::BinarySerializer& object, const LoggedRows& rows) {
 
 void PackBlobs(std::span<LoggedRows* const> runs,
                std::span<const PackJob> values, uint32_t frame_bytes,
-               irs::Parallel parallel) {
+               irs::TrackedAllocator<> alloc, irs::Parallel parallel) {
   SDB_IF_FAILURE("search_log_plain") { return; }
   const auto blobs = runs.size() + values.size();
   if (blobs == 0) {
     return;
   }
   std::deque<message::FrameStream> raws;
-  auto* allocator = &irs::DuckDBEngine::TrackingAllocator();
   for (size_t i = 0; i != blobs; ++i) {
-    auto& raw = raws.emplace_back(frame_bytes, allocator);
+    auto& raw = raws.emplace_back(frame_bytes, alloc);
     duckdb::BinarySerializer serializer{raw};
     if (i < runs.size()) {
       WriteChunks(serializer, *runs[i]);
@@ -237,7 +237,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     [&](size_t i, irs::compression::FrameVisitor visit) {
       raws[i].ForEachFrame(visit);
     },
-    parallel);
+    alloc, parallel);
   for (size_t i = 0; i != blobs; ++i) {
     if (!irs::compression::Pays(staged[i])) {
       irs::compression::KeepPlain(staged[i],
@@ -263,7 +263,7 @@ void WriteRows(duckdb::BinarySerializer& run, catalog::RecordBuffer& out,
                 [&](duckdb::BinarySerializer::List& columns, duckdb::idx_t c) {
                   columns.WriteElement<uint64_t>(rows.columns[c]);
                 });
-  if (rows.staged.slots.get()) {
+  if (!rows.staged.slots.empty()) {
     WriteStaged(run, out, {.field = 102, .tag = "chunks"},
                 {.field = 103, .tag = "packed_chunks"}, rows.staged);
     return;
@@ -331,14 +331,21 @@ class RowsReader {
       return;
     }
     const auto parallel = irs::On(_context);
-    std::vector<duckdb::AllocatedData> raw(_pending.size());
+    irs::OwnedArena arena;
+    auto* raw = arena.Allocate<std::span<irs::byte_type>>(_pending.size());
+    for (size_t i = 0; i != _pending.size(); ++i) {
+      const auto size = _pending[i].packed.frames.raw_bytes;
+      raw[i] = {arena.Allocate<irs::byte_type>(size), size};
+    }
     parallel(_pending.size(), [&](size_t i) {
-      raw[i] = irs::compression::Decompress(_pending[i].packed, parallel);
+      const auto& packed = _pending[i].packed;
+      irs::compression::Decompress(packed.frames, packed.stored, raw[i],
+                                   parallel);
     });
     for (size_t i = 0; i != _pending.size(); ++i) {
       const auto& run = _pending[i];
       auto row = run.first;
-      duckdb::MemoryStream stream{raw[i].get(), run.packed.frames.raw_bytes};
+      duckdb::MemoryStream stream{raw[i].data(), raw[i].size()};
       duckdb::BinaryDeserializer deserializer{stream};
       deserializer.ReadListInternal(
         [&](duckdb::BinaryDeserializer::List& chunks, duckdb::idx_t) {
@@ -347,7 +354,6 @@ class RowsReader {
       if (stream.GetPosition() != run.packed.frames.raw_bytes) {
         Corrupted("rows longer than their chunks");
       }
-      raw[i].Reset();
     }
     _pending.clear();
   }
@@ -474,8 +480,10 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
         }
         parallel(packed.size(), [&](size_t p) {
           const auto& column = packed[p];
-          auto raw = irs::compression::Decompress(column.packed, parallel);
-          duckdb::MemoryStream values{raw.get(),
+          irs::OwnedArena arena;
+          auto raw =
+            irs::compression::Decompress(column.packed, arena, parallel);
+          duckdb::MemoryStream values{raw.data(),
                                       column.packed.frames.raw_bytes};
           duckdb::BinaryDeserializer deserializer{values};
           deserializer.Begin();
@@ -490,22 +498,23 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
 
 }  // namespace
 
-void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel) {
+void PackRows(LoggedRows& rows, uint32_t frame_bytes,
+              irs::TrackedAllocator<> alloc, irs::Parallel parallel) {
   LoggedRows* const runs[] = {&rows};
-  PackBlobs(runs, {}, frame_bytes, parallel);
+  PackBlobs(runs, {}, frame_bytes, alloc, parallel);
 }
 
 void PackPatches(std::span<SegmentPatch> patches, uint32_t frame_bytes,
-                 irs::Parallel parallel) {
+                 irs::TrackedAllocator<> alloc, irs::Parallel parallel) {
   std::vector<PackJob> jobs;
   for (auto& patch : patches) {
     AddPackJobs(patch.fields, patch.staged, jobs);
   }
-  PackBlobs({}, jobs, frame_bytes, parallel);
+  PackBlobs({}, jobs, frame_bytes, alloc, parallel);
 }
 
 void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
-               irs::Parallel parallel) {
+               irs::TrackedAllocator<> alloc, irs::Parallel parallel) {
   std::vector<LoggedRows*> runs;
   runs.reserve(delta.rows.size());
   for (auto& rows : delta.rows) {
@@ -515,7 +524,7 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
   for (auto& changed : delta.segments) {
     AddPackJobs(changed.patches, changed.staged, jobs);
   }
-  PackBlobs(runs, jobs, frame_bytes, parallel);
+  PackBlobs(runs, jobs, frame_bytes, alloc, parallel);
 }
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,

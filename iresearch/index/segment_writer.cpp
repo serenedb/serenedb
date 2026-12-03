@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -198,15 +199,17 @@ WrittenSegment SegmentWriter::Seal() {
              !_kept.from);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
-  HotChunkStats stats;
+  HotChunkStats stats{TrackedAlloc()};
   auto columns = std::make_shared<const SegmentColumns>(
-    _directory->Db(), [&](TrackedAllocator<> alloc) {
-      std::vector<TrackedUniquePtr<ColumnReader>> readers;
-      for (auto& column : _col_writer->Snapshot(_docs, alloc)) {
-        readers.push_back(HotColumnReader::Make(
-          _directory->Db(), std::move(column), &stats, alloc));
+    _directory->Db(), [&](MemoryArena& arena) {
+      auto staged = _col_writer->Snapshot(_docs, arena);
+      const std::span<const ColumnReader*> readers{
+        arena.Allocate<const ColumnReader*>(staged.size()), staged.size()};
+      for (size_t i = 0; i != staged.size(); ++i) {
+        readers[i] = HotColumnReader::Make(_directory->Db(),
+                                           std::move(staged[i]), &stats, arena);
       }
-      return readers;
+      return std::span<const ColumnReader* const>{readers};
     });
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/false, TrackedAlloc()};

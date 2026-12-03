@@ -33,7 +33,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/fixed.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
@@ -140,8 +141,9 @@ class SegmentPatchBuilder {
     duckdb::LogicalType type;
   };
 
-  explicit SegmentPatchBuilder(std::vector<Column> columns)
-    : _columns{std::move(columns)} {}
+  explicit SegmentPatchBuilder(std::vector<Column> columns,
+                               irs::MemoryBudget& session)
+    : _columns{std::move(columns)}, _arena{session} {}
 
   void Add(uint64_t segment, std::span<const uint64_t> rows,
            absl::FunctionRef<duckdb::Vector(size_t column)> values);
@@ -151,11 +153,12 @@ class SegmentPatchBuilder {
  private:
   struct Segment {
     uint64_t segment = 0;
-    std::vector<irs::ColumnPatch::Builder> columns;
+    irs::containers::Fixed<irs::ColumnPatch::Builder> columns;
   };
 
   std::vector<Column> _columns;
-  std::vector<Segment> _segments;
+  irs::OwnedArena _arena;
+  irs::ArenaAppender<Segment*> _segments{_arena};
   size_t _last = 0;
 };
 
@@ -214,17 +217,20 @@ class LiveSegments {
   const std::shared_ptr<const StoreVersion>& State() const noexcept {
     return _state;
   }
-  const std::vector<Segment>& Segments() const noexcept { return _segments; }
+  std::span<const Segment> Segments() const noexcept { return _segments; }
   const Segment* Find(uint64_t id) const noexcept;
-  const irs::DocumentMask* Removed(uint64_t id) const noexcept {
-    const auto it = _removed.find(id);
-    return it == _removed.end() ? nullptr : &it->second;
-  }
+  const irs::DocumentMask* Removed(uint64_t id) const noexcept;
 
  private:
+  struct Removal {
+    uint64_t id = 0;
+    const irs::DocumentMask* docs = nullptr;
+  };
+
   std::shared_ptr<const StoreVersion> _state;
-  irs::containers::NodeHashMap<uint64_t, irs::DocumentMask> _removed;
-  std::vector<Segment> _segments;
+  irs::OwnedArena _arena;
+  std::span<Removal> _removed;
+  std::span<Segment> _segments;
 };
 
 std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,

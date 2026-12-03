@@ -24,10 +24,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/enums/compression_type.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
@@ -37,6 +35,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/json_leaf.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
@@ -276,9 +275,7 @@ class SearchSinkInsertBaseImpl {
   catalog::PkColumnKind _pk;
 
   irs::LocalBudget _budget;
-  duckdb::Allocator _allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{_budget});
-  duckdb::ArenaAllocator _json_strings{_allocator};
+  irs::OwnedArena _json_strings{irs::TrackedAllocator<>{_budget}};
   irs::JsonLeafReader _json_reader{_json_strings};
 
   class StoreAppender final : public irs::StoreSink {

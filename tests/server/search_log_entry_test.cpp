@@ -162,25 +162,26 @@ std::string Record(const StoreDelta& delta) {
   return record;
 }
 
-std::string PackedRecord(StoreDelta& delta) {
-  sdb::search::PackDelta(delta, kFrame, irs::Serial);
+std::string PackedRecord(StoreDelta& delta, irs::TrackedAllocator<> alloc) {
+  sdb::search::PackDelta(delta, kFrame, alloc, irs::Serial);
   return Record(delta);
 }
 
 TEST(SearchLogEntry, BlobsThatDoNotPayAreWrittenFromTheirStagedBytes) {
   for (const size_t rows : {size_t{1}, size_t{3}, size_t{600}}) {
+    irs::LocalBudget budget;
     const auto plain = Delta(kNoise, rows);
     auto staged = Delta(kNoise, rows);
-    const auto record = PackedRecord(staged);
+    const auto record = PackedRecord(staged, irs::TrackedAllocator<>{budget});
     const auto& chunks = staged.rows.front();
     EXPECT_FALSE(chunks.scan);
-    ASSERT_TRUE(chunks.staged.slots.get());
+    ASSERT_FALSE(chunks.staged.slots.empty());
     EXPECT_TRUE(irs::compression::IsPlain(chunks.staged));
     const auto& values = staged.segments.front().staged;
     ASSERT_EQ(values.size(), 2u);
     for (const auto& value : values) {
       ASSERT_TRUE(value);
-      ASSERT_TRUE(value->slots.get());
+      ASSERT_FALSE(value->slots.empty());
       EXPECT_TRUE(irs::compression::IsPlain(*value));
     }
     EXPECT_EQ(record, Record(plain)) << rows;
@@ -194,9 +195,10 @@ TEST(SearchLogEntry, BlobsThatDoNotPayAreWrittenFromTheirStagedBytes) {
 TEST(SearchLogEntry, BlobsThatPayArePacked) {
   constexpr size_t kRows = 250;
   constexpr size_t kRun = 60;
+  irs::LocalBudget budget;
   const auto plain = Delta(kRun, kRows);
   auto packed = Delta(kRun, kRows);
-  const auto record = PackedRecord(packed);
+  const auto record = PackedRecord(packed, irs::TrackedAllocator<>{budget});
   EXPECT_FALSE(packed.rows.front().scan);
   EXPECT_FALSE(irs::compression::IsPlain(packed.rows.front().staged));
   for (const auto& value : packed.segments.front().staged) {
@@ -208,8 +210,10 @@ TEST(SearchLogEntry, BlobsThatPayArePacked) {
 
 TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   std::mt19937_64 random{1};
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   auto rows = Rows(60, 250, random);
-  sdb::message::FrameStream raw{kFrame};
+  sdb::message::FrameStream raw{kFrame, alloc};
   {
     duckdb::BinarySerializer serializer{raw};
     serializer.OnListBegin(rows.chunks);
@@ -226,7 +230,8 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
                             irs::compression::kZstd1, kFrame, 1,
                             [&](size_t, irs::compression::FrameVisitor visit) {
                               raw.ForEachFrame(visit);
-                            })
+                            },
+                            alloc)
                             .front());
   rows.scan = nullptr;
   ASSERT_FALSE(irs::compression::IsPlain(rows.staged));
@@ -253,8 +258,10 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
 }
 
 TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
+  irs::LocalBudget budget;
   auto delta = Delta(60, 250);
-  sdb::search::PackDelta(delta, kFrame, irs::Serial);
+  sdb::search::PackDelta(delta, kFrame, irs::TrackedAllocator<>{budget},
+                         irs::Serial);
   ASSERT_FALSE(irs::compression::IsPlain(delta.rows.front().staged));
   for (const auto& value : delta.segments.front().staged) {
     ASSERT_FALSE(irs::compression::IsPlain(*value));
@@ -436,7 +443,9 @@ TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {
       for (size_t run = 0; run != 160; ++run) {
         const auto plain = Delta(run, rows, blobs);
         auto packed = Delta(run, rows, blobs);
-        EXPECT_LE(PackedRecord(packed).size(), Record(plain).size())
+        irs::LocalBudget budget;
+        EXPECT_LE(PackedRecord(packed, irs::TrackedAllocator<>{budget}).size(),
+                  Record(plain).size())
           << (blobs == Blobs::Rows ? "rows: " : "patches: ") << rows
           << " rows of " << run << " bytes";
       }

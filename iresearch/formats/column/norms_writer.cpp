@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/column/norms_writer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -70,9 +72,9 @@ SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker,
 
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
-  auto& writer = *_writers.emplace_back(MakeTrackedUnique<NormColumnWriter>(
-    _alloc, id, row_group_size,
-    [this]() -> duckdb::WriteStream& { return _out.Get(); }, _alloc));
+  auto& writer = *_writers.emplace_back(_arena.Make<NormColumnWriter>(
+    id, row_group_size, [this]() -> duckdb::WriteStream& { return _out.Get(); },
+    _arena));
   _by_id.emplace(id, &writer);
   return writer;
 }
@@ -92,24 +94,35 @@ NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
 }
 
 WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
-  WrittenNorms written;
-  written.specs.reserve(_writers.size());
-  for (auto& writer : _writers) {
+  WrittenNorms written{.arena = OwnedArena{_alloc}};
+  ArenaAppender<NormColumnSpec> specs{written.arena};
+  for (auto* writer : _writers.View()) {
     if (writer->RowCount() < rows) {
       writer->PadTo(rows);
     }
     writer->Finalize();
-    SDB_ASSERT(writer->Meta().row_count == rows);
-    if (!writer->Meta().regions.empty()) {
-      written.specs.push_back({.id = writer->Id(), .meta = writer->TakeMeta()});
+    const auto meta = writer->Meta();
+    SDB_ASSERT(meta.row_count == rows);
+    if (meta.regions.empty()) {
+      continue;
     }
+    const std::span<NormRegionMeta> regions{
+      written.arena.Allocate<NormRegionMeta>(meta.regions.size()),
+      meta.regions.size()};
+    absl::c_copy(meta.regions, regions.begin());
+    specs.push_back({
+      .id = writer->Id(),
+      .meta = {.row_count = meta.row_count, .regions = regions},
+    });
   }
+  written.specs = specs.Finish();
   if (!written.specs.empty()) {
     written.norms =
       SegmentNorms{_out.Opened() ? _out.Close() : nullptr, written.specs};
   }
-  _writers.clear();
+  _writers.Finish();
   _by_id.clear();
+  _arena.Rewind();
   return written;
 }
 

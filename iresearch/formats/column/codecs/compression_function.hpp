@@ -51,6 +51,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -217,18 +218,14 @@ struct ColumnDataCheckpointData {
   S& Get(Args&&... args) {
     auto& state = states[std::to_underlying(S::kId)];
     if (!state) {
-      auto created =
-        MakeTrackedUnique<S>(alloc, *this, std::forward<Args>(args)...);
-      SDB_ASSERT(static_cast<void*>(static_cast<State*>(created.get())) ==
-                 static_cast<void*>(created.get()));
-      state = std::move(created);
+      state = arena.Make<State, S>(*this, std::forward<Args>(args)...);
     }
     return static_cast<S&>(*state);
   }
 
   template<typename S>
   S* Find() noexcept {
-    return static_cast<S*>(states[std::to_underlying(S::kId)].get());
+    return static_cast<S*>(states[std::to_underlying(S::kId)]);
   }
 
   const duckdb::LogicalType& type;
@@ -241,7 +238,8 @@ struct ColumnDataCheckpointData {
   bool contested = false;
   uint8_t option = 0;
   WriteRows rows;
-  std::array<TrackedUniquePtr<State>, magic_enum::enum_count<StateId>()> states;
+  std::array<State*, magic_enum::enum_count<StateId>()> states{};
+  OwnedArena arena{alloc};
 };
 
 inline double ScoreOfBytes(uint64_t bytes,

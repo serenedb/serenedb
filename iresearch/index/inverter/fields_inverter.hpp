@@ -38,11 +38,11 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -761,7 +761,7 @@ struct TermMember {
 };
 
 using TermMembers = TrackedVector<TermMember>;
-using DocMembers = TrackedVector<TrackedVector<doc_id_t>>;
+using DocMembers = TrackedVector<ArenaAppender<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -815,19 +815,18 @@ class MemberDocs {
   }
 
   std::span<const doc_id_t> Of(DictMember member) const noexcept {
-    const auto& docs = Docs(member);
-    return {docs.data(), docs.size()};
+    return Docs(member).View();
   }
 
  private:
-  static void PushTo(TrackedVector<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(ArenaAppender<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  TrackedVector<doc_id_t>& Docs(DictMember member) const noexcept {
+  ArenaAppender<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -900,7 +899,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = TrackedVector<doc_id_t>{docs.get_allocator()};
+      docs = ArenaAppender<doc_id_t>{_arena};
     }
     _fields.clear();
     _arena.Rewind();
@@ -927,9 +926,7 @@ class FieldsInverter : util::Noncopyable {
         _fields_map.erase(it);
       };
       _terms.resize(entry.terms + kTermMembers);
-      for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back(_docs.get_allocator());
-      }
+      _docs.resize(entry.docs + kDocMembers, ArenaAppender<doc_id_t>{_arena});
       std::move(undo).Cancel();
       it->second = entry;
     }
@@ -942,9 +939,6 @@ class FieldsInverter : util::Noncopyable {
     size_t size = _fields.size() * sizeof(FieldsMap::value_type);
     for (const auto* field : _fields) {
       size += field->Memory();
-    }
-    for (const auto& docs : _docs) {
-      size += docs.capacity() * sizeof(doc_id_t);
     }
     return size;
   }

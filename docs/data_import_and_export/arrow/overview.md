@@ -56,6 +56,7 @@ Arrow IPC is the binary format of [Apache Arrow](https://arrow.apache.org/) for 
 | `filename`          | Whether to add a `filename` column with the file each row comes from.                                                                    | `BOOL` | `false`         |
 | `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../partitioning/hive_partitioning.md).                                        | `BOOL` | (auto-detected) |
 | `union_by_name`     | Whether to [unify the columns](../multiple_files/combining_schemas.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
+| `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
 Read two files with different columns, matching the columns by name:
 

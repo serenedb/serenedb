@@ -109,6 +109,7 @@ There are a number of options exposed that can be passed to the `read_parquet` f
 | `hive_partitioning` | Whether or not to interpret the path as a [Hive partitioned path](../partitioning/hive_partitioning.md).                                                                                               | `BOOL`   | (auto-detected) |
 | `union_by_name`     | Whether the columns of multiple schemas should be [unified by name](../multiple_files/combining_schemas.md), rather than by position.                                                                  | `BOOL`   | `false`         |
 | `schema`            | Allows you to read a Parquet file as if it has the supplied schema. Field IDs are required.                                                                                                            | `MAP`    | `NULL`          |
+| `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
 ## Using the `schema` Parameter
 

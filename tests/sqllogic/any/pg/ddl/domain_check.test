@@ -428,3 +428,21 @@ SELECT id, v, n FROM t_mrg ORDER BY id;
 ----
 id	v	n
 1	1	1
+
+# The elements of the arrays of a chunk can outnumber a vector; they are checked a vector at a time, and a violation
+# in a later vector is found too.
+
+statement ok
+CREATE TABLE t_elems (a dom_pos[]);
+
+statement ok
+INSERT INTO t_elems SELECT ARRAY[i, i + 1] FROM generate_series(1, 2000) g(i);
+
+statement error db error: ERROR: value for domain dom_pos violates check constraint "dom_pos_check"
+INSERT INTO t_elems SELECT ARRAY[1, CASE WHEN i = 1500 THEN -1 ELSE 1 END] FROM generate_series(1, 2000) g(i);
+
+query
+SELECT count(*) AS c, sum(a[2]) AS s FROM t_elems;
+----
+c	s
+2000	2003000

@@ -33,10 +33,10 @@ using Options = TextTokenizer::Options;
 
 template<Options::Separate S>
 class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
-                                  public TextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : TypedTokenizer<UnicodeAnalyzerImpl>{ResolveTraits(opts)},
+    : TypedTokenizer<UnicodeAnalyzerImpl>{TextTokenizer::ResolveTraits(opts)},
       _convert{opts.convert},
       _accept{opts.accept} {}
 

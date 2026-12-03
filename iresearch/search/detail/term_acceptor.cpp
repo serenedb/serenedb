@@ -185,12 +185,12 @@ class FuzzySource final : public TermAcceptorSource {
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
     const auto& dfa =
-      _dfa.Get([this]() -> std::shared_ptr<const FuzzyConjunction> {
+      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
         if (!_acceptor->LowerBound().empty()) {
           return nullptr;
         }
         return _acceptor->Visit([&]<typename A>(const A& typed)
-                                  -> std::shared_ptr<const FuzzyConjunction> {
+                                  -> std::unique_ptr<const FuzzyConjunction> {
           return FuzzyConjunctionOf<A>::Make(
             std::shared_ptr<const A>{_acceptor, &typed});
         });
@@ -220,7 +220,7 @@ class FuzzySource final : public TermAcceptorSource {
   }
 
   std::shared_ptr<const Acceptor> _acceptor;
-  Lazy<std::shared_ptr<const FuzzyConjunction>> _dfa;
+  Lazy<std::unique_ptr<const FuzzyConjunction>> _dfa;
 };
 
 class BothPredicate final : public TermPredicate {

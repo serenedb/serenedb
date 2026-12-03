@@ -583,15 +583,14 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
 
 }  // namespace
 
-HnswQuery::HnswQuery(const SegmentView& segment,
-                     std::shared_ptr<const HnswData> data,
+HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
                      const VectorFilterOptions& opts, uint32_t record_size,
                      HnswSearchLimits limits, score_t boost,
                      QueryBuilder::ptr&& inner, QueryBuilder::ptr&& index_part,
                      AnnQueryCache* cache)
   : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
-    _data{std::move(data)},
+    _data{&data},
     _cache{cache},
     _inner{std::move(inner)},
     _index_part{std::move(index_part)},

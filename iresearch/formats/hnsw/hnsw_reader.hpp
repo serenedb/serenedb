@@ -75,7 +75,7 @@ class HnswIndex final {
                              std::span<const float> query,
                              VectorMetric metric) const;
 
-  std::shared_ptr<const HnswData> Load(Parallel parallel) const;
+  const HnswData& Load(Parallel parallel) const;
 
   const HnswHeader& Header() const noexcept { return _meta.header; }
 
@@ -90,7 +90,7 @@ class HnswIndex final {
   field_id _field;
   HnswBases& _bases;
   const duckdb::InputFile& _file;
-  Lazy<std::shared_ptr<const HnswData>> _data;
+  Lazy<HnswData> _data;
 };
 
 }  // namespace irs

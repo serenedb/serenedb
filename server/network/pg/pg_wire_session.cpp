@@ -507,6 +507,9 @@ bool PgWireSession<Kind>::SetupConnection() {
     duckdb::Identifier setting{name};
     duckdb::Value value;
     if (_conn->context->TryGetCurrentSetting(setting, value)) {
+      if (const auto option = duckdb::DBConfig::GetOptionByName(setting)) {
+        setting = duckdb::Identifier{option->name};
+      }
       client_config.session_defaults.insert_or_assign(std::move(setting),
                                                       std::move(value));
     }

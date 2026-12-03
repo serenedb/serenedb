@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-CREATE TABLE sfd_rows (id BIGINT, body TEXT);
+CREATE TABLE sfd_rows (id BIGINT, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -24,7 +24,7 @@ seg	1
 
 
 statement ok
-CREATE TABLE sfd_tags (id BIGINT, tag TEXT);
+CREATE TABLE sfd_tags (id BIGINT, tag TEXT) WITH (compaction_interval = 0);
 
 
 statement ok

@@ -111,14 +111,12 @@ struct EndpointRef {
   bool operator==(const EndpointRef&) const = default;
 };
 
-std::optional<duckdb::Value> FoldArgument(duckdb::ClientContext& context,
-                                          duckdb::Expression& expr,
-                                          std::string_view fn,
-                                          std::string_view arg);
+std::optional<duckdb::Value> FoldArgument(
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
+  std::string_view fn, std::string_view arg);
 
-std::optional<std::string> FoldString(duckdb::ClientContext& context,
-                                      duckdb::Expression& expr,
-                                      std::string_view fn,
+std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
+                                      duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg);
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref);

@@ -532,6 +532,7 @@ void InitCatalog(const CatalogStart& start) {
   if (!layout.InMemory()) {
     BeginStorageWork();
     opened = OpenServer(fs, layout, start);
+    AdoptIdentity(opened.identity, layout, opened.created);
   }
   auto conn = irs::DuckDBEngine::Instance().CreateConnection();
   auto& context = *conn->context;
@@ -561,7 +562,6 @@ void InitCatalog(const CatalogStart& start) {
     transactions.SetReplaying(false);
     initialized = replayed.snapshot;
     clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
-    AdoptIdentity(opened.identity, layout, opened.created);
     try {
       Pins::Get().Load(fs, layout.BackupsDir());
     } catch (const std::exception& e) {

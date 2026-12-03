@@ -577,6 +577,12 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
     conn.run_ok("DROP TABLE untyped_scale")
 
 
+def test_an_untyped_token_list_parameter_is_text(conn):
+    assert all_fields(_run_with(
+        conn, "SELECT filter_tokens($1, lambda x: length(x) > 1)",
+        (b"{a,bb}",))) == [b"{bb}"]
+
+
 def test_empty_query_extended(conn):
     conn.parse("", "")
     conn.bind("", "")

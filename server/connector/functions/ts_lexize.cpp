@@ -231,6 +231,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   if (!input.TryGetConstant(0)) {
     fn.SetFallible();
   }
+  fn.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
   auto bind = duckdb::make_uniq<TsLexizeBindData>();
   bind->db_id = ConnectionContext::Get(context).GetDatabaseId();
   return bind;
@@ -246,6 +247,7 @@ duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
     dynamic_fn,
     bind,
   };
+  f.SetDeserializeCallback(DeserializeLexize);
   f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   return f;
 }

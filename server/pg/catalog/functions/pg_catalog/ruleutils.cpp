@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <algorithm>
 #include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
@@ -323,13 +322,6 @@ std::string IndexAttribute(const duckdb::ParsedExpression& expression) {
   return absl::StrCat("(", text, ")");
 }
 
-std::string OpclassName(std::string_view opclass) {
-  return absl::StrJoin(absl::StrSplit(opclass, '.'), ".",
-                       [](std::string* out, std::string_view part) {
-                         out->append(QuoteIdentifier(part));
-                       });
-}
-
 IndexShape ShapeOf(const Session& session,
                    const duckdb::IndexCatalogEntry& index) {
   IndexShape shape{
@@ -360,7 +352,7 @@ IndexShape ShapeOf(const Session& session,
     element.definition = element.attribute;
     if (!opclass.empty() && opclass != catalog::kPlainKind &&
         (!included || has_options)) {
-      absl::StrAppend(&element.definition, " ", OpclassName(opclass));
+      absl::StrAppend(&element.definition, " ", opclass);
     }
     if (has_options) {
       absl::StrAppend(&element.definition, " (", Options(*options), ")");

@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+CREATE TABLE ccut_src (s VARCHAR);
+
+statement ok
+INSERT INTO ccut_src VALUES ('2024-01-02 10:00:00+00'), ('2024-01-02 10:00:00+999'), ('not a time');
+
+statement count 3
+COPY (SELECT s FROM ccut_src ORDER BY s) TO '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
+
+statement ok
+CREATE TABLE ccut_tstz (ts TIMESTAMPTZ);
+
+statement error
+COPY ccut_tstz FROM '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
+----
+db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIMESTAMP WITH TIME ZONE'<slt:ignore>
+
+
+query
+SELECT count(*) AS n FROM ccut_tstz;
+----
+n
+0
+
+statement ok
+CREATE TABLE ccut_ttz (t TIMETZ);
+
+statement error
+COPY ccut_ttz FROM '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
+----
+db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIME WITH TIME ZONE'<slt:ignore>
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv', columns = {'ts': 'TIMESTAMPTZ'}, header = false);
+----
+db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIMESTAMP WITH TIME ZONE'<slt:ignore>
+
+
+query
+SELECT count(*) AS n, count(ts) AS read FROM read_csv('${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv', columns = {'ts': 'TIMESTAMPTZ'}, header = false, ignore_errors = true);
+----
+n	read
+1	1

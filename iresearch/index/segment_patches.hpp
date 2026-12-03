@@ -48,6 +48,8 @@ class SegmentPatches {
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   doc_id_t Docs() const noexcept { return _docs; }
 
+  std::shared_ptr<const SegmentPatches> Unbound() const;
+
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
   }
@@ -59,6 +61,9 @@ class SegmentPatches {
 
  private:
   struct Overlay {
+#ifdef SDB_DEV
+    const Segment* segment = nullptr;
+#endif
     std::vector<std::unique_ptr<const ColumnReader>> patched;
     std::vector<const ColumnReader*> columns;
     containers::FlatHashMap<field_id, const ColumnReader*> by_field;

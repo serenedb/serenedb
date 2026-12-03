@@ -126,7 +126,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_stats_ext | 🟡 | Displays extended planner statistics. |
 | pg_stats_ext_exprs | 🟡 | Shows extended planner statistics for expressions. |
 | pg_tables | 🟢 | Lists tables. |
-| pg_timezone_abbrevs | 🟡 | Displays time zone abbreviations. |
+| pg_timezone_abbrevs | 🟢 | Lists the time zone abbreviations date and time input accepts, with the offset each stands for at the start of the transaction. The abbreviations of the session's own time zone are not added. |
 | pg_timezone_names | 🟢 | Lists time zone names. |
 | pg_user | 🟢 | Shows database users. |
 | pg_user_mappings | 🟡 | Displays user mappings. |

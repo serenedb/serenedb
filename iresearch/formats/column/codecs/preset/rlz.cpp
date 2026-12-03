@@ -106,6 +106,17 @@ size_t MatchLength(const uint8_t* a, const uint8_t* b, size_t limit) noexcept {
   return limit;
 }
 
+uint32_t GramHash(const uint8_t* p, unsigned k, unsigned bits) noexcept {
+  constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+  if (k <= 8) {
+    return static_cast<uint32_t>(((Load64(p) << (64 - 8 * k)) * kMul) >>
+                                 (64 - bits));
+  }
+  const auto high = Load64(p + 8) << (128 - 8 * k);
+  return static_cast<uint32_t>(
+    ((Load64(p) * kMul) ^ (high * 0xC2B2AE3D27D4EB4FULL)) >> (64 - bits));
+}
+
 class Matcher {
  public:
   void Init(unsigned k, unsigned chain, size_t capacity) {
@@ -165,14 +176,7 @@ class Matcher {
 
  private:
   uint32_t Hash(const uint8_t* p) const noexcept {
-    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
-    if (_k <= 8) {
-      return static_cast<uint32_t>(((Load64(p) << (64 - 8 * _k)) * kMul) >>
-                                   (64 - _bits));
-    }
-    const auto high = Load64(p + 8) << (128 - 8 * _k);
-    return static_cast<uint32_t>(
-      ((Load64(p) * kMul) ^ (high * 0xC2B2AE3D27D4EB4FULL)) >> (64 - _bits));
+    return GramHash(p, _k, _bits);
   }
 
   const uint8_t* _data = nullptr;
@@ -182,6 +186,73 @@ class Matcher {
   unsigned _bits = 10;
   std::vector<uint32_t> _head;
   std::vector<uint32_t> _next;
+};
+
+class Index {
+ public:
+  void Build(const uint8_t* data, size_t size, unsigned k, unsigned chain) {
+    _data = data;
+    _size = size;
+    _k = k;
+    _chain = chain;
+    _bits = std::clamp<unsigned>(std::bit_width(size), 10, 22);
+    const auto positions = size >= k ? size - k + 1 : 0;
+    _start.assign((size_t{1} << _bits) + 1, 0);
+    for (size_t p = 0; p < positions; ++p) {
+      ++_start[GramHash(data + p, _k, _bits) + 1];
+    }
+    for (size_t h = 1; h < _start.size(); ++h) {
+      _start[h] += _start[h - 1];
+    }
+    std::vector<uint32_t> fill(_start.begin(), _start.end() - 1);
+    _positions.resize(positions);
+    _firsts.resize(positions);
+    for (size_t p = 0; p < positions; ++p) {
+      const auto at = fill[GramHash(data + p, _k, _bits)]++;
+      _positions[at] = static_cast<uint32_t>(p);
+      _firsts[at] = data[p];
+    }
+  }
+
+  unsigned K() const noexcept { return _k; }
+
+  template<typename Visit>
+  size_t Find(const uint8_t* target, size_t avail, Visit&& visit) const {
+    if (avail < _k) {
+      return 0;
+    }
+    size_t best = 0;
+    const auto h = GramHash(target, _k, _bits);
+    const auto from = _start[h];
+    const auto to = std::min<uint32_t>(_start[h + 1], from + _chain);
+    for (auto i = from; i < to; ++i) {
+      if (_firsts[i] != target[0]) {
+        continue;
+      }
+      const auto p = _positions[i];
+      const auto len =
+        MatchLength(_data + p, target, std::min<size_t>(avail, _size - p));
+      if (len < _k) {
+        continue;
+      }
+      visit(p, len);
+      best = std::max(best, len);
+      if (len >= kNice || len == avail) {
+        break;
+      }
+    }
+    return best;
+  }
+
+ private:
+  const uint8_t* _data = nullptr;
+  size_t _size = 0;
+  unsigned _k = 5;
+  unsigned _chain = 32;
+  unsigned _bits = 10;
+  std::vector<uint32_t> _start;
+  std::vector<uint32_t> _positions;
+  std::vector<uint8_t> _firsts;
 };
 
 struct Pick {
@@ -204,7 +275,7 @@ unsigned MinMatch(const RlzParams& params) noexcept {
   return std::clamp<unsigned>(params.min_match, 4, 8);
 }
 
-std::vector<Matcher> Levels(const RlzParams& params, std::string_view ref) {
+std::vector<Index> Levels(const RlzParams& params, std::string_view ref) {
   std::vector<unsigned> ks;
   if (params.deep) {
     ks = {16, 8};
@@ -212,14 +283,10 @@ std::vector<Matcher> Levels(const RlzParams& params, std::string_view ref) {
   if (ks.empty() || ks.back() != MinMatch(params)) {
     ks.push_back(MinMatch(params));
   }
-  std::vector<Matcher> levels(ks.size());
+  std::vector<Index> levels(ks.size());
   for (size_t level = 0; level < ks.size(); ++level) {
-    auto& m = levels[level];
-    m.Init(ks[level], params.chain, ref.size());
-    m.Bind(reinterpret_cast<const uint8_t*>(ref.data()), ref.size());
-    for (auto pos = m.Positions(); pos != 0; --pos) {
-      m.Insert(pos - 1);
-    }
+    levels[level].Build(reinterpret_cast<const uint8_t*>(ref.data()),
+                        ref.size(), ks[level], params.chain);
   }
   return levels;
 }
@@ -335,7 +402,7 @@ void Calibrate(Prices& p, const Streams& s, uint64_t ref_size, uint64_t far,
 class Parser {
  public:
   Parser(const RlzParams& params, std::string_view ref,
-         std::span<const Matcher> levels, size_t capacity, const Prices& prices,
+         std::span<const Index> levels, size_t capacity, const Prices& prices,
          bool self)
     : _ref{reinterpret_cast<const uint8_t*>(ref.data())},
       _ref_size{ref.size()},
@@ -640,7 +707,7 @@ class Parser {
 
   const uint8_t* _ref;
   size_t _ref_size;
-  std::span<const Matcher> _refs;
+  std::span<const Index> _refs;
   const Prices& _prices;
   uint64_t _near;
   uint64_t _far;
@@ -823,8 +890,8 @@ void PutInts(std::span<const uint64_t> v, bool entropy, uint32_t page,
   out += huf.size() <= fse.size() ? huf : fse;
 }
 
-void PutLiterals(std::string_view bytes, bool entropy, uint32_t page,
-                 bool raw, std::string& out) {
+void PutLiterals(std::string_view bytes, bool entropy, uint32_t page, bool raw,
+                 std::string& out) {
   const std::span<const uint8_t> b{
     reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()};
   if (raw) {
@@ -891,8 +958,8 @@ const uint8_t* ReadStreams(const uint8_t* p, Section& s, bool bytes = true) {
   p += DecodeLeaf(p, std::span{s.offs}.first(s.matches));
   if (bytes) {
     s.bytes.resize(s.literals + kSlack);
-    p += DecodeBytes(p,
-                     {reinterpret_cast<uint8_t*>(s.bytes.data()), s.literals});
+    p +=
+      DecodeBytes(p, {reinterpret_cast<uint8_t*>(s.bytes.data()), s.literals});
   }
   return p;
 }
@@ -971,7 +1038,7 @@ struct RlzIndex {
   unsigned k = 0;
   unsigned chain = 0;
   bool deep = false;
-  std::vector<Matcher> levels;
+  std::vector<Index> levels;
 };
 
 RlzReference BuildRlzReference(std::span<const std::string_view> sample,
@@ -1093,8 +1160,8 @@ std::string EncodeRlz(std::span<const std::string_view> values,
   auto prices = ModelPrices(values, ref_size, longest, far, ref._hot);
   Parser parser{params,
                 ref.Bytes(),
-                ref_size == 0 ? std::span<const Matcher>{}
-                              : std::span<const Matcher>{index->levels},
+                ref_size == 0 ? std::span<const Index>{}
+                              : std::span<const Index>{index->levels},
                 longest,
                 prices,
                 params.self};
@@ -1143,7 +1210,8 @@ std::string EncodeRlz(std::span<const std::string_view> values,
     strings.reserve(values.size());
     uint64_t pos = 0;
     for (const auto n : literal_sizes) {
-      strings.emplace_back(streams.bytes.data() + pos, static_cast<uint32_t>(n));
+      strings.emplace_back(streams.bytes.data() + pos,
+                           static_cast<uint32_t>(n));
       pos += n;
     }
     std::vector<uint16_t> codes(streams.bytes.size() + 1);
@@ -1170,8 +1238,8 @@ std::string EncodeRlz(std::span<const std::string_view> values,
     packed.append(8, '\0');
     PutVarint(out, packed.size());
     out += packed;
-    EncodeLeaf(Leaf::Bitpack, std::vector<uint64_t>{counts.begin(), counts.end()},
-               out);
+    EncodeLeaf(Leaf::Bitpack,
+               std::vector<uint64_t>{counts.begin(), counts.end()}, out);
     sizes.bytes = out.size() - at;
   }
   const auto index_at = out.size();
@@ -1371,8 +1439,7 @@ void RlzReader::DecodeAll(std::string& bytes, std::vector<uint64_t>& offsets) {
   s.literals = _literals;
   ReadStreams(_lits_in, s, !_tokens);
   if (_tokens) {
-    s.bytes.resize(s.literals + kSlack +
-                   irs::codecs::text::onpair::kMaxToken);
+    s.bytes.resize(s.literals + kSlack + irs::codecs::text::onpair::kMaxToken);
     const std::array<uint64_t, 2> ends{0, _token_count};
     std::array<uint64_t, 2> decoded;
     _table->DecodeEntries(_token_data, ends, s.bytes.data(), decoded.data());
@@ -1412,8 +1479,9 @@ void RlzReader::DecodeAll(std::string& bytes, std::vector<uint64_t>& offsets) {
         const auto len = *lens++ + _min;
         const auto latent = *offs++;
         const auto addr =
-          latent >= _far ? latent - _far
-                         : prev_end + ll + static_cast<uint64_t>(UnZigZag(latent));
+          latent >= _far
+            ? latent - _far
+            : prev_end + ll + static_cast<uint64_t>(UnZigZag(latent));
         if (addr < _ref_size) {
           if (len > _ref_size - addr) {
             throw std::runtime_error{"rlz: copy past the reference"};

@@ -9,3 +9,9 @@ SELECT ['00000000-0000-0000-0000-000000000001'::UUID] AS u;
 ----
 u
 {00000000-0000-0000-0000-000000000001}
+
+query TTTTT
+SELECT ['a', '', 'NULL', 'null', 'NuLl', 'a b', 'q"x', 'b\s', '{x}', 'c,d', NULL, 'plain', 'é']::TEXT[] AS a, []::TEXT[] AS e, [NULL]::TEXT[] AS n, NULL::TEXT[] AS z, ['x']::VARCHAR[] AS v;
+----
+a	e	n	z	v
+{a,"","NULL","null","NuLl","a b","q\\"x","b\\\\s","{x}","c,d",NULL,plain,é}	{}	{NULL}	NULL	{x}

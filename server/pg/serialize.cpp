@@ -3934,6 +3934,23 @@ bool NullLooksLikeValue(std::string_view null_text, std::string_view alphabet) {
 }  // namespace
 namespace {
 
+bool IsPlainString(const duckdb::LogicalType& type) {
+  return type.IsJSONType() ||
+         (!type.HasAlias() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
+                               type.id() == duckdb::LogicalTypeId::CHAR));
+}
+
+const duckdb::ByteSet& ArraySpecials() {
+  static const duckdb::ByteSet kSpecials = [] {
+    duckdb::ByteSet specials;
+    for (const char c : std::string_view{"{}\",\\ \t\n\r\v\f"}) {
+      specials.Add(c);
+    }
+    return specials;
+  }();
+  return kSpecials;
+}
+
 bool ArrayElementsNeedNoQuotes(const duckdb::LogicalType& type,
                                const SerializationContext& context) {
   const bool floating = type.id() == duckdb::LogicalTypeId::FLOAT ||
@@ -4016,15 +4033,13 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
     }
     if (value_text == ValueText::None && format == VarFormat::Text &&
         type.id() == duckdb::LogicalTypeId::LIST && !type.HasAlias() &&
-        ArrayElementsNeedNoQuotes(duckdb::ListType::GetChildType(type),
-                                  context)) {
+        (IsPlainString(duckdb::ListType::GetChildType(type)) ||
+         ArrayElementsNeedNoQuotes(duckdb::ListType::GetChildType(type),
+                                   context))) {
       value_text = ValueText::List;
     }
-    const bool string =
-      type.IsJSONType() ||
-      (!type.HasAlias() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
-                            type.id() == duckdb::LogicalTypeId::CHAR));
-    if (string && context.csv_quote != '\0' && EscapesNothing(context)) {
+    if (IsPlainString(type) && context.csv_quote != '\0' &&
+        EscapesNothing(context)) {
       if (format == VarFormat::CopyCsv) {
         value_text = ValueText::CsvString;
       } else if (format == VarFormat::CopyCsvQuoted) {
@@ -4146,10 +4161,20 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
     auto& text = _text[column];
     if (_value_text[column] == ValueText::List) {
       auto& list = decoded[column];
-      const auto child = _values[column].Bind<duckdb::TextForm::Postgres>(
-        duckdb::ListType::GetChildType(chunk.data[column].GetType()),
-        list.children[0].unified,
-        {.null_text = "NULL", .zone = context.tz_zone.get()});
+      const auto& child_type =
+        duckdb::ListType::GetChildType(chunk.data[column].GetType());
+      const auto child =
+        IsPlainString(child_type)
+          ? _csv_strings[column].Bind({.quote = '"',
+                                       .escape = '\\',
+                                       .null_str = "NULL",
+                                       .specials = &ArraySpecials(),
+                                       .empty = true,
+                                       .null_any_case = true},
+                                      list.children[0].unified)
+          : _values[column].Bind<duckdb::TextForm::Postgres>(
+              child_type, list.children[0].unified,
+              {.null_text = "NULL", .zone = context.tz_zone.get()});
       _framed[column] = {
         .inner = _lists[column].Bind(list.unified, child, {"{", "}", ",", ""}),
         .rows = &list.unified};

@@ -66,7 +66,8 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
   ByPrefix() noexcept { SetScorer(&DefaultConstScore()); }
 
   static void visit(const SegmentView& segment, const TermReader& reader,
-                    const ByPrefixOptions& options, FilterVisitor& visitor);
+                    const ByPrefixOptions& options, FilterVisitor& visitor,
+                    MemoryArena& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -81,7 +82,8 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator* CompileTermIterator(const TermReader& reader,
+                                    MemoryArena& arena) const final;
 };
 
 class ByPrefixes;
@@ -118,7 +120,8 @@ class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator* CompileTermIterator(const TermReader& reader,
+                                    MemoryArena& arena) const final;
 };
 
 }  // namespace irs

@@ -64,21 +64,20 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
 QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
                        const std::shared_ptr<const re2::RE2>& matcher,
-                       field_id store_field_id, QueryBuilder::ptr&& approx) {
+                       field_id store_field_id, QueryBuilder::ptr approx) {
   if (!approx || QueryBuilder::IsEmpty(*approx)) {
     return QueryBuilder::Empty();
   }
   if (!matcher || !field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(approx), boost);
+    auto* query = ctx.memory.Make<ApproxQuery>(segment, approx, boost);
     query->SetStats(ctx.Record());
     return query;
   }
   if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<WildcardNGramQuery>(
-    ctx.memory, segment, matcher, std::move(approx), store_field_id, boost);
+  auto* query = ctx.memory.Make<WildcardNGramQuery>(segment, matcher, approx,
+                                                    store_field_id, boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -216,9 +215,8 @@ class GramQueryPreparer {
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment,         _ctx.memory,         min_should_match,
-      _sub_ctx.boost,   ScoreMergeType::Sum, nullptr,
-      _ctx.needs_terms,
+      _ctx.memory,         _segment, min_should_match, _sub_ctx.boost,
+      ScoreMergeType::Sum, nullptr,  _ctx.needs_terms,
     };
   }
 
@@ -250,7 +248,7 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
@@ -259,10 +257,10 @@ QueryBuilder::ptr ByWildcardNGram::PrepareSegment(
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
   sub_ctx.collector = nullptr;
-  auto approx =
+  const auto approx =
     GramQueryPreparer{*this, segment, ctx, sub_ctx}.Prepare(opts.query);
   return Wrap(segment, ctx, sub_ctx.boost, opts.matcher, opts.store_field_id,
-              std::move(approx));
+              approx);
 }
 
 ByWildcardNGramOptions::ByWildcardNGramOptions(
@@ -297,8 +295,9 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
       {},
     });
   }
-  ValueAnalyzer value_analyzer;
-  ValueTokens tokens;
+  LocalBudget budget;
+  ValueAnalyzer value_analyzer{TrackedAllocator<>{budget}};
+  ValueTokens tokens{TrackedAllocator<>{budget}};
   const bool decided =
     SplitLiterals(query, byte_ngram ? *byte_ngram : ngram, value_analyzer,
                   tokens, has_pos, bytes, grams) &&

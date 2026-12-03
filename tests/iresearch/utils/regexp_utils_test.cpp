@@ -18,10 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <re2/re2.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <duckdb/common/exception.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
@@ -1980,6 +1984,68 @@ TEST_F(RegexpUtilsTest, dfa_budget_exhausted_walk_state_is_unknown) {
   EXPECT_TRUE(a.LowerBound().empty());
 }
 
+TEST_F(RegexpUtilsTest, refused_large_row_keeps_later_rows_in_their_chunks) {
+  constexpr std::string_view kReserve = "irs::ReserveMemory";
+  constexpr size_t kOptional = 40000;
+  constexpr size_t kProbe = 15;
+  std::string chain;
+  chain.reserve(2 * kOptional);
+  for (size_t i = 0; i != kOptional / 2; ++i) {
+    chain += "a?b?";
+  }
+  const auto pattern = absl::StrCat("(?:u{300}vc?|y{300}x)", chain,
+                                    "z|[ab]*a[ab]{", kProbe - 1, "}");
+  const irs::RegexpAcceptor a{ToBytesView(pattern), irs::RegexpSyntax::Perl,
+                              irs::RegexpAcceptor::kDefaultMaxMem,
+                              size_t{1} << 40};
+  ASSERT_TRUE(a.ok());
+  const std::string ys(300, 'y');
+  const std::string us(300, 'u');
+  EXPECT_FALSE(Accepts(a, us + "v"));
+  EXPECT_FALSE(Accepts(a, ys));
+
+  std::vector<std::string> probes;
+  probes.reserve(size_t{1} << kProbe);
+  for (uint32_t bits = 0; bits != (uint32_t{1} << kProbe); ++bits) {
+    auto& probe = probes.emplace_back(kProbe, 'a');
+    for (size_t i = 0; i != kProbe; ++i) {
+      if ((bits >> i) & 1) {
+        probe[i] = 'b';
+      }
+    }
+  }
+  const auto probe_all = [&] {
+    size_t refused = 0;
+    for (const auto& probe : probes) {
+      try {
+        a.Matches(ToBytesView(probe));
+      } catch (const duckdb::OutOfMemoryException&) {
+        ++refused;
+      }
+    }
+    return refused;
+  };
+
+  if (!duckdb::FaultPoints::Arm(kReserve)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  EXPECT_LT(0, probe_all());
+  EXPECT_THROW(a.Matches(ToBytesView(ys + "xz")), duckdb::OutOfMemoryException);
+  EXPECT_LT(0, probe_all());
+  duckdb::FaultPoints::Clear();
+
+  for (const auto& probe : probes) {
+    EXPECT_EQ(probe.front() == 'a', Accepts(a, probe)) << probe;
+  }
+  EXPECT_TRUE(Accepts(a, ys + "xz"));
+  EXPECT_TRUE(Accepts(a, ys + "xabz"));
+  EXPECT_TRUE(Accepts(a, ys + "xbaz"));
+  EXPECT_FALSE(Accepts(a, ys + "xcz"));
+  EXPECT_TRUE(Accepts(a, us + "vz"));
+  EXPECT_TRUE(Accepts(a, us + "vcz"));
+}
+
 TEST_F(RegexpUtilsTest, max_mem_generous_budget_builds_normal_pattern) {
   const irs::RegexpAcceptor a{ToBytesView("(a|b)(c|d)(e|f)"),
                               irs::RegexpSyntax::Perl,
@@ -2471,7 +2537,7 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   const auto suffix = [](const irs::RegexpAcceptor& a) {
     std::vector<std::string> suffixes;
     for (const auto& s : a.RequiredSuffixes()) {
-      suffixes.emplace_back(irs::ViewCast<char>(irs::bytes_view{s}));
+      suffixes.emplace_back(s.AsView());
     }
     std::sort(suffixes.begin(), suffixes.end());
     std::string joined;
@@ -2516,11 +2582,9 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   const irs::RegexpAcceptor fused{mixed};
   EXPECT_EQ("ed|ing|ska", suffix(fused));
   ASSERT_EQ(2, fused.ExemptKeys().size());
-  EXPECT_EQ("auto",
-            irs::ViewCast<char>(irs::bytes_view{fused.ExemptKeys()[0].key}));
+  EXPECT_EQ("auto", fused.ExemptKeys()[0].key.AsView());
   EXPECT_TRUE(fused.ExemptKeys()[0].prefix);
-  EXPECT_EQ("zeta",
-            irs::ViewCast<char>(irs::bytes_view{fused.ExemptKeys()[1].key}));
+  EXPECT_EQ("zeta", fused.ExemptKeys()[1].key.AsView());
   EXPECT_FALSE(fused.ExemptKeys()[1].prefix);
 
   const Part covered[] = {
@@ -2530,14 +2594,11 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   };
   const irs::RegexpAcceptor normalized{covered};
   ASSERT_EQ(3, normalized.ExemptKeys().size());
-  EXPECT_EQ(
-    "au", irs::ViewCast<char>(irs::bytes_view{normalized.ExemptKeys()[0].key}));
+  EXPECT_EQ("au", normalized.ExemptKeys()[0].key.AsView());
   EXPECT_FALSE(normalized.ExemptKeys()[0].prefix);
-  EXPECT_EQ("auto", irs::ViewCast<char>(
-                      irs::bytes_view{normalized.ExemptKeys()[1].key}));
+  EXPECT_EQ("auto", normalized.ExemptKeys()[1].key.AsView());
   EXPECT_TRUE(normalized.ExemptKeys()[1].prefix);
-  EXPECT_EQ("zeta", irs::ViewCast<char>(
-                      irs::bytes_view{normalized.ExemptKeys()[2].key}));
+  EXPECT_EQ("zeta", normalized.ExemptKeys()[2].key.AsView());
   EXPECT_TRUE(normalized.ExemptKeys()[2].prefix);
 
   const Part open[] = {
@@ -2793,7 +2854,7 @@ TEST_F(RegexpUtilsTest, finite_language) {
     EXPECT_TRUE(a.Finite()) << pattern;
     std::vector<std::string> out;
     for (const auto& literal : a.Literals()) {
-      out.emplace_back(irs::ViewCast<char>(irs::bytes_view{literal}));
+      out.emplace_back(literal.AsView());
     }
     return out;
   };

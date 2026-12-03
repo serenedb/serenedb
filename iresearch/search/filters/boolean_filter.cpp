@@ -24,12 +24,12 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
@@ -63,9 +63,7 @@ const Scorer* ClauseScorer(const Scorer* scorer, const Scorer* own) {
 class AllOfPredicate final : public TermPredicate {
  public:
   explicit AllOfPredicate(std::vector<TermPredicate::ptr>&& preds) noexcept
-    : _preds{preds.size(), [&](TermPredicate::ptr& slot, size_t i) noexcept {
-               slot = std::move(preds[i]);
-             }} {}
+    : _preds{std::move(preds)} {}
 
   bool Accepts(bytes_view term) const final {
     return absl::c_all_of(_preds,
@@ -73,18 +71,14 @@ class AllOfPredicate final : public TermPredicate {
   }
 
  private:
-  containers::Fixed<TermPredicate::ptr> _preds;
+  std::vector<TermPredicate::ptr> _preds;
 };
 
 class MinMatchPredicate final : public TermPredicate {
  public:
   MinMatchPredicate(std::vector<TermPredicate::ptr>&& preds,
                     size_t min_match) noexcept
-    : _preds{preds.size(),
-             [&](TermPredicate::ptr& slot, size_t i) noexcept {
-               slot = std::move(preds[i]);
-             }},
-      _min_match{min_match} {}
+    : _preds{std::move(preds)}, _min_match{min_match} {}
 
   bool Accepts(bytes_view term) const final {
     size_t matched = 0;
@@ -97,7 +91,7 @@ class MinMatchPredicate final : public TermPredicate {
   }
 
  private:
-  containers::Fixed<TermPredicate::ptr> _preds;
+  std::vector<TermPredicate::ptr> _preds;
   size_t _min_match;
 };
 
@@ -114,8 +108,9 @@ class NegatedPredicate final : public TermPredicate {
 
 class TermsIterator : public WrappedTermIterator {
  public:
-  TermsIterator(const TermReader& reader, std::span<const TermClause> terms)
-    : WrappedTermIterator{reader.iterator()}, _terms{terms} {}
+  TermsIterator(MemoryArena& arena, const TermReader& reader,
+                std::span<const TermClause> terms)
+    : WrappedTermIterator{reader.iterator(arena)}, _terms{terms} {}
 
   bool next() final {
     for (; _next != _terms.size(); ++_next) {
@@ -270,37 +265,39 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
   return CombinePredicates(std::move(preds));
 }
 
-TermIterator::ptr BooleanFilter::CompileTermIterator(
-  const TermReader& reader) const {
+TermIterator* BooleanFilter::CompileTermIterator(const TermReader& reader,
+                                                 MemoryArena& arena) const {
   if (_must.empty() && _must_not.empty() && _min_should_match == 1 &&
       _should.filters.empty() && !_should.terms.empty() &&
       SingleField(_should.terms)) {
-    return memory::make_managed<TermsIterator>(reader, _should.terms);
+    return arena.Make<TermIterator, TermsIterator>(arena, reader,
+                                                   _should.terms);
   }
   if (_must.empty() || !_should.empty()) {
-    return Filter::CompileTermIterator(reader);
+    return Filter::CompileTermIterator(reader, arena);
   }
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size());
-  TermIterator::ptr lead;
+  TermIterator* lead = nullptr;
   std::span<const Filter::ptr> rest{_must.filters};
   if (!_must.terms.empty()) {
     const std::span terms{_must.terms};
-    lead = memory::make_managed<TermsIterator>(reader, terms.first(1));
+    lead =
+      arena.Make<TermIterator, TermsIterator>(arena, reader, terms.first(1));
     for (const auto& term : terms.subspan(1)) {
       preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
     }
   } else {
-    lead = _must.filters.front()->CompileTermIterator(reader);
+    lead = _must.filters.front()->CompileTermIterator(reader, arena);
     rest = rest.subspan(1);
   }
   if (!lead) {
-    return Filter::CompileTermIterator(reader);
+    return Filter::CompileTermIterator(reader, arena);
   }
   for (const auto& child : rest) {
     auto pred = child->CompileTermPredicate();
     if (!pred) {
-      return Filter::CompileTermIterator(reader);
+      return Filter::CompileTermIterator(reader, arena);
     }
     preds.push_back(std::move(pred));
   }
@@ -311,7 +308,7 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   for (const auto& child : _must_not.filters) {
     auto pred = child->CompileTermPredicate();
     if (!pred) {
-      return Filter::CompileTermIterator(reader);
+      return Filter::CompileTermIterator(reader, arena);
     }
     preds.push_back(std::make_unique<NegatedPredicate>(std::move(pred)));
   }
@@ -319,8 +316,8 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (!predicate) {
     return lead;
   }
-  return memory::make_managed<FilteredTermIterator>(std::move(lead),
-                                                    std::move(predicate));
+  return arena.Make<TermIterator, FilteredTermIterator>(lead,
+                                                        std::move(predicate));
 }
 
 bool BooleanFilter::Valid() const noexcept {
@@ -356,7 +353,8 @@ bool BooleanFilter::equals(const Filter& rhs) const noexcept {
 PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t threads) const {
-  auto compound = std::make_unique<CompoundCollector>(scorer);
+  auto compound =
+    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
@@ -365,8 +363,8 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
         compound->Add(nullptr);
         return;
       }
-      compound->Add(
-        std::make_unique<ByTermsCollector>(own, run.size(), stats, threads));
+      compound->Add(MakeTrackedUnique<ByTermsCollector>(
+        stats.Allocator(), own, run.size(), stats, threads));
     },
     [&](const Filter& filter, Occur occur) {
       compound->Add(occur == Occur::MustNot
@@ -442,7 +440,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
                      : nullptr;
   const auto composite_boost = ctx.boost * GetBoost();
 
-  BooleanBuilder builder{segment,         ctx.memory,  _min_should_match,
+  BooleanBuilder builder{ctx.memory,      segment,     _min_should_match,
                          composite_boost, _merge_type, compound,
                          ctx.needs_terms};
 

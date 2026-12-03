@@ -18,10 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <utility>
+#include <span>
 
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 namespace {
@@ -36,12 +37,18 @@ explain::SlotStats FieldTotalOf(const FieldPrepareCollector& collector,
   };
 }
 
-explain::TermStats TermOf(bytes_view term, const TermCollector& counts) {
+explain::TermStats TermOf(MemoryArena& arena, bytes_view term,
+                          const TermCollector& counts) {
   return {
-    .term = bstring{term},
+    .term = arena.String(term),
     .docs_with_term = counts.docs_with_term,
     .total_term_freq = counts.total_term_freq,
   };
+}
+
+std::span<const explain::TermStats> OneTerm(MemoryArena& arena, bytes_view term,
+                                            const TermCollector& counts) {
+  return {arena.Make<explain::TermStats>(TermOf(arena, term, counts)), 1};
 }
 
 }  // namespace
@@ -51,35 +58,43 @@ void ByTermsCollector::Describe(field_id field, TermAt term,
   const auto base = FieldTotalOf(*this, field);
   for (size_t i = 0; i != _size; ++i) {
     auto stats = base;
-    stats.terms.push_back(TermOf(term(i), TermTotal(i)));
-    out.insert_or_assign(Record(i).stats, std::move(stats));
+    stats.terms = OneTerm(out.Arena(), term(i), TermTotal(i));
+    out.Set(Record(i).stats, stats);
   }
 }
 
 void SlotsCollector::Describe(field_id field, TermAt term,
                               explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
+  ArenaAppender<explain::TermStats> terms{out.Arena()};
   for (size_t i = 0; i != _counters.Terms(); ++i) {
     const auto counts = TermTotal(i);
     if (counts.docs_with_term != 0) {
-      stats.terms.push_back(TermOf(term(i), counts));
+      terms.push_back(TermOf(out.Arena(), term(i), counts));
     }
   }
-  out.insert_or_assign(Record().stats, std::move(stats));
+  stats.terms = terms.Finish();
+  out.Set(Record().stats, stats);
 }
 
 void ExpandedSlotsCollector::Describe(field_id field, TermAt term,
                                       explain::StatsIndex& out) const {
   SlotsCollector::Describe(field, term, out);
-  auto& terms = out[Record().stats].terms;
+  auto stats = *out.Find(Record().stats);
+  ArenaAppender<explain::TermStats> terms{out.Arena()};
+  for (const auto& slot : stats.terms) {
+    terms.push_back(slot);
+  }
   VisitExpanded([&](bytes_view expanded, const TermCollector& counts) {
-    terms.push_back(TermOf(expanded, counts));
+    terms.push_back(TermOf(out.Arena(), expanded, counts));
   });
+  stats.terms = terms.Finish();
+  out.Set(Record().stats, stats);
 }
 
 void PrepareCollector::Describe(field_id field, TermAt,
                                 explain::StatsIndex& out) const {
-  out.insert_or_assign(Record().stats, explain::SlotStats{.field = field});
+  out.Set(Record().stats, {.field = field});
 }
 
 void MultiTermCollector::Describe(field_id field, TermAt,
@@ -88,8 +103,8 @@ void MultiTermCollector::Describe(field_id field, TermAt,
   VisitTerms(
     [&](bytes_view term, const TermCollector& counts, const byte_type* slot) {
       auto stats = base;
-      stats.terms.push_back(TermOf(term, counts));
-      out.insert_or_assign(slot, std::move(stats));
+      stats.terms = OneTerm(out.Arena(), term, counts);
+      out.Set(slot, stats);
     });
 }
 
@@ -97,8 +112,8 @@ void BlendedTermsCollector::Describe(field_id field, TermAt,
                                      explain::StatsIndex& out) const {
   auto stats = FieldTotalOf(*this, field);
   stats.blended = true;
-  stats.terms.push_back(TermOf({}, Blended()));
-  out.insert_or_assign(Record().stats, std::move(stats));
+  stats.terms = OneTerm(out.Arena(), {}, Blended());
+  out.Set(Record().stats, stats);
 }
 
 }  // namespace irs

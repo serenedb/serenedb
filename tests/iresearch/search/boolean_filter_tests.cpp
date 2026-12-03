@@ -153,7 +153,7 @@ struct CompoundSort final : irs::ScorerBase<CompoundSort, void> {
   irs::ScoreFunction PrepareScorer(const irs::ScoreContext& ctx) const final {
     if (current < indexes.size()) {
       return irs::ScoreFunction::Constant(
-        static_cast<irs::score_t>(indexes[current++]));
+        ctx.memory, static_cast<irs::score_t>(indexes[current++]));
     } else {
       return irs::ScoreFunction::Default();
     }
@@ -220,7 +220,7 @@ struct NoAttrs : irs::AttributeProvider {
   }
 };
 
-class LeadDocs : public irs::lead::Node {
+class LeadDocs final : public irs::lead::Node {
  public:
   explicit LeadDocs(DocList::DocidsT docs) noexcept : _list{std::move(docs)} {}
 
@@ -232,7 +232,7 @@ class LeadDocs : public irs::lead::Node {
   DocList _list;
 };
 
-class LeadScored : public irs::lead::Node {
+class LeadScored final : public irs::lead::Node {
  public:
   LeadScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
@@ -251,6 +251,7 @@ class LeadScored : public irs::lead::Node {
 
   irs::ScoreFunction PrepareScore() final {
     return _ctx.scorer->PrepareScorer({
+      .memory = _ctx.memory,
       .segment = _segment,
       .field = {},
       .doc_attrs = _attrs,
@@ -269,7 +270,7 @@ class LeadScored : public irs::lead::Node {
   const irs::byte_type* _stats;
 };
 
-class ProbeDocs : public irs::probe::Node {
+class ProbeDocs final : public irs::probe::Node {
  public:
   explicit ProbeDocs(DocList::DocidsT docs) noexcept : _list{std::move(docs)} {}
 
@@ -279,7 +280,7 @@ class ProbeDocs : public irs::probe::Node {
   DocList _list;
 };
 
-class ProbeScored : public irs::probe::Node {
+class ProbeScored final : public irs::probe::Node {
  public:
   ProbeScored(DocList::DocidsT docs, const irs::SegmentView& segment,
               const irs::detail::ScoredCtx& ctx, irs::score_t boost,
@@ -296,6 +297,7 @@ class ProbeScored : public irs::probe::Node {
 
   irs::ScoreFunction PrepareScore() final {
     return _ctx.scorer->PrepareScorer({
+      .memory = _ctx.memory,
       .segment = _segment,
       .field = {},
       .doc_attrs = _attrs,
@@ -314,7 +316,7 @@ class ProbeScored : public irs::probe::Node {
   const irs::byte_type* _stats;
 };
 
-class FillDocs : public irs::fill::Node {
+class FillDocs final : public irs::fill::Node {
  public:
   explicit FillDocs(DocList::DocidsT docs) noexcept : _list{std::move(docs)} {}
 
@@ -343,7 +345,7 @@ class FillDocs : public irs::fill::Node {
   DocList _list;
 };
 
-class FillScored : public irs::fill::Node {
+class FillScored final : public irs::fill::Node {
  public:
   FillScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
@@ -361,6 +363,7 @@ class FillScored : public irs::fill::Node {
     const auto words = irs::detail::WindowWords(min, max);
     const auto next = _list.Window(min, max, _own.data());
     const auto score = _ctx.scorer->PrepareScorer({
+      .memory = _ctx.memory,
       .segment = _segment,
       .field = {},
       .doc_attrs = _attrs,
@@ -396,7 +399,7 @@ class FillScored : public irs::fill::Node {
   irs::ScoreMergeType _merge;
 };
 
-class CountRoot : public irs::count::Root {
+class CountRoot final : public irs::count::Root {
  public:
   explicit CountRoot(size_t count) noexcept : _count{count} {}
 
@@ -406,7 +409,7 @@ class CountRoot : public irs::count::Root {
   size_t _count;
 };
 
-class DocsRoot : public irs::docs::Root {
+class DocsRoot final : public irs::docs::Root {
  public:
   explicit DocsRoot(DocList::DocidsT docs) noexcept : _list{std::move(docs)} {}
 
@@ -422,7 +425,7 @@ class DocsRoot : public irs::docs::Root {
   DocList _list;
 };
 
-class ScoredRoot : public irs::hits::Root {
+class ScoredRoot final : public irs::hits::Root {
  public:
   ScoredRoot(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::hits::Context& ctx, irs::score_t boost,
@@ -436,6 +439,7 @@ class ScoredRoot : public irs::hits::Root {
   uint32_t Run(irs::doc_id_t min, irs::doc_id_t max, irs::doc_id_t* docs,
                irs::score_t* scores) final {
     const auto score = _ctx.scorer.PrepareScorer({
+      .memory = _ctx.memory,
       .segment = _segment,
       .field = {},
       .doc_attrs = _attrs,
@@ -476,20 +480,21 @@ struct Boosted : public irs::FilterWithType<Boosted> {
 
     irs::score_t Boost() const noexcept final { return _boost; }
 
-    irs::count::Root::ptr PlanCount(const irs::count::Context&) const final {
+    irs::count::Root::ptr PlanCount(
+      const irs::count::Context& ctx) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<CountRoot>(docs.size());
+      return ctx.memory.Make<CountRoot>(docs.size());
     }
 
-    irs::docs::Root::ptr PlanDocs(const irs::docs::Context&) const final {
+    irs::docs::Root::ptr PlanDocs(const irs::docs::Context& ctx) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<DocsRoot>(docs);
+      return ctx.memory.Make<DocsRoot>(docs);
     }
 
     irs::hits::Root::ptr PlanScored(const irs::hits::Context& ctx) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<ScoredRoot>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats);
+      return ctx.memory.Make<ScoredRoot>(docs, Segment(), ctx, _boost,
+                                         Stats().stats);
     }
 
     irs::top::Root::ptr PlanTop(const irs::top::Context&) const final {
@@ -500,30 +505,30 @@ struct Boosted : public irs::FilterWithType<Boosted> {
       const irs::detail::ScoredCtx& ctx) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(docs);
+        return ctx.memory.Make<LeadDocs>(docs);
       }
-      return irs::memory::make_managed<LeadScored>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats);
+      return ctx.memory.Make<LeadScored>(docs, Segment(), ctx, _boost,
+                                         Stats().stats);
     }
 
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(docs);
+        return ctx.memory.Make<ProbeDocs>(docs);
       }
-      return irs::memory::make_managed<ProbeScored>(docs, Segment(), ctx,
-                                                    _boost, Stats().stats);
+      return ctx.memory.Make<ProbeScored>(docs, Segment(), ctx, _boost,
+                                          Stats().stats);
     }
 
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(docs);
+        return ctx.memory.Make<FillDocs>(docs);
       }
-      return irs::memory::make_managed<FillScored>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats, merge);
+      return ctx.memory.Make<FillScored>(docs, Segment(), ctx, _boost,
+                                         Stats().stats, merge);
     }
 
     DocList::DocidsT docs;
@@ -535,8 +540,8 @@ struct Boosted : public irs::FilterWithType<Boosted> {
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,
     const irs::PrepareContext& ctx) const final {
-    auto query = irs::memory::make_managed<Boosted::Prepared>(
-      segment, docs, ctx.boost * GetBoost());
+    auto query =
+      ctx.memory.Make<Boosted::Prepared>(segment, docs, ctx.boost * GetBoost());
     query->SetStats(ctx.Record());
     return query;
   }
@@ -544,7 +549,8 @@ struct Boosted : public irs::FilterWithType<Boosted> {
   irs::PrepareCollector::ptr MakeCollectorImpl(const irs::Scorer* scorer,
                                                irs::StatsArena& stats,
                                                uint32_t) const final {
-    return std::make_unique<irs::AllCollector>(scorer, stats);
+    return irs::MakeTrackedUnique<irs::AllCollector>(stats.Allocator(), scorer,
+                                                     stats);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {
@@ -586,34 +592,33 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
     irs::lead::Node::ptr PlanLead(
       const irs::detail::ScoredCtx& ctx) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<LeadDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<LeadScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return ctx.memory.Make<LeadScored>(DocList::DocidsT{}, Segment(), ctx,
+                                         irs::kNoBoost, Stats().stats);
     }
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<ProbeDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<ProbeScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return ctx.memory.Make<ProbeScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats);
     }
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<FillDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<FillScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats,
-        merge);
+      return ctx.memory.Make<FillScored>(DocList::DocidsT{}, Segment(), ctx,
+                                         irs::kNoBoost, Stats().stats, merge);
     }
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,
-    const irs::PrepareContext& /*ctx*/) const final {
-    return irs::memory::make_managed<Unestimated::Prepared>(segment);
+    const irs::PrepareContext& ctx) const final {
+    return ctx.memory.Make<Unestimated::Prepared>(segment);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {
@@ -652,35 +657,34 @@ struct Estimated : public irs::FilterWithType<Estimated> {
     irs::lead::Node::ptr PlanLead(
       const irs::detail::ScoredCtx& ctx) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<LeadDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<LeadScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return ctx.memory.Make<LeadScored>(DocList::DocidsT{}, Segment(), ctx,
+                                         irs::kNoBoost, Stats().stats);
     }
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<ProbeDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<ProbeScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return ctx.memory.Make<ProbeScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats);
     }
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(DocList::DocidsT{});
+        return ctx.memory.Make<FillDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<FillScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats,
-        merge);
+      return ctx.memory.Make<FillScored>(DocList::DocidsT{}, Segment(), ctx,
+                                         irs::kNoBoost, Stats().stats, merge);
     }
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
     const irs::SegmentView& segment,
-    const irs::PrepareContext& /*ctx*/) const final {
-    return irs::memory::make_managed<Estimated::Prepared>(segment, est, est_min,
-                                                          &evaluated);
+    const irs::PrepareContext& ctx) const final {
+    return ctx.memory.Make<Estimated::Prepared>(segment, est, est_min,
+                                                &evaluated);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {
@@ -788,7 +792,7 @@ TEST(boolean_query_boost, hierarchy) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -843,7 +847,7 @@ TEST(boolean_query_boost, hierarchy) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -908,7 +912,7 @@ TEST(boolean_query_boost, hierarchy) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -955,7 +959,7 @@ TEST(boolean_query_boost, and_filter) {
     auto opt = tests::Optimized(std::move(root), &sort);
     tests::PreparedFilter prep{*opt, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -981,7 +985,7 @@ TEST(boolean_query_boost, and_filter) {
     auto opt = tests::Optimized(std::move(root), &sort);
     tests::PreparedFilter prep{*opt, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1007,7 +1011,7 @@ TEST(boolean_query_boost, and_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     /* the first hit should be scored as value*value + value*value since it
@@ -1038,7 +1042,7 @@ TEST(boolean_query_boost, and_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1066,7 +1070,7 @@ TEST(boolean_query_boost, and_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1092,7 +1096,7 @@ TEST(boolean_query_boost, and_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1120,7 +1124,7 @@ TEST(boolean_query_boost, or_filter) {
     auto opt = tests::Optimized(std::move(root), &sort);
     tests::PreparedFilter prep{*opt, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1147,7 +1151,7 @@ TEST(boolean_query_boost, or_filter) {
     auto opt = tests::Optimized(std::move(root), &sort);
     tests::PreparedFilter prep{*opt, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1174,7 +1178,7 @@ TEST(boolean_query_boost, or_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1209,7 +1213,7 @@ TEST(boolean_query_boost, or_filter) {
 
     tests::PreparedFilter prep{root, segment, &sort};
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = prep.ExecuteScored(0, fetcher);
 
     const auto scr = docs->PrepareScore();
@@ -1222,8 +1226,6 @@ TEST(boolean_query_boost, or_filter) {
 }
 
 TEST(boolean_query_estimation, or_filter) {
-  MaxMemoryCounter counter;
-
   // estimated subqueries
   {
     irs::BooleanFilter root;
@@ -1241,7 +1243,7 @@ TEST(boolean_query_estimation, or_filter) {
     AsDisjunction(root);
 
     tests::EmptySegment segment_reader{1000};
-    tests::PreparedFilter prep{root, segment_reader, nullptr, counter};
+    tests::PreparedFilter prep{root, segment_reader, nullptr};
 
     for (auto* est_query : estimated) {
       ASSERT_TRUE(est_query->evaluated);
@@ -1249,9 +1251,6 @@ TEST(boolean_query_estimation, or_filter) {
 
     ASSERT_EQ(531, prep.Estimate(0));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   // unestimated subqueries
   {
@@ -1669,7 +1668,7 @@ TEST(boolean_disjunction, scored) {
 
   tests::PreparedFilter prep{root, segment, &sort};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto it = prep.ExecuteScored(0, fetcher);
   ASSERT_TRUE(bool(it));
   const auto scr = it->PrepareScore();
@@ -1837,7 +1836,7 @@ TEST(boolean_conjunction, scored) {
 
   tests::PreparedFilter prep{root, segment, &sort};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto it = prep.ExecuteScored(0, fetcher);
   ASSERT_TRUE(bool(it));
   const auto scr = it->PrepareScore();
@@ -1861,7 +1860,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
     tests::PreparedFilter prep{root, segment, &sort};
 
     std::map<irs::doc_id_t, irs::score_t> lead;
-    irs::ColumnArgsFetcher lead_fetcher;
+    TestFetcher lead_fetcher;
     auto it = prep.ExecuteScored(0, lead_fetcher);
     ASSERT_TRUE(bool(it));
     const auto score = it->PrepareScore();
@@ -1872,9 +1871,11 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
     EXPECT_EQ(expected, lead);
 
     std::map<irs::doc_id_t, irs::score_t> fill;
-    irs::ColumnArgsFetcher fill_fetcher;
+    irs::PlanMemory plan_memory;
+    TestFetcher fill_fetcher;
     auto node = prep.Query(0)->PlanFill(
-      {.scorer = &sort, .fetcher = &fill_fetcher}, irs::ScoreMergeType::Sum);
+      {.memory = plan_memory, .scorer = &sort, .fetcher = &fill_fetcher},
+      irs::ScoreMergeType::Sum);
     ASSERT_TRUE(bool(node));
     const auto min = irs::doc_limits::min();
     std::vector<uint64_t> mask(irs::detail::kWindowWords);
@@ -1921,7 +1922,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
   tests::PreparedFilter prep{root, segment, &sort};
 
   std::map<irs::doc_id_t, irs::score_t> lead;
-  irs::ColumnArgsFetcher lead_fetcher;
+  TestFetcher lead_fetcher;
   auto it = prep.ExecuteScored(0, lead_fetcher);
   ASSERT_TRUE(bool(it));
   const auto lead_score = it->PrepareScore();
@@ -1932,9 +1933,10 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
   EXPECT_EQ(expected, lead);
 
   std::map<irs::doc_id_t, irs::score_t> probe;
-  irs::ColumnArgsFetcher probe_fetcher;
-  auto node =
-    prep.Query(0)->PlanProbe({.scorer = &sort, .fetcher = &probe_fetcher}, 16);
+  irs::PlanMemory plan_memory;
+  TestFetcher probe_fetcher;
+  auto node = prep.Query(0)->PlanProbe(
+    {.memory = plan_memory, .scorer = &sort, .fetcher = &probe_fetcher}, 16);
   ASSERT_TRUE(bool(node));
   const auto probe_score = node->PrepareScore();
   for (irs::doc_id_t doc = irs::doc_limits::min(); doc != 16; ++doc) {
@@ -2419,7 +2421,7 @@ TEST(BooleanFilter_test, not_boosted) {
 
   tests::PreparedFilter prep{*tests::Optimized(std::move(root), &sort), segment,
                              &sort};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prep.ExecuteScored(0, fetcher);
   const auto scr = docs->PrepareScore();
   ASSERT_FALSE(scr.IsDefault());
@@ -2470,7 +2472,7 @@ TEST(BooleanFilter_test, optimize_all_scored) {
   tests::EmptySegment segment{8};
   tests::PreparedFilter prep{*root, segment, &sort};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   prep.ExecuteScored(0, fetcher);
   // specific filters should be executed as score needs them
   ASSERT_EQ(3, detail::Boosted::gExecuteCount);
@@ -2488,7 +2490,7 @@ TEST(BooleanFilter_test, optimize_only_all_boosted) {
   irs::Optimize(f, {.scored = true});
   tests::PreparedFilter prep{*f, irs::SegmentView::Empty(), &sort};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   prep.ExecuteScored(0, fetcher);
   ASSERT_NE(nullptr, dynamic_cast<const irs::BooleanQuery*>(prep.Query(0)));
   auto& node = irs::utils::downCast<irs::BooleanQuery>(*prep.Query(0));
@@ -2517,7 +2519,7 @@ TEST(BooleanFilter_test, boosted_not) {
   irs::Optimize(f, {.scored = true});
   tests::PreparedFilter prep{*f, segment, &sort};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prep.ExecuteScored(0, fetcher);
   const auto scr = docs->PrepareScore();
   ASSERT_FALSE(scr.IsDefault());
@@ -4743,7 +4745,7 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential_ordered) {
 
     ASSERT_EQ(26, prepared_filter.Estimate(0));
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto filter_itr = prepared_filter.ExecuteScored(0, fetcher);
 
     auto score = filter_itr->PrepareScore();
@@ -4842,7 +4844,7 @@ TEST_P(BooleanFilterTestCase, not_sequential_ordered) {
 
     ASSERT_EQ(26, prepared_filter.Estimate(0));
 
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto filter_itr = prepared_filter.ExecuteScored(0, fetcher);
 
     auto score = filter_itr->PrepareScore();
@@ -5681,7 +5683,7 @@ TEST_P(BooleanFilterTestCase, mixed_ordered) {
 
     auto expected_doc = expected_docs.begin();
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
 
       const auto scr = docs->PrepareScore();
@@ -5714,8 +5716,7 @@ TEST_P(BooleanFilterTestCase, and_or_no_collector) {
 
   const auto collect = [&](const irs::Filter& filter,
                            PreparedFilter::CollectMode mode) {
-    PreparedFilter prepared{filter,  rdr, nullptr, irs::IResourceManager::gNoop,
-                            nullptr, mode};
+    PreparedFilter prepared{filter, rdr, nullptr, nullptr, mode};
     Docs docs;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto it = prepared.Execute(i);
@@ -5816,7 +5817,7 @@ std::vector<irs::doc_id_t> CollectDocs(const irs::Filter& filter,
                                        std::span<const irs::SegmentView> index,
                                        const irs::Scorer* scorer) {
   PreparedFilter prepared{filter, index, scorer};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   std::vector<irs::doc_id_t> docs;
   for (size_t i = 0, n = prepared.size(); i != n; ++i) {
     auto it = scorer != nullptr ? prepared.ExecuteScored(i, fetcher)

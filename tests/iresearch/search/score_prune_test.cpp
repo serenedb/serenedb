@@ -145,7 +145,7 @@ std::vector<Doc> ScorePruneTestCase::Collect(const tests::Reader& index,
 
   for (size_t left = limit, segment_id = 0;
        [[maybe_unused]] const auto& segment : index) {
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     auto docs = query.ExecuteScored(segment_id, fetcher);
     EXPECT_NE(nullptr, docs);
 
@@ -288,7 +288,8 @@ void ScorePruneTestCase::AssertTermFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    for (auto terms = field->iterator(); terms->next();) {
+    irs::OwnedArena arena;
+    for (auto* terms = field->iterator(arena); terms->next();) {
       filter.mutable_options()->term = terms->value();
 
       AssertResults(reader, filter, &scorer, score_prune, can_prune, 10);
@@ -311,7 +312,8 @@ void ScorePruneTestCase::AssertConjunctionFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    auto terms = field->iterator();
+    irs::OwnedArena arena;
+    auto* terms = field->iterator(arena);
     irs::BooleanFilter conjunction;
     ASSERT_TRUE(terms->next());
     conjunction.Add(
@@ -341,7 +343,8 @@ void ScorePruneTestCase::AssertDisjunctionFilter(const irs::Scorer& scorer,
     // TODO(mbkkt) enable this!
     // ASSERT_EQ(can_prune, field->HasScoreBounds());
 
-    auto terms = field->iterator();
+    irs::OwnedArena arena;
+    auto* terms = field->iterator(arena);
     irs::BooleanFilter disjunction;
     for (size_t i = 0; i != 3; ++i) {
       ASSERT_TRUE(terms->next());

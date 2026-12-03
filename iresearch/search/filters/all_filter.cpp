@@ -28,8 +28,7 @@ namespace irs {
 
 QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,
                                const PrepareContext& ctx, score_t boost) {
-  auto query =
-    memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost * boost);
+  auto query = ctx.memory.Make<AllQuery>(segment, ctx.boost * boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -42,13 +41,12 @@ QueryBuilder::ptr All::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr All::MakeCollectorImpl(const Scorer* scorer,
                                              StatsArena& stats,
                                              uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
-TermIterator::ptr All::CompileTermIterator(const TermReader& reader) const {
-  auto it = reader.iterator();
-  SDB_ASSERT(it);
-  return it;
+TermIterator* All::CompileTermIterator(const TermReader& reader,
+                                       MemoryArena& arena) const {
+  return reader.iterator(arena);
 }
 
 }  // namespace irs

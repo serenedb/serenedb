@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <compare>
-#include <duckdb/common/allocator.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 
 namespace tests {
@@ -33,9 +32,8 @@ namespace tests {
 PreparedFilter::PreparedFilter(const irs::Filter& filter,
                                std::span<const irs::SegmentView> index,
                                const irs::Scorer* scorer,
-                               irs::IResourceManager& memory,
                                const irs::AttributeProvider* ctx,
-                               CollectMode mode, irs::IResourceManager*)
+                               CollectMode mode)
   : _scorer{scorer} {
   _queries.reserve(index.size());
 
@@ -47,11 +45,12 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
 
   if (!collects) {
     for (const auto& sub : index) {
-      _queries.emplace_back(filter.PrepareSegment(sub, {
-                                                         .collector = nullptr,
-                                                         .memory = memory,
-                                                         .ctx = ctx,
-                                                       }));
+      _queries.emplace_back(
+        filter.PrepareSegment(sub, {
+                                     .memory = _query_memory,
+                                     .collector = nullptr,
+                                     .ctx = ctx,
+                                   }));
     }
     return;
   }
@@ -67,15 +66,14 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
         return segments;
     }
   }();
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  _stats.emplace(allocator);
+  _stats.emplace();
   _collector.emplace(filter, *scorer, *_stats, threads);
   uint32_t seg = 0;
   for (const auto& sub : index) {
     _queries.emplace_back(
       filter.PrepareSegment(sub, {
+                                   .memory = _query_memory,
                                    .collector = _collector->Get(),
-                                   .memory = memory,
                                    .ctx = ctx,
                                    .thread = seg++ % threads,
                                  }));
@@ -134,8 +132,8 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
   result_costs.reserve(rdr.size());
 
   for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
-    irs::ColumnArgsFetcher random_fetcher;
-    irs::ColumnArgsFetcher sequential_fetcher;
+    TestFetcher random_fetcher;
+    TestFetcher sequential_fetcher;
     auto random_docs = prepared.ExecuteScored(i, random_fetcher);
     ASSERT_NE(nullptr, random_docs);
     auto random_score = random_docs->PrepareScore();
@@ -147,7 +145,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     result_costs.emplace_back(prepared.Estimate(i));
 
     while (!irs::doc_limits::eof(sequential_docs->Next())) {
-      irs::ColumnArgsFetcher stateless_fetcher;
+      TestFetcher stateless_fetcher;
       auto stateless_random_docs = prepared.ExecuteScored(i, stateless_fetcher);
       auto stateless_random_score = stateless_random_docs->PrepareScore();
 
@@ -188,7 +186,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     ASSERT_TRUE(irs::doc_limits::eof(sequential_docs->Value()));
 
     // seek to eof
-    irs::ColumnArgsFetcher eof_fetcher;
+    TestFetcher eof_fetcher;
     ASSERT_TRUE(irs::doc_limits::eof(
       prepared.ExecuteScored(i, eof_fetcher)->Seek(irs::doc_limits::eof())));
     ++i;
@@ -217,7 +215,7 @@ void FilterTestCaseBase::CheckQuery(const irs::Filter& filter,
   SCOPED_TRACE(source_location);
   auto* scorer = order.empty() ? nullptr : order.front().get();
   PreparedFilter prepared{filter, rdr, scorer};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
 
   auto assert_equal_scores = [&](const std::vector<irs::score_t>& expected,
                                  auto& score) {
@@ -333,7 +331,7 @@ void FilterTestCaseBase::MakeResult(const irs::Filter& filter,
 
   std::multiset<std::pair<irs::score_t, irs::doc_id_t>, decltype(score_less)>
     scored_result{score_less};
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
 
   for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
     fetcher.Clear();

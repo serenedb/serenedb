@@ -25,13 +25,14 @@
 #include <span>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-struct NormReader : public memory::Managed {
-  using ptr = memory::managed_ptr<NormReader>;
+struct NormReader {
+  using ptr = NormReader*;
+
+  virtual ~NormReader() = default;
 
   virtual void Get(std::span<const doc_id_t> docs,
                    std::span<uint32_t> values) = 0;

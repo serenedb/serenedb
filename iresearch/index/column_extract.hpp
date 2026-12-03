@@ -95,6 +95,9 @@ class ExtractBinding {
   };
 
   void Resolve();
+  irs::TrackedAllocator<> Allocator() const noexcept {
+    return _state->ctx->Allocator();
+  }
   const duckdb::vector<duckdb::VariantPathComponent>& Components() const;
   const duckdb::vector<duckdb::VariantPathComponent>& ComponentsSuffix(
     size_t skip) const;
@@ -111,7 +114,7 @@ class ExtractBinding {
 
   void PlaceCast(duckdb::Vector& src, const duckdb::LogicalType& scan_type,
                  duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-                 std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
+                 irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>& slot,
                  bool entire) const;
 
   const irs::ColumnReader* _reader = nullptr;
@@ -125,10 +128,10 @@ class ExtractBinding {
   mutable duckdb::vector<duckdb::VariantPathComponent> _components_suffix;
   mutable size_t _components_suffix_skip = 0;
   mutable bool _components_suffix_built = false;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _variant;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _extracted;
+  mutable irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _scratch;
+  mutable irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _casted;
+  mutable irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _variant;
+  mutable irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch> _extracted;
 
   ExtractKind _extract_kind = ExtractKind::ScalarLeaf;
   bool _leaf_scalar = false;

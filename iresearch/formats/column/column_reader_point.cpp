@@ -42,12 +42,16 @@ using column_internal::FetchSegmentRows;
 
 ColumnReader::PointReader::PointReader(const SegmentColumns& col_reader,
                                        const ColumnReader& col,
+                                       TrackedAllocator<> alloc,
                                        bool random_access)
-  : _ctx{col_reader, random_access},
+  : _ctx{col_reader, alloc, random_access},
     _reader{&col},
     _stored{!col.InMemory() && !col.Patched()},
-    _data{col.Patched() ? col.PatchBase() : &col},
-    _validity{col.Validity()} {}
+    _data{col.Patched() ? col.PatchBase() : &col, alloc},
+    _validity{col.Validity(), alloc},
+    _open{alloc},
+    _local{alloc},
+    _fetched{alloc} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   Blocks& blocks, uint64_t row) {

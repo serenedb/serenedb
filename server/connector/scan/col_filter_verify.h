@@ -89,7 +89,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
   double Share() const final;
 
  private:
-  std::unique_ptr<irs::ReadContext> _ctx;
+  irs::TrackedUniquePtr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
   std::span<const irs::ColFilterSpec> _active;
   const duckdb::TableFilter* _score_filter = nullptr;

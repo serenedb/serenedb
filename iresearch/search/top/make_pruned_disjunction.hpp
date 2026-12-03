@@ -26,7 +26,6 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
@@ -53,21 +52,21 @@ Root::ptr MakeDisjunctionOf(
     if (!excludes.empty() || !exclude_filters.empty()) {
       const auto candidates = std::min<uint64_t>(postings, segment.Docs());
       return irs::detail::BuildBlockExcludes<Root::ptr, P>(
-        excludes, exclude_filters, nullptr, segment, candidates, candidates,
-        [&]<typename Exclude>(auto&& negated) -> Root::ptr {
+        ctx.memory, excludes, exclude_filters, nullptr, segment, candidates,
+        candidates, [&]<typename Exclude>(auto&& negated) -> Root::ptr {
           return irs::detail::MakeRemovable(
             std::type_identity<Exclude>{},
             std::forward<decltype(negated)>(negated),
             [&]<typename Removable>(auto&& args) -> Root::ptr {
               return MakeShape<PrunedDisjunction, Leaf, Removable>(
-                ctx, size, docs_count, init,
+                ctx, ctx.memory, size, docs_count, init,
                 std::forward<decltype(args)>(args));
             });
         });
     }
   }
   return MakeShape<PrunedDisjunction, Leaf, utils::Empty>(
-    ctx, size, docs_count, init, std::forward_as_tuple());
+    ctx, ctx.memory, size, docs_count, init, std::forward_as_tuple());
 }
 
 template<bool kExcludes, typename Term, typename P>
@@ -94,40 +93,40 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   if (!filters.empty()) {
-    std::vector<UnionMember::ptr> members;
-    std::vector<uint32_t> costs;
-    members.reserve(terms.size() + filters.size());
-    costs.reserve(terms.size() + filters.size());
+    const auto size = terms.size() + filters.size();
+    auto scratch = ctx.memory.Local();
+    const std::span members{scratch.Allocate<UnionMember::ptr>(size), size};
+    const std::span costs{scratch.Allocate<uint32_t>(size), size};
     uint64_t postings = 0;
     for (size_t i = 0; i != terms.size(); ++i) {
       const auto posting =
         irs::detail::ClauseOf(terms[i], field, scorer, boost);
       const auto& own = *posting.state.reader;
       const auto* const doc = irs::detail::DocOf(own);
-      members.push_back(Resolve<P>(
+      members[i] = Resolve<P>(
         irs::detail::DocOf(own), [&]<typename Input> -> UnionMember::ptr {
-          return memory::make_managed<TermUnionMember<Input>>(
+          return ctx.memory.Make<TermUnionMember<Input>>(
             posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
-            posting.Args(&ctx.fetcher));
-        }));
-      costs.push_back(posting.state.cookie.docs_count);
-      postings += costs.back();
+            posting.Args(ctx.memory, &ctx.fetcher));
+        });
+      costs[i] = posting.state.cookie.docs_count;
+      postings += costs[i];
     }
-    for (const auto& filter : filters) {
-      auto member = MakeUnionMember(*filter, ctx);
-      if (!member) {
+    for (size_t j = 0; j != filters.size(); ++j) {
+      const auto i = terms.size() + j;
+      members[i] = MakeUnionMember(*filters[j], ctx);
+      if (!members[i]) {
         return {};
       }
-      members.push_back(std::move(member));
-      costs.push_back(filter->EstimateMax());
-      postings += costs.back();
+      costs[i] = filters[j]->EstimateMax();
+      postings += costs[i];
     }
     const auto init = [&](ErasedUnionLeaf& leaf, size_t i) {
-      leaf.Reset(std::move(members[i]));
+      leaf.Reset(members[i]);
       return costs[i];
     };
     return MakeDisjunctionOf<kExcludes, ErasedUnionLeaf, P>(
-      init, members.size(), postings, excludes, exclude_filters, segment, ctx);
+      init, size, postings, excludes, exclude_filters, segment, ctx);
   }
   const auto& lead = irs::detail::FieldOf(terms.front(), field);
   const auto* const doc = irs::detail::DocOf(lead);
@@ -139,7 +138,7 @@ Root::ptr PrunedDisjunctionMaker<kExcludes, Term, P>::Make(
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
       leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+                   segment, own, posting.Args(ctx.memory, &ctx.fetcher));
       return posting.state.cookie.docs_count;
     };
     return MakeDisjunctionOf<kExcludes, Leaf, P>(

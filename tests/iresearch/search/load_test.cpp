@@ -176,7 +176,7 @@ class WindowFiller {
   bool Eof() const noexcept { return irs::doc_limits::eof(_next); }
 
  private:
-  irs::fill::Node::ptr _fill;
+  irs::fill::Node::ptr _fill = nullptr;
   std::vector<uint64_t> _mask;
   irs::doc_id_t _next = irs::doc_limits::invalid();
 };
@@ -310,7 +310,9 @@ size_t CompareEmitDocs(tests::LeadCursor& reference_iter, irs::docs::Root& root,
 
 struct IteratorFactory {
   std::string name;
-  std::function<irs::QueryBuilder::ptr(const irs::SegmentView&)> prepare;
+  std::function<irs::QueryBuilder::ptr(irs::QueryMemory&,
+                                       const irs::SegmentView&)>
+    prepare;
 };
 
 IteratorFactory QueryIterator(bench::Executor& executor,
@@ -318,10 +320,11 @@ IteratorFactory QueryIterator(bench::Executor& executor,
   return {
     .name = std::string{query},
     .prepare =
-      [&executor, query = std::string{query}](const irs::SegmentView& segment) {
+      [&executor, query = std::string{query}](irs::QueryMemory& memory,
+                                              const irs::SegmentView& segment) {
         auto filter = executor.ParseFilter(query, false);
         SDB_ASSERT(filter);
-        return filter->PrepareSegment(segment, {});
+        return filter->PrepareSegment(segment, {.memory = memory});
       },
   };
 }
@@ -356,14 +359,17 @@ void TestAdvanceVsFillBlock(const tests::Reader& reader,
     reader, factories, window_sizes,
     [](const auto& /*reader*/, const auto& segment, const auto& factory,
        auto max_doc, auto window_size) {
-      auto query = factory.prepare(segment);
+      irs::QueryMemory query_memory;
+      irs::PlanMemory plan_memory;
+      auto query = factory.prepare(query_memory, segment);
       ASSERT_NE(nullptr, query);
-      auto lead = query->PlanLead({});
+      auto lead = query->PlanLead({.memory = plan_memory});
       ASSERT_NE(nullptr, lead);
       tests::LeadCursor reference_iter{std::move(lead)};
-      auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
+      auto fill =
+        query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
       ASSERT_NE(nullptr, fill);
-      auto count = query->PlanCount({});
+      auto count = query->PlanCount({.memory = plan_memory});
       ASSERT_NE(nullptr, count);
       WindowFiller filler{std::move(fill)};
 
@@ -386,14 +392,16 @@ void TestAdvanceVsEmitDocs(const tests::Reader& reader,
     reader, factories, window_sizes,
     [](const auto& /*reader*/, const auto& segment, const auto& factory,
        auto /*max_doc*/, auto window_size) {
-      auto query = factory.prepare(segment);
+      irs::QueryMemory query_memory;
+      irs::PlanMemory plan_memory;
+      auto query = factory.prepare(query_memory, segment);
       ASSERT_NE(nullptr, query);
-      auto lead = query->PlanLead({});
+      auto lead = query->PlanLead({.memory = plan_memory});
       ASSERT_NE(nullptr, lead);
       tests::LeadCursor reference_iter{std::move(lead)};
-      auto emit = query->PlanDocs({});
+      auto emit = query->PlanDocs({.memory = plan_memory});
       ASSERT_NE(nullptr, emit);
-      auto count = query->PlanCount({});
+      auto count = query->PlanCount({.memory = plan_memory});
       ASSERT_NE(nullptr, count);
 
       const auto capacity = std::max<uint32_t>(
@@ -414,13 +422,15 @@ void TestSeekVsFillBlock(const tests::Reader& reader,
   ForEachCombination(reader, factories, window_sizes,
                      [](const auto& /*reader*/, const auto& segment,
                         const auto& factory, auto max_doc, auto window_size) {
-                       auto query = factory.prepare(segment);
+                       irs::QueryMemory query_memory;
+                       irs::PlanMemory plan_memory;
+                       auto query = factory.prepare(query_memory, segment);
                        ASSERT_NE(nullptr, query);
-                       auto lead = query->PlanLead({});
+                       auto lead = query->PlanLead({.memory = plan_memory});
                        ASSERT_NE(nullptr, lead);
                        tests::LeadCursor reference_iter{std::move(lead)};
-                       auto fill =
-                         query->PlanFill({}, irs::ScoreMergeType::Noop);
+                       auto fill = query->PlanFill({.memory = plan_memory},
+                                                   irs::ScoreMergeType::Noop);
                        ASSERT_NE(nullptr, fill);
                        WindowFiller filler{std::move(fill)};
 
@@ -436,12 +446,15 @@ void TestInterleavedSeekFillBlock(const tests::Reader& reader,
     reader, factories, window_sizes,
     [](const auto& /*reader*/, const auto& segment, const auto& factory,
        auto max_doc, auto window_size) {
-      auto query = factory.prepare(segment);
+      irs::QueryMemory query_memory;
+      irs::PlanMemory plan_memory;
+      auto query = factory.prepare(query_memory, segment);
       ASSERT_NE(nullptr, query);
-      auto lead = query->PlanLead({});
+      auto lead = query->PlanLead({.memory = plan_memory});
       ASSERT_NE(nullptr, lead);
       tests::LeadCursor reference_iter{std::move(lead)};
-      auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
+      auto fill =
+        query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
       ASSERT_NE(nullptr, fill);
       WindowFiller filler{std::move(fill)};
 
@@ -464,12 +477,15 @@ void TestAdvanceSkipFillBlock(const tests::Reader& reader,
       for (auto skip : skip_counts) {
         SCOPED_TRACE(testing::Message() << "advance_skip=" << skip);
 
-        auto query = factory.prepare(segment);
+        irs::QueryMemory query_memory;
+        irs::PlanMemory plan_memory;
+        auto query = factory.prepare(query_memory, segment);
         ASSERT_NE(nullptr, query);
-        auto lead = query->PlanLead({});
+        auto lead = query->PlanLead({.memory = plan_memory});
         ASSERT_NE(nullptr, lead);
         tests::LeadCursor reference_iter{std::move(lead)};
-        auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
+        auto fill =
+          query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
         ASSERT_NE(nullptr, fill);
         WindowFiller filler{std::move(fill)};
 
@@ -492,12 +508,15 @@ void TestSeekSkipFillBlock(const tests::Reader& reader,
       for (auto delta : skip_deltas) {
         SCOPED_TRACE(testing::Message() << "seek_skip=" << delta);
 
-        auto query = factory.prepare(segment);
+        irs::QueryMemory query_memory;
+        irs::PlanMemory plan_memory;
+        auto query = factory.prepare(query_memory, segment);
         ASSERT_NE(nullptr, query);
-        auto lead = query->PlanLead({});
+        auto lead = query->PlanLead({.memory = plan_memory});
         ASSERT_NE(nullptr, lead);
         tests::LeadCursor reference_iter{std::move(lead)};
-        auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
+        auto fill =
+          query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
         ASSERT_NE(nullptr, fill);
         WindowFiller filler{std::move(fill)};
 
@@ -927,19 +946,19 @@ constexpr irs::doc_id_t kSeekSkips[] = {10, 100, 1000};
 struct ScoredPrepare {
   irs::Filter::ptr filter;
   irs::StatsArena stats;
+  irs::QueryMemory memory;
   std::optional<irs::PreparedCollector> collector;
   std::vector<irs::QueryBuilder::ptr> queries;
 
   ScoredPrepare(bench::Executor& executor, std::string_view query,
                 const irs::Scorer& scorer, const tests::Reader& reader)
-    : filter{executor.ParseFilter(query, true)},
-      stats{duckdb::Allocator::DefaultAllocator()} {
+    : filter{executor.ParseFilter(query, true)} {
     SDB_ASSERT(filter);
     collector.emplace(*filter, scorer, stats, 1);
     queries.reserve(reader.size());
     for (const auto& sub : reader) {
-      queries.emplace_back(
-        filter->PrepareSegment(sub, {.collector = collector->Get()}));
+      queries.emplace_back(filter->PrepareSegment(
+        sub, {.memory = memory, .collector = collector->Get()}));
     }
     collector->Finish();
   }
@@ -958,25 +977,28 @@ std::vector<irs::doc_id_t> WindowBounds(irs::doc_id_t max_doc,
 void TestCountRangeMatchesWhole(const tests::Reader& reader,
                                 const std::vector<IteratorFactory>& factories,
                                 std::span<const irs::doc_id_t> window_sizes) {
-  ForEachCombination(reader, factories, window_sizes,
-                     [](const auto& /*reader*/, const auto& segment,
-                        const auto& factory, auto max_doc, auto window) {
-                       auto query = factory.prepare(segment);
-                       ASSERT_NE(nullptr, query);
-                       auto whole_plan = query->PlanCount({});
-                       ASSERT_NE(nullptr, whole_plan);
-                       const auto whole = whole_plan->Run(
-                         irs::doc_limits::min(), irs::doc_limits::eof());
+  ForEachCombination(
+    reader, factories, window_sizes,
+    [](const auto& /*reader*/, const auto& segment, const auto& factory,
+       auto max_doc, auto window) {
+      irs::QueryMemory query_memory;
+      irs::PlanMemory plan_memory;
+      auto query = factory.prepare(query_memory, segment);
+      ASSERT_NE(nullptr, query);
+      auto whole_plan = query->PlanCount({.memory = plan_memory});
+      ASSERT_NE(nullptr, whole_plan);
+      const auto whole =
+        whole_plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
 
-                       auto split_plan = query->PlanCount({});
-                       ASSERT_NE(nullptr, split_plan);
-                       uint64_t parts = 0;
-                       const auto bounds = WindowBounds(max_doc, window);
-                       for (size_t i = 1; i != bounds.size(); ++i) {
-                         parts += split_plan->Run(bounds[i - 1], bounds[i]);
-                       }
-                       EXPECT_EQ(whole, parts);
-                     });
+      auto split_plan = query->PlanCount({.memory = plan_memory});
+      ASSERT_NE(nullptr, split_plan);
+      uint64_t parts = 0;
+      const auto bounds = WindowBounds(max_doc, window);
+      for (size_t i = 1; i != bounds.size(); ++i) {
+        parts += split_plan->Run(bounds[i - 1], bounds[i]);
+      }
+      EXPECT_EQ(whole, parts);
+    });
 }
 
 void TestDocsRangeMatchesWhole(const tests::Reader& reader,
@@ -986,13 +1008,15 @@ void TestDocsRangeMatchesWhole(const tests::Reader& reader,
     reader, factories, window_sizes,
     [](const auto& /*reader*/, const auto& segment, const auto& factory,
        auto max_doc, auto window) {
-      auto query = factory.prepare(segment);
+      irs::QueryMemory query_memory;
+      irs::PlanMemory plan_memory;
+      auto query = factory.prepare(query_memory, segment);
       ASSERT_NE(nullptr, query);
       const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
                         irs::doc_limits::kDocsSlack;
 
       std::vector<irs::doc_id_t> whole(span);
-      auto whole_plan = query->PlanDocs({});
+      auto whole_plan = query->PlanDocs({.memory = plan_memory});
       ASSERT_NE(nullptr, whole_plan);
       whole.resize(
         whole_plan->Run(irs::doc_limits::min(), max_doc, whole.data()));
@@ -1000,7 +1024,7 @@ void TestDocsRangeMatchesWhole(const tests::Reader& reader,
       std::vector<irs::doc_id_t> parts;
       std::vector<irs::doc_id_t> buf(static_cast<size_t>(window) +
                                      irs::doc_limits::kDocsSlack);
-      auto split_plan = query->PlanDocs({});
+      auto split_plan = query->PlanDocs({.memory = plan_memory});
       ASSERT_NE(nullptr, split_plan);
       const auto bounds = WindowBounds(max_doc, window);
       for (size_t i = 1; i != bounds.size(); ++i) {
@@ -1037,9 +1061,10 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
       const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
                         irs::doc_limits::kScoresSlack;
 
-      irs::ColumnArgsFetcher whole_fetcher;
-      auto whole_plan =
-        query->PlanScored({.scorer = scorer, .fetcher = whole_fetcher});
+      irs::PlanMemory plan_memory;
+      TestFetcher whole_fetcher;
+      auto whole_plan = query->PlanScored(
+        {.memory = plan_memory, .scorer = scorer, .fetcher = whole_fetcher});
       if (!whole_plan) {
         continue;
       }
@@ -1052,9 +1077,9 @@ void TestHitsRangeMatchesWhole(const tests::Reader& reader,
 
       for (auto window : window_sizes) {
         SCOPED_TRACE(testing::Message() << "window_size=" << window);
-        irs::ColumnArgsFetcher fetcher;
-        auto split_plan =
-          query->PlanScored({.scorer = scorer, .fetcher = fetcher});
+        TestFetcher fetcher;
+        auto split_plan = query->PlanScored(
+          {.memory = plan_memory, .scorer = scorer, .fetcher = fetcher});
         ASSERT_NE(nullptr, split_plan);
         std::vector<irs::doc_id_t> docs;
         std::vector<irs::score_t> scores;
@@ -1113,8 +1138,10 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
       const auto max_doc =
         static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
-      irs::ColumnArgsFetcher whole_fetcher;
-      auto whole_plan = query->PlanTop({.scorer = scorer,
+      irs::PlanMemory plan_memory;
+      TestFetcher whole_fetcher;
+      auto whole_plan = query->PlanTop({.memory = plan_memory,
+                                        .scorer = scorer,
                                         .fetcher = whole_fetcher,
                                         .prune = false,
                                         .k = kTopK});
@@ -1124,7 +1151,8 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
       std::vector<irs::ScoreDoc> whole_hits(kTopK);
       std::atomic<irs::score_t> whole_threshold{
         std::numeric_limits<irs::score_t>::lowest()};
-      irs::LoserScoreCollector whole_collector{whole_threshold, whole_hits};
+      irs::LoserScoreCollector whole_collector{whole_threshold, whole_hits,
+                                               TestAlloc()};
       whole_plan->Run(irs::doc_limits::min(), max_doc, whole_collector);
       const auto whole_total = whole_collector.TotalMatches();
       const auto whole = drain(whole_hits, whole_collector.AcceptedCount());
@@ -1134,12 +1162,15 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
         std::vector<irs::ScoreDoc> hits(kTopK);
         std::atomic<irs::score_t> threshold{
           std::numeric_limits<irs::score_t>::lowest()};
-        irs::LoserScoreCollector collector{threshold, hits};
+        irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
         const auto bounds = WindowBounds(max_doc, window);
         for (size_t i = 1; i != bounds.size(); ++i) {
-          irs::ColumnArgsFetcher fetcher;
-          auto split_plan = query->PlanTop(
-            {.scorer = scorer, .fetcher = fetcher, .prune = false, .k = kTopK});
+          TestFetcher fetcher;
+          auto split_plan = query->PlanTop({.memory = plan_memory,
+                                            .scorer = scorer,
+                                            .fetcher = fetcher,
+                                            .prune = false,
+                                            .k = kTopK});
           ASSERT_NE(nullptr, split_plan);
           split_plan->Run(bounds[i - 1], bounds[i], collector);
         }
@@ -1593,7 +1624,7 @@ class TermScoreOracle {
   struct Term {
     irs::ByTerm filter;
     std::unique_ptr<tests::PreparedFilter> prepared;
-    irs::ColumnArgsFetcher fetcher;
+    TestFetcher fetcher;
     std::unique_ptr<tests::LeadCursor> it;
     irs::ScoreFunction score;
   };
@@ -1741,7 +1772,7 @@ TEST_F(LoadTest, DisjunctionScoreAccuracy) {
             term_str.size()});
         tests::PreparedFilter prepared{filter, reader, &scorer};
 
-        irs::ColumnArgsFetcher fetcher;
+        TestFetcher fetcher;
         auto it = prepared.ExecuteScored(segment_idx, fetcher);
         ASSERT_TRUE(it);
 
@@ -1770,7 +1801,7 @@ TEST_F(LoadTest, DisjunctionScoreAccuracy) {
     {
       std::map<irs::doc_id_t, irs::score_t> bd_scores;
       for (size_t i = 0; [[maybe_unused]] auto& segment : reader) {
-        irs::ColumnArgsFetcher fetcher;
+        TestFetcher fetcher;
         auto it = prepared.ExecuteScored(i, fetcher);
         auto score_func = it->PrepareScore();
 

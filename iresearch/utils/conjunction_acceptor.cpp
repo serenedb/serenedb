@@ -20,9 +20,12 @@
 
 #include "iresearch/utils/conjunction_acceptor.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -55,8 +58,10 @@ size_t RowBytes(uint32_t classes) noexcept {
 }
 
 template<typename Row>
-Row* NewRow(RowArena& arena, uint32_t classes) {
-  auto* row = new (arena.Allocate(RowBytes<Row>(classes))) Row{};
+Row* NewRow(MemoryArena& arena, size_t& used, uint32_t classes) {
+  const auto bytes = RowBytes<Row>(classes);
+  auto* row = new (arena.AllocateAligned(bytes, alignof(Row))) Row{};
+  used += bytes;
   auto* next = row->Next();
   for (uint32_t c = 0; c != classes; ++c) {
     new (next + c) std::atomic<const Row*>{nullptr};
@@ -120,13 +125,13 @@ LevenshteinPrefixAcceptor::State StateOf(
 void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
              std::span<std::shared_ptr<const RegexpAcceptor>> owned,
              RegexpConjunction::Parts& start, bytes_view& lower,
-             std::span<const bstring>& suffixes, bytes_view& infix,
+             std::span<const duckdb::string_t>& suffixes, bytes_view& infix,
              KeyBytes& bytes) {
   SDB_ASSERT(patterns.size() <= owned.size());
-  const auto shortest = [](std::span<const bstring> set) {
+  const auto shortest = [](std::span<const duckdb::string_t> set) {
     size_t size = set.empty() ? 0 : std::numeric_limits<size_t>::max();
     for (const auto& suffix : set) {
-      size = std::min(size, suffix.size());
+      size = std::min(size, static_cast<size_t>(suffix.GetSize()));
     }
     return size;
   };
@@ -149,21 +154,6 @@ void Collect(std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
 
 }  // namespace
 
-std::byte* RowArena::Allocate(size_t bytes) {
-  if (_used + bytes > _capacity) {
-    _capacity = std::max(
-      _chunks.empty() ? kFirstChunkBytes : std::min(_capacity * 2, kChunkBytes),
-      bytes);
-    _chunks.emplace_back(
-      std::make_unique_for_overwrite<std::byte[]>(_capacity));
-    _used = 0;
-  }
-  auto* memory = _chunks.back().get() + _used;
-  _used += bytes;
-  _size += bytes;
-  return memory;
-}
-
 RegexpConjunction::RegexpConjunction(
   std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
   size_t max_mem)
@@ -175,11 +165,11 @@ RegexpConjunction::RegexpConjunction(
            _bytemap, _representative);
 
   absl::MutexLock lock{&_mutex};
-  _dead = NewRow<Row>(_arena, _classes);
+  _dead = NewRow<Row>(_arena, _row_bytes, _classes);
   _dead->dead = true;
   Loop(_dead, _classes);
   _dead->built.store(true, std::memory_order_relaxed);
-  _unknown = NewRow<Row>(_arena, _classes);
+  _unknown = NewRow<Row>(_arena, _row_bytes, _classes);
   _unknown->unknown = true;
   _unknown->lo = 0;
   _unknown->hi = RegexpAcceptor::kMaxLabel;
@@ -261,10 +251,10 @@ RegexpConjunction::State RegexpConjunction::InternLocked(
   if (const auto it = _rows.find(parts); it != _rows.end()) {
     return it->second;
   }
-  if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
+  if (_row_bytes + RowBytes<Row>(_classes) > _max_mem) {
     return _unknown;
   }
-  Row* row = NewRow<Row>(_arena, _classes);
+  Row* row = NewRow<Row>(_arena, _row_bytes, _classes);
   row->parts = parts;
   row->accept = accept;
   row->unknown = unknown;
@@ -301,11 +291,11 @@ FuzzyConjunction::FuzzyConjunction(
   }
 
   absl::MutexLock lock{&_mutex};
-  _dead = NewRow<Row>(_arena, _classes);
+  _dead = NewRow<Row>(_arena, _row_bytes, _classes);
   _dead->dead = true;
   Loop(_dead, _classes);
   _dead->range.store(PackRange(1, 0), std::memory_order_relaxed);
-  _unknown = NewRow<Row>(_arena, _classes);
+  _unknown = NewRow<Row>(_arena, _row_bytes, _classes);
   _unknown->unknown = true;
   Loop(_unknown, _classes);
   _unknown->range.store(PackRange(0, RegexpAcceptor::kMaxLabel),
@@ -325,10 +315,10 @@ size_t FuzzyConjunction::RowSize() const noexcept {
 }
 
 FuzzyConjunction::Row* FuzzyConjunction::NewRowLocked() const {
-  if (_arena.Size() + RowBytes<Row>(_classes) > _max_mem) {
+  if (_row_bytes + RowBytes<Row>(_classes) > _max_mem) {
     return nullptr;
   }
-  return NewRow<Row>(_arena, _classes);
+  return NewRow<Row>(_arena, _row_bytes, _classes);
 }
 
 IRS_FORCE_INLINE FuzzyConjunction::State FuzzyConjunction::Link(
@@ -411,11 +401,12 @@ FuzzyConjunction::State FuzzyConjunctionOf<A>::InternLocked(
   if (!inserted) {
     return it->second;
   }
+  absl::Cleanup forget = [&] { _rows.erase(it); };
   Row* row = NewRowLocked();
   if (!row) {
-    _rows.erase(it);
     return _unknown;
   }
+  std::move(forget).Cancel();
   row->parts = parts;
   row->fuzzy = AutomatonState(state);
   row->accept = _fuzzy->Accept(state, row->distance);

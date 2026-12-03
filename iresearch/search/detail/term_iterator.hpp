@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/search_range.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -46,7 +47,7 @@ class WrappedTermIterator : public TermIterator {
  public:
   bytes_view value() const noexcept final { return _impl->value(); }
   const PostingMeta& cookie() const final { return _impl->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept override {
@@ -55,12 +56,11 @@ class WrappedTermIterator : public TermIterator {
   SeekTermIterator& GetImpl() noexcept { return *_impl; }
 
  protected:
-  explicit WrappedTermIterator(SeekTermIterator::ptr&& impl) noexcept
-    : _impl{std::move(impl)} {
+  explicit WrappedTermIterator(SeekTermIterator* impl) noexcept : _impl{impl} {
     SDB_ASSERT(_impl);
   }
 
-  SeekTermIterator::ptr _impl;
+  SeekTermIterator* _impl;
 };
 
 template<typename Derived>
@@ -135,13 +135,13 @@ inline bstring RangeUpper(bytes_view max, BoundType type) {
 
 class BoundedTermIterator : public SeekTermIterator {
  public:
-  explicit BoundedTermIterator(SeekTermIterator::ptr&& impl,
-                               bytes_view lower = {}, bytes_view upper = {},
-                               const TermPredicate* predicate = nullptr)
-    : _impl{std::move(impl)},
+  BoundedTermIterator(MemoryArena& arena, SeekTermIterator* impl,
+                      bytes_view lower = {}, bytes_view upper = {},
+                      const TermPredicate* predicate = nullptr)
+    : _impl{impl},
       _predicate{predicate},
-      _lower{lower},
-      _upper{upper} {
+      _lower{arena.String(lower)},
+      _upper{arena.String(upper)} {
     SDB_ASSERT(_impl);
   }
 
@@ -155,7 +155,7 @@ class BoundedTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
 
@@ -169,8 +169,9 @@ class BoundedTermIterator : public SeekTermIterator {
       }
     } else {
       _started = true;
-      if (_lower.empty() ? !_impl->next()
-                         : SeekResult::End == _impl->seek_ge(_lower)) {
+      if (_lower.GetSize() == 0
+            ? !_impl->next()
+            : SeekResult::End == _impl->seek_ge(_lower.AsBytesView())) {
         return Stop();
       }
     }
@@ -182,7 +183,7 @@ class BoundedTermIterator : public SeekTermIterator {
       return SeekResult::End;
     }
     _started = true;
-    const bytes_view from = std::max(target, bytes_view{_lower});
+    const bytes_view from = std::max(target, _lower.AsBytesView());
     if (SeekResult::End == _impl->seek_ge(from)) {
       Stop();
       return SeekResult::End;
@@ -201,7 +202,7 @@ class BoundedTermIterator : public SeekTermIterator {
   bool Scan() {
     for (;;) {
       const auto key = _impl->value();
-      if (!_upper.empty() && key >= _upper) {
+      if (_upper.GetSize() != 0 && key >= _upper.AsBytesView()) {
         return Stop();
       }
       if (_predicate == nullptr || _predicate->Accepts(key)) {
@@ -220,10 +221,10 @@ class BoundedTermIterator : public SeekTermIterator {
     return false;
   }
 
-  SeekTermIterator::ptr _impl;
+  SeekTermIterator* _impl;
   const TermPredicate* _predicate;
-  bstring _lower;
-  bstring _upper;
+  duckdb::string_t _lower;
+  duckdb::string_t _upper;
   bytes_view _value;
   bool _started{false};
   bool _done{false};
@@ -231,8 +232,8 @@ class BoundedTermIterator : public SeekTermIterator {
 
 class ByTermIterator : public TermIterator {
  public:
-  ByTermIterator(const TermReader& reader, bytes_view term)
-    : _reader{&reader}, _meta{reader.Lookup(term)} {
+  ByTermIterator(MemoryArena& arena, const TermReader& reader, bytes_view term)
+    : _arena{&arena}, _reader{&reader}, _meta{reader.Lookup(term)} {
     _term.value = term;
   }
 
@@ -244,22 +245,25 @@ class ByTermIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _meta; }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     if (_meta.docs_count == 0) {
       return TermPostings::empty();
     }
-    auto it = _reader->iterator();
-    SDB_ASSERT(it);
-    if (!it->seek(_term.value)) {
+    if (!_it) {
+      _it = _reader->iterator(*_arena);
+    }
+    if (!_it->seek(_term.value)) {
       return TermPostings::empty();
     }
-    return it->postings(features);
+    return _it->postings(features);
   }
 
   bool next() final { return std::exchange(_found, false); }
 
  private:
+  MemoryArena* _arena;
   const TermReader* _reader;
+  SeekTermIterator* _it = nullptr;
   const PostingMeta _meta;
   TermAttr _term;
   bool _found{_meta.docs_count != 0};
@@ -273,8 +277,9 @@ struct PlainTerms {
 template<typename Cursor, typename Access = PlainTerms>
 class SeekTermsIterator : public WrappedTermIterator {
  public:
-  SeekTermsIterator(const TermReader& reader, Cursor begin, Cursor end)
-    : WrappedTermIterator{reader.iterator()}, _cursor{begin}, _end{end} {}
+  SeekTermsIterator(MemoryArena& arena, const TermReader& reader, Cursor begin,
+                    Cursor end)
+    : WrappedTermIterator{reader.iterator(arena)}, _cursor{begin}, _end{end} {}
 
   score_t Boost() const noexcept { return _boost; }
 
@@ -297,9 +302,9 @@ class SeekTermsIterator : public WrappedTermIterator {
 
 class FilteredTermIterator : public TermIterator {
  public:
-  FilteredTermIterator(TermIterator::ptr&& inner,
+  FilteredTermIterator(TermIterator* inner,
                        TermPredicate::ptr&& predicate) noexcept
-    : _inner{std::move(inner)}, _predicate{std::move(predicate)} {
+    : _inner{inner}, _predicate{std::move(predicate)} {
     SDB_ASSERT(_inner);
     SDB_ASSERT(_predicate);
   }
@@ -314,7 +319,7 @@ class FilteredTermIterator : public TermIterator {
   }
   bytes_view value() const noexcept final { return _inner->value(); }
   const PostingMeta& cookie() const final { return _inner->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _inner->postings(features);
   }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
@@ -322,7 +327,7 @@ class FilteredTermIterator : public TermIterator {
   }
 
  private:
-  TermIterator::ptr _inner;
+  TermIterator* _inner;
   TermPredicate::ptr _predicate;
 };
 

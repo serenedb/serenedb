@@ -181,7 +181,7 @@ class ExplainTest : public IndexTestBase {
   std::vector<Row> Execute(const tests::PreparedFilter& prepared) {
     std::vector<Row> rows;
     for (size_t segment = 0; segment != prepared.size(); ++segment) {
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(segment, fetcher);
       EXPECT_NE(nullptr, docs);
       auto score = docs->PrepareScore();
@@ -201,8 +201,7 @@ class ExplainTest : public IndexTestBase {
                                                  float tolerance) {
     auto& run = *_runs.emplace_back(std::make_unique<ExplainRun>());
     run.index = open_reader();
-    const auto& prepared =
-      run.prepared.emplace(filter, run.index, &scorer, run.counter);
+    const auto& prepared = run.prepared.emplace(filter, run.index, &scorer);
     filter.ExplainStats(prepared.Collector(), run.stats);
     const auto rows = Execute(prepared);
     EXPECT_FALSE(rows.empty());
@@ -212,12 +211,12 @@ class ExplainTest : public IndexTestBase {
         continue;
       }
       auto& plan = *run.plans.emplace_back(
-        irs::explain::MakePlan(*query, scorer, run.stats, filter));
+        irs::explain::MakePlan(TestAlloc(), *query, scorer, run.stats, filter));
       for (const auto& row : rows) {
         if (row.segment != segment) {
           continue;
         }
-        auto node = plan.Explain(row.doc, std::nullopt);
+        auto node = plan.Explain(run.arena, row.doc, std::nullopt);
         if (tolerance == 0) {
           EXPECT_EQ(row.score, ValueOf(node)) << node.expression;
         } else {
@@ -232,10 +231,10 @@ class ExplainTest : public IndexTestBase {
  private:
   struct ExplainRun {
     tests::Reader index;
-    MaxMemoryCounter counter;
     std::optional<tests::PreparedFilter> prepared;
-    irs::explain::StatsIndex stats;
-    std::vector<std::unique_ptr<irs::explain::Explainer>> plans;
+    irs::explain::StatsIndex stats{TestAlloc()};
+    irs::OwnedArena arena{TestAlloc()};
+    std::vector<irs::TrackedUniquePtr<irs::explain::Explainer>> plans;
     std::vector<irs::explain::Node> rows;
   };
 
@@ -252,7 +251,7 @@ TEST_P(ExplainTest, bm25_term_breaks_down_into_idf_and_tf) {
     EXPECT_EQ(Role::Weight, row.role);
     EXPECT_EQ(kBodyId, row.subject.field);
     ASSERT_EQ(1u, row.subject.terms.size());
-    EXPECT_EQ(Bytes("fox"), row.subject.terms.front());
+    EXPECT_EQ(Bytes("fox"), row.subject.terms.front().AsBytesView());
     EXPECT_EQ(bm25.ToString(), row.scorer);
     EXPECT_EQ("boost * idf * tf", row.expression);
 
@@ -358,7 +357,9 @@ TEST_P(ExplainTest, prefix_names_each_expanded_term) {
       for (const auto& leaf : row.details) {
         EXPECT_EQ(kBodyId, leaf.subject.field);
         EXPECT_EQ(1u, leaf.subject.terms.size());
-        absl::c_copy(leaf.subject.terms, std::back_inserter(terms));
+        for (const auto& term : leaf.subject.terms) {
+          terms.emplace_back(term.AsBytesView());
+        }
       }
     }
     absl::c_sort(terms);
@@ -406,9 +407,8 @@ TEST_P(ExplainTest, an_unscored_clause_names_its_terms) {
     }
     EXPECT_EQ(kBodyId, node.subject.field);
     std::string label;
-    const auto append = [&](const irs::bstring& term) {
-      absl::StrAppend(&label, label.empty() ? "" : " ",
-                      irs::ViewCast<char>(irs::bytes_view{term}));
+    const auto append = [&](const duckdb::string_t& term) {
+      absl::StrAppend(&label, label.empty() ? "" : " ", term.AsView());
     };
     for (const auto& position : node.subject.phrase) {
       for (const auto& term : position.terms) {
@@ -443,7 +443,7 @@ TEST_P(ExplainTest, a_fuzzy_match_names_the_term_it_matched) {
   for (const auto& row : rows) {
     const auto& leaf = row.role == Role::Sum ? row.details.front() : row;
     ASSERT_EQ(1u, leaf.subject.terms.size());
-    EXPECT_EQ(Bytes("quick"), leaf.subject.terms.front());
+    EXPECT_EQ(Bytes("quick"), leaf.subject.terms.front().AsBytesView());
     const auto* idf = Child(leaf, "idf");
     ASSERT_NE(nullptr, idf);
     const auto* df = Child(*idf, "df");
@@ -505,7 +505,9 @@ TEST_P(ExplainTest, a_branch_keeps_its_own_scorer_or_none) {
   bool saw_raw_boost = false;
   for (const auto& row : Explain(filter, bm25, 1e-5f)) {
     for (const auto& clause :
-         row.role == Role::Sum ? row.details : std::vector{row}) {
+         row.role == Role::Sum
+           ? std::span<const irs::explain::Node>{row.details}
+           : std::span<const irs::explain::Node>{&row, 1}) {
       if (clause.role == Role::Match) {
         saw_match = true;
         EXPECT_EQ(0.f, ValueOf(clause));
@@ -573,7 +575,7 @@ TEST_P(ExplainTest, a_single_ngram_explains_as_its_term) {
   for (const auto& row : rows) {
     EXPECT_EQ(kBodyId, row.subject.field);
     ASSERT_EQ(1u, row.subject.terms.size());
-    EXPECT_EQ(Bytes("fox"), row.subject.terms.front());
+    EXPECT_EQ(Bytes("fox"), row.subject.terms.front().AsBytesView());
     EXPECT_NE(nullptr, Child(row, "idf"));
   }
 }
@@ -610,23 +612,48 @@ TEST_P(ExplainTest, rows_in_any_order_are_explained) {
   irs::BM25 bm25;
   const auto filter = AnyOf({"quick", "fox"});
   auto index = open_reader();
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{*filter, index, &bm25, counter};
-  irs::explain::StatsIndex stats;
+  tests::PreparedFilter prepared{*filter, index, &bm25};
+  irs::explain::StatsIndex stats{TestAlloc()};
+  irs::OwnedArena arena{TestAlloc()};
   filter->ExplainStats(prepared.Collector(), stats);
   const auto rows = Execute(prepared);
   for (size_t segment = 0; segment != prepared.size(); ++segment) {
-    const auto plan =
-      irs::explain::MakePlan(*prepared.Query(segment), bm25, stats, *filter);
+    const auto plan = irs::explain::MakePlan(
+      TestAlloc(), *prepared.Query(segment), bm25, stats, *filter);
     for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
       if (it->segment != segment) {
         continue;
       }
-      EXPECT_NEAR(it->score, ValueOf(plan->Explain(it->doc, std::nullopt)),
-                  1e-5f);
-      EXPECT_EQ(it->score, ValueOf(plan->Explain(it->doc, it->score)));
+      EXPECT_NEAR(it->score,
+                  ValueOf(plan->Explain(arena, it->doc, std::nullopt)), 1e-5f);
+      EXPECT_EQ(it->score, ValueOf(plan->Explain(arena, it->doc, it->score)));
     }
   }
+}
+
+TEST_P(ExplainTest, plans_and_rows_are_charged_to_their_account) {
+  BuildFixture();
+  irs::BM25 bm25;
+  const auto filter = AnyOf({"quick", "fox"});
+  auto index = open_reader();
+  tests::PreparedFilter prepared{*filter, index, &bm25};
+  const auto rows = Execute(prepared);
+  ASSERT_FALSE(rows.empty());
+  const auto& row = rows.front();
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget budget;
+    irs::explain::StatsIndex stats{irs::TrackedAllocator<>{budget}};
+    irs::OwnedArena arena{irs::TrackedAllocator<>{budget}};
+    filter->ExplainStats(prepared.Collector(), stats);
+    const auto plan = irs::explain::MakePlan(irs::TrackedAllocator<>{budget},
+                                             *prepared.Query(row.segment), bm25,
+                                             stats, *filter);
+    const auto node = plan->Explain(arena, row.doc, std::nullopt);
+    EXPECT_NEAR(row.score, ValueOf(node), 1e-5f);
+    EXPECT_LT(base, TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

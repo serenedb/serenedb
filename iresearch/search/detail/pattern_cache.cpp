@@ -20,9 +20,13 @@
 
 #include "iresearch/search/detail/pattern_cache.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 namespace {
@@ -164,8 +168,19 @@ std::shared_ptr<const RegexpAcceptor> PatternCache::Get(bytes_view pattern,
   if (_capacity.load(std::memory_order_relaxed) == 0) {
     return acceptor;
   }
-  _entries.push_front(Entry{std::move(key), acceptor, bytes});
+  auto storage = memory::AllocateUnique<char[]>(
+    TrackedAllocator<char>{_budget}, key.size(), memory::kAllocateOnly);
+  absl::c_copy(key, storage.get());
+  const std::string_view stored{storage.get(), key.size()};
+  _entries.push_front(Entry{
+    .storage = std::move(storage),
+    .key = stored,
+    .acceptor = acceptor,
+    .bytes = bytes,
+  });
+  absl::Cleanup drop = [&] { _entries.pop_front(); };
   _index.emplace(_entries.front().key, _entries.begin());
+  std::move(drop).Cancel();
   _bytes += bytes;
   EvictLocked();
   return acceptor;

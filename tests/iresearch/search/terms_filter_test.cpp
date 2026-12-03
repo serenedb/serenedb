@@ -154,20 +154,15 @@ TEST(by_terms_test, equal) {
 class TermsFilterTestCase : public tests::FilterTestCaseBase {};
 
 TEST_P(TermsFilterTestCase, boost) {
-  MaxMemoryCounter counter;
-
   // no boost
   {
     irs::BooleanFilter q =
       MakeFilter(kFieldId, {{"bar", 0.5f}, {"baz", 0.25f}});
 
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -180,13 +175,10 @@ TEST_P(TermsFilterTestCase, boost) {
 
     // A segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists.
-    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -203,12 +195,9 @@ TEST_P(TermsFilterTestCase, boost) {
       MakeFilter(kDuplicatedId, {{"abcd", 0.5f}, {"vczc", 0.25f}});
     q.SetBoost(boost);
 
-    tests::PreparedFilter prepared{q, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{q, rdr, nullptr};
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(TermsFilterTestCase, simple_sequential_order) {
@@ -450,7 +439,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   }
 }
 
-struct ScoreOperator : public irs::ScoreOperator {
+struct ScoreOperator final : public irs::ScoreOperator {
   ScoreOperator(const tests::DocBlockAttr* doc, irs::score_t boost) noexcept
     : doc{doc}, boost{boost} {}
 
@@ -591,9 +580,10 @@ TEST_P(TermsFilterTestCase, min_match) {
       [](const irs::ScoreContext& ctx) -> irs::ScoreFunction {
       auto* doc = irs::get<tests::DocBlockAttr>(ctx.doc_attrs);
       if (!doc) {
-        return irs::ScoreFunction::Constant(ctx.boost);
+        return irs::ScoreFunction::Constant(ctx.memory, ctx.boost);
       }
-      return irs::ScoreFunction::Make<ScoreOperator>(doc, ctx.boost);
+      return irs::ScoreFunction::Make<ScoreOperator>(ctx.memory, doc,
+                                                     ctx.boost);
     };
 
     CheckQuery(*tests::Optimized(
@@ -625,7 +615,8 @@ std::vector<irs::bstring> DrainTerms(irs::TermIterator& it) {
 std::vector<irs::bstring> AcceptedTerms(const irs::TermReader& reader,
                                         const irs::TermPredicate& pred) {
   std::vector<irs::bstring> terms;
-  auto it = reader.iterator();
+  irs::OwnedArena arena;
+  auto* it = reader.iterator(arena);
   while (it->next()) {
     if (pred.Accepts(it->value())) {
       terms.emplace_back(it->value());
@@ -647,7 +638,8 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
     const auto pred = filter.CompileTermPredicate();
     ASSERT_NE(nullptr, pred);
     const auto expected = AcceptedTerms(*reader, *pred);
-    auto cursor = filter.CompileTermIterator(*reader);
+    irs::OwnedArena arena;
+    auto* cursor = filter.CompileTermIterator(*reader, arena);
     ASSERT_NE(nullptr, cursor);
     EXPECT_EQ(expected, DrainTerms(*cursor));
     if (expect_nonempty) {
@@ -714,7 +706,8 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   const auto expected = AcceptedTerms(*reader, *pred);
   EXPECT_FALSE(expected.empty());
 
-  auto cursor = lowered->CompileTermIterator(*reader);
+  irs::OwnedArena arena;
+  auto* cursor = lowered->CompileTermIterator(*reader, arena);
   ASSERT_NE(nullptr, cursor);
   const auto* boost = irs::get<irs::TermBoost>(*cursor);
   ASSERT_NE(nullptr, boost);

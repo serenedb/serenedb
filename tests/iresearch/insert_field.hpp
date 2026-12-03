@@ -50,7 +50,10 @@ class InsertSink final : public irs::TokenConsumer {
 
   bool ok() const noexcept { return _ok; }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  duckdb::Allocator allocator =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  irs::TokenSink writer{allocator};
   irs::TokenLayout layout;
 
  private:

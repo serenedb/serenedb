@@ -28,6 +28,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string>
 #include <utility>
 
@@ -98,7 +99,10 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
     sources.push_back(*candidate);
     merged.push_back(static_cast<size_t>(candidate - _views.data()));
   }
-  irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
+  irs::LocalBudget budget;
+  irs::MergeWriter merger{_directory,
+                          {.field_options = _fields.get()},
+                          irs::TrackedAllocator<>{budget}};
   merger.Reset(sources);
   auto segment = merger.Flush(irs::NextSegmentId(*_ids));
   absl::c_sort(merged, std::greater<>{});

@@ -41,7 +41,7 @@
 namespace irs::top {
 
 template<typename Slots, typename Table>
-class PrunedPhrase : public Root {
+class PrunedPhrase final : public Root {
   static_assert(Slots::kHasFreqBound,
                 "a phrase with no bound cannot be pruned");
   static_assert(

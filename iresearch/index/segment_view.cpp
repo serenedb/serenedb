@@ -32,7 +32,7 @@
 namespace irs {
 namespace {
 
-class SegmentAllDocs : public lead::Node {
+class SegmentAllDocs final : public lead::Node {
  public:
   explicit SegmentAllDocs(doc_id_t docs) noexcept
     : _max_doc{doc_limits::min() + docs - 1} {}
@@ -58,24 +58,24 @@ class SegmentAllDocs : public lead::Node {
 }  // namespace
 
 const SegmentView& SegmentView::Empty() {
-  static const Segment kSegment{0, 0, 0,
-                                std::make_shared<const SegmentColumns>(
-                                  DuckDBEngine::Instance().instance(),
-                                  std::vector<std::unique_ptr<ColumnReader>>{}),
-                                std::make_shared<const SegmentIndex>()};
+  static const Segment kSegment{
+    0, 0, 0,
+    std::make_shared<const SegmentColumns>(DuckDBEngine::Instance().instance(),
+                                           nullptr, ColFooter{}),
+    std::make_shared<const SegmentIndex>()};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }
 
-lead::Node::ptr SegmentView::DocsIterator() const {
+lead::Node::ptr SegmentView::DocsIterator(PlanMemory& memory) const {
   if (!_deleted) {
-    return memory::make_managed<SegmentAllDocs>(Docs());
+    return memory.Make<SegmentAllDocs>(Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
   const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(
+      return memory.Make<lead::Impl<detail::LiveDocs<Mask>>>(
         std::move(docs_mask), live_end);
     });
 }

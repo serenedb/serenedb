@@ -266,7 +266,45 @@ ByteSet RequiredBytesOf(re2::Regexp* re, size_t depth) {
   return out;
 }
 
-bool AppendExact(std::span<re2::Regexp* const> pieces, bstring& out) {
+class ByteBuilder {
+ public:
+  explicit ByteBuilder(MemoryArena& arena) noexcept : _bytes{arena} {}
+
+  ByteBuilder& operator+=(byte_type b) {
+    _bytes.push_back(b);
+    return *this;
+  }
+
+  ByteBuilder& operator+=(bytes_view bytes) {
+    for (const auto b : bytes) {
+      _bytes.push_back(b);
+    }
+    return *this;
+  }
+
+  void append(const byte_type* data, size_t size) {
+    *this += bytes_view{data, size};
+  }
+
+  duckdb::string_t Finish() noexcept {
+    const auto bytes = _bytes.Finish();
+    return duckdb::string_t{
+      ViewCast<char>(bytes_view{bytes.data(), bytes.size()})};
+  }
+
+ private:
+  ArenaAppender<byte_type> _bytes;
+};
+
+duckdb::string_t Joined(MemoryArena& arena, const duckdb::string_t& head,
+                        const duckdb::string_t& tail) {
+  ByteBuilder joined{arena};
+  joined += head.AsBytesView();
+  joined += tail.AsBytesView();
+  return joined.Finish();
+}
+
+bool AppendExact(std::span<re2::Regexp* const> pieces, ByteBuilder& out) {
   std::vector<re2::Rune> runes;
   for (auto* piece : pieces) {
     runes.clear();
@@ -292,18 +330,21 @@ bool Unbounded(std::span<re2::Regexp* const> pieces) {
 
 constexpr size_t kMaxSuffixes = 64;
 
-std::vector<bstring> SuffixesOf(re2::Regexp* re) {
-  std::vector<bstring> out;
+using Strings = ArenaAppender<duckdb::string_t>;
+
+std::span<duckdb::string_t> SuffixesOf(re2::Regexp* re, MemoryArena& arena) {
+  Strings out{arena};
   if (re->op() == re2::kRegexpAlternate) {
     for (int i = 0; i != re->nsub(); ++i) {
-      auto sub = SuffixesOf(re->sub()[i]);
+      const auto sub = SuffixesOf(re->sub()[i], arena);
       if (sub.empty()) {
         return {};
       }
-      out.insert(out.end(), std::make_move_iterator(sub.begin()),
-                 std::make_move_iterator(sub.end()));
+      for (const auto& suffix : sub) {
+        out.push_back(suffix);
+      }
     }
-    return out;
+    return out.Finish();
   }
   std::vector<re2::Regexp*> pieces;
   AppendPieces(re, pieces);
@@ -316,9 +357,10 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
     }
     --first;
   }
-  bstring tail;
-  AppendExact({first, pieces.end()}, tail);
-  std::vector<bstring> heads;
+  ByteBuilder tail_bytes{arena};
+  AppendExact({first, pieces.end()}, tail_bytes);
+  const auto tail = tail_bytes.Finish();
+  Strings heads{arena};
   auto bound = first;
   if (first != pieces.begin() &&
       (*(first - 1))->op() == re2::kRegexpAlternate) {
@@ -326,12 +368,12 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
     for (int i = 0; i != alternate->nsub(); ++i) {
       std::vector<re2::Regexp*> branch;
       AppendPieces(alternate->sub()[i], branch);
-      bstring head;
+      ByteBuilder head{arena};
       if (!AppendExact(branch, head)) {
         heads.clear();
         break;
       }
-      heads.push_back(std::move(head));
+      heads.push_back(head.Finish());
     }
     if (!heads.empty()) {
       --bound;
@@ -341,62 +383,118 @@ std::vector<bstring> SuffixesOf(re2::Regexp* re) {
     return {};
   }
   if (heads.empty()) {
-    if (!tail.empty()) {
-      out.push_back(std::move(tail));
+    if (!tail.Empty()) {
+      out.push_back(tail);
     }
-    return out;
+    return out.Finish();
   }
-  for (auto& head : heads) {
-    head += tail;
-    if (head.empty()) {
+  for (const auto& head : heads.View()) {
+    const auto suffix = Joined(arena, head, tail);
+    if (suffix.Empty()) {
       return {};
     }
-    out.push_back(std::move(head));
+    out.push_back(suffix);
   }
+  return out.Finish();
+}
+
+std::span<duckdb::string_t> NormalizeSuffixes(
+  std::span<duckdb::string_t> suffixes) {
+  absl::c_sort(
+    suffixes, [](const duckdb::string_t& a, const duckdb::string_t& b) {
+      return a.GetSize() != b.GetSize() ? a.GetSize() < b.GetSize()
+                                        : a.AsBytesView() < b.AsBytesView();
+    });
+  size_t kept = 0;
+  for (const auto suffix : suffixes) {
+    if (absl::c_none_of(
+          suffixes.first(kept), [&](const duckdb::string_t& shorter) {
+            return suffix.AsBytesView().ends_with(shorter.AsBytesView());
+          })) {
+      suffixes[kept++] = suffix;
+    }
+  }
+  if (kept > kMaxSuffixes) {
+    kept = 0;
+  }
+  const auto out = suffixes.first(kept);
+  absl::c_stable_sort(out,
+                      [](const duckdb::string_t& a, const duckdb::string_t& b) {
+                        return a.AsBytesView().back() < b.AsBytesView().back();
+                      });
   return out;
 }
 
-void NormalizeSuffixes(std::vector<bstring>& suffixes) {
-  absl::c_sort(suffixes, [](const bstring& a, const bstring& b) {
-    return a.size() != b.size() ? a.size() < b.size() : a < b;
-  });
-  std::vector<bstring> kept;
-  for (auto& suffix : suffixes) {
-    if (absl::c_none_of(kept, [&](const bstring& shorter) {
-          return bytes_view{suffix}.ends_with(shorter);
-        })) {
-      kept.push_back(std::move(suffix));
-    }
-  }
-  if (kept.size() > kMaxSuffixes) {
-    kept.clear();
-  }
-  absl::c_stable_sort(kept, [](const bstring& a, const bstring& b) {
-    return a.back() < b.back();
-  });
-  suffixes = std::move(kept);
-}
-
-void NormalizeExempt(std::vector<RegexpAcceptor::ExemptKey>& keys) {
+std::span<RegexpAcceptor::ExemptKey> NormalizeExempt(
+  std::span<RegexpAcceptor::ExemptKey> keys) {
   absl::c_sort(keys, [](const auto& a, const auto& b) {
-    return a.key != b.key ? a.key < b.key : a.prefix > b.prefix;
+    const auto lhs = a.key.AsBytesView();
+    const auto rhs = b.key.AsBytesView();
+    return lhs != rhs ? lhs < rhs : a.prefix > b.prefix;
   });
-  std::vector<RegexpAcceptor::ExemptKey> kept;
-  for (auto& key : keys) {
-    if (kept.empty() ||
-        !(kept.back().prefix ? bytes_view{key.key}.starts_with(kept.back().key)
-                             : key.key == kept.back().key)) {
-      kept.push_back(std::move(key));
+  size_t kept = 0;
+  for (const auto key : keys) {
+    if (kept == 0) {
+      keys[kept++] = key;
+      continue;
+    }
+    const auto& last = keys[kept - 1];
+    const auto bytes = key.key.AsBytesView();
+    if (!(last.prefix ? bytes.starts_with(last.key.AsBytesView())
+                      : bytes == last.key.AsBytesView())) {
+      keys[kept++] = key;
     }
   }
-  keys = std::move(kept);
+  return keys.first(kept);
 }
 
-bstring InfixOf(re2::Regexp* re) {
+std::span<duckdb::string_t> SortedUnique(std::span<duckdb::string_t> strings) {
+  absl::c_sort(strings,
+               [](const duckdb::string_t& a, const duckdb::string_t& b) {
+                 return a.AsBytesView() < b.AsBytesView();
+               });
+  const auto duplicates = std::ranges::unique(
+    strings, [](const duckdb::string_t& a, const duckdb::string_t& b) {
+      return a.AsBytesView() == b.AsBytesView();
+    });
+  return strings.first(
+    static_cast<size_t>(duplicates.begin() - strings.begin()));
+}
+
+std::span<const duckdb::string_t> Stored(
+  MemoryArena& arena, std::span<const duckdb::string_t> strings) {
+  if (strings.empty()) {
+    return {};
+  }
+  std::span<duckdb::string_t> stored{
+    arena.Allocate<duckdb::string_t>(strings.size()), strings.size()};
+  for (size_t i = 0; i != strings.size(); ++i) {
+    stored[i] = arena.String(strings[i].AsView());
+  }
+  return stored;
+}
+
+std::span<const RegexpAcceptor::ExemptKey> Stored(
+  MemoryArena& arena, std::span<const RegexpAcceptor::ExemptKey> keys) {
+  if (keys.empty()) {
+    return {};
+  }
+  std::span<RegexpAcceptor::ExemptKey> stored{
+    arena.Allocate<RegexpAcceptor::ExemptKey>(keys.size()), keys.size()};
+  for (size_t i = 0; i != keys.size(); ++i) {
+    stored[i] = {
+      .key = arena.String(keys[i].key.AsView()),
+      .prefix = keys[i].prefix,
+    };
+  }
+  return stored;
+}
+
+duckdb::string_t InfixOf(re2::Regexp* re, MemoryArena& arena) {
   std::vector<re2::Regexp*> pieces;
   AppendPieces(re, pieces);
   std::vector<re2::Rune> runes;
-  bstring best;
+  duckdb::string_t best{std::string_view{}};
   bool unbounded = false;
   for (auto it = pieces.begin(); it != pieces.end();) {
     runes.clear();
@@ -406,7 +504,7 @@ bstring InfixOf(re2::Regexp* re) {
       ++it;
       continue;
     }
-    bstring run;
+    ByteBuilder run_bytes{arena};
     for (; it != pieces.end(); ++it) {
       runes.clear();
       if (EmptyWidth((*it)->op())) {
@@ -417,11 +515,12 @@ bstring InfixOf(re2::Regexp* re) {
       }
       const bool latin1 = ((*it)->parse_flags() & re2::Regexp::Latin1) != 0;
       for (const auto rune : runes) {
-        AppendRune(run, rune, latin1);
+        AppendRune(run_bytes, rune, latin1);
       }
     }
-    if (unbounded && run.size() > best.size()) {
-      best = std::move(run);
+    const auto run = run_bytes.Finish();
+    if (unbounded && run.GetSize() > best.GetSize()) {
+      best = run;
     }
   }
   return best;
@@ -430,7 +529,8 @@ bstring InfixOf(re2::Regexp* re) {
 constexpr size_t kMaxLiterals = 1024;
 constexpr size_t kMaxLiteralDepth = 64;
 
-bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
+bool FiniteLanguage(re2::Regexp* re, size_t depth, MemoryArena& arena,
+                    Strings& out) {
   if (depth == kMaxLiteralDepth) {
     return false;
   }
@@ -440,7 +540,8 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
       out.clear();
       return true;
     case re2::kRegexpEmptyMatch:
-      out.assign(1, bstring{});
+      out.clear();
+      out.emplace_back(std::string_view{});
       return true;
     case re2::kRegexpLiteral:
     case re2::kRegexpLiteralString: {
@@ -448,11 +549,12 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
       if (!ExactRunes(re, runes)) {
         return false;
       }
-      bstring literal;
+      ByteBuilder literal{arena};
       for (const auto rune : runes) {
         AppendRune(literal, rune, latin1);
       }
-      out.assign(1, std::move(literal));
+      out.clear();
+      out.push_back(literal.Finish());
       return true;
     }
     case re2::kRegexpCharClass: {
@@ -466,50 +568,53 @@ bool FiniteLanguage(re2::Regexp* re, size_t depth, std::vector<bstring>& out) {
       out.clear();
       for (const auto& range : *re->cc()) {
         for (auto rune = range.lo; rune <= range.hi; ++rune) {
-          AppendRune(out.emplace_back(), rune, latin1);
+          ByteBuilder literal{arena};
+          AppendRune(literal, rune, latin1);
+          out.push_back(literal.Finish());
         }
       }
       return true;
     }
     case re2::kRegexpCapture:
-      return FiniteLanguage(re->sub()[0], depth + 1, out);
+      return FiniteLanguage(re->sub()[0], depth + 1, arena, out);
     case re2::kRegexpQuest:
-      if (!FiniteLanguage(re->sub()[0], depth + 1, out) ||
+      if (!FiniteLanguage(re->sub()[0], depth + 1, arena, out) ||
           out.size() == kMaxLiterals) {
         return false;
       }
-      out.emplace_back();
+      out.emplace_back(std::string_view{});
       return true;
     case re2::kRegexpConcat: {
-      out.assign(1, bstring{});
-      std::vector<bstring> part;
-      std::vector<bstring> next;
+      out.clear();
+      out.emplace_back(std::string_view{});
+      Strings part{arena};
+      Strings next{arena};
       for (int i = 0; i != re->nsub(); ++i) {
-        if (!FiniteLanguage(re->sub()[i], depth + 1, part) ||
+        if (!FiniteLanguage(re->sub()[i], depth + 1, arena, part) ||
             (!part.empty() && out.size() > kMaxLiterals / part.size())) {
           return false;
         }
         next.clear();
-        for (const auto& head : out) {
-          for (const auto& tail : part) {
-            auto& joined = next.emplace_back(head);
-            joined += tail;
+        for (const auto& head : out.View()) {
+          for (const auto& tail : part.View()) {
+            next.push_back(Joined(arena, head, tail));
           }
         }
-        out.swap(next);
+        std::swap(out, next);
       }
       return true;
     }
     case re2::kRegexpAlternate: {
       out.clear();
-      std::vector<bstring> part;
+      Strings part{arena};
       for (int i = 0; i != re->nsub(); ++i) {
-        if (!FiniteLanguage(re->sub()[i], depth + 1, part) ||
+        if (!FiniteLanguage(re->sub()[i], depth + 1, arena, part) ||
             out.size() + part.size() > kMaxLiterals) {
           return false;
         }
-        out.insert(out.end(), std::make_move_iterator(part.begin()),
-                   std::make_move_iterator(part.end()));
+        for (const auto& word : part.View()) {
+          out.push_back(word);
+        }
       }
       return true;
     }
@@ -994,7 +1099,7 @@ bool IsContainedLiteral(bytes_view pattern) {
 constexpr std::string_view kTooComplex = "regular expression is too complex";
 
 re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
-                        std::string& error) {
+                        MemoryArena& arena, duckdb::string_t& error) {
   const absl::string_view sv{reinterpret_cast<const char*>(pattern.data()),
                              pattern.size()};
   // The two dialects a term regexp is offered: Perl and POSIX ERE.
@@ -1006,13 +1111,13 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
   re2::RegexpStatus status;
   re2::Regexp* parsed = re2::Regexp::Parse(sv, flags, &status);
   if (!parsed) {
-    error = status.Text();
+    error = arena.String(std::string_view{status.Text()});
     return nullptr;
   }
   re2::Regexp* simple = parsed->Simplify();
   parsed->Decref();
   if (!simple) {
-    error = kTooComplex;
+    error = duckdb::string_t{kTooComplex};
     return nullptr;
   }
 
@@ -1024,7 +1129,7 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
     re = nullptr;
   }
   if (!re) {
-    error = kTooComplex;
+    error = duckdb::string_t{kTooComplex};
   }
   return re;
 }
@@ -1053,26 +1158,25 @@ RegexpAcceptor::~RegexpAcceptor() = default;
 
 void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                              bool wildcard, int64_t max_mem) {
-  re2::Regexp* re = wildcard ? WildcardTree(pattern, false)
-                             : RegexpTree(pattern, syntax, false, _error);
+  re2::Regexp* re = wildcard
+                      ? WildcardTree(pattern, false)
+                      : RegexpTree(pattern, syntax, false, _arena, _error);
   if (re) {
-    _suffixes = SuffixesOf(re);
-    NormalizeSuffixes(_suffixes);
+    OwnedArena scratch;
+    _suffixes = Stored(_arena, NormalizeSuffixes(SuffixesOf(re, scratch)));
     if (_suffixes.empty()) {
-      _infix = InfixOf(re);
+      _infix = _arena.String(InfixOf(re, scratch).AsView());
     }
-    if (!wildcard && FiniteLanguage(re, 0, _literals)) {
-      absl::c_sort(_literals);
-      _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+    if (Strings literals{scratch};
+        !wildcard && FiniteLanguage(re, 0, scratch, literals)) {
+      _literals = Stored(_arena, SortedUnique(literals.Finish()));
       _finite = true;
-    } else {
-      _literals.clear();
     }
     _bytes.required = RequiredBytesOf(re, 0);
     _prog.reset(re->CompileToProg(max_mem));
     re->Decref();
     if (!_prog) {
-      _error = kTooComplex;
+      _error = duckdb::string_t{kTooComplex};
     } else if (wildcard) {
       _contained = IsContainedLiteral(pattern);
     }
@@ -1082,8 +1186,11 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
 
 void RegexpAcceptor::CompileParts(std::span<const Part> parts,
                                   int64_t max_mem) {
+  OwnedArena scratch;
   std::vector<re2::Regexp*> text;
   std::vector<re2::Regexp*> bytes;
+  Strings suffixes{scratch};
+  ArenaAppender<ExemptKey> exempt{scratch};
   bool ok = true;
   bool constrained = true;
   for (const auto& part : parts) {
@@ -1099,21 +1206,24 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
         re = WildcardTree(part.pattern, false);
         break;
       case PartKind::Perl:
-        re = RegexpTree(part.pattern, RegexpSyntax::Perl, false, _error);
+        re =
+          RegexpTree(part.pattern, RegexpSyntax::Perl, false, _arena, _error);
         break;
       case PartKind::PosixEre:
-        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, false, _error);
+        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, false, _arena,
+                        _error);
         break;
       case PartKind::WildcardBytes:
         re = WildcardTree(part.pattern, true);
         _text = false;
         break;
       case PartKind::PerlBytes:
-        re = RegexpTree(part.pattern, RegexpSyntax::Perl, true, _error);
+        re = RegexpTree(part.pattern, RegexpSyntax::Perl, true, _arena, _error);
         _text = false;
         break;
       case PartKind::PosixEreBytes:
-        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, true, _error);
+        re = RegexpTree(part.pattern, RegexpSyntax::PosixEre, true, _arena,
+                        _error);
         _text = false;
         break;
     }
@@ -1122,24 +1232,29 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
       break;
     }
     if (part.kind == PartKind::Term || part.kind == PartKind::Prefix) {
-      _exempt.push_back({bstring{part.pattern}, part.kind == PartKind::Prefix});
-    } else if (auto suffixes = SuffixesOf(re); suffixes.empty()) {
+      exempt.push_back({
+        .key = duckdb::string_t{ViewCast<char>(part.pattern)},
+        .prefix = part.kind == PartKind::Prefix,
+      });
+    } else if (const auto found = SuffixesOf(re, scratch); found.empty()) {
       constrained = false;
     } else {
-      _suffixes.insert(_suffixes.end(),
-                       std::make_move_iterator(suffixes.begin()),
-                       std::make_move_iterator(suffixes.end()));
+      for (const auto& suffix : found) {
+        suffixes.push_back(suffix);
+      }
     }
     (part.kind == PartKind::Perl || part.kind == PartKind::PosixEre ? text
                                                                     : bytes)
       .push_back(re);
   }
-  NormalizeSuffixes(_suffixes);
-  if (!ok || !constrained || _suffixes.empty()) {
-    _suffixes.clear();
-    _exempt.clear();
+  auto kept = NormalizeSuffixes(suffixes.Finish());
+  auto keys = exempt.Finish();
+  if (!ok || !constrained || kept.empty()) {
+    kept = {};
+    keys = {};
   }
-  NormalizeExempt(_exempt);
+  _suffixes = Stored(_arena, kept);
+  _exempt = Stored(_arena, NormalizeExempt(keys));
   if (!ok) {
     for (auto* re : text) {
       re->Decref();
@@ -1161,23 +1276,22 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
   re2::Regexp* trees[]{group(text), group(bytes)};
   auto* only = !trees[0] ? trees[1] : !trees[1] ? trees[0] : nullptr;
   if (only && _suffixes.empty()) {
-    _infix = InfixOf(only);
+    _infix = _arena.String(InfixOf(only, scratch).AsView());
   }
   bool finite = trees[0] || trees[1];
+  Strings literals{scratch};
   for (auto* tree : trees) {
-    std::vector<bstring> words;
+    Strings words{scratch};
     if (tree && finite) {
-      finite = FiniteLanguage(tree, 0, words);
-      _literals.insert(_literals.end(), std::make_move_iterator(words.begin()),
-                       std::make_move_iterator(words.end()));
+      finite = FiniteLanguage(tree, 0, scratch, words);
+      for (const auto& word : words.View()) {
+        literals.push_back(word);
+      }
     }
   }
-  if (finite && _literals.size() <= kMaxLiterals) {
-    absl::c_sort(_literals);
-    _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+  if (finite && literals.size() <= kMaxLiterals) {
+    _literals = Stored(_arena, SortedUnique(literals.Finish()));
     _finite = true;
-  } else {
-    _literals.clear();
   }
 
   if (trees[0] || trees[1]) {
@@ -1197,7 +1311,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     }
   }
   if (!compiled) {
-    _error = kTooComplex;
+    _error = duckdb::string_t{kTooComplex};
   } else if (progs[0] && progs[1]) {
     _prog = std::move(progs[0]);
     _bytes_prog = std::move(progs[1]);
@@ -1268,7 +1382,7 @@ void RegexpAcceptor::Setup() {
     AddStarts(_queue, _index, _stack);
     _start = InternLocked(_queue, kStartContext);
 
-    std::vector<Row*> pending;
+    TrackedVector<Row*> pending{TrackedAllocator<>{_budget}};
     if (!_start->dead && !_start->unknown) {
       pending.push_back(const_cast<Row*>(_start));
     }
@@ -1295,7 +1409,9 @@ void RegexpAcceptor::Setup() {
     }
   }
 
-  for (State state = _start; _lower.size() != kMaxBoundLength;) {
+  std::array<byte_type, kMaxBoundLength> lower;
+  size_t size = 0;
+  for (State state = _start; size != kMaxBoundLength;) {
     if (state->accept || state->unknown) {
       break;
     }
@@ -1304,9 +1420,10 @@ void RegexpAcceptor::Setup() {
     if (!LiveRange(state, lo, hi)) {
       break;
     }
-    _lower.push_back(static_cast<byte_type>(lo));
+    lower[size++] = static_cast<byte_type>(lo);
     state = Step(state, static_cast<byte_type>(lo));
   }
+  _lower = _arena.String(bytes_view{lower.data(), size});
 }
 
 ByteSet RegexpAcceptor::DeadBytesLocked() const {
@@ -1315,8 +1432,9 @@ ByteSet RegexpAcceptor::DeadBytesLocked() const {
     Utf8At utf8;
   };
   ByteSet dead;
-  std::vector<At> pending;
-  containers::FlatHashMap<const Row*, uint32_t> seen;
+  TrackedVector<At> pending{TrackedAllocator<>{_budget}};
+  containers::TrackedFlatHashMap<const Row*, uint32_t> seen{
+    TrackedAllocator<>{_budget}};
   const auto visit = [&](const Row* row, Utf8At utf8) {
     if (row->dead || row->unknown) {
       return;
@@ -1405,8 +1523,8 @@ void RegexpAcceptor::BuildLocked(Row* row) const {
   row->built.store(true, std::memory_order_release);
 }
 
-RegexpAcceptor::State RegexpAcceptor::InternLocked(
-  const std::vector<int>& queue, uint32_t context) const {
+RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
+                                                   uint32_t context) const {
   _canon.clear();
   bool match = false;
   uint32_t pending = 0;
@@ -1465,10 +1583,9 @@ RegexpAcceptor::State RegexpAcceptor::InternLocked(
   return row;
 }
 
+template<typename Ints, typename Indices>
 void RegexpAcceptor::Resolve(const int* set, uint32_t size, uint32_t satisfied,
-                             std::vector<int>& queue,
-                             std::vector<uint32_t>& index,
-                             std::vector<int>& stack) const {
+                             Ints& queue, Indices& index, Ints& stack) const {
   queue.clear();
   for (uint32_t i = 0; i != size; ++i) {
     AddToQueue(queue, index, stack, set[i], satisfied);
@@ -1484,16 +1601,8 @@ size_t RegexpAcceptor::RowBytes(size_t set_size) const noexcept {
 
 RegexpAcceptor::Row* RegexpAcceptor::AllocateLocked(size_t set_size) const {
   const size_t bytes = RowBytes(set_size);
-  if (_chunk_used + bytes > _chunk_size) {
-    _chunk_size = std::max(kChunkBytes, bytes);
-    _chunks.emplace_back(std::make_unique<std::byte[]>(_chunk_size));
-    _chunk_used = 0;
-    _arena_bytes += _chunk_size;
-  }
-  auto* memory = _chunks.back().get() + _chunk_used;
-  _chunk_used += bytes;
+  auto* row = new (_arena.AllocateAligned(bytes, alignof(Row))) Row{};
   _dfa_mem += bytes;
-  auto* row = new (memory) Row{};
   auto* next = row->Next();
   for (uint32_t c = 0; c != _classes; ++c) {
     new (next + c) std::atomic<const Row*>{nullptr};
@@ -1502,10 +1611,9 @@ RegexpAcceptor::Row* RegexpAcceptor::AllocateLocked(size_t set_size) const {
   return row;
 }
 
-void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
-                                std::vector<uint32_t>& index,
-                                std::vector<int>& stack, int id,
-                                uint32_t satisfied) const {
+template<typename Ints, typename Indices>
+void RegexpAcceptor::AddToQueue(Ints& queue, Indices& index, Ints& stack,
+                                int id, uint32_t satisfied) const {
   stack.clear();
   stack.push_back(id);
   while (!stack.empty()) {
@@ -1547,7 +1655,7 @@ void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
 size_t RegexpAcceptor::MemoryUsage() const {
   absl::MutexLock lock{&_mutex};
   size_t bytes =
-    sizeof(*this) + _lower.capacity() + _arena_bytes +
+    sizeof(*this) + _arena.AllocationSize() +
     _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
     _index.capacity() * sizeof(uint32_t) +
     (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);
@@ -1555,9 +1663,8 @@ size_t RegexpAcceptor::MemoryUsage() const {
   return bytes;
 }
 
-void RegexpAcceptor::AddStarts(std::vector<int>& queue,
-                               std::vector<uint32_t>& index,
-                               std::vector<int>& stack) const {
+template<typename Ints, typename Indices>
+void RegexpAcceptor::AddStarts(Ints& queue, Indices& index, Ints& stack) const {
   AddToQueue(queue, index, stack, _prog->start(), 0);
   if (_bytes_prog) {
     AddToQueue(queue, index, stack, _split + _bytes_prog->start(), 0);

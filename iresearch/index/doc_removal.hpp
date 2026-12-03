@@ -32,6 +32,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -86,6 +87,6 @@ struct MappedRow {
 };
 
 void MapRows(const DocMap& map, std::span<const uint64_t> rows,
-             std::vector<MappedRow>& out);
+             TrackedVector<MappedRow>& out);
 
 }  // namespace irs

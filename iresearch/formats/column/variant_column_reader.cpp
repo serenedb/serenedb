@@ -33,24 +33,30 @@
 
 namespace irs {
 
-VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
-                                         std::unique_ptr<ColumnReader> validity,
-                                         std::vector<VariantRgMeta>&& rgs,
-                                         uint64_t file_id)
-  : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
+VariantColumnReader::VariantColumnReader(
+  field_id id, duckdb::LogicalType type,
+  TrackedUniquePtr<ColumnReader> validity, TrackedVector<VariantRgMeta>&& rgs,
+  uint64_t file_id, TrackedAllocator<> alloc)
+  : ColumnReader{id,
+                 std::move(type),
+                 TrackedVector<ColumnBlockMeta>{alloc},
+                 std::move(validity),
+                 {}},
+    _variant_rgs{alloc},
+    _variant_offsets{alloc} {
   _variant_rgs.reserve(rgs.size());
   _variant_offsets.reserve(rgs.size() + 1);
   _variant_offsets.push_back(0);
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
   for (auto& rg : rgs) {
     VariantRg vrg;
-    vrg.unshredded = Make(std::move(*rg.unshredded), file_id);
+    vrg.unshredded = Make(std::move(*rg.unshredded), file_id, alloc);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
       rg_s, vrg.unshredded->MergedStatistics());
     _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
     if (rg.shredded) {
-      vrg.shredded = Make(std::move(*rg.shredded), file_id);
+      vrg.shredded = Make(std::move(*rg.shredded), file_id, alloc);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
       intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
       intermediate_children.emplace_back("shredded", vrg.shredded->Type());
@@ -71,7 +77,7 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 void VariantColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
+  uint64_t first, uint64_t last, TrackedVector<duckdb::FileRange>& out) const {
   ColumnReader::CollectBlocks(first, last, out);
   if (first >= _row_count) {
     return;
@@ -225,8 +231,8 @@ void VariantColumnReader::ReconstructVariantRun(
   if (!rg_meta.shredded) {
     rg_meta.unshredded->ScanCount(*vstate.unshredded, result, run, out_off);
   } else {
-    auto& intermediate =
-      ResetScratch(vstate.intermediate, rg_meta.intermediate_type);
+    auto& intermediate = ResetScratch(
+      vstate.intermediate, rg_meta.intermediate_type, s.ctx->Allocator());
     auto& entries = duckdb::StructVector::GetEntries(intermediate);
     rg_meta.unshredded->ScanCount(*vstate.unshredded, entries[0], run, 0);
     rg_meta.shredded->ScanCount(*vstate.shredded, entries[1], run, 0);
@@ -234,7 +240,8 @@ void VariantColumnReader::ReconstructVariantRun(
     if (in_place) {
       duckdb::VariantUtils::UnshredVariantData(intermediate, result, run);
     } else {
-      auto& scratch = ResetScratch(vs.scratch, result.GetType());
+      auto& scratch =
+        ResetScratch(vs.scratch, result.GetType(), s.ctx->Allocator());
       duckdb::VariantUtils::UnshredVariantData(intermediate, scratch, run);
       duckdb::VectorOperations::Copy(scratch, result, run, 0, out_off);
     }

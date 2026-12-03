@@ -32,6 +32,8 @@
 #include <iresearch/search/queries/term_state.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/query_memory.hpp>
+#include <optional>
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
@@ -46,8 +48,13 @@ struct TsDictLocalState final : public ScanLocalState {
     Where,
   };
 
-  explicit TsDictLocalState(std::span<const TsDictField> fields) noexcept
-    : fields{fields} {}
+  TsDictLocalState(irs::TrackedAllocator<> account,
+                   std::span<const TsDictField> fields)
+    : ScanLocalState{account},
+      fields{fields},
+      _query_memory{account},
+      _term_memory{account},
+      _cursor_memory{account} {}
 
   std::span<const TsDictField> fields;
   CountMode count_mode = CountMode::Meta;
@@ -64,14 +71,19 @@ struct TsDictLocalState final : public ScanLocalState {
     _live.reset();
     _term_counts = nullptr;
     _term_counts_cache.clear();
+    plan_memory.Rewind();
   }
 
  private:
   bool NextField();
-  irs::TermIterator::ptr MakeDictSource(const TsDictField& field,
-                                        const irs::TermReader& reader);
-  irs::TermIterator::ptr MakeTermSource(const TsDictField& field,
-                                        const irs::TermReader& reader);
+  void ResetCursor() noexcept {
+    _cursor = nullptr;
+    _cursor_memory.Rewind();
+  }
+  irs::TermIterator* MakeDictSource(const TsDictField& field,
+                                    const irs::TermReader& reader);
+  irs::TermIterator* MakeTermSource(const TsDictField& field,
+                                    const irs::TermReader& reader);
   duckdb::idx_t EmitField(duckdb::DataChunk& output, duckdb::idx_t output_start,
                           duckdb::idx_t capacity);
   duckdb::idx_t AppendNullRow(duckdb::DataChunk& output,
@@ -85,15 +97,18 @@ struct TsDictLocalState final : public ScanLocalState {
   const irs::SegmentView* _seg = nullptr;
   const irs::TermReader* _reader = nullptr;
   ColFilterVerify _col_verify;
-  std::unique_ptr<irs::detail::LazyBitset> _live;
+  irs::QueryMemory _query_memory;
+  irs::PlanMemory _term_memory;
+  std::optional<irs::detail::LazyBitset> _live;
   irs::count::TermCounts* _term_counts = nullptr;
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
-  irs::QueryBuilder::ptr _all_query;
+  irs::QueryBuilder::ptr _all_query = nullptr;
   bool _null_pending = false;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;
   CountMode _cursor_mode = CountMode::Meta;
-  irs::TermIterator::ptr _cursor;
+  irs::OwnedArena _cursor_memory;
+  irs::TermIterator* _cursor = nullptr;
 
  public:
   void StartUnit(ScanGlobalState& g);
@@ -144,7 +159,7 @@ class MinMaxTermsIterator : public irs::TermIterator {
 
   const irs::PostingMeta& cookie() const noexcept final { SDB_UNREACHABLE(); }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
 
@@ -223,7 +238,8 @@ void TsDictLocalState::StartSegment(const irs::SegmentView& seg,
                                     uint32_t seg_idx, ScanGlobalState& g) {
   _seg = &seg;
   ReleasePlans();
-  _all_query = {};
+  _all_query = nullptr;
+  _query_memory.Rewind();
   _segment_live = false;
   Classify(g, seg_idx);
   if (seg_cls.segment_dead) {
@@ -248,7 +264,8 @@ void TsDictLocalState::StartSegment(const irs::SegmentView& seg,
     count_mode = CountMode::Masked;
   }
   if (count_mode != CountMode::Meta && !where_query) {
-    _all_query = MatchAllFilter().PrepareSegment(seg, {});
+    _all_query =
+      MatchAllFilter().PrepareSegment(seg, {.memory = _query_memory});
   }
 }
 
@@ -266,23 +283,23 @@ void TsDictLocalState::BindTermCounts(const irs::TermReader& reader) {
   }
   auto& slot = _term_counts_cache[field];
   if (!slot) {
-    slot = irs::count::MakeTermCounts(Live(), reader, reader.size());
+    slot =
+      irs::count::MakeTermCounts(plan_memory, Live(), reader, reader.size());
   }
-  _term_counts = slot.get();
+  _term_counts = slot;
 }
 
 irs::detail::LazyBitset& TsDictLocalState::Live() {
   if (!_live) {
     const auto& query = where_query ? *where_query : *_all_query;
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(query));
-    auto node = irs::fill::MakeRoot(query);
+    auto node = irs::fill::MakeRoot(plan_memory, query);
     EnsurePlanned(node != nullptr);
     if (auto* folded = node->Folded()) {
-      _live = std::make_unique<irs::detail::LazyBitset>(
-        std::move(*folded), irs::MakeGenericDocsMask(*_seg));
+      _live.emplace(std::move(*folded), irs::MakeGenericDocsMask(*_seg));
     } else {
-      _live = std::make_unique<irs::detail::LazyBitset>(
-        std::move(node), _seg->Docs(), irs::MakeGenericDocsMask(*_seg));
+      _live.emplace(plan_memory, std::move(node), _seg->Docs(),
+                    irs::MakeGenericDocsMask(*_seg));
     }
   }
   return *_live;
@@ -290,9 +307,10 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
 
 uint32_t TsDictLocalState::WalkLive(const irs::TermReader& reader,
                                     irs::TermIterator& it, bool count_all) {
+  _term_memory.Rewind();
   auto postings = irs::docs::Family::MakePosting(
-    irs::detail::PostingClause{irs::TermState{&reader, it.cookie()}}, *_seg, {},
-    irs::ScoreMergeType::Noop);
+    irs::detail::PostingClause{irs::TermState{&reader, it.cookie()}}, *_seg,
+    {.memory = _term_memory}, irs::ScoreMergeType::Noop);
   SDB_ASSERT(postings);
   _col_verify.Rewind();
   auto& live = Live();
@@ -327,13 +345,14 @@ uint32_t TsDictLocalState::WalkLive(const irs::TermReader& reader,
 
 uint32_t TsDictLocalState::NullDocs(const irs::TermReader& reader,
                                     bool count_all) {
-  auto it = reader.iterator();
-  if (!it || !it->next()) {
+  auto* it = reader.iterator(_cursor_memory);
+  if (!it->next()) {
     return 0;
   }
   if (_col_verify.Empty() && irs::detail::DocOf(reader)) {
-    if (auto counts =
-          irs::count::MakeTermCounts(Live(), reader, reader.size())) {
+    _term_memory.Rewind();
+    if (auto counts = irs::count::MakeTermCounts(_term_memory, Live(), reader,
+                                                 reader.size())) {
       const auto& term = it->cookie();
       if (count_all) {
         return static_cast<uint32_t>(
@@ -406,7 +425,7 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
       }
       ++ordinal;
     }
-    _cursor.reset();
+    ResetCursor();
     if (_null_pending) {
       const bool known =
         !count_all && slot->Nulls().load(std::memory_order_relaxed) != 0;
@@ -433,7 +452,7 @@ void TsDictLocalState::BeginEmit(ScanGlobalState& g) {
   counting = false;
   _range = {};
   ReleasePlans();
-  _cursor.reset();
+  ResetCursor();
   _field = nullptr;
   _next_field = _emit_fields;
   _term_ordinal = 0;
@@ -471,19 +490,20 @@ uint32_t TsDictLocalState::LiveDocs(irs::TermIterator& it, bool count_all,
   return WalkLive(*_reader, it, count_all);
 }
 
-irs::TermIterator::ptr TsDictLocalState::MakeDictSource(
+irs::TermIterator* TsDictLocalState::MakeDictSource(
   const TsDictField& field, const irs::TermReader& reader) {
   if (!field.having_filter) {
-    return reader.iterator();
+    return reader.iterator(_cursor_memory);
   }
-  auto cursor = field.having_filter->CompileTermIterator(reader);
+  auto* cursor =
+    field.having_filter->CompileTermIterator(reader, _cursor_memory);
   SDB_ENSURE(cursor,
              "ts_dict: claimed having filter failed to compile a term "
              "iterator");
   return cursor;
 }
 
-irs::TermIterator::ptr TsDictLocalState::MakeTermSource(
+irs::TermIterator* TsDictLocalState::MakeTermSource(
   const TsDictField& field, const irs::TermReader& reader) {
   if (field.having_filter) {
     return MakeDictSource(field, reader);
@@ -501,7 +521,7 @@ irs::TermIterator::ptr TsDictLocalState::MakeTermSource(
       }
       terms[count++] = max;
     } else {
-      auto it = reader.iterator();
+      auto* it = reader.iterator(_cursor_memory);
       const auto pin = [&](irs::bytes_view term) {
         if (!it->seek(term) || LiveDocs(*it, false) == 0) {
           return false;
@@ -515,7 +535,8 @@ irs::TermIterator::ptr TsDictLocalState::MakeTermSource(
     }
     if (count != 0) {
       _cursor_mode = CountMode::Meta;
-      return irs::memory::make_managed<MinMaxTermsIterator>(terms, count);
+      return _cursor_memory.Make<irs::TermIterator, MinMaxTermsIterator>(terms,
+                                                                         count);
     }
   }
   return MakeDictSource(field, reader);
@@ -530,7 +551,7 @@ bool TsDictLocalState::NextField() {
     _field = &field;
     _null_pending = field.nulls;
     _cursor_mode = count_mode;
-    _cursor.reset();
+    ResetCursor();
     _term_ordinal = 0;
     _counts = nullptr;
     _reader = nullptr;
@@ -606,7 +627,7 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
       .end_row = output_start + field_capacity}};
     while (emitter.ctx.row < emitter.ctx.end_row) {
       if (!_cursor->next()) {
-        _cursor.reset();
+        ResetCursor();
         break;
       }
       emitter.OnTerm(*_cursor);
@@ -615,7 +636,7 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
   }
 
   if (min_only && n != 0) {
-    _cursor.reset();
+    ResetCursor();
   }
   if (_null_pending && n < field_capacity && !_cursor) {
     _null_pending = false;
@@ -689,18 +710,22 @@ duckdb::idx_t TsDictLocalState::EmitChunk(duckdb::DataChunk& output,
 void BuildTsDictCounts(ScanGlobalState& g) {
   const auto& reqs = g.Bind().ts_dict.requests;
   const auto& reader = g.reader;
-  g.ts_dict_counts.resize(reader.size());
+  g.ts_dict_counts.reserve(reader.size());
+  for (size_t seg = 0; seg != reader.size(); ++seg) {
+    g.ts_dict_counts.emplace_back(g.Account());
+  }
   for (const auto seg : g.segment_order) {
     if (!g.segments[seg].split) {
       continue;
     }
     auto& per_field = g.ts_dict_counts[seg];
-    per_field.resize(reqs.size());
+    per_field.reserve(reqs.size());
     for (size_t i = 0; i != reqs.size(); ++i) {
       const auto* terms = reader[seg].Field(
         reqs[i].field_id,
         {.layout = reqs[i].layout, .member = irs::DictMember::Strings});
-      per_field[i].Reset(!terms ? 0 : static_cast<uint32_t>(terms->size()));
+      per_field.emplace_back(g.Account(),
+                             !terms ? 0 : static_cast<uint32_t>(terms->size()));
     }
   }
 }
@@ -739,7 +764,7 @@ void BuildTsDictFields(ScanGlobalState& g) {
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g) {
-  return duckdb::make_uniq<TsDictLocalState>(g.ts_dict_fields);
+  return duckdb::make_uniq<TsDictLocalState>(g.Account(), g.ts_dict_fields);
 }
 
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,

@@ -50,18 +50,24 @@ class PostingsReader final {
   static size_t decode(const byte_type* in, IndexFeatures field_features,
                        PostingMeta& state);
 
-  TermPostings::ptr Postings(IndexFeatures field_features,
-                             IndexFeatures required_features,
-                             const PostingMeta& meta, bool has_score_bounds,
-                             TermPostings::ptr reuse = {}) const;
+  TermPostings& Postings(IndexFeatures field_features,
+                         IndexFeatures required_features,
+                         const PostingMeta& meta, bool has_score_bounds,
+                         PostingsSlot& slot) const;
+
+  void VisitPostings(IndexFeatures field_features,
+                     IndexFeatures required_features, const PostingMeta& meta,
+                     bool has_score_bounds,
+                     absl::FunctionRef<void(TermPostings&)> visit) const;
 
  private:
   template<typename FieldTraits, typename Factory>
-  static auto IteratorImpl(IndexFeatures enabled, Factory&& factory);
+  static decltype(auto) IteratorImpl(IndexFeatures enabled, Factory&& factory);
 
   template<typename Factory>
-  static auto IteratorImpl(IndexFeatures field_features,
-                           IndexFeatures required_features, Factory&& factory);
+  static decltype(auto) IteratorImpl(IndexFeatures field_features,
+                                     IndexFeatures required_features,
+                                     Factory&& factory);
 
   duckdb::shared_ptr<duckdb::InputFile> _doc_file;
   duckdb::shared_ptr<duckdb::InputFile> _pos_file;
@@ -129,7 +135,8 @@ inline size_t PostingsReader::decode(const byte_type* in,
 }
 
 template<typename FieldTraits, typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
+decltype(auto) PostingsReader::IteratorImpl(IndexFeatures enabled,
+                                            Factory&& factory) {
   switch (ToIndex(enabled)) {
     case kPosOffs: {
       using Traits = IteratorTraitsImpl<true, true, true>;
@@ -164,9 +171,9 @@ auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
 }
 
 template<typename Factory>
-auto PostingsReader::IteratorImpl(IndexFeatures field_features,
-                                  IndexFeatures required_features,
-                                  Factory&& factory) {
+decltype(auto) PostingsReader::IteratorImpl(IndexFeatures field_features,
+                                            IndexFeatures required_features,
+                                            Factory&& factory) {
   // get enabled features as the intersection
   // between requested and available features
   const auto enabled = field_features & required_features;
@@ -191,28 +198,55 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
   }
 }
 
-inline TermPostings::ptr PostingsReader::Postings(
-  IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, bool has_score_bounds,
-  TermPostings::ptr reuse) const {
+inline TermPostings& PostingsReader::Postings(IndexFeatures field_features,
+                                              IndexFeatures required_features,
+                                              const PostingMeta& meta,
+                                              bool has_score_bounds,
+                                              PostingsSlot& slot) const {
   if (meta.docs_count == 0) {
     return TermPostings::empty();
   }
 
+  const auto enabled = field_features & required_features;
+  if (slot.stream && slot.enabled != enabled) {
+    slot.stream = nullptr;
+  }
   return IteratorImpl(
     field_features, required_features,
-    [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return Resolve(
-        _doc_file.get(), [&]<typename InputType> -> TermPostings::ptr {
-          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
-          if (!reuse) {
-            reuse = memory::make_managed<Stream>();
-          }
-          utils::downCast<Stream>(*reuse).Prepare(
-            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
-            has_score_bounds);
-          return std::move(reuse);
-        });
+    [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings& {
+      return Resolve(_doc_file.get(), [&]<typename InputType> -> TermPostings& {
+        using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
+        if (!slot.stream) {
+          SDB_ASSERT(slot.arena);
+          slot.stream = slot.arena->Make<TermPostings, Stream>();
+          slot.enabled = enabled;
+        }
+        auto& stream = utils::downCast<Stream>(*slot.stream);
+        stream.Prepare(meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+                       has_score_bounds);
+        return stream;
+      });
+    });
+}
+
+inline void PostingsReader::VisitPostings(
+  IndexFeatures field_features, IndexFeatures required_features,
+  const PostingMeta& meta, bool has_score_bounds,
+  absl::FunctionRef<void(TermPostings&)> visit) const {
+  if (meta.docs_count == 0) {
+    visit(TermPostings::empty());
+    return;
+  }
+
+  IteratorImpl(
+    field_features, required_features,
+    [&]<typename IteratorTraits, typename FieldTraits> {
+      Resolve(_doc_file.get(), [&]<typename InputType> {
+        PostingsStream<IteratorTraits, FieldTraits, InputType> stream;
+        stream.Prepare(meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+                       has_score_bounds);
+        visit(stream);
+      });
     });
 }
 

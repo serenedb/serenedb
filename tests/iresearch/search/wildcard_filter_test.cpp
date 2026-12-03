@@ -119,8 +119,6 @@ TEST(by_wildcard_test, equal) {
 }
 
 TEST(by_wildcard_test, boost) {
-  MaxMemoryCounter counter;
-
   // the boost reaches the filter
   {
     irs::Filter::ptr q = MakeWildcard(kFieldId, "bar*");
@@ -138,13 +136,10 @@ TEST(by_wildcard_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST(by_wildcard_test, type_of_lowered_filter) {
@@ -450,8 +445,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor visitor;
+    irs::OwnedArena arena;
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(term, irs::PatternKind::Wildcard));
+      irs::MakePatternSource(term, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -467,8 +463,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto prefix = irs::ViewCast<irs::byte_type>(std::string_view("ab%"));
     tests::EmptyFilterVisitor visitor;
+    irs::OwnedArena arena;
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard));
+      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -488,8 +485,9 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto wildcard = irs::ViewCast<irs::byte_type>(std::string_view("a_c%"));
     tests::EmptyFilterVisitor visitor;
+    irs::OwnedArena arena;
     auto field_visitor = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard));
+      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard), arena);
     ASSERT_TRUE(field_visitor);
     field_visitor(segment, *reader, visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());

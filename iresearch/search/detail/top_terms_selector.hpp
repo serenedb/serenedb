@@ -22,17 +22,23 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <functional>
-#include <vector>
+#include <memory>
+#include <span>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/top_k_heap.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -40,9 +46,18 @@ template<typename T>
 struct TopTerm {
   using key_type = T;
 
-  template<typename U = key_type>
-  TopTerm(const bytes_view& term, U&& key)
-    : term(term.data(), term.size()), key(std::forward<U>(key)) {}
+  void Assign(MemoryArena& arena, bytes_view value, const key_type& value_key) {
+    if (value.size() > capacity) {
+      capacity = static_cast<uint32_t>(
+        std::max(value.size(), 2 * static_cast<size_t>(capacity)));
+      buffer = arena.Allocate<byte_type>(capacity);
+    }
+    if (!value.empty()) {
+      std::memcpy(buffer, value.data(), value.size());
+    }
+    term = {buffer, value.size()};
+    key = value_key;
+  }
 
   template<typename SelectorState>
   void emplace(const SelectorState&) {}
@@ -50,8 +65,10 @@ struct TopTerm {
   template<typename Visitor>
   void Visit(const Visitor&) const {}
 
-  bstring term;
-  key_type key;
+  bytes_view term;
+  key_type key{};
+  byte_type* buffer = nullptr;
+  uint32_t capacity = 0;
 };
 
 template<typename T>
@@ -68,52 +85,23 @@ struct TopTermComparer {
 
 template<typename T>
 struct TopTermState : TopTerm<T> {
-  struct SegmentState {
-    SegmentState(const SegmentView& segment, const TermReader& field,
-                 uint32_t docs_count) noexcept
-      : segment(&segment), field(&field), docs_count(docs_count) {}
-
-    const SegmentView* segment;
-    const TermReader* field;
-    size_t terms_count{1};
-    uint32_t docs_count;
-  };
-
-  template<typename U = T>
-  TopTermState(const bytes_view& term, U&& key)
-    : TopTerm<T>(term, std::forward<U>(key)) {}
-
   template<typename SelectorState>
   void emplace(const SelectorState& state) {
     SDB_ASSERT(state.segment && state.terms && state.field);
-
-    const auto* segment = state.segment;
-    const auto& meta = state.terms->cookie();
-    const auto docs_count = meta.docs_count;
-
-    if (segments.empty() || segments.back().segment != segment) {
-      segments.emplace_back(*segment, *state.field, docs_count);
-    } else {
-      auto& segment = segments.back();
-      ++segment.terms_count;
-      segment.docs_count += docs_count;
-    }
-    terms.emplace_back(meta);
+    segment = state.segment;
+    field = state.field;
+    meta = state.terms->cookie();
   }
 
   template<typename Visitor>
   void Visit(const Visitor& visitor) {
-    auto cookie = terms.begin();
-    for (auto& segment : segments) {
-      visitor(*segment.segment, *segment.field, segment.docs_count);
-      for (size_t i = 0, size = segment.terms_count; i < size; ++i, ++cookie) {
-        visitor(*cookie);
-      }
-    }
+    visitor(*segment, *field, meta.docs_count);
+    visitor(meta);
   }
 
-  std::vector<SegmentState> segments;
-  std::vector<PostingMeta> terms;
+  const SegmentView* segment = nullptr;
+  const TermReader* field = nullptr;
+  PostingMeta meta;
 };
 
 struct TermSelectorState {
@@ -142,12 +130,13 @@ template<typename State,
 class TopTermsSelector : private util::Noncopyable {
  public:
   using state_type = State;
-  static_assert(std::is_nothrow_move_assignable_v<state_type>);
   using key_type = typename state_type::key_type;
   using comparer_type = Comparer;
 
-  explicit TopTermsSelector(size_t size, const Comparer& comp = {})
-    : _comparer{comp}, _heap{std::max(size_t(1), size), comp} {}
+  TopTermsSelector(size_t size, MemoryArena& arena, const Comparer& comp = {})
+    : _comparer{comp},
+      _arena{&arena},
+      _heap{std::max(size_t{1}, size), arena, comp} {}
 
   void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
@@ -165,14 +154,15 @@ class TopTermsSelector : private util::Noncopyable {
       return true;
     }
 
-    state_type state{term, key};
+    auto& state = _heap.Slot();
+    state.Assign(*_arena, term, key);
     state.emplace(_state);
-    _heap.Push(std::move(state));
+    _heap.Push();
     return true;
   }
 
   template<typename Visitor>
-  void Visit(const Visitor& visitor) noexcept {
+  void Visit(const Visitor& visitor) {
     for (auto& entry : _heap.Finalize()) {
       visitor(entry);
     }
@@ -181,6 +171,7 @@ class TopTermsSelector : private util::Noncopyable {
  private:
   [[no_unique_address]] comparer_type _comparer;
   TermSelectorState _state;
+  MemoryArena* _arena;
   TopKHeap<state_type, comparer_type> _heap;
 };
 
@@ -190,8 +181,11 @@ class TiedTermsSelector : private util::Noncopyable {
   using state_type = State;
   using key_type = typename state_type::key_type;
 
-  explicit TiedTermsSelector(size_t size)
-    : _size{std::max(size_t{1}, size)}, _compact_at{2 * _size} {}
+  TiedTermsSelector(size_t size, MemoryArena& arena)
+    : _arena{&arena},
+      _keys{arena.Allocate<key_type>(std::max(size_t{1}, size)),
+            std::max(size_t{1}, size)},
+      _compact_at{2 * _keys.size()} {}
 
   void Prepare(const SegmentView& segment, const TermReader& field,
                TermIterator& terms) noexcept {
@@ -203,20 +197,21 @@ class TiedTermsSelector : private util::Noncopyable {
   }
 
   bool Visit(const key_type& key) {
-    if (_keys.size() != _size) {
-      _keys.push_back(key);
-      std::push_heap(_keys.begin(), _keys.end(), std::greater<>{});
+    if (_tracked != _keys.size()) {
+      _keys[_tracked++] = key;
+      auto tracked = _keys.first(_tracked);
+      absl::c_push_heap(tracked, std::greater<>{});
     } else if (key < _keys.front()) {
       return true;
     } else if (_keys.front() < key) {
-      std::pop_heap(_keys.begin(), _keys.end(), std::greater<>{});
+      absl::c_pop_heap(_keys, std::greater<>{});
       _keys.back() = key;
-      std::push_heap(_keys.begin(), _keys.end(), std::greater<>{});
+      absl::c_push_heap(_keys, std::greater<>{});
     }
-    state_type state{*_state.term, key};
+    auto& state = Slot();
+    state.Assign(*_arena, *_state.term, key);
     state.emplace(_state);
-    _states.push_back(std::move(state));
-    if (_states.size() == _compact_at) {
+    if (++_size == _compact_at) {
       Compact();
     }
     return true;
@@ -225,25 +220,49 @@ class TiedTermsSelector : private util::Noncopyable {
   template<typename Visitor>
   void Visit(const Visitor& visitor) {
     Compact();
-    for (auto& entry : _states) {
+    for (auto& entry : _states.first(_size)) {
       visitor(entry);
     }
   }
 
  private:
-  void Compact() {
-    if (_keys.size() == _size) {
-      const auto bound = _keys.front();
-      std::erase_if(_states,
-                    [&](const state_type& state) { return state.key < bound; });
+  state_type& Slot() {
+    if (_size == _states.size()) {
+      Grow();
     }
-    _compact_at = std::max(2 * _states.size(), 2 * _size);
+    return _states[_size];
+  }
+
+  void Grow() {
+    const auto capacity = std::max(2 * _states.size(), 2 * _keys.size());
+    auto* data = static_cast<state_type*>(
+      _arena->Reallocate(_states.data(), _states.size_bytes(),
+                         capacity * sizeof(state_type), alignof(state_type)));
+    std::ranges::uninitialized_value_construct(
+      std::span{data + _states.size(), capacity - _states.size()});
+    _states = {data, capacity};
+  }
+
+  void Compact() {
+    if (_tracked == _keys.size()) {
+      const auto bound = _keys.front();
+      size_t kept = 0;
+      for (size_t i = 0; i != _size; ++i) {
+        if (!(_states[i].key < bound)) {
+          std::swap(_states[kept++], _states[i]);
+        }
+      }
+      _size = kept;
+    }
+    _compact_at = std::max(2 * _size, 2 * _keys.size());
   }
 
   TermSelectorState _state;
-  std::vector<key_type> _keys;
-  std::vector<state_type> _states;
-  size_t _size;
+  MemoryArena* _arena;
+  std::span<key_type> _keys;
+  std::span<state_type> _states;
+  size_t _tracked = 0;
+  size_t _size = 0;
   size_t _compact_at;
 };
 

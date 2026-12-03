@@ -27,6 +27,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs::detail {
 
@@ -35,8 +36,8 @@ class LazyBitset;
 }  // namespace irs::detail
 namespace irs::count {
 
-struct TermCounts : memory::Managed {
-  using ptr = memory::managed_ptr<TermCounts>;
+struct TermCounts : memory::ArenaOnly {
+  using ptr = TermCounts*;
 
   static constexpr uint32_t kNoOrdinal = std::numeric_limits<uint32_t>::max();
 
@@ -47,9 +48,12 @@ struct TermCounts : memory::Managed {
                    doc_id_t max) = 0;
 
   virtual bool Any(const PostingMeta& term) = 0;
+
+ protected:
+  ~TermCounts() = default;
 };
 
-TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
-                               size_t terms);
+TermCounts::ptr MakeTermCounts(PlanMemory& memory, detail::LazyBitset& set,
+                               const TermReader& field, size_t terms);
 
 }  // namespace irs::count

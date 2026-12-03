@@ -57,7 +57,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
     return "custom_sort";
   }
 
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : document_attrs(ctx.doc_attrs),
         stats(ctx.stats),
@@ -106,7 +106,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
       _prepare_scorer(ctx);
     }
 
-    return irs::ScoreFunction::Make<CustomSort::Scorer>(*this, ctx);
+    return irs::ScoreFunction::Make<CustomSort::Scorer>(ctx.memory, *this, ctx);
   }
 
   std::function<void(irs::byte_type*, const irs::FieldCollector*,
@@ -299,6 +299,22 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
   EXPECT_EQ(within, PlanGeo(options));
 }
 
+TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
+  GeoDistanceFilterOptions options;
+  options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
+  options.range.max = 1000.;
+  options.range.max_type = BoundType::Inclusive;
+  const auto base = TrackedMemory();
+  {
+    const auto plan = PlanGeo(options);
+    ASSERT_FALSE(plan->terms.empty());
+    EXPECT_LE(base + static_cast<int64_t>(plan->terms.size() *
+                                          sizeof(duckdb::string_t)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(GeoDistanceFilterTest, boost) {
   {
     GeoDistanceFilter q;
@@ -450,32 +466,13 @@ TEST(GeoDistanceFilterTest, query) {
   ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](GeoDistanceFilter q,
-                                 const std::vector<uint64_t>& costs,
-                                 size_t at_least = 0) {
+                                 const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
     auto optimized = ::tests::Optimized(std::move(q));
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    reader, nullptr, counter};
+                                                    reader, nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -533,8 +530,6 @@ TEST(GeoDistanceFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GE(counter.max, at_least);
 
     return actual_results;
   };
@@ -551,7 +546,7 @@ TEST(GeoDistanceFilterTest, query) {
     range.max_type = irs::BoundType::Inclusive;
     range.max = 300;
 
-    ASSERT_EQ(expected, execute_query(q, {1, 1}, 1));
+    ASSERT_EQ(expected, execute_query(q, {1, 1}));
   }
 
   {
@@ -963,8 +958,8 @@ TEST(GeoDistanceFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher fetcher;
+      TestFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);

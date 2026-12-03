@@ -28,6 +28,7 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -41,8 +42,7 @@ class MultiTermState {
     const byte_type* stats = nullptr;
   };
 
-  explicit MultiTermState(IResourceManager& memory) noexcept
-    : _terms{{memory}} {}
+  explicit MultiTermState(QueryMemory& memory) : _walked{memory.Arena()} {}
 
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
@@ -50,7 +50,7 @@ class MultiTermState {
     _reader = reader;
   }
 
-  bool Empty() const noexcept { return _terms.empty(); }
+  bool Empty() const noexcept { return _terms.empty() && _walked.empty(); }
   const auto* Reader() const noexcept { return _reader; }
 
   void MarkRangePostings() noexcept { _range_postings = true; }
@@ -58,17 +58,21 @@ class MultiTermState {
 
   void Push(const PostingMeta& cookie, score_t boost,
             const byte_type* stats = nullptr) {
-    _terms.emplace_back(cookie, boost, stats);
+    _walked.emplace_back(cookie, boost, stats);
   }
 
-  auto& Terms() noexcept { return _terms; }
-  const auto& Terms() const noexcept { return _terms; }
+  std::span<Entry> Walked() noexcept { return _walked.View(); }
+
+  void Seal() noexcept { _terms = _walked.Finish(); }
+
+  std::span<const Entry> Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
 
  private:
   const TermReader* _reader = nullptr;
 
-  ManagedVector<Entry> _terms;
+  std::span<Entry> _terms;
+  ArenaAppender<Entry> _walked;
   bool _range_postings = false;
 };
 

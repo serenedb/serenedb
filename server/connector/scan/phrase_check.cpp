@@ -26,6 +26,7 @@
 #include <iresearch/search/detail/token_phrase.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <utility>
 
@@ -42,23 +43,27 @@ struct PhraseCheckData {
   explicit PhraseCheckData(irs::Filter::ptr phrase,
                            std::span<const irs::SegmentView> reader)
     : source{std::move(phrase)},
-      compiled{PhraseOf(*source).options(),
+      compiled{arena,
+               PhraseOf(*source).options(),
                {},
-               irs::PhraseWordStats(PhraseOf(*source).options(), reader,
+               irs::PhraseWordStats(arena, PhraseOf(*source).options(), reader,
                                     PhraseOf(*source).field_id(),
                                     PhraseOf(*source).dict())} {}
 
   irs::Filter::ptr source;
+  irs::OwnedArena arena;
   irs::CompiledPhrase compiled;
 };
 
 using PhraseCheckBind = SharedCheckBind<PhraseCheckData>;
 
 struct PhraseCheckState final : duckdb::FunctionLocalState {
-  explicit PhraseCheckState(const PhraseCheckData& data)
-    : check{data.compiled, PhraseOf(*data.source).options().tokenizer(),
-            false} {}
+  PhraseCheckState(irs::MemoryBudget& session, const PhraseCheckData& data)
+    : budget{session},
+      check{irs::TrackedAllocator<>{budget}, data.compiled,
+            PhraseOf(*data.source).options().tokenizer(), false} {}
 
+  irs::LocalBudget budget;
   irs::PhraseCheck check;
 };
 
@@ -84,7 +89,7 @@ DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
   const auto& phrase = PhraseOf(*data->source);
   return Split(phrase, column, type, "sdb_phrase_check", CheckPhrase,
                duckdb::make_uniq<PhraseCheckBind>(std::move(data)),
-               InitCheck<PhraseCheckState, PhraseCheckData>);
+               InitSessionCheck<PhraseCheckState, PhraseCheckData>);
 }
 
 }  // namespace sdb::connector

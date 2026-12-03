@@ -48,8 +48,8 @@ struct WildcardField final {
   std::string_view Value() const noexcept { return value; }
 
   bool Write(duckdb::WriteStream& out) const {
-    irs::ValueAnalyzer value_analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer value_analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     if (value_analyzer.Analyze(*analyzer, tests::ToStringT(value), tokens) &&
         !tokens.store().empty()) {
       out.WriteData(tokens.store().data(), tokens.store().size());
@@ -408,12 +408,9 @@ TEST(WildcardNGramFilterTest, query) {
   auto reader = dir.Read();
   ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-  MaxMemoryCounter counter;
-
   // Execute a filter and return matched doc_ids across all segments.
   auto execute = [&](const irs::ByWildcardNGram& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
-    counter.Reset();
+    tests::PreparedFilter prepared{q, reader, nullptr};
 
     std::vector<irs::doc_id_t> result;
     std::vector<irs::doc_id_t> probed;
@@ -428,7 +425,9 @@ TEST(WildcardNGramFilterTest, query) {
       }
       const auto end =
         static_cast<irs::doc_id_t>(irs::doc_limits::min() + reader[i].Docs());
-      auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
+      irs::PlanMemory plan_memory;
+      auto probe =
+        query->PlanProbe({.memory = plan_memory}, end - irs::doc_limits::min());
       if (!probe) {
         continue;
       }
@@ -493,8 +492,7 @@ TEST(WildcardNGramFilterTest, query) {
   {
     tests::sort::Boost sort;
     const auto scored = [&](const irs::ByWildcardNGram& q) {
-      tests::PreparedFilter prepared{q, reader, &sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, &sort};
       std::vector<irs::doc_id_t> result;
       for (size_t i = 0, n = prepared.size(); i < n; ++i) {
         auto docs = prepared.Execute(i);
@@ -540,9 +538,8 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   }
   auto reader = dir.Read();
 
-  MaxMemoryCounter counter;
   const auto execute = [&](const irs::Filter& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
+    tests::PreparedFilter prepared{q, reader, nullptr};
     std::vector<irs::doc_id_t> result;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto docs = prepared.Execute(i);
@@ -642,8 +639,8 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
   const auto stored = [&](std::span<const std::string_view> values) {
     irs::bstring blob;
     for (const auto v : values) {
-      irs::ValueAnalyzer value_analyzer;
-      irs::ValueTokens tokens;
+      irs::ValueAnalyzer value_analyzer{TestAlloc()};
+      irs::ValueTokens tokens{TestAlloc()};
       EXPECT_TRUE(
         value_analyzer.Analyze(analyzer, tests::ToStringT(v), tokens));
       blob += tokens.store();
@@ -866,10 +863,8 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     ASSERT_EQ(2U, reader.size());
     ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-    MaxMemoryCounter counter;
     const auto execute = [&](const irs::Filter& q, const irs::Scorer* sort) {
-      tests::PreparedFilter prepared{q, reader, sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, sort};
       std::vector<irs::doc_id_t> result;
       irs::doc_id_t offset = 0;
       for (size_t i = 0, size = prepared.size(); i < size; ++i) {

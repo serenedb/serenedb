@@ -186,7 +186,7 @@ bool MapDocs(const DocMap& map, const DocumentMask& docs,
 }
 
 void MapRows(const DocMap& map, std::span<const uint64_t> rows,
-             std::vector<MappedRow>& out) {
+             TrackedVector<MappedRow>& out) {
   Runs holes{map.mask.get()};
   uint64_t masked = 0;
   for (size_t i = 0; i < rows.size(); ++i) {

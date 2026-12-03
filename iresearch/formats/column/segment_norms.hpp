@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
@@ -47,7 +48,9 @@ class SegmentNorms final {
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
   const NormColumnReader* Column(field_id id) const noexcept;
-  NormReader::ptr Reader(field_id id) const;
+  TrackedUniquePtr<NormReader> Reader(field_id id,
+                                      TrackedAllocator<> alloc) const;
+  NormReader::ptr Reader(PlanMemory& memory, field_id id) const;
 
  private:
   duckdb::shared_ptr<duckdb::InputFile> _file;

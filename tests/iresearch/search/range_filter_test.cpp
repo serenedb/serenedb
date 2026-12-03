@@ -137,8 +137,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     auto rdr = open_reader();
 
-    MaxMemoryCounter counter;
-
     // long - seq = [7..7]
     {
       irs::byte_type min_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
@@ -153,7 +151,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
                                       min_term, irs::BoundType::Inclusive,
                                       max_term, irs::BoundType::Inclusive);
 
-      tests::PreparedFilter prepared{query, rdr, nullptr, counter};
+      tests::PreparedFilter prepared{query, rdr, nullptr};
 
       std::vector<irs::doc_id_t> expected{8};
       std::vector<irs::doc_id_t> actual;
@@ -167,9 +165,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       }
       ASSERT_EQ(expected, actual);
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
 
     // long - seq = [1..7]
     {
@@ -1326,7 +1321,8 @@ TEST_P(RangeFilterTestCase, visit) {
   ASSERT_NE(nullptr, reader);
   irs::ByRangeOptions options;
   options.range = range;
-  irs::ByRange::visit(segment, *reader, options, visitor);
+  irs::OwnedArena arena;
+  irs::ByRange::visit(segment, *reader, options, visitor, arena);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
   ASSERT_EQ(2, visitor.visit_calls_counter());
   ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{

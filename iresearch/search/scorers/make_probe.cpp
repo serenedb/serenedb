@@ -24,10 +24,10 @@
 #include <absl/base/optimization.h>
 
 #include <bit>
+#include <span>
 
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -35,19 +35,14 @@ namespace irs::detail {
 namespace {
 
 template<ScoreMergeType Inner, bool HasConst>
-class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
+class ProbeScore final
+  : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
   static_assert(Inner != ScoreMergeType::Noop);
 
  public:
-  ProbeScore(ScoreFunction&& required, std::vector<ScoreFunction>&& probed,
+  ProbeScore(ScoreFunction required, std::span<const ScoreFunction> probed,
              ScoreMask* held, score_t constant) noexcept
-    : _required{std::move(required)},
-      _probed{probed.size(),
-              [&](ScoreFunction& slot, size_t i) noexcept {
-                slot = std::move(probed[i]);
-              }},
-      _held{held},
-      _constant{constant} {
+    : _required{required}, _probed{probed}, _held{held}, _constant{constant} {
     SDB_ASSERT(_probed.empty() || _held != nullptr);
   }
 
@@ -125,36 +120,41 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
 
  private:
   ScoreFunction _required;
-  containers::Fixed<ScoreFunction> _probed;
+  std::span<const ScoreFunction> _probed;
   ScoreMask* IRS_RESTRICT _held;
   [[no_unique_address]] utils::Need<HasConst, score_t> _constant;
   ABSL_CACHELINE_ALIGNED mutable score_t _gathered[kScoreBlock];
   ABSL_CACHELINE_ALIGNED mutable score_t _scratch[kScoreBlock];
 };
 
-bool AnyProbed(const std::vector<ScoreFunction>& probed) noexcept {
+bool AnyProbed(std::span<const ScoreFunction> probed) noexcept {
   return absl::c_any_of(probed,
                         [](const ScoreFunction& s) { return !s.IsDefault(); });
 }
 
 }  // namespace
 
-ScoreFunction MakeProbeScore(ScoreMergeType inner, ScoreFunction&& required,
-                             std::vector<ScoreFunction>&& probed,
+ScoreFunction MakeProbeScore(PlanMemory& memory, ScoreMergeType inner,
+                             ScoreFunction required,
+                             std::span<const ScoreFunction> probed,
                              ScoreMask* held, score_t constant) {
-  if (!AnyProbed(probed)) {
-    probed.clear();
+  std::span<const ScoreFunction> kept;
+  if (AnyProbed(probed)) {
+    auto* copy = memory.Arena().Allocate<ScoreFunction>(probed.size());
+    absl::c_copy(probed, copy);
+    kept = {copy, probed.size()};
+  } else {
     if (constant == 0) {
-      return std::move(required);
+      return required;
     }
     if (required.IsDefault()) {
-      return ScoreFunction::Constant(constant);
+      return ScoreFunction::Constant(memory, constant);
     }
   }
   return Resolve(constant != 0, [&]<bool HasConst> {
     return Resolve(inner, [&]<ScoreMergeType M> {
-      return ScoreFunction::Make<ProbeScore<M, HasConst>>(
-        std::move(required), std::move(probed), held, constant);
+      return ScoreFunction::Make<ProbeScore<M, HasConst>>(memory, required,
+                                                          kept, held, constant);
     });
   });
 }

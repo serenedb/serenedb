@@ -31,10 +31,12 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -85,20 +87,27 @@ class PatternCache {
   void Clear();
 
  private:
+  using KeyStorage =
+    std::unique_ptr<char[],
+                    memory::AllocatorArrayDeallocator<TrackedAllocator<char>>>;
+
   struct Entry {
-    std::string key;
+    KeyStorage storage;
+    std::string_view key;
     std::shared_ptr<const RegexpAcceptor> acceptor;
     size_t bytes;
   };
 
-  using Entries = std::list<Entry>;
+  using Entries = std::list<Entry, TrackedAllocator<Entry>>;
 
   std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry);
   void EvictLocked();
 
   mutable std::mutex _mutex;
-  Entries _entries;
-  containers::FlatHashMap<std::string_view, Entries::iterator> _index;
+  LocalBudget _budget;
+  Entries _entries{TrackedAllocator<>{_budget}};
+  containers::TrackedFlatHashMap<std::string_view, Entries::iterator> _index{
+    TrackedAllocator<>{_budget}};
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes{0};
 };

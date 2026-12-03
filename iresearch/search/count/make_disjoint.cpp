@@ -32,6 +32,7 @@
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::count {
 namespace {
@@ -65,11 +66,13 @@ TermKey KeyOf(const detail::PostingClause& clause) noexcept {
     .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};
 }
 
-bool DistinctTerms(std::span<const detail::PostingClause> clauses) {
+bool DistinctTerms(TrackedAllocator<> alloc,
+                   std::span<const detail::PostingClause> clauses) {
   if (clauses.size() < 2) {
     return true;
   }
-  containers::SmallVector<TermKey, 16> keys;
+  containers::SmallVector<TermKey, 16, TrackedAllocator<TermKey>> keys{
+    TrackedAllocator<TermKey>{alloc}};
   for (const auto& clause : clauses) {
     if (clause.group == 0) {
       keys.push_back(KeyOf(clause));
@@ -81,7 +84,8 @@ bool DistinctTerms(std::span<const detail::PostingClause> clauses) {
 
 }  // namespace
 
-bool Disjoint(std::span<const detail::PostingClause> clauses) {
+bool Disjoint(TrackedAllocator<> alloc,
+              std::span<const detail::PostingClause> clauses) {
   if (clauses.empty()) {
     return true;
   }
@@ -114,7 +118,7 @@ bool Disjoint(std::span<const detail::PostingClause> clauses) {
   if (several && IsList(meta.dict.layout)) {
     return false;
   }
-  return DistinctTerms(clauses);
+  return DistinctTerms(alloc, clauses);
 }
 
 bool ShouldSums(const BooleanQuery& query, const Context& ctx) {

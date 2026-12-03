@@ -38,6 +38,7 @@
 #include <iresearch/search/probe/bitset_docs.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/memory.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <random>
 #include <roaring/roaring.hh>
@@ -52,9 +53,10 @@ namespace {
 constexpr auto kBits = irs::detail::BitsetStorage::kBits;
 constexpr auto kMin = irs::detail::BitsetStorage::kMin;
 
-irs::detail::BitsetStorage MakeSet(irs::doc_id_t docs_count,
+irs::detail::BitsetStorage MakeSet(irs::MemoryArena& arena,
+                                   irs::doc_id_t docs_count,
                                    const std::vector<irs::doc_id_t>& docs) {
-  irs::detail::BitsetStorage set{docs_count};
+  irs::detail::BitsetStorage set{arena, docs_count};
   auto* words = set.Words();
   for (auto doc : docs) {
     EXPECT_TRUE(irs::doc_limits::valid(doc));
@@ -122,7 +124,7 @@ std::vector<irs::doc_id_t> Emit(irs::docs::Root& root, uint32_t capacity,
 // `LazyBitset` is filled from is a clause; this one is a set that already
 // knows every answer, so what the count proves is how far the questions
 // reached and not what they found.
-class WindowFill : public irs::fill::Node {
+class WindowFill final : public irs::fill::Node {
  public:
   WindowFill(irs::detail::BitsetStorage&& set, size_t& windows) noexcept
     : _set{std::move(set)}, _windows{windows} {}
@@ -147,21 +149,23 @@ class WindowFill : public irs::fill::Node {
 }  // namespace
 
 TEST(bitset_docs_test, walk_lead_first_window) {
+  irs::OwnedArena arena;
   const std::vector<irs::doc_id_t> expected{5, 10, 4100};
   irs::docs::BooleanWindow<irs::fill::WalkDocs<irs::lead::BitsetDocs>,
                            irs::utils::Empty, irs::utils::Empty,
                            irs::utils::Empty>
     root{std::piecewise_construct,
-         std::forward_as_tuple(MakeSet(4200, expected)),
+         std::forward_as_tuple(MakeSet(arena, 4200, expected)),
          std::forward_as_tuple(), std::forward_as_tuple(),
          std::forward_as_tuple()};
   ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 4200));
 }
 
 TEST(bitset_lead_test, advance) {
+  irs::OwnedArena arena;
   // empty segment
   {
-    auto set = MakeSet(0, {});
+    auto set = MakeSet(arena, 0, {});
     ASSERT_EQ(0, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
@@ -175,7 +179,7 @@ TEST(bitset_lead_test, advance) {
 
   // non-empty segment holding nothing
   {
-    auto set = MakeSet(13, {});
+    auto set = MakeSet(arena, 13, {});
     ASSERT_EQ(0, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
@@ -190,7 +194,7 @@ TEST(bitset_lead_test, advance) {
   // dense
   {
     const auto expected = Range(1, 73);
-    auto set = MakeSet(73, expected);
+    auto set = MakeSet(arena, 73, expected);
     ASSERT_EQ(73, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
@@ -204,7 +208,7 @@ TEST(bitset_lead_test, advance) {
   // sparse: every second document
   {
     const auto expected = Range(1, 175, 2);
-    auto set = MakeSet(176, expected);
+    auto set = MakeSet(arena, 176, expected);
     ASSERT_EQ(88, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
@@ -218,7 +222,7 @@ TEST(bitset_lead_test, advance) {
   {
     auto expected = Range(64, 126);
     expected.emplace_back(191);
-    auto set = MakeSet(192, expected);
+    auto set = MakeSet(arena, 192, expected);
     ASSERT_EQ(64, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
@@ -232,7 +236,7 @@ TEST(bitset_lead_test, advance) {
   {
     const std::vector<irs::doc_id_t> expected{71,  74,  82,  86,  93,
                                               101, 103, 113, 121, 126};
-    auto set = MakeSet(173, expected);
+    auto set = MakeSet(arena, 173, expected);
     ASSERT_EQ(10, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
@@ -245,7 +249,7 @@ TEST(bitset_lead_test, advance) {
   // one document, in the last word
   {
     const std::vector<irs::doc_id_t> expected{185};
-    auto set = MakeSet(189, expected);
+    auto set = MakeSet(arena, 189, expected);
     ASSERT_EQ(1, CountSet(set));
     Cursor it{std::move(set)};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
@@ -257,9 +261,10 @@ TEST(bitset_lead_test, advance) {
 }
 
 TEST(bitset_lead_test, seek) {
+  irs::OwnedArena arena;
   // empty segment
   {
-    Cursor it{MakeSet(0, {})};
+    Cursor it{MakeSet(arena, 0, {})};
     ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(1)));
@@ -271,7 +276,7 @@ TEST(bitset_lead_test, seek) {
 
   // non-empty segment holding nothing
   {
-    Cursor it{MakeSet(13, {})};
+    Cursor it{MakeSet(arena, 13, {})};
     ASSERT_EQ(irs::doc_limits::invalid(), it.Value());
 
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(1)));
@@ -282,7 +287,7 @@ TEST(bitset_lead_test, seek) {
 
   // dense, ascending targets
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
     ASSERT_FALSE(irs::doc_limits::valid(it.Value()));
 
     for (irs::doc_id_t expected = 1; expected <= 173; ++expected) {
@@ -295,7 +300,7 @@ TEST(bitset_lead_test, seek) {
 
   // dense, a target at or below where it stands is where it stays
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
 
     ASSERT_EQ(100, it.Seek(100));
     for (irs::doc_id_t target = 100; target != 0; --target) {
@@ -307,33 +312,33 @@ TEST(bitset_lead_test, seek) {
 
   // dense, seek past the last document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(174)));
   }
 
   // dense, seek to the last document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
     ASSERT_EQ(173, it.Seek(173));
     ASSERT_TRUE(irs::doc_limits::eof(it.Next()));
   }
 
   // dense, seek to 'eof'
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(irs::doc_limits::eof())));
   }
 
   // dense, seek before the first document
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
     ASSERT_EQ(irs::doc_limits::invalid(), it.Seek(irs::doc_limits::invalid()));
     ASSERT_EQ(1, it.Next());
   }
 
   // sparse: a target on a document nobody holds lands on the next one
   {
-    Cursor it{MakeSet(176, Range(1, 175, 2))};
+    Cursor it{MakeSet(arena, 176, Range(1, 175, 2))};
 
     ASSERT_EQ(1, it.Seek(1));
     for (irs::doc_id_t expected = 3; expected < 176; expected += 2) {
@@ -348,7 +353,7 @@ TEST(bitset_lead_test, seek) {
 
   // sparse, a target at or below where it stands is where it stays
   {
-    Cursor it{MakeSet(176, Range(1, 175, 2))};
+    Cursor it{MakeSet(arena, 176, Range(1, 175, 2))};
 
     ASSERT_EQ(101, it.Seek(100));
     for (irs::doc_id_t target = 101; target != 0; --target) {
@@ -360,7 +365,7 @@ TEST(bitset_lead_test, seek) {
 
   // sparse with a dense region
   {
-    Cursor it{MakeSet(173, Range(64, 126))};
+    Cursor it{MakeSet(arena, 173, Range(64, 126))};
 
     const std::vector<std::pair<irs::doc_id_t, irs::doc_id_t>> seeks{
       {64, 43},
@@ -379,7 +384,8 @@ TEST(bitset_lead_test, seek) {
 
   // sparse with a sparse region
   {
-    Cursor it{MakeSet(173, {71, 74, 82, 86, 93, 101, 103, 113, 121, 126})};
+    Cursor it{
+      MakeSet(arena, 173, {71, 74, 82, 86, 93, 101, 103, 113, 121, 126})};
 
     const std::vector<std::pair<irs::doc_id_t, irs::doc_id_t>> seeks{
       {71, 70},
@@ -396,19 +402,19 @@ TEST(bitset_lead_test, seek) {
 
   // a target past the last document of the last word
   {
-    Cursor it{MakeSet(189, {71, 121, 182, 186})};
+    Cursor it{MakeSet(arena, 189, {71, 121, 182, 186})};
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(187)));
     ASSERT_TRUE(irs::doc_limits::eof(it.Value()));
   }
 
   {
-    Cursor it{MakeSet(189, {71, 121, 182, 186})};
+    Cursor it{MakeSet(arena, 189, {71, 121, 182, 186})};
     ASSERT_EQ(186, it.Seek(186));
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(187)));
   }
 
   {
-    Cursor it{MakeSet(189, {71, 121, 182, 186})};
+    Cursor it{MakeSet(arena, 189, {71, 121, 182, 186})};
     ASSERT_EQ(182, it.Seek(181));
     ASSERT_EQ(186, it.Seek(186));
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(187)));
@@ -416,18 +422,19 @@ TEST(bitset_lead_test, seek) {
 
   // a target that crosses two empty words
   {
-    Cursor it{MakeSet(189, {185})};
+    Cursor it{MakeSet(arena, 189, {185})};
     ASSERT_EQ(185, it.Seek(2));
     ASSERT_TRUE(irs::doc_limits::eof(it.Seek(187)));
   }
 }
 
 TEST(bitset_lead_test, seek_advance) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kSteps = 5;
 
   // dense
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
 
     for (irs::doc_id_t target = 1; target <= 173; target += kSteps + 1) {
       ASSERT_EQ(target, it.Seek(target));
@@ -444,7 +451,7 @@ TEST(bitset_lead_test, seek_advance) {
 
   // dense, a target below where it stands leaves the walk where it was
   {
-    Cursor it{MakeSet(173, Range(1, 173))};
+    Cursor it{MakeSet(arena, 173, Range(1, 173))};
 
     ASSERT_EQ(50, it.Seek(50));
     for (irs::doc_id_t j = 1; j <= kSteps; ++j) {
@@ -456,7 +463,7 @@ TEST(bitset_lead_test, seek_advance) {
 
   // sparse: every second document
   {
-    Cursor it{MakeSet(176, Range(1, 175, 2))};
+    Cursor it{MakeSet(arena, 176, Range(1, 175, 2))};
 
     ASSERT_EQ(1, it.Seek(1));
     for (irs::doc_id_t target = 3; target <= 176; target += 2 * (kSteps + 1)) {
@@ -474,8 +481,8 @@ TEST(bitset_lead_test, seek_advance) {
 
   // sparse with a sparse region
   {
-    Cursor it{
-      MakeSet(189, {71, 74, 82, 86, 93, 101, 103, 113, 121, 126, 182, 186})};
+    Cursor it{MakeSet(arena, 189,
+                      {71, 74, 82, 86, 93, 101, 103, 113, 121, 126, 182, 186})};
 
     ASSERT_EQ(71, it.Seek(68));
     ASSERT_EQ(74, it.Next());
@@ -495,15 +502,16 @@ TEST(bitset_lead_test, seek_advance) {
 // above the target is a bound and not necessarily a match -- what it
 // guarantees is that nothing between the two is held.
 TEST(bitset_probe_test, probe) {
+  irs::OwnedArena arena;
   // empty segment
   {
-    irs::probe::BitsetDocs it{MakeSet(0, {})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 0, {})};
     ASSERT_TRUE(irs::doc_limits::eof(it.Probe(1)));
   }
 
   // one document, then the words past it
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {7})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {7})};
     ASSERT_EQ(7, it.Probe(7));
     ASSERT_EQ(kMin + kBits, it.Probe(8));
     ASSERT_EQ(kMin + 2 * kBits, it.Probe(kMin + kBits));
@@ -512,7 +520,7 @@ TEST(bitset_probe_test, probe) {
 
   // a miss inside the word answers with the next document that word holds
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {3, 7, 13, 30})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {3, 7, 13, 30})};
     ASSERT_EQ(7, it.Probe(7));
     ASSERT_EQ(13, it.Probe(8));
     ASSERT_EQ(30, it.Probe(14));
@@ -521,7 +529,7 @@ TEST(bitset_probe_test, probe) {
 
   // nothing is remembered: the same question has the same answer
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 5, 17})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {1, 5, 17})};
     for (int i = 0; i != 8; ++i) {
       ASSERT_EQ(5, it.Probe(5));
       ASSERT_EQ(5, it.Probe(2));
@@ -532,7 +540,7 @@ TEST(bitset_probe_test, probe) {
 
   // bit zero of the second word: the widest shift the hit path takes
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 64, 65, 90})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 192, {1, 64, 65, 90})};
     ASSERT_EQ(1, it.Probe(1));
     ASSERT_EQ(64, it.Probe(64));
     ASSERT_EQ(65, it.Probe(65));
@@ -542,12 +550,12 @@ TEST(bitset_probe_test, probe) {
 
   // bit sixty-three of the first word, hit and miss
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 63, 64, 65})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 192, {1, 63, 64, 65})};
     ASSERT_EQ(63, it.Probe(63));
     ASSERT_EQ(64, it.Probe(64));
   }
   {
-    irs::probe::BitsetDocs it{MakeSet(192, {1, 60, 64})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 192, {1, 60, 64})};
     ASSERT_EQ(60, it.Probe(60));
     ASSERT_EQ(kBits, it.Probe(63));
     ASSERT_EQ(64, it.Probe(64));
@@ -555,7 +563,7 @@ TEST(bitset_probe_test, probe) {
 
   // consecutive documents of one word
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {5, 12, 13, 25})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {5, 12, 13, 25})};
     ASSERT_EQ(5, it.Probe(5));
     ASSERT_EQ(12, it.Probe(12));
     ASSERT_EQ(13, it.Probe(13));
@@ -564,7 +572,7 @@ TEST(bitset_probe_test, probe) {
 
   // a miss at one document, a hit at the next
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 5, 6, 50})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {1, 5, 6, 50})};
     ASSERT_EQ(5, it.Probe(4));
     ASSERT_EQ(5, it.Probe(5));
     ASSERT_EQ(6, it.Probe(6));
@@ -573,7 +581,7 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding nothing is stepped over one word at a time
   {
-    irs::probe::BitsetDocs it{MakeSet(256, {3, 200})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 256, {3, 200})};
     ASSERT_EQ(3, it.Probe(3));
     ASSERT_EQ(kMin + 2 * kBits, it.Probe(100));
     ASSERT_EQ(kMin + 3 * kBits, it.Probe(kMin + 2 * kBits));
@@ -582,7 +590,7 @@ TEST(bitset_probe_test, probe) {
 
   // past every document, and then past every word
   {
-    irs::probe::BitsetDocs it{MakeSet(128, {1, 50, 90})};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, {1, 50, 90})};
     ASSERT_EQ(90, it.Probe(90));
     ASSERT_EQ(kMin + 2 * kBits, it.Probe(91));
     ASSERT_TRUE(irs::doc_limits::eof(it.Probe(kMin + 2 * kBits)));
@@ -590,7 +598,7 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding every document
   {
-    irs::probe::BitsetDocs it{MakeSet(128, Range(1, 63))};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, Range(1, 63))};
     for (irs::doc_id_t target = 1; target != kBits; ++target) {
       ASSERT_EQ(target, it.Probe(target));
     }
@@ -598,7 +606,7 @@ TEST(bitset_probe_test, probe) {
 
   // a word holding every second document
   {
-    irs::probe::BitsetDocs it{MakeSet(128, Range(2, 126, 2))};
+    irs::probe::BitsetDocs it{MakeSet(arena, 128, Range(2, 126, 2))};
     ASSERT_EQ(2, it.Probe(2));
     ASSERT_EQ(4, it.Probe(3));
     ASSERT_EQ(4, it.Probe(4));
@@ -612,12 +620,13 @@ TEST(bitset_probe_test, probe) {
 // it never stands below the target, and it never stands above the document
 // the node would have walked to.
 TEST(bitset_probe_test, never_skips_a_document) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 192;
   const std::vector<irs::doc_id_t> docs{1,  5,   9,   13,  64,
                                         68, 100, 127, 130, 180};
 
-  const auto reference = MakeSet(kDocs, docs);
-  irs::probe::BitsetDocs it{MakeSet(kDocs, docs)};
+  const auto reference = MakeSet(arena, kDocs, docs);
+  irs::probe::BitsetDocs it{MakeSet(arena, kDocs, docs)};
 
   for (irs::doc_id_t target = 1; target <= kDocs; ++target) {
     const auto next = irs::detail::NextBit(reference, target);
@@ -635,7 +644,8 @@ TEST(bitset_probe_test, never_skips_a_document) {
 }
 
 TEST(bitset_fill_test, fill_or) {
-  irs::fill::BitsetDocs it{MakeSet(192, {3, 70, 130})};
+  irs::OwnedArena arena;
+  irs::fill::BitsetDocs it{MakeSet(arena, 192, {3, 70, 130})};
 
   uint64_t mask[2]{};
   ASSERT_EQ(130, it.FillOr(1, 100, mask));
@@ -651,7 +661,8 @@ TEST(bitset_fill_test, fill_or) {
 }
 
 TEST(bitset_fill_test, fill_and_not) {
-  irs::fill::BitsetDocs it{MakeSet(192, {3, 70, 130})};
+  irs::OwnedArena arena;
+  irs::fill::BitsetDocs it{MakeSet(arena, 192, {3, 70, 130})};
 
   uint64_t mask[2]{~uint64_t{0}, ~uint64_t{0}};
   ASSERT_EQ(130, it.FillAndNot(1, 129, mask));
@@ -661,48 +672,52 @@ TEST(bitset_fill_test, fill_and_not) {
 }
 
 TEST(bitset_docs_test, run) {
+  irs::OwnedArena arena;
   // one batch, and then nothing
   {
     const std::vector<irs::doc_id_t> expected{3, 70, 130, 4095};
-    irs::docs::BooleanBitset root{MakeSet(4096, expected)};
+    irs::docs::BooleanBitset root{MakeSet(arena, 4096, expected)};
     ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 4096));
   }
 
   // more documents than one batch holds: a word is never split across two
   {
     const auto expected = Range(1, 300);
-    irs::docs::BooleanBitset root{MakeSet(300, expected)};
+    irs::docs::BooleanBitset root{MakeSet(arena, 300, expected)};
     ASSERT_EQ(expected, Emit(root, irs::doc_limits::kMinCapacity, 300));
   }
 
   // a segment holding nothing
   {
-    irs::docs::BooleanBitset root{MakeSet(300, {})};
+    irs::docs::BooleanBitset root{MakeSet(arena, 300, {})};
     ASSERT_TRUE(Emit(root, irs::doc_limits::kMinCapacity, 300).empty());
   }
 }
 
 // What a count's root reduces to once its buckets are folded.
 TEST(bitset_count_test, count) {
-  ASSERT_EQ(0, CountSet(MakeSet(0, {})));
-  ASSERT_EQ(0, CountSet(MakeSet(13, {})));
-  ASSERT_EQ(73, CountSet(MakeSet(73, Range(1, 73))));
-  ASSERT_EQ(88, CountSet(MakeSet(176, Range(1, 175, 2))));
-  ASSERT_EQ(1, CountSet(MakeSet(189, {185})));
-  ASSERT_EQ(4, CountSet(MakeSet(256, {1, 64, 130, 255})));
+  irs::OwnedArena arena;
+  ASSERT_EQ(0, CountSet(MakeSet(arena, 0, {})));
+  ASSERT_EQ(0, CountSet(MakeSet(arena, 13, {})));
+  ASSERT_EQ(73, CountSet(MakeSet(arena, 73, Range(1, 73))));
+  ASSERT_EQ(88, CountSet(MakeSet(arena, 176, Range(1, 175, 2))));
+  ASSERT_EQ(1, CountSet(MakeSet(arena, 189, {185})));
+  ASSERT_EQ(4, CountSet(MakeSet(arena, 256, {1, 64, 130, 255})));
 }
 
 // A holder that is interrogated rather than swept fills only as far as the
 // question that needs it, and the windows the clause holds nothing in are
 // never opened.
 TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 10000;
   const std::vector<irs::doc_id_t> docs{3, 5000, 9000};
 
   size_t windows = 0;
+  irs::PlanMemory memory;
   irs::detail::LazyBitset set{
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
-    irs::MakeGenericDocsMask(nullptr)};
+    memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
+    kDocs, irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(0, windows);
   ASSERT_EQ(kMin, set.Filled());
@@ -735,13 +750,15 @@ TEST(lazy_bitset_test, fills_only_as_far_as_asked) {
 // A window the clause holds nothing in is never opened: the fill says where
 // it stands next, and the fold starts again there.
 TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 10000;
   const std::vector<irs::doc_id_t> docs{3, 9000};
 
   size_t windows = 0;
+  irs::PlanMemory memory;
   irs::detail::LazyBitset set{
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows), kDocs,
-    irs::MakeGenericDocsMask(nullptr)};
+    memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
+    kDocs, irs::MakeGenericDocsMask(nullptr)};
 
   // The segment spans three windows, the middle one holds nothing, and two
   // fills answer a probe that crosses all three.
@@ -756,18 +773,21 @@ TEST(lazy_bitset_test, skips_the_windows_it_holds_nothing_in) {
 }
 
 TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 100000;
   const std::vector<irs::doc_id_t> docs{3, 60000};
 
   size_t windows = 0;
-  auto node =
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  irs::PlanMemory memory;
   {
-    irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
+    irs::detail::BitsetStorage dirty{memory.Arena(), 2 * kDocs,
+                                     irs::memory::kAllocateOnly};
     std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});
   }
-  irs::detail::LazyBitset set{std::move(node), kDocs,
-                              irs::MakeGenericDocsMask(nullptr)};
+  memory.Rewind();
+  irs::detail::LazyBitset set{
+    memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
+    kDocs, irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(60000, set.Probe(4));
   for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
@@ -777,18 +797,21 @@ TEST(lazy_bitset_test, unfilled_windows_read_empty_over_reused_memory) {
 }
 
 TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 100000;
   const std::vector<irs::doc_id_t> docs{3, 20000, 70000};
 
   size_t windows = 0;
-  auto node =
-    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  irs::PlanMemory memory;
   {
-    irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
+    irs::detail::BitsetStorage dirty{memory.Arena(), 2 * kDocs,
+                                     irs::memory::kAllocateOnly};
     std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});
   }
-  irs::detail::LazyBitset set{std::move(node), kDocs,
-                              irs::MakeGenericDocsMask(nullptr)};
+  memory.Rewind();
+  irs::detail::LazyBitset set{
+    memory, memory.Make<WindowFill>(MakeSet(arena, kDocs, docs), windows),
+    kDocs, irs::MakeGenericDocsMask(nullptr)};
 
   set.SkipTo(50000);
   ASSERT_EQ(70000, set.Probe(50000));
@@ -1198,8 +1221,9 @@ TEST(docs_mask_test, mask_round_trips_and_mutates) {
 // past its end has to stop at the end rather than reach for one. CountAgainst
 // asks exactly that of the last leaf of a bounded scan.
 TEST(lazy_bitset_test, reaching_past_the_end_of_a_folded_set) {
+  irs::OwnedArena arena;
   constexpr irs::doc_id_t kDocs = 300;
-  irs::detail::LazyBitset set{MakeSet(kDocs, {3, 100, 299}),
+  irs::detail::LazyBitset set{MakeSet(arena, kDocs, {3, 100, 299}),
                               irs::MakeGenericDocsMask(nullptr)};
 
   ASSERT_EQ(kDocs + 1, set.End());

@@ -72,7 +72,8 @@ bool ByTerm::Prefetch(const SegmentView& segment) const {
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
                                                 StatsArena& stats,
                                                 uint32_t threads) const {
-  return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
+  return MakeTrackedUnique<ByTermsCollector>(stats.Allocator(), scorer, 1,
+                                             stats, threads);
 }
 
 void ByTerm::ExplainStats(const PrepareCollector* collector,
@@ -86,8 +87,10 @@ TermPredicate::ptr ByTerm::CompileTermPredicate() const {
   return MakeTermPredicate(TermAcceptor{options().term});
 }
 
-TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+TermIterator* ByTerm::CompileTermIterator(const TermReader& reader,
+                                          MemoryArena& arena) const {
+  return arena.Make<TermIterator, ByTermIterator>(arena, reader,
+                                                  options().term);
 }
 
 }  // namespace irs

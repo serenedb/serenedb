@@ -24,7 +24,10 @@
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/tracked.hpp>
+#include <memory>
 #include <span>
 #include <variant>
 #include <vector>
@@ -47,20 +50,38 @@ struct FilterEntry {
     filter;
 
   // Lazy: null until first use in a segment, then reused for all docs.
-  irs::offsets::Root::ptr root;
+  irs::offsets::Root::ptr root = nullptr;
   bool absent = false;
+};
+
+struct FieldMemory {
+  explicit FieldMemory(irs::TrackedAllocator<> account)
+    : budget{account}, plan{account} {}
+
+  irs::TrackedAllocator<> Account() noexcept {
+    return irs::TrackedAllocator<>{budget};
+  }
+
+  irs::LocalBudget budget;
+  irs::PlanMemory plan;
 };
 
 // Per-field state, rebuilt on each segment transition.
 struct FieldState {
+  explicit FieldState(irs::TrackedAllocator<> account)
+    : memory{std::make_unique<FieldMemory>(account)} {}
+
   const irs::TermReader* reader = nullptr;
-  std::vector<FilterEntry> entries;
-  irs::containers::FlatHashSet<const irs::PostingMeta*> seen_cookies;
-  std::vector<irs::offsets::Range> scratch;
+  std::unique_ptr<FieldMemory> memory;
+  irs::TrackedVector<FilterEntry> entries{memory->Account()};
+  irs::containers::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies{
+    memory->Account()};
+  irs::TrackedVector<irs::offsets::Range> scratch{memory->Account()};
 
   void Clear() noexcept {
     reader = nullptr;
     entries.clear();
+    memory->plan.Rewind();
     seen_cookies.clear();
   }
 };
@@ -72,10 +93,11 @@ struct FieldEntry {
   FieldState state;
 };
 
-void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
+void PrepareFilterEntry(irs::PlanMemory& memory, FilterEntry& entry,
+                        const irs::TermReader* reader);
 
 void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+                    irs::TrackedVector<highlight::HitRange>& hits);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

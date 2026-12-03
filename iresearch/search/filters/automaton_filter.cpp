@@ -35,11 +35,12 @@ AutomatonOptions::AutomatonOptions(bytes_view pattern,
                                    TermAcceptorSource::ptr source)
   : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
-field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-    auto terms = source->Iterator(field);
+field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source,
+                                       MemoryArena& arena) {
+  return [source = std::move(source), arena = &arena](
+           const SegmentView& segment, const TermReader& field,
+           FilterVisitor& visitor) {
+    auto* terms = source->Iterator(field, *arena);
     SDB_ASSERT(terms);
     if (!terms->next()) {
       return;
@@ -57,15 +58,16 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * GetBoost(), options().merge);
+  auto query = ctx.memory.Make<MultiTermQuery>(
+    ctx.memory, segment, ctx.boost * GetBoost(), options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
+  auto local = ctx.memory.Local();
+  auto* terms = options().source->Iterator(*reader, local);
   SDB_ASSERT(terms);
   if (terms->next()) {
     VisitTerms(*terms, mtv);
   }
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return MultiTermQuery::Finish(query, ctx);
 }
 
 PrepareCollector::ptr AutomatonFilter::MakeCollectorImpl(
@@ -80,12 +82,12 @@ TermPredicate::ptr AutomatonFilter::CompileTermPredicate() const {
   return options().source->Predicate();
 }
 
-TermIterator::ptr AutomatonFilter::CompileTermIterator(
-  const TermReader& reader) const {
+TermIterator* AutomatonFilter::CompileTermIterator(const TermReader& reader,
+                                                   MemoryArena& arena) const {
   if (!options().source) {
     return nullptr;
   }
-  auto it = options().source->Iterator(reader);
+  auto* it = options().source->Iterator(reader, arena);
   SDB_ASSERT(it);
   return it;
 }

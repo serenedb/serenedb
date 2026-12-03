@@ -33,30 +33,32 @@ class EmptyTermReader final : public irs::TermReader {
   constexpr explicit EmptyTermReader(uint64_t docs_count) noexcept
     : _docs_count{docs_count} {}
 
-  SeekTermIterator::ptr iterator() const noexcept final {
+  SeekTermIterator* iterator(MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&) const noexcept final {
+  SeekTermIterator* iterator(const RegexpAcceptor&,
+                             MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor&) const noexcept final {
+  SeekTermIterator* iterator(const LevenshteinAcceptor&,
+                             MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor&) const noexcept final {
+  SeekTermIterator* iterator(const LevenshteinPrefixAcceptor&,
+                             MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const RegexpConjunction&) const noexcept final {
+  SeekTermIterator* iterator(const RegexpConjunction&,
+                             MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&) const noexcept final {
+  SeekTermIterator* iterator(const FuzzyConjunction&,
+                             MemoryArena&) const noexcept final {
     return SeekTermIterator::empty();
   }
 

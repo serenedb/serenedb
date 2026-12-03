@@ -130,9 +130,16 @@ const NormColumnReader* SegmentNorms::Column(field_id id) const noexcept {
   return it == _by_id.end() ? nullptr : it->second;
 }
 
-NormReader::ptr SegmentNorms::Reader(field_id id) const {
+TrackedUniquePtr<NormReader> SegmentNorms::Reader(
+  field_id id, TrackedAllocator<> alloc) const {
   const auto* column = Column(id);
-  return column ? MakePersistedNormReader(*column) : NormReader::ptr{};
+  return column ? MakePersistedNormReader(*column, alloc)
+                : TrackedUniquePtr<NormReader>{};
+}
+
+NormReader::ptr SegmentNorms::Reader(PlanMemory& memory, field_id id) const {
+  const auto* column = Column(id);
+  return column ? MakePersistedNormReader(memory, *column) : nullptr;
 }
 
 }  // namespace irs

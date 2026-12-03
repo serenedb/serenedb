@@ -24,7 +24,9 @@
 #include <s2/s2cap.h>
 #include <s2/s2region_term_indexer.h>
 
+#include <duckdb/common/types/string_type.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -108,7 +110,7 @@ struct GeoPlan {
   };
 
   Kind kind = Kind::Empty;
-  std::vector<std::string> terms;
+  std::span<const duckdb::string_t> terms;
   GeoAcceptor acceptor;
 };
 

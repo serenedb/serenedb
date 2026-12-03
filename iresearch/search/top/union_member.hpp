@@ -30,9 +30,9 @@
 
 namespace irs::top {
 
-class UnionMember : public memory::Managed {
+class UnionMember : public memory::ArenaOnly {
  public:
-  using ptr = memory::managed_ptr<UnionMember>;
+  using ptr = UnionMember*;
   using Visit = absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*)>;
 
   doc_id_t Value() const noexcept { return _doc; }
@@ -49,11 +49,13 @@ class UnionMember : public memory::Managed {
                                    uint32_t count, bool required) = 0;
 
  protected:
+  ~UnionMember() = default;
+
   doc_id_t _doc = doc_limits::invalid();
 };
 
 template<typename Input>
-class TermUnionMember : public UnionMember {
+class TermUnionMember final : public UnionMember {
  public:
   template<typename... Args>
   explicit TermUnionMember(Args&&... args)
@@ -115,7 +117,7 @@ class ErasedUnionLeaf {
  public:
   ErasedUnionLeaf() = default;
 
-  void Reset(UnionMember::ptr member) noexcept { _member = std::move(member); }
+  void Reset(UnionMember::ptr member) noexcept { _member = member; }
 
   IRS_FORCE_INLINE doc_id_t Value() const noexcept { return _member->Value(); }
 
@@ -150,7 +152,7 @@ class ErasedUnionLeaf {
   }
 
  private:
-  UnionMember::ptr _member;
+  UnionMember::ptr _member = nullptr;
 };
 
 }  // namespace irs::top

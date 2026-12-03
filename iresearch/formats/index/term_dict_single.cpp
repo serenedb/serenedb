@@ -36,9 +36,9 @@ namespace {
 template<bool HasPayload>
 class SingleIterator : public SeekTermIterator {
  public:
-  explicit SingleIterator(const SingleTermReader& field,
-                          byte_type payload = 0) noexcept
-    : _field{&field}, _payload{payload} {
+  SingleIterator(MemoryArena& arena, const SingleTermReader& field,
+                 byte_type payload = 0) noexcept
+    : _field{&field}, _postings{.arena = &arena}, _payload{payload} {
     if constexpr (HasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -81,13 +81,8 @@ class SingleIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _field->PostingsOf(features, _field->SingleMeta(), _postings);
   }
 
  private:
@@ -98,6 +93,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const SingleTermReader* _field;
+  PostingsSlot _postings;
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload;
@@ -105,14 +101,16 @@ class SingleIterator : public SeekTermIterator {
 };
 
 template<typename A>
-SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
+SeekTermIterator* SingleFor(const SingleTermReader& field, const A& a,
+                            MemoryArena& arena) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
-      return memory::make_managed<SingleIterator<true>>(field, payload);
+      return arena.Make<SeekTermIterator, SingleIterator<true>>(arena, field,
+                                                                payload);
     }
   } else if (a.Matches(field.min())) {
-    return memory::make_managed<SingleIterator<false>>(field);
+    return arena.Make<SeekTermIterator, SingleIterator<false>>(arena, field);
   }
   return SeekTermIterator::empty();
 }
@@ -122,7 +120,7 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
 SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
   : _owner{&owner},
     _meta{head.id, head.features},
-    _term{ViewCast<byte_type>(std::string_view{head.min})},
+    _term{owner.Arena().String(head.min.AsBytesView())},
     _has_score_bounds{head.text.has_score_bounds} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
@@ -134,44 +132,46 @@ SingleTermReader::SingleTermReader(SegmentIndex& owner, const FieldHead& head)
   _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
   const auto corrupted = [&] { Corrupted("record", head.id); };
-  const auto size = head.record.size();
+  const auto size = head.record.GetSize();
   if (head.width > kMaxStride || size > kMaxRecordBytes) {
     corrupted();
   }
   std::array<byte_type, kMaxRecordBytes> record{};
-  std::memcpy(record.data(), head.record.data(), size);
+  std::memcpy(record.data(), head.record.GetData(), size);
   if (PostingsReader::decode(record.data(), head.features, _single) != size) {
     corrupted();
   }
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator() const {
-  return memory::make_managed<SingleIterator<false>>(*this);
+SeekTermIterator* SingleTermReader::iterator(MemoryArena& arena) const {
+  return arena.Make<SeekTermIterator, SingleIterator<false>>(arena, *this);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpAcceptor& a) const {
-  return SingleFor(*this, a);
+SeekTermIterator* SingleTermReader::iterator(const RegexpAcceptor& a,
+                                             MemoryArena& arena) const {
+  return SingleFor(*this, a, arena);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+SeekTermIterator* SingleTermReader::iterator(const LevenshteinAcceptor& a,
+                                             MemoryArena& arena) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, arena); });
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+SeekTermIterator* SingleTermReader::iterator(const LevenshteinPrefixAcceptor& a,
+                                             MemoryArena& arena) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, arena); });
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpConjunction& a) const {
-  return SingleFor(*this, a);
+SeekTermIterator* SingleTermReader::iterator(const RegexpConjunction& a,
+                                             MemoryArena& arena) const {
+  return SingleFor(*this, a, arena);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const FuzzyConjunction& a) const {
-  return SingleFor(*this, a);
+SeekTermIterator* SingleTermReader::iterator(const FuzzyConjunction& a,
+                                             MemoryArena& arena) const {
+  return SingleFor(*this, a, arena);
 }
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,
@@ -202,11 +202,18 @@ Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
+TermPostings& SingleTermReader::PostingsOf(IndexFeatures features,
+                                           const PostingMeta& meta,
+                                           PostingsSlot& slot) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+                                     _has_score_bounds, slot);
+}
+
+void SingleTermReader::VisitPostings(
+  IndexFeatures features, const PostingMeta& meta,
+  absl::FunctionRef<void(TermPostings&)> visit) const {
+  _owner->Postings().VisitPostings(_meta.index_features, features, meta,
+                                   _has_score_bounds, visit);
 }
 
 }  // namespace irs::term_dict

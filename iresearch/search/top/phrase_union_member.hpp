@@ -35,8 +35,8 @@
 namespace irs::top {
 
 template<typename Slots>
-class PhraseUnionMember : public UnionMember,
-                          irs::detail::TwoPhaseBase<Slots, true> {
+class PhraseUnionMember final : public UnionMember,
+                                irs::detail::TwoPhaseBase<Slots, true> {
   static_assert(Slots::kHasFreqBound,
                 "a phrase with no bound cannot join a pruned union");
   using Base = irs::detail::TwoPhaseBase<Slots, true>;

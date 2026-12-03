@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <duckdb/common/operator/comparison_operators.hpp>
+#include <duckdb/common/types/vector_cache.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/immutable_strings.hpp>
@@ -40,6 +41,7 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -226,8 +228,9 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
   out.Merge(*full);
 }
 
-std::unique_ptr<ColumnReader> HotColumnReader::Make(
-  duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
+TrackedUniquePtr<ColumnReader> HotColumnReader::Make(
+  duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats,
+  TrackedAllocator<> alloc) {
   duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
     distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
@@ -235,19 +238,21 @@ std::unique_ptr<ColumnReader> HotColumnReader::Make(
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
-  auto reader = Build(db, std::move(column), stats);
+  auto reader = Build(db, std::move(column), stats, alloc);
   reader->_distinct = std::move(distinct);
   return reader;
 }
 
-std::unique_ptr<ColumnReader> HotColumnReader::Concat(
+TrackedUniquePtr<ColumnReader> HotColumnReader::Concat(
   duckdb::DatabaseInstance& db, field_id id, const duckdb::LogicalType& type,
-  DistinctStats distinct, std::span<const HotColumnPart> parts) {
+  DistinctStats distinct, std::span<const HotColumnPart> parts,
+  TrackedAllocator<> alloc) {
   uint64_t left = 0;
   for (const auto& part : parts) {
     left += part.rows;
   }
-  StagedColumn column{.id = id, .type = type};
+  StagedColumn column{
+    .id = id, .type = type, .chunks = TrackedVector<WriteChunk>{alloc}};
   HotChunkStats stats;
   std::optional<WriteChunk> pending;
   duckdb::idx_t capacity = 0;
@@ -264,7 +269,9 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       if (!pending) {
         capacity = static_cast<duckdb::idx_t>(
           std::min<uint64_t>(left, STANDARD_VECTOR_SIZE));
-        pending.emplace(duckdb::Vector{type, capacity}, 0);
+        pending.emplace(duckdb::Vector{duckdb::VectorCache{
+                          DuckDBEngine::TrackingAllocator(), type, capacity}},
+                        0);
       }
       auto& chunk = *pending;
       const auto take = static_cast<duckdb::idx_t>(
@@ -301,7 +308,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
     if (part.column->Patched()) {
       const auto rows = part.column->RowCount();
       SDB_ASSERT(part.column->Type() == type && rows <= part.rows);
-      ReadContext ctx{db};
+      ReadContext ctx{db, alloc};
       auto state = part.column->InitScan(ctx);
       VectorScratch scratch{type};
       for (uint64_t row = 0; row < rows;) {
@@ -349,41 +356,45 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   }
   flush();
   SDB_ASSERT(left == 0);
-  auto reader = Build(db, std::move(column), &stats);
+  auto reader = Build(db, std::move(column), &stats, alloc);
   reader->_distinct = std::move(merged);
   return reader;
 }
 
-std::unique_ptr<HotColumnReader> HotColumnReader::Build(
-  duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
-  std::vector<std::unique_ptr<ColumnReader>> children;
+TrackedUniquePtr<HotColumnReader> HotColumnReader::Build(
+  duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats,
+  TrackedAllocator<> alloc) {
+  std::vector<TrackedUniquePtr<ColumnReader>> children;
   if (column.type.InternalType() == duckdb::PhysicalType::STRUCT &&
       column.type.id() != duckdb::LogicalTypeId::VARIANT) {
     const auto& child_types = duckdb::StructType::GetChildTypes(column.type);
     children.reserve(child_types.size());
     for (size_t i = 0; i < child_types.size(); ++i) {
-      StagedColumn child{.id = column.id, .type = child_types[i].second};
+      StagedColumn child{.id = column.id,
+                         .type = child_types[i].second,
+                         .chunks = TrackedVector<WriteChunk>{alloc}};
       child.chunks.reserve(column.chunks.size());
       for (const auto& chunk : column.chunks) {
         const auto& entries = duckdb::StructVector::GetEntries(chunk.data);
         child.chunks.push_back(
           WriteChunk{duckdb::Vector::Ref(entries[i]), chunk.count});
       }
-      children.push_back(Build(db, std::move(child), stats));
+      children.push_back(Build(db, std::move(child), stats, alloc));
     }
   } else if (column.type.id() == duckdb::LogicalTypeId::ARRAY) {
     const auto size = duckdb::ArrayType::GetSize(column.type);
     StagedColumn child{.id = column.id,
-                       .type = duckdb::ArrayType::GetChildType(column.type)};
+                       .type = duckdb::ArrayType::GetChildType(column.type),
+                       .chunks = TrackedVector<WriteChunk>{alloc}};
     child.chunks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {
       child.chunks.push_back(WriteChunk{
         duckdb::Vector::Ref(duckdb::ArrayVector::GetChild(chunk.data)),
         chunk.count * size});
     }
-    children.push_back(Build(db, std::move(child), stats));
+    children.push_back(Build(db, std::move(child), stats, alloc));
   }
-  std::vector<ColumnBlockMeta> blocks;
+  TrackedVector<ColumnBlockMeta> blocks{alloc};
   if (HasOwnBlocks(column.type)) {
     const auto* codec =
       codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
@@ -400,18 +411,19 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(
       });
     }
   }
-  return std::make_unique<HotColumnReader>(
-    column.id, std::move(column.type), std::move(blocks),
+  return MakeTrackedUnique<HotColumnReader>(
+    alloc, column.id, std::move(column.type), std::move(blocks),
     std::move(column.chunks), std::move(children));
 }
 
 HotColumnReader::HotColumnReader(
-  field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
-  std::vector<WriteChunk> chunks,
-  std::vector<std::unique_ptr<ColumnReader>> children)
+  field_id id, duckdb::LogicalType type, TrackedVector<ColumnBlockMeta> blocks,
+  TrackedVector<WriteChunk> chunks,
+  std::vector<TrackedUniquePtr<ColumnReader>> children)
   : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
                  std::move(children)},
-    _chunks{std::move(chunks)} {
+    _chunks{std::move(chunks)},
+    _starts{MetadataAllocator()} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);
   uint64_t rows = 0;

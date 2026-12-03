@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "connector/scan/scan_state.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 
@@ -57,6 +58,15 @@ duckdb::unique_ptr<duckdb::FunctionLocalState> InitCheck(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return duckdb::make_uniq<State>(
+    *bind_data->Cast<SharedCheckBind<Data>>().data);
+}
+
+template<typename State, typename Data>
+duckdb::unique_ptr<duckdb::FunctionLocalState> InitSessionCheck(
+  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
+  duckdb::FunctionData* bind_data) {
+  return duckdb::make_uniq<State>(
+    ConnectionContext::Get(state.GetContext()).Memory(),
     *bind_data->Cast<SharedCheckBind<Data>>().data);
 }
 

@@ -34,6 +34,7 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -46,7 +47,7 @@ class PhraseCheck final : public TokenConsumer {
  public:
   static constexpr TokenLayout kLayout = TokenLayout::TermsPos;
 
-  PhraseCheck(const CompiledPhrase& phrase,
+  PhraseCheck(TrackedAllocator<> alloc, const CompiledPhrase& phrase,
               const ByPhraseOptions::TokenizerFactory& tokenizer, bool count);
 
   void Bind(duckdb::Vector& values, duckdb::idx_t count) {
@@ -77,8 +78,12 @@ class PhraseCheck final : public TokenConsumer {
 
   class AnchorMatch {
    public:
-    explicit AnchorMatch(const TokenBatch& batch) noexcept
-      : _batch_terms{batch.terms}, _batch_pos{batch.pos} {}
+    AnchorMatch(const TokenBatch& batch, TrackedAllocator<> alloc)
+      : _batch_terms{batch.terms},
+        _batch_pos{batch.pos},
+        _carry{alloc},
+        _allocator{DuckAllocator(alloc)},
+        _pending{alloc} {}
 
     void Reset(uint32_t anchors);
     void Feed(const TokenBatch& batch, uint32_t from, State& state);
@@ -119,9 +124,10 @@ class PhraseCheck final : public TokenConsumer {
     size_t _batch_base = 0;
     size_t _end = 0;
     size_t _carry_base = 0;
-    std::vector<Token> _carry;
-    duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
-    std::vector<size_t> _pending;
+    TrackedVector<Token> _carry;
+    duckdb::Allocator _allocator;
+    duckdb::ArenaAllocator _arena{_allocator};
+    TrackedVector<size_t> _pending;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
     uint64_t _steps = 0;
@@ -145,7 +151,9 @@ class PhraseCheck final : public TokenConsumer {
 
   class PositionsMatch {
    public:
-    void Reset(size_t slots);
+    PositionsMatch(MemoryArena& arena, size_t slots);
+
+    void Reset();
     void Feed(const TokenBatch& batch, uint32_t from, State& state);
     PhraseVerdict Finish(State& state);
 
@@ -155,9 +163,10 @@ class PhraseCheck final : public TokenConsumer {
       uint64_t ways = 0;
     };
 
-    std::vector<std::vector<PosAttr::value_t>> _slots;
-    std::vector<Way> _valid;
-    std::vector<Way> _next;
+    std::span<ArenaAppender<PosAttr::value_t>> _slots;
+    std::span<std::span<const PosAttr::value_t>> _views;
+    ArenaAppender<Way> _valid;
+    ArenaAppender<Way> _next;
     detail::slop::MatchScratch _scratch;
   };
 
@@ -178,6 +187,7 @@ class PhraseCheck final : public TokenConsumer {
   void Start(bool anchored, uint32_t anchors = 0);
 
   std::shared_ptr<analysis::Tokenizer> _tokenizer;
+  OwnedArena _arena;
   ScanAnalyzer _analyzer;
   RowValues _rows;
   AnchorMatch _anchor;

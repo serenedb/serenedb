@@ -26,13 +26,17 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class StatsArena {
  public:
-  explicit StatsArena(duckdb::Allocator& allocator)
-    : _arena{allocator, kInitialCapacity} {}
+  StatsArena() = default;
+  explicit StatsArena(TrackedAllocator<> account) : _budget{account} {}
+
+  StatsArena(const StatsArena&) = delete;
+  StatsArena& operator=(const StatsArena&) = delete;
 
   byte_type* Allocate(size_t bytes) {
     SDB_ASSERT(bytes >= 1);
@@ -41,10 +45,16 @@ class StatsArena {
     return raw;
   }
 
+  TrackedAllocator<> Allocator() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
+
  private:
   static constexpr duckdb::idx_t kInitialCapacity = 128;
 
-  duckdb::ArenaAllocator _arena;
+  LocalBudget _budget;
+  duckdb::Allocator _allocator{DuckAllocator(Allocator())};
+  duckdb::ArenaAllocator _arena{_allocator, kInitialCapacity};
 };
 
 }  // namespace irs

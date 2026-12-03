@@ -106,6 +106,25 @@ inline double DistanceFromCentroid(const geo::ShapeContainer& shape,
   return shape.centroid().Angle(point) * geo::kEarthRadiusInMeters;
 }
 
+inline std::string GeoTerm(std::string_view prefix, S2CellId id, bool covering,
+                           char marker) {
+  std::string out(geo_terms::TermSize(prefix, covering), '\0');
+  geo_terms::WriteTerm(out.data(), prefix, id, covering, marker);
+  return out;
+}
+
+template<typename Region>
+std::vector<std::string> GeoQueryTerms(
+  const S2RegionTermIndexer::Options& options, const Region& region,
+  std::string_view prefix) {
+  std::vector<std::string> out;
+  const char marker = options.marker_character();
+  geo_terms::VisitQueryCells(options, region, [&](S2CellId id, bool covering) {
+    out.push_back(GeoTerm(prefix, id, covering, marker));
+  });
+  return out;
+}
+
 inline std::vector<std::string> BinaryTerms(
   const std::vector<std::string>& s2_terms, char marker = '$',
   std::string_view prefix = {}) {
@@ -118,8 +137,7 @@ inline std::vector<std::string> BinaryTerms(
     if (covering) {
       term.remove_prefix(1);
     }
-    out.push_back(irs::geo_terms::Term(prefix, S2CellId::FromToken(term),
-                                       covering, marker));
+    out.push_back(GeoTerm(prefix, S2CellId::FromToken(term), covering, marker));
   }
   return out;
 }

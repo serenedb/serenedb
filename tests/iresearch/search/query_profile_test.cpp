@@ -49,7 +49,7 @@ std::array<const std::type_info*, sizeof...(N)> Tags(
   return {&typeid(Tag<N>)...};
 }
 
-class FakeFill : public irs::fill::Node {
+class FakeFill final : public irs::fill::Node {
  public:
   irs::doc_id_t FillOr(irs::doc_id_t, irs::doc_id_t max,
                        uint64_t* IRS_RESTRICT mask) final {
@@ -84,19 +84,19 @@ class FakeFill : public irs::fill::Node {
   }
 };
 
-class FakeLead : public irs::lead::Node {
+class FakeLead final : public irs::lead::Node {
  public:
   irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
 
   irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
 };
 
-class FakeProbe : public irs::probe::Node {
+class FakeProbe final : public irs::probe::Node {
  public:
   irs::doc_id_t Probe(irs::doc_id_t target) final { return target; }
 };
 
-class InputsProbe : public irs::probe::Node {
+class InputsProbe final : public irs::probe::Node {
  public:
   irs::doc_id_t Probe(irs::doc_id_t target) final { return target; }
 
@@ -152,18 +152,19 @@ void CheckHandOff() {
   const irs::All parent;
   const irs::All child;
   const std::array<const irs::Filter*, 3> filters{&root, &parent, &child};
-  irs::QueryProfile profile{filters, true};
-  auto node = irs::memory::make_managed<Fake>();
-  const auto* raw = node.get();
+  irs::QueryProfile profile{TestAlloc(), filters, true};
+  irs::PlanMemory memory;
+  auto* node = memory.Make<Fake>();
+  const auto* raw = node;
 
-  auto planned = profile.Wrap(profile.Wrap(std::move(node), 2), 1);
+  auto planned = profile.Wrap(memory, profile.Wrap(memory, node, 2), 1);
   const auto slots = profile.Slots();
   ASSERT_EQ(1, slots.size());
   EXPECT_EQ(1, slots[0].node);
   EXPECT_TRUE(typeid(*raw) == *slots[0].executed->type);
   EXPECT_EQ(1, slots[0].executed->plans.load());
 
-  EXPECT_EQ(raw, profile.Wrap(std::move(planned), 0).get());
+  EXPECT_EQ(raw, profile.Wrap(memory, planned, 0));
   EXPECT_TRUE(profile.Slots().empty());
 }
 
@@ -171,7 +172,7 @@ TEST(query_profile, plan_slot_per_node_and_type) {
   const irs::All first;
   const irs::All second;
   const std::array<const irs::Filter*, 2> filters{&first, &second};
-  irs::QueryProfile profile{filters, true};
+  irs::QueryProfile profile{TestAlloc(), filters, true};
 
   auto& a = profile.Plan(1, typeid(Tag<0>));
   auto& b = profile.Plan(1, typeid(Tag<1>));
@@ -197,7 +198,7 @@ TEST(query_profile, plan_slot_per_node_and_type) {
 TEST(query_profile, plan_keeps_a_slot_for_every_type) {
   const irs::All filter;
   const std::array<const irs::Filter*, 1> filters{&filter};
-  irs::QueryProfile profile{filters, true};
+  irs::QueryProfile profile{TestAlloc(), filters, true};
 
   const auto tags = Tags(std::make_index_sequence<32>{});
   std::vector<const irs::QueryProfile::Executed*> planned;
@@ -222,16 +223,32 @@ TEST(query_profile, plan_keeps_a_slot_for_every_type) {
 TEST(query_profile, no_slots_without_nested_profile) {
   const irs::All filter;
   const std::array<const irs::Filter*, 1> filters{&filter};
-  const irs::QueryProfile profile{filters, false};
+  const irs::QueryProfile profile{TestAlloc(), filters, false};
   EXPECT_TRUE(profile.Slots().empty());
+}
+
+TEST(query_profile, nodes_are_charged_to_the_account) {
+  const irs::All filter;
+  const std::vector<const irs::Filter*> filters(4096, &filter);
+  const auto base = TrackedMemory();
+  {
+    irs::LocalBudget account;
+    irs::QueryProfile profile{irs::TrackedAllocator<>{account}, filters, true};
+    profile.Plan(1, typeid(filter));
+    EXPECT_LE(base + static_cast<int64_t>(filters.size() *
+                                          sizeof(irs::QueryProfile::Prepared)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 TEST(query_profile, fill_counts_documents_it_marks) {
   const irs::All root;
   const irs::All part;
   const std::array<const irs::Filter*, 2> filters{&root, &part};
-  irs::QueryProfile profile{filters, true};
-  auto node = profile.Wrap(irs::memory::make_managed<FakeFill>(), 1);
+  irs::QueryProfile profile{TestAlloc(), filters, true};
+  irs::PlanMemory memory;
+  auto node = profile.Wrap(memory, memory.Make<FakeFill>(), 1);
 
   std::array<uint64_t, 2> mask{};
   std::array<irs::score_t, 128> scores{};
@@ -246,7 +263,7 @@ TEST(query_profile, fill_counts_documents_it_marks) {
   EXPECT_EQ(0, node->Drop(docs.data(), 2, out.data()));
   EXPECT_TRUE(node->FillCostAbove(0, 1, 129));
   EXPECT_EQ(nullptr, node->Folded());
-  node.reset();
+  memory.Rewind();
 
   const auto slots = profile.Slots();
   ASSERT_EQ(1, slots.size());
@@ -261,10 +278,10 @@ TEST(query_profile, fill_counts_documents_it_marks) {
 TEST(query_profile, root_is_not_wrapped) {
   const irs::All root;
   const std::array<const irs::Filter*, 1> filters{&root};
-  irs::QueryProfile profile{filters, true};
-  auto fill = irs::memory::make_managed<FakeFill>();
-  const auto* raw = fill.get();
-  EXPECT_EQ(raw, profile.Wrap(std::move(fill), 0).get());
+  irs::QueryProfile profile{TestAlloc(), filters, true};
+  irs::PlanMemory memory;
+  auto* fill = memory.Make<FakeFill>();
+  EXPECT_EQ(fill, profile.Wrap(memory, fill, 0));
   EXPECT_TRUE(profile.Slots().empty());
 }
 
@@ -278,11 +295,11 @@ TEST(query_profile, a_profiled_probe_reports_the_score_inputs_of_its_node) {
   const irs::All root;
   const irs::All part;
   const std::array<const irs::Filter*, 2> filters{&root, &part};
-  irs::QueryProfile profile{filters, true};
-  auto node = irs::memory::make_managed<InputsProbe>();
-  const auto* raw = node.get();
-  const auto planned = profile.Wrap(irs::probe::Node::ptr{std::move(node)}, 1);
-  ASSERT_NE(raw, planned.get());
+  irs::QueryProfile profile{TestAlloc(), filters, true};
+  irs::PlanMemory memory;
+  auto* raw = memory.Make<InputsProbe>();
+  const auto planned = profile.Wrap(memory, irs::probe::Node::ptr{raw}, 1);
+  ASSERT_NE(raw, planned);
   EXPECT_EQ(&raw->inputs, planned->Inputs());
   EXPECT_FALSE(FakeProbe{}.Inputs());
 }
@@ -291,21 +308,19 @@ TEST(query_profile, roots_are_profiled_without_nested_parts) {
   const irs::All root;
   const irs::All part;
   const std::array<const irs::Filter*, 2> filters{&root, &part};
-  irs::QueryProfile profile{filters, false};
-  auto fill = irs::memory::make_managed<FakeFill>();
-  const auto* raw = fill.get();
-  EXPECT_EQ(raw, profile.Wrap(std::move(fill), 1).get());
-  auto inner = irs::memory::make_managed<FakeFill>();
-  const auto* raw_inner = inner.get();
-  EXPECT_EQ(raw_inner, profile.WrapRoot(std::move(inner), 1, 5, {}).get());
+  irs::QueryProfile profile{TestAlloc(), filters, false};
+  irs::PlanMemory memory;
+  auto* fill = memory.Make<FakeFill>();
+  EXPECT_EQ(fill, profile.Wrap(memory, fill, 1));
+  auto* inner = memory.Make<FakeFill>();
+  EXPECT_EQ(inner, profile.WrapRoot(memory, inner, 1, 5, {}));
   EXPECT_TRUE(profile.Slots().empty());
 
-  auto planned =
-    profile.WrapRoot(irs::memory::make_managed<FakeFill>(), 0, 7, {});
+  auto planned = profile.WrapRoot(memory, memory.Make<FakeFill>(), 0, 7, {});
   std::array<uint64_t, 2> mask{};
   EXPECT_EQ(129, planned->FillOr(1, 129, mask.data()));
   EXPECT_EQ(nullptr, planned->Folded());
-  planned.reset();
+  memory.Rewind();
 
   const auto slots = profile.Slots();
   ASSERT_EQ(1, slots.size());
@@ -320,15 +335,17 @@ TEST(query_profile, roots_are_profiled_without_nested_parts) {
 TEST(query_profile, a_root_that_could_not_be_planned_stays_unplanned) {
   const irs::All root;
   const std::array<const irs::Filter*, 1> filters{&root};
-  irs::QueryProfile profile{filters, false};
-  EXPECT_EQ(nullptr, profile.WrapRoot(irs::fill::Node::ptr{}, 0, 3, {}));
+  irs::QueryProfile profile{TestAlloc(), filters, false};
+  irs::PlanMemory memory;
+  EXPECT_EQ(nullptr,
+            profile.WrapRoot(memory, irs::fill::Node::ptr{}, 0, 3, {}));
   EXPECT_TRUE(profile.Slots().empty());
 }
 
 TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
   const irs::All root;
   const std::array<const irs::Filter*, 1> filters{&root};
-  irs::QueryProfile profile{filters, false};
+  irs::QueryProfile profile{TestAlloc(), filters, false};
   irs::detail::TableFilter* none = nullptr;
   EXPECT_EQ(nullptr, profile.WrapTableChecks(none));
   EXPECT_EQ(nullptr, none);
@@ -368,21 +385,23 @@ TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
 TEST(query_profile, a_root_owns_the_checks_it_runs) {
   const irs::All root;
   const std::array<const irs::Filter*, 1> filters{&root};
-  irs::QueryProfile profile{filters, false};
+  irs::QueryProfile profile{TestAlloc(), filters, false};
   EvenDocs even;
   irs::detail::TableFilter* table = &even;
   irs::detail::TableFilter* columns = &even;
   irs::QueryProfile::OwnedChecks owned;
   owned.table = profile.WrapTableChecks(table);
   owned.columns = profile.WrapColumnChecks(columns);
-  auto planned = profile.WrapRoot(irs::memory::make_managed<FakeFill>(), 0, 0,
-                                  std::move(owned));
+  irs::PlanMemory memory;
+  auto planned =
+    profile.WrapRoot(memory, memory.Make<FakeFill>(), 0, 0, std::move(owned));
   std::array<irs::doc_id_t, 1> docs{2};
   EXPECT_EQ(1, table->Narrow(docs.data(), nullptr, 1));
   std::array<irs::doc_id_t, 2> more{2, 3};
   EXPECT_EQ(1, columns->Narrow(more.data(), nullptr, 2));
   EXPECT_EQ(0, profile.Checks().table.checked.load());
-  planned.reset();
+  ASSERT_TRUE(planned);
+  memory.Rewind();
   const auto& checks = profile.Checks();
   EXPECT_EQ(1, checks.table.checked.load());
   EXPECT_EQ(0, checks.table.dropped.load());

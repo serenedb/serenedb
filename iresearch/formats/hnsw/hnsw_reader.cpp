@@ -32,7 +32,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 namespace {
@@ -149,7 +149,7 @@ QueryBuilder::ptr HnswIndex::PrepareSearch(const SegmentView& segment,
   if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
     return QueryBuilder::Empty();
   }
-  QueryBuilder::ptr index_part;
+  QueryBuilder::ptr index_part = nullptr;
   if (opts.has_column_part) {
     SDB_ASSERT(limits.ef != 0);
     const bool prepared =

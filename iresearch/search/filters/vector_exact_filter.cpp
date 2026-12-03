@@ -73,7 +73,7 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
 PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 }  // namespace irs

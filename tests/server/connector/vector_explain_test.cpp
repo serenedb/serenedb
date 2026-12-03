@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/no_destructor.h>
+
 #include <array>
 #include <cmath>
 #include <iresearch/search/explain/explanation.hpp>
@@ -49,8 +51,8 @@ VectorScorerOptions Options(irs::VectorMetric metric, ScoreEmit emit) {
 }
 
 irs::MemoryArena& TestArena() {
-  static irs::OwnedArena arena{TestAlloc()};
-  return arena;
+  static absl::NoDestructor<irs::OwnedArena> arena{TestAlloc()};
+  return *arena;
 }
 
 irs::score_t ValueOf(const irs::explain::Node& node) {

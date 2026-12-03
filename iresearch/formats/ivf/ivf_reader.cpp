@@ -34,8 +34,8 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -78,6 +78,7 @@ IvfVectorReader::IvfVectorReader(const ColumnReader& vector_column,
   : _d{static_cast<uint32_t>(vector_column.ArraySize())},
     _reader{&vector_column},
     _ctx{&ctx},
+    _buffers{DuckAllocator(ctx.Allocator())},
     _scan{vector_column.InitScan(ctx)} {
   SDB_ASSERT(vector_column.Child());
 }
@@ -96,9 +97,8 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   const uint64_t row0 = static_cast<uint64_t>(first) - doc_limits::min();
   if (count > _cap) {
     _cap = count;
-    _cache =
-      duckdb::VectorCache(DuckDBEngine::TrackingAllocator(), _reader->Type(),
-                          static_cast<duckdb::idx_t>(_cap));
+    _cache = duckdb::VectorCache(_buffers, _reader->Type(),
+                                 static_cast<duckdb::idx_t>(_cap));
   }
   duckdb::Vector out{_cache};
   Seek(row0);
@@ -112,7 +112,7 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 const PrepareContext& ctx,
                                 const VectorFilterOptions& opts,
                                 uint32_t effort) {
-  VectorState state{ctx.memory.Arena()};
+  VectorState state;
   QueryBuilder::ptr inner;
   const auto nprobe =
     effort != 0 ? effort
@@ -141,7 +141,7 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive) {
-  VectorState state{ctx.memory.Arena()};
+  VectorState state;
   QueryBuilder::ptr inner;
   if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
                           opts, std::numeric_limits<uint32_t>::max(), state,

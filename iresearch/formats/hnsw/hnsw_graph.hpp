@@ -44,8 +44,8 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {

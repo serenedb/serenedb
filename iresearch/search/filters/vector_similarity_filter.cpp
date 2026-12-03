@@ -46,7 +46,7 @@ QueryBuilder::ptr ByVectorSimilarity::PrepareSegment(
 
 PrepareCollector::ptr ByVectorSimilarity::MakeCollectorImpl(
   const Scorer* scorer, StatsArena& stats, uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 }  // namespace irs

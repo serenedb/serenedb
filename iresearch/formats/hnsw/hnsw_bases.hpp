@@ -30,7 +30,8 @@
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -122,17 +123,20 @@ class AnnQueryCache {
     std::atomic_uint32_t next{0};
     std::atomic_uint32_t done{0};
     std::atomic_bool ready{false};
+    Entry* older = nullptr;
   };
 
   struct SharedCodebook {
-    TrackedVector<byte_type> key;
+    std::span<const byte_type> key;
     std::shared_ptr<const QuantizerCodebook> codebook;
+    SharedCodebook* older = nullptr;
   };
 
   absl::Mutex _mutex;
   LocalBudget _budget;
-  TrackedVector<TrackedUniquePtr<Entry>> _entries{TrackedAllocator<>{_budget}};
-  TrackedVector<SharedCodebook> _codebooks{TrackedAllocator<>{_budget}};
+  OwnedArena _arena{TrackedAllocator<>{_budget}};
+  Entry* _entries = nullptr;
+  SharedCodebook* _codebooks = nullptr;
 };
 
 std::shared_ptr<const PanoramaQuery> RotateQuery(

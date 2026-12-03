@@ -111,8 +111,7 @@ class QuantizerReader {
  public:
   using ptr = QuantizerReader*;
 
-  explicit QuantizerReader(TrackedAllocator<> alloc)
-    : _gather{TrackedAllocator<byte_type, TrackedPolicy::DefaultInit>{alloc}} {}
+  explicit QuantizerReader(TrackedAllocator<> alloc) : _gather{alloc} {}
 
   virtual ~QuantizerReader() = default;
 

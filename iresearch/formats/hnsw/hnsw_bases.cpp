@@ -179,20 +179,19 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
   Entry* entry = nullptr;
   {
     absl::MutexLock lock{&_mutex};
-    for (const auto& cached : _entries) {
+    for (auto* cached = _entries; cached; cached = cached->older) {
       if (cached->basis == basis) {
-        entry = cached.get();
+        entry = cached;
         break;
       }
     }
     if (!entry) {
-      auto made = MakeTrackedUnique<Entry>(
-        TrackedAllocator<>{_budget}, basis,
-        std::make_shared<PanoramaQuery>(d, HnswPanoramaLevels(d) + 1));
+      entry = _arena.Make<Entry>(
+        basis, std::make_shared<PanoramaQuery>(d, HnswPanoramaLevels(d) + 1));
       if (bytes) {
-        made->unit = NarrowQuery(query, made->narrow);
+        entry->unit = NarrowQuery(query, entry->narrow);
       }
-      entry = _entries.emplace_back(std::move(made)).get();
+      entry->older = std::exchange(_entries, entry);
     }
   }
   const bool narrow = bytes && !entry->narrow.empty();
@@ -229,15 +228,16 @@ std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
     return stats.MakeCodebook(alloc, query);
   }
   absl::MutexLock lock{&_mutex};
-  for (const auto& shared : _codebooks) {
-    if (absl::c_equal(shared.key, key)) {
-      return shared.codebook;
+  for (const auto* shared = _codebooks; shared; shared = shared->older) {
+    if (absl::c_equal(shared->key, key)) {
+      return shared->codebook;
     }
   }
-  const TrackedAllocator<> kept{_budget};
-  auto codebook = stats.MakeCodebook(kept, query);
-  _codebooks.push_back(
-    {.key = {key.begin(), key.end(), kept}, .codebook = codebook});
+  auto codebook = stats.MakeCodebook(TrackedAllocator<>{_budget}, query);
+  auto* stored = _arena.Allocate<byte_type>(key.size());
+  absl::c_copy(key, stored);
+  _codebooks = _arena.Make<SharedCodebook>(
+    std::span<const byte_type>{stored, key.size()}, codebook, _codebooks);
   return codebook;
 }
 

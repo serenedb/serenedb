@@ -50,13 +50,12 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     if (!column) {
       return nullptr;
     }
-    const auto alloc = l.Account();
-    reader = irs::MakeTrackedUnique<irs::detail::RawVectorReader>(
-      alloc, *column, sub.Base().Columns(),
-      static_cast<uint32_t>(vs.query_vector.size()), alloc);
+    reader = l.rescore_arena.Make<irs::detail::RawVectorReader>(
+      *column, sub.Base().Columns(),
+      static_cast<uint32_t>(vs.query_vector.size()), l.Account());
     reader->SetQuery(vs.query_vector, vs.metric);
   }
-  return reader.get();
+  return reader;
 }
 
 void RescoreUnit(const ScanGlobalState& g, AnnLocalState& l,
@@ -383,9 +382,10 @@ void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
       const auto& unit = units[u];
       const std::span<const irs::ScoreDoc> part{taken.data() + unit.first,
                                                 unit.count};
-      auto fetched = FetchHits(ctx, g, l, l.fetch_tmp, unit.seg, part,
-                               u == 0 || units[u - 1].seg != unit.seg);
-      MaterializeHits(ctx, g, l, *fetched.chunk, *fetched.pk, part, batch,
+      FetchedHits fetched;
+      FetchHits(ctx, g, l, l.fetch_tmp, unit.seg, part,
+                u == 0 || units[u - 1].seg != unit.seg, fetched);
+      MaterializeHits(ctx, g, l, fetched.chunk, *fetched.pk, part, batch,
                       row_hits);
     }
   }

@@ -51,9 +51,9 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/log.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/topic.hpp"
 #include "iresearch/utils/tracked.hpp"
 

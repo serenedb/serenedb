@@ -131,7 +131,7 @@ class RawVectorReader {
     : _read_ctx{col_reader, alloc, true},
       _vreader{vector_column, _read_ctx},
       _column{&vector_column},
-      _buf{TrackedAllocator<byte_type, TrackedPolicy::DefaultInit>{alloc}},
+      _buf{alloc},
       _query{alloc},
       _d{d},
       _in_memory{vector_column.InMemory()} {}

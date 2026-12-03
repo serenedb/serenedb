@@ -23,7 +23,7 @@
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs::docs {
 namespace {

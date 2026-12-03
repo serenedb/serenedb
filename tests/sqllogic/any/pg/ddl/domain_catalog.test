@@ -252,3 +252,26 @@ DEALLOCATE p_pps;
 
 statement ok
 DEALLOCATE p_pps_ins;
+
+# COMMENT ON DOMAIN sets the description of the domain's pg_type row, as COMMENT ON TYPE does.
+
+statement ok
+CREATE DOMAIN d_cmt AS int4 CHECK (VALUE > 0);
+
+statement ok
+COMMENT ON DOMAIN d_cmt IS 'positive';
+
+query
+SELECT obj_description('d_cmt'::regtype, 'pg_type') AS d;
+----
+d
+positive
+
+statement ok
+COMMENT ON DOMAIN d_cmt IS NULL;
+
+query
+SELECT obj_description('d_cmt'::regtype, 'pg_type') IS NULL AS n;
+----
+n
+t

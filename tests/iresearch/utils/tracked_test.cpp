@@ -783,6 +783,32 @@ TEST(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
   EXPECT_EQ(base, TrackedMemory());
 }
 
+TEST(TrackedTest, MovedArenaKeepsItsChunksAndCharges) {
+  const auto base = TrackedMemory();
+  {
+    irs::OwnedArena source;
+    auto* p = static_cast<char*>(source.Allocate(100));
+    p[0] = 'x';
+    p[99] = 'y';
+    const auto charged = TrackedMemory();
+    EXPECT_LT(base, charged);
+    irs::OwnedArena moved{std::move(source)};
+    EXPECT_EQ(0, source.AllocationSize());
+    EXPECT_EQ(charged, TrackedMemory());
+    EXPECT_EQ(100, moved.SizeInBytes());
+    irs::OwnedArena assigned;
+    assigned.Allocate(10);
+    assigned = std::move(moved);
+    EXPECT_EQ(0, moved.AllocationSize());
+    EXPECT_EQ(100, assigned.SizeInBytes());
+    EXPECT_EQ('x', p[0]);
+    EXPECT_EQ('y', p[99]);
+    assigned.Allocate(10);
+    EXPECT_EQ(110, assigned.SizeInBytes());
+  }
+  EXPECT_EQ(base, TrackedMemory());
+}
+
 TEST(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
   const auto base = TrackedMemory();
   irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};

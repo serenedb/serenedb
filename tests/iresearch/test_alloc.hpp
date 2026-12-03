@@ -25,7 +25,7 @@
 #include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 
 inline irs::TrackedAllocator<> TestAlloc() {

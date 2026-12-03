@@ -77,7 +77,7 @@ void Threads(size_t count, absl::FunctionRef<void(size_t)> body) {
 
 irs::bstring Stored(const compression::Compressed& compressed) {
   irs::bstring stored;
-  compression::ForEachStored(compressed.frames, compressed.slots.Data(),
+  compression::ForEachStored(compressed.frames, compressed.slots.data(),
                              [&](irs::bytes_view frame) { stored += frame; });
   return stored;
 }
@@ -126,8 +126,9 @@ Bytes RoundTrip(compression::Method method, const Bytes& raw) {
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_TRUE(packed.frames.raw_sizes.empty());
   EXPECT_TRUE(packed.stored == Stored(compressed));
-  const auto decoded = compression::Decompress(packed, alloc);
-  return Bytes(decoded.Data(), decoded.Data() + raw.size());
+  irs::OwnedArena arena{alloc};
+  const auto decoded = compression::Decompress(packed, arena);
+  return Bytes(decoded.begin(), decoded.end());
 }
 
 TEST(Compression, RoundTripsEveryCodecAcrossFrameBoundaries) {
@@ -289,10 +290,9 @@ Bytes PackedRoundTrip(const compression::Compressed& compressed) {
   const auto packed = ReadPacked(bytes);
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_EQ(packed.frames.raw_sizes, compressed.frames.raw_sizes);
-  irs::LocalBudget budget;
-  const irs::TrackedAllocator<> alloc{budget};
-  const auto decoded = compression::Decompress(packed, alloc, Threads);
-  return Bytes(decoded.Data(), decoded.Data() + packed.frames.raw_bytes);
+  irs::OwnedArena arena;
+  const auto decoded = compression::Decompress(packed, arena, Threads);
+  return Bytes(decoded.begin(), decoded.end());
 }
 
 TEST(Compression, FrameListsRoundTrip) {
@@ -338,7 +338,7 @@ TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
       EXPECT_TRUE(compressed.frames.raw_sizes.empty());
       ASSERT_EQ(compressed.frames.raw_bytes, raw.size());
       EXPECT_EQ(
-        Bytes(compressed.slots.Data(), compressed.slots.Data() + raw.size()),
+        Bytes(compressed.slots.data(), compressed.slots.data() + raw.size()),
         raw)
         << magic_enum::enum_name(method.codec) << " " << raw.size();
     }
@@ -577,26 +577,27 @@ TEST(Compression, ReadPackedRejectsBytesThatDoNotMatchItsFrames) {
 TEST(Compression, CompressedBytesOutliveTheBudgetTheyWereChargedFrom) {
   irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
   const auto raw = Text(size_t{kFrame} * 3);
-  compression::Compressed moved;
   {
-    irs::LocalBudget creator{session};
-    auto compressed = compression::Compress(
-      compression::kZstd1, View(raw), irs::TrackedAllocator<>{creator}, kFrame);
-    moved = std::move(compressed);
-    EXPECT_FALSE(compressed.slots);
-  }
-  ASSERT_TRUE(moved.slots);
-  EXPECT_GE(session.Used(), raw.size());
-  const auto stored = Stored(moved);
-  const compression::Packed packed{.frames = moved.frames, .stored = stored};
-  {
+    compression::Compressed moved;
+    {
+      irs::LocalBudget creator{session};
+      auto compressed =
+        compression::Compress(compression::kZstd1, View(raw),
+                              irs::TrackedAllocator<>{creator}, kFrame);
+      moved = std::move(compressed);
+      EXPECT_TRUE(compressed.slots.empty());
+    }
+    const compression::Compressed taken{std::move(moved)};
+    EXPECT_TRUE(moved.slots.empty());
+    ASSERT_EQ(taken.slots.size(), raw.size());
+    EXPECT_GE(session.Used(), raw.size());
+    const auto stored = Stored(taken);
+    const compression::Packed packed{.frames = taken.frames, .stored = stored};
     irs::LocalBudget reader{session};
-    const auto decoded =
-      compression::Decompress(packed, irs::TrackedAllocator<>{reader});
-    EXPECT_TRUE(
-      absl::c_equal(View(raw), irs::bytes_view{decoded.Data(), raw.size()}));
+    irs::OwnedArena arena{irs::TrackedAllocator<>{reader}};
+    const auto decoded = compression::Decompress(packed, arena);
+    EXPECT_TRUE(absl::c_equal(View(raw), decoded));
   }
-  moved.slots.Reset();
   EXPECT_EQ(0, session.Used());
 }
 

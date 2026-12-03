@@ -508,30 +508,6 @@ uint64_t ReadStoredSize(duckdb::BinaryDeserializer& object, Frames& frames) {
 
 }  // namespace
 
-Bytes::Bytes(size_t size, TrackedAllocator<> account) : _budget{account} {
-  if (size != 0) {
-    _data = static_cast<byte_type*>(
-      Created(TrackedMalloc(TrackedAllocator<>{_budget}, size),
-              "compressed data: out of memory"));
-  }
-}
-
-Bytes& Bytes::operator=(Bytes&& other) noexcept {
-  if (this != &other) {
-    Reset();
-    _budget = std::move(other._budget);
-    _data = std::exchange(other._data, nullptr);
-  }
-  return *this;
-}
-
-void Bytes::Reset() noexcept {
-  if (_data) {
-    TrackedFree(TrackedAllocator<>{_budget}, std::exchange(_data, nullptr));
-    _budget.Trim();
-  }
-}
-
 uint64_t StoredBytes(const Frames& frames) noexcept {
   return absl::c_accumulate(frames.sizes, uint64_t{0});
 }
@@ -542,9 +518,10 @@ Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                          [&](absl::FunctionRef<void(bytes_view)> visit) {
                            SplitFrames(raw, frame_bytes, visit);
                          });
-  Compressed out;
-  out.slots = Bytes{raw.size(), alloc};
-  plan.slots = out.slots.Data();
+  Compressed out{.arena = OwnedArena{alloc}};
+  out.slots =
+    containers::Fixed<byte_type>{out.arena, raw.size(), memory::kAllocateOnly};
+  plan.slots = out.slots.data();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
   return out;
@@ -556,12 +533,15 @@ std::vector<Compressed> Compress(
   TrackedAllocator<> alloc, Parallel parallel) {
   std::vector<Plan> plans;
   plans.reserve(blobs);
-  std::vector<Compressed> out(blobs);
+  std::vector<Compressed> out;
+  out.reserve(blobs);
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    out[i].slots = Bytes{plan.frames.raw_bytes, alloc};
-    plan.slots = out[i].slots.Data();
+    auto& blob = out.emplace_back(Compressed{.arena = OwnedArena{alloc}});
+    blob.slots = containers::Fixed<byte_type>{blob.arena, plan.frames.raw_bytes,
+                                              memory::kAllocateOnly};
+    plan.slots = blob.slots.data();
   }
   EncodePlans(method, plans, parallel);
   for (size_t i = 0; i != blobs; ++i) {
@@ -633,11 +613,11 @@ void Decompress(const Frames& frames, bytes_view stored,
   Decompress(frames, 0, frames.sizes.size(), stored, raw, parallel);
 }
 
-Bytes Decompress(const Packed& packed, TrackedAllocator<> alloc,
-                 Parallel parallel) {
+containers::Fixed<byte_type> Decompress(const Packed& packed,
+                                        MemoryArena& arena, Parallel parallel) {
   const auto size = packed.frames.raw_bytes;
-  Bytes raw{size, alloc};
-  Decompress(packed.frames, packed.stored, {raw.Data(), size}, parallel);
+  containers::Fixed<byte_type> raw{arena, size, memory::kAllocateOnly};
+  Decompress(packed.frames, packed.stored, {raw.data(), size}, parallel);
   return raw;
 }
 
@@ -650,7 +630,7 @@ void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed) {
   object.WritePropertyInParts(
     kPackedBytes.id, kPackedBytes.tag, StoredBytes(packed.frames),
     [&](auto put, auto) {
-      ForEachStored(packed.frames, packed.slots.Data(),
+      ForEachStored(packed.frames, packed.slots.data(),
                     [&](bytes_view frame) { put(frame.data(), frame.size()); });
     });
 }
@@ -669,7 +649,7 @@ bool Pays(const Compressed& packed) {
 }
 
 void KeepPlain(Compressed& packed, FrameSource frames) {
-  auto* slot = packed.slots.Data();
+  auto* slot = packed.slots.data();
   size_t frame = 0;
   frames([&](bytes_view in) {
     SDB_ASSERT(frame < packed.frames.sizes.size());
@@ -680,7 +660,7 @@ void KeepPlain(Compressed& packed, FrameSource frames) {
     ++frame;
   });
   SDB_ASSERT(frame == packed.frames.sizes.size());
-  SDB_ASSERT(slot == packed.slots.Data() + packed.frames.raw_bytes);
+  SDB_ASSERT(slot == packed.slots.data() + packed.frames.raw_bytes);
   packed.frames.sizes.clear();
   packed.frames.raw_sizes.clear();
 }

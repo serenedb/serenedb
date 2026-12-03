@@ -34,6 +34,8 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -71,29 +73,10 @@ struct Frames {
   absl::InlinedVector<uint32_t, 1> raw_sizes;
 };
 
-class Bytes {
- public:
-  Bytes() = default;
-  Bytes(size_t size, TrackedAllocator<> account);
-  Bytes(Bytes&& other) noexcept
-    : _budget{std::move(other._budget)},
-      _data{std::exchange(other._data, nullptr)} {}
-  Bytes& operator=(Bytes&& other) noexcept;
-  ~Bytes() { Reset(); }
-
-  byte_type* Data() const noexcept { return _data; }
-  explicit operator bool() const noexcept { return _data; }
-
-  void Reset() noexcept;
-
- private:
-  LocalBudget _budget;
-  byte_type* _data = nullptr;
-};
-
 struct Compressed {
   Frames frames;
-  Bytes slots;
+  OwnedArena arena;
+  containers::Fixed<byte_type> slots;
 };
 
 struct Packed {
@@ -135,8 +118,9 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-Bytes Decompress(const Packed& packed, TrackedAllocator<> alloc,
-                 Parallel parallel = Serial);
+containers::Fixed<byte_type> Decompress(const Packed& packed,
+                                        MemoryArena& arena,
+                                        Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

@@ -140,7 +140,7 @@ int64_t StripCompress(std::string_view in, char* out, size_t, int level) {
     irs::compression::Strip(static_cast<uint32_t>(level)), AsBytes(in),
     irs::TrackedAllocator<>{budget}, static_cast<uint32_t>(in.size()));
   const auto size = irs::compression::StoredBytes(packed.frames);
-  std::memcpy(out, packed.slots.Data(), size);
+  std::memcpy(out, packed.slots.data(), size);
   return static_cast<int64_t>(size);
 }
 

@@ -30,7 +30,8 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::containers {
@@ -136,6 +137,12 @@ class Fixed<T, 0> {
 
   Fixed(MemoryArena& arena, size_t size)
     : Fixed{arena, size, [](T&, size_t) noexcept {}} {}
+
+  Fixed(MemoryArena& arena, size_t size, memory::AllocateOnlyTag)
+    : _data{arena.Allocate<T>(size)}, _size{size} {
+    static_assert(std::is_trivially_default_constructible_v<T> &&
+                  std::is_trivially_destructible_v<T>);
+  }
 
   template<typename Init>
   Fixed(MemoryArena& arena, size_t size, Init&& init) {

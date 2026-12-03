@@ -52,6 +52,7 @@
 #include <duckdb/common/vector/map_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
+#include <duckdb/formats/array_tokenizer.hpp>
 #include <duckdb/formats/byte_escaper.hpp>
 #include <duckdb/function/cast/default_casts.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
@@ -1584,90 +1585,6 @@ bool StripWrap(std::string_view& s, char open, char close) {
   return true;
 }
 
-// Scan an array body (inside `{}`), calling emit(raw, group) per top-level
-// element. `group` marks a bare `{...}` sub-array kept verbatim for recursion;
-// otherwise `raw` is the leaf incl. any surrounding quotes (surrounding
-// whitespace trimmed). Returns false on malformed nesting/quoting.
-template<typename Emit>
-bool ScanArrayItems(std::string_view body, char delim, Emit&& emit) {
-  size_t i = 0;
-  const size_t n = body.size();
-  while (i < n && absl::ascii_isspace(body[i])) {
-    ++i;
-  }
-  if (i == n) {
-    return true;  // empty array
-  }
-  while (true) {
-    while (i < n && absl::ascii_isspace(body[i])) {
-      ++i;
-    }
-    const size_t start = i;
-    bool group = false;
-    if (i < n && body[i] == '{') {
-      group = true;
-      int depth = 0;
-      bool in_quote = false;
-      for (; i < n; ++i) {
-        const char c = body[i];
-        if (in_quote) {
-          if (c == '\\' && i + 1 < n) {
-            ++i;
-          } else if (c == '"') {
-            in_quote = false;
-          }
-        } else if (c == '"') {
-          in_quote = true;
-        } else if (c == '{') {
-          ++depth;
-        } else if (c == '}' && --depth == 0) {
-          ++i;
-          break;
-        }
-      }
-      if (depth != 0) {
-        return false;
-      }
-    } else if (i < n && body[i] == '"') {
-      ++i;
-      bool closed = false;
-      for (; i < n; ++i) {
-        if (body[i] == '\\' && i + 1 < n) {
-          ++i;
-        } else if (body[i] == '"') {
-          ++i;
-          closed = true;
-          break;
-        }
-      }
-      if (!closed) {
-        return false;
-      }
-    } else {
-      for (; i < n && body[i] != delim; ++i) {
-        if (body[i] == '\\' && i + 1 < n) {
-          ++i;
-        }
-      }
-    }
-    size_t end = i;
-    while (end > start && absl::ascii_isspace(body[end - 1])) {
-      --end;
-    }
-    emit(body.substr(start, end - start), group);
-    while (i < n && absl::ascii_isspace(body[i])) {
-      ++i;
-    }
-    if (i >= n) {
-      return true;
-    }
-    if (body[i] != delim) {
-      return false;
-    }
-    ++i;
-  }
-}
-
 char ArrayDelimiter(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
   while (leaf->id() == duckdb::LogicalTypeId::LIST) {
@@ -1851,7 +1768,8 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   const auto cur = duckdb::ListVector::GetListSize(vec);
   const auto delim = ArrayDelimiter(vec.GetType());
   duckdb::idx_t count = 0;
-  if (!ScanArrayItems(body, delim, [&](std::string_view, bool) { ++count; })) {
+  if (!duckdb::SplitPostgresArray(body, delim,
+                                  [&](std::string_view, bool) { ++count; })) {
     return false;
   }
   duckdb::ListVector::Reserve(vec, cur + count);
@@ -1859,7 +1777,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   std::string scratch;
   duckdb::idx_t i = 0;
   bool ok = true;
-  ScanArrayItems(body, delim, [&](std::string_view raw, bool) {
+  duckdb::SplitPostgresArray(body, delim, [&](std::string_view raw, bool) {
     if (!ok) {
       return;
     }
@@ -2006,7 +1924,8 @@ bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
     GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Text);
   const auto cur = duckdb::ListVector::GetListSize(vec);
   duckdb::idx_t count = 0;
-  if (!ScanArrayItems(body, ',', [&](std::string_view, bool) { ++count; })) {
+  if (!duckdb::SplitPostgresArray(body, ',',
+                                  [&](std::string_view, bool) { ++count; })) {
     return false;
   }
   duckdb::ListVector::Reserve(vec, cur + count);
@@ -2016,7 +1935,7 @@ bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
   std::string field_scratch;
   duckdb::idx_t i = 0;
   bool ok = true;
-  ScanArrayItems(body, ',', [&](std::string_view raw, bool) {
+  duckdb::SplitPostgresArray(body, ',', [&](std::string_view raw, bool) {
     if (!ok) {
       return;
     }
@@ -2713,8 +2632,8 @@ bool TextNumericArrayShape(std::string_view data, NumericShape& shape,
   int32_t inner = 0;
   bool ok = true;
   std::string scratch;
-  const bool scanned =
-    ScanArrayItems(body, ',', [&](std::string_view raw, bool group) {
+  const bool scanned = duckdb::SplitPostgresArray(
+    body, ',', [&](std::string_view raw, bool group) {
       if (!ok) {
         return;
       }

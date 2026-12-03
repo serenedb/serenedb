@@ -859,6 +859,7 @@ void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
             });
 }
 
+template<VectorFloor Floor>
 void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
                       std::vector<score_t>& spreads) const {
   auto& nearest = scratch.nearest;
@@ -880,15 +881,13 @@ void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
   const auto z = _rescore_width;
   const auto settled = [&](size_t i) {
     const auto highest = estimates[i] + z * errors[i];
-    switch (_floor_mode) {
-      case VectorFloor::None:
-        return true;
-      case VectorFloor::Beyond:
-        return highest < _floor;
-      case VectorFloor::AtOrBeyond:
-        return highest <= _floor;
+    if constexpr (Floor == VectorFloor::None) {
+      return true;
+    } else if constexpr (Floor == VectorFloor::Beyond) {
+      return highest < _floor;
+    } else {
+      return highest <= _floor;
     }
-    return true;
   };
   auto floor = std::numeric_limits<score_t>::lowest();
   if (_top_k != 0 && n > _top_k) {
@@ -955,7 +954,9 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
                  }
                  if constexpr (requires { dist.qr; }) {
                    if (spreads && _ef != 0 && _rescore_width > 0.f) {
-                     Widen(*dist.qr, scratch, widened);
+                     Resolve(_floor_mode, [&]<VectorFloor Floor>() {
+                       Widen<Floor>(*dist.qr, scratch, widened);
+                     });
                      wide = true;
                    }
                  }
@@ -964,13 +965,18 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
                    : CollectHits(scratch.nearest, _segment);
   if (_ef == 0 && _data->stats && _exact && !hits.empty()) {
     RerankExactDistances(_segment, *_exact, _d, _query, _metric, hits);
-    std::erase_if(hits, [&](const ScoreDoc& hit) {
-      const bool outer =
-        _inclusive ? hit.score < _threshold : hit.score <= _threshold;
-      const bool inner =
-        (_floor_mode == VectorFloor::Beyond && hit.score >= _floor) ||
-        (_floor_mode == VectorFloor::AtOrBeyond && hit.score > _floor);
-      return outer || inner;
+    Resolve(_floor_mode, [&]<VectorFloor Floor>() {
+      std::erase_if(hits, [&](const ScoreDoc& hit) {
+        const bool outer =
+          _inclusive ? hit.score < _threshold : hit.score <= _threshold;
+        if constexpr (Floor == VectorFloor::Beyond) {
+          return outer || hit.score >= _floor;
+        } else if constexpr (Floor == VectorFloor::AtOrBeyond) {
+          return outer || hit.score > _floor;
+        } else {
+          return outer;
+        }
+      });
     });
   }
   return hits;

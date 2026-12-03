@@ -35,6 +35,7 @@
 
 namespace irs::detail {
 
+template<bool Floored>
 class ExactScanner {
  public:
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
@@ -48,12 +49,10 @@ class ExactScanner {
               static_cast<uint32_t>(query.Column().ArraySize())},
       _upper{
         query.Threshold().value_or(std::numeric_limits<score_t>::lowest())},
-      _floor{query.FloorMode() == VectorFloor::None
-               ? std::numeric_limits<score_t>::max()
-               : query.Floor()},
+      _floor{query.Floor()},
       _inclusive{query.Inclusive()},
       _floor_inclusive{query.FloorMode() == VectorFloor::AtOrBeyond},
-      _gated{query.Threshold() || query.FloorMode() != VectorFloor::None},
+      _gated{Floored || query.Threshold()},
       _keep_missing{admits_missing && !_gated} {
     _reader.SetQuery(query.Query(), query.Metric());
     const auto rows = static_cast<doc_id_t>(query.Segment().Docs());
@@ -195,7 +194,11 @@ class ExactScanner {
   }
 
   bool Below(score_t distance) const noexcept {
-    return (distance < _floor) | (_floor_inclusive & (distance == _floor));
+    if constexpr (Floored) {
+      return (distance < _floor) | (_floor_inclusive & (distance == _floor));
+    } else {
+      return true;
+    }
   }
 
   uint32_t Collect(doc_id_t* docs) {

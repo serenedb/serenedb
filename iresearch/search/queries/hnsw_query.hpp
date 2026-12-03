@@ -79,6 +79,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   void ScanColumn(HnswSearchScratch& scratch) const;
 
+  template<VectorFloor Floor>
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
              std::vector<score_t>& spreads) const;
 

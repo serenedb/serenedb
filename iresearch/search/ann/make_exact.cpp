@@ -31,6 +31,7 @@
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::ann {
@@ -64,6 +65,7 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     });
 }
 
+template<bool Floored>
 class ExactChain : public Root {
  public:
   ExactChain(const ExactVectorQuery& query, const irs::detail::ScoreArgs& score,
@@ -118,7 +120,7 @@ class ExactChain : public Root {
   }
 
  private:
-  static constexpr uint32_t kRun = irs::detail::ExactScanner::kRun;
+  static constexpr uint32_t kRun = irs::detail::ExactScanner<Floored>::kRun;
 
   struct Batch {
     ABSL_CACHELINE_ALIGNED score_t scores[kRun];
@@ -194,7 +196,7 @@ class ExactChain : public Root {
   }
 
   ABSL_CACHELINE_ALIGNED score_t _block[kRun];
-  irs::detail::ExactScanner _scanner;
+  irs::detail::ExactScanner<Floored> _scanner;
   AnnExactCodes _codes;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
@@ -216,8 +218,11 @@ ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &ctx.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::ExactChain>(*this, score,
-                                               ann::ExactRouteOf(*this, ctx));
+  return Resolve(FloorMode() != VectorFloor::None,
+                 [&]<bool Floored>() -> ann::Root::ptr {
+                   return memory::make_managed<ann::ExactChain<Floored>>(
+                     *this, score, ann::ExactRouteOf(*this, ctx));
+                 });
 }
 
 }  // namespace irs

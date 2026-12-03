@@ -724,13 +724,16 @@ const std::string& DictionaryHomeKey() {
   return kKey;
 }
 
-void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
+void QualifyType(duckdb::ClientContext& context,
+                 duckdb::optional_ptr<duckdb::Binder> binder,
+                 duckdb::TypeExpression& type) {
   for (auto& child : type.GetChildren()) {
     if (child->GetExpressionClass() == duckdb::ExpressionClass::TYPE) {
-      QualifyType(context, child->Cast<duckdb::TypeExpression>());
+      QualifyType(context, binder, child->Cast<duckdb::TypeExpression>());
     }
   }
-  duckdb::CatalogEntryRetriever retriever{context};
+  duckdb::CatalogEntryRetriever session{context};
+  auto& retriever = binder ? binder->EntryRetriever() : session;
   const auto entry = retriever.GetEntry(
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TYPE_ENTRY,
@@ -753,14 +756,16 @@ void QualifyType(duckdb::ClientContext& context, duckdb::TypeExpression& type) {
 }
 
 void QualifyTypes(duckdb::ClientContext& context,
+                  duckdb::optional_ptr<duckdb::Binder> binder,
                   duckdb::ParsedExpression& expr) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    QualifyType(context,
+    QualifyType(context, binder,
                 expr.Cast<duckdb::CastExpression>().TargetTypeMutable());
   }
   duckdb::ParsedExpressionIterator::EnumerateChildren(
-    expr,
-    [&](duckdb::ParsedExpression& child) { QualifyTypes(context, child); });
+    expr, [&](duckdb::ParsedExpression& child) {
+      QualifyTypes(context, binder, child);
+    });
 }
 
 duckdb::unique_ptr<duckdb::ParsedExpression> CompileLambda(
@@ -792,10 +797,11 @@ duckdb::unique_ptr<duckdb::ParsedExpression> CompileLambda(
 }
 
 TokenizerValue LambdaStage(duckdb::ClientContext& context,
+                           duckdb::optional_ptr<duckdb::Binder> binder,
                            const duckdb::LambdaExpression& source) {
   constexpr std::string_view kSubject = "a lambda stage";
   const auto qualified = source.Copy();
-  QualifyTypes(context, *qualified);
+  QualifyTypes(context, binder, *qualified);
   const auto& lambda = qualified->Cast<duckdb::LambdaExpression>();
   const auto body = CompileLambda(
     context, lambda, kSubject,
@@ -989,7 +995,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   const auto parsed = duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
     duckdb::StringValue::Get(*source));
   SDB_ASSERT(parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA);
-  QualifyTypes(context, *parsed);
+  QualifyTypes(context, input.HasBinder() ? &input.GetBinder() : nullptr,
+               *parsed);
   const auto& lambda = parsed->Cast<duckdb::LambdaExpression>();
   const auto predicate =
     CompileLambda(context, lambda, absl::StrCat(name, "(): the lambda"),
@@ -1372,9 +1379,10 @@ bool DictionaryExists(duckdb::ClientContext& context,
 }
 
 TokenizerValue SqlCallStage(duckdb::ClientContext& context,
+                            duckdb::optional_ptr<duckdb::Binder> binder,
                             const duckdb::FunctionExpression& fn) {
   duckdb::unique_ptr<duckdb::ParsedExpression> call = fn.Copy();
-  QualifyTypes(context, *call);
+  QualifyTypes(context, binder, *call);
   RenameParameter(call, {});
   RejectNestedAnalyzers(fn);
   if (IsPlainCall(fn) && (DictionaryExists(context, fn.FunctionName()) ||
@@ -1602,10 +1610,12 @@ TokenizerValue BindTokenizer(
   duckdb::unique_ptr<duckdb::ParsedExpression> parsed,
   std::string_view operation) {
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
-    return LambdaStage(context, parsed->Cast<duckdb::LambdaExpression>());
+    return LambdaStage(context, parent,
+                       parsed->Cast<duckdb::LambdaExpression>());
   }
   if (IsSqlStage(*parsed)) {
-    return SqlCallStage(context, parsed->Cast<duckdb::FunctionExpression>());
+    return SqlCallStage(context, parent,
+                        parsed->Cast<duckdb::FunctionExpression>());
   }
   PrepareStage(parsed);
   auto binder = duckdb::Binder::CreateBinder(context, parent);

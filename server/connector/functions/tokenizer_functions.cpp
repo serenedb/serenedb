@@ -346,18 +346,26 @@ struct GivenOption {
 };
 
 std::vector<GivenOption> GatherOptions(
-  duckdb::ClientContext& context, std::string_view name,
-  std::span<const pg::OptionInfo> flat,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> args) {
+  const duckdb::BindScalarFunctionInput& input, std::string_view name,
+  std::span<const pg::OptionInfo> flat, duckdb::idx_t first) {
   std::vector<GivenOption> given;
   for (size_t i = 0; i < flat.size(); ++i) {
-    auto& arg = *args[i];
+    auto& arg = *input.GetArguments()[first + i];
     if (arg.HasParameter() || !arg.IsFoldable()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(name, "(): option \"", flat[i].name, "\" must be a constant"));
     }
-    auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, arg);
+    auto read = input.TryGetConstant(first + i);
+    if (!read) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(flat[i].ErrorMessage(absl::StrCat(name, "()"),
+                                     duckdb::ExpressionExecutor::EvaluateScalar(
+                                       input.GetClientContext(), arg)
+                                       .ToString())));
+    }
+    auto value = std::move(*read);
     if (value.type().id() == duckdb::LogicalTypeId::UNION && !value.IsNull()) {
       value = duckdb::UnionValue::GetValue(value);
     }
@@ -475,7 +483,7 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
                    : GeoValueType(operation, value);
   }
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
-  auto given = GatherOptions(context, name, flat, std::span{args}.subspan(1));
+  auto given = GatherOptions(input, name, flat, 1);
   const auto definition = Definition(
     name,
     wrapper ? absl::StrCat(pg::tokenizer_options::kKeywordGroup.name, "()")
@@ -896,14 +904,13 @@ bool CastTokenizerList(duckdb::Vector& source, duckdb::Vector& result,
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
-  duckdb::ClientContext& context, const pg::OptionGroup& group,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> args,
-  TokenizerValue* base) {
+  const duckdb::BindScalarFunctionInput& input, const pg::OptionGroup& group,
+  duckdb::idx_t first, TokenizerValue* base) {
   const auto name = ConstructorName(group);
   const auto operation = absl::StrCat(name, "()");
   const auto flat = ConstructorOptions(group);
-  SDB_ASSERT(args.size() == flat.size());
-  auto given = GatherOptions(context, name, flat, args);
+  SDB_ASSERT(input.GetArguments().size() == first + flat.size());
+  auto given = GatherOptions(input, name, flat, first);
   auto bind = duckdb::make_uniq<TokenizerValueBindData>();
   auto& value = bind->value;
   value.definition =
@@ -924,8 +931,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindConstructor(
   duckdb::BindScalarFunctionInput& input) {
   const auto& group = FindConstructorGroup(
     input.GetBoundFunction().GetName().GetIdentifierName());
-  return MakeValue(input.GetClientContext(), group, input.GetArguments(),
-                   nullptr);
+  return MakeValue(input, group, 0, nullptr);
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> BindWrapperConstructor(
@@ -933,8 +939,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindWrapperConstructor(
   const auto& group = FindConstructorGroup(
     input.GetBoundFunction().GetName().GetIdentifierName());
   auto base = TakeValue(input, 0, absl::StrCat(ConstructorName(group), "()"));
-  return MakeValue(input.GetClientContext(), group,
-                   std::span{input.GetArguments()}.subspan(1), &base);
+  return MakeValue(input, group, 1, &base);
 }
 
 void AppendStage(pg::TokenizerOptionsList& stages,
@@ -991,8 +996,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
                   "the parameter is the token being tested, as in "
                   "filter_tokens(lambda x: length(x) > 2)")
       ->ToString();
-  auto given = GatherOptions(context, name, ConstructorOptions(group),
-                             std::span{input.GetArguments()}.subspan(1));
+  auto given = GatherOptions(input, name, ConstructorOptions(group), 1);
   const auto written = lambda.ToString();
   const auto unwrapped =
     std::string_view{written}.substr(1, written.size() - 2);

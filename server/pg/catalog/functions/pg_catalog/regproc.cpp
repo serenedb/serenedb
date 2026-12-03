@@ -804,21 +804,6 @@ int32_t IntervalTypmod(std::span<const int32_t> typmods) {
   return (range << 16) | std::min(precision, kMaxTimePrecision);
 }
 
-int32_t TypmodValue(std::string_view text) {
-  int32_t value = 0;
-  if (absl::SimpleAtoi(text, &value)) {
-    return value;
-  }
-  if (absl::c_all_of(absl::StripPrefix(text, "-"), absl::ascii_isdigit)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type integer"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("invalid input syntax for type integer: \"", text, "\""));
-}
-
 constexpr std::array kTypmodTypes{kBpchar,      kVarchar, kBit,    kVarbit,
                                   kNumeric,     kTime,    kTimetz, kTimestamp,
                                   kTimestamptz, kInterval};
@@ -836,7 +821,7 @@ int32_t TypmodIn(uint64_t oid, std::span<const std::string> texts,
   std::vector<int32_t> typmods;
   typmods.reserve(texts.size());
   for (const auto& text : texts) {
-    typmods.emplace_back(TypmodValue(text));
+    typmods.emplace_back(ParseInt4(text));
   }
   if (oid == kBpchar) {
     return LengthTypmod(typmods, "char", kMaxAttrSize, kVarHdrSz);

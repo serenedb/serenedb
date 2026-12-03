@@ -46,6 +46,7 @@ bool StorageTidy() noexcept;
 uint64_t StorageBytes(const std::string& directory);
 
 std::string StoreDirOf(std::string_view tablespace_directory);
+void RequireStoreDir(const std::string& store);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);

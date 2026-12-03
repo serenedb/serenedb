@@ -699,22 +699,27 @@ struct ByteaHexTextCore {
 template<bool kCopyDelim>
 void ByteaOutEscape(SerializationContext& ctx, std::string_view value) {
   const char delim = ctx.copy_delim;
+  const std::string_view quote = ctx.quote_seq;
   size_t backslash_cnt = 0;
   size_t non_printable_cnt = 0;
   size_t delim_cnt = 0;
+  size_t quote_cnt = 0;
   for (char c : value) {
     if (c == '\\') {
       ++backslash_cnt;
     } else if (!absl::ascii_isprint(c)) {
       ++non_printable_cnt;
+    } else if (c == '"' && quote.size() != 1) {
+      ++quote_cnt;
     } else if (kCopyDelim && c == delim) {
       ++delim_cnt;
     }
   }
   const auto bs_n = ctx.backslash_count;
-  const size_t body_size = (value.size() - backslash_cnt - non_printable_cnt) +
-                           backslash_cnt * 2 * bs_n +
-                           non_printable_cnt * (bs_n + 3) + delim_cnt;
+  const size_t body_size =
+    (value.size() - backslash_cnt - non_printable_cnt - quote_cnt) +
+    backslash_cnt * 2 * bs_n + non_printable_cnt * (bs_n + 3) + delim_cnt +
+    quote_cnt * quote.size();
   auto* data = ctx.writer->Alloc(body_size);
   char* p = reinterpret_cast<char*>(data);
   for (unsigned char c : value) {
@@ -733,6 +738,9 @@ void ByteaOutEscape(SerializationContext& ctx, std::string_view value) {
       ch >>= 3;
       p[0] = '0' + (ch & 03);
       p += 3;
+    } else if (c == '"' && quote.size() != 1) {
+      std::memcpy(p, quote.data(), quote.size());
+      p += quote.size();
     } else {
       if constexpr (kCopyDelim) {
         if (c == static_cast<unsigned char>(delim)) {

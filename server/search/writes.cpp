@@ -483,6 +483,16 @@ bool ReadsPatchedColumn(const catalog::InvertedIndexConfig& config,
   });
 }
 
+void CheckPatchedColumns(const StoreWrites& w) {
+  if (const auto config = w.store->Config();
+      config &&
+      absl::c_any_of(w.changes.patches, [&](const SegmentPatch& patch) {
+        return ReadsPatchedColumn(*config, patch);
+      })) {
+    ThrowConcurrentUpdate();
+  }
+}
+
 }  // namespace
 
 void Writes::FollowVersion(const Store& store, uint64_t before) {
@@ -2044,6 +2054,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   }
   for (auto& [store_id, w] : _writes) {
     if (w.prepared) {
+      CheckPatchedColumns(w);
       CatchUpKeys(context, w);
       SDB_PARK_ONCE_ON_FAILURE("search_commit_prepared");
     }
@@ -2070,13 +2081,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     if (w.version && *w.version != w.store->Version()) {
       ThrowConcurrentUpdate();
     }
-    if (const auto config = w.store->Config();
-        config &&
-        absl::c_any_of(w.changes.patches, [&](const SegmentPatch& patch) {
-          return ReadsPatchedColumn(*config, patch);
-        })) {
-      ThrowConcurrentUpdate();
-    }
+    CheckPatchedColumns(w);
     SDB_PARK_ONCE_ON_FAILURE("search_commit_validated");
     auto& table = *w.store;
     CheckChanged(w, w.changed);

@@ -166,10 +166,12 @@ class BooleanWindow : public Root,
         }
       }
       SDB_ASSERT(_min <= doc_limits::kEOF - detail::kWindowDocs);
-      const doc_id_t max = _min + detail::kWindowDocs;
+      const auto from = detail::WindowStart(_min);
+      const doc_id_t max = from + detail::kWindowDocs;
       auto* const words = _mask.data();
-      const auto next = FillClauses(_min, max, words);
-      _emit.Opened(_min, max, words);
+      const auto next = FillClauses(from, max, words);
+      words[0] &= HeadMask(_min);
+      _emit.Opened(from, max, words);
       if (doc_limits::eof(next)) {
         _spent = true;
       } else {

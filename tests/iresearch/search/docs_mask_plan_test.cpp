@@ -552,6 +552,14 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       }
       pieces += fine->Run(end, irs::doc_limits::kEOF) + fine->Finish();
       ASSERT_EQ(expected.size(), pieces);
+
+      constexpr doc_id_t kTail = 777;
+      auto tail = query->PlanCount({.partial = true});
+      ASSERT_NE(nullptr, tail);
+      ASSERT_EQ(static_cast<uint64_t>(
+                  expected.end() -
+                  std::lower_bound(expected.begin(), expected.end(), kTail)),
+                tail->Run(kTail, irs::doc_limits::kEOF) + tail->Finish());
     }
 
     for (const doc_id_t span : {doc_id_t{0}, irs::detail::kWindowDocs}) {

@@ -161,7 +161,7 @@ class BooleanWindowBase {
     } else {
       Clear(words, kWindowWords);
     }
-    _min = target;
+    _min = WindowStart(target);
     _filled = true;
     _next =
       static_cast<Derived&>(*this).FillWindow(_min, _min + kWindowDocs, words);

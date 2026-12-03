@@ -399,7 +399,7 @@ void DecodeContent(const message::SequenceView& body,
                    size_t max_bytes) {
   if (codings.empty()) {
     for (const auto chunk : body) {
-      sink({static_cast<const char*>(chunk.data()), chunk.size()});
+      sink({reinterpret_cast<const char*>(chunk.data()), chunk.size()});
     }
     return;
   }
@@ -423,8 +423,9 @@ void DecodeContent(const message::SequenceView& body,
     ContentDecoder decoder{codings[stage]};
     if (stage + 1 == codings.size()) {
       for (const auto chunk : body) {
-        decoder.Decode({static_cast<const char*>(chunk.data()), chunk.size()},
-                       false, emit);
+        decoder.Decode(
+          {reinterpret_cast<const char*>(chunk.data()), chunk.size()}, false,
+          emit);
       }
       decoder.Decode({}, true, emit);
     } else {

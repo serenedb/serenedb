@@ -24,10 +24,7 @@
 #include <duckdb/common/file_system.hpp>
 #include <string_view>
 
-namespace sdb::message {
-
-class Buffer;
-}
+#include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 

@@ -70,7 +70,7 @@ sdb::pg::SerializationContext BinaryCopyContext(
   return ctx;
 }
 
-class PgBinaryCopyEncoder final : public CopyChunkEncoder {
+class PgBinaryCopyEncoder final : public duckdb::CopyRowsEncoder {
  public:
   PgBinaryCopyEncoder(duckdb::ClientContext& context,
                       std::span<const duckdb::LogicalType> types)
@@ -80,7 +80,7 @@ class PgBinaryCopyEncoder final : public CopyChunkEncoder {
                                                   sdb::pg::VarFormat::Binary),
                   _ctx} {}
 
-  void Encode(const duckdb::DataChunk& chunk, message::Buffer& out) final {
+  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
     _serializer.Write(out, _ctx, chunk, 0, chunk.size(), {.field_count = true});
   }
 
@@ -89,7 +89,7 @@ class PgBinaryCopyEncoder final : public CopyChunkEncoder {
   sdb::pg::ChunkSerializer _serializer;
 };
 
-class PgBinaryCopyBindData final : public CopyToFileBindData {
+class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
   PgBinaryCopyBindData(duckdb::vector<duckdb::LogicalType> types,
                        std::optional<int64_t> compression_level)
@@ -99,9 +99,9 @@ class PgBinaryCopyBindData final : public CopyToFileBindData {
     return _compression_level;
   }
 
-  std::unique_ptr<CopyChunkEncoder> MakeEncoder(
+  duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return std::make_unique<PgBinaryCopyEncoder>(context, _sql_types);
+    return duckdb::make_uniq<PgBinaryCopyEncoder>(context, _sql_types);
   }
 
   void WriteHeader(duckdb::ClientContext&, message::Buffer& out) const final {
@@ -110,7 +110,7 @@ class PgBinaryCopyBindData final : public CopyToFileBindData {
     writer.Commit(false);
   }
 
-  void WriteTrailer(message::Buffer& out) const final {
+  void WriteTrailer(bool, message::Buffer& out) const final {
     message::Writer writer{out};
     absl::big_endian::Store16(writer.Alloc(sizeof(sdb::pg::kPgCopyTrailer)),
                               sdb::pg::kPgCopyTrailer);
@@ -279,7 +279,7 @@ void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
   func.copy_to_select = [](duckdb::CopyToSelectInput& input) {
     return CopyToSelect(input, {}, {}, duckdb::ValueRendering::POSTGRES);
   };
-  SetCopyToFileCallbacks(func);
+  duckdb::SetCopyRowsCallbacks(func);
   auto read = ReadPgBinaryFunction();
   func.copy_from_bind = BindFrom;
   func.copy_from_function = *read.functions[0];

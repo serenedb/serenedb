@@ -56,7 +56,7 @@ sdb::pg::SerializationContext TextCopyContext(
   return ctx;
 }
 
-class PgTextCopyEncoder final : public CopyChunkEncoder {
+class PgTextCopyEncoder final : public duckdb::CopyRowsEncoder {
  public:
   PgTextCopyEncoder(duckdb::ClientContext& context,
                     std::span<const duckdb::LogicalType> types,
@@ -68,7 +68,7 @@ class PgTextCopyEncoder final : public CopyChunkEncoder {
     (options.suffix.empty() ? _shape.after : _shape.before) = _ctx.copy_newline;
   }
 
-  void Encode(const duckdb::DataChunk& chunk, message::Buffer& out) final {
+  void Encode(duckdb::DataChunk& chunk, message::Buffer& out) final {
     _serializer.Write(out, _ctx, chunk, 0, chunk.size(), _shape);
   }
 
@@ -78,7 +78,7 @@ class PgTextCopyEncoder final : public CopyChunkEncoder {
   sdb::pg::RowShape _shape;
 };
 
-class PgTextCopyBindData final : public CopyToFileBindData {
+class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
   PgTextCopyBindData(duckdb::vector<duckdb::LogicalType> types,
                      duckdb::CopyFormatOptions options,
@@ -89,10 +89,10 @@ class PgTextCopyBindData final : public CopyToFileBindData {
       _names{std::move(names)},
       _formats{std::move(formats)} {}
 
-  std::unique_ptr<CopyChunkEncoder> MakeEncoder(
+  duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return std::make_unique<PgTextCopyEncoder>(context, _sql_types, _options,
-                                               _formats);
+    return duckdb::make_uniq<PgTextCopyEncoder>(context, _sql_types, _options,
+                                                _formats);
   }
 
   void WriteHeader(duckdb::ClientContext& context,
@@ -107,7 +107,7 @@ class PgTextCopyBindData final : public CopyToFileBindData {
     writer.Commit(false);
   }
 
-  void WriteTrailer(message::Buffer& out) const final {
+  void WriteTrailer(bool, message::Buffer& out) const final {
     message::Writer writer{out};
     writer.Write(_options.suffix);
     writer.Commit(false);
@@ -174,7 +174,7 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
   function.extension = name;
   function.copy_to_bind = BindCopyTo<Format>;
   function.copy_to_select = SelectCopyTo<Format>;
-  SetCopyToFileCallbacks(function);
+  duckdb::SetCopyRowsCallbacks(function);
   function.copy_from_bind = BindCopyFrom<Format>;
   function.copy_from_function = duckdb::ReadCSVTableFunction::GetFunction();
   return function;

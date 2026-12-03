@@ -112,3 +112,33 @@ HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation 
 
 statement ok
 DROP TABLE cb;
+
+statement ok
+CREATE TABLE cc (id INTEGER PRIMARY KEY, w VARCHAR);
+
+statement ok
+INSERT INTO cc VALUES (1, 'ABC'), (2, 'a'), (3, 'Abd'), (4, 'b');
+
+statement ok
+CREATE INDEX cc_lower ON cc USING inverted (id, (lower(w)));
+
+query
+SELECT list(id ORDER BY id) AS ids FROM cc WHERE lower(w)::"char" = 'a'
+----
+ids
+{1,2,3}
+
+query
+SELECT list(id ORDER BY id) AS ids FROM cc WHERE lower(w)::"char" > 'a'
+----
+ids
+{4}
+
+query
+SELECT list(id ORDER BY id) AS ids FROM cc WHERE lower(w)::name = 'abd'
+----
+ids
+{3}
+
+statement ok
+DROP TABLE cc;

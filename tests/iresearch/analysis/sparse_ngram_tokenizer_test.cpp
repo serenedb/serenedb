@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -38,7 +39,8 @@ std::set<std::string> Collect(std::string_view data, bool covering,
                               size_t max_ngram_length = 16) {
   auto stream = irs::analysis::SparseNGramTokenizer::Make(
     irs::analysis::SparseNGramTokenizer::Options{
-      .max_ngram_length = max_ngram_length, .covering = covering});
+      .max_ngram_length = max_ngram_length, .covering = covering},
+    tests::MakeCtx());
   EXPECT_NE(nullptr, stream);
   std::set<std::string> out;
   const auto collect = [&](irs::TokenBatch& batch,
@@ -61,7 +63,7 @@ TEST(sparse_ngram_tokenizer_test, consts) {
 }
 
 TEST(sparse_ngram_tokenizer_test, attributes) {
-  auto stream = irs::analysis::SparseNGramTokenizer::Make({});
+  auto stream = irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<irs::analysis::SparseNGramTokenizer>::id(),
             stream->type());
@@ -150,7 +152,7 @@ TEST(sparse_ngram_tokenizer_test, all_ngrams_max_ngram_length) {
 }
 
 TEST(sparse_ngram_tokenizer_test, increments) {
-  auto stream = irs::analysis::SparseNGramTokenizer::Make({});
+  auto stream = irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
   auto tokens = tests::Analyze(*stream, "hello world");
   ASSERT_TRUE(tokens.has_value());
   ASSERT_EQ(12, tokens->size());
@@ -160,7 +162,7 @@ TEST(sparse_ngram_tokenizer_test, increments) {
 }
 
 TEST(sparse_ngram_tokenizer_test, reset_reuse) {
-  auto stream = irs::analysis::SparseNGramTokenizer::Make({});
+  auto stream = irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
   auto first = tests::AnalyzeTerms(*stream, "hello world");
   ASSERT_TRUE(first.has_value());
   ASSERT_EQ(12, first->size());
@@ -185,9 +187,9 @@ TEST(sparse_ngram_tokenizer_test, native_fills_match_pull) {
       irs::analysis::SparseNGramTokenizer::Options opts{
         .max_ngram_length = max_len, .covering = covering};
       auto pull_stream = irs::analysis::SparseNGramTokenizer::Make(
-        irs::analysis::SparseNGramTokenizer::Options{opts});
+        irs::analysis::SparseNGramTokenizer::Options{opts}, tests::MakeCtx());
       auto fill_stream = irs::analysis::SparseNGramTokenizer::Make(
-        irs::analysis::SparseNGramTokenizer::Options{opts});
+        irs::analysis::SparseNGramTokenizer::Options{opts}, tests::MakeCtx());
       for (const auto& v : values) {
         SCOPED_TRACE(testing::Message()
                      << "covering=" << covering << " max=" << max_len
@@ -375,7 +377,7 @@ TEST(sparse_ngram_tokenizer_test, long_inputs_match_reference) {
   for (const bool covering : {false, true}) {
     for (const size_t max_len : {size_t{3}, size_t{16}, size_t{200}}) {
       auto stream = irs::analysis::SparseNGramTokenizer::Make(
-        {.max_ngram_length = max_len, .covering = covering});
+        {.max_ngram_length = max_len, .covering = covering}, tests::MakeCtx());
       for (const auto& v : values) {
         SCOPED_TRACE(testing::Message() << "covering=" << covering << " max="
                                         << max_len << " size=" << v.size());
@@ -415,7 +417,8 @@ TEST(sparse_ngram_tokenizer_test, min_length_and_cutoff_match_reference) {
             {.max_ngram_length = max_len,
              .covering = covering,
              .min_ngram_length = min_len,
-             .min_cutoff_length = cutoff});
+             .min_cutoff_length = cutoff},
+            tests::MakeCtx());
           for (const auto& v : values) {
             SCOPED_TRACE(testing::Message()
                          << "min=" << min_len << " cutoff=" << cutoff
@@ -442,9 +445,10 @@ TEST(sparse_ngram_tokenizer_test, min_length_covering_subset_of_all) {
     "for (size_t i = 0; i < n; ++i) { sum += data[i] * data[i]; }";
   for (const size_t min_len : {size_t{4}, size_t{5}}) {
     auto all_stream = irs::analysis::SparseNGramTokenizer::Make(
-      {.max_ngram_length = 16, .min_ngram_length = min_len});
+      {.max_ngram_length = 16, .min_ngram_length = min_len}, tests::MakeCtx());
     auto cover_stream = irs::analysis::SparseNGramTokenizer::Make(
-      {.max_ngram_length = 16, .covering = true, .min_ngram_length = min_len});
+      {.max_ngram_length = 16, .covering = true, .min_ngram_length = min_len},
+      tests::MakeCtx());
     const auto all_terms = tests::AnalyzeTerms(*all_stream, code);
     ASSERT_TRUE(all_terms.has_value());
     const std::set<std::string> all{all_terms->begin(), all_terms->end()};
@@ -465,8 +469,9 @@ TEST(sparse_ngram_tokenizer_test, min_length_covering_subset_of_all) {
 }
 
 TEST(sparse_ngram_tokenizer_test, column_fill_matches_per_value) {
-  auto stream = irs::analysis::SparseNGramTokenizer::Make({});
-  auto per_value = irs::analysis::SparseNGramTokenizer::Make({});
+  auto stream = irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
+  auto per_value =
+    irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
 
   const std::vector<std::string> base = {
     "", "a", "ab", "abc", "for (int i = 0; i < n; i++)", std::string(30, 'a')};
@@ -521,7 +526,7 @@ TEST(sparse_ngram_tokenizer_test, column_fill_matches_per_value) {
 }
 
 TEST(sparse_ngram_tokenizer_test, memory_usage_accounts_scratch) {
-  auto stream = irs::analysis::SparseNGramTokenizer::Make({});
+  auto stream = irs::analysis::SparseNGramTokenizer::Make({}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   EXPECT_EQ(0, stream->MemoryUsage());
   ASSERT_TRUE(tests::Analyze(*stream, "hello world").has_value());

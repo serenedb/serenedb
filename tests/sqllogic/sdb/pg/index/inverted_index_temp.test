@@ -251,6 +251,38 @@ statement ok
 DROP INDEX temp_tag_idx;
 
 
+# The dictionary of a temporary table's index is looked up in the session's
+# database, so the index does not find it from an attached DuckDB one.
+
+statement ok
+ATTACH ':memory:' AS temp_elsewhere_${__DATABASE__};
+
+
+statement ok
+USE temp_elsewhere_${__DATABASE__};
+
+
+statement error
+SELECT id FROM temp_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+db error: ERROR: text search dictionary with OID <slt:ignore> does not exist
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DETACH temp_elsewhere_${__DATABASE__};
+
+
+query
+SELECT count(*) > 0 AS found FROM temp_idx WHERE body @@ ts_phrase('pudge');
+----
+found
+t
+
+
 statement ok
 DROP TEXT SEARCH DICTIONARY temp_en;
 

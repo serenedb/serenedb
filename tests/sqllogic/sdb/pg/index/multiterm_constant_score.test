@@ -828,3 +828,51 @@ WHERE nums @@ ts_between(1, 100, true, true)::merge('sum');
 ----
 db error: ERROR: ::merge('sum') cannot apply to a match that always scores a constant
 HINT: Such a match scores its constant once per row, however many of its terms the row holds.
+
+
+statement ok
+CREATE TABLE mcs_or (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX mcs_or_idx ON mcs_or USING inverted(id, body mcs_en);
+
+
+statement ok
+INSERT INTO mcs_or VALUES (1, 'apple'), (2, 'apricot'), (3, 'banana');
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%') || ts_like('%ppl%')) ORDER BY id;
+----
+id	score
+1	2
+2	1
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%')::merge('sum') || ts_like('%ppl%')::merge('sum')) ORDER BY id;
+----
+id	score
+1	2
+2	1
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ ('apple'::tsquery::score('constant(1)') || ts_like('%ppl%')::score('constant(1)')::merge('sum'))
+ORDER BY id;
+----
+id	score
+1	2
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%')::merge('max') || ts_like('%ppl%')::merge('max'))::merge('max') ORDER BY id;
+----
+id	score
+1	1
+2	1

@@ -110,7 +110,7 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.AddExtensionOption(
     duckdb::Identifier{"data_directory"}, "Shows the server directory.",
     duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
-    nullptr, duckdb::SetScope::AUTOMATIC, true);
+    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true);
   connector::RegisterIResearchReplacementScan(config);
 }
 

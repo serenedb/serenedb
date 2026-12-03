@@ -55,7 +55,7 @@ irs::bytes_view Bytes(std::string_view text) {
 
 class SpacedWords final : public irs::analysis::TypedTokenizer<SpacedWords> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  SpacedWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_open_gap_index_words";

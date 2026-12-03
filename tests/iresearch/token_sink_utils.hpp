@@ -39,7 +39,7 @@ class EmptyTokenizer final
     return "empty_tokenizer";
   }
 
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  EmptyTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) noexcept {

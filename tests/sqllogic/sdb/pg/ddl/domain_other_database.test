@@ -1,0 +1,17 @@
+# A domain is defined only over a domain of its own database: the chain of domains is looked up in the database of
+# the domain over it, and PostgreSQL refers to no other database.
+
+statement ok
+DROP DATABASE IF EXISTS dom_xdb;
+
+statement ok
+CREATE DATABASE dom_xdb;
+
+statement ok
+CREATE DOMAIN dom_xdb.public.dom_xdb_pos AS int4 CHECK (VALUE > 0);
+
+statement error db error: ERROR: cross-database references are not implemented: dom_xdb.public.dom_xdb_pos
+CREATE DOMAIN dom_over_xdb AS dom_xdb.public.dom_xdb_pos;
+
+statement ok
+DROP DATABASE dom_xdb;

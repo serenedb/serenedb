@@ -26,8 +26,10 @@
 #include <array>
 #include <bit>
 #include <duckdb/common/allocator.hpp>
+#include <duckdb/common/error_data.hpp>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
+#include <exception>
 #include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
@@ -36,6 +38,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -727,10 +730,35 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
 }
 
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
+  const auto read = [&] {
+    return std::make_shared<const irs::Segment>(
+      _segments, segment.rows,
+      irs::ReadSegment(_segments->Fs(), _segments->Root(), segment.id,
+                       segment.size));
+  };
   irs::WrittenSegment opened;
-  opened.segment = std::make_shared<const irs::Segment>(_segments, segment.rows,
-                                                        segment.files);
+  if (OwnsFiles()) {
+    opened.segment = read();
+    return opened;
+  }
+  try {
+    opened.segment = read();
+  } catch (const std::exception& e) {
+    SDB_WARN(
+      SEARCH, "table or index ", _id, ": segment ", segment.id,
+      " is read again on first use: ", duckdb::ErrorData{e}.RawMessage());
+    opened.segment = std::make_shared<const irs::Segment>(
+      _segments, segment.rows, segment.id, segment.size);
+  }
   return opened;
+}
+
+LoggedSegment Logged(const irs::Segment& segment, irs::doc_id_t rows) {
+  return {
+    .id = segment.Id(),
+    .size = segment.Files().Size(irs::kSegFile),
+    .rows = rows,
+  };
 }
 
 std::unique_ptr<const StoreVersion> Store::View(const StoreVersion& state,
@@ -1030,7 +1058,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       dead.insert(id);
       continue;
     }
-    delta.add.push_back({.files = segment->Files(), .rows = rows});
+    delta.add.push_back(Logged(*segment, rows));
   }
   if (commit.piece.segment) {
     SDB_ASSERT(rows.chunks != 0);
@@ -1311,8 +1339,7 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back(
-      {.files = entry->segment->Files(), .rows = entry->Docs()});
+    delta.add.push_back(Logged(*entry->segment, entry->Docs()));
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;

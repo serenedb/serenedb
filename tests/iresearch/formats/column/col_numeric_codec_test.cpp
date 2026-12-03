@@ -1216,7 +1216,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersWithImpossibleWidthsAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, c.type, {.tier = irs::WriteTier::Flush}, 4096, 4096, c.gen,
@@ -1268,7 +1268,7 @@ TEST_F(ColNumericCodecTest,
   };
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   {
     tests::IndexDir dir{Db(), path.string()};
     Write(dir, duckdb::LogicalType::INTEGER, {.tier = irs::WriteTier::Flush},
@@ -1337,7 +1337,7 @@ TEST_F(ColNumericCodecTest, FrameHeadersOfBitPackedFloatsAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, duckdb::LogicalType::FLOAT, {.tier = irs::WriteTier::Flush},
@@ -1392,7 +1392,7 @@ TEST_F(ColNumericCodecTest, CorruptedRunCountIsRejected) {
   });
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -1447,7 +1447,7 @@ TEST_F(ColNumericCodecTest, DictBitpackingBaseBeyondTheDictionaryIsRejected) {
   });
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -4215,7 +4215,7 @@ TEST_F(ColNumericCodecTest, CorruptedFrameTableIsRejected) {
   };
   uint64_t offset = 0;
   uint64_t size = 0;
-  irs::FileSizes sizes;
+  ::tests::WrittenFile sizes;
   uint64_t rows = 0;
   duckdb::CompressionType block_codec = COMPRESSION_AUTO;
   {
@@ -4519,7 +4519,7 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
     std::filesystem::create_directories(path);
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{Db(), path.string()};
@@ -4707,7 +4707,7 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
     constexpr uint64_t kRows = 4096;
     uint64_t offset = 0;
     uint64_t size = 0;
-    irs::FileSizes sizes;
+    ::tests::WrittenFile sizes;
     {
       tests::IndexDir dir{Db(), path.string()};
       Write(dir, c.type, {.tier = irs::WriteTier::Flush}, kRows, kRows, c.gen,

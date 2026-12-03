@@ -32,7 +32,7 @@
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
@@ -205,6 +205,7 @@ struct Data {
   std::vector<std::vector<bstring>> batches;
   std::string root;
   irs::SegmentFileSizes files{};
+  std::string meta;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentIndex> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
@@ -237,13 +238,14 @@ void Write(Data& data) {
   writer.end();
   idx.Commit({}, {});
   data.files = tracker.Files();
+  data.meta = tracker.Meta().index;
 }
 
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+    db, fs, data.root, "segment", data.files, data.meta, data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }

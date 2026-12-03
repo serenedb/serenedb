@@ -47,7 +47,7 @@ struct TextHead {
 struct IvfHead {
   uint64_t tree = 0;
   uint64_t stats = 0;
-  uint64_t root_size = 0;
+  std::string root;
 };
 
 struct FieldHead {
@@ -79,6 +79,11 @@ struct SpanningBlock {
   uint32_t extra;
 };
 
+struct BlockCopy {
+  uint32_t block = 0;
+  std::string bytes;
+};
+
 struct TermsMeta {
   uint32_t blocks = 0;
   uint64_t first_page = 0;
@@ -87,12 +92,16 @@ struct TermsMeta {
   std::vector<FieldHead> fields;
   Section separators;
   uint32_t ordinal_bytes = 1;
+  std::string sections;
+  std::vector<BlockCopy> copies;
 };
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
 TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size);
 
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept;
+bool PlaceSections(TermsMeta& terms) noexcept;
+
+bool OneBlock(const FieldHead& head) noexcept;
 
 }  // namespace irs::term_dict

@@ -35,6 +35,7 @@
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -467,7 +468,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr size_t kChildren = 256;
   auto& store = tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
-  uint64_t root_size = 0;
+  std::string root_bytes;
   {
     irs::CentroidsNode root{1, kDim};
     root.size = kNodes;
@@ -485,22 +486,23 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
       std::fill_n(leaves.centroids.begin() + i * kDim, kDim,
                   static_cast<float>(i) / kChildren);
     }
-    auto out = dir.Create("centroids");
+    duckdb::MemoryStream head;
     irs::IVFHeader{.metric = irs::VectorMetric::L2Sqr, .d = kDim}.Serialize(
-      *out);
-    out->Write<uint64_t>(root.level);
-    root.Serialize(*out);
-    root_size = out->Position();
+      head);
+    head.Write<uint64_t>(root.level);
+    root.Serialize(head);
+    root_bytes = irs::format_utils::Bytes(head);
+    auto out = dir.Create("centroids");
+    out->WriteData(
+      reinterpret_cast<duckdb::const_data_ptr_t>(root_bytes.data()),
+      root_bytes.size());
     leaves.Serialize(*out);
     out->Close();
   }
-  ASSERT_LT(root_size, kBlock);
+  ASSERT_LT(root_bytes.size(), kBlock);
   const auto file = dir.Open("centroids", duckdb::MappedFileAccess::NORMAL);
   ASSERT_LT(kNodes * kBlock, file->GetSize());
-  const auto tree = [&] {
-    duckdb::InputFileReader in{*file};
-    return irs::CentroidsTree::Deserialize(in, root_size);
-  }();
+  const auto tree = irs::CentroidsTree::Deserialize(root_bytes, 0);
   DropCachedBlocks(duckdb::ExternalFileCache::Get(Db()));
   store.ResetRequests();
   duckdb::InputFileReader in{*file};

@@ -160,7 +160,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
-  irs::FileSizes sizes;
+  uint64_t size = 0;
+  std::string meta;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -180,12 +181,13 @@ std::unique_ptr<Column> Build(const Shape& shape) {
       cw.Append(pos, v, kWindow);
     }
     writer.Commit(c->windows * kWindow);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    size = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    meta = tracker.Meta().columns;
   }
   con.Query("SET force_compression = 'auto'");
-  c->reader =
-    std::make_unique<irs::SegmentColumns>(CsDb(), c->fs, kRoot, kSegName, sizes,
-                                          duckdb::MappedFileAccess::SEQUENTIAL);
+  c->reader = std::make_unique<irs::SegmentColumns>(
+    CsDb(), c->fs, kRoot, kSegName, size, meta,
+    duckdb::MappedFileAccess::SEQUENTIAL);
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);

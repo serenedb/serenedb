@@ -20,9 +20,7 @@
 
 #include "iresearch/formats/index/term_dict_store.hpp"
 
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
-#include <string_view>
 #include <utility>
 
 namespace irs::term_dict {
@@ -42,51 +40,28 @@ void BlockStore::Open(const duckdb::InputFile* in,
   }
 }
 
-bytes_view BlockStore::Copy(uint64_t offset, uint64_t size) {
-  const auto [it, inserted] = _copies.try_emplace(offset);
-  auto& copy = it->second;
-  if (inserted) {
-    copy = _buffers->GetBufferAllocator().Allocate(size);
-    _pending.push_back({.offset = offset, .size = size, .data = copy.get()});
+const byte_type* BlockStore::CopyBlock(uint32_t block) const noexcept {
+  const auto it = absl::c_lower_bound(
+    _copies, block,
+    [](const BlockCopy& copy, uint32_t value) { return copy.block < value; });
+  if (it == _copies.end() || it->block != block) {
+    return nullptr;
   }
-  return {copy.get(), size};
-}
-
-const byte_type* BlockStore::CopyBlock(uint32_t block) {
-  const uint64_t offset = BlockOffset(block);
-  return Copy(offset, BlockOffset(block + 1) - offset).data();
+  return reinterpret_cast<const byte_type*>(it->bytes.data());
 }
 
 void BlockStore::Finish() {
-  absl::c_sort(_pending, [](const PendingCopy& lhs, const PendingCopy& rhs) {
-    return lhs.offset < rhs.offset;
-  });
-  for (size_t i = 0; i != _pending.size();) {
-    const uint64_t begin = _pending[i].offset;
-    uint64_t end = begin + _pending[i].size;
-    while (++i != _pending.size() && _pending[i].offset <= end) {
-      end = std::max(end, _pending[i].offset + _pending[i].size);
-    }
-    _in->Prefetch(begin, end - begin);
-  }
-  duckdb::InputFileReader in{*_in};
-  for (const auto& copy : _pending) {
-    in.Seek(copy.offset);
-    in.ReadData(copy.data, copy.size);
-  }
-  _pending.clear();
-  _pending.shrink_to_fit();
   if (!_base && _block_count != 0) {
     _in->Prefetch(BlockOffset(0), BlockOffset(_block_count) - BlockOffset(0));
   }
 }
 
-void BlockStore::Bind(const TermsMeta& terms) {
+void BlockStore::Bind(TermsMeta& terms) {
   _block_count = terms.blocks;
   _first_page = terms.first_page;
   _blocks_end = terms.blocks_end;
   const auto blocks = _block_count;
-  SDB_ASSERT(_blocks_end <= _in->GetSize());
+  SDB_ASSERT(_in ? _blocks_end <= _in->GetSize() : _blocks_end == 0);
   if (terms.spans.size() > blocks) {
     Corrupted("block directory");
   }
@@ -114,7 +89,17 @@ void BlockStore::Bind(const TermsMeta& terms) {
                       BlockOffset(blocks - 1) >= _blocks_end)) {
     Corrupted("block directory");
   }
-  Account(_pages.capacity() * sizeof(uint32_t));
+  _copies = std::move(terms.copies);
+  uint64_t copied = 0;
+  for (const auto& copy : _copies) {
+    if (copy.bytes.size() !=
+        BlockOffset(copy.block + 1) - BlockOffset(copy.block)) {
+      Corrupted("block copies");
+    }
+    copied += copy.bytes.capacity();
+  }
+  Account(_pages.capacity() * sizeof(uint32_t) +
+          _copies.capacity() * sizeof(BlockCopy) + copied);
 }
 
 }  // namespace irs::term_dict

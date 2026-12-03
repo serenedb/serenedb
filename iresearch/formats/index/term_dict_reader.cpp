@@ -180,6 +180,9 @@ TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
   }
   if (Small()) {
     _small = store.CopyBlock(_first_block);
+    if (!_small) {
+      corrupted();
+    }
   }
   store.Account(bytes);
 }

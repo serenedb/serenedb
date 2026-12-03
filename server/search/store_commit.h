@@ -60,11 +60,14 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
 struct LoggedSegment {
-  uint64_t Id() const noexcept { return files.Id(); }
+  uint64_t Id() const noexcept { return id; }
 
-  irs::SegmentFiles files;
+  uint64_t id = 0;
+  uint64_t size = 0;
   irs::doc_id_t rows = 0;
 };
+
+LoggedSegment Logged(const irs::Segment& segment, irs::doc_id_t rows);
 
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
 

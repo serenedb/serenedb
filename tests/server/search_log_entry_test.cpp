@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -34,13 +33,11 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -52,7 +49,6 @@
 #include "search/store_commit.h"
 #include "search/store_replay.h"
 #include "server/utils/frame_stream.h"
-#include "storage_versions.h"
 
 namespace {
 
@@ -243,9 +239,9 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   try {
-    sdb::search::ReplayStoreDelta(
-      context, &replay, &duckdb::Catalog::GetSystemCatalog(context), object,
-      stream, sdb::catalog::BuildVersions().written);
+    sdb::search::ReplayStoreDelta(context, &replay,
+                                  &duckdb::Catalog::GetSystemCatalog(context),
+                                  object, stream);
     ADD_FAILURE() << "replayed packed rows with bytes after their chunks";
   } catch (const irs::SqlException& e) {
     EXPECT_STREQ(e.what(), "search WAL: rows longer than their chunks");
@@ -268,31 +264,16 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
   duckdb::BinaryDeserializer object{stream};
   object.Begin();
   sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, sdb::catalog::BuildVersions().written);
+                                stream);
   object.End();
   EXPECT_EQ(stream.GetPosition(), record.size());
 }
 
-constexpr auto kThisBuild = duckdb::StorageVersion::INVALID;
-
-StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index) {
+TEST(SearchLogEntry, AnAddedSegmentRecordsItsIdRowsAndSegmentFileSize) {
   StoreDelta delta;
-  auto& added = delta.add.emplace_back();
-  added.files = {.columns = 1,
-                 .index = 2,
-                 .columns_version = columns,
-                 .index_version = index,
-                 .kinds = irs::kColFile | irs::kIdxFile};
-  added.files.sizes[irs::KindIndex(irs::kColFile)] = {.file = 100,
-                                                      .footer = 10};
-  added.files.sizes[irs::KindIndex(irs::kIdxFile)] = {.file = 200,
-                                                      .footer = 20};
-  added.rows = 5;
-  return delta;
-}
+  delta.add.push_back({.id = 7, .size = 123, .rows = 5});
+  auto record = Record(delta);
 
-std::optional<irs::SegmentFiles> Replayed(std::string record,
-                                          duckdb::StorageVersion file) {
   duckdb::DuckDB db{nullptr};
   duckdb::Connection connection{db};
   auto& context = *connection.context;
@@ -303,131 +284,13 @@ std::optional<irs::SegmentFiles> Replayed(std::string record,
   sdb::search::StoreReplay replay;
   sdb::search::ReplayStoreDelta(context, &replay,
                                 &duckdb::Catalog::GetSystemCatalog(context),
-                                object, stream, file);
+                                object, stream);
   object.End();
-  if (replay.Segments().empty()) {
-    return std::nullopt;
-  }
-  return replay.Segments().begin()->second.logged.files;
-}
-
-std::string Refusal(std::string record, duckdb::StorageVersion file) {
-  try {
-    Replayed(std::move(record), file);
-  } catch (const irs::SqlException& e) {
-    return e.what();
-  }
-  return {};
-}
-
-TEST(SearchLogEntry, APartRecordsItsVersionOnlyWhenItDiffersFromItsFile) {
-  const sdb::test::FakeBuild build{2, 1, 2};
-  const auto v1 = sdb::test::SdbVersion(1);
-  const auto v2 = sdb::test::SdbVersion(2);
-  const auto implicit = Record(Added(kThisBuild, kThisBuild));
-  EXPECT_EQ(implicit, Record(Added(v2, v2)));
-  EXPECT_LT(implicit.size(), Record(Added(v1, v2)).size());
-  EXPECT_LT(implicit.size(), Record(Added(v2, v1)).size());
-  EXPECT_LT(Record(Added(v1, v2)).size(), Record(Added(v1, v1)).size());
-}
-
-TEST(SearchLogEntry, APartWithoutAVersionHasTheVersionOfItsFile) {
-  const auto v1 = sdb::test::SdbVersion(1);
-  std::string record;
-  {
-    const sdb::test::FakeBuild old{1, 1, 1};
-    record = Record(Added(kThisBuild, kThisBuild));
-  }
-  const sdb::test::FakeBuild next{2, 1, 2};
-  const auto files = Replayed(record, v1);
-  ASSERT_TRUE(files);
-  EXPECT_EQ(files->columns_version, v1);
-  EXPECT_EQ(files->index_version, v1);
-}
-
-TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
-  const auto v1 = sdb::test::SdbVersion(1);
-  const auto v2 = sdb::test::SdbVersion(2);
-  std::string record;
-  {
-    const sdb::test::FakeBuild old{1, 1, 1};
-    record = Record(Added(kThisBuild, kThisBuild));
-  }
-  std::string again;
-  {
-    const sdb::test::FakeBuild next{2, 1, 2};
-    const auto files = Replayed(record, v1);
-    ASSERT_TRUE(files);
-    StoreDelta delta;
-    delta.add.push_back({.files = *files, .rows = 5});
-    delta.add.front().files.index = 3;
-    delta.add.front().files.index_version = kThisBuild;
-    again = Record(delta);
-    const auto read = Replayed(again, v2);
-    ASSERT_TRUE(read);
-    EXPECT_EQ(read->columns_version, v1);
-    EXPECT_EQ(read->index_version, v2);
-  }
-  {
-    const sdb::test::FakeBuild newer{2, 2, 2};
-    const auto refusal = Refusal(again, v2);
-    EXPECT_NE(refusal.find("the column part of segment 0000000000000001 has "
-                           "storage version"),
-              std::string::npos)
-      << refusal;
-  }
-}
-
-TEST(SearchLogEntry, APartIsReadAcrossBuilds) {
-  for (const auto& c : sdb::test::kVersionCases) {
-    for (const bool column : {true, false}) {
-      SCOPED_TRACE(
-        absl::StrCat(c.name, column ? ", column part" : ", index part"));
-      const auto data = sdb::test::SdbVersion(c.data);
-      const auto readable = sdb::test::SdbVersion(c.newest);
-      std::string record;
-      {
-        const sdb::test::FakeBuild writer{c.data, c.data, c.data};
-        record = Record(column ? Added(kThisBuild, readable)
-                               : Added(readable, kThisBuild));
-      }
-      const sdb::test::FakeBuild reader{c.written, c.oldest, c.newest};
-      if (!c.reads) {
-        const auto refusal = Refusal(record, data);
-        EXPECT_NE(refusal.find(absl::StrCat(
-                    column ? "the column part of segment 0000000000000001"
-                           : "the index part of segment 0000000000000002",
-                    " has storage version")),
-                  std::string::npos)
-          << refusal;
-        continue;
-      }
-      const auto files = Replayed(record, data);
-      ASSERT_TRUE(files);
-      EXPECT_EQ(column ? files->columns_version : files->index_version, data);
-      EXPECT_EQ(column ? files->index_version : files->columns_version,
-                readable);
-    }
-  }
-}
-
-TEST(SearchLogEntry, AReplayWithoutATableChecksNoPart) {
-  std::string record;
-  {
-    const sdb::test::FakeBuild old{1, 1, 1};
-    record = Record(Added(kThisBuild, kThisBuild));
-  }
-  const sdb::test::FakeBuild newer{2, 2, 2};
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
-  duckdb::MemoryStream stream{
-    reinterpret_cast<duckdb::data_ptr_t>(record.data()), record.size()};
-  duckdb::BinaryDeserializer object{stream};
-  object.Begin();
-  sdb::search::ReplayStoreDelta(*connection.context, nullptr, nullptr, object,
-                                stream, sdb::test::SdbVersion(1));
-  object.End();
-  EXPECT_EQ(stream.GetPosition(), record.size());
+  ASSERT_EQ(1, replay.Segments().size());
+  const auto& logged = replay.Segments().begin()->second.logged;
+  EXPECT_EQ(7, logged.id);
+  EXPECT_EQ(123, logged.size);
+  EXPECT_EQ(5, logged.rows);
 }
 
 TEST(SearchLogEntry, APackedRecordIsNeverLargerThanThePlainOne) {

@@ -118,23 +118,23 @@ duckdb::WriteStream& IndexWriter::BlocksOut() {
 
 void IndexWriter::AddIvf(field_id id, term_dict::IvfHead ivf) {
   const auto head = absl::c_find_if(
-    _footer.terms.fields, [id](const term_dict::FieldHead& field) {
+    _meta.terms.fields, [id](const term_dict::FieldHead& field) {
       return field.id == id && field.member == DictMember::Strings;
     });
-  SDB_ASSERT(head != _footer.terms.fields.end());
-  head->ivf = ivf;
+  SDB_ASSERT(head != _meta.terms.fields.end());
+  head->ivf = std::move(ivf);
 }
 
 void IndexWriter::AddHnsw(field_id id, HnswMeta meta) {
-  _footer.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
+  _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 
 void IndexWriter::SetTerms(term_dict::TermsMeta terms) noexcept {
-  _footer.terms = std::move(terms);
+  _meta.terms = std::move(terms);
 }
 
 bool IndexWriter::Empty() const noexcept {
-  return _footer.hnsw.empty() && _footer.terms.fields.empty();
+  return _meta.hnsw.empty() && _meta.terms.fields.empty();
 }
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
@@ -150,12 +150,10 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
     return {.postings = std::move(postings), .norms = std::move(norms.norms)};
   }
 
-  EnsureOut();
-
-  const auto& written = _footer;
-  const auto footer_len =
-    format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& footer) {
-      footer.WriteOptionalList(
+  const auto& written = _meta;
+  _tracker.Meta().index =
+    format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
+      meta.WriteOptionalList(
         kIdxFieldHnsw, "hnsw", written.hnsw.size(),
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
           const auto& e = written.hnsw[i];
@@ -181,12 +179,12 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
               });
           });
         });
-      footer.WriteOptionalObject(kIdxFieldTerms, "terms",
-                                 !written.terms.fields.empty(),
-                                 [&](duckdb::BinarySerializer& terms) {
-                                   term_dict::WriteTerms(terms, written.terms);
-                                 });
-      footer.WriteOptionalList(
+      meta.WriteOptionalObject(kIdxFieldTerms, "terms",
+                               !written.terms.fields.empty(),
+                               [&](duckdb::BinarySerializer& terms) {
+                                 term_dict::WriteTerms(terms, written.terms);
+                               });
+      meta.WriteOptionalList(
         kIdxFieldNorms, "norms", norms.specs.size(),
         [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
           list.WriteObject([&](duckdb::BinarySerializer& obj) {
@@ -194,11 +192,14 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
           });
         });
     });
-  auto file = format_utils::CloseOutput(*_out, _tracker, kIdxFile, footer_len);
-  _out.reset();
+  duckdb::shared_ptr<duckdb::InputFile> file;
+  if (_out) {
+    file = format_utils::CloseOutput(*_out, _tracker, kIdxFile);
+    _out.reset();
+  }
   return {
     .file = std::move(file),
-    .footer = std::move(_footer),
+    .meta = std::move(_meta),
     .postings = std::move(postings),
     .norms = std::move(norms.norms),
   };

@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/index/term_dict_single.hpp"
@@ -49,8 +49,9 @@ class SegmentIndex final {
  public:
   SegmentIndex();
   SegmentIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-               std::string_view root, std::string_view segment,
-               const SegmentFileSizes& sizes, HnswBases& hnsw);
+               std::string_view root, std::string_view name,
+               const SegmentFileSizes& sizes, std::string_view meta,
+               HnswBases& hnsw);
   SegmentIndex(duckdb::DatabaseInstance& db, IndexInputs inputs,
                HnswBases& hnsw);
   SegmentIndex(const SegmentIndex&) = delete;

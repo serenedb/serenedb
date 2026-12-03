@@ -667,8 +667,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back(
-        {.files = entry->segment->Files(), .rows = entry->Docs()});
+      delta.add.push_back(Logged(*entry->segment, entry->Docs()));
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -1042,7 +1041,9 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
   }
   irs::ReserveSegmentId(*catalog::SegmentIds(), _replay.Top());
   for (auto& [_, segment] : _replay.Segments()) {
-    segment.opened = OpenSegment(segment.logged);
+    replays.ScheduleTask(duckdb::make_uniq<RecoveryTask>(
+      replays,
+      [this, &segment] { segment.opened = OpenSegment(segment.logged); }));
   }
   for (auto& piece : _replay.Cut()) {
     replays.ScheduleTask(

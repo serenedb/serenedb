@@ -82,7 +82,7 @@ struct HnswEntry {
   HnswMeta meta;
 };
 
-struct IdxFooter {
+struct IndexMeta {
   std::vector<HnswEntry> hnsw;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
@@ -96,7 +96,7 @@ struct PostingsInputs {
 
 struct IndexInputs {
   duckdb::shared_ptr<duckdb::InputFile> file;
-  IdxFooter footer;
+  IndexMeta meta;
   PostingsInputs postings;
   SegmentNorms norms;
 };

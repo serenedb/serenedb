@@ -33,7 +33,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -579,7 +579,7 @@ TEST_P(HnswIndexTest, QueryVectorFindsItself) {
   EXPECT_EQ(12U, found);
 }
 
-TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
+TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   constexpr size_t kRows = 200;
   const auto vecs = MakeVectors(kRows, 17);
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
@@ -591,13 +591,10 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   const auto name =
     irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt);
   ASSERT_EQ(1U, reader.size());
-  const auto sizes =
-    segment.Base().Files().sizes[irs::KindIndex(irs::kIdxFile)];
+  const auto size = segment.Base().Files().Size(irs::kIdxFile);
   auto bytes = dir.ReadWhole(name);
-  ASSERT_EQ(sizes.file, bytes.size());
-  absl::c_fill_n(bytes,
-                 bytes.size() - irs::format_utils::kFooterCrcLen - sizes.footer,
-                 irs::byte_type{0});
+  ASSERT_EQ(size, bytes.size());
+  absl::c_fill(bytes, irs::byte_type{0});
   tests::IndexDir zeroed{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
   {
@@ -606,10 +603,14 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
     out->Close();
   }
   irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
-                              zeroed.Root(), irs::FileName(segment.Id()),
-                              files,         zeroed.Directory()->Hnsw()};
+  files[irs::KindIndex(irs::kIdxFile)] = size;
+  const irs::SegmentIndex idx{zeroed.Db(),
+                              zeroed.Fs(),
+                              zeroed.Root(),
+                              irs::FileName(segment.Id()),
+                              files,
+                              segment.Base().ReadRecord().meta.index,
+                              zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
@@ -758,51 +759,43 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   constexpr std::string_view kSegment = "corrupted";
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::FileSizes sizes;
-  {
-    auto out = dir.Create(irs::FileName(kSegment, irs::kIdxFormatExt));
-    sizes.footer = irs::format_utils::WriteFooter(
-      *out, [](duckdb::BinarySerializer& footer) {
-        footer.WriteList(
-          irs::kIdxFieldHnsw, "hnsw", 1,
-          [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-            list.WriteObject([](duckdb::BinarySerializer& obj) {
-              obj.WriteProperty<uint64_t>(0, "id", kVec);
-              obj.WriteProperty<uint64_t>(1, "offset", 0);
-              obj.WriteProperty<uint32_t>(3, "d", kDim);
-              obj.WriteProperty<uint8_t>(
-                4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
-              obj.WriteProperty<uint8_t>(
-                5, "quant",
-                static_cast<uint8_t>(irs::VectorQuantization::None));
-              obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
-              obj.WriteProperty<uint32_t>(7, "record_size", 0);
-              obj.WriteProperty<uint64_t>(8, "rows", 1);
-              obj.WriteProperty<bool>(9, "rotated", false);
-              obj.WriteObject(
-                irs::kHnswMetaGraphCompression, "graph_compression",
-                [](duckdb::BinarySerializer& graph) {
-                  for (const auto& [field, tag] :
-                       {std::pair{irs::kHnswGraphLevels, "levels"},
-                        std::pair{irs::kHnswGraphBase, "base"},
-                        std::pair{irs::kHnswGraphUpper, "upper"}}) {
-                    graph.WriteObject(field, tag,
-                                      [](duckdb::BinarySerializer& frames) {
-                                        irs::compression::WriteFrames(
-                                          frames, irs::compression::Frames{});
-                                      });
-                  }
-                });
-            });
+  const auto meta =
+    irs::format_utils::PackMeta([](duckdb::BinarySerializer& footer) {
+      footer.WriteList(
+        irs::kIdxFieldHnsw, "hnsw", 1,
+        [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteObject([](duckdb::BinarySerializer& obj) {
+            obj.WriteProperty<uint64_t>(0, "id", kVec);
+            obj.WriteProperty<uint64_t>(1, "offset", 0);
+            obj.WriteProperty<uint32_t>(3, "d", kDim);
+            obj.WriteProperty<uint8_t>(
+              4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
+            obj.WriteProperty<uint8_t>(
+              5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
+            obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
+            obj.WriteProperty<uint32_t>(7, "record_size", 0);
+            obj.WriteProperty<uint64_t>(8, "rows", 1);
+            obj.WriteProperty<bool>(9, "rotated", false);
+            obj.WriteObject(irs::kHnswMetaGraphCompression, "graph_compression",
+                            [](duckdb::BinarySerializer& graph) {
+                              for (const auto& [field, tag] :
+                                   {std::pair{irs::kHnswGraphLevels, "levels"},
+                                    std::pair{irs::kHnswGraphBase, "base"},
+                                    std::pair{irs::kHnswGraphUpper, "upper"}}) {
+                                graph.WriteObject(
+                                  field, tag,
+                                  [](duckdb::BinarySerializer& frames) {
+                                    irs::compression::WriteFrames(
+                                      frames, irs::compression::Frames{});
+                                  });
+                              }
+                            });
           });
-      });
-    sizes.file = out->Position();
-    out->Close();
-  }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
+        });
+    });
+  const irs::SegmentFileSizes files{};
   ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, dir.Directory()->Hnsw()}),
+                                      files, meta, dir.Directory()->Hnsw()}),
                    ERRCODE_DATA_CORRUPTED);
 }
 

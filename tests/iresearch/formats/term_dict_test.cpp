@@ -31,7 +31,7 @@
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
@@ -406,16 +406,14 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::term_dict::TermsMeta TakeTerms() {
-    const auto name = irs::FileName(kSegment, irs::kIdxFormatExt);
-    const auto file = dir().Open(name, duckdb::MappedFileAccess::RANDOM);
+    const auto written = dir().Sizes(kSegment, irs::kIdxFile);
     irs::term_dict::TermsMeta terms;
-    irs::format_utils::ReadFooter(
-      *file, name, dir().Sizes(kSegment, irs::kIdxFile),
-      [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
+    irs::format_utils::UnpackMeta(
+      "index metadata", written.meta, [&](duckdb::BinaryDeserializer& in) {
         in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
                               [&](duckdb::BinaryDeserializer& object) {
-                                terms =
-                                  irs::term_dict::ReadTerms(object, data_size);
+                                terms = irs::term_dict::ReadTerms(object,
+                                                                  written.file);
                               });
       });
     return terms;
@@ -429,37 +427,11 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   void RewriteTermsWith(
     absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
-    RewriteFile(std::numeric_limits<uint64_t>::max(), {}, write);
-  }
-
-  void RewriteFile(uint64_t keep, irs::bytes_view tail,
-                   absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
     _reader.reset();
-    const auto name = absl::StrCat(kSegment, ".", irs::kIdxFormatExt);
-    irs::bstring data;
-    {
-      const auto file = dir().Open(name, duckdb::MappedFileAccess::RANDOM);
-      ASSERT_TRUE(file);
-      duckdb::InputFileReader in{*file};
-      const uint64_t length = file->GetSize();
-      const uint64_t footer = dir().Sizes(kSegment, irs::kIdxFile).footer;
-      data.resize(
-        std::min(keep, length - irs::format_utils::kFooterCrcLen - footer));
-      in.Seek(0);
-      in.ReadData(data.data(), data.size());
-    }
-    data.append(tail);
-    ASSERT_TRUE(dir().Remove(name));
-    auto out = dir().Create(name);
-    ASSERT_NE(nullptr, out);
-    out->WriteData(data.data(), data.size());
-    const auto footer =
-      irs::format_utils::WriteFooter(*out, [&](duckdb::BinarySerializer& meta) {
+    dir().Tracker(kSegment).Meta().index =
+      irs::format_utils::PackMeta([&](duckdb::BinarySerializer& meta) {
         meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
       });
-    dir().Adopt(kSegment, irs::kIdxFile,
-                {.file = out->Position(), .footer = footer});
-    out->Close();
   }
 
   static std::vector<irs::bstring> Probes(const std::vector<Entry>& entries) {
@@ -1137,7 +1109,7 @@ TEST_P(TermDictTest, fixed_keys_stay_within_their_samples_reach) {
   AssertField(Blocks(*Get(field)), field.entries);
 }
 
-TEST_P(TermDictTest, one_term_dictionaries_live_in_the_footer) {
+TEST_P(TermDictTest, one_term_dictionaries_live_in_the_index_meta) {
   const irs::bstring slot_term{irs::kSlotTerm};
   const Field fields[]{
     {.id = 1,
@@ -1696,7 +1668,40 @@ TEST_P(TermDictTest, small_fields_are_copied_at_open) {
   }
 }
 
-TEST_P(TermDictTest, open_takes_the_terms_from_the_footer) {
+TEST_P(TermDictTest, small_fields_read_their_copies_not_the_index_file) {
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
+    {.id = 2, .entries = MakeEntries(Words(20000, 5))},
+    {.id = 3, .entries = MakeEntries({Bytes("false"), Bytes("true")})},
+    {.id = 4, .entries = MakeEntries({Bytes("only")})},
+  };
+  Write(fields);
+  _reader.reset();
+  const auto name = irs::FileName(kSegment, irs::kIdxFile);
+  auto bytes = dir().ReadWhole(name);
+  ASSERT_FALSE(bytes.empty());
+  absl::c_fill(bytes, irs::byte_type{0});
+  {
+    auto out = dir().Create(name);
+    out->WriteData(bytes.data(), bytes.size());
+    out->Close();
+  }
+  auto& cache = duckdb::ExternalFileCache::Get(dir().Db());
+  cache.SetEnabled(false);
+  cache.SetEnabled(true);
+  Open(dir());
+  for (const auto& field : fields) {
+    if (field.id == 2) {
+      continue;
+    }
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    AssertField(*reader, field.entries);
+  }
+}
+
+TEST_P(TermDictTest, open_takes_the_terms_from_the_index_meta) {
   std::vector<std::pair<int64_t, irs::doc_id_t>> values;
   for (irs::doc_id_t doc = 1; doc <= 50000; ++doc) {
     values.emplace_back(int64_t{doc} * 7, doc);
@@ -1755,19 +1760,17 @@ TEST_P(TermDictTest, open_readers_count_against_the_memory_limit) {
   const auto used = [&](duckdb::MemoryTag tag) {
     return buffers.GetMemoryUsageInfo()[static_cast<size_t>(tag)].size;
   };
-  const auto copies = used(duckdb::MemoryTag::ALLOCATOR);
-  const auto decoded = used(duckdb::MemoryTag::EXTENSION);
+  const auto reserved = used(duckdb::MemoryTag::EXTENSION);
   const Field fields[]{
     {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
     {.id = 2, .entries = MakeEntries(Words(20000, 5))},
   };
   Write(fields);
-  EXPECT_LT(copies, used(duckdb::MemoryTag::ALLOCATOR));
-  EXPECT_LT(decoded, used(duckdb::MemoryTag::EXTENSION));
+  EXPECT_LE(reserved + irs::term_dict::kPage,
+            used(duckdb::MemoryTag::EXTENSION));
   AssertField(Blocks(*Get(1)), fields[0].entries);
   _reader.reset();
-  EXPECT_EQ(copies, used(duckdb::MemoryTag::ALLOCATOR));
-  EXPECT_EQ(decoded, used(duckdb::MemoryTag::EXTENSION));
+  EXPECT_EQ(reserved, used(duckdb::MemoryTag::EXTENSION));
 }
 
 std::vector<irs::bstring> Paths(size_t count, uint32_t seed) {
@@ -2269,7 +2272,7 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
   }
 }
 
-TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
+TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
   std::vector<std::pair<int64_t, irs::doc_id_t>> values;
   for (irs::doc_id_t doc = 1; doc <= 5000; ++doc) {
     values.emplace_back(int64_t{doc} * 3, doc);

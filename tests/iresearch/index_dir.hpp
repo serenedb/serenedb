@@ -61,6 +61,11 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
   irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
 
+struct WrittenFile {
+  uint64_t file = 0;
+  std::string meta;
+};
+
 struct IndexOptions {
   irs::SegmentWriterOptions Writer() const noexcept {
     return {
@@ -148,9 +153,9 @@ class IndexDir {
     return _state->segments->released;
   }
   irs::FileTracker& Tracker(std::string_view segment) const;
-  irs::FileSizes Sizes(std::string_view segment, uint8_t kind) const;
+  WrittenFile Sizes(std::string_view segment, uint8_t kind) const;
   void Adopt(std::string_view segment, uint8_t kind,
-             irs::FileSizes sizes) const;
+             const WrittenFile& written) const;
   std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
   std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
                                                  irs::WrittenNorms norms) const;

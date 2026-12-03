@@ -204,7 +204,7 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
     slot->reader = std::make_unique<irs::SegmentColumns>(
       CsDb(), fs, root, kSeg, tracker.Files()[irs::KindIndex(irs::kColFile)],
-      duckdb::MappedFileAccess::RANDOM);
+      tracker.Meta().columns, duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {
       std::fprintf(stderr, "col_codecs: column missing\n");

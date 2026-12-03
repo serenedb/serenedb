@@ -244,6 +244,9 @@ std::vector<uint64_t> SnapshotSegments(std::span<const TableSnapshot> tables) {
         continue;
       }
       const auto& files = entry->segment->Files();
+      if ((files.kinds & irs::kSegFile) != 0) {
+        segments.push_back(files.id);
+      }
       if ((files.kinds & irs::kColumnFiles) != 0) {
         segments.push_back(files.columns);
       }

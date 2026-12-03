@@ -28,6 +28,8 @@
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/index/vector_distance.hpp"
@@ -155,8 +157,7 @@ class CentroidsTree {
   CentroidsTree& operator=(const CentroidsTree&) = delete;
   CentroidsTree& operator=(CentroidsTree&&) = default;
 
-  static CentroidsTree Deserialize(duckdb::InputFileReader& in,
-                                   uint64_t root_byte_size);
+  static CentroidsTree Deserialize(std::string_view root, uint64_t offset);
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
@@ -180,7 +181,7 @@ class CentroidsTree {
 
 struct CentroidsSpan {
   size_t offset = 0;
-  size_t root_byte_size = 0;
+  std::string root;
 };
 
 struct AssignedCentroids {

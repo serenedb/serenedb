@@ -215,7 +215,7 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     SetArm(Arm::Auto);
     slot->reader = std::make_unique<irs::SegmentColumns>(
       CsDb(), fs, root.string(), kSeg,
-      tracker.Files()[irs::KindIndex(irs::kColFile)],
+      tracker.Files()[irs::KindIndex(irs::kColFile)], tracker.Meta().columns,
       duckdb::MappedFileAccess::RANDOM);
     slot->col = slot->reader->Column(kField);
     if (!slot->col) {

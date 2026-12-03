@@ -290,7 +290,7 @@ const Seg& GetSeg(Shape shape) {
   Write(tracker, GetData(shape));
   slot->reader = std::make_unique<irs::SegmentColumns>(
     CsDb(), fs, slot->root, kSeg,
-    tracker.Files()[irs::KindIndex(irs::kColFile)],
+    tracker.Files()[irs::KindIndex(irs::kColFile)], tracker.Meta().columns,
     duckdb::MappedFileAccess::RANDOM);
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {

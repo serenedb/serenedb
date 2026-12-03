@@ -25,32 +25,38 @@
 #include <absl/functional/function_ref.h>
 
 #include <duckdb/common/constants.hpp>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <string>
+#include <string_view>
 
 #include "iresearch/formats/flush_state.hpp"
 
 namespace irs::format_utils {
 
-inline constexpr uint64_t kFooterCrcLen = sizeof(uint32_t);
-
 inline constexpr duckdb::field_id_t kMetaFieldPacked =
   duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
 
-struct Footer {
-  uint64_t data_len = 0;
-  uint32_t data_expected_crc32c = 0;
-};
+using MetaWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
+using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&)>;
 
-using FooterWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
-using FooterReader =
-  absl::FunctionRef<void(duckdb::BinaryDeserializer&, uint64_t)>;
+std::string Bytes(const duckdb::MemoryStream& stream);
 
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write);
+std::string Serialize(MetaWriter write);
 
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read);
+std::string PackMeta(MetaWriter write);
+
+void UnpackMeta(std::string_view what, std::string_view meta, MetaReader read);
+
+void CheckSize(const duckdb::InputFile& file, std::string_view name,
+               uint64_t size);
+
+duckdb::shared_ptr<duckdb::InputFile> OpenInput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  uint64_t size, duckdb::MappedFileAccess access);
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
@@ -63,8 +69,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind,
-  uint32_t footer);
+  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
 class LazyOutput {
  public:

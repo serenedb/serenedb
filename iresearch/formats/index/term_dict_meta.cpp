@@ -47,9 +47,14 @@ constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
 constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
 constexpr duckdb::field_id_t kTermsSeparators = 7;
+constexpr duckdb::field_id_t kTermsSections = 8;
+constexpr duckdb::field_id_t kTermsCopies = 9;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
+
+constexpr duckdb::field_id_t kCopyBlock = 0;
+constexpr duckdb::field_id_t kCopyBytes = 1;
 
 constexpr duckdb::field_id_t kFieldId = 0;
 constexpr duckdb::field_id_t kFieldLayout = 1;
@@ -94,7 +99,7 @@ constexpr duckdb::field_id_t kTextNorm = 2;
 
 constexpr duckdb::field_id_t kIvfTree = 0;
 constexpr duckdb::field_id_t kIvfStats = 1;
-constexpr duckdb::field_id_t kIvfRootSize = 2;
+constexpr duckdb::field_id_t kIvfRoot = 3;
 
 [[noreturn]] void Unsupported(std::string_view what, uint64_t value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -190,8 +195,7 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
     [&](duckdb::BinarySerializer& ivf) {
       ivf.WriteProperty<uint64_t>(kIvfTree, "tree", head.ivf->tree);
       ivf.WriteProperty<uint64_t>(kIvfStats, "stats", head.ivf->stats);
-      ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",
-                                  head.ivf->root_size);
+      WriteBytes(ivf, kIvfRoot, "root", head.ivf->root);
     });
 }
 
@@ -306,7 +310,7 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
     head.ivf = IvfHead{
       .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
       .stats = ivf.ReadProperty<uint64_t>(kIvfStats, "stats"),
-      .root_size = ivf.ReadProperty<uint64_t>(kIvfRootSize, "root_size"),
+      .root = ivf.ReadProperty<std::string>(kIvfRoot, "root"),
     };
   });
   const bool ranged =
@@ -396,6 +400,16 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                                          terms.ordinal_bytes, 1);
   out.WritePropertyWithDefault<uint64_t>(kTermsSeparators, "separators",
                                          terms.separators.size, 0);
+  WriteOptionalBytes(out, kTermsSections, "sections", terms.sections);
+  out.WriteOptionalList(
+    kTermsCopies, "copies", terms.copies.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& copy) {
+        copy.WriteProperty<uint32_t>(kCopyBlock, "block",
+                                     terms.copies[i].block);
+        WriteBytes(copy, kCopyBytes, "bytes", terms.copies[i].bytes);
+      });
+    });
 }
 
 TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
@@ -431,6 +445,23 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
     kTermsOrdinalBytes, "ordinal_bytes", 1);
   terms.separators.size = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsSeparators, "separators", 0);
+  terms.sections =
+    in.ReadPropertyWithDefault<std::string>(kTermsSections, "sections");
+  in.ReadOptionalList(
+    kTermsCopies, "copies",
+    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& copy) {
+        const auto block = copy.ReadProperty<uint32_t>(kCopyBlock, "block");
+        if (block >= terms.blocks ||
+            (!terms.copies.empty() && terms.copies.back().block >= block)) {
+          Corrupted("block copies");
+        }
+        terms.copies.push_back({
+          .block = block,
+          .bytes = copy.ReadProperty<std::string>(kCopyBytes, "bytes"),
+        });
+      });
+    });
   if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
     Unsupported("ordinal width", terms.ordinal_bytes);
   }
@@ -444,15 +475,15 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }
-  if (!PlaceSections(terms, data_size)) {
+  if (!PlaceSections(terms)) {
     Corrupted("sections");
   }
   return terms;
 }
 
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
-  SDB_ASSERT(terms.blocks_end <= end);
-  uint64_t at = terms.blocks_end;
+bool PlaceSections(TermsMeta& terms) noexcept {
+  const uint64_t end = terms.sections.size();
+  uint64_t at = 0;
   const auto place = [&](Section& section) {
     if (section.size > end - at) {
       return false;
@@ -474,7 +505,11 @@ bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
       }
     }
   }
-  return true;
+  return at == end;
+}
+
+bool OneBlock(const FieldHead& head) noexcept {
+  return head.term_count > 1 && head.first_block == head.last_block;
 }
 
 }  // namespace irs::term_dict

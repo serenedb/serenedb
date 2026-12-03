@@ -45,20 +45,23 @@ std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
   if (!dir.Has(FileName(segment_name, irs::kColFile))) {
     return nullptr;
   }
+  const auto written = dir.Sizes(segment_name, kColFile);
   return std::make_unique<SegmentColumns>(
-    dir.Db(), dir.Fs(), dir.Root(), segment_name,
-    dir.Sizes(segment_name, kColFile), duckdb::MappedFileAccess::SEQUENTIAL);
+    dir.Db(), dir.Fs(), dir.Root(), segment_name, written.file, written.meta,
+    duckdb::MappedFileAccess::SEQUENTIAL);
 }
 
 SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
                              std::string_view segment_name) {
+  const auto written = dir.Has(FileName(segment_name, irs::kColFile))
+                         ? dir.Sizes(segment_name, kColFile)
+                         : ::tests::WrittenFile{};
   return SegmentColumns{dir.Db(),
                         dir.Fs(),
                         dir.Root(),
                         segment_name,
-                        dir.Has(FileName(segment_name, irs::kColFile))
-                          ? dir.Sizes(segment_name, kColFile)
-                          : FileSizes{},
+                        written.file,
+                        written.meta,
                         duckdb::MappedFileAccess::SEQUENTIAL};
 }
 

@@ -338,7 +338,7 @@ class ColCodecCorruptionTest : public TestBase {
 
   duckdb::DuckDB _db;
   size_t _next = 0;
-  irs::FileSizes _sizes;
+  ::tests::WrittenFile _sizes;
 };
 
 Value Null(const LogicalType& type) { return Value{type}; }

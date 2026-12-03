@@ -324,7 +324,7 @@ uint64_t PartBytes(const irs::SegmentFiles& files, uint8_t kinds) noexcept {
   uint64_t bytes = 0;
   for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
     if ((kinds & (1U << kind)) != 0) {
-      bytes += files.sizes[kind].file;
+      bytes += files.sizes[kind];
     }
   }
   return bytes;

@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <duckdb/common/error_data.hpp>
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/path.hpp>
 #include <duckdb/common/query_context.hpp>
@@ -319,6 +320,7 @@ void ReleaseLocation(std::string location) {
   }
   BeginStorageWork();
   RunRemoval([location = std::move(location)] {
+    SDB_PARK_ONCE_ON_FAILURE("pause_location_release");
     ReleaseIfEmpty(location);
     return true;
   });

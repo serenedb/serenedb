@@ -90,7 +90,7 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first);
 // CopyOutResponse for a COPY TO STDOUT: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before the first CopyData.
-void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns);
 
 // A CopyData frame carrying the COPY TO STDOUT (text) header line: the column
 // names, delimiter-separated and newline-terminated, with PG text escaping.
@@ -165,7 +165,9 @@ void WriteNegotiateProtocolVersion(
 // CopyInResponse for a COPY FROM STDIN: overall format 0 (text) or 1 (binary),
 // the column count, and one per-column format code (each equal to the overall
 // format, as PG does). Sent by the session before it reads CopyData.
-void WriteCopyInResponse(message::Buffer& out, bool binary, int16_t columns);
+void WriteCopyInResponse(message::Buffer& out, bool binary, size_t columns);
+
+void CheckCopyColumns(size_t columns);
 
 // An AuthenticationRequest ('R' + Int32 code + payload), e.g. code 3
 // (CleartextPassword), 10 (SASL), 11 (SASLContinue), 12 (SASLFinal).

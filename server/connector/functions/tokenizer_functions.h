@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <duckdb/common/serializer/deserializer.hpp>
 #include <duckdb/common/types/value.hpp>
 #include <duckdb/function/scalar_function.hpp>
 #include <duckdb/main/extension/extension_loader.hpp>
@@ -55,6 +56,9 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const catalog::TokenizerCatalogEntry& dictionary);
+
+duckdb::unique_ptr<duckdb::FunctionData> DeserializeLexize(
+  duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& fn);
 
 struct CompiledTokenizer {
   irs::analysis::TokenizerOptions options;

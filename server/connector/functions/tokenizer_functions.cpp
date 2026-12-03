@@ -73,6 +73,7 @@
 #include <vector>
 
 #include "catalog/entry/tokenizer.h"
+#include "catalog/persistence/blob.h"
 #include "connector/common.h"
 #include "connector/functions/list_token_sink.hpp"
 #include "connector/geo_validate.h"
@@ -428,6 +429,22 @@ duckdb::unique_ptr<duckdb::FunctionData> ApplyPool(
   bind->pool = std::move(pool);
   bind->needs_context = needs_context;
   return bind;
+}
+
+void SerializeLexize(duckdb::Serializer& serializer,
+                     const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
+                     const duckdb::BoundScalarFunction& /*fn*/) {
+  const auto& data = bind_data->Cast<TokenizerFunctionBindData>();
+  serializer.WriteProperty(100, "needs_context", data.needs_context);
+  serializer.WriteProperty(101, "tokenizer",
+                           catalog::persistence::Pack(data.pool->Config()));
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> ApplyLexizePool(
+  duckdb::BoundScalarFunction& fn,
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> pool, bool needs_context) {
+  fn.SetSerializeCallback(SerializeLexize);
+  return ApplyPool<1>(fn, std::move(pool), needs_context, false);
 }
 
 duckdb::shared_ptr<irs::analysis::TokenizerPool> BindPool(
@@ -1032,7 +1049,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   auto pool = BindPool(
     context, fn, irs::analysis::ElementType(fn.GetArguments()[1]),
     value.definition, binds_sql, [&] { return std::move(value.options); });
-  return ApplyPool<1>(fn, std::move(pool), binds_sql, false);
+  return ApplyLexizePool(fn, std::move(pool), binds_sql);
 }
 
 duckdb::LogicalType BindTokenLambda(
@@ -1669,11 +1686,28 @@ duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
 duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const catalog::TokenizerCatalogEntry& dictionary) {
-  return ApplyPool<1>(
+  return ApplyLexizePool(
     fn,
     BindDictionaryForCall(context, fn, dictionary,
                           irs::analysis::ElementType(fn.GetArguments()[1])),
-    true, false);
+    true);
+}
+
+duckdb::unique_ptr<duckdb::FunctionData> DeserializeLexize(
+  duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& fn) {
+  const auto needs_context =
+    deserializer.ReadProperty<bool>(100, "needs_context");
+  auto bound =
+    catalog::persistence::Unpack<irs::analysis::BoundTokenizerOptions>(
+      "the tokenizer of", fn.GetName().GetIdentifierName(),
+      deserializer.ReadProperty<std::string>(101, "tokenizer"));
+  if (irs::analysis::RunsSql(bound)) {
+    fn.SetFallible();
+  }
+  auto& db = duckdb::DatabaseInstance::GetDatabase(
+    deserializer.Get<duckdb::ClientContext&>());
+  return ApplyLexizePool(fn, catalog::PoolOf(db, std::move(bound)),
+                         needs_context);
 }
 
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
@@ -1685,6 +1719,7 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
     nullptr,
     InitLocalState,
   };
+  fn.SetDeserializeCallback(DeserializeLexize);
   fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   fn.GetSignature().SetTypeScoped();
   return fn;

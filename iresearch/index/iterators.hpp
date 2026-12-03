@@ -101,6 +101,12 @@ class LoserScoreCollector {
     *_score_threshold = seed;
   }
 
+  void Seed(score_t threshold) noexcept {
+    if (const auto old = ScoreThreshold(); old < threshold) {
+      RaiseScoreThreshold(old, threshold);
+    }
+  }
+
   void SortHits() noexcept;
 
   IRS_FORCE_INLINE score_t ScoreThreshold() const noexcept {

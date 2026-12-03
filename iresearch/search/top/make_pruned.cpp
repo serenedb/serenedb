@@ -19,6 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/make_query.hpp"
@@ -26,9 +28,56 @@
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/top/family.hpp"
 #include "iresearch/search/top/make.hpp"
+#include "iresearch/search/top/seeded.hpp"
 
 namespace irs::top {
 namespace {
+
+inline constexpr doc_id_t kRareLedMaxDocs = doc_id_t{1} << 17;
+inline constexpr doc_id_t kRareLedRatio = 16;
+inline constexpr size_t kRareLedMaxTerms = 17;
+
+Root::ptr SeedUnion(const BooleanQuery& query, const Context& ctx,
+                    Root::ptr main) {
+  const std::span should = query.Terms(Occur::Should);
+  if (ctx.k == 0 || should.size() < 2 || should.size() > kRareLedMaxTerms ||
+      query.MinShouldMatch() > 1 || !query.Terms(Occur::Must).empty() ||
+      !query.Queries(Occur::Must).empty() ||
+      !query.Queries(Occur::Should).empty() ||
+      !query.Terms(Occur::MustNot).empty() ||
+      !query.Queries(Occur::MustNot).empty()) {
+    return main;
+  }
+  const auto docs = [&](size_t i) {
+    return irs::detail::CookieOf(should[i]).docs_count;
+  };
+  size_t rare = 0;
+  for (size_t i = 1; i != should.size(); ++i) {
+    if (docs(i) < docs(rare)) {
+      rare = i;
+    }
+  }
+  bool much_rarer = true;
+  for (size_t i = 0; i != should.size(); ++i) {
+    much_rarer &= i == rare || docs(i) / kRareLedRatio >= docs(rare);
+  }
+  if (!much_rarer || docs(rare) > kRareLedMaxDocs ||
+      static_cast<uint32_t>(docs(rare)) < ctx.k) {
+    return main;
+  }
+  std::vector<irs::detail::PostingClause> others;
+  others.reserve(should.size() - 1);
+  for (size_t i = 0; i != should.size(); ++i) {
+    if (i != rare) {
+      others.push_back(should[i]);
+    }
+  }
+  return memory::make_managed<Seeded>(
+    ctx.k,
+    MakePrunedReqOpt(should[rare], others, query.Segment(), ctx,
+                     ScoreMergeType::Sum),
+    std::move(main));
+}
 
 Root::ptr PinnedConjunction(const BooleanQuery& query, const Context& ctx) {
   const std::span exclude_filters = query.Queries(Occur::MustNot);
@@ -115,6 +164,9 @@ Root::ptr MakeDenseConjunction(const BooleanQuery& query, const Context& ctx) {
 
 Root::ptr Family::Make(const BooleanQuery& query, const Context& ctx) {
   if (auto pruned = MakePruned(query, ctx)) {
+    if (ctx.seeding) {
+      return SeedUnion(query, ctx, std::move(pruned));
+    }
     return pruned;
   }
   if (auto dense = MakeDenseConjunction(query, ctx)) {

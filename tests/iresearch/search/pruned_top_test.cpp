@@ -556,7 +556,7 @@ class PrunedTopTest : public tests::IndexTestBase {
 
   std::vector<irs::ScoreDoc> Top(const irs::Filter& filter, size_t k,
                                  doc_id_t span, bool prune, bool bounds,
-                                 bool reuse, uint64_t& total) {
+                                 bool reuse, bool seeding, uint64_t& total) {
     const auto queries = Prepare(filter);
     DropCaches();
     std::vector<irs::ScoreDoc> hits(k);
@@ -572,6 +572,7 @@ class PrunedTopTest : public tests::IndexTestBase {
                                     .table = _table,
                                     .prune = prune,
                                     .bounds = bounds,
+                                    .seeding = seeding,
                                     .k = static_cast<uint32_t>(k)});
       };
       irs::ColumnArgsFetcher shared;
@@ -678,6 +679,18 @@ class PrunedTopTest : public tests::IndexTestBase {
     {9973, true, true, true},
   };
 
+  static std::vector<std::tuple<doc_id_t, bool, bool, bool, bool>> WithSeeding(
+    std::span<const Run> runs) {
+    std::vector<std::tuple<doc_id_t, bool, bool, bool, bool>> all;
+    for (const auto [span, prune, bounds, reuse] : runs) {
+      all.emplace_back(span, prune, bounds, reuse, false);
+      if (prune && bounds && !reuse && span >= kDocs) {
+        all.emplace_back(span, prune, bounds, reuse, true);
+      }
+    }
+    return all;
+  }
+
   void CheckRanking(const irs::Filter& filter,
                     std::span<const size_t> ks = kRankingK,
                     std::span<const Run> runs = kRankingRuns) {
@@ -692,11 +705,14 @@ class PrunedTopTest : public tests::IndexTestBase {
     }
     absl::c_sort(ranked, std::greater<>{});
     for (const size_t k : ks) {
-      for (const auto [span, prune, bounds, reuse] : runs) {
+      for (const auto [span, prune, bounds, reuse, seeding] :
+           WithSeeding(runs)) {
         SCOPED_TRACE(absl::StrCat("k ", k, " span ", span, " prune ", prune,
-                                  " bounds ", bounds, " reuse ", reuse));
+                                  " bounds ", bounds, " reuse ", reuse,
+                                  " seeding ", seeding));
         uint64_t total = 0;
-        const auto hits = Top(filter, k, span, prune, bounds, reuse, total);
+        const auto hits =
+          Top(filter, k, span, prune, bounds, reuse, seeding, total);
         if (!prune) {
           ASSERT_EQ(matches.size(), total);
         }
@@ -976,41 +992,6 @@ TEST_P(PrunedTopTest, single_terms_with_exclusions) {
   }
 }
 
-TEST_P(PrunedTopTest, seeds_find_k_docs_at_or_below_the_kth_score) {
-  Build();
-  for (const std::string_view term :
-       {"common", "half", "dense", "mid", "sparse", "burst", "cluster"}) {
-    irs::ByTerm filter;
-    *filter.mutable_field_id() = kBodyId;
-    filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
-    for (const uint32_t k : {1U, 10U, 100U, 1000U}) {
-      SCOPED_TRACE(absl::StrCat(term, " k=", k));
-      uint64_t total = 0;
-      const auto top = Top(filter, k, kDocs, true, true, false, total);
-      ASSERT_EQ(k, top.size());
-      const auto kth =
-        absl::c_min_element(top, [](const auto& a, const auto& b) {
-          return a.score < b.score;
-        })->score;
-      const auto queries = Prepare(filter);
-      std::vector<irs::ScoreDoc> hits(k);
-      std::atomic<irs::score_t> threshold{
-        std::numeric_limits<irs::score_t>::lowest()};
-      irs::LoserScoreCollector collector{threshold, hits};
-      irs::ColumnArgsFetcher fetcher;
-      const auto plan = queries[0]->PlanTop({.scorer = *_ranking,
-                                             .fetcher = fetcher,
-                                             .prune = true,
-                                             .bounds = true,
-                                             .k = k});
-      ASSERT_NE(nullptr, plan);
-      plan->Seed(k, collector);
-      ASSERT_EQ(k, collector.AcceptedCount());
-      EXPECT_LE(collector.ScoreThreshold(), kth);
-    }
-  }
-}
-
 TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
   constexpr irs::doc_id_t kSegmentDocs = 5032104;
   constexpr uint64_t kLeadDocs = 4168066;
@@ -1080,6 +1061,21 @@ TEST_P(PrunedTopTest, unions_across_block_kinds) {
        }) {
     Check(shape);
   }
+}
+
+TEST_P(PrunedTopTest, unions_led_by_a_much_rarer_term) {
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.should = {"rare", "half", "dense", "mid", "run", "holes", "cluster",
+                     "common", "burst"}},
+         {.should = {"rare", "mid", "cluster"}},
+       }) {
+    Check(shape);
+  }
+  AlternateRuns alternate;
+  absl::Cleanup restore = [&] { _table = nullptr; };
+  _table = &alternate;
+  Check({.should = {"rare", "half"}});
 }
 
 TEST_P(PrunedTopTest, unions_with_exclusions) {

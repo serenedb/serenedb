@@ -20,13 +20,9 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
@@ -113,41 +109,6 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     }
     _doc = doc_limits::kEOF;
     _admit.Flush(collector);
-  }
-
-  void Seed(uint32_t k, LoserScoreCollector& collector) final {
-    if (!_walk.Armed()) {
-      Run(doc_limits::kMin, doc_limits::kEOF, collector);
-      return;
-    }
-    const auto& index = _walk.Index();
-    const auto want =
-      std::min<uint32_t>(index.Size(), k / doc_limits::kBlockSize + 2);
-    const auto best = [](auto& ranked, size_t count) {
-      count = std::min(count, ranked.size());
-      std::partial_sort(
-        ranked.begin(), ranked.begin() + count, ranked.end(),
-        [](const auto& a, const auto& b) { return a.first > b.first; });
-      ranked.resize(count);
-    };
-    std::vector<std::pair<score_t, uint32_t>> runs;
-    for (uint32_t r = 0; r != index.Runs(); ++r) {
-      runs.emplace_back(this->RunScore(r), r);
-    }
-    best(runs, want / BlockIndex::kRun + 2);
-    std::vector<std::pair<score_t, uint32_t>> blocks;
-    for (const auto& [score, r] : runs) {
-      const auto end = std::min((r + 1) * BlockIndex::kRun, index.Size());
-      for (auto b = r * BlockIndex::kRun; b != end; ++b) {
-        blocks.emplace_back(this->BlockScore(b), b);
-      }
-    }
-    best(blocks, want);
-    absl::c_sort(
-      blocks, [](const auto& a, const auto& b) { return a.second < b.second; });
-    for (const auto& [score, b] : blocks) {
-      Run(index.First(b), index.Last(b) + 1, collector);
-    }
   }
 
  private:

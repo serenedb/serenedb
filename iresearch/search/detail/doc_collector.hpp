@@ -46,7 +46,7 @@ namespace irs {
 inline uint64_t ExecuteTopK(
   std::span<const SegmentView> reader, const Filter& filter,
   const Scorer& scorer, size_t k, bool score_prune, std::span<ScoreDoc> hits,
-  score_t seed = std::numeric_limits<score_t>::lowest()) {
+  score_t seed = std::numeric_limits<score_t>::lowest(), bool seeding = false) {
   SDB_ASSERT(k == hits.size());
 
   auto& allocator = duckdb::Allocator::DefaultAllocator();
@@ -75,6 +75,7 @@ inline uint64_t ExecuteTopK(
                                         .fetcher = fetcher,
                                         .prune = score_prune,
                                         .bounds = true,
+                                        .seeding = seeding,
                                         .k = static_cast<uint32_t>(k),
                                       });
     if (!plan) {

@@ -210,12 +210,11 @@ class ChunkSerializer {
   std::vector<ColumnSerializer> _columns;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
-  std::vector<duckdb::TextColumn> _text;
+  duckdb::vector<duckdb::TextColumn> _text;
   std::vector<std::vector<ScratchField>> _fields;
   std::vector<size_t> _sizes;
   duckdb::TextRows _rows;
   message::Buffer _scratch{1 << 10, 1 << 20};
-};
 };
 
 void SetCopyText(SerializationContext& context, char delim,

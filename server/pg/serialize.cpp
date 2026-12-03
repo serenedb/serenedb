@@ -3109,6 +3109,27 @@ void WriteStringColumn(SerializationContext& ctx, const RUVF& v,
   }
 }
 
+void SizeCsvStringColumn(const SerializationContext& ctx, const RUVF& v,
+                         duckdb::idx_t begin, duckdb::idx_t end,
+                         size_t* sizes) {
+  const auto& unified = v.unified;
+  const auto* data =
+    duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(unified);
+  const auto null_size = ctx.copy_null.size();
+  for (auto row = begin; row < end; ++row, ++sizes) {
+    const auto idx = unified.sel->get_index(row);
+    if (!unified.validity.RowIsValid(idx)) {
+      *sizes += null_size;
+      continue;
+    }
+    const std::string_view field{data[idx].GetData(), data[idx].GetSize()};
+    *sizes += CsvNeedsQuotes(ctx, field)
+                ? field.size() + 2 +
+                    duckdb::CsvEscapes(field, ctx.csv_quote, ctx.csv_escape)
+                : field.size();
+  }
+}
+
 template<Framing F, typename Body>
 ColumnSerializer StringColumn() {
   return {
@@ -3123,10 +3144,18 @@ ColumnSerializer SelectStringColumn(VarFormat format,
   return SelectFraming<TextBody, RawBody>(
     format, context, [&]<Framing F, typename Body>() {
       auto column = StringColumn<F, Body>();
-      column.exact =
-        F == Framing::BinaryField &&
-        (std::is_same_v<Body, RawBody> ||
-         (std::is_same_v<Body, VarcharBody> && EscapesNothing(context)));
+      constexpr bool kVarchar = std::is_same_v<Body, VarcharBody>;
+      if constexpr (F == Framing::CsvField && kVarchar) {
+        if (EscapesNothing(context)) {
+          column.bound = SizeCsvStringColumn;
+          column.exact = true;
+        }
+      } else {
+        column.exact =
+          F == Framing::BinaryField &&
+          (std::is_same_v<Body, RawBody> ||
+           (kVarchar && EscapesNothing(context)));
+      }
       return column;
     });
 }
@@ -3228,12 +3257,6 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
 constexpr size_t kMinRowGroupBytes = 4 << 10;
 constexpr size_t kMaxRowGroupBytes = 128 << 10;
 
-IRS_FORCE_INLINE uint8_t* Append(uint8_t* d, std::string_view bytes) {
-  if (!bytes.empty()) {
-    std::memcpy(d, bytes.data(), bytes.size());
-  }
-  return d + bytes.size();
-}
 
 uint8_t* CopyScratch(message::Chunk* chunk, size_t offset, size_t size,
                      uint8_t* d) {
@@ -4153,14 +4176,14 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
   auto& self = *binding.self;
   auto& context = *binding.context;
   auto& fields = self._fields[binding.column];
-  fields.clear();
+  fields.resize(count);
   const auto& serializer = self._columns[binding.column];
   for (duckdb::idx_t row = 0; row < count; ++row) {
     message::Writer writer{self._scratch};
     context.writer = &writer;
     const auto mark = writer.Position();
     serializer.field(context, context.decoded[binding.column], begin + row);
-    fields.push_back({mark.chunk, mark.end, writer.Written()});
+    fields[row] = {mark.chunk, mark.end, writer.Written()};
     sizes[row] = static_cast<uint32_t>(writer.Written());
     writer.Commit(false);
   }

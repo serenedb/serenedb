@@ -42,6 +42,12 @@ inline constexpr scores_size_t kPostingBlock = doc_limits::kBlockSize;
 static_assert(kPostingBlock < std::numeric_limits<scores_size_t>::max());
 static_assert(kPostingBlock % kScoreBlock == 0);
 
+struct PostingBits {
+  const byte_type* words = nullptr;
+  uint32_t count = 0;
+  doc_id_t origin = 0;
+};
+
 enum class ScoreMergeType {
   Noop = 0,
 

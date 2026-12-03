@@ -282,7 +282,8 @@ struct PackedColumn {
     reader->GetPostingBlock(
       std::span<const irs::doc_id_t, kBlock>{
         reinterpret_cast<const irs::doc_id_t*>(docs), kBlock},
-      std::span<uint32_t, kBlock>{out, kBlock}, irs::doc_limits::kInvalid);
+      irs::PostingNorms{out, irs::PostingNorms::extent},
+      irs::doc_limits::kInvalid, {});
   }
 };
 
@@ -593,7 +594,7 @@ IRS_FORCE_INLINE float Score(const uint32_t* IRS_RESTRICT norms,
 template<Mode M, typename Column>
 void Run(benchmark::State& state, Column& column,
          const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[kBlock];
+  alignas(64) uint32_t out[irs::PostingNorms::extent];
   alignas(64) float freqs[kBlock];
   for (size_t i = 0; i != kBlock; ++i) {
     freqs[i] = static_cast<float>(1 + i % 4);
@@ -617,7 +618,7 @@ void Run(benchmark::State& state, Column& column,
 template<typename Column>
 bool Check(Column& column, const Fixture& f,
            const std::vector<uint32_t>& docs) {
-  alignas(64) uint32_t out[kBlock];
+  alignas(64) uint32_t out[irs::PostingNorms::extent];
   for (size_t b = 0; b < kBlocks; b += 97) {
     const auto* block = docs.data() + b * kBlock;
     column.Fetch(block, out);

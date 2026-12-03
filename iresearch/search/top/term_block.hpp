@@ -59,8 +59,7 @@ class TermBlock : public irs::detail::PostingBatch<InputType, true> {
     }
 
     if (left >= kBlock) {
-      ReadDocs(docs, kBlock);
-      ScoreBlock(docs, scores);
+      ScoreBlock(docs, scores, ReadDocs(docs, kBlock));
       return kBlock;
     }
 

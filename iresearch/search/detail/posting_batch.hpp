@@ -171,18 +171,22 @@ class PostingBatch
   using Base::SetFreqLen;
   using Base::SkipFreqs;
 
-  IRS_FORCE_INLINE void ReadDocs(doc_id_t* IRS_RESTRICT dest, uint32_t len) {
+  IRS_FORCE_INLINE PostingBits ReadDocs(doc_id_t* IRS_RESTRICT dest,
+                                        uint32_t len) {
     In().Advance();
-    block_io::ReadTailDeltaAt(len, In(), Enc(), dest, this->BaseOf(_last));
+    const auto bits =
+      block_io::ReadTailDeltaAt(len, In(), Enc(), dest, this->BaseOf(_last));
     _last = dest[len - 1];
     _left_in_list -= len;
+    return bits;
   }
 
-  IRS_FORCE_INLINE void ScoreBlock(const doc_id_t* docs, score_t* scores) {
+  IRS_FORCE_INLINE void ScoreBlock(const doc_id_t* docs, score_t* scores,
+                                   PostingBits bits) {
     static_assert(Scored);
     block_io::ReadBlock<block_io::kFreqBias>(In(), Enc(), _freqs.data);
     FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, scores,
-                              this->NextLast());
+                              this->NextLast(), bits);
   }
 
   void ScoreTail(const doc_id_t* docs, score_t* scores, uint32_t len) {

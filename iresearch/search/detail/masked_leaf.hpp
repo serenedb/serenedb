@@ -63,6 +63,15 @@ class MaskedLeaf {
 
   uint32_t Len() const noexcept { return _len; }
 
+  PostingBits Bits(doc_id_t prev) const noexcept {
+    if (_kind != Kind::Bitset || _len != kBlock) {
+      return {};
+    }
+    return {.words = reinterpret_cast<const byte_type*>(_bitset),
+            .count = _words,
+            .origin = block_codec::BitsetBase(prev)};
+  }
+
   template<bool Parked>
   void Materialize(doc_id_t base, doc_id_t* out) const noexcept {
     if (block_io::IsDocs(_kind)) {

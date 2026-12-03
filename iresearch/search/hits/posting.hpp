@@ -214,9 +214,9 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
 
   IRS_FORCE_INLINE uint32_t Fill(doc_id_t* IRS_RESTRICT dest,
                                  score_t* IRS_RESTRICT out, uint32_t len) {
-    ReadDocs(dest, len);
+    const auto bits = ReadDocs(dest, len);
     if (len == kBlock) {
-      ScoreBlock(dest, out);
+      ScoreBlock(dest, out, bits);
     } else {
       ScoreTail(dest, out, len);
     }

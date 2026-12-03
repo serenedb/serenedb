@@ -130,6 +130,7 @@ struct LeafScore {
   ColumnArgsFetcher* fetcher = nullptr;
   ScoreFunction score;
   doc_id_t next_last = doc_limits::kInvalid;
+  PostingBits bits;
 };
 
 struct LeafCursor {
@@ -399,6 +400,9 @@ class PostingLeaf {
     if constexpr (Shape.cursor) {
       _cursor.base = _before;
     }
+    if constexpr (Shape.scored) {
+      _score.bits = {};
+    }
     _last = meta.last;
     _left_in_list = 0;
     return meta.first;
@@ -455,12 +459,13 @@ class PostingLeaf {
       in.Advance();
     }
     if (_left_in_list >= kBlock) [[likely]] {
-      block_io::ReadBlockDelta(in, Enc(), _docs, prev);
+      const auto bits = block_io::ReadBlockDelta(in, Enc(), _docs, prev);
       _left_in_leaf = kBlock;
       _left_in_list -= kBlock;
       TakeFreqs(kBlock);
       if constexpr (Shape.scored) {
         _score.next_last = NextLast();
+        _score.bits = bits;
       }
     } else {
       const auto tail = _left_in_list;
@@ -468,6 +473,9 @@ class PostingLeaf {
       _left_in_leaf = tail;
       _left_in_list = 0;
       TakeFreqs(tail);
+      if constexpr (Shape.scored) {
+        _score.bits = {};
+      }
     }
     _last = *(std::end(_docs) - 1);
   }
@@ -476,7 +484,8 @@ class PostingLeaf {
   bool ReadLeafBelow(uint32_t len, doc_id_t min) {
     static_assert(Shape.scored && Shape.freqs && Shape.enc);
     auto& in = In();
-    block_io::ReadTailDelta(len, in, _enc.data, _docs, BaseOf(_last));
+    _score.bits =
+      block_io::ReadTailDelta(len, in, _enc.data, _docs, BaseOf(_last));
     _last = *(std::cend(_docs) - 1);
     if (_last < min) {
       block_io::SkipTail(len, in);
@@ -502,7 +511,7 @@ class PostingLeaf {
     const auto* const docs = _docs + offset;
     if (len == kBlock) {
       FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, Scores(),
-                                _score.next_last);
+                                _score.next_last, _score.bits);
       return;
     }
     _provider.freq.value = _freqs.data + offset;

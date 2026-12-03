@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -352,31 +353,41 @@ IRS_FORCE_INLINE inline FillLeaf FillView(duckdb::MemoryReader& view,
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadBlockDelta(InputType& in, uint32_t* buf,
-                                     doc_id_t* out, doc_id_t prev) {
+IRS_FORCE_INLINE PostingBits ReadBlockDelta(InputType& in, uint32_t* buf,
+                                            doc_id_t* out, doc_id_t prev) {
   const auto encoded = Begin(
     in, buf, [](uint32_t token) { return Codec::DeltaPrefix(token); },
     [](const byte_type* p) { return Codec::DeltaBlockSize(p); });
   End(encoded, Codec::DecodeDeltaBlock(encoded.begin, prev, out));
+  if constexpr (InputType::CONTIGUOUS) {
+    if (block_codec::IsTokenBitset(encoded.begin[0])) {
+      const auto view = block_codec::ParseBitset(encoded.begin);
+      return {.words = view.bits,
+              .count = view.words,
+              .origin = block_codec::BitsetBase(prev)};
+    }
+  }
+  return {};
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadTailDeltaAt(uint32_t len, InputType& in,
-                                      uint32_t* buf, doc_id_t* out,
-                                      doc_id_t prev) {
+IRS_FORCE_INLINE PostingBits ReadTailDeltaAt(uint32_t len, InputType& in,
+                                             uint32_t* buf, doc_id_t* out,
+                                             doc_id_t prev) {
   SDB_ASSERT(1 <= len && len <= kBlock);
   if (len == kBlock) {
-    ReadBlockDelta(in, buf, out, prev);
-    return;
+    return ReadBlockDelta(in, buf, out, prev);
   }
   const auto encoded = BeginDelta(in, buf, false, len);
   End(encoded, Codec::DecodeDeltaTail(encoded.begin, len, prev, out));
+  return {};
 }
 
 template<typename InputType>
-IRS_FORCE_INLINE void ReadTailDelta(uint32_t len, InputType& in, uint32_t* buf,
-                                    doc_id_t* out, doc_id_t prev) {
-  ReadTailDeltaAt(len, in, buf, out + (kBlock - len), prev);
+IRS_FORCE_INLINE PostingBits ReadTailDelta(uint32_t len, InputType& in,
+                                           uint32_t* buf, doc_id_t* out,
+                                           doc_id_t prev) {
+  return ReadTailDeltaAt(len, in, buf, out + (kBlock - len), prev);
 }
 
 template<uint32_t Add = 0, typename InputType>

@@ -233,6 +233,11 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       DecodeLazyFreqs();
       _len = len;
       _scored = false;
+      if constexpr (InputType::CONTIGUOUS) {
+        _score.bits = _leaf.Bits(_base);
+      } else {
+        _score.bits = {};
+      }
     }
     const auto* const it = FirstNotBelow(std::end(_docs) - len, _doc);
     _left_in_leaf = static_cast<uint32_t>(std::end(_docs) - it) - 1;

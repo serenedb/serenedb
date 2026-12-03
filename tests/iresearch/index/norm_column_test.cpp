@@ -81,17 +81,50 @@ void AssertNormReads(const irs::NormColumnReader& col,
   }
 
   std::array<irs::doc_id_t, irs::kPostingBlock> block_docs;
-  std::array<uint32_t, irs::kPostingBlock> block_values;
+  std::array<uint32_t, irs::PostingNorms::extent> block_values;
+  std::vector<irs::byte_type> bit_bytes;
+  const auto bits_of = [&] {
+    const auto origin = block_docs.front() & ~irs::doc_id_t{63};
+    const auto count =
+      static_cast<uint32_t>((block_docs.back() - origin) / 64 + 1);
+    bit_bytes.assign(count * sizeof(uint64_t), 0);
+    for (const auto d : block_docs) {
+      const auto bit = static_cast<uint32_t>(d - origin);
+      bit_bytes[bit / 8] |= static_cast<irs::byte_type>(1U << (bit % 8));
+    }
+    return irs::PostingBits{
+      .words = bit_bytes.data(), .count = count, .origin = origin};
+  };
+  const auto assert_block = [&](uint64_t first) {
+    reader->GetPostingBlock(block_docs, block_values, irs::doc_limits::kInvalid,
+                            {});
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      ASSERT_EQ(block_values[i], expected[block_docs[i]])
+        << "first=" << first << " i=" << i;
+    }
+    block_values.fill(0);
+    reader->GetPostingBlock(block_docs, block_values, irs::doc_limits::kInvalid,
+                            bits_of());
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      ASSERT_EQ(block_values[i], expected[block_docs[i]])
+        << "bits first=" << first << " i=" << i;
+    }
+  };
   for (uint64_t first = 0; first + block_docs.size() <= expected.size();
        first += 100) {
     for (size_t i = 0; i < block_docs.size(); ++i) {
       block_docs[i] = doc(first + i);
     }
-    reader->GetPostingBlock(block_docs, block_values,
-                            irs::doc_limits::kInvalid);
-    for (size_t i = 0; i < block_docs.size(); ++i) {
-      ASSERT_EQ(block_values[i], expected[first + i])
-        << "first=" << first << " i=" << i;
+    assert_block(first);
+  }
+  for (const uint64_t gap : {2, 3, 5}) {
+    for (uint64_t first = 0;
+         first + (block_docs.size() - 1) * gap < expected.size();
+         first += 700) {
+      for (size_t i = 0; i < block_docs.size(); ++i) {
+        block_docs[i] = doc(first + i * gap);
+      }
+      assert_block(first);
     }
   }
 
@@ -119,12 +152,7 @@ void AssertNormReads(const irs::NormColumnReader& col,
       block_docs[i] =
         doc(first + (i < kDense ? i : kDense + (i - kDense) * kStride));
     }
-    reader->GetPostingBlock(block_docs, block_values,
-                            irs::doc_limits::kInvalid);
-    for (size_t i = 0; i < block_docs.size(); ++i) {
-      ASSERT_EQ(block_values[i], expected[block_docs[i]])
-        << "first=" << first << " i=" << i;
-    }
+    assert_block(first);
   }
 
   std::vector<irs::doc_id_t> run_docs(37);

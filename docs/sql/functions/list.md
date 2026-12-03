@@ -53,7 +53,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | [`array_slice(list, begin, end)`](#list_slicelist-begin-end)                                  | Alias for `list_slice`.                                                                                                                                                                                                                                                                                                                    |
 | [`array_slice(list, begin, end, step)`](#list_slicelist-begin-end-step)                       | Alias for `list_slice`.                                                                                                                                                                                                                                                                                                                    |
 | [`array_sort(list[, col1][, col2])`](#list_sortlist-col1-col2)                                | Alias for `list_sort`.                                                                                                                                                                                                                                                                                                                     |
-| [`array_to_string(list, delimiter)`](#array_to_stringlist-delimiter)                          | Concatenates list/array elements using an optional `delimiter`.                                                                                                                                                                                                                                                                            |
+| [`array_to_string(list, delimiter[, null_string])`](#array_to_stringlist-delimiter-null_string) | Concatenates list/array elements using `delimiter`, writing `NULL` elements as `null_string`.                                                                                                                                                                                                                                                                            |
 | [`array_to_string_comma_default(array)`](#array_to_string_comma_defaultarray)                 | Concatenates list/array elements with a comma delimiter.                                                                                                                                                                                                                                                                                   |
 | [`array_transform(list, lambda(x))`](#list_transformlist-lambdax)                             | Alias for `list_transform`.                                                                                                                                                                                                                                                                                                                |
 | [`array_unique(list)`](#list_uniquelist)                                                      | Alias for `list_unique`.                                                                                                                                                                                                                                                                                                                   |
@@ -192,13 +192,15 @@ Prepends `element` to `list`.
 
 <SqlLogicTest id="sql/functions/list/array_push_front" />
 
-#### `array_to_string(list, delimiter)`
+#### `array_to_string(list, delimiter[, null_string])`
 
-Concatenates list/array elements using an optional `delimiter`.
+Concatenates list/array elements using `delimiter`. `NULL` elements are left out, or written as `null_string` when it is given and not `NULL`.
 
 <SqlLogicTest id="sql/functions/list/array_to_string_1" />
 
 <SqlLogicTest id="sql/functions/list/array_to_string_2" />
+
+<SqlLogicTest id="sql/functions/list/array_to_string_3" />
 
 #### `array_to_string_comma_default(array)`
 

@@ -52,16 +52,22 @@ bool SimpleQuery::Next(Step& step) {
     }
     _peel.clear();
     _peeled = 0;
+    const auto command = sdb::pg::BuildCommandTag(*raw, _context);
     _peel.push_back(std::move(raw));
     _context.PreprocessStatements(_peel, nullptr, false);
     if (_peel.empty()) {
-      step = {};
+      step = {.tag = command};
       return true;
     }
+    _tag = _peel.size() == 1 &&
+               _peel.front()->type == duckdb::StatementType::SELECT_STATEMENT
+             ? sdb::pg::BuildCommandTag(*_peel.front(), _context)
+             : command;
     _implicit = _implicit || _peel.size() > 1;
   }
   auto& statement = _peel[_peeled++];
   step.type = statement->type;
+  step.tag = _tag;
   step.ends_raw = _peeled == _peel.size();
   step.last = step.ends_raw && _raw == _parsed.size();
   _connection.SetInTransactionBlock(_implicit ||

@@ -120,8 +120,7 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
   result.reserve(index.parsed_expressions.size());
   for (const bool included : {false, true}) {
     for (size_t i = 0; i < index.parsed_expressions.size(); ++i) {
-      if ((i < index.column_opclasses.size() &&
-           index.column_opclasses[i] == catalog::kIncludedKind) == included) {
+      if (IsIncluded(index, i) == included) {
         result.emplace_back(map(*index.parsed_expressions[i]));
       }
     }
@@ -130,6 +129,13 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
 }
 
 }  // namespace
+
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i) {
+  SDB_ASSERT(i < index.column_opclasses.size() &&
+             i < index.column_opclass_options.size());
+  return index.column_opclasses[i] == catalog::kIncludedKind &&
+         index.column_opclass_options[i];
+}
 
 std::vector<const duckdb::ParsedExpression*> IndexExpressions(
   const duckdb::IndexCatalogEntry& index) {

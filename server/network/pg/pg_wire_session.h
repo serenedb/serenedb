@@ -364,7 +364,7 @@ class PgWireSession
   // Run the leading statements of a command the parser expanded into several
   // (TRUNCATE of several tables, ALTER ... ADD COLUMN ... DEFAULT <volatile>)
   // in the session's implicit block, and plan the last one into the portal for
-  // ExecutePrepared, which reports its one CommandComplete.
+  // ExecutePrepared, which reports the command's one CommandComplete.
   yaclib::Task<> ExecuteCompound(Portal& portal);
   void HandleClose(std::string_view payload);
   // Re-plan a cached statement whose catalog view has moved on (PG's

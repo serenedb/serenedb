@@ -25,6 +25,7 @@
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/prepared_statement.hpp>
 #include <duckdb/main/prepared_statement_data.hpp>
+#include <duckdb/parser/expression/function_expression.hpp>
 #include <duckdb/parser/parsed_data/alter_info.hpp>
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/create_info.hpp>
@@ -33,10 +34,13 @@
 #include <duckdb/parser/parsed_data/drop_info.hpp>
 #include <duckdb/parser/parsed_data/extra_drop_info.hpp>
 #include <duckdb/parser/statement/alter_statement.hpp>
+#include <duckdb/parser/statement/call_statement.hpp>
 #include <duckdb/parser/statement/create_statement.hpp>
 #include <duckdb/parser/statement/delete_statement.hpp>
 #include <duckdb/parser/statement/drop_statement.hpp>
 #include <duckdb/parser/statement/execute_statement.hpp>
+#include <duckdb/parser/statement/multi_statement.hpp>
+#include <duckdb/parser/statement/pragma_statement.hpp>
 #include <duckdb/parser/statement/set_statement.hpp>
 #include <duckdb/parser/statement/transaction_statement.hpp>
 #include <duckdb/parser/statement/vacuum_statement.hpp>
@@ -247,8 +251,22 @@ CommandTag BuildCommandTagImpl(duckdb::StatementType stmt_type,
       return make("SET");
     case StatementType::LOAD_STATEMENT:
       return make("LOAD");
-    case StatementType::CALL_STATEMENT:
-      return make("CALL");
+    case StatementType::CALL_STATEMENT: {
+      const auto& name = unbound->Cast<duckdb::CallStatement>()
+                           .function->Cast<duckdb::FunctionExpression>()
+                           .FunctionName();
+      return make(name == "checkpoint" || name == "force_checkpoint"
+                    ? "CHECKPOINT"
+                    : "CALL");
+    }
+    case StatementType::PRAGMA_STATEMENT:
+      if (unbound->Cast<duckdb::PragmaStatement>().info->name ==
+          "import_database") {
+        return make("IMPORT DATABASE");
+      }
+      return make("PRAGMA");
+    case StatementType::EXPORT_STATEMENT:
+      return make("EXPORT DATABASE");
     case StatementType::CREATE_STATEMENT:
     case StatementType::CREATE_FUNC_STATEMENT: {
       if (unbound) {
@@ -349,6 +367,11 @@ const duckdb::SQLStatement* UnboundStatement(
 
 CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                            duckdb::ClientContext& context) {
+  if (statement.type == duckdb::StatementType::MULTI_STATEMENT) {
+    const auto& multi = statement.Cast<duckdb::MultiStatement>();
+    return BuildCommandTag(*multi.statements[multi.written_statement],
+                           context);
+  }
   return BuildCommandTagImpl(statement.type, &statement, &context);
 }
 

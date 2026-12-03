@@ -88,9 +88,9 @@ using CatalogEpoch = uint64_t;
 //   Empty    -- the empty query string (Execute -> EmptyQueryResponse)
 //   Copy     -- COPY ... FROM STDIN / TO STDOUT, run at Execute
 //   Prepared -- a normal prepared statement
-//   Compound -- one user command the parser expanded into several statements,
-//               prepared + run in sequence at Execute (a later sub-statement
-//               binds against the catalog the previous one left)
+//   Compound -- one user command the parser expanded into other statements,
+//               possibly none, prepared + run in sequence at Execute (a later
+//               sub-statement binds against the catalog the previous one left)
 class Statement {
  public:
   enum class Kind : uint8_t {
@@ -220,21 +220,25 @@ class Statement {
            (absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
             plan.GetNames() == _described_names);
   }
-  // One user command the parser expanded into several statements (ALTER TABLE
-  // ADD COLUMN ... DEFAULT <volatile> -> [ADD; UPDATE; SET DEFAULT]). The body
+  // One user command the parser expanded into other statements (ALTER TABLE
+  // ADD COLUMN ... DEFAULT <volatile> -> [ADD; SET DEFAULT; UPDATE]). The body
   // is kept UNPREPARED: a later sub-statement binds against the catalog an
   // earlier one leaves (the backfill UPDATE references the column the ADD
   // COLUMN adds), so preparing it before the ADD COLUMN runs fails. Each is
   // prepared and run in turn at Execute (ExecuteCompound). Bind/Describe see no
   // params and no rows (the expansion's last sub-statement is DDL/DML, never a
-  // result set); Execute reports that last one's single CommandComplete. (A
-  // PIVOT's leading temp DDL is run + stripped at Parse, so a PIVOT reduces to
-  // a plain Prepared.)
+  // result set); Execute reports one CommandComplete, with the command's own
+  // tag, not the last sub-statement's. (A PIVOT's leading temp DDL is run +
+  // stripped at Parse, so a PIVOT reduces to a plain Prepared.)
   void SetCompound(
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body) {
+    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body,
+    sdb::pg::CommandTag tag) {
     _statements = std::move(body);
+    _tag = tag;
     _kind = Kind::Compound;
   }
+
+  const sdb::pg::CommandTag& CompoundTag() const { return _tag; }
 
   // The unprepared expanded body, prepared statement-by-statement at each
   // Execute.
@@ -268,6 +272,7 @@ class Statement {
   duckdb::vector<duckdb::LogicalType> _described_types;
   duckdb::vector<duckdb::Identifier> _described_names;
   duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _statements;
+  sdb::pg::CommandTag _tag;
 };
 
 using StatementPtr = std::shared_ptr<Statement>;

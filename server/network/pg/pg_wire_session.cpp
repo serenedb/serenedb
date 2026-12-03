@@ -34,6 +34,7 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/main/client_data.hpp>
 #include <duckdb/main/database_manager.hpp>
+#include <duckdb/main/parse_iterator.hpp>
 #include <duckdb/parser/parsed_data/create_table_info.hpp>
 #include <duckdb/parser/statement/create_statement.hpp>
 #include <duckdb/parser/statement/drop_statement.hpp>
@@ -1310,7 +1311,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   }
   for (SimpleQuery::Step step; simple.Next(step);) {
     if (!step.statement) {
-      WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
+      WriteCommandComplete(this->_send, step.tag, 0);
       continue;
     }
     auto& statement = step.statement;
@@ -1321,7 +1322,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
     const bool deallocates = DeallocatesPreparedStatements(*statement);
     const auto tag = _txn_state->StatusByte() == 'E' && IsCommit(*statement)
                        ? sdb::pg::CommandTag{"ROLLBACK", step.type}
-                       : sdb::pg::BuildCommandTag(*statement, *_conn->context);
+                       : step.tag;
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
     ClosingPending pending;
@@ -1873,19 +1874,25 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   // before the CopyData feeder is live -- so the unbound statement is stashed
   // and bound at Execute via RunCopyFromStdin. Everything else binds the
   // already-parsed statement now, so the common path parses once.
-  duckdb::vector<duckdb::idx_t> raw_statement_ends;
-  auto extracted = _conn->ExtractStatements(query, &raw_statement_ends,
-                                            /*wrap_multi=*/false);
-  if (raw_statement_ends.size() > 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("cannot insert multiple commands into a prepared statement"));
-  }
-  // In an aborted transaction block PG rejects every command except
-  // COMMIT/ROLLBACK -- before emitting ParseComplete and without defining the
-  // statement name. An empty query string runs nothing, so it stays allowed.
-  if (!extracted.empty() && !_txn_state->GuardNotAborted(*extracted[0])) {
-    ThrowAbortedTransaction();
+  duckdb::ParseIterator parser{*_conn->context, query};
+  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> extracted;
+  sdb::pg::CommandTag tag;
+  const bool written = parser.Peek();
+  if (written) {
+    extracted.push_back(parser.GetStatement());
+    if (parser.Peek()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("cannot insert multiple commands into a prepared statement"));
+    }
+    // In an aborted transaction block PG rejects every command except
+    // COMMIT/ROLLBACK -- before emitting ParseComplete and without defining the
+    // statement name. An empty query string runs nothing, so it stays allowed.
+    if (!_txn_state->GuardNotAborted(*extracted[0])) {
+      ThrowAbortedTransaction();
+    }
+    tag = sdb::pg::BuildCommandTag(*extracted[0], *_conn->context);
+    _conn->context->PreprocessStatements(extracted, nullptr, false);
   }
   // Named statements are stored only after a successful parse: a syntax error
   // must win over "already exists" and must not define the name.
@@ -1901,9 +1908,13 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   }
   Statement& statement = **slot;
   if (extracted.empty()) {
-    // Empty query string is legal: Execute replies EmptyQueryResponse.
     RegisterUnprepared(statement, statement_name, query, extracted);
-    statement.MakeEmpty();
+    if (written) {
+      statement.SetCompound({}, tag);
+    } else {
+      // Empty query string is legal: Execute replies EmptyQueryResponse.
+      statement.MakeEmpty();
+    }
     WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
     return;
   }
@@ -1935,7 +1946,10 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     }
     extracted.erase(extracted.begin());
   }
-  if (extracted.size() == 1) {
+  if (extracted.size() == 1 &&
+      (extracted[0]->type == duckdb::StatementType::SELECT_STATEMENT ||
+       sdb::pg::BuildCommandTag(*extracted[0], *_conn->context).tag ==
+         tag.tag)) {
     // The temp-DDL scaffolding above ran full query lifecycles whose statement
     // end released the Parse-time snapshot.
     _connection_ctx->RefreshCatalogEpoch();
@@ -1979,7 +1993,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     // column ... not found". They are prepared and run in sequence at Execute,
     // inside the session's implicit block (ExecuteCompound).
     RegisterUnprepared(statement, statement_name, query, extracted);
-    statement.SetCompound(std::move(extracted));
+    statement.SetCompound(std::move(extracted), tag);
   }
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
 }
@@ -2442,6 +2456,11 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
       // emitting the single CommandComplete and honoring max_rows.
       if (portal.exec.state == PortalState::Unstarted) {
         portal.stmt->CountExecution(true);
+        if (portal.stmt->GetCompound().empty()) {
+          portal.exec.state = PortalState::Done;
+          WriteCommandComplete(this->_send, portal.stmt->CompoundTag(), 0);
+          co_return {};
+        }
         co_await ExecuteCompound(portal);
       }
       co_await ExecutePrepared(portal, max_rows);
@@ -2523,6 +2542,8 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
           sdb::pg::CommandTag{"ROLLBACK",
                               duckdb::StatementType::TRANSACTION_STATEMENT},
           *result, return_type);
+      } else if (portal.stmt->GetKind() == Statement::Kind::Compound) {
+        WriteCommandTag(portal.stmt->CompoundTag(), *result, return_type);
       } else {
         WriteCommandTag(prepared, *result, return_type);
       }
@@ -2599,8 +2620,8 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // One user command the parser expanded into several statements (ALTER TABLE
-  // ADD COLUMN ... DEFAULT <volatile> -> [ADD COLUMN; UPDATE backfill; SET
-  // DEFAULT]). Prepare and run each leading sub-statement in turn -- NOT at
+  // ADD COLUMN ... DEFAULT <volatile> -> [ADD COLUMN; SET DEFAULT; UPDATE
+  // backfill]). Prepare and run each leading sub-statement in turn -- NOT at
   // Parse -- because a later one binds against the catalog the previous left:
   // the backfill UPDATE references the column the ADD COLUMN just added, so
   // preparing it before the ADD ran fails "Referenced update column ... not
@@ -2609,7 +2630,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // DDL -> catalog refresh lets the backfill bind the new column); a leading
   // user BEGIN already owns the block, so Arm() is a no-op. The last
   // sub-statement is prepared here too (catalog now final) and installed for
-  // ExecutePrepared, which emits the one CommandComplete.
+  // ExecutePrepared, which emits the command's one CommandComplete.
   _txn_state->Arm();
   const auto& body = portal.stmt->GetCompound();
   duckdb::vector<duckdb::Value> no_params;

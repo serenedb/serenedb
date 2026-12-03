@@ -1,0 +1,117 @@
+control substitution on
+
+statement ok
+CREATE TABLE iebo_events (id INTEGER PRIMARY KEY, body VARCHAR, span INTERVAL);
+
+statement ok
+INSERT INTO iebo_events VALUES (1, 'alpha', INTERVAL '1 day'), (2, 'beta', INTERVAL '2 days');
+
+statement ok
+CREATE INDEX iebo_plain_idx ON iebo_events (id, span);
+
+statement ok
+CREATE INDEX iebo_inc_idx ON iebo_events USING inverted (id) INCLUDE (body);
+
+statement ok
+CREATE INDEX iebo_expr_idx ON iebo_events USING inverted (id, (lower(body)) included ());
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'iebo_events' ORDER BY indexname;
+----
+indexname	indexdef
+iebo_events_pkey	CREATE UNIQUE INDEX iebo_events_pkey ON public.iebo_events USING inverted (id)
+iebo_expr_idx	CREATE INDEX iebo_expr_idx ON public.iebo_events USING inverted (id, lower(body) included ())
+iebo_inc_idx	CREATE INDEX iebo_inc_idx ON public.iebo_events USING inverted (id) INCLUDE (body)
+iebo_plain_idx	CREATE INDEX iebo_plain_idx ON public.iebo_events USING inverted (id, span plain ())
+
+query
+SELECT rtrim(replace(regexp_replace(sql, ' WITH \(.*$', ''), current_database() || '.', ''), ';') AS sql FROM sdb_indexes() WHERE database_name = current_database() ORDER BY index_name;
+----
+sql
+CREATE INDEX iebo_expr_idx ON public.iebo_events USING inverted (id, (lower(body)) included ())
+CREATE INDEX iebo_inc_idx ON public.iebo_events USING inverted (id, body included ())
+CREATE INDEX iebo_plain_idx ON public.iebo_events USING inverted (id, span plain ())
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/iebo_export';
+
+statement ok
+DROP DATABASE IF EXISTS iebo_target;
+
+statement ok
+CREATE DATABASE iebo_target;
+
+statement ok
+USE iebo_target;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/iebo_export';
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'iebo_events' ORDER BY indexname;
+----
+indexname	indexdef
+iebo_events_pkey	CREATE UNIQUE INDEX iebo_events_pkey ON public.iebo_events USING inverted (id)
+iebo_expr_idx	CREATE INDEX iebo_expr_idx ON public.iebo_events USING inverted (id, lower(body) included ())
+iebo_inc_idx	CREATE INDEX iebo_inc_idx ON public.iebo_events USING inverted (id) INCLUDE (body)
+iebo_plain_idx	CREATE INDEX iebo_plain_idx ON public.iebo_events USING inverted (id, span plain ())
+
+query
+SELECT id, span FROM iebo_plain_idx WHERE id = 2;
+----
+id	span
+2	2 days
+
+query
+SELECT id, body FROM iebo_inc_idx WHERE id = 1;
+----
+id	body
+1	alpha
+
+query
+SELECT id, lower(body) AS l FROM iebo_expr_idx WHERE id = 2;
+----
+id	l
+2	beta
+
+statement ok
+DROP INDEX iebo_plain_idx;
+
+statement ok
+CREATE INDEX iebo_plain_idx ON public.iebo_events USING inverted (id, span plain ());
+
+statement ok
+DROP INDEX iebo_expr_idx;
+
+statement ok
+CREATE INDEX iebo_expr_idx ON public.iebo_events USING inverted (id, lower(body) included ());
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'iebo_events' ORDER BY indexname;
+----
+indexname	indexdef
+iebo_events_pkey	CREATE UNIQUE INDEX iebo_events_pkey ON public.iebo_events USING inverted (id)
+iebo_expr_idx	CREATE INDEX iebo_expr_idx ON public.iebo_events USING inverted (id, lower(body) included ())
+iebo_inc_idx	CREATE INDEX iebo_inc_idx ON public.iebo_events USING inverted (id) INCLUDE (body)
+iebo_plain_idx	CREATE INDEX iebo_plain_idx ON public.iebo_events USING inverted (id, span plain ())
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP DATABASE iebo_target;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY included AS keyword();
+
+statement ok
+CREATE TABLE iebo_words (id INTEGER PRIMARY KEY, body VARCHAR, note VARCHAR);
+
+statement ok
+CREATE INDEX iebo_words_idx ON iebo_words USING inverted (id, body included) INCLUDE (note included (compression = 'zstd'));
+
+query
+SELECT pg_get_indexdef(i.indexrelid) AS def, i.indnatts, i.indnkeyatts FROM pg_index i WHERE i.indexrelid = 'iebo_words_idx'::regclass;
+----
+def	indnatts	indnkeyatts
+CREATE INDEX iebo_words_idx ON public.iebo_words USING inverted (id, body included) INCLUDE (note included (compression=zstd))	3	2

@@ -110,6 +110,8 @@ inline auto KeyIndexes(const duckdb::TableCatalogEntry& table) {
            });
 }
 
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i);
+
 std::vector<const duckdb::ParsedExpression*> IndexExpressions(
   const duckdb::IndexCatalogEntry& index);
 

@@ -156,8 +156,9 @@ class StepRecorder {
     irs::MergeStages stages{plan, plan.Threads()};
     while (const auto unit = stages.Pick()) {
       stages.Start(*unit);
-      const auto item = unit->prep ? plan.StartPrepUnit(unit->unit)
-                                   : plan.StartUnit(unit->unit);
+      const auto item = unit->stage == irs::MergeStage::Prep
+                          ? plan.StartPrepUnit(unit->unit)
+                          : plan.StartUnit(unit->unit);
       for (bool more = true; more;) {
         _step = static_cast<int64_t>(_units.size());
         _units.push_back(*unit);
@@ -323,7 +324,7 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   const MergeSession session{threads};
   ASSERT_TRUE(
     plan.Prepare(duckdb::TaskScheduler::QueryThreads(session.Context())));
-  ASSERT_FALSE(plan.Planned());
+  ASSERT_EQ(irs::MergeStage::Prep, plan.Stage());
   const ShuffledUnits shuffle{shuffled};
   ASSERT_TRUE(irs::ExecuteMerge(session.Context(), plan));
   const auto parts = TermParts(plan);
@@ -792,8 +793,9 @@ TEST_F(TermSplitTest, ParkedTasksWakeWhenTheUnitRunningAloneFails) {
   ASSERT_LT(1, plan.Threads());
   ASSERT_TRUE(recorder.Drive(plan));
   const auto alone = recorder.CallsOf([&](irs::StageUnit unit) {
-    return unit.prep ? plan.PrepUnits()[unit.unit].group == irs::kPlanGroup
-                     : plan.Units()[unit.unit].kind == MergeUnitKind::Index;
+    return unit.stage == irs::MergeStage::Prep
+             ? plan.PrepUnits()[unit.unit].group == irs::kPlanGroup
+             : plan.Units()[unit.unit].kind == MergeUnitKind::Index;
   });
   ASSERT_EQ(3, alone.size());
   ASSERT_FALSE(TermParts(plan).empty());

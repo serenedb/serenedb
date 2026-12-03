@@ -79,7 +79,7 @@ bool RunPrep(irs::MergePlan& plan) {
     }
     work.Finish(*unit);
   }
-  return work.Done() && plan.Planned();
+  return work.Done() && plan.Stage() == irs::MergeStage::Work;
 }
 
 bool PreparePlan(irs::MergePlan& plan, size_t threads) {

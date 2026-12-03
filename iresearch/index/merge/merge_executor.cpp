@@ -49,8 +49,17 @@ bool Shuffled() {
   return false;
 }
 
-std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit) {
-  return unit.prep ? plan.StartPrepUnit(unit.unit) : plan.StartUnit(unit.unit);
+std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
+                                              size_t threads) {
+  switch (unit.stage) {
+    case MergeStage::Setup:
+      return plan.StartSetupUnit(threads);
+    case MergeStage::Prep:
+      return plan.StartPrepUnit(unit.unit);
+    case MergeStage::Work:
+      return plan.StartUnit(unit.unit);
+  }
+  SDB_UNREACHABLE();
 }
 
 struct StatementRun {
@@ -189,7 +198,7 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
     FinishUnit(global, local.unit, local.memory, false);
   };
   if (!local.item) {
-    local.item = StartStageUnit(_run.plan, local.unit);
+    local.item = StartStageUnit(_run.plan, local.unit, global.threads);
   }
   const bool more = local.item->Step();
   std::move(failed).Cancel();
@@ -242,7 +251,10 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
 bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
   SDB_IF_FAILURE("irs::ExecuteMerge") { return false; }
-  const auto threads = plan.Threads();
+  const auto threads =
+    plan.Stage() == MergeStage::Setup
+      ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
+      : plan.Threads();
   StatementRun run{plan, threads};
   auto root = duckdb::make_uniq<LogicalMergeWork>(run, threads);
   root->ResolveOperatorTypes();
@@ -277,8 +289,7 @@ WrittenSegment MergeSegments(duckdb::ClientContext& context,
       *profile = plan.Profile();
     }
   };
-  if (!plan.Prepare(duckdb::TaskScheduler::QueryThreads(context)) ||
-      !ExecuteMerge(context, plan)) {
+  if (!ExecuteMerge(context, plan)) {
     return {};
   }
   WrittenSegment written{

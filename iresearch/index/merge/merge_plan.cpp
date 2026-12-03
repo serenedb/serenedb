@@ -732,8 +732,22 @@ bool MergePlan::WriteIndex() {
 }
 
 bool MergePlan::Prepare(size_t threads) {
+  const auto setup = StartSetupUnit(threads);
+  while (setup->Step()) {
+  }
+  return !setup->Failed();
+}
+
+std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
+  SDB_ASSERT(_stage == MergeStage::Setup);
   _threads = std::max<size_t>(threads, 1);
-  MergeStepClock clock{_profile};
+  const auto make = [&](std::unique_ptr<MergeItem> steps,
+                        absl::AnyInvocable<bool()> finish) {
+    return std::make_unique<MergeUnitItem>(_profile, MergeStep::Prepare,
+                                           _progress, std::move(steps),
+                                           std::move(finish));
+  };
+  const auto refused = [] { return false; };
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {
     live_docs += input.reader->LiveDocs();
@@ -742,19 +756,30 @@ bool MergePlan::Prepare(size_t threads) {
     SDB_ERROR(IRESEARCH, "Refusing to merge ", _doc_map.size(),
               " segments: their ", live_docs,
               " live documents exceed the segment limit of ", kMergeDocsMax);
-    return false;
+    return make(nullptr, refused);
   }
   if (_key_order && _doc_map.size() > kSortedMergeInputsMax) {
     SDB_ERROR(IRESEARCH, "Refusing to merge ", _doc_map.size(),
               " segments in key order: a sorted merge takes at most ",
               kSortedMergeInputsMax);
-    return false;
+    return make(nullptr, refused);
   }
+  std::unique_ptr<MergeItem> inputs;
+  if (!_doc_map.empty()) {
+    inputs = std::make_unique<FunctionItem>([this, input = size_t{0}] mutable {
+      ComputeFieldMeta(_field_meta_map, _index_features,
+                       *_doc_map[input].reader, _field_options);
+      return ++input != _doc_map.size();
+    });
+  }
+  return make(std::move(inputs), [this, live_docs] {
+    FinishSetup(live_docs);
+    return true;
+  });
+}
+
+void MergePlan::FinishSetup(uint64_t live_docs) {
   _docs = static_cast<doc_id_t>(live_docs);
-  for (const auto& input : _doc_map) {
-    ComputeFieldMeta(_field_meta_map, _index_features, *input.reader,
-                     _field_options);
-  }
   _sources.reserve(_doc_map.size());
   for (const auto& input : _doc_map) {
     _sources.push_back(MergeSource{
@@ -765,8 +790,7 @@ bool MergePlan::Prepare(size_t threads) {
     });
   }
   PlanPrep(live_docs);
-  clock.Lap(MergeStep::Prepare);
-  return _progress();
+  _stage = MergeStage::Prep;
 }
 
 uint32_t MergePlan::AddPrepGroup(PrepGroup group) {
@@ -979,7 +1003,7 @@ bool MergePlan::Plan() {
     }
   }
   PlanUnits(merged_norms);
-  _planned = true;
+  _stage = MergeStage::Work;
   return true;
 }
 

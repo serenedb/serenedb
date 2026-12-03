@@ -362,10 +362,16 @@ void PrepWork::Finish(size_t unit) {
 
 MergeStages::MergeStages(const MergePlan& plan, size_t threads, bool shuffled)
   : _plan{plan}, _threads{threads}, _shuffled{shuffled} {
-  if (plan.Planned()) {
-    _work.emplace(plan.Units(), plan.Ivf(), threads, shuffled);
-  } else {
-    _prep.emplace(plan.PrepUnits(), shuffled);
+  switch (plan.Stage()) {
+    case MergeStage::Setup:
+      _setup = true;
+      return;
+    case MergeStage::Prep:
+      _prep.emplace(plan.PrepUnits(), shuffled);
+      return;
+    case MergeStage::Work:
+      _work.emplace(plan.Units(), plan.Ivf(), threads, shuffled);
+      return;
   }
 }
 
@@ -377,31 +383,66 @@ std::optional<StageUnit> MergeStages::Pick(MergeFits fits) const {
     }
     return std::nullopt;
   }
-  if (const auto unit = _prep->Pick([&](size_t unit) {
-        return fits(_plan.PrepUnits()[unit].memory);
-      })) {
-    return StageUnit{.prep = true, .unit = *unit};
+  if (_prep) {
+    if (const auto unit = _prep->Pick([&](size_t unit) {
+          return fits(_plan.PrepUnits()[unit].memory);
+        })) {
+      return StageUnit{.stage = MergeStage::Prep, .unit = *unit};
+    }
+    return std::nullopt;
+  }
+  if (_setup && !_setup_running) {
+    return StageUnit{.stage = MergeStage::Setup};
   }
   return std::nullopt;
 }
 
 void MergeStages::Start(StageUnit unit) {
-  if (unit.prep) {
-    _prep->Start(unit.unit);
-  } else {
-    _work->Start(unit.unit);
+  switch (unit.stage) {
+    case MergeStage::Setup:
+      SDB_ASSERT(_setup && !_setup_running);
+      _setup_running = true;
+      return;
+    case MergeStage::Prep:
+      _prep->Start(unit.unit);
+      return;
+    case MergeStage::Work:
+      _work->Start(unit.unit);
+      return;
   }
 }
 
 void MergeStages::Finish(StageUnit unit) {
-  if (!unit.prep) {
-    _work->Finish(unit.unit);
-    return;
+  switch (unit.stage) {
+    case MergeStage::Setup:
+      _setup = false;
+      _setup_running = false;
+      if (_plan.Stage() == MergeStage::Prep) {
+        _prep.emplace(_plan.PrepUnits(), _shuffled);
+      }
+      return;
+    case MergeStage::Prep:
+      _prep->Finish(unit.unit);
+      if (_prep->Done() && _plan.Stage() == MergeStage::Work) {
+        _work.emplace(_plan.Units(), _plan.Ivf(), _threads, _shuffled);
+      }
+      return;
+    case MergeStage::Work:
+      _work->Finish(unit.unit);
+      return;
   }
-  _prep->Finish(unit.unit);
-  if (_prep->Done() && _plan.Planned()) {
-    _work.emplace(_plan.Units(), _plan.Ivf(), _threads, _shuffled);
+}
+
+uint64_t MergeStages::Memory(StageUnit unit) const noexcept {
+  switch (unit.stage) {
+    case MergeStage::Setup:
+      return 0;
+    case MergeStage::Prep:
+      return _plan.PrepUnits()[unit.unit].memory;
+    case MergeStage::Work:
+      return _plan.UnitMemory(unit.unit);
   }
+  SDB_UNREACHABLE();
 }
 
 }  // namespace irs

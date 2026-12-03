@@ -85,6 +85,12 @@ struct MergeUnit {
 
 inline constexpr uint32_t kPlanGroup = std::numeric_limits<uint32_t>::max();
 
+enum class MergeStage : uint8_t {
+  Setup,
+  Prep,
+  Work,
+};
+
 struct PrepUnit {
   uint32_t group = 0;
   uint32_t phase = 0;
@@ -152,11 +158,13 @@ class MergePlan {
 
   bool Prepare(size_t threads);
 
+  std::unique_ptr<MergeUnitItem> StartSetupUnit(size_t threads);
+
+  MergeStage Stage() const noexcept { return _stage; }
+
   std::span<const PrepUnit> PrepUnits() const noexcept { return _prep_units; }
 
   std::unique_ptr<MergeUnitItem> StartPrepUnit(size_t unit);
-
-  bool Planned() const noexcept { return _planned; }
 
   std::span<const MergeUnit> Units() const noexcept { return _units; }
 
@@ -226,6 +234,8 @@ class MergePlan {
                                   : MergedDocOrder::Interleaved;
   }
 
+  void FinishSetup(uint64_t live_docs);
+
   uint32_t AddPrepGroup(PrepGroup group);
 
   void AddPrepUnits(uint32_t group, uint32_t phase, uint32_t count,
@@ -292,7 +302,7 @@ class MergePlan {
   std::vector<field_id> _norm_fields;
   std::vector<LiveNormStats> _norm_stats;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
-  bool _planned = false;
+  MergeStage _stage = MergeStage::Setup;
   std::vector<MergeUnit> _units;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::optional<IndexWriter> _idx;

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <duckdb/common/fault_points.hpp>
+#include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
@@ -105,18 +106,25 @@ class MergeExecutorTest : public ::testing::Test {
     }
   }
 
+  std::unique_ptr<irs::MergePlan> MakeUnprepared(
+    const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
+    const irs::MergeProgress& progress) {
+    _id = irs::NextSegmentId(out.SegmentIds());
+    _tracker = &out.Tracker(irs::FileName(_id));
+    _options = {.field_options = &field_options};
+    return std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
+                                            _doc_map, _options, progress);
+  }
+
   std::unique_ptr<irs::MergePlan> MakePlan(
     const tests::IndexDir& out, const irs::IndexFieldOptions& field_options,
     size_t threads = 1, const irs::MergeProgress& progress = {},
     bool planned = true) {
-    _id = irs::NextSegmentId(out.SegmentIds());
-    _tracker = &out.Tracker(irs::FileName(_id));
-    _options = {.field_options = &field_options};
-    auto plan = std::make_unique<irs::MergePlan>(out.Directory(), *_tracker,
-                                                 _doc_map, _options, progress);
+    auto plan = MakeUnprepared(out, field_options, progress);
     EXPECT_TRUE(planned ? PreparePlan(*plan, threads)
                         : plan->Prepare(threads));
-    EXPECT_EQ(planned, plan->Planned());
+    EXPECT_EQ(planned ? irs::MergeStage::Work : irs::MergeStage::Prep,
+              plan->Stage());
     return plan;
   }
 
@@ -370,6 +378,40 @@ TEST_F(MergeExecutorTest, StoppedMergeFails) {
     [&] { return !executing.load() || calls.fetch_add(1) < 3; }, false);
   executing = true;
   EXPECT_FALSE(ExecutePlan(*plan));
+}
+
+TEST_F(MergeExecutorTest, SetupRunsInTheStatementOneInputPerStep) {
+  const auto out = MemoryDir();
+  std::atomic<const irs::MergePlan*> merging{nullptr};
+  std::atomic<size_t> setup_steps{0};
+  const auto plan = MakeUnprepared(out, _plain, [&] {
+    if (merging.load()->Stage() == irs::MergeStage::Setup) {
+      setup_steps.fetch_add(1);
+    }
+    return true;
+  });
+  merging = plan.get();
+  const MergeSession session{4};
+  ASSERT_TRUE(irs::ExecuteMerge(session.Context(), *plan));
+  EXPECT_EQ(_inputs.size(), setup_steps.load());
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(session.Context()),
+            plan->Threads());
+  EXPECT_EQ("", MergedDifference(out, *plan));
+}
+
+TEST_F(MergeExecutorTest, ASetupStoppedBetweenInputsPlansNothing) {
+  for (size_t stop_at = 1; stop_at <= _inputs.size(); ++stop_at) {
+    SCOPED_TRACE(stop_at);
+    ResetDocMap();
+    const auto out = MemoryDir();
+    std::atomic<size_t> calls{0};
+    const auto plan = MakeUnprepared(
+      out, _plain, [&] { return calls.fetch_add(1) + 1 < stop_at; });
+    const MergeSession session{1};
+    EXPECT_FALSE(irs::ExecuteMerge(session.Context(), *plan));
+    EXPECT_EQ(stop_at, calls.load());
+    EXPECT_EQ(irs::MergeStage::Setup, plan->Stage());
+  }
 }
 
 TEST_F(MergeExecutorTest, FailedMergeReleasesItsInputs) {

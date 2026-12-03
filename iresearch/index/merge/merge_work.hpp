@@ -140,7 +140,7 @@ class PrepWork {
 };
 
 struct StageUnit {
-  bool prep = false;
+  MergeStage stage = MergeStage::Work;
   size_t unit = 0;
 };
 
@@ -152,20 +152,20 @@ class MergeStages {
   void Start(StageUnit unit);
   void Finish(StageUnit unit);
 
-  uint64_t Memory(StageUnit unit) const noexcept {
-    return unit.prep ? _plan.PrepUnits()[unit.unit].memory
-                     : _plan.UnitMemory(unit.unit);
-  }
+  uint64_t Memory(StageUnit unit) const noexcept;
 
   bool Done() const noexcept { return _work && _work->Done(); }
   bool Running() const noexcept {
-    return (_prep && _prep->Running()) || (_work && _work->Running());
+    return _setup_running || (_prep && _prep->Running()) ||
+           (_work && _work->Running());
   }
 
  private:
   const MergePlan& _plan;
   size_t _threads;
   bool _shuffled;
+  bool _setup = false;
+  bool _setup_running = false;
   std::optional<PrepWork> _prep;
   std::optional<MergeWork> _work;
 };

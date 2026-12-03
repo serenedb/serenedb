@@ -1243,6 +1243,12 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, many, spec);
   EXPECT_FALSE(PreparePlan(plan, 1));
+  const auto merged = MemoryDir();
+  bool flushed = true;
+  EXPECT_EQ(nullptr, SortedMerge(merged, many, &spec, DEFAULT_ROW_GROUP_SIZE,
+                                 PlainColumns, flushed, 4));
+  EXPECT_FALSE(flushed);
+  EXPECT_TRUE(merged.Files().empty());
 }
 
 uint64_t RunWithin(irs::MergePlan& plan, uint64_t reservation,

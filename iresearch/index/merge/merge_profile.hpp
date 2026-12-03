@@ -22,7 +22,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
@@ -82,25 +81,6 @@ class MergeProfile {
  private:
   std::array<std::atomic<uint64_t>, kMergeStepCount> _nanos{};
   std::atomic<uint64_t> _wall{0};
-};
-
-class MergeStepClock {
- public:
-  explicit MergeStepClock(MergeProfile& profile) noexcept
-    : _profile{profile}, _last{std::chrono::steady_clock::now()} {}
-
-  void Lap(MergeStep step) noexcept {
-    const auto now = std::chrono::steady_clock::now();
-    _profile.Add(
-      step, static_cast<uint64_t>(
-              std::chrono::duration_cast<std::chrono::nanoseconds>(now - _last)
-                .count()));
-    _last = now;
-  }
-
- private:
-  MergeProfile& _profile;
-  std::chrono::steady_clock::time_point _last;
 };
 
 }  // namespace irs

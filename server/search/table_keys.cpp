@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <bitset>
 #include <duckdb/common/vector_size.hpp>
 #include <duckdb/parser/constraints/foreign_key_constraint.hpp>
@@ -310,16 +309,16 @@ std::vector<irs::field_id> ConflictArbiters(
   const catalog::SearchTableEntry& table,
   std::span<const connector::ColumnId> target,
   duckdb::CatalogTransaction transaction) {
-  const auto column_set = [](std::span<const connector::ColumnId> columns) {
-    std::vector<connector::ColumnId> set{columns.begin(), columns.end()};
-    absl::c_sort(set);
-    set.erase(std::ranges::unique(set).begin(), set.end());
-    return set;
+  const auto within = [](std::span<const connector::ColumnId> columns,
+                         std::span<const connector::ColumnId> of) {
+    return absl::c_all_of(columns, [&](connector::ColumnId column) {
+      return absl::c_linear_search(of, column);
+    });
   };
-  const auto target_set = column_set(target);
   const auto arbitrates = [&](const catalog::ConstraintKey& key) {
     return target.empty() ||
-           (key.expressions.empty() && column_set(key.columns) == target_set);
+           (key.expressions.empty() && within(key.columns, target) &&
+            within(target, key.columns));
   };
   std::vector<irs::field_id> arbiters;
   const auto& specs = table.KeySpecs();

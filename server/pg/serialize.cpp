@@ -801,6 +801,7 @@ struct ByteaBinCore {
 struct BoolTextCore {
   using Value = bool;
   static constexpr uint32_t kMaxBytes = 1;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     *dst = v ? 't' : 'f';
     return 1;
@@ -810,6 +811,7 @@ struct BoolTextCore {
 struct BoolBinCore {
   using Value = bool;
   static constexpr uint32_t kMaxBytes = 1;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     *reinterpret_cast<bool*>(dst) = v;
     return 1;
@@ -820,6 +822,7 @@ template<typename Read, typename Wire = Read>
 struct IntBinCore {
   using Value = Read;
   static constexpr uint32_t kMaxBytes = sizeof(Wire);
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     absl::big_endian::Store(dst, static_cast<Wire>(v));
     return sizeof(Wire);
@@ -833,6 +836,16 @@ struct IntTextCore {
   using WithArch = IntTextCore<Read, Other>;
   static constexpr uint32_t kMaxBytes = kIntStrMaxLen;
   static constexpr absl::CharSet kCopyDelims{std::is_signed_v<Read> ? "-" : ""};
+  IRS_FORCE_INLINE static size_t Size(Value v) {
+    if constexpr (std::is_signed_v<Read>) {
+      const bool negative = v < 0;
+      const auto magnitude =
+        negative ? 0 - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
+      return negative + duckdb::NumberText::Digits(magnitude);
+    } else {
+      return duckdb::NumberText::Digits(static_cast<uint64_t>(v));
+    }
+  }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     char* buf = reinterpret_cast<char*>(dst);
     if constexpr (std::is_signed_v<Read>) {
@@ -902,6 +915,7 @@ template<typename T>
 struct FloatBinCore {
   using Value = T;
   static constexpr uint32_t kMaxBytes = sizeof(T);
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     absl::big_endian::Store(dst, v);
     return sizeof(T);
@@ -1506,6 +1520,7 @@ struct IntervalBinCore {
 struct UuidTextCore {
   using Value = duckdb::hugeint_t;
   static constexpr uint32_t kMaxBytes = 36;  // 8-4-4-4-12
+  static constexpr bool kFixed = true;
   static constexpr absl::CharSet kCopyDelims{"-"};
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
     duckdb::BaseUUID::ToString(uuid, reinterpret_cast<char*>(dst));
@@ -1516,6 +1531,7 @@ struct UuidTextCore {
 struct UuidBinCore {
   using Value = duckdb::hugeint_t;
   static constexpr uint32_t kMaxBytes = 16;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
     // Binary format: flip top bit back to get original UUID bytes
     const uint64_t high =
@@ -2897,6 +2913,42 @@ IRS_FORCE_INLINE void WriteSizedColumn(SerializationContext& ctx, const RUVF& v,
   }
 }
 
+template<typename C>
+concept ExactCore =
+  ValueCore<C> &&
+  (requires(typename C::Value v) { C::Size(v); } || requires { C::kFixed; });
+
+template<typename Core>
+IRS_FORCE_INLINE size_t ExactSize(const typename Core::Value& value) {
+  if constexpr (requires { Core::kFixed; }) {
+    return Core::kMaxBytes;
+  } else {
+    return Core::Size(value);
+  }
+}
+
+template<Framing F, typename Core>
+void ExactSizedColumn(const SerializationContext& ctx, const RUVF& v,
+                      duckdb::idx_t begin, duckdb::idx_t end, size_t* sizes) {
+  const auto& unified = v.unified;
+  const auto* data =
+    duckdb::UnifiedVectorFormat::GetDataUnsafe<typename Core::Value>(unified);
+  constexpr size_t kPrefix = F == Framing::BinaryField ? 4 : 0;
+  const auto null_size = NullBound<F>(ctx);
+  if (unified.validity.AllValid()) {
+    for (auto row = begin; row < end; ++row, ++sizes) {
+      *sizes += kPrefix + ExactSize<Core>(data[unified.sel->get_index(row)]);
+    }
+    return;
+  }
+  for (auto row = begin; row < end; ++row, ++sizes) {
+    const auto idx = unified.sel->get_index(row);
+    *sizes += unified.validity.RowIsValid(idx)
+                ? kPrefix + ExactSize<Core>(data[idx])
+                : null_size;
+  }
+}
+
 #if defined(__x86_64__)
 template<Framing F, typename Core>
 DUCKDB_IFMA_TARGET void WriteSizedColumnIfma(SerializationContext& ctx,
@@ -2908,7 +2960,7 @@ DUCKDB_IFMA_TARGET void WriteSizedColumnIfma(SerializationContext& ctx,
 #endif
 
 template<Framing F, typename Core>
-ColumnSerializer SizedColumn(const SerializationContext& ctx) {
+ColumnSerializer BoundedSizedColumn(const SerializationContext& ctx) {
   const auto fixed =
     std::max(FieldBound<F>(Core::kMaxBytes), NullBound<F>(ctx));
 #if defined(__x86_64__)
@@ -2925,6 +2977,19 @@ ColumnSerializer SizedColumn(const SerializationContext& ctx) {
   }
 #endif
   return {.write = WriteSizedColumn<F, Core>, .fixed = fixed};
+}
+
+template<Framing F, typename Core>
+ColumnSerializer SizedColumn(const SerializationContext& ctx) {
+  if constexpr (ExactCore<Core> &&
+                (F == Framing::BinaryField || F == Framing::CopyTextField)) {
+    auto column = BoundedSizedColumn<F, Core>(ctx);
+    column.bound = ExactSizedColumn<F, Core>;
+    column.fixed = 0;
+    return column;
+  } else {
+    return BoundedSizedColumn<F, Core>(ctx);
+  }
 }
 
 template<typename TextCore, typename BinaryCore>

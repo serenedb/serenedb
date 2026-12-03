@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <duckdb/common/number_text.hpp>
 #include <duckdb/function/cast/cast_function_set.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
@@ -34,7 +35,7 @@
 
 namespace sdb::pg {
 
-inline constexpr size_t kNumberStrMaxLen = 24;
+inline constexpr size_t kNumberStrMaxLen = duckdb::NumberText::SLACK;
 
 char* WriteShortestFloat(float value, char* buffer);
 char* WriteShortestFloat(double value, char* buffer);

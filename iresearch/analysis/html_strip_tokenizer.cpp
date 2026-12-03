@@ -464,6 +464,9 @@ class TextRuns {
 
 }  // namespace
 
+HtmlStripTokenizer::HtmlStripTokenizer(Options opts) noexcept
+  : TypedTokenizer{kTraits}, _options{opts} {}
+
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   const char* const base = raw.GetData();

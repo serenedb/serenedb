@@ -53,10 +53,7 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  static ptr Make(const Options& opts, const MakeContext& ctx);
-
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept
-    : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
+  explicit SplitByNonAlphaTokenizer(Options opts) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;

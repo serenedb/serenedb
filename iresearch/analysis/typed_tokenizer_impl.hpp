@@ -27,6 +27,49 @@
 namespace irs::analysis {
 
 template<typename Impl>
+template<typename AppendValue>
+bool TypedTokenizer<Impl>::FillValues(Impl& self,
+                                      const duckdb::UnifiedVectorFormat& values,
+                                      duckdb::idx_t offset, uint32_t count,
+                                      doc_id_t doc, TokenSink& sink,
+                                      FillCtx ctx, AppendValue&& append) {
+  const auto* data =
+    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(values);
+  bool filled = false;
+  ForEachValidRow(values, offset, count, [&](uint32_t, uint32_t idx) {
+    const auto& value = data[idx];
+    const auto traits =
+      ComputeValueTraits(value, self.Impl::WantedBlockTraits(), ctx.traits);
+    sink.BeginValue(doc, value.GetSize());
+    const bool ok = DispatchFill(
+      self, ctx.layout, traits,
+      [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
+        return append.template operator()<layout_tag(), tags()...>(value);
+      });
+    if (!ok) [[unlikely]] {
+      sink.RejectValue();
+    }
+    filled |= ok;
+    sink.EndValue();
+    return true;
+  });
+  return filled;
+}
+
+template<typename Impl>
+template<typename Sink>
+bool TypedTokenizer<Impl>::ScanWithProgress(const duckdb::string_t& value,
+                                            Sink& sink, BlockTraits known) {
+  auto* impl = static_cast<Impl*>(this);
+  const auto traits =
+    ComputeValueTraits(value, impl->Impl::WantedBlockTraits(), known);
+  return DispatchTags(*impl, traits, [&](auto... tags) IRS_FORCE_INLINE {
+    return impl->template DoFill<TokenLayout::TermsPos, tags()...>(
+      value, sink, sink.Progress());
+  });
+}
+
+template<typename Impl>
 void TypedTokenizer<Impl>::FillRow(const duckdb::UnifiedVectorFormat& values,
                                    duckdb::idx_t offset, uint32_t count,
                                    doc_id_t doc, TokenSink& sink, FillCtx ctx) {

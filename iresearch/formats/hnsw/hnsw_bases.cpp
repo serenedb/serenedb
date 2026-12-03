@@ -36,7 +36,7 @@ namespace {
 
 inline constexpr float kNarrowQueryPeak = 16383.f;
 
-float NarrowQuery(std::span<const float> query, std::vector<int16_t>& out) {
+float NarrowQuery(std::span<const float> query, TrackedVector<int16_t>& out) {
   float peak = 0.f;
   for (const float v : query) {
     if (!std::isfinite(v)) {
@@ -82,15 +82,28 @@ float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
   return sum + static_cast<float>(tail);
 }
 
+struct BasisBox {
+  explicit BasisBox(size_t size)
+    : values(size, TrackedAllocator<float>{budget}) {}
+
+  LocalBudget budget;
+  TrackedVector<float> values;
+};
+
 }  // namespace
+
+HnswBases::Basis MakeBasis(size_t size,
+                           absl::FunctionRef<void(std::span<float>)> fill) {
+  auto box = std::make_shared<BasisBox>(size);
+  fill(box->values);
+  return {box, &box->values};
+}
 
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis) {
   const auto d = static_cast<size_t>(
     std::llround(std::sqrt(static_cast<double>(basis.size()))));
   SDB_ASSERT(d * d == basis.size());
-  HnswByteBasis bytes;
-  bytes.codes.resize(basis.size());
-  bytes.scales.resize(d);
+  auto bytes = std::make_shared<HnswByteBasis>(d);
   for (size_t row = 0; row < d; ++row) {
     const auto values = basis.subspan(row * d, d);
     float peak = 0.f;
@@ -98,13 +111,13 @@ HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis) {
       peak = std::max(peak, std::abs(v));
     }
     const float scale = peak > 0.f ? peak / 127.f : 1.f;
-    bytes.scales[row] = scale;
+    bytes->scales[row] = scale;
     for (size_t col = 0; col < d; ++col) {
-      bytes.codes[row * d + col] = static_cast<int8_t>(
+      bytes->codes[row * d + col] = static_cast<int8_t>(
         std::clamp(std::nearbyint(values[col] / scale), -127.f, 127.f));
     }
   }
-  return std::make_shared<const HnswByteBasis>(std::move(bytes));
+  return bytes;
 }
 
 HnswBases::ByteBasis HnswBases::Bytes(const Basis& basis) {
@@ -139,25 +152,24 @@ HnswBases::Basis HnswBases::Publish(field_id field, Basis basis) {
   return slot;
 }
 
-HnswBases::Basis HnswBases::Share(field_id field, std::vector<float> basis) {
+HnswBases::Basis HnswBases::Share(field_id field, Basis basis) {
   absl::MutexLock lock{&_mutex};
   auto& published = _published[field];
-  if (published && *published == basis) {
+  if (published && absl::c_equal(*published, *basis)) {
     return published;
   }
   for (const auto& loaded : _loaded) {
-    if (auto shared = loaded.lock(); shared && *shared == basis) {
+    if (auto shared = loaded.lock(); shared && absl::c_equal(*shared, *basis)) {
       return shared;
     }
   }
   std::erase_if(_loaded, [](const auto& loaded) { return loaded.expired(); });
-  auto shared = std::make_shared<const std::vector<float>>(std::move(basis));
   if (published) {
-    _loaded.push_back(shared);
+    _loaded.push_back(basis);
   } else {
-    published = shared;
+    published = basis;
   }
-  return shared;
+  return basis;
 }
 
 std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
@@ -174,11 +186,9 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
       }
     }
     if (!entry) {
-      auto made = std::make_unique<Entry>();
-      made->basis = basis;
-      made->query = std::make_shared<PanoramaQuery>();
-      made->query->rotated.resize(d);
-      made->query->tails.resize(HnswPanoramaLevels(d) + 1);
+      auto made = MakeTrackedUnique<Entry>(
+        TrackedAllocator<>{_budget}, basis,
+        std::make_shared<PanoramaQuery>(d, HnswPanoramaLevels(d) + 1));
       if (bytes) {
         made->unit = NarrowQuery(query, made->narrow);
       }
@@ -212,10 +222,11 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
 }
 
 std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
-  const QuantizerStats& stats, std::span<const float> query) {
+  TrackedAllocator<> alloc, const QuantizerStats& stats,
+  std::span<const float> query) {
   const auto key = stats.CodebookKey();
   if (key.empty()) {
-    return stats.MakeCodebook(query);
+    return stats.MakeCodebook(alloc, query);
   }
   absl::MutexLock lock{&_mutex};
   for (const auto& shared : _codebooks) {
@@ -223,8 +234,10 @@ std::shared_ptr<const QuantizerCodebook> AnnQueryCache::Codebook(
       return shared.codebook;
     }
   }
-  auto codebook = stats.MakeCodebook(query);
-  _codebooks.push_back({.key = {key.begin(), key.end()}, .codebook = codebook});
+  const TrackedAllocator<> kept{_budget};
+  auto codebook = stats.MakeCodebook(kept, query);
+  _codebooks.push_back(
+    {.key = {key.begin(), key.end(), kept}, .codebook = codebook});
   return codebook;
 }
 
@@ -236,9 +249,10 @@ std::shared_ptr<const PanoramaQuery> RotateQuery(
 }
 
 std::shared_ptr<const QuantizerCodebook> QueryCodebook(
-  AnnQueryCache* cache, const QuantizerStats& stats,
+  TrackedAllocator<> alloc, AnnQueryCache* cache, const QuantizerStats& stats,
   std::span<const float> query) {
-  return cache ? cache->Codebook(stats, query) : stats.MakeCodebook(query);
+  return cache ? cache->Codebook(alloc, stats, query)
+               : stats.MakeCodebook(alloc, query);
 }
 
 }  // namespace irs

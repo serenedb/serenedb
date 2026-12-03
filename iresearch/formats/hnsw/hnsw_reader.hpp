@@ -36,14 +36,23 @@
 namespace irs {
 
 struct HnswData {
+  HnswData()
+    : graph{TrackedAllocator<>{budget}},
+      vectors{TrackedAllocator<>{budget}},
+      norms{TrackedAllocator<>{budget}},
+      tails{TrackedAllocator<>{budget}},
+      codes{TrackedAllocator<>{budget}},
+      centroid{TrackedAllocator<>{budget}} {}
+
+  LocalBudget budget;
   HnswGraph graph;
-  HugePageVector<float> vectors;
-  std::shared_ptr<const std::vector<float>> rotation;
-  std::shared_ptr<const HnswByteBasis> byte_rotation;
-  HugePageVector<float> norms;
-  HugePageVector<float> tails;
-  HugePageVector<byte_type> codes;
-  std::vector<float> centroid;
+  TrackedHugePageVector<float> vectors;
+  HnswBases::Basis rotation;
+  HnswBases::ByteBasis byte_rotation;
+  TrackedHugePageVector<float> norms;
+  TrackedHugePageVector<float> tails;
+  TrackedHugePageVector<byte_type> codes;
+  TrackedVector<float> centroid;
   std::shared_ptr<const QuantizerStats> stats;
 };
 

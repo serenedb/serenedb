@@ -52,10 +52,10 @@ QueryBuilder::ptr PrepareExactVectors(
   if (radius != std::numeric_limits<float>::max()) {
     threshold = RadiusThreshold(metric, radius);
   }
-  auto built = memory::make_tracked<ExactVectorQuery>(
-    ctx.memory, segment, *column, segment.Base().Columns(),
-    std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
-    PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
+  auto built = ctx.memory.Make<ExactVectorQuery>(
+    ctx.memory, segment, *column, segment.Base().Columns(), query, metric,
+    ctx.boost * boost,
+    PrefilterOf(inner, index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive);
   built->SetStats(ctx.Record());
   return built;
@@ -73,7 +73,7 @@ QueryBuilder::ptr ByVectorExact::PrepareSegment(
 PrepareCollector::ptr ByVectorExact::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
 }
 
 }  // namespace irs

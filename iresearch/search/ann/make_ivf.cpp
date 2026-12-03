@@ -84,14 +84,15 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
 }
 
 template<typename Cluster>
-class VectorChain : public Root {
+class VectorChain final : public Root {
  public:
   template<typename Args>
-  VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
-              const TermReader& field, const irs::detail::ScoreArgs& score,
+  VectorChain(PlanMemory& memory, ColumnArgsFetcher& fetcher,
+              const SegmentView& segment, const TermReader& field,
+              const irs::detail::ScoreArgs& score,
               irs::detail::TableFilter* table, size_t count,
               const VectorState& state, Args&& args)
-    : _clusters{count, std::forward<Args>(args)},
+    : _clusters{memory, count, std::forward<Args>(args)},
       _fetcher{fetcher},
       _table{table},
       _boost{score.boost},
@@ -212,18 +213,19 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     return detail::MakeKnnVector<ann::Family>(*this, routed, prefilter);
   }
   const auto record = Stats(ann::ScoredOf(routed));
-  const detail::ScoreArgs score{.scorer = record.scorer,
+  const detail::ScoreArgs score{.memory = &ctx.memory,
+                                .scorer = record.scorer,
                                 .stats = record.stats,
                                 .fetcher = &routed.fetcher,
                                 .boost = Boost()};
   const auto& field = *State().reader;
   return detail::ResolveClusters<detail::AcceptAll>(
-    *this,
+    ctx.memory, *this,
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return memory::make_managed<ann::VectorChain<Cluster>>(
-        routed.fetcher, Segment(), field, score, routed.table, count, State(),
-        feed);
+      return ctx.memory.Make<ann::VectorChain<Cluster>>(
+        ctx.memory, routed.fetcher, Segment(), field, score, routed.table,
+        count, State(), feed);
     });
 }
 

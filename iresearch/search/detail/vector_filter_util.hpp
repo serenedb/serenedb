@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <core_functions/array_kernels.hpp>
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
@@ -36,6 +37,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -51,16 +53,17 @@ enum class CodebookUse : uint8_t {
 };
 
 inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
-  const CentroidsTree& ivf, duckdb::InputFileReader& idx_in,
-  VectorQuantization quant, uint32_t d, VectorMetric metric,
-  std::span<const float> query, CodebookUse use) {
+  TrackedAllocator<> alloc, const CentroidsTree& ivf,
+  duckdb::InputFileReader& idx_in, VectorQuantization quant, uint32_t d,
+  VectorMetric metric, std::span<const float> query, CodebookUse use) {
   idx_in.Seek(ivf.QuantStatsOffset());
-  auto quant_stats = ReadQuantizerStats(idx_in, quant, d, metric);
+  auto quant_stats = ReadQuantizerStats(alloc, idx_in, quant, d, metric);
   if (!quant_stats) {
     return nullptr;
   }
-  return use == CodebookUse::Range ? quant_stats->MakeRangeCodebook(query)
-                                   : quant_stats->MakeCodebook(query);
+  return use == CodebookUse::Range
+           ? quant_stats->MakeRangeCodebook(alloc, query)
+           : quant_stats->MakeCodebook(alloc, query);
 }
 
 inline bool PrepareVectorState(
@@ -81,33 +84,33 @@ inline bool PrepareVectorState(
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 
-  std::vector<float> normalized_query;
+  auto local = ctx.memory.Local();
   std::span<const float> query = opts.query;
   if (opts.metric == VectorMetric::Cosine) {
-    normalized_query.resize(query.size());
-    duckdb::L2NormalizeOp::Operation(query.data(), normalized_query.data(), d);
-    query = normalized_query;
+    auto* normalized = local.Allocate<float>(d);
+    duckdb::L2NormalizeOp::Operation(query.data(), normalized, d);
+    query = {normalized, d};
   }
 
-  auto codebook =
-    ReadQuantizerCodebook(ivf, idx_in, opts.quant, d, opts.metric, query, use);
+  auto codebook = ReadQuantizerCodebook(
+    TrackedAllocator<>{
+      *ctx.memory.Make<LocalBudget>(ctx.memory.Arena().Account())},
+    ivf, idx_in, opts.quant, d, opts.metric, query, use);
   if (!codebook) {
     return false;
   }
   const bool needs_centroids = QuantizerNeedsCentroid(opts.quant);
 
-  std::vector<uint32_t> fine_ids;
-  std::vector<float> probed_centroids;
+  LocalBudget probe_budget{ctx.memory.Arena().Account()};
+  TrackedVector<uint32_t> fine_ids{TrackedAllocator<>{probe_budget}};
+  TrackedVector<float> probed_centroids{TrackedAllocator<>{probe_budget}};
   ivf.Search(query, idx_in, nprobe, fine_ids,
              needs_centroids ? &probed_centroids : nullptr, beam);
   if (fine_ids.empty()) {
     return false;
   }
 
-  auto terms = postings->iterator();
-  if (!terms) {
-    return false;
-  }
+  auto* terms = postings->iterator(local);
 
   state.payload = postings->Handles().pay;
   if (!state.payload) {
@@ -121,17 +124,19 @@ inline bool PrepareVectorState(
   state.d = d;
   state.codebook = std::move(codebook);
 
-  state.cookies.reserve(fine_ids.size());
-  state.pay_starts.reserve(fine_ids.size());
-  state.pay_lanes.reserve(fine_ids.size());
-  state.cluster_counts.reserve(fine_ids.size());
-  if (needs_centroids) {
-    state.cluster_centroids.reserve(fine_ids.size() * d);
-  }
+  auto& arena = ctx.memory.Arena();
+  const auto probed = fine_ids.size();
+  auto* cookies = arena.Allocate<PostingMeta>(probed);
+  auto* pay_starts = arena.Allocate<uint64_t>(probed);
+  auto* pay_lanes = arena.Allocate<uint32_t>(probed);
+  auto* cluster_counts = arena.Allocate<uint32_t>(probed);
+  auto* centroids =
+    needs_centroids ? arena.Allocate<float>(probed * d) : nullptr;
 
   std::array<byte_type, kCentroidTermWidth> term_buf{};
   uint64_t estimation = 0;
-  for (size_t i = 0; i < fine_ids.size(); ++i) {
+  size_t count = 0;
+  for (size_t i = 0; i < probed; ++i) {
     if (!SeekClusterTerm(*terms, fine_ids[i], term_buf)) {
       continue;
     }
@@ -140,20 +145,27 @@ inline bool PrepareVectorState(
       continue;
     }
     estimation += meta.docs_count;
-    state.pay_starts.push_back(meta.pay_start);
-    state.pay_lanes.push_back(meta.pos_offset);
-    state.cluster_counts.push_back(meta.docs_count);
+    pay_starts[count] = meta.pay_start;
+    pay_lanes[count] = meta.pos_offset;
+    cluster_counts[count] = meta.docs_count;
     if (needs_centroids) {
-      const float* cen = probed_centroids.data() + i * d;
-      state.cluster_centroids.insert(state.cluster_centroids.end(), cen,
-                                     cen + d);
+      absl::c_copy(std::span{probed_centroids}.subspan(i * d, d),
+                   centroids + count * d);
     }
-    state.cookies.emplace_back(meta);
+    cookies[count] = meta;
+    ++count;
   }
   state.estimation = estimation;
 
-  if (state.cookies.empty()) {
+  if (count == 0) {
     return false;
+  }
+  state.cookies = {cookies, count};
+  state.pay_starts = {pay_starts, count};
+  state.pay_lanes = {pay_lanes, count};
+  state.cluster_counts = {cluster_counts, count};
+  if (needs_centroids) {
+    state.cluster_centroids = {centroids, count * d};
   }
 
   return PrepareInnerFilter(opts.inner, segment, ctx, inner_query);

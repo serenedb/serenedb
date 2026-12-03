@@ -21,7 +21,6 @@
 #pragma once
 
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -42,25 +41,25 @@ class VectorQueryBase {
 
   VectorMetric Metric() const noexcept { return _metric; }
 
-  const QueryBuilder* Inner() const noexcept { return _prefilter.inner.get(); }
+  const QueryBuilder* Inner() const noexcept { return _prefilter.inner; }
 
   const QueryBuilder* IndexPart() const noexcept {
-    return _prefilter.index_part.get();
+    return _prefilter.index_part;
   }
 
   bool HasColumnPart() const noexcept { return _prefilter.has_column_part; }
 
   bool Rescored() const noexcept {
-    return _state.quant != VectorQuantization::None &&
-           _state.vector_column != nullptr && _state.col_reader != nullptr;
+    return _state.quant != VectorQuantization::None && _state.vector_column &&
+           _state.col_reader;
   }
 
  protected:
   VectorQueryBase(VectorState&& state, std::span<const float> query,
-                  VectorMetric metric, VectorPrefilter&& prefilter) noexcept
+                  VectorMetric metric, VectorPrefilter prefilter) noexcept
     : _state{std::move(state)},
       _query{query},
-      _prefilter{std::move(prefilter)},
+      _prefilter{prefilter},
       _metric{metric} {}
 
   VectorState _state;
@@ -74,10 +73,10 @@ class KnnVectorQuery : public QueryBuilderImpl<KnnVectorQuery>,
  public:
   KnnVectorQuery(const SegmentView& segment, VectorState&& state,
                  std::span<const float> query, VectorMetric metric,
-                 score_t boost, VectorPrefilter&& prefilter)
+                 score_t boost, VectorPrefilter prefilter)
     : QueryBuilderImpl{segment, ClampEstimate(state.estimation, segment),
                        QueryKind::Ann},
-      VectorQueryBase{std::move(state), query, metric, std::move(prefilter)},
+      VectorQueryBase{std::move(state), query, metric, prefilter},
       _boost{boost} {}
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
@@ -98,10 +97,10 @@ class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
   RangeVectorQuery(const SegmentView& segment, VectorState&& state,
                    std::span<const float> query, VectorMetric metric,
                    float radius, bool inclusive, score_t boost,
-                   VectorPrefilter&& prefilter)
+                   VectorPrefilter prefilter)
     : QueryBuilderImpl{segment, ClampEstimate(state.estimation, segment),
                        QueryKind::Ann},
-      VectorQueryBase{std::move(state), query, metric, std::move(prefilter)},
+      VectorQueryBase{std::move(state), query, metric, prefilter},
       _radius{radius},
       _boost{boost},
       _inclusive{inclusive} {}
@@ -126,7 +125,7 @@ class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
 
 extern template class QueryBuilderImpl<RangeVectorQuery>;
 
-void RerankExactDistances(const SegmentView& segment,
+void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits);

@@ -20,45 +20,50 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
-  ExactVectorQuery(const SegmentView& segment, const ColumnReader& column,
-                   const SegmentColumns& columns, std::vector<float> query,
-                   VectorMetric metric, score_t boost,
-                   VectorPrefilter&& prefilter, AnnExactCodes codes = {},
+  ExactVectorQuery(QueryMemory& memory, const SegmentView& segment,
+                   const ColumnReader& column, const SegmentColumns& columns,
+                   std::span<const float> query, VectorMetric metric,
+                   score_t boost, VectorPrefilter prefilter,
+                   AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
                    bool inclusive = false)
     : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                        QueryKind::Ann},
       _column{&column},
       _columns{&columns},
-      _prefilter{std::move(prefilter)},
+      _prefilter{prefilter},
       _codes{std::move(codes)},
-      _query{std::move(query)},
+      _query{memory.Arena().Allocate<float>(query.size()), query.size()},
       _metric{metric},
       _boost{boost},
       _threshold{threshold},
-      _inclusive{inclusive} {}
+      _inclusive{inclusive} {
+    absl::c_copy(query, _query.begin());
+  }
 
   const ColumnReader& Column() const noexcept { return *_column; }
   const SegmentColumns& Columns() const noexcept { return *_columns; }
   std::span<const float> Query() const noexcept { return _query; }
   VectorMetric Metric() const noexcept { return _metric; }
-  const QueryBuilder* Inner() const noexcept { return _prefilter.inner.get(); }
+  const QueryBuilder* Inner() const noexcept { return _prefilter.inner; }
   const QueryBuilder* IndexPart() const noexcept {
-    return _prefilter.index_part.get();
+    return _prefilter.index_part;
   }
   bool HasColumnPart() const noexcept { return _prefilter.has_column_part; }
   const AnnExactCodes& Codes() const noexcept { return _codes; }
@@ -76,7 +81,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   const SegmentColumns* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
-  std::vector<float> _query;
+  std::span<float> _query;
   VectorMetric _metric;
   score_t _boost;
   std::optional<score_t> _threshold;

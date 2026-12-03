@@ -24,11 +24,13 @@
 #include <faiss/Clustering.h>
 #include <faiss/IndexFlat.h>
 #include <faiss/SuperKMeans.h>
-#include <faiss/VectorTransform.h>
 #include <faiss/utils/distances.h>
+#include <faiss/utils/random.h>
+#include <faiss/utils/utils.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -46,6 +48,15 @@ int ssyrk_(const char* uplo, const char* trans, const int* n, const int* k,
 int ssyevd_(const char* jobz, const char* uplo, const int* n, float* a,
             const int* lda, float* w, float* work, const int* lwork, int* iwork,
             const int* liwork, int* info);
+
+int sgemm_(const char* transa, const char* transb, const int* m, const int* n,
+           const int* k, const float* alpha, const float* a, const int* lda,
+           const float* b, const int* ldb, const float* beta, float* c,
+           const int* ldc);
+
+int sgemv_(const char* trans, const int* m, const int* n, const float* alpha,
+           const float* a, const int* lda, const float* x, const int* incx,
+           const float* beta, float* y, const int* incy);
 }
 
 namespace irs {
@@ -67,24 +78,28 @@ void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
   cp.check_input_data_for_NaNs = false;
 }
 
-std::vector<float> RunSuperKMeans(const float* data, size_t n, uint32_t k,
+std::vector<float> RunSuperKMeans(const faiss::MemoryAllocator& memory,
+                                  const float* data, size_t n, uint32_t k,
                                   uint32_t d, uint32_t seed, uint32_t niter,
                                   uint32_t nredo,
                                   const float* rotation = nullptr) {
   faiss::SuperKMeansParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.rotation = rotation;
+  cp.allocator = memory;
   faiss::SuperKMeans kmeans(static_cast<int>(d), static_cast<int>(k), cp);
   kmeans.train(static_cast<faiss::idx_t>(n), data);
   return std::move(kmeans.centroids);
 }
 
-std::vector<float> RunLloyd(const float* data, size_t n, uint32_t k, uint32_t d,
+std::vector<float> RunLloyd(const faiss::MemoryAllocator& memory,
+                            const float* data, size_t n, uint32_t k, uint32_t d,
                             uint32_t seed, uint32_t niter, uint32_t nredo,
                             bool spherical = false) {
   faiss::ClusteringParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.spherical = spherical;
+  cp.allocator = memory;
   faiss::Clustering clus(static_cast<int>(d), static_cast<int>(k), cp);
   if (spherical) {
     faiss::IndexFlatIP index(static_cast<int>(d));
@@ -102,6 +117,21 @@ bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
 
 }  // namespace
 
+faiss::MemoryAllocator ClusteringMemory(TrackedAllocator<> alloc) noexcept {
+  return {
+    .allocate = [](void* opaque, size_t size) -> void* {
+      return TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
+        .allocate(size);
+    },
+    .deallocate =
+      [](void* opaque, void* p, size_t size) {
+        TrackedAllocator<std::byte>{*static_cast<LocalBudget*>(opaque)}
+          .deallocate(static_cast<std::byte*>(p), size);
+      },
+    .opaque = &alloc.Budget(),
+  };
+}
+
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo) {
   if (n == 0 || k == 0) {
@@ -118,21 +148,20 @@ bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
   return SuperKMeansGate(d, k, kSuperKMeansMinK);
 }
 
-std::vector<float> MakeRotation(uint32_t d, uint32_t seed) {
-  faiss::RandomRotationMatrix rotation(static_cast<int>(d),
-                                       static_cast<int>(d));
-  rotation.init(static_cast<int>(seed));
-  return std::move(rotation.A);
+TrackedVector<float> MakeRotation(TrackedAllocator<> alloc, uint32_t d,
+                                  uint32_t seed) {
+  TrackedVector<float> rotation(size_t{d} * d, alloc);
+  faiss::float_randn(rotation.data(), rotation.size(), static_cast<int>(seed));
+  faiss::matrix_qr(static_cast<int>(d), static_cast<int>(d), rotation.data());
+  return rotation;
 }
 
-faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
+TrackedVector<float> TrainPcaRotation(TrackedAllocator<> alloc,
+                                      const float* data, size_t n, uint32_t d) {
   SDB_ASSERT(d);
   SDB_ASSERT(n != 0);
   const auto dim = static_cast<int>(d);
-  faiss::PCAMatrix pca{dim, dim, /*eigen_power=*/0.f,
-                       /*random_rotation=*/false};
-  pca.have_bias = false;
-  std::vector<double> mean(d);
+  TrackedVector<double> mean(d, alloc);
   for (size_t i = 0; i < n; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
       mean[j] += data[i * d + j];
@@ -142,7 +171,7 @@ faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   for (auto& m : mean) {
     m *= inv_n;
   }
-  std::vector<float> cov(size_t{d} * d);
+  TrackedVector<float> cov(size_t{d} * d, alloc);
   const int rows = static_cast<int>(n);
   const auto alpha = static_cast<float>(inv_n);
   const float beta = 0.f;
@@ -152,23 +181,21 @@ faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
       cov[size_t{c} * d + r] -= static_cast<float>(mean[r] * mean[c]);
     }
   }
-  std::vector<float> eigenvalues(d);
+  TrackedVector<float> eigenvalues(d, alloc);
   int info = 0;
   int lwork = 1 + 6 * dim + 2 * dim * dim;
   int liwork = 3 + 5 * dim;
-  std::vector<float> work(static_cast<size_t>(lwork));
-  std::vector<int> iwork(static_cast<size_t>(liwork));
+  TrackedVector<float> work(static_cast<size_t>(lwork), alloc);
+  TrackedVector<int> iwork(static_cast<size_t>(liwork), alloc);
   ssyevd_("V", "U", &dim, cov.data(), &dim, eigenvalues.data(), work.data(),
           &lwork, iwork.data(), &liwork, &info);
   SDB_ENSURE(info == 0, "ssyevd failed: ", info);
-  pca.A.resize(size_t{d} * d);
+  TrackedVector<float> rotation(size_t{d} * d, alloc);
   for (uint32_t i = 0; i < d; ++i) {
     std::copy_n(cov.data() + size_t{d - 1 - i} * d, d,
-                pca.A.data() + size_t{i} * d);
+                rotation.data() + size_t{i} * d);
   }
-  pca.is_trained = true;
-  pca.is_orthonormal = true;
-  return pca;
+  return rotation;
 }
 
 void RotateVector(const float* rotation, const float* in, float* out,
@@ -176,6 +203,24 @@ void RotateVector(const float* rotation, const float* in, float* out,
   for (uint32_t i = 0; i < d; ++i) {
     out[i] = duckdb::InnerProductOp::Operation(rotation + size_t{i} * d, in, d);
   }
+}
+
+void ApplyRotation(std::span<const float> rotation, uint32_t d, const float* in,
+                   size_t n, float* out) {
+  SDB_ASSERT(rotation.size() == size_t{d} * d);
+  SDB_ASSERT(n != 0);
+  const int dim = static_cast<int>(d);
+  const int rows = static_cast<int>(n);
+  const float one = 1.f;
+  const float zero = 0.f;
+  if (n == 1) {
+    const int inc = 1;
+    sgemv_("Transposed", &dim, &dim, &one, rotation.data(), &dim, in, &inc,
+           &zero, out, &inc);
+    return;
+  }
+  sgemm_("Transposed", "Not transposed", &dim, &rows, &dim, &one,
+         rotation.data(), &dim, in, &dim, &zero, out, &dim);
 }
 
 void NormalizeRows(float* data, size_t n, uint32_t d) {
@@ -199,7 +244,7 @@ auto TrainablePredicate(size_t d) {
 }  // namespace
 
 std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
-                                     std::vector<float>& kept) {
+                                     TrackedVector<float>& kept) {
   const auto trainable = TrainablePredicate(d);
   const size_t n = rows.size() / d;
   size_t i = 0;
@@ -221,7 +266,7 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
   return kept;
 }
 
-void KeepTrainableRows(std::vector<float>& rows, size_t d) {
+void KeepTrainableRows(TrackedVector<float>& rows, size_t d) {
   const auto trainable = TrainablePredicate(d);
   const size_t n = rows.size() / d;
   size_t kept = 0;
@@ -241,24 +286,31 @@ void KeepTrainableRows(std::vector<float>& rows, size_t d) {
   }
 }
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter, uint32_t nredo,
-                                  ClusteringAlgo algo, const float* rotation) {
+TrackedVector<float> TrainCentroids(TrackedAllocator<> alloc,
+                                    VectorMetric metric, const float* data,
+                                    size_t n, uint32_t k, uint32_t d,
+                                    uint32_t seed, uint32_t niter,
+                                    uint32_t nredo, ClusteringAlgo algo,
+                                    const float* rotation) {
   if (n == 0 || k == 0) {
-    return {};
+    return TrackedVector<float>{alloc};
   }
   const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
   k = static_cast<uint32_t>(std::min<size_t>(k, n));
   const bool angular = VectorMetricIsAngular(metric);
+  LocalBudget budget{alloc};
+  const auto memory = ClusteringMemory(TrackedAllocator<>{budget});
   if (!use_skm) {
-    return RunLloyd(data, n, k, d, seed, niter, nredo, /*spherical=*/angular);
+    const auto centroids = RunLloyd(memory, data, n, k, d, seed, niter, nredo,
+                                    /*spherical=*/angular);
+    return {centroids.begin(), centroids.end(), alloc};
   }
-  auto centroids = RunSuperKMeans(data, n, k, d, seed, niter, nredo, rotation);
+  auto centroids =
+    RunSuperKMeans(memory, data, n, k, d, seed, niter, nredo, rotation);
   if (angular) {
     NormalizeRows(centroids.data(), centroids.size() / d, d);
   }
-  return centroids;
+  return {centroids.begin(), centroids.end(), alloc};
 }
 
 namespace {
@@ -281,7 +333,7 @@ uint32_t NearestCentroidT(const float* v, const float* centroids, uint32_t k,
 
 template<VectorMetric Metric>
 void AssignNearestT(const float* data, size_t n, const float* centroids,
-                    uint32_t k, uint32_t d, std::vector<uint32_t>& out) {
+                    uint32_t k, uint32_t d, TrackedVector<uint32_t>& out) {
   const size_t base = out.size();
   out.resize(base + n);
   if (n == 0) {
@@ -292,15 +344,17 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
       out[base + i] = NearestCentroidT<Metric>(data + i * d, centroids, k, d);
     }
   } else {
-    std::vector<int64_t> indexes(n);
-    std::vector<float> distances(n);
+    TrackedVector<int64_t> indexes(n, out.get_allocator());
+    TrackedVector<float> distances(n, out.get_allocator());
+    LocalBudget budget{out.get_allocator()};
+    const auto memory = ClusteringMemory(TrackedAllocator<>{budget});
     if constexpr (Metric == VectorMetric::InnerProduct ||
                   Metric == VectorMetric::Cosine) {
       faiss::knn_inner_product(data, centroids, d, n, k, 1, distances.data(),
-                               indexes.data());
+                               indexes.data(), nullptr, &memory);
     } else {
       faiss::knn_L2sqr(data, centroids, d, n, k, 1, distances.data(),
-                       indexes.data());
+                       indexes.data(), nullptr, nullptr, &memory);
     }
     for (size_t i = 0; i < n; ++i) {
       out[base + i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
@@ -310,7 +364,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
 
 void AssignNearest(VectorMetric metric, const float* data, size_t n,
                    const float* centroids, uint32_t k, uint32_t d,
-                   std::vector<uint32_t>& out) {
+                   TrackedVector<uint32_t>& out) {
   Resolve(metric, [&]<VectorMetric Metric>() {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
@@ -318,9 +372,10 @@ void AssignNearest(VectorMetric metric, const float* data, size_t n,
 
 }  // namespace
 
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm,
+void AssignNearestGrouped(TrackedAllocator<> alloc, VectorMetric metric,
+                          std::span<const float> centroids, size_t d,
+                          std::span<float> data, std::span<size_t> ids,
+                          std::span<size_t> perm,
                           std::span<std::span<const float>> gathered) {
   const size_t n = data.size() / d;
   const size_t k = centroids.size() / d;
@@ -331,22 +386,22 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     std::fill(ids.begin(), ids.end(), 0);
     return;
   }
-  std::vector<uint32_t> assign;
+  TrackedVector<uint32_t> assign{alloc};
   AssignNearest(metric, data.data(), n, centroids.data(),
                 static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
 
-  std::vector<size_t> cursor(k, 0);
+  TrackedVector<size_t> cursor(k, 0, alloc);
   for (const uint32_t a : assign) {
     ++cursor[a];
   }
   std::exclusive_scan(cursor.begin(), cursor.end(), cursor.begin(), size_t{0});
 
-  std::vector<size_t> pos(n);
+  TrackedVector<size_t> pos(n, alloc);
   for (size_t i = 0; i < n; ++i) {
     pos[i] = cursor[assign[i]]++;
   }
 
-  std::vector<size_t> old_perm;
+  TrackedVector<size_t> old_perm{alloc};
   if (!perm.empty()) {
     old_perm.assign(perm.begin(), perm.end());
   }
@@ -363,9 +418,9 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
   }
 
   const size_t row_bytes = d * sizeof(float);
-  std::vector<uint8_t> moved(n, 0);
-  std::vector<float> hold(d);
-  std::vector<float> spill(d);
+  TrackedVector<uint8_t> moved(n, 0, alloc);
+  TrackedVector<float> hold(d, alloc);
+  TrackedVector<float> spill(d, alloc);
   for (size_t i = 0; i < n; ++i) {
     if (moved[i] != 0) {
       continue;

@@ -21,21 +21,26 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
-void RerankExactDistances(const SegmentView& segment,
+void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
-  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d};
+  LocalBudget budget{memory.Arena().Account()};
+  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d,
+                                 TrackedAllocator<>{budget}};
   reader.SetQuery(query, metric);
-  std::vector<doc_id_t> docs(hits.size());
-  std::vector<score_t> scores(hits.size());
+  auto scratch = memory.Local();
+  const std::span<doc_id_t> docs{scratch.Allocate<doc_id_t>(hits.size()),
+                                 hits.size()};
+  const std::span<score_t> scores{scratch.Allocate<score_t>(hits.size()),
+                                  hits.size()};
   for (size_t i = 0; i < hits.size(); ++i) {
     docs[i] = hits[i].doc;
   }

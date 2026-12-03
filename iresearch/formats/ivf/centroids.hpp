@@ -33,6 +33,7 @@
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -55,18 +56,22 @@ struct CentroidsNodeView {
 };
 
 struct LayerBuffers {
-  std::vector<duckdb::FilePin> centroids;
-  std::vector<std::vector<size_t>> child_offsets;
+  explicit LayerBuffers(TrackedAllocator<> alloc)
+    : centroids{alloc}, child_offsets{alloc} {}
+
+  TrackedVector<duckdb::FilePin> centroids;
+  TrackedVector<size_t> child_offsets;
 };
 
 struct CentroidsNode {
-  std::vector<float> centroids;
-  std::vector<size_t> child_offsets;
+  TrackedVector<float> centroids;
+  TrackedVector<size_t> child_offsets;
   size_t size;
   size_t level;
   size_t d;
 
-  CentroidsNode(size_t level, size_t d) : level{level}, d{d} {}
+  CentroidsNode(size_t level, size_t d, TrackedAllocator<> alloc)
+    : centroids{alloc}, child_offsets{alloc}, level{level}, d{d} {}
 
   struct Candidate {
     float dist;
@@ -74,13 +79,11 @@ struct CentroidsNode {
     std::span<const float> centroid;
   };
 
-  static std::vector<CentroidsNode> Deserialize(duckdb::InputFileReader& in,
-                                                size_t level, size_t d,
-                                                std::span<const size_t> starts,
-                                                std::span<const size_t> sizes);
+  static CentroidsNode Deserialize(duckdb::InputFileReader& in, size_t level,
+                                   size_t d, TrackedAllocator<> alloc);
   void Serialize(duckdb::WriteStream& out) const;
 
-  static std::vector<CentroidsNodeView> ReadLayer(
+  static TrackedVector<CentroidsNodeView> ReadLayer(
     duckdb::InputFileReader& in, size_t level, size_t d,
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
@@ -89,9 +92,8 @@ struct CentroidsNode {
   static void Search(std::span<const float> query, duckdb::InputFileReader& in,
                      uint32_t beam, size_t level,
                      std::span<const CentroidsNodeView> nodes,
-                     size_t layer_base, size_t layer_total,
-                     std::vector<LayerBuffers>& layers,
-                     std::vector<Candidate>& leaves) {
+                     size_t layer_base, size_t layer_total, LayerBuffers& bufs,
+                     TrackedVector<Candidate>& leaves) {
     SDB_ASSERT(!nodes.empty());
     const auto d = query.size();
     const float* q = query.data();
@@ -101,8 +103,10 @@ struct CentroidsNode {
       size_t start;
       size_t count;
     };
-    std::vector<size_t> starts, sizes;
-    std::vector<Scored> scored;
+    const TrackedAllocator<> alloc{bufs.child_offsets.get_allocator()};
+    TrackedVector<size_t> starts{alloc};
+    TrackedVector<size_t> sizes{alloc};
+    TrackedVector<Scored> scored{alloc};
     for (const auto& node : nodes) {
       for (size_t i = 0; i < node.size; ++i) {
         const auto centroid = node.centroids.subspan(i * d, d);
@@ -132,10 +136,10 @@ struct CentroidsNode {
       return;
     }
     size_t n_total = 0;
-    auto next = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
-                                         layers.emplace_back(), n_total);
+    auto next =
+      CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes, bufs, n_total);
     Search<Metric>(query, in, beam, level - 1, next, layer_base + layer_total,
-                   n_total, layers, leaves);
+                   n_total, bufs, leaves);
   }
 };
 
@@ -156,11 +160,12 @@ class CentroidsTree {
   CentroidsTree& operator=(CentroidsTree&&) = default;
 
   static CentroidsTree Deserialize(duckdb::InputFileReader& in,
-                                   uint64_t root_byte_size);
+                                   uint64_t root_byte_size,
+                                   TrackedAllocator<> alloc);
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
-              uint32_t nprobe, std::vector<uint32_t>& out_ids,
-              std::vector<float>* out_centroids, uint32_t beam = 0) const;
+              uint32_t nprobe, TrackedVector<uint32_t>& out_ids,
+              TrackedVector<float>* out_centroids, uint32_t beam = 0) const;
 
   size_t Dim() const noexcept { return _head.d; }
   VectorMetric Metric() const noexcept { return _head.metric; }
@@ -184,8 +189,8 @@ struct CentroidsSpan {
 };
 
 struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
+  TrackedVector<size_t> ids;
+  TrackedVector<size_t> perm;
 };
 
 struct CentroidsBuildParams {
@@ -197,23 +202,25 @@ struct CentroidsBuildParams {
 
 class CentroidsBuilder {
  public:
-  struct Node {
-    std::vector<float> centroids;
-    std::vector<size_t> children;
-    size_t leafs = 0;
+  struct Nodes {
+    explicit Nodes(TrackedAllocator<> alloc)
+      : centroids{alloc}, children{alloc}, row_bases{alloc} {}
 
-    size_t Rows(size_t d) const noexcept { return centroids.size() / d; }
+    TrackedVector<float> centroids;
+    TrackedVector<size_t> children;
+    TrackedVector<size_t> row_bases;
   };
 
-  CentroidsBuilder() = default;
+  explicit CentroidsBuilder(TrackedAllocator<> alloc) : _nodes{alloc} {}
 
   static CentroidsBuilder Create(const ColumnReader& vector_column,
                                  ReadContext& ctx, size_t rows,
                                  VectorMetric metric, uint32_t d,
-                                 const CentroidsBuildParams& params = {});
+                                 const CentroidsBuildParams& params,
+                                 TrackedAllocator<> alloc);
 
   static CentroidsBuilder CreateFromSample(
-    std::vector<float> sample, uint32_t d, VectorMetric metric,
+    TrackedVector<float> sample, uint32_t d, VectorMetric metric,
     const CentroidsBuildParams& params = {});
 
   CentroidsSpan Serialize(duckdb::WriteStream& out) const;
@@ -222,14 +229,16 @@ class CentroidsBuilder {
     std::span<float> data, size_t d,
     std::span<std::span<const float>> centroids_out = {}) const;
 
-  size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
+  size_t NumClusters() const noexcept {
+    return _nodes.children.empty() ? 1 : _nodes.children.size();
+  }
 
  private:
-  static CentroidsBuilder BuildFromSample(std::vector<float> sample, uint32_t d,
-                                          VectorMetric metric, size_t leaf_size,
-                                          size_t max_fanout);
+  static CentroidsBuilder BuildFromSample(TrackedVector<float> sample,
+                                          uint32_t d, VectorMetric metric,
+                                          size_t leaf_size, size_t max_fanout);
 
-  void BuildTree(std::vector<float> sample, size_t leaf_size,
+  void BuildTree(TrackedVector<float> sample, size_t leaf_size,
                  size_t max_fanout);
 
   void AssignCentroidsImpl(
@@ -237,11 +246,23 @@ class CentroidsBuilder {
     std::span<size_t> perm,
     std::span<std::span<const float>> centroids_out) const;
 
-  std::vector<Node> _nodes;
-  std::vector<size_t> _row_bases;
+  size_t Rows(size_t node) const noexcept {
+    return _nodes.row_bases[node + 1] - _nodes.row_bases[node];
+  }
+
+  std::span<const float> Centroids(size_t node) const noexcept {
+    return std::span{_nodes.centroids}.subspan(_nodes.row_bases[node] * _d,
+                                               Rows(node) * _d);
+  }
+
+  std::span<const size_t> Children(size_t node) const noexcept {
+    return std::span{_nodes.children}.subspan(_nodes.row_bases[node],
+                                              Rows(node));
+  }
+
+  Nodes _nodes;
   VectorMetric _metric = VectorMetric::L2Sqr;
   uint32_t _d = 0;
-  size_t _n_rows = 0;
 };
 
 }  // namespace irs

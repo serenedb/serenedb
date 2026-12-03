@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/vector/array_vector.hpp>
 #include <limits>
 #include <span>
@@ -35,6 +34,7 @@
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -97,8 +97,8 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   if (count > _cap) {
     _cap = count;
     _cache =
-      duckdb::VectorCache(duckdb::Allocator::DefaultAllocator(),
-                          _reader->Type(), static_cast<duckdb::idx_t>(_cap));
+      duckdb::VectorCache(DuckDBEngine::TrackingAllocator(), _reader->Type(),
+                          static_cast<duckdb::idx_t>(_cap));
   }
   duckdb::Vector out{_cache};
   Seek(row0);
@@ -112,7 +112,7 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 const PrepareContext& ctx,
                                 const VectorFilterOptions& opts,
                                 uint32_t effort) {
-  VectorState state{ctx.memory};
+  VectorState state{ctx.memory.Arena()};
   QueryBuilder::ptr inner;
   const auto nprobe =
     effort != 0 ? effort
@@ -127,9 +127,9 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
   state.top_k = opts.top_k;
   state.rescore_width = opts.rescore_width;
 
-  auto query = memory::make_tracked<KnnVectorQuery>(
-    ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, ctx.boost,
+  auto query = ctx.memory.Make<KnnVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    ctx.boost,
     PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
                 segment, ctx));
   query->SetStats(ctx.Record());
@@ -141,7 +141,7 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive) {
-  VectorState state{ctx.memory};
+  VectorState state{ctx.memory.Arena()};
   QueryBuilder::ptr inner;
   if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
                           opts, std::numeric_limits<uint32_t>::max(), state,
@@ -149,9 +149,9 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<RangeVectorQuery>(
-    ctx.memory, segment, std::move(state), std::span<const float>{opts.query},
-    opts.metric, radius, inclusive, ctx.boost,
+  auto query = ctx.memory.Make<RangeVectorQuery>(
+    segment, std::move(state), std::span<const float>{opts.query}, opts.metric,
+    radius, inclusive, ctx.boost,
     PrefilterOf(std::move(inner), opts.index_part, opts.has_column_part,
                 segment, ctx));
   query->SetStats(ctx.Record());

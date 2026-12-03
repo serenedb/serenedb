@@ -60,8 +60,14 @@ faiss::Panorama MakePanorama(uint32_t d, size_t batch_size) {
 
 class PanoramaQuantizerWriter final : public QuantizerWriter {
  public:
-  PanoramaQuantizerWriter(uint32_t d, VectorMetric metric)
-    : _d{d}, _metric{metric} {}
+  PanoramaQuantizerWriter(uint32_t d, VectorMetric metric,
+                          TrackedAllocator<> alloc)
+    : _d{d},
+      _metric{metric},
+      _rotation{alloc},
+      _stage{alloc},
+      _cums{alloc},
+      _codes{alloc} {}
 
   size_t TrainSamples(size_t rows) const noexcept final {
     if (!PanoramaApplies(_metric, _d) ||
@@ -75,8 +81,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     if (!PanoramaApplies(_metric, _d) || n < _d) {
       return;
     }
-    _rotation = TrainPcaRotation(vecs, n, _d);
-    SDB_ASSERT(!_rotation.A.empty());
+    _rotation = TrainPcaRotation(_rotation.get_allocator(), vecs, n, _d);
+    SDB_ASSERT(!_rotation.empty());
     _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
@@ -105,8 +111,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     for (size_t off = 0; off < n;) {
       const size_t take = std::min(batch - _pending, n - off);
-      _rotation.apply_noalloc(static_cast<faiss::idx_t>(take), vecs + off * _d,
-                              _stage.data() + _pending * size_t{_d});
+      ApplyRotation(_rotation, _d, vecs + off * _d, take,
+                    _stage.data() + _pending * size_t{_d});
       _pending += take;
       off += take;
       if (_pending == batch) {
@@ -135,7 +141,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       out.Write<uint64_t>(0);
       return;
     }
-    const auto a = FloatSpan(_rotation.A);
+    const auto a = FloatSpan(_rotation);
     out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
     out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
@@ -162,27 +168,29 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 
   uint32_t _d;
   VectorMetric _metric;
-  faiss::PCAMatrix _rotation;
+  TrackedVector<float> _rotation;
   std::optional<faiss::Panorama> _pano;
   size_t _pending = 0;
-  std::vector<float> _stage;
-  std::vector<float> _cums;
-  std::vector<float> _codes;
+  TrackedVector<float> _stage;
+  TrackedVector<float> _cums;
+  TrackedVector<float> _codes;
 };
 
 template<VectorMetric M>
 class PanoramaQuantizerStats final : public QuantizerStats {
  public:
-  PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
+  PanoramaQuantizerStats(uint32_t d, duckdb::FilePin stats)
+    : _stats{std::move(stats)}, _d{d} {
+    const std::span<const byte_type> blob{_stats.Ptr(), _stats.Size()};
     const size_t want = size_t{d} * d * sizeof(float);
-    if (stats.size() < sizeof(PanoramaStatsHeader) + want) {
+    if (blob.size() < sizeof(PanoramaStatsHeader) + want) {
       return;
     }
-    const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
+    const auto header = ReadPodHeader<PanoramaStatsHeader>(blob);
     if (header.n_levels != PanoramaLevels(d) || header.d != d) {
       return;
     }
-    _rotation = stats.data() + sizeof(PanoramaStatsHeader);
+    _rotation = blob.data() + sizeof(PanoramaStatsHeader);
     _levels = header.n_levels;
   }
 
@@ -191,13 +199,14 @@ class PanoramaQuantizerStats final : public QuantizerStats {
   }
 
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
-    std::span<const float> query) const final;
+    TrackedAllocator<> alloc, std::span<const float> query) const final;
 
   uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
   const byte_type* Rotation() const noexcept { return _rotation; }
 
  private:
+  duckdb::FilePin _stats;
   uint32_t _d;
   uint32_t _levels = 0;
   const byte_type* _rotation = nullptr;
@@ -207,9 +216,14 @@ template<VectorMetric M>
 class PanoramaQuantizerCodebook final : public QuantizerCodebook {
  public:
   PanoramaQuantizerCodebook(
+    TrackedAllocator<> account,
     std::shared_ptr<const PanoramaQuantizerStats<M>> stats,
     std::span<const float> query)
-    : _stats{std::move(stats)}, _levels{_stats->Levels()} {
+    : _budget{account},
+      _stats{std::move(stats)},
+      _levels{_stats->Levels()},
+      _query{TrackedAllocator<>{_budget}},
+      _cums{TrackedAllocator<>{_budget}} {
     const auto d = _stats->Dim();
     SDB_ASSERT(query.size() == d);
     if (_levels == 0) {
@@ -224,7 +238,9 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
     _pano->compute_query_cum_sums(_query.data(), _cums.data());
   }
 
-  std::unique_ptr<QuantizerReader> MakeReader() const final;
+  QuantizerReader::ptr MakeReader(PlanMemory& plan) const final;
+  TrackedUniquePtr<QuantizerReader> MakeReader(
+    TrackedAllocator<> alloc) const final;
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
   uint32_t Levels() const noexcept { return _levels; }
@@ -239,19 +255,22 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
 
  private:
+  LocalBudget _budget;
   std::shared_ptr<const PanoramaQuantizerStats<M>> _stats;
   uint32_t _levels;
-  std::vector<float> _query;
-  std::vector<float> _cums;
+  TrackedVector<float> _query;
+  TrackedVector<float> _cums;
   std::optional<faiss::Panorama> _pano;
 };
 
 template<VectorMetric M>
 class PanoramaQuantizerReader final : public QuantizerReader {
  public:
-  explicit PanoramaQuantizerReader(
+  PanoramaQuantizerReader(
+    TrackedAllocator<> alloc,
     std::shared_ptr<const PanoramaQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)},
+    : QuantizerReader{alloc},
+      _cb{std::move(cb)},
       _d{_cb->Dim()},
       _levels{_cb->Levels()},
       _record_size{PanoramaRecordSize(_d, _levels)} {
@@ -354,33 +373,44 @@ class PanoramaQuantizerReader final : public QuantizerReader {
 };
 
 template<VectorMetric M>
-std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader()
-  const {
+QuantizerReader::ptr PanoramaQuantizerCodebook<M>::MakeReader(
+  PlanMemory& plan) const {
   return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
-    this);
+    this, plan);
+}
+
+template<VectorMetric M>
+TrackedUniquePtr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader(
+  TrackedAllocator<> alloc) const {
+  return MakeReaderT<PanoramaQuantizerCodebook<M>, PanoramaQuantizerReader<M>>(
+    this, alloc);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
-PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
+PanoramaQuantizerStats<M>::MakeCodebook(TrackedAllocator<> alloc,
+                                        std::span<const float> query) const {
   return MakeCodebookT<PanoramaQuantizerStats<M>, PanoramaQuantizerCodebook<M>>(
-    this, query);
+    this, alloc, query);
 }
 
 }  // namespace
 
-std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
+std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
+                                                        uint32_t d,
+                                                        duckdb::FilePin blob) {
   std::shared_ptr<const QuantizerStats> stats;
   Resolve(EffectiveQuantMetric(metric), [&]<VectorMetric M> {
-    stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
+    stats =
+      std::make_shared<const PanoramaQuantizerStats<M>>(d, std::move(blob));
   });
   return stats;
 }
 
-std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,
-                                                    VectorMetric metric) {
-  return std::make_unique<PanoramaQuantizerWriter>(d, metric);
+TrackedUniquePtr<QuantizerWriter> MakePanoramaWriter(TrackedAllocator<> alloc,
+                                                     uint32_t d,
+                                                     VectorMetric metric) {
+  return MakeTrackedUnique<PanoramaQuantizerWriter>(alloc, d, metric, alloc);
 }
 
 }  // namespace irs::quantizers

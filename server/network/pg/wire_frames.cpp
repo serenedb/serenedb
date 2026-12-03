@@ -501,6 +501,7 @@ void WriteEmptyFrame(message::Buffer& out, char type) {
 
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids) {
+  sdb::pg::CheckParameterCount(oids.size());
   message::Writer w{out};
   const auto count = static_cast<uint16_t>(oids.size());
   auto* prefix = w.Alloc(kFrameHeader + kInt16);

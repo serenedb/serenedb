@@ -72,7 +72,7 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
 inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
-                             uint16_t id, duckdb::LogicalType& type) {
+                             size_t id, duckdb::LogicalType& type) {
   return prepared.TryGetParameterType(absl::AlphaNum(id + 1).Piece(), type) &&
          type.id() != duckdb::LogicalTypeId::UNKNOWN &&
          type.id() != duckdb::LogicalTypeId::INVALID;
@@ -80,8 +80,7 @@ inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
 
 inline duckdb::LogicalType ResolveExpectedType(
   const duckdb::PreparedStatement& prepared,
-  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints,
-  uint16_t id) {
+  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints, size_t id) {
   duckdb::LogicalType type;
   if (PlannedParamType(prepared, id, type)) {
     return type;
@@ -103,7 +102,7 @@ inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
 }
 
 duckdb::LogicalType DeclaredNumericParamType(
-  const duckdb::PreparedStatement& prepared, const Statement& stmt, uint16_t id,
+  const duckdb::PreparedStatement& prepared, const Statement& stmt, size_t id,
   std::span<const duckdb::Value> values) {
   if (id < values.size() && !values[id].IsNull()) {
     return values[id].type();
@@ -121,7 +120,7 @@ duckdb::LogicalType DeclaredNumericParamType(
 bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
                                  const Statement& stmt,
                                  std::span<const duckdb::Value> values) {
-  for (uint16_t id = 0; id < values.size(); ++id) {
+  for (size_t id = 0; id < values.size(); ++id) {
     if (!IsDeclaredNumeric(stmt, id) || values[id].IsNull()) {
       continue;
     }
@@ -2264,7 +2263,7 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
   oids.reserve(param_count);
-  for (uint16_t i = 0; i < param_count; ++i) {
+  for (size_t i = 0; i < param_count; ++i) {
     if (i < client_oids.size() && client_oids[i] != 0) {
       oids.emplace_back(client_oids[i]);
       continue;
@@ -2319,7 +2318,7 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
   }
   auto hints = stmt.TypeHints();
   const auto param_count = plan->GetNamedParameterMap().size();
-  for (uint16_t i = 0; i < param_count; ++i) {
+  for (size_t i = 0; i < param_count; ++i) {
     hints.try_emplace(absl::AlphaNum(i + 1).Piece(),
                       IsDeclaredNumeric(stmt, i)
                         ? DeclaredNumericParamType(*plan, stmt, i, values)

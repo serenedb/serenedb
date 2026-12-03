@@ -3025,6 +3025,14 @@ void ThrowTooManyColumns(size_t columns, size_t limit) {
     ERR_DETAIL("The row has ", columns, " columns."));
 }
 
+void ThrowTooManyParameters(size_t parameters) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("statement exceeds maximum allowed number of "
+                          "parameters (",
+                          kMaxParameters, ")"),
+                  ERR_DETAIL("The statement has ", parameters, " parameters."));
+}
+
 void ByteaOutHex(char* buf, std::string_view value) {
   *buf++ = '\\';
   *buf++ = 'x';

@@ -113,7 +113,7 @@ Over the PostgreSQL wire protocol, `COPY ... FROM STDIN` in the `text`, `csv`, `
 
 In the `text` format a row ends at a newline or at a carriage return followed by a newline, as in PostgreSQL. A newline or carriage return preceded by a backslash is part of the value, not the end of the row. An octal or hexadecimal escape that makes a zero byte or bytes that are not valid UTF-8 fails the row, and so does a zero byte in a `text` or `csv` file or in a string of a `binary` one, as in PostgreSQL.
 
-In the `text` format a line holding only `\.` ends the data. Over STDIN anything after it is ignored. In a file only empty lines may follow it, so the data files of a `pg_dump` directory or tar archive load as they are; any other line after it fails the `COPY` with `end-of-copy marker is followed by data`. A `\.` elsewhere in a line fails with `end-of-copy marker is not alone on its line`. In the `csv` format `\.` is data.
+In the `text` format a line holding only `\.` ends the data. Anything after it is ignored, over STDIN and in a file, as in PostgreSQL. `COPY` reads its input with several threads at once, so one that has already loaded rows after the marker before finding it fails with `end-of-copy marker is followed by data`; with `SET threads = 1` it never does. A `\.` elsewhere in a line fails with `end-of-copy marker is not alone on its line`. In the `csv` format `\.` is data.
 
 A `binary` file can also be queried directly with [`read_pg_binary`](../../../data_import_and_export/postgres_binary.md).
 

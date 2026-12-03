@@ -387,6 +387,16 @@ void ApplyPatches(StoreEntry& entry, std::span<const irs::FieldPatch> added,
     std::make_shared<const irs::SegmentPatches>(std::move(fields));
 }
 
+std::shared_ptr<const irs::SegmentPatches> PatchesFor(
+  const std::shared_ptr<const irs::SegmentPatches>& patches) {
+  if (!patches) {
+    return nullptr;
+  }
+  const auto fields = patches->Fields();
+  return std::make_shared<const irs::SegmentPatches>(
+    std::vector<irs::FieldPatch>{fields.begin(), fields.end()});
+}
+
 std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
   if (patch.rows.size() == 1) {
     return patch.rows.front();
@@ -747,6 +757,7 @@ std::shared_ptr<const StoreVersion> Store::ForkVersion(
     if (!from->piece) {
       entry->segment = std::make_shared<const irs::Segment>(
         _segments, from->Docs(), from->segment->Files());
+      entry->patches = PatchesFor(from->patches);
     }
     version->entries.push_back(std::move(entry));
   }
@@ -1409,6 +1420,7 @@ void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
     }
     auto entry = std::make_shared<StoreEntry>(*next->entries[i]);
     entry->segment = entry->segment->Reopen();
+    entry->patches = PatchesFor(entry->patches);
     next->entries[i] = std::move(entry);
     reopened = true;
   }

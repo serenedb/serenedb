@@ -31,6 +31,7 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
   _built.Call([&] {
     const auto& base = segment.Columns();
     auto& overlay = _overlay.emplace();
+    overlay.segment = &segment;
     overlay.patched.reserve(_fields.size());
     for (const auto& [field, patch] : _fields) {
       if (const auto* column = base.Column(field)) {
@@ -61,6 +62,7 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
       }
     }
   });
+  SDB_ASSERT(_overlay->segment == &segment);
   return *_overlay;
 }
 

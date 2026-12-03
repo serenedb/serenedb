@@ -59,6 +59,7 @@ class SegmentPatches {
 
  private:
   struct Overlay {
+    const Segment* segment = nullptr;
     std::vector<std::unique_ptr<const ColumnReader>> patched;
     std::vector<const ColumnReader*> columns;
     containers::FlatHashMap<field_id, const ColumnReader*> by_field;

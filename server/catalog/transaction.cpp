@@ -508,6 +508,7 @@ void Transactions::CollectGarbage() {
     }
     _garbage_pending.store(pending, std::memory_order_seq_cst);
     if (!pending) {
+      SDB_PARK_ONCE_ON_FAILURE("collect_garbage_done");
       return;
     }
     const auto again = RefreshOldest();

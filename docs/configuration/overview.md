@@ -320,14 +320,14 @@ What the server records about itself.
 | `enable_profiling` | Enables profiling, and sets the output format (`query_tree`, `query_tree_optimizer`, `json`, `text`, `html`, `graphviz`, `yaml`, `mermaid`, `compact` or `no_output`) | `VARCHAR` | `SESSION` | NULL |
 | `enable_progress_bar` | Tracks the progress of long queries, so that `enable_progress_bar_print` can print it. On in every server session. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_progress_bar_print` | Prints a progress bar for long queries, when `enable_progress_bar` is on. The bar goes to the standard output of the `serened` process, not to the client. | `BOOLEAN` | `SESSION` | `false` |
-| `log_query_path` | Specifies the path to which queries should be logged (default: NULL, queries are not logged). Queries are appended to the file, also when the session sets its own path again; a file another session logs to is refused. | `VARCHAR` | `SESSION` |  |
+| `log_query_path` | Specifies the path to which queries should be logged (default: NULL, queries are not logged). Queries are appended to the file, also when the session sets its own path again; a file another session logs to is refused. A file the server creates for the log is accessible to the server's user only. | `VARCHAR` | `SESSION` |  |
 | `logging_level` | The log level which will be recorded in the log | `VARCHAR` | `GLOBAL` | `INFO` |
 | `logging_mode` | Determines which types of log messages are logged | `VARCHAR` | `GLOBAL` | `LEVEL_ONLY` |
 | `logging_storage` | Set the logging storage (memory/stdout/file/&lt;custom&gt;) | `VARCHAR` | `GLOBAL` | `stdout` |
 | `profile_output` | Alias of `profiling_output`. | `VARCHAR` | `SESSION` |  |
 | `profiling_coverage` | The profiling coverage (SELECT or `ALL`) | `VARCHAR` | `SESSION` | `SELECT` |
 | `profiling_mode` | Deprecated: use `enable_profiling` and `profiling_coverage` instead. Any of `STANDARD`, `DETAILED` or `ALL` turns profiling on. | `VARCHAR` | `SESSION` | NULL |
-| `profiling_output` | The file to which profile output is written. Empty writes it to the standard error of the `serened` process; the client receives nothing. | `VARCHAR` | `SESSION` |  |
+| `profiling_output` | The file to which profile output is written. Empty writes it to the standard error of the `serened` process; the client receives nothing. A file the server creates for the profile is accessible to the server's user only. | `VARCHAR` | `SESSION` |  |
 | `profiling_renderer_settings` | A map of settings passed to the renderer of the profiler output (e.g. {'max_extra_lines': 100}) - settings not recognized by the active renderer are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `{}` |
 | `progress_bar_time` | How long (in milliseconds) a query runs before its progress bar is printed. | `BIGINT` | `SESSION` | `2000` |
 | `sdb_job_history_size` | Number of recent job runs, across all jobs, that `sdb_job_runs()` returns; the oldest run is dropped first. 0 keeps none. Default 1024. Server-global. | `UBIGINT` | `GLOBAL` | `1024` |

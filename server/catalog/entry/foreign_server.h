@@ -21,6 +21,7 @@
 #pragma once
 
 #include <duckdb/catalog/catalog_entry.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/case_insensitive_map.hpp>
 #include <duckdb/common/enums/on_create_conflict.hpp>
 #include <duckdb/parser/parsed_data/create_foreign_server_info.hpp>
@@ -44,7 +45,7 @@ class ForeignServerCatalogEntry final : public duckdb::InCatalogEntry {
   std::string_view FdwName() const noexcept { return _fdw_name; }
 
   void Attach(duckdb::ClientContext& context) const;
-  void Attach(duckdb::ClientContext& context, bool superuser_owner,
+  void Attach(duckdb::ClientContext& context, const duckdb::RoleAccess& owner,
               duckdb::OnCreateConflict on_conflict) const;
   void FollowOwner(duckdb::ClientContext& context,
                    duckdb::idx_t previous_owner) const;
@@ -65,7 +66,7 @@ class ForeignServerCatalogEntry final : public duckdb::InCatalogEntry {
   ServerOptions _options;
 };
 
-void FollowOwnerStatus(duckdb::ClientContext& context, duckdb::idx_t owner,
-                       bool superuser);
+void FollowOwnerStatus(duckdb::ClientContext& context,
+                       const duckdb::RoleAccess& owner);
 
 }  // namespace sdb::catalog

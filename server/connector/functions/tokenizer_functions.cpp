@@ -33,6 +33,7 @@
 #include <duckdb/catalog/catalog_entry_retriever.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
 #include <duckdb/catalog/permissions.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
@@ -1613,10 +1614,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
       catalog::ThrowCrossDatabaseReference(context, *entry);
     }
     auto stored = duckdb::Binder::CreateBinder(context, &binder);
-    const auto owner = duckdb::PermissionsOf(*entry).owner;
-    if (!binder.ActsAs().IsSystem() && owner != 0) {
-      stored->acting.privileges = &duckdb::Role(context, owner, *entry);
-    }
+    stored->acting.privileges = &duckdb::RoleAccess::System();
     auto bind = duckdb::make_uniq<TokenizerValueBindData>();
     bind->value = BindDefinition(
       context, stored.get(),

@@ -56,8 +56,10 @@ std::string ConnectionString(const ServerOptions& options) {
   });
 }
 
-bool OwnedBySuperuser(duckdb::ClientContext& context, duckdb::idx_t owner) {
-  return owner == 0 || duckdb::Role(context, owner).is_superuser;
+const duckdb::RoleAccess& OwnerAccess(duckdb::ClientContext& context,
+                                      duckdb::idx_t owner) {
+  return owner == 0 ? duckdb::RoleAccess::System()
+                    : duckdb::Role(context, owner);
 }
 
 }  // namespace
@@ -93,14 +95,14 @@ void ForeignServerCatalogEntry::CheckRestrictedOwner(
 }
 
 void ForeignServerCatalogEntry::Attach(duckdb::ClientContext& context) const {
-  Attach(context, OwnedBySuperuser(context, permissions.owner),
+  Attach(context, OwnerAccess(context, permissions.owner),
          duckdb::OnCreateConflict::ERROR_ON_CONFLICT);
 }
 
 void ForeignServerCatalogEntry::Attach(
-  duckdb::ClientContext& context, bool superuser_owner,
+  duckdb::ClientContext& context, const duckdb::RoleAccess& owner,
   duckdb::OnCreateConflict on_conflict) const {
-  const bool restricted = !superuser_owner;
+  const bool restricted = !owner.is_superuser;
   const std::string_view type = absl::StripSuffix(_fdw_name, "_fdw");
   const auto storage = duckdb::StorageExtension::Find(
     duckdb::DBConfig::GetConfig(context),
@@ -137,9 +139,8 @@ void ForeignServerCatalogEntry::Attach(
       }
     }
   }
-  const duckdb::ClientContext::AccessScope scope{
-    .role = &duckdb::Role(context, permissions.owner),
-    .during_execution = true};
+  const duckdb::ClientContext::AccessScope scope{.role = &owner,
+                                                 .during_execution = true};
   const duckdb::ClientContext::AccessScopeGuard guard{
     restricted ? &context : nullptr, scope};
   catalog::Attach(context, info, type, access_mode,
@@ -151,14 +152,14 @@ void ForeignServerCatalogEntry::FollowOwner(
   if (permissions.owner == previous_owner) {
     return;
   }
-  const bool superuser = OwnedBySuperuser(context, permissions.owner);
-  if (superuser != OwnedBySuperuser(context, previous_owner)) {
-    Attach(context, superuser, duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
+  const auto& owner = OwnerAccess(context, permissions.owner);
+  if (owner.is_superuser != OwnerAccess(context, previous_owner).is_superuser) {
+    Attach(context, owner, duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
   }
 }
 
-void FollowOwnerStatus(duckdb::ClientContext& context, duckdb::idx_t owner,
-                       bool superuser) {
+void FollowOwnerStatus(duckdb::ClientContext& context,
+                       const duckdb::RoleAccess& owner) {
   std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
   for (const auto& db :
        SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
@@ -168,13 +169,13 @@ void FollowOwnerStatus(duckdb::ClientContext& context, duckdb::idx_t owner,
     auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
     catalog.Servers().Scan(
       catalog.GetCatalogTransaction(context), [&](duckdb::CatalogEntry& entry) {
-        if (entry.permissions.owner == owner) {
+        if (entry.permissions.owner == owner.role) {
           servers.emplace_back(entry.Cast<ForeignServerCatalogEntry>());
         }
       });
   }
   for (const auto& server : servers) {
-    server.get().Attach(context, superuser,
+    server.get().Attach(context, owner,
                         duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
   }
 }

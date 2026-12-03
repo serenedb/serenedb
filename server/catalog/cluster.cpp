@@ -33,6 +33,7 @@
 #include <duckdb/catalog/default/default_types.hpp>
 #include <duckdb/catalog/default/default_views.hpp>
 #include <duckdb/catalog/entry_lookup_info.hpp>
+#include <duckdb/catalog/role_graph.hpp>
 #include <duckdb/common/enums/database_modification_type.hpp>
 #include <duckdb/common/exception/catalog_exception.hpp>
 #include <duckdb/common/fault_points.hpp>
@@ -521,7 +522,8 @@ void ClusterCatalog::AlterRole(duckdb::CatalogTransaction transaction,
   ApplyAlter(transaction, info);
   const auto& role = _roles.Get(transaction, name)->Cast<duckdb::RoleEntry>();
   if (role.IsSuperuser() != was_superuser) {
-    FollowOwnerStatus(transaction.GetContext(), role.oid, role.IsSuperuser());
+    const auto security = duckdb::SecuritySnapshot::Build(*this, transaction);
+    FollowOwnerStatus(transaction.GetContext(), *security->Access(role.oid));
   }
 }
 

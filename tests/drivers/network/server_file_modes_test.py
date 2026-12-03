@@ -54,18 +54,33 @@ def run(binary: str) -> int:
                                     f"is {oct(mode)}")
         out_dir = tempfile.mkdtemp(prefix="server_file_modes_out_")
         try:
+            existing = os.path.join(out_dir, "existing.csv")
+            with open(existing, "w"):
+                pass
+            os.chmod(existing, 0o600)
             for sql in (f"COPY (SELECT 1 AS id) TO '{out_dir}/out.csv'",
+                        f"COPY (SELECT 1 AS id) TO '{existing}'",
                         f"COPY (SELECT 1 AS id) TO '{out_dir}/out.parquet' "
                         "(FORMAT parquet)",
-                        f"EXPORT DATABASE '{out_dir}/export'"):
+                        f"EXPORT DATABASE '{out_dir}/export'",
+                        f"SET log_query_path = '{out_dir}/queries.log'; "
+                        "SELECT 1",
+                        "SET enable_profiling = 'json'; "
+                        f"SET profiling_output = '{out_dir}/profile.json'; "
+                        "SELECT 1"):
                 done = psql(srv.port, sql)
                 if done.returncode != 0:
                     failures.append(f"{sql}: {done.stderr.strip()}")
+            logs = {"queries.log", "profile.json"}
+            for name in logs:
+                if not os.path.exists(os.path.join(out_dir, name)):
+                    failures.append(f"{name} was not written")
             for root, dirs, files in os.walk(out_dir):
                 for name in dirs + files:
                     path = os.path.join(root, name)
                     mode = stat.S_IMODE(os.lstat(path).st_mode)
-                    expected = 0o755 if name in dirs else 0o644
+                    expected = (0o755 if name in dirs else
+                                0o600 if name in logs else 0o644)
                     if mode != expected:
                         failures.append(f"{os.path.relpath(path, out_dir)} "
                                         f"is {oct(mode)}, not "

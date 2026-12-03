@@ -252,6 +252,39 @@ tokens
 
 connection c_ved user=efa_vedernikoff password=efa_pw
 statement ok
+CREATE TEXT SEARCH DICTIONARY efa_stop_chained AS efa_stop_derived | (lambda x: lower(x));
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+query
+SELECT ts_lexize('efa_stop_chained', 'the cat') AS tokens;
+----
+tokens
+{cat}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY efa_stop_superuser_chained AS efa_stop_derived | (lambda x: lower(x));
+
+
+query
+SELECT ts_lexize('efa_stop_superuser_chained', 'the cat') AS tokens;
+----
+tokens
+{cat}
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY efa_stop_superuser_chained;
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement ok
+DROP TEXT SEARCH DICTIONARY efa_stop_chained;
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement ok
 DROP TEXT SEARCH DICTIONARY efa_stop_derived;
 
 

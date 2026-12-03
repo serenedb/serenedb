@@ -53,8 +53,6 @@
 #include <duckdb/common/types/uhugeint.hpp>
 #include <duckdb/common/types/uuid.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
-#include <icu-helpers.hpp>
-#include <icu-zone-lut.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
@@ -1128,28 +1126,9 @@ struct TimestampNsBinCore {
 
 inline constexpr size_t kTzOffsetText = 9;
 
-// PG EncodeTimezone shape: ±HH[:MM[:SS]], parts only when nonzero.
 size_t RenderTzOffset(char* buf, int32_t offset_secs) {
-  const bool negative = offset_secs < 0;
-  const auto abs_offset = negative ? -offset_secs : offset_secs;
-  const auto offset_h = abs_offset / 3600;
-  const auto offset_m = (abs_offset % 3600) / 60;
-  const auto offset_s = abs_offset % 60;
-  const size_t len = offset_s != 0 ? 9 : (offset_m != 0 ? 6 : 3);
-  *buf++ = negative ? '-' : '+';
-  *buf++ = '0' + offset_h / 10;
-  *buf++ = '0' + offset_h % 10;
-  if (len > 3) {
-    *buf++ = ':';
-    *buf++ = '0' + offset_m / 10;
-    *buf++ = '0' + offset_m % 10;
-    if (len > 6) {
-      *buf++ = ':';
-      *buf++ = '0' + offset_s / 10;
-      *buf++ = '0' + offset_s % 10;
-    }
-  }
-  return len;
+  return static_cast<size_t>(duckdb::WritePostgresUtcOffset(offset_secs, buf) -
+                             buf);
 }
 
 template<bool kCopyDelim>
@@ -1165,19 +1144,8 @@ void WriteTzOffsetSuffix(SerializationContext& ctx, int32_t offset_secs) {
     });
 }
 
-int32_t SessionTzOffsetSeconds(const duckdb::TimeZone& tz, int64_t utc_ms) {
-  int32_t raw_ms = 0;
-  int32_t dst_ms = 0;
-  tz.GetOffset(utc_ms, raw_ms, dst_ms);
-  return (raw_ms + dst_ms) / 1000;
-}
-
 int32_t SessionOffsetSeconds(const SerializationContext& ctx, int64_t utc_us) {
-  int64_t offset_us = 0;
-  if (ctx.zone_lut && ctx.zone_lut->TryOffset(utc_us, offset_us)) {
-    return static_cast<int32_t>(offset_us / 1'000'000);
-  }
-  return SessionTzOffsetSeconds(*ctx.time_zone, utc_us / 1000);
+  return static_cast<int32_t>(ctx.tz_zone->Offset(utc_us) / 1'000'000);
 }
 
 inline constexpr absl::CharSet kTimestampTzCopyDelims =
@@ -1185,54 +1153,18 @@ inline constexpr absl::CharSet kTimestampTzCopyDelims =
 
 inline constexpr uint32_t kTimestampTextBound = 64;
 
-size_t RenderLocalTimestamp(char* buf, int64_t utc_us, int32_t offset_secs) {
-  int64_t days = 0;
-  int64_t time = 0;
-  duckdb::SplitCivilDays<duckdb::CIVIL_MICROS_PER_DAY>(
-    utc_us, int64_t{offset_secs} * 1'000'000, days, time);
-  if (const auto size = duckdb::FormatCivilTimestamp<6>(
-        buf, days, static_cast<uint64_t>(time))) {
-    return size;
-  }
-  const auto text =
-    duckdb::Date::ToString(duckdb::date_t{static_cast<int32_t>(days)}) + " " +
-    duckdb::Time::ToString(duckdb::dtime_t{time});
-  SDB_ASSERT(text.size() <= kTimestampTextBound);
-  std::memcpy(buf, text.data(), text.size());
-  return text.size();
-}
-
 template<WrapContext InContainer, bool kCopyDelim = false>
 struct TimestampTzTextCore {
   using Value = duckdb::timestamp_tz_t;
   using CopyDelimEscaped = TimestampTzTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = kTimestampTzCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    const auto ts = duckdb::timestamp_t{tz};
-    if (ctx.time_zone && ts.IsFinite()) {
-      const auto offset_secs = SessionOffsetSeconds(ctx, ts.value);
-      char buf[kTimestampTextBound];
-      const auto size = RenderLocalTimestamp(buf, ts.value, offset_secs);
-      WithWrapIfNested<InContainer>(ctx, true, [&] {
-        WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
-        WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
-      });
-      return;
-    }
-    char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
-    if (const auto size = duckdb::FormatCivilMicros(buf, ts.value)) {
-      WithWrapIfNested<InContainer>(ctx, true, [&] {
-        WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
-        WriteText<kCopyDelim>(ctx, "+00");
-      });
-      return;
-    }
-    auto str = duckdb::Timestamp::ToString(ts);
-    WithWrapIfNested<InContainer>(ctx, ts.IsFinite(), [&] {
-      WriteText<kCopyDelim>(ctx, str);
-      if (ts.IsFinite()) {
-        WriteText<kCopyDelim>(ctx, "+00");
-      }
+    char buf[duckdb::TIMESTAMP_TZ_TEXT_MAX];
+    const auto* end =
+      duckdb::WritePostgresTimestampTz(tz, ctx.tz_zone.get(), buf);
+    WithWrapIfNested<InContainer>(ctx, duckdb::timestamp_t{tz}.IsFinite(), [&] {
+      WriteText<kCopyDelim>(
+        ctx, std::string_view{buf, static_cast<size_t>(end - buf)});
     });
   }
 };
@@ -1253,23 +1185,13 @@ struct TimestampTextSized {
 
 struct TimestampTzTextSized {
   using Value = duckdb::timestamp_tz_t;
-  static constexpr uint32_t kMaxBytes = kTimestampTextBound + kTzOffsetText;
+  static constexpr uint32_t kMaxBytes = duckdb::TIMESTAMP_TZ_TEXT_MAX;
   static constexpr absl::CharSet kCopyDelims = kTimestampTzCopyDelims;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, SerializationContext& ctx,
                                         Value tz) {
     auto* buf = reinterpret_cast<char*>(dst);
-    const auto ts = duckdb::timestamp_t{tz};
-    if (ctx.time_zone && ts.IsFinite()) {
-      const auto offset_secs = SessionOffsetSeconds(ctx, ts.value);
-      const auto size = RenderLocalTimestamp(buf, ts.value, offset_secs);
-      return size + RenderTzOffset(buf + size, offset_secs);
-    }
-    const auto size = RenderTimestampText(buf, ts.value);
-    if (!ts.IsFinite()) {
-      return size;
-    }
-    std::memcpy(buf + size, "+00", 3);
-    return size + 3;
+    return static_cast<size_t>(
+      duckdb::WritePostgresTimestampTz(tz, ctx.tz_zone.get(), buf) - buf);
   }
 };
 
@@ -1288,7 +1210,7 @@ struct TimestampTzNsTextCore {
   using CopyDelimEscaped = TimestampTzNsTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = kTimestampTzCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    if (ctx.time_zone && tz.IsFinite()) {
+    if (ctx.tz_zone && tz.IsFinite()) {
       const auto offset_secs = SessionOffsetSeconds(ctx, tz.value / 1'000);
       int64_t days = 0;
       int64_t time = 0;
@@ -3684,15 +3606,7 @@ void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
   auto& config = ConnectionContext::Get(client);
   context.extra_float_digits = config.GetExtraFloatDigits();
   context.bytea_output = config.GetByteaOutput();
-  std::string tz_name{config.GetTimeZone()};
-  context.time_zone = IsUtcTimeZoneName(tz_name)
-                        ? nullptr
-                        : duckdb::ICUHelpers::TryGetTimeZone(tz_name);
-  if (context.time_zone) {
-    context.zone_lut = duckdb::ZoneLUT::Get(*context.time_zone);
-  } else {
-    context.zone_lut.reset();
-  }
+  context.tz_zone = duckdb::TimestampTzZone::ForContext(client);
   context.client = &client;
   context.caches.reset();
 }
@@ -4260,7 +4174,8 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
       text = _values[column].Bind<duckdb::TextForm::Postgres>(
         chunk.data[column].GetType(), decoded[column].unified,
         {.null_text = context.copy_null,
-         .length_prefixed = _value_text[column] == ValueText::Framed});
+         .length_prefixed = _value_text[column] == ValueText::Framed,
+         .zone = context.tz_zone.get()});
     } else if (serializer.exact) {
       text = {.size = ExactSize, .write = ExactWrite, .state = &binding};
     } else if (serializer.write) {

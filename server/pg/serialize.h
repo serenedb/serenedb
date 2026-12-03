@@ -36,6 +36,7 @@
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <tz_calendar.hpp>
@@ -45,11 +46,6 @@
 #include "query/config.h"
 #include "server/utils/message_buffer.h"
 
-namespace duckdb {
-
-class ZoneLUT;
-
-}  // namespace duckdb
 namespace sdb::pg {
 
 enum class VarFormat : int16_t {
@@ -92,6 +88,7 @@ struct SerializationCaches {
 std::array<duckdb::CsvSpecials, 4> TextEscapes(bool copy_text, char delim);
 
 struct SerializationSettings {
+  duckdb::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
   // The session a regclass / regnamespace rendering resolves through.
@@ -113,8 +110,6 @@ struct SerializationSettings {
   duckdb::CsvSpecials csv_specials;
   std::array<duckdb::CsvSpecials, 4> text_escapes = TextEscapes(false, '\t');
   // Null means UTC (the default) and keeps the cheap ToString + "+00" path.
-  duckdb::shared_ptr<const duckdb::TimeZone> time_zone;
-  duckdb::shared_ptr<const duckdb::ZoneLUT> zone_lut;
 };
 
 struct SerializationContext : SerializationSettings {

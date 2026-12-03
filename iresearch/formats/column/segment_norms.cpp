@@ -114,20 +114,25 @@ SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
   _columns.reserve(specs.size());
-  _by_id.reserve(specs.size());
   for (const auto& spec : specs) {
-    auto column =
-      std::make_unique<NormColumnReader>(spec.id, spec.meta, _file.get());
-    if (!_by_id.emplace(spec.id, column.get()).second) [[unlikely]] {
+    if (!_columns.emplace(spec.id, std::make_unique<LazyColumn>(spec.meta))
+           .second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }
-    _columns.push_back(std::move(column));
   }
 }
 
-const NormColumnReader* SegmentNorms::Column(field_id id) const noexcept {
-  const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second;
+const NormColumnReader* SegmentNorms::Column(field_id id) const {
+  const auto it = _columns.find(id);
+  if (it == _columns.end()) {
+    return nullptr;
+  }
+  auto& column = *it->second;
+  column.once.Call([&] {
+    column.reader =
+      std::make_unique<NormColumnReader>(id, column.meta, _file.get());
+  });
+  return column.reader.get();
 }
 
 NormReader::ptr SegmentNorms::Reader(field_id id) const {

@@ -24,11 +24,11 @@
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
@@ -46,13 +46,18 @@ class SegmentNorms final {
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
-  const NormColumnReader* Column(field_id id) const noexcept;
+  const NormColumnReader* Column(field_id id) const;
   NormReader::ptr Reader(field_id id) const;
 
  private:
+  struct LazyColumn {
+    NormColumnMeta meta;
+    BlockingOnce once;
+    std::unique_ptr<NormColumnReader> reader;
+  };
+
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  std::vector<std::unique_ptr<NormColumnReader>> _columns;
-  containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
+  containers::FlatHashMap<field_id, std::unique_ptr<LazyColumn>> _columns;
 };
 
 }  // namespace irs

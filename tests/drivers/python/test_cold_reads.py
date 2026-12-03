@@ -442,3 +442,57 @@ def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path) -> None:
         assert {entry["key"].rsplit(".", 1)[-1] for entry in reads} == {"doc", "pos"}, reads
         assert max(entry["began"] for entry in reads) < min(
             entry["ended"] for entry in reads), reads
+
+
+def test_after_a_restart_a_count_reads_no_norms_and_little_of_the_dictionary(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/restart-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with FakeS3() as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           location)
+            with server.connect() as conn:
+                conn.execute(
+                    "CREATE TEXT SEARCH DICTIONARY words AS "
+                    "split_by_non_alpha(case := 'lower') "
+                    "WITH (frequency, position, norm)")
+                conn.execute(
+                    "CREATE TABLE logs WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT 0 AS id, '' AS body WHERE false")
+                conn.execute("CREATE INDEX logs_body ON logs USING inverted(body words)")
+                conn.execute(
+                    "INSERT INTO logs SELECT i, concat_ws(' ', 'w' || (hash(i) % 300000), "
+                    "CASE WHEN i % 100 = 0 THEN 'cache' END) FROM range(1000000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) logs")
+        finally:
+            server.stop()
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                fake.log = []
+                count = conn.execute(
+                    "SELECT count(*) FROM logs WHERE body @@ 'cache'").fetchone()[0]
+                counted, fake.log = fake.log, []
+                ranked = conn.execute(
+                    "SELECT id FROM logs WHERE body @@ 'cache' "
+                    "ORDER BY BM25(logs.tableoid) DESC, id LIMIT 10").fetchall()
+                scored, fake.log = fake.log, None
+        finally:
+            server.stop()
+        with fake.lock:
+            stored = sum(len(obj.data) for (_, key), obj in fake.objects.items()
+                         if key.endswith(".idx"))
+    assert count == 10000
+    assert len(ranked) == 10
+    assert not [entry for entry in counted if entry["key"].endswith(".nrm")], counted
+    assert [entry for entry in scored if entry["key"].endswith(".nrm")], scored
+    fetched = 0
+    for entry in counted:
+        if entry["key"].endswith(".idx"):
+            first, _, last = entry["range"].removeprefix("bytes=").partition("-")
+            fetched += int(last) - int(first) + 1
+    assert 0 < fetched * 4 < stored, (fetched, stored)

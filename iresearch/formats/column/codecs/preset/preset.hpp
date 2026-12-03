@@ -427,11 +427,15 @@ class IntReader {
   std::pair<uint64_t, uint64_t> Pair(uint64_t row);
   void Gather(std::span<const uint32_t> rows, std::span<int64_t> out);
   void Read(uint64_t begin, std::span<int64_t> out);
+  template<typename T>
+  void ReadAs(uint64_t begin, std::span<T> out, std::vector<int64_t>& wide);
   bool Bounds(uint64_t begin, uint64_t count, int64_t& lo, int64_t& hi);
   bool Direct() noexcept;
 
  private:
   size_t PageFor(uint64_t row) const;
+  template<typename T>
+  void ReadRuns(uint64_t begin, T* out, size_t n);
 
   uint8_t _kind = 0;
   unsigned _frame = 0;

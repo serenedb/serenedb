@@ -880,6 +880,7 @@ constexpr double kSplitRow = 0.15;
 constexpr double kLocalRow = 0.35;
 constexpr double kRleRow = 0.063;
 constexpr double kRleRun = 1.30;
+constexpr size_t kShortRun = 8;
 constexpr double kDictRow = 0.13;
 constexpr double kLookbackRow = 0.87;
 constexpr size_t kMini = 1024;
@@ -3087,6 +3088,97 @@ void ValueReader::Read(uint64_t begin, std::span<uint64_t> out) {
   }
 }
 
+template<typename T>
+void IntReader::ReadRuns(uint64_t begin, T* out, size_t n) {
+  if (n == 0) {
+    return;
+  }
+  auto k = _rle_page;
+  auto j = _rle_run;
+  auto end = _rle_end;
+  if (_rle_row != begin) {
+    k = PageFor(begin);
+    const auto len = static_cast<size_t>(
+      std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
+    const auto lengths = _codes.Prefix(k, len);
+    end = _starts[k] + lengths[0] + 1;
+    j = 0;
+    while (j + 1 < len && end <= begin) {
+      end += lengths[++j] + 1;
+    }
+  }
+  size_t i = 0;
+  while (true) {
+    const auto len = static_cast<size_t>(
+      std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
+    const auto lengths = _codes.Prefix(k, len);
+    const auto values = _values.Values(k, len);
+    while (true) {
+      const auto take = std::min<uint64_t>(end - (begin + i), n - i);
+      const auto value = static_cast<T>(values[j]);
+      if (i + take + kShortRun <= n) {
+        for (size_t at = 0; at < take; at += kShortRun) {
+          for (size_t m = 0; m < kShortRun; ++m) {
+            out[i + at + m] = value;
+          }
+        }
+      } else {
+        std::fill_n(out + i, take, value);
+      }
+      i += take;
+      if (i == n || j + 1 == len) {
+        break;
+      }
+      end += lengths[++j] + 1;
+    }
+    if (i == n) {
+      break;
+    }
+    ++k;
+    j = 0;
+    end = _starts[k] + _codes.Prefix(k, 1)[0] + 1;
+  }
+  _rle_row = begin + n;
+  _rle_page = k;
+  _rle_run = j;
+  _rle_end = end;
+}
+
+template<typename T>
+void IntReader::ReadAs(uint64_t begin, std::span<T> out,
+                       std::vector<int64_t>& wide) {
+  if (static_cast<Kind>(_kind) == Kind::Rle) {
+    ReadRuns(begin, out.data(), out.size());
+    return;
+  }
+  if constexpr (sizeof(T) == sizeof(int64_t)) {
+    Read(begin, {reinterpret_cast<int64_t*>(out.data()), out.size()});
+  } else {
+    wide.resize(out.size());
+    Read(begin, wide);
+    for (size_t i = 0; i < out.size(); ++i) {
+      out[i] = static_cast<T>(wide[i]);
+    }
+  }
+}
+
+template void IntReader::ReadAs(uint64_t, std::span<int8_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<int16_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<int32_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<int64_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<uint8_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<uint16_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<uint32_t>,
+                                std::vector<int64_t>&);
+template void IntReader::ReadAs(uint64_t, std::span<uint64_t>,
+                                std::vector<int64_t>&);
+
 void IntReader::Read(uint64_t begin, std::span<int64_t> out) {
   auto* bits = reinterpret_cast<uint64_t*>(out.data());
   const auto n = out.size();
@@ -3151,52 +3243,9 @@ void IntReader::Read(uint64_t begin, std::span<int64_t> out) {
       }
       return;
     }
-    case Kind::Rle: {
-      if (n == 0) {
-        return;
-      }
-      auto k = _rle_page;
-      auto j = _rle_run;
-      auto end = _rle_end;
-      if (_rle_row != begin) {
-        k = PageFor(begin);
-        const auto len = static_cast<size_t>(
-          std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
-        const auto lengths = _codes.Prefix(k, len);
-        end = _starts[k] + lengths[0] + 1;
-        j = 0;
-        while (j + 1 < len && end <= begin) {
-          end += lengths[++j] + 1;
-        }
-      }
-      size_t i = 0;
-      while (true) {
-        const auto len = static_cast<size_t>(
-          std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
-        const auto lengths = _codes.Prefix(k, len);
-        const auto values = _values.Values(k, len);
-        while (true) {
-          const auto take = std::min<uint64_t>(end - (begin + i), n - i);
-          std::fill_n(bits + i, take, values[j]);
-          i += take;
-          if (i == n || j + 1 == len) {
-            break;
-          }
-          end += lengths[++j] + 1;
-        }
-        if (i == n) {
-          break;
-        }
-        ++k;
-        j = 0;
-        end = _starts[k] + _codes.Prefix(k, 1)[0] + 1;
-      }
-      _rle_row = begin + n;
-      _rle_page = k;
-      _rle_run = j;
-      _rle_end = end;
+    case Kind::Rle:
+      ReadRuns(begin, bits, n);
       return;
-    }
     case Kind::Lookback: {
       for (size_t i = 0; i < n;) {
         const auto row = begin + i;

@@ -277,15 +277,7 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
 
 template<typename T>
 void ReadRows(NumberScan& scan, uint64_t start, idx_t count, T* out) {
-  if constexpr (sizeof(T) == sizeof(int64_t)) {
-    scan.reader.Read(start, {reinterpret_cast<int64_t*>(out), count});
-  } else {
-    scan.wide.resize(count);
-    scan.reader.Read(start, scan.wide);
-    for (idx_t i = 0; i < count; ++i) {
-      out[i] = static_cast<T>(scan.wide[i]);
-    }
-  }
+  scan.reader.ReadAs<T>(start, {out, count}, scan.wide);
 }
 
 template<typename T>

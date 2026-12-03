@@ -283,8 +283,8 @@ struct Miniblocks {
   }
 };
 
-template<typename Get>
-void EncodeBitpackOf(size_t count, Get get, std::string& out) {
+template<typename Get, typename Visit>
+void EncodeBitpackOf(size_t count, Get get, Visit visit, std::string& out) {
   PutVarint(out, count);
   if (count == 0) {
     return;
@@ -302,6 +302,7 @@ void EncodeBitpackOf(size_t count, Get get, std::string& out) {
       const auto x = get(i);
       lo = std::min(lo, x);
       hi = std::max(hi, x);
+      visit(i);
     }
     lows[m] = lo;
     widths[m] = static_cast<uint8_t>(PackedWidth(hi - lo));
@@ -342,7 +343,8 @@ void EncodeBitpackOf(size_t count, Get get, std::string& out) {
 }
 
 void EncodeBitpack(std::span<const uint64_t> latents, std::string& out) {
-  EncodeBitpackOf(latents.size(), [&](size_t i) { return latents[i]; }, out);
+  EncodeBitpackOf(
+    latents.size(), [&](size_t i) { return latents[i]; }, [](size_t) {}, out);
 }
 
 template<typename T>
@@ -403,18 +405,29 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
   if (latents.empty()) {
     return;
   }
-  const auto min = *absl::c_min_element(latents);
-  std::array<std::array<uint64_t, 65>, 4> hists{};
   const auto n = latents.size();
-  size_t i = 0;
-  for (; i + 4 <= n; i += 4) {
-    ++hists[0][BitWidth(latents[i] - min)];
-    ++hists[1][BitWidth(latents[i + 1] - min)];
-    ++hists[2][BitWidth(latents[i + 2] - min)];
-    ++hists[3][BitWidth(latents[i + 3] - min)];
-  }
-  for (; i < n; ++i) {
-    ++hists[0][BitWidth(latents[i] - min)];
+  std::array<std::array<uint64_t, 65>, 4> hists{};
+  const auto tally = [&](uint64_t base) {
+    auto least = std::numeric_limits<uint64_t>::max();
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+      least = std::min(
+        {least, latents[i], latents[i + 1], latents[i + 2], latents[i + 3]});
+      ++hists[0][BitWidth(latents[i] - base)];
+      ++hists[1][BitWidth(latents[i + 1] - base)];
+      ++hists[2][BitWidth(latents[i + 2] - base)];
+      ++hists[3][BitWidth(latents[i + 3] - base)];
+    }
+    for (; i < n; ++i) {
+      least = std::min(least, latents[i]);
+      ++hists[0][BitWidth(latents[i] - base)];
+    }
+    return least;
+  };
+  const auto min = tally(0);
+  if (min != 0) {
+    hists = {};
+    tally(min);
   }
   std::array<uint64_t, 65> hist{};
   for (size_t w = 0; w < hist.size(); ++w) {
@@ -429,19 +442,23 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out) {
   out.push_back(static_cast<char>(width));
   PutVarint(out, exceptions);
   const auto mask = width >= 64 ? ~uint64_t{0} : (uint64_t{1} << width) - 1;
-  EncodeBitpackOf(n, [&](size_t k) { return (latents[k] - min) & mask; }, out);
+  const auto low = [&](size_t k) { return (latents[k] - min) & mask; };
   if (exceptions == 0) {
+    EncodeBitpackOf(n, low, [](size_t) {}, out);
     return;
   }
   std::vector<uint64_t> rows(exceptions + 1);
   std::vector<uint64_t> highs(exceptions + 1);
   size_t found = 0;
-  for (size_t k = 0; k < n; ++k) {
-    const auto high = (latents[k] - min) >> width;
-    rows[found] = k;
-    highs[found] = high;
-    found += high != 0 ? 1 : 0;
-  }
+  EncodeBitpackOf(
+    n, low,
+    [&](size_t k) {
+      const auto high = (latents[k] - min) >> width;
+      rows[found] = k;
+      highs[found] = high;
+      found += high != 0 ? 1 : 0;
+    },
+    out);
   rows.resize(found);
   highs.resize(found);
   const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;

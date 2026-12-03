@@ -125,11 +125,92 @@ class Recent {
   std::vector<Bucket> _buckets;
 };
 
+struct SortItem {
+  uint64_t key;
+  uint32_t id;
+};
+
+const SortItem* SortItems(std::vector<SortItem>& a, std::vector<SortItem>& b,
+                          uint64_t lo, uint64_t hi) {
+  constexpr unsigned kDigit = 11;
+  constexpr uint64_t kMask = (uint64_t{1} << kDigit) - 1;
+  const auto d = a.size();
+  b.resize(d);
+  auto* from = a.data();
+  auto* to = b.data();
+  if (d < 64) {
+    std::stable_sort(from, from + d, [](const SortItem& x, const SortItem& y) {
+      return x.key < y.key;
+    });
+    return from;
+  }
+  const auto bits = static_cast<unsigned>(std::bit_width(lo ^ hi));
+  std::array<uint32_t, (size_t{1} << kDigit) + 1> counts;
+  for (unsigned shift = 0; shift < bits; shift += kDigit) {
+    counts.fill(0);
+    for (size_t i = 0; i < d; ++i) {
+      ++counts[((from[i].key >> shift) & kMask) + 1];
+    }
+    for (size_t c = 1; c < counts.size(); ++c) {
+      counts[c] += counts[c - 1];
+    }
+    for (size_t i = 0; i < d; ++i) {
+      to[counts[(from[i].key >> shift) & kMask]++] = from[i];
+    }
+    std::swap(from, to);
+  }
+  return from;
+}
+
+void SortDict(std::vector<int64_t>& dict, std::vector<uint32_t>& remap,
+              std::vector<SortItem>& a, std::vector<SortItem>& b) {
+  constexpr uint64_t kSign = uint64_t{1} << 63;
+  const auto d = dict.size();
+  remap.resize(d);
+  a.resize(d);
+  auto lo = std::numeric_limits<uint64_t>::max();
+  uint64_t hi = 0;
+  for (size_t i = 0; i < d; ++i) {
+    const auto key = static_cast<uint64_t>(dict[i]) ^ kSign;
+    a[i] = {key, static_cast<uint32_t>(i)};
+    lo = std::min(lo, key);
+    hi = std::max(hi, key);
+  }
+  const auto* sorted = SortItems(a, b, lo, hi);
+  for (size_t k = 0; k < d; ++k) {
+    remap[sorted[k].id] = static_cast<uint32_t>(k);
+    dict[k] = static_cast<int64_t>(sorted[k].key ^ kSign);
+  }
+}
+
+void OrderByCount(std::span<const uint32_t> counts,
+                  std::vector<uint32_t>& order, std::vector<SortItem>& a,
+                  std::vector<SortItem>& b) {
+  const auto d = counts.size();
+  a.resize(d);
+  order.resize(d);
+  auto lo = std::numeric_limits<uint64_t>::max();
+  uint64_t hi = 0;
+  for (size_t i = 0; i < d; ++i) {
+    const uint64_t key = std::numeric_limits<uint32_t>::max() - counts[i];
+    a[i] = {key, static_cast<uint32_t>(i)};
+    lo = std::min(lo, key);
+    hi = std::max(hi, key);
+  }
+  const auto* sorted = SortItems(a, b, lo, hi);
+  for (size_t k = 0; k < d; ++k) {
+    order[k] = sorted[k].id;
+  }
+}
+
 struct EncodeScratch {
   Recent recent;
   std::vector<int64_t> runs;
   std::vector<uint64_t> lengths;
   std::vector<uint64_t> distances;
+  std::vector<uint32_t> remap;
+  std::vector<SortItem> items;
+  std::vector<SortItem> spare;
 };
 
 EncodeScratch& EncoderOf(AutoScratch& s);
@@ -473,7 +554,7 @@ void PutRle(std::span<const int64_t> values, const Plan& plan, Block& b) {
 }
 
 void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
-               std::vector<uint64_t>& codes) {
+               std::vector<uint64_t>& codes, EncodeScratch* scratch) {
   const auto n = values.size();
   codes.resize(n);
   dict.clear();
@@ -520,27 +601,22 @@ void DictCodes(std::span<const int64_t> values, std::vector<int64_t>& dict,
     }
     codes[i] = it->second;
   }
-  const auto d = dict.size();
-  std::vector<uint32_t> order(d);
-  std::iota(order.begin(), order.end(), 0);
-  absl::c_sort(order,
-               [&](uint32_t a, uint32_t b) { return dict[a] < dict[b]; });
-  std::vector<uint32_t> remap(d);
-  std::vector<int64_t> sorted(d);
-  for (uint32_t k = 0; k < d; ++k) {
-    remap[order[k]] = k;
-    sorted[k] = dict[order[k]];
-  }
-  dict.swap(sorted);
+  EncodeScratch local;
+  auto& sort = scratch != nullptr ? *scratch : local;
+  SortDict(dict, sort.remap, sort.items, sort.spare);
   for (auto& code : codes) {
-    code = remap[code];
+    code = sort.remap[code];
   }
+}
+
+EncodeScratch* ScratchOf(const Plan& plan) {
+  return plan.scratch != nullptr ? &EncoderOf(*plan.scratch) : nullptr;
 }
 
 void PutDict(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<int64_t> dict;
   std::vector<uint64_t> codes;
-  DictCodes(values, dict, codes);
+  DictCodes(values, dict, codes, ScratchOf(plan));
   std::vector<uint64_t> deltas(dict.empty() ? 0 : dict.size() - 1);
   for (size_t i = 1; i < dict.size(); ++i) {
     deltas[i - 1] =
@@ -589,7 +665,7 @@ void LocalCodes(std::span<const uint64_t> codes, size_t dict_size, uint8_t log,
 void PutLocal(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<int64_t> dict;
   std::vector<uint64_t> codes;
-  DictCodes(values, dict, codes);
+  DictCodes(values, dict, codes, ScratchOf(plan));
   std::vector<uint64_t> deltas(dict.empty() ? 0 : dict.size() - 1);
   for (size_t i = 1; i < dict.size(); ++i) {
     deltas[i - 1] =
@@ -655,16 +731,16 @@ void PutSplit(std::span<const int64_t> values, const Plan& plan, Block& b) {
 }
 
 void FreqDict(std::span<const int64_t> values, std::vector<int64_t>& dict,
-              std::vector<uint64_t>& codes) {
-  DictCodes(values, dict, codes);
+              std::vector<uint64_t>& codes, EncodeScratch* scratch) {
+  DictCodes(values, dict, codes, scratch);
   std::vector<uint32_t> count(dict.size(), 0);
   for (const auto c : codes) {
     ++count[c];
   }
-  std::vector<uint32_t> order(dict.size());
-  std::iota(order.begin(), order.end(), 0);
-  absl::c_stable_sort(
-    order, [&](uint32_t a, uint32_t b) { return count[a] > count[b]; });
+  std::vector<uint32_t> order;
+  EncodeScratch local;
+  auto& sort = scratch != nullptr ? *scratch : local;
+  OrderByCount(count, order, sort.items, sort.spare);
   std::vector<uint32_t> rank(dict.size());
   std::vector<int64_t> ranked(dict.size());
   for (uint32_t r = 0; r < order.size(); ++r) {
@@ -680,7 +756,7 @@ void FreqDict(std::span<const int64_t> values, std::vector<int64_t>& dict,
 void PutDictFreq(std::span<const int64_t> values, const Plan& plan, Block& b) {
   std::vector<int64_t> dict;
   std::vector<uint64_t> codes;
-  FreqDict(values, dict, codes);
+  FreqDict(values, dict, codes, ScratchOf(plan));
   const auto base = dict.empty() ? 0 : *absl::c_min_element(dict);
   std::vector<uint64_t> latents(dict.size());
   for (size_t i = 0; i < dict.size(); ++i) {
@@ -744,9 +820,12 @@ void PutLookback(std::span<const int64_t> values, const Plan& plan, Block& b) {
     PutValues(literals, plan.second, plan.values, plan.sampled, page, b.bytes));
 }
 
-Block EncodeBlock(Kind kind, std::span<const int64_t> values,
-                  const Plan& plan) {
-  Block b{.kind = kind};
+void EncodeBlock(Kind kind, std::span<const int64_t> values, const Plan& plan,
+                 Block& b) {
+  b.kind = kind;
+  b.bytes.clear();
+  b.bytes.reserve(values.size() * sizeof(int64_t) + 1024);
+  b.parts.clear();
   switch (kind) {
     case Kind::For:
       b.parts.push_back(
@@ -786,7 +865,6 @@ Block EncodeBlock(Kind kind, std::span<const int64_t> values,
       PutSplit(values, plan, b);
       break;
   }
-  return b;
 }
 
 constexpr double kBpLatent = 0.19;
@@ -1668,7 +1746,6 @@ struct AutoProfile {
   std::vector<uint32_t> run_counts;
   std::vector<uint32_t> order;
   std::vector<uint32_t> remap;
-  std::vector<int64_t> sorted;
   std::array<std::vector<uint32_t>, 3> stamps;
   std::array<std::vector<uint32_t>, 3> distinct;
   std::vector<uint32_t> last;
@@ -1689,6 +1766,7 @@ struct AutoProfile {
   std::vector<int64_t> times;
   containers::FlatHashMap<int64_t, uint32_t> index;
   EncodeScratch encode;
+  std::array<Block, 2> blocks;
 };
 
 namespace {
@@ -1792,24 +1870,9 @@ size_t BuildIds(const Basics& b, size_t m, AutoScratch& s, AutoProfile& p,
 }
 
 void SortIds(AutoScratch& s, AutoProfile& p) {
-  auto& dict = s.dict;
-  const auto d = dict.size();
-  auto& order = p.order;
-  order.resize(d);
-  std::iota(order.begin(), order.end(), 0);
-  absl::c_sort(order,
-               [&](uint32_t a, uint32_t b) { return dict[a] < dict[b]; });
-  auto& remap = p.remap;
-  auto& sorted = p.sorted;
-  remap.resize(d);
-  sorted.resize(d);
-  for (uint32_t k = 0; k < d; ++k) {
-    remap[order[k]] = k;
-    sorted[k] = dict[order[k]];
-  }
-  dict.swap(sorted);
+  SortDict(s.dict, p.remap, p.encode.items, p.encode.spare);
   for (auto& id : p.ids) {
-    id = remap[id];
+    id = p.remap[id];
   }
 }
 
@@ -1915,10 +1978,7 @@ void EstimateDict(size_t m, const Basics& b, const AutoParams& params,
                            cl.access + dl.access + kDeltaRow * dd / kTouched}});
   }
   auto& order = p.order;
-  order.resize(d);
-  std::iota(order.begin(), order.end(), 0);
-  absl::c_stable_sort(
-    order, [&](uint32_t a, uint32_t b) { return counts[a] > counts[b]; });
+  OrderByCount(counts, order, p.encode.items, p.encode.spare);
   auto& frank = p.remap;
   frank.resize(d);
   for (uint32_t r = 0; r < d; ++r) {
@@ -3695,9 +3755,10 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
       trials[count++] = i;
     }
   }
-  Block best;
+  auto& blocks = ProfileOf(scratch).blocks;
   auto best_cost = std::numeric_limits<double>::infinity();
   size_t which = 0;
+  size_t slot = 0;
   for (size_t t = 0; t < count; ++t) {
     const auto& x = c[trials[t]];
     const Plan plan{.first = {&x.first, 1},
@@ -3708,15 +3769,21 @@ void EncodeIntsAuto(std::span<const int64_t> values, const AutoParams& params,
                     .frame = x.frame,
                     .params = &params,
                     .scratch = &scratch};
-    auto block = EncodeBlock(x.kind, values, plan);
+    auto& block = blocks[t];
+    EncodeBlock(x.kind, values, plan, block);
     const auto cost = params.Cost(
       {static_cast<double>(block.bytes.size()), x.est.ns, x.est.access},
       static_cast<double>(values.size()));
     if (cost < best_cost) {
       best_cost = cost;
-      best = std::move(block);
+      slot = t;
       which = trials[t];
     }
+  }
+  const auto& best = blocks[slot];
+  if (count == 0) {
+    blocks[0].bytes.clear();
+    blocks[0].parts.clear();
   }
   out += best.bytes;
   if (choice != nullptr) {

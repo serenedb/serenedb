@@ -38,6 +38,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/compression.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::format_utils {
 namespace {
@@ -46,8 +47,9 @@ constexpr duckdb::field_id_t kFieldDataCrc32c = 0;
 constexpr duckdb::field_id_t kFieldMeta = 1;
 
 void WritePackedMeta(duckdb::BinarySerializer& meta, duckdb::WriteStream& out,
-                     FooterWriter write) {
-  duckdb::MemoryStream raw;
+                     FooterWriter write, TrackedAllocator<> alloc) {
+  auto allocator = DuckAllocator(alloc);
+  duckdb::MemoryStream raw{allocator};
   duckdb::BinarySerializer serializer{raw};
   serializer.Begin();
   write(serializer);
@@ -76,7 +78,7 @@ void ReadMeta(duckdb::BinaryDeserializer& meta, duckdb::InputFileReader& stream,
     read(meta, data_len);
     return;
   }
-  const auto raw = compression::Decompress(packed);
+  auto raw = compression::Decompress(packed);
   duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
   duckdb::BinaryDeserializer deserializer{unpacked};
   deserializer.Begin();
@@ -96,7 +98,8 @@ void CheckSize(const duckdb::InputFile& file, std::string_view name,
 
 }  // namespace
 
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write) {
+uint32_t WriteFooter(duckdb::BufferedFileWriter& out, TrackedAllocator<> alloc,
+                     FooterWriter write) {
   const uint32_t data_crc32c = out.Checksum();
   const auto begin = out.Position();
   duckdb::BinarySerializer serializer{out};
@@ -109,7 +112,7 @@ uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write) {
                              write(meta);
                              return;
                            }
-                           WritePackedMeta(meta, out, write);
+                           WritePackedMeta(meta, out, write, alloc);
                          });
   serializer.End();
   const auto size = out.Position() - begin;

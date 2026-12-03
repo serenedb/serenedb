@@ -46,7 +46,7 @@
 
 namespace {
 
-struct FreqScorerContext : public irs::ScoreOperator {
+struct FreqScorerContext final : public irs::ScoreOperator {
   FreqScorerContext(const irs::FreqBlockAttr* freq) : freq_source{freq} {}
 
   template<irs::ScoreMergeType MergeType = irs::ScoreMergeType::Noop>
@@ -82,15 +82,16 @@ struct FreqScorer : irs::ScorerBase<void> {
     auto* freq = irs::get<irs::FreqBlockAttr>(ctx.doc_attrs);
     EXPECT_NE(nullptr, freq);
 
-    return irs::ScoreFunction::Make<FreqScorerContext>(freq);
+    return irs::ScoreFunction::Make<FreqScorerContext>(ctx.memory, freq);
   }
 
   irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final {
     return std::make_unique<irs::FreqNormWriter<irs::kScoreBoundMaxFreq>>();
   }
 
-  irs::ScoreBoundSource::ptr PrepareScoreBoundSource() const final {
-    return std::make_unique<irs::FreqNormSource<irs::kScoreBoundFreq>>();
+  irs::ScoreBoundSource::ptr PrepareScoreBoundSource(
+    irs::PlanMemory& memory) const final {
+    return memory.Make<irs::FreqNormSource<irs::kScoreBoundFreq>>();
   }
 
   bool HasScoreBounds() const noexcept final { return true; }
@@ -108,26 +109,27 @@ class MockPostingsField final : public irs::TermReader {
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
-  irs::SeekTermIterator::ptr iterator() const final {
+  irs::SeekTermIterator* iterator(irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&) const final {
+  irs::SeekTermIterator* iterator(const irs::RegexpAcceptor&,
+                                  irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinAcceptor&) const final {
+  irs::SeekTermIterator* iterator(const irs::LevenshteinAcceptor&,
+                                  irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinPrefixAcceptor&) const final {
+  irs::SeekTermIterator* iterator(const irs::LevenshteinPrefixAcceptor&,
+                                  irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::RegexpConjunction&) const final {
+  irs::SeekTermIterator* iterator(const irs::RegexpConjunction&,
+                                  irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::FuzzyConjunction&) const final {
+  irs::SeekTermIterator* iterator(const irs::FuzzyConjunction&,
+                                  irs::MemoryArena&) const final {
     return irs::SeekTermIterator::empty();
   }
   void ReadDocs(irs::bytes_view, Acceptor) const final {}
@@ -323,11 +325,13 @@ class Format15TestCase : public tests::FormatTestCase {
                                        irs::IndexFeatures field_features,
                                        irs::IndexFeatures features,
                                        const irs::PostingMeta& meta) const {
-    return tests::MakeSeekPostings(meta, reader.Handles(), field_features,
-                                   features, HasScoreBounds(field_features));
+    return tests::MakeSeekPostings(_memory, meta, reader.Handles(),
+                                   field_features, features,
+                                   HasScoreBounds(field_features));
   }
 
-  static irs::top::Root::ptr MakePruned(const MockPostingsField& field,
+  static irs::top::Root::ptr MakePruned(irs::PlanMemory& memory,
+                                        const MockPostingsField& field,
                                         const irs::PostingMeta& meta,
                                         const irs::Scorer& scorer,
                                         irs::ColumnArgsFetcher& fetcher,
@@ -341,7 +345,8 @@ class Format15TestCase : public tests::FormatTestCase {
     const irs::detail::PostingClause posting{
       .state = irs::TermState{&field, meta},
       .stats = {.stats = kStats, .scorer = &scorer}};
-    const irs::top::Context ctx{.scorer = scorer, .fetcher = fetcher, .k = k};
+    const irs::top::Context ctx{
+      .memory = memory, .scorer = scorer, .fetcher = fetcher, .k = k};
 
     return irs::top::MakePrunedPosting(posting, irs::SegmentView::Empty(), ctx);
   }
@@ -349,13 +354,15 @@ class Format15TestCase : public tests::FormatTestCase {
   static bool HasScoreBounds(irs::IndexFeatures field_features) noexcept {
     return irs::IndexFeatures::None != (field_features & kFreq);
   }
+
+  mutable irs::PlanMemory _memory;
 };
 
 Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   const tests::IndexDir& dir, DocsView docs, irs::ScorerPtr scorer,
   irs::IndexFeatures features) {
   EXPECT_TRUE(scorer);
-  irs::PostingsWriter writer;
+  irs::PostingsWriter writer{TestAlloc()};
   irs::PostingMeta posting_meta;
 
   {
@@ -365,6 +372,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,
+      .alloc = TestAlloc(),
     };
 
     auto out = dir.Create("attributes");
@@ -421,10 +429,11 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  auto postings = reader.Postings(field_features, features, meta,
-                                  HasScoreBounds(field_features));
-  ASSERT_NE(nullptr, postings);
-  auto actual = tests::Docs(std::move(postings), features);
+  irs::OwnedArena arena;
+  irs::PostingsSlot slot{.arena = &arena};
+  auto& postings = reader.Postings(field_features, features, meta,
+                                   HasScoreBounds(field_features), slot);
+  auto actual = tests::Docs(postings, features);
 
   TestPostings expected{docs, features};
   const bool has_freq = irs::IndexFeatures::None != (features & kFreq);
@@ -620,9 +629,10 @@ void Format15TestCase::AssertPostings(DocsView docs,
                               HasScoreBounds(field_features), docs.size()};
       const bool expected_pruned =
         HasScoreBounds(field_features) && docs.size() > GetPostingsBlockSize();
-      irs::ColumnArgsFetcher fetcher;
+      irs::PlanMemory memory;
+      TestFetcher fetcher;
       ASSERT_EQ(expected_pruned,
-                MakePruned(field, meta, scorer, fetcher, 1) != nullptr);
+                MakePruned(memory, field, meta, scorer, fetcher, 1) != nullptr);
     }
 
     AssertPostingsWalk(*reader, docs, field_features, features, meta);
@@ -662,14 +672,15 @@ void Format15TestCase::AssertPruned(DocsView docs, uint32_t threshold) {
   MockPostingsField field{field_meta, reader->Handles(), true, docs.size()};
 
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::ColumnArgsFetcher fetcher;
-  auto root = MakePruned(field, meta, scorer, fetcher, k);
+  irs::PlanMemory memory;
+  TestFetcher fetcher;
+  auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
 
   std::atomic<irs::score_t> score_threshold{
     static_cast<irs::score_t>(threshold)};
   std::vector<irs::ScoreDoc> hits(k);
-  irs::LoserScoreCollector collector{score_threshold, hits};
+  irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
 
   Docs expected;
@@ -940,13 +951,14 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   field_meta.index_features = kFreq;
   MockPostingsField field{field_meta, scripted.Handles(), true, docs.size()};
   const auto k = static_cast<uint32_t>(docs.size() + 1);
-  irs::ColumnArgsFetcher fetcher;
-  auto root = MakePruned(field, meta, scorer, fetcher, k);
+  TestFetcher fetcher;
+  irs::PlanMemory memory;
+  auto root = MakePruned(memory, field, meta, scorer, fetcher, k);
   ASSERT_NE(nullptr, root);
   std::atomic<irs::score_t> score_threshold{
     static_cast<irs::score_t>(kThreshold)};
   std::vector<irs::ScoreDoc> hits(k);
-  irs::LoserScoreCollector collector{score_threshold, hits};
+  irs::LoserScoreCollector collector{score_threshold, hits, TestAlloc()};
   root->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
 
   Docs expected;

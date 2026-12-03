@@ -35,6 +35,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -219,8 +220,9 @@ void PackBlobs(std::span<LoggedRows* const> runs,
     return;
   }
   std::deque<message::FrameStream> raws;
+  auto* allocator = &irs::DuckDBEngine::TrackingAllocator();
   for (size_t i = 0; i != blobs; ++i) {
-    auto& raw = raws.emplace_back(frame_bytes);
+    auto& raw = raws.emplace_back(frame_bytes, allocator);
     duckdb::BinarySerializer serializer{raw};
     if (i < runs.size()) {
       WriteChunks(serializer, *runs[i]);
@@ -261,7 +263,7 @@ void WriteRows(duckdb::BinarySerializer& run, catalog::RecordBuffer& out,
                 [&](duckdb::BinarySerializer::List& columns, duckdb::idx_t c) {
                   columns.WriteElement<uint64_t>(rows.columns[c]);
                 });
-  if (rows.staged.slots) {
+  if (rows.staged.slots.get()) {
     WriteStaged(run, out, {.field = 102, .tag = "chunks"},
                 {.field = 103, .tag = "packed_chunks"}, rows.staged);
     return;
@@ -329,7 +331,7 @@ class RowsReader {
       return;
     }
     const auto parallel = irs::On(_context);
-    std::vector<std::unique_ptr<irs::byte_type[]>> raw(_pending.size());
+    std::vector<duckdb::AllocatedData> raw(_pending.size());
     parallel(_pending.size(), [&](size_t i) {
       raw[i] = irs::compression::Decompress(_pending[i].packed, parallel);
     });
@@ -345,7 +347,7 @@ class RowsReader {
       if (stream.GetPosition() != run.packed.frames.raw_bytes) {
         Corrupted("rows longer than their chunks");
       }
-      raw[i].reset();
+      raw[i].Reset();
     }
     _pending.clear();
   }
@@ -472,8 +474,7 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
         }
         parallel(packed.size(), [&](size_t p) {
           const auto& column = packed[p];
-          const auto raw =
-            irs::compression::Decompress(column.packed, parallel);
+          auto raw = irs::compression::Decompress(column.packed, parallel);
           duckdb::MemoryStream values{raw.get(),
                                       column.packed.frames.raw_bytes};
           duckdb::BinaryDeserializer deserializer{values};

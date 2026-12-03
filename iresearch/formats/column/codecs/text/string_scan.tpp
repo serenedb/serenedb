@@ -69,7 +69,10 @@ struct EntryFrames {
       base{handle.GetDataMutable()},
       header{SegmentHeader(base, segment, S, Leaf::kCodec)},
       type{segment.type},
-      length_reader{base + header.off_lengths, header.length_width} {
+      length_reader{base + header.off_lengths, header.length_width},
+      frames{segment.ctx.Allocator()},
+      frame_off{segment.ctx.Allocator()},
+      decoded{segment.ctx.Allocator()} {
     if (!load) {
       return;
     }
@@ -78,9 +81,7 @@ struct EntryFrames {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
     } else {
-      dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(
-        duckdb::Vector{type, header.entry_count});
-      duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
+      dictionary = ScanDictionary(type, header.entry_count);
     }
     auto& dict_data = dictionary->data;
     values = duckdb::FlatVector::GetDataMutable<string_t>(dict_data);
@@ -302,9 +303,9 @@ struct EntryFrames {
   duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
-  std::vector<FrameMeta> frames;
-  std::vector<uint64_t> frame_off;
-  std::vector<uint8_t> decoded;
+  TrackedVector<FrameMeta> frames;
+  TrackedVector<uint64_t> frame_off;
+  TrackedVector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
   std::optional<Leaf> leaf;
@@ -312,6 +313,8 @@ struct EntryFrames {
 
 template<typename Leaf>
 struct FetchFrames {
+  explicit FetchFrames(TrackedAllocator<> alloc) : order{alloc}, leaf{alloc} {}
+
   bool Switch(const ColumnSegment& segment, data_ptr_t base, Shape shape) {
     if (switched) {
       return false;
@@ -352,15 +355,15 @@ struct FetchFrames {
   FrameMeta frame{};
   Header header;
   PackedReader lengths{nullptr, 0};
-  ScratchVector<EntryAt> order;
+  TrackedScratchVector<EntryAt> order;
   duckdb::shared_ptr<DecodedDictionary> decoded;
   HeapReference heap_reference;
   typename Leaf::Fetch leaf;
 };
 
 template<typename Scan>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  return std::make_unique<Scan>(segment, segment.Pin());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
+  return MakeScanState<Scan>(segment.ctx.Allocator(), segment, segment.Pin());
 }
 
 template<typename Scan>
@@ -413,8 +416,10 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   using Fetch = typename Scan::Fetch;
   auto& handle = state.GetOrInsertHandle(segment);
   auto* base = handle.GetDataMutable();
-  auto& fetch = state.GetOrCreateSegmentState<Fetch>(
-    [] { return std::make_unique<Fetch>(); });
+  auto& fetch = state.GetOrCreateSegmentState<Fetch>([&] {
+    return MakeScanState<Fetch>(segment.ctx.Allocator(),
+                                segment.ctx.Allocator());
+  });
   auto& frames = fetch.frames;
   if (frames.Switch(segment, base, Scan::kShape)) {
     fetch.Reset(segment);

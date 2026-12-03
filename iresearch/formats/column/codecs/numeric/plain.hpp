@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -53,7 +52,7 @@ class Raw {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-                                 ScratchVector<uint8_t>& scratch) {
+                                 TrackedScratchVector<uint8_t>& scratch) {
     const auto rows = _values.Rows();
     const auto* base = rows.Data();
     if constexpr (std::is_integral_v<T>) {
@@ -73,10 +72,11 @@ class Raw {
             size_t{count} * sizeof(T)};
   }
 
-  void Append(uint32_t begin, uint32_t count, std::string& out) {
+  void Append(uint32_t begin, uint32_t count, TrackedScratchVector<char>& out) {
     _values.Rows().ForEachPart(
       begin, size_t{begin} + count, [&](const auto* part, size_t take) {
-        out.append(reinterpret_cast<const char*>(part), take * sizeof(T));
+        const auto* bytes = reinterpret_cast<const char*>(part);
+        out.insert(out.end(), bytes, bytes + take * sizeof(T));
       });
   }
 
@@ -99,7 +99,8 @@ class For {
 
   static_assert(sizeof(T) > 1);
 
-  For(ColumnDataCheckpointData& data, double) : _values{data.Get<Values<T>>()} {
+  For(ColumnDataCheckpointData& data, double)
+    : _values{data.Get<Values<T>>()}, _narrowed{data.alloc} {
     if (_values.Usable()) {
       const auto reference = _values.GetReference();
       _lo = reference.lo;
@@ -115,7 +116,7 @@ class For {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-                                 ScratchVector<uint8_t>&) {
+                                 TrackedScratchVector<uint8_t>&) {
     if (_narrowed.empty()) {
       const auto rows = _values.Rows();
       _narrowed.resize(rows.size() * _stored);
@@ -137,7 +138,7 @@ class For {
 
  private:
   Values<T>& _values;
-  ScratchVector<uint8_t> _narrowed;
+  TrackedScratchVector<uint8_t> _narrowed;
   U _lo = 0;
   uint8_t _stored = 0;
 };
@@ -152,7 +153,7 @@ class Bitpacking {
   using U = Bits<sizeof(T)>;
 
   Bitpacking(ColumnDataCheckpointData& data, double)
-    : _values{data.Get<Values<T>>()} {
+    : _values{data.Get<Values<T>>()}, _blocks{data.alloc} {
     if (!_values.Usable()) {
       return;
     }
@@ -176,7 +177,7 @@ class Bitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedScratchVector<char>& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 
@@ -210,9 +211,9 @@ class PlainReader final : public FrameReader<T> {
   }
 
   PlainReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              duckdb::CompressionType codec,
+              duckdb::CompressionType codec, TrackedAllocator<> alloc,
               const ReadContext::CacheSlot& slot = {})
-    : Base{base, frames, codec, slot},
+    : Base{base, frames, codec, alloc, slot},
       _own{duckdb::Load<PlainHeader>(base + OwnHeaderOffset(frames.flags))} {
     if constexpr (!kPacks) {
       if (this->Packed()) [[unlikely]] {

@@ -203,7 +203,8 @@ void IndexDeathTest::OpenReader(
   ASSERT_EQ(1, segment.LiveDocs());
   auto terms = segment.Field(kSameId);
   ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
+  irs::OwnedArena arena;
+  auto* term_itr = terms->iterator(arena);
   ASSERT_TRUE(term_itr->next());
   auto docs_itr = tests::Docs(term_itr->postings(irs::IndexFeatures::None));
   ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
@@ -215,7 +216,8 @@ void IndexDeathTest::OpenReader(
   ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
 
   // validate live docs
-  auto live_docs = segment.DocsIterator();
+  irs::PlanMemory memory;
+  auto live_docs = segment.DocsIterator(memory);
   ASSERT_EQ(1, live_docs->Next());
   ASSERT_TRUE(irs::doc_limits::eof(live_docs->Next()));
 }

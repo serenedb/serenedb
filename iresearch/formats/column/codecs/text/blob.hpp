@@ -37,7 +37,6 @@
 #include <duckdb/storage/table/column_segment.hpp>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,6 +55,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::blob {
 
@@ -84,6 +84,8 @@ class FrameSpans {
     uint64_t offset = 0;
     uint64_t raw = 0;
   };
+
+  explicit FrameSpans(TrackedAllocator<> alloc) : _spans{alloc} {}
 
   void Reset(FrameShape shape) noexcept {
     _shape = shape;
@@ -131,7 +133,7 @@ class FrameSpans {
 
   const Span& operator[](size_t i) const noexcept { return _spans[i]; }
 
-  void Sizes(std::vector<size_t>& sizes) const {
+  void Sizes(TrackedVector<size_t>& sizes) const {
     sizes.clear();
     for (const auto& span : _spans) {
       sizes.push_back(span.raw);
@@ -163,7 +165,7 @@ class FrameSpans {
  private:
   FrameShape _shape{kFrameRawBytes, 0};
   Span _open;
-  std::vector<Span> _spans;
+  TrackedVector<Span> _spans;
 };
 
 inline constexpr size_t kLocalMinFrames = 8;
@@ -179,10 +181,10 @@ inline uint64_t Scale(uint64_t sampled, uint64_t sampled_raw,
 }
 
 template<typename Compressor>
-void ResetCompressor(std::optional<Compressor>& codec, uint8_t& held,
-                     uint8_t level) {
+void ResetCompressor(TrackedAllocator<> alloc, std::optional<Compressor>& codec,
+                     uint8_t& held, uint8_t level) {
   if (!codec || held != level) {
-    codec.emplace(level);
+    codec.emplace(alloc, level);
     held = level;
   } else {
     codec->Clear();
@@ -190,15 +192,11 @@ void ResetCompressor(std::optional<Compressor>& codec, uint8_t& held,
 }
 
 template<typename Codec>
-size_t CompressedSize(std::string_view raw, std::string& scratch,
+size_t CompressedSize(std::string_view raw, TrackedScratchVector<char>& scratch,
                       typename Codec::Compressor& codec) {
   const auto bound = Codec::Bound(raw.size());
-  size_t n = 0;
-  scratch.resize_and_overwrite(bound, [&](char* buf, size_t) {
-    n = codec.Compress(raw.data(), raw.size(), buf, bound);
-    return n;
-  });
-  return n;
+  scratch.resize(bound);
+  return codec.Compress(raw.data(), raw.size(), scratch.data(), bound);
 }
 
 template<typename Codec, typename Rows>
@@ -211,8 +209,15 @@ class CompressionState {
   static_assert(!Sorted(kCodec));
 
   CompressionState(ColumnDataCheckpointData& data, DedupScratch& dedup)
-    : _rows{MakeRows<Rows>(data.type, dedup, data.tuning.strings.codes_ratio)},
-      _history{data.tuning.strings.history[static_cast<size_t>(kCodec)]} {}
+    : _rows{MakeRows<Rows>(data.alloc, data.type, dedup,
+                           data.tuning.strings.codes_ratio)},
+      _sort{data.alloc},
+      _history{data.tuning.strings.history[static_cast<size_t>(kCodec)]},
+      _frame{data.alloc},
+      _scratch{data.alloc},
+      _spans{data.alloc},
+      _sizes{data.alloc},
+      _frames{data.alloc} {}
 
   void InitCompression(const Config& config, uint64_t first_row,
                        size_t distinct, Segment& out) {
@@ -259,7 +264,7 @@ class CompressionState {
       if (_layout == FrameDictionary::Local &&
           _spans.size() >= kLocalMinFrames) {
         _spans.Sizes(_sizes);
-        _trained = _codec->Train(_frame, _sizes);
+        _trained = _codec->Train({_frame.data(), _frame.size()}, _sizes);
       }
     }
     CompressRest();
@@ -302,7 +307,8 @@ class CompressionState {
     if (_spans.Add(entry, size)) {
       Closed();
     }
-    _frame.append(value.GetData(), size);
+    const auto* bytes = value.GetData();
+    _frame.insert(_frame.end(), bytes, bytes + size);
   }
 
   bool EndsBatchFrame(uint32_t entry) const noexcept {
@@ -330,9 +336,10 @@ class CompressionState {
     }
     _frame.clear();
     for (size_t i = 0; i < rows.entries.size() && _frame.size() < frame; ++i) {
-      _frame.append(rows.entries[i].GetData(), rows.entries[i].GetSize());
+      const auto entry = rows.entries[i].AsView();
+      _frame.insert(_frame.end(), entry.begin(), entry.end());
     }
-    AddSample(hist, _frame);
+    AddSample(hist, {_frame.data(), _frame.size()});
     _frame.clear();
   }
 
@@ -379,7 +386,7 @@ class CompressionState {
     }
     _counted = 0;
     _packed = 0;
-    ResetCompressor(_codec, _level, level);
+    ResetCompressor(_frame.get_allocator(), _codec, _level, level);
   }
 
   FrameDictionary Flags() const noexcept {
@@ -414,8 +421,8 @@ class CompressionState {
   }
 
   std::string_view Slice(size_t i) const noexcept {
-    return std::string_view{_frame}.substr(_spans[i].offset - _packed,
-                                           _spans[i].raw);
+    return std::string_view{_frame.data(), _frame.size()}.substr(
+      _spans[i].offset - _packed, _spans[i].raw);
   }
 
   uint64_t Written() const noexcept { return _out->bytes.Size(); }
@@ -439,7 +446,7 @@ class CompressionState {
   }
 
   bool Pays() {
-    ResetCompressor(_probe, _probe_level, _level);
+    ResetCompressor(_frame.get_allocator(), _probe, _probe_level, _level);
     const auto first = Slice(0);
     const auto first_plain =
       blob::CompressedSize<Codec>(first, _scratch, *_probe);
@@ -483,12 +490,12 @@ class CompressionState {
   uint64_t _first_row = 0;
   size_t _counted = 0;
   uint64_t _packed = 0;
-  std::string _frame;
+  TrackedScratchVector<char> _frame;
   Segment* _out = nullptr;
-  std::string _scratch;
+  TrackedScratchVector<char> _scratch;
   FrameSpans _spans;
-  std::vector<size_t> _sizes;
-  std::vector<FrameMeta> _frames;
+  TrackedVector<size_t> _sizes;
+  TrackedVector<FrameMeta> _frames;
 };
 
 inline constexpr size_t kSampleFrames = 8;
@@ -497,10 +504,10 @@ inline constexpr double kEstimateSlack = 0.02;
 inline constexpr double kSortedGain = 0.06;
 
 inline void ConcatEntries(const Profile& p, size_t first, size_t end,
-                          std::string& out) {
+                          TrackedScratchVector<char>& out) {
   for (auto k = first; k < end; ++k) {
-    const auto entry = EntryOf(p, k);
-    out.append(entry.GetData(), entry.GetSize());
+    const auto entry = EntryOf(p, k).AsView();
+    out.insert(out.end(), entry.begin(), entry.end());
   }
 }
 
@@ -510,10 +517,13 @@ class SizeEstimator {
   static constexpr ByteCodec kCodec = Codec::kCodec;
   static_assert(!Sorted(kCodec));
 
+  explicit SizeEstimator(TrackedAllocator<> alloc)
+    : _frame{alloc}, _scratch{alloc}, _sizes{alloc} {}
+
   uint64_t FramesSize(const Profile& p, std::string_view bytes,
                       const FrameSpans& spans, uint8_t level,
                       FrameDictionary layout) {
-    ResetCompressor(_codec, _level, level);
+    ResetCompressor(_frame.get_allocator(), _codec, _level, level);
     uint64_t data = 0;
     if (!spans.empty()) {
       const bool whole =
@@ -572,14 +582,14 @@ class SizeEstimator {
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {
     _frame.clear();
     ConcatEntries(p, first, end, _frame);
-    return _frame;
+    return {_frame.data(), _frame.size()};
   }
 
   std::optional<typename Codec::Compressor> _codec;
   uint8_t _level = 0;
-  std::string _frame;
-  std::string _scratch;
-  std::vector<size_t> _sizes;
+  TrackedScratchVector<char> _frame;
+  TrackedScratchVector<char> _scratch;
+  TrackedVector<size_t> _sizes;
 };
 
 consteval StateId SizesState(ByteCodec codec) noexcept {
@@ -604,7 +614,12 @@ class TrialSizes final : public State {
   explicit TrialSizes(ColumnDataCheckpointData& data)
     : _values{data.Get<Values>()},
       _window{data.Get<Window>()},
-      _params{data.params} {}
+      _params{data.params},
+      _dedup{data.alloc},
+      _rows{ShapeRows{data.alloc}, ShapeRows{data.alloc}},
+      _sorted{data.alloc},
+      _estimator{SizeEstimator<Codec>{data.alloc},
+                 SizeEstimator<Codec>{data.alloc}} {}
 
   template<typename Rows>
   uint64_t Size(Candidate<Rows>& state, const Config& config) {
@@ -651,10 +666,7 @@ class TrialSizes final : public State {
   }
 
  private:
-  struct Spans {
-    FrameShape frame;
-    FrameSpans spans;
-  };
+  static constexpr size_t kFrameShapes = 2;
 
   struct FramesBytes {
     uint8_t level;
@@ -663,16 +675,24 @@ class TrialSizes final : public State {
   };
 
   struct ShapeRows {
+    explicit ShapeRows(TrackedAllocator<> alloc)
+      : codes{alloc},
+        locals{alloc},
+        bytes{alloc},
+        spans{FrameSpans{alloc}, FrameSpans{alloc}},
+        frames{alloc} {}
+
     bool done = false;
     bool assembled = false;
     bool coded = false;
     Profile profile;
-    std::vector<uint32_t> codes;
-    ScratchVector<uint32_t> locals;
+    TrackedVector<uint32_t> codes;
+    TrackedScratchVector<uint32_t> locals;
     uint64_t codes_bytes = 0;
-    std::string bytes;
-    std::vector<Spans> spans;
-    std::vector<FramesBytes> frames;
+    TrackedScratchVector<char> bytes;
+    FrameSpans spans[kFrameShapes];
+    size_t split = 0;
+    TrackedVector<FramesBytes> frames;
   };
 
   ShapeRows& TrialRows(Shape shape) {
@@ -729,12 +749,13 @@ class TrialSizes final : public State {
     }
     rows.done = true;
     const auto& arrival = TrialRows(Shape::Dictionary);
-    std::vector<duckdb::string_t> entries;
+    const TrackedAllocator<> alloc = rows.codes.get_allocator();
+    TrackedVector<duckdb::string_t> entries{alloc};
     entries.reserve(arrival.codes.size());
     for (const auto code : arrival.codes) {
       entries.emplace_back(*_values.distinct[code - 1]);
     }
-    SortScratch scratch;
+    SortScratch scratch{alloc};
     SortEntries(entries, scratch);
     rows.codes.resize(arrival.codes.size());
     for (size_t at = 0; at < rows.codes.size(); ++at) {
@@ -758,7 +779,7 @@ class TrialSizes final : public State {
     if (!rows.coded) {
       rows.coded = true;
       double ratio = 0;
-      CompressCodes(rows.locals, ratio,
+      CompressCodes(rows.codes.get_allocator(), rows.locals, ratio,
                     [&](duckdb::CompressionType, std::string_view bytes) {
                       rows.codes_bytes = bytes.size();
                     });
@@ -773,20 +794,23 @@ class TrialSizes final : public State {
       rows.bytes.reserve(p.raw);
       ConcatEntries(p, 0, p.codes.size(), rows.bytes);
     }
-    return rows.bytes;
+    return {rows.bytes.data(), rows.bytes.size()};
   }
 
   static const FrameSpans& Split(ShapeRows& rows, FrameShape frame) {
     static_assert(kFrameRawBytes != kFsstFrameRawBytes &&
                   kFrameRawBytes != kFrameDictionaryBytes);
-    const auto it = absl::c_find_if(rows.spans, [&](const Spans& s) {
-      SDB_ASSERT(s.frame.frame != frame.frame || s.frame.first == frame.first);
-      return s.frame.frame == frame.frame;
+    const auto used = std::span{rows.spans}.first(rows.split);
+    const auto it = absl::c_find_if(used, [&](const FrameSpans& s) {
+      SDB_ASSERT(s.Shape().frame != frame.frame ||
+                 s.Shape().first == frame.first);
+      return s.Shape().frame == frame.frame;
     });
-    if (it != rows.spans.end()) {
-      return it->spans;
+    if (it != used.end()) {
+      return *it;
     }
-    auto& split = rows.spans.emplace_back(frame).spans;
+    SDB_ASSERT(rows.split < kFrameShapes);
+    auto& split = rows.spans[rows.split++];
     split.Reset(frame);
     for (size_t i = 0; i < rows.profile.codes.size(); ++i) {
       split.Add(i, EntryOf(rows.profile, i).GetSize());
@@ -909,12 +933,14 @@ inline constexpr CompressionFunction kFrameFunction{
 template<typename Codec>
 class FrameInflater {
  public:
+  explicit FrameInflater(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
+
   std::string_view Inflate(const Header& h, duckdb::const_data_ptr_t base,
                            const FrameMeta& m, uint32_t f, char* dst,
                            size_t want) {
     const auto* data = reinterpret_cast<const char*>(base + h.off_data);
     if (!_decoder) {
-      _decoder.emplace();
+      _decoder.emplace(_alloc);
     }
     if (!_ready) {
       Prepare(h, base, data);
@@ -952,6 +978,7 @@ class FrameInflater {
     }
   }
 
+  TrackedAllocator<> _alloc;
   std::optional<typename Codec::Decompressor> _decoder;
   bool _ready = false;
   uint64_t _loaded = 0;
@@ -959,6 +986,9 @@ class FrameInflater {
 
 template<typename Codec>
 struct Fetch {
+  explicit Fetch(TrackedAllocator<> alloc)
+    : raw{alloc}, offsets{alloc}, inflater{alloc} {}
+
   void Reset(const Header&, duckdb::data_ptr_t) noexcept {
     frame = kNoFrame;
     decoded_total = 0;
@@ -996,7 +1026,7 @@ struct Fetch {
 
   void Open(uint32_t lo, const FrameMeta& f, bool batched) {
     if (raw.size() < f.raw_len) {
-      raw.resize_and_overwrite(f.raw_len, [](char*, size_t n) { return n; });
+      raw.resize(f.raw_len);
     }
     frame = lo;
     first_entry = f.first_entry;
@@ -1055,8 +1085,8 @@ struct Fetch {
   uint32_t hits = 0;
   bool dense = false;
   size_t decoded = 0;
-  std::string raw;
-  std::vector<uint32_t> offsets;
+  TrackedScratchVector<char> raw;
+  TrackedVector<uint32_t> offsets;
   const char* frame_data = nullptr;
   uint64_t decoded_total = 0;
   FrameInflater<Codec> inflater;
@@ -1075,7 +1105,10 @@ struct Scan {
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
-  Scan(const ColumnSegment&, const Frames&) {}
+  Scan(const ColumnSegment& segment, const Frames&)
+    : inflater{segment.ctx.Allocator()},
+      raw{segment.ctx.Allocator()},
+      ends{segment.ctx.Allocator()} {}
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
@@ -1244,7 +1277,7 @@ struct Scan {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }
     if (raw.size() < m.raw_len) {
-      raw.resize_and_overwrite(m.raw_len, [](char*, size_t n) { return n; });
+      raw.resize(m.raw_len);
     }
     const auto got = inflater.Inflate(s.header, s.base, m, f, raw.data(), end);
     if (got.size() < end) [[unlikely]] {
@@ -1278,8 +1311,8 @@ struct Scan {
   uint64_t HeapBytes() const noexcept { return 0; }
 
   FrameInflater<Codec> inflater;
-  std::string raw;
-  std::vector<uint32_t> ends;
+  TrackedScratchVector<char> raw;
+  TrackedVector<uint32_t> ends;
 };
 
 }  // namespace irs::codecs::text::blob

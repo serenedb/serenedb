@@ -39,6 +39,7 @@
 #include <duckdb/storage/data_table.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -52,6 +53,7 @@
 #include "connector/row_position.h"
 #include "connector/search_sink_rows.h"
 #include "connector/search_sink_writer.hpp"
+#include "pg/connection_context.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 #include "search/table_keys.h"
@@ -87,6 +89,10 @@ struct SearchInsertLocalState : duckdb::LocalSinkState {
 };
 
 struct SearchUpsertLocalState final : SearchInsertLocalState {
+  explicit SearchUpsertLocalState(irs::MemoryBudget& session)
+    : budget{session}, conflict{irs::TrackedAllocator<>{budget}} {}
+
+  irs::LocalBudget budget;
   duckdb::SelectionVector kept{STANDARD_VECTOR_SIZE};
   irs::DocRemovalBuilder replaced;
   search::SegmentRows segment_rows;
@@ -313,7 +319,8 @@ SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
 duckdb::unique_ptr<duckdb::LocalSinkState>
 SereneDBSearchUpsert::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
-  auto lstate = duckdb::make_uniq<SearchUpsertLocalState>();
+  auto lstate = duckdb::make_uniq<SearchUpsertLocalState>(
+    ConnectionContext::Get(context.client).Memory());
   if (_return_chunk) {
     lstate->returned.emplace(context.client, GetTypes());
   }

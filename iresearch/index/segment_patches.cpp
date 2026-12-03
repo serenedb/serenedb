@@ -30,19 +30,21 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
   _built.Call([&] {
     const auto& base = segment.Columns();
-    auto& overlay = _overlay.emplace();
+    const auto alloc = Allocator();
+    auto& overlay = _overlay.emplace(alloc);
     overlay.patched.reserve(_fields.size());
     for (const auto& [field, patch] : _fields) {
       if (const auto* column = base.Column(field)) {
         SDB_ASSERT(column->Type() == patch->Type());
         overlay.patched.push_back(
-          std::make_unique<const PatchedColumnReader>(*column, patch));
+          MakeTrackedUnique<PatchedColumnReader>(alloc, *column, patch, alloc));
         continue;
       }
-      overlay.patched.push_back(std::make_unique<const PatchedColumnReader>(
-        std::make_unique<const NullColumnReader>(base.Database(), field,
-                                                 patch->Type(), segment.Docs()),
-        patch));
+      overlay.patched.push_back(MakeTrackedUnique<PatchedColumnReader>(
+        alloc,
+        MakeTrackedUnique<NullColumnReader>(
+          alloc, base.Database(), field, patch->Type(), segment.Docs(), alloc),
+        patch, alloc));
     }
     const auto index = [&](const ColumnReader& column) {
       overlay.by_field.emplace(column.Id(), &column);

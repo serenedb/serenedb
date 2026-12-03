@@ -49,8 +49,10 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 
@@ -97,11 +99,21 @@ struct ColumnSegment {
   SharedScanState* shared_state = nullptr;
 };
 
+using SegmentScanStatePtr = TrackedUniquePtr<SegmentScanState>;
+
+template<typename T, typename... Args>
+TrackedUniquePtr<T> MakeScanState(TrackedAllocator<> alloc, Args&&... args) {
+  auto state = MakeTrackedUnique<T>(alloc, std::forward<Args>(args)...);
+  SDB_ASSERT(static_cast<void*>(static_cast<SegmentScanState*>(state.get())) ==
+             static_cast<void*>(state.get()));
+  return state;
+}
+
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
-  std::unique_ptr<SegmentScanState> scan_state;
-  std::vector<std::unique_ptr<SegmentScanState>> previous_states;
+  SegmentScanStatePtr scan_state;
+  std::vector<SegmentScanStatePtr> previous_states;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -120,7 +132,7 @@ struct ColumnFetchState {
   }
 
   duckdb::BufferHandle handle;
-  std::unique_ptr<SegmentScanState> segment_state;
+  SegmentScanStatePtr segment_state;
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -205,7 +217,11 @@ struct ColumnDataCheckpointData {
   S& Get(Args&&... args) {
     auto& state = states[std::to_underlying(S::kId)];
     if (!state) {
-      state = std::make_unique<S>(*this, std::forward<Args>(args)...);
+      auto created =
+        MakeTrackedUnique<S>(alloc, *this, std::forward<Args>(args)...);
+      SDB_ASSERT(static_cast<void*>(static_cast<State*>(created.get())) ==
+                 static_cast<void*>(created.get()));
+      state = std::move(created);
     }
     return static_cast<S&>(*state);
   }
@@ -217,6 +233,7 @@ struct ColumnDataCheckpointData {
 
   const duckdb::LogicalType& type;
   WriteContext* ctx = nullptr;
+  TrackedAllocator<> alloc;
   FlushSegmentFn flush;
   ColCodecParams params;
   ColumnTuning& tuning;
@@ -224,7 +241,7 @@ struct ColumnDataCheckpointData {
   bool contested = false;
   uint8_t option = 0;
   WriteRows rows;
-  std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
+  std::array<TrackedUniquePtr<State>, magic_enum::enum_count<StateId>()> states;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,
@@ -247,11 +264,12 @@ inline constexpr duckdb::idx_t kSparseRows = 64;
 
 class CompressedSegment {
  public:
-  CompressedSegment(const Codec& codec, const duckdb::LogicalType& type);
+  CompressedSegment(const Codec& codec, const duckdb::LogicalType& type,
+                    TrackedAllocator<> alloc);
 
   void Reset();
 
-  duckdb::data_ptr_t Data() noexcept { return _buffer.get(); }
+  duckdb::data_ptr_t Data() noexcept { return _buffer.data(); }
 
   void Flush(ColumnDataCheckpointData& checkpoint_data, uint64_t size);
 
@@ -262,12 +280,11 @@ class CompressedSegment {
  private:
   const Codec& _codec;
   duckdb::LogicalType _type;
-  std::unique_ptr<duckdb::data_t[]> _buffer;
+  TrackedScratchVector<duckdb::data_t> _buffer;
 };
 
 struct DecompressionFunction {
-  std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
-    nullptr;
+  SegmentScanStatePtr (*init_scan)(const ColumnSegment& segment) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -314,7 +331,7 @@ constexpr bool CodesCodec(duckdb::CompressionType type) noexcept {
 }
 
 void CompressAutoCodes(
-  std::span<uint32_t> codes,
+  TrackedAllocator<> alloc, std::span<uint32_t> codes,
   absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
     write);
 

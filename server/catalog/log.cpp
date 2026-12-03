@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -807,8 +808,9 @@ void Log::PrepareNext() {
 }
 
 RecordBuffer::RecordBuffer()
-  : _buffer{std::make_unique<message::Buffer>(kRecordMinGrowth,
-                                              kRecordMaxGrowth)},
+  : _buffer{std::make_unique<message::Buffer>(
+      kRecordMinGrowth, kRecordMaxGrowth, std::numeric_limits<size_t>::max(),
+      nullptr, &irs::DuckDBEngine::TrackingAllocator())},
     _writer{std::make_unique<message::Writer>(*_buffer)},
     _frame{_writer->Alloc(kFrameBytes)} {}
 

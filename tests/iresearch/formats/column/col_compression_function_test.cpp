@@ -134,7 +134,7 @@ class FlushedBlocks {
     return at;
   }
 
-  irs::ColumnMeta _meta;
+  irs::ColumnMeta _meta{TestAlloc()};
   std::string _file;
   std::string _shared;
   uint64_t _shared_offset = 0;
@@ -181,7 +181,7 @@ class Rows {
       }
       pos += take;
     }
-    irs::ColumnReader::PointReader reader{r, *col};
+    irs::ColumnReader::PointReader reader{r, *col, TestAlloc()};
     duckdb::Vector one{col->Type(), 1};
     for (uint64_t g = _values.size(); g-- > 0;) {
       if (g % 37 != 0 && g + 1 != _values.size()) {
@@ -252,6 +252,7 @@ class ColCompressionFunctionTest : public ::testing::Test {
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = {.tier = tier},
       .tuning = _tuning,
@@ -289,6 +290,7 @@ class ColCompressionFunctionTest : public ::testing::Test {
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .params = params,
       .tuning = tuning,
@@ -742,6 +744,7 @@ TEST_F(ColCompressionFunctionTest,
   ColumnDataCheckpointData data{
     .type = type,
     .ctx = &ctx,
+    .alloc = TestAlloc(),
     .flush = flush,
     .tuning = tuning,
     .rows = {rows.Chunks(), rows.Count()},
@@ -858,6 +861,7 @@ TEST_F(ColCompressionFunctionTest,
     ColumnDataCheckpointData data{
       .type = type,
       .ctx = &ctx,
+      .alloc = TestAlloc(),
       .flush = flush,
       .tuning = tuning,
       .rows = {_chunks, kManyRows},

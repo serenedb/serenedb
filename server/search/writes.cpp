@@ -41,7 +41,10 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -50,6 +53,7 @@
 #include "connector/constraint_keys.h"
 #include "connector/full_scanner.h"
 #include "connector/search_sink_writer.hpp"
+#include "pg/connection_context.h"
 #include "search/log_entry.h"
 #include "search/task.h"
 
@@ -84,6 +88,18 @@ namespace {
       "Key ",
       connector::ConstraintKeyText(context, key, spec.names, spec.types),
       " is duplicated."));
+}
+
+uint64_t ApplyBytes(const Store& store, const StoreCommit& commit) {
+  uint64_t bytes =
+    (store.State()->entries.size() + commit.segments.size() + 1) *
+    (sizeof(StoreEntry) + sizeof(std::shared_ptr<StoreEntry>));
+  for (const auto& removal : commit.removals) {
+    for (const auto& group : removal->groups) {
+      bytes += 2 * (sizeof(StoreEntry) + group.docs.ByteSize());
+    }
+  }
+  return bytes;
 }
 
 void AddChanged(StoreWrites& w, Tick snapshot,
@@ -146,6 +162,8 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   if (docs.Empty()) {
     return;
   }
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{session});
   connector::ConstraintKeyEncoder encoder{
     context,
     table_id,
@@ -170,11 +188,11 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   for (size_t i = 0; i != column_ids.size(); ++i) {
     projections.push_back({.output_slot = i, .column_id = column_ids[i]});
   }
-  irs::ColFilterStateCache filter_states;
+  irs::ColFilterStateCache filter_states{irs::TrackedAllocator<>{session}};
   connector::FullScanner scanner{segment,  projections,   {},   {},
                                  &context, filter_states, false};
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::Get(context), types);
+  chunk.Initialize(allocator, types);
   duckdb::SelectionVector rows{STANDARD_VECTOR_SIZE};
   const uint64_t docs_count = segment.Docs();
   uint64_t window = 0;
@@ -233,8 +251,34 @@ void ForEachChunkKey(
 
 struct KeyedRow {
   irs::field_id field = 0;
+  uint32_t spec = 0;
   duckdb::string_t key;
   irs::doc_id_t doc = 0;
+};
+
+struct KeysBySpec {
+  KeysBySpec(std::span<const KeyedRow> rows, size_t specs,
+             irs::TrackedAllocator<> alloc)
+    : keys(rows.size(), alloc), offsets(specs + 1, 0, alloc) {
+    for (const auto& row : rows) {
+      ++offsets[row.spec];
+    }
+    for (size_t spec = 1; spec != specs; ++spec) {
+      offsets[spec] += offsets[spec - 1];
+    }
+    offsets[specs] = rows.size();
+    for (const auto& row : std::views::reverse(rows)) {
+      keys[--offsets[row.spec]] = row.key;
+    }
+  }
+
+  std::span<duckdb::string_t> Of(size_t spec) {
+    return std::span{keys}.subspan(offsets[spec],
+                                   offsets[spec + 1] - offsets[spec]);
+  }
+
+  irs::TrackedVector<duckdb::string_t> keys;
+  irs::TrackedVector<size_t> offsets;
 };
 
 struct Duplicate {
@@ -258,7 +302,8 @@ struct ArbitratedProbe {
 // through their term dictionaries, and `keys`, sorted.
 template<typename Probe>
 std::optional<Duplicate> FindDuplicateIn(
-  const KeySpec& spec, std::span<const KeyProbe::Segment> segments,
+  irs::TrackedAllocator<> account, const KeySpec& spec,
+  std::span<const KeyProbe::Segment> segments,
   std::span<const duckdb::string_t> keys, const Probe& existing,
   KeyRange range) {
   std::optional<Duplicate> found;
@@ -278,7 +323,7 @@ std::optional<Duplicate> FindDuplicateIn(
     return rows;
   };
   ForEachSegmentKey(
-    segments, spec.key.field,
+    account, segments, spec.key.field,
     [&](std::string_view key, size_t rows) {
       while (next != keys.size() && keys[next].AsView() < key) {
         const auto run = take_run();
@@ -315,8 +360,10 @@ std::optional<Duplicate> FindDuplicate(
     kChecksPerThread *
       static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context)),
     total / kMinKeysPerCheck);
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  const irs::TrackedAllocator<> account{session};
   if (parts < 2) {
-    return FindDuplicateIn(spec, segments, keys, existing, {});
+    return FindDuplicateIn(account, spec, segments, keys, existing, {});
   }
   const auto bounds = SplitSegmentKeys(segments, spec.key.field, keys, parts);
   std::vector<std::optional<Duplicate>> found(bounds.size() + 1);
@@ -333,8 +380,8 @@ std::optional<Duplicate> FindDuplicate(
     const auto end = range.to.empty()
                        ? keys.end()
                        : absl::c_lower_bound(keys, range.to, below);
-    found[part] =
-      FindDuplicateIn(spec, segments, std::span{begin, end}, existing, range);
+    found[part] = FindDuplicateIn(account, spec, segments,
+                                  std::span{begin, end}, existing, range);
   });
   for (auto& duplicate : found) {
     if (duplicate) {
@@ -816,10 +863,13 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
   auto removal =
     std::move(positions).Finish(reader.Segments(), irs::On(context));
   auto& w = EnsureStoreWrites(store);
-  std::vector<StoreWrites::RemovedKeys> removed;
-  duckdb::StringHeap heap;
+  auto box = std::make_unique<StoreWrites::KeyHeap>();
+  auto& heap = box->heap;
+  std::vector<KeySpec> specs;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  irs::TrackedVector<StoreWrites::RemovedKey> removed{
+    irs::TrackedAllocator<>{session}};
   if (const auto referencing = store->ReferencingKeys(); !referencing.empty()) {
-    std::vector<KeySpec> specs;
     {
       absl::MutexLock lock{&w.mutex};
       for (const auto& reference : referencing) {
@@ -836,34 +886,34 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
       segments.emplace(segment.Id(), &segment);
     }
     for (const auto& spec : specs) {
-      auto& keys =
-        removed.emplace_back(StoreWrites::RemovedKeys{.field = spec.key.field});
       for (const auto& group : removal->groups) {
         if (const auto it = segments.find(group.segment);
             it != segments.end()) {
           ForEachRowKey(
             context, store->GetId(), spec, *it->second, group.docs,
             [&](std::string_view key) {
-              keys.keys.push_back(heap.AddBlob(key.data(), key.size()));
+              removed.push_back({.field = spec.key.field,
+                                 .key = heap.AddBlob(key.data(), key.size())});
             });
         }
       }
     }
   }
   absl::MutexLock lock{&w.mutex};
-  for (auto& keys : removed) {
-    const auto it =
-      absl::c_find_if(w.removed_keys, [&](const StoreWrites::RemovedKeys& own) {
-        return own.field == keys.field;
-      });
-    if (it == w.removed_keys.end()) {
-      keys.complete = !w.removed_rows;
-      w.removed_keys.push_back(std::move(keys));
-    } else {
-      absl::c_copy(keys.keys, std::back_inserter(it->keys));
+  for (const auto& spec : specs) {
+    if (absl::c_none_of(w.removed_keys,
+                        [&](const StoreWrites::RemovedKeys& own) {
+                          return own.field == spec.key.field;
+                        })) {
+      w.removed_keys.push_back(
+        {.field = spec.key.field, .complete = !w.removed_rows});
     }
   }
-  w.removed_heap.Move(heap);
+  if (!removed.empty()) {
+    w.removed_values.insert(w.removed_values.end(), removed.begin(),
+                            removed.end());
+    w.removed_heaps.push_back(std::move(box));
+  }
   w.removed_rows = true;
   ++w.revision;
   const auto flushed_rows = [&](uint64_t id) {
@@ -955,9 +1005,10 @@ void Writes::ThrowDuplicateOrConflict(duckdb::ClientContext& context,
   CheckChanged(w, w.changed);
   if (upsert) {
     const auto& table = *w.store;
+    irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
     const auto committed = [&](std::shared_ptr<const StoreVersion> state) {
       const LiveSegments live{std::move(state), w.changes.removals};
-      KeyProbe probe{spec.key.field};
+      KeyProbe probe{spec.key.field, irs::TrackedAllocator<>{session}};
       probe.AddLive(live);
       return probe.Exists(key);
     };
@@ -1122,8 +1173,8 @@ class TableRows {
 
   const LiveSegments& Live() const noexcept { return _live; }
 
-  KeyProbe Probe(irs::field_id field) const {
-    KeyProbe probe{field};
+  KeyProbe Probe(irs::field_id field, irs::TrackedAllocator<> alloc) const {
+    KeyProbe probe{field, alloc};
     probe.AddLive(_live);
     if (_own) {
       AddOwnRows(probe, *_own, _live);
@@ -1137,11 +1188,13 @@ class TableRows {
 };
 
 // The keys of the rows of `w` under `field` that are not committed yet.
-std::vector<duckdb::string_t> OwnKeys(const StoreWrites& w, irs::field_id field,
-                                      const LiveSegments& live,
-                                      duckdb::StringHeap& heap) {
-  std::vector<duckdb::string_t> keys;
-  std::vector<KeyProbe::Segment> segments;
+irs::TrackedVector<duckdb::string_t> OwnKeys(StoreWrites& w,
+                                             irs::field_id field,
+                                             const LiveSegments& live,
+                                             duckdb::StringHeap& heap) {
+  irs::TrackedVector<duckdb::string_t> keys{irs::TrackedAllocator<>{w.budget}};
+  irs::TrackedVector<KeyProbe::Segment> segments{
+    irs::TrackedAllocator<>{w.budget}};
   segments.reserve(w.own_segments.size() + 1);
   for (const auto& segment : w.own_segments) {
     segments.push_back(OwnSegmentSource(segment, live));
@@ -1149,10 +1202,11 @@ std::vector<duckdb::string_t> OwnKeys(const StoreWrites& w, irs::field_id field,
   if (w.piece.segment) {
     segments.push_back(OwnSegmentSource(w.piece, live));
   }
-  ForEachSegmentKey(segments, field, [&](std::string_view key, size_t) {
-    keys.push_back(heap.AddBlob(key.data(), key.size()));
-    return true;
-  });
+  ForEachSegmentKey(irs::TrackedAllocator<>{w.budget}, segments, field,
+                    [&](std::string_view key, size_t) {
+                      keys.push_back(heap.AddBlob(key.data(), key.size()));
+                      return true;
+                    });
   return keys;
 }
 
@@ -1162,13 +1216,15 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
     return;
   }
   const LiveSegments now{w.store->State(), w.changes.removals};
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
   for (const auto& verified : w.verified_keys) {
     if (verified.state == now.State() || !enforced(verified.spec)) {
       continue;
     }
     const LiveSegments seen{verified.state, {}};
     const auto added = [&](uint64_t id) { return !seen.Find(id); };
-    std::vector<KeyProbe::Segment> segments;
+    irs::TrackedVector<KeyProbe::Segment> segments{
+      irs::TrackedAllocator<>{session}};
     for (const auto& live_segment : now.Segments()) {
       if (added(live_segment.segment->Id())) {
         segments.push_back({
@@ -1181,7 +1237,8 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
     if (segments.empty()) {
       continue;
     }
-    KeyProbe existing{verified.spec.key.field};
+    KeyProbe existing{verified.spec.key.field,
+                      irs::TrackedAllocator<>{session}};
     existing.AddLive(now, added);
     AddOwnRows(existing, w, now);
     if (auto duplicate =
@@ -1210,7 +1267,8 @@ void Writes::CheckReferences(duckdb::ClientContext& context, StoreWrites& w,
   }
   const auto& store = *parent->Storage();
   const TableRows rows{store, Related(store, w)};
-  auto probe = rows.Probe(spec.referenced_field);
+  auto probe =
+    rows.Probe(spec.referenced_field, irs::TrackedAllocator<>{w.budget});
   for (const auto& key : keys) {
     if (!probe.Exists(key.AsView())) {
       ThrowMissingReference(context, *w.table, spec, key.AsView());
@@ -1227,27 +1285,35 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
   const auto referencing = w.store->ReferencingKeys();
   const auto latest = Latest(*w.table);
   std::optional<TableRows> own;
+  const auto values = std::span{w.removed_values};
   for (auto& removed : w.removed_keys) {
     const auto* unique = UniqueSpec(w, removed.field);
     const auto children =
       unique ? LiveReferencing(*w.table, referencing, removed.field, latest)
              : std::vector<ReferencingKey>{};
-    std::vector<duckdb::string_t> keys;
+    irs::TrackedVector<duckdb::string_t> keys{
+      irs::TrackedAllocator<>{w.budget}};
     for (auto& child : children) {
       const auto& store = *child.table->Storage();
       const auto changed = [&] {
         const auto it = w.related_checked.find(store.GetId());
         return it == w.related_checked.end() || it->second != store.State();
       };
-      const size_t begin = commit && changed() ? 0 : removed.checked;
-      if (begin == removed.keys.size()) {
+      keys.clear();
+      for (const auto& value : values.subspan(
+             commit && changed() ? removed.begin : removed.checked)) {
+        if (value.field == removed.field) {
+          keys.push_back(value.key);
+        }
+      }
+      if (keys.empty()) {
         continue;
       }
-      keys.assign(removed.keys.begin() + begin, removed.keys.end());
       absl::c_sort(keys);
       keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
       const TableRows rows{store, Related(store, w)};
-      auto probe = rows.Probe(child.spec->key.field);
+      auto probe =
+        rows.Probe(child.spec->key.field, irs::TrackedAllocator<>{w.budget});
       std::optional<KeyProbe> held;
       for (const auto& key : keys) {
         if (!probe.Exists(key.AsView())) {
@@ -1257,7 +1323,8 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
           own.emplace(*w.store, &w);
         }
         if (!held) {
-          held.emplace(own->Probe(removed.field));
+          held.emplace(
+            own->Probe(removed.field, irs::TrackedAllocator<>{w.budget}));
         }
         if (!held->Exists(key.AsView())) {
           ThrowStillReferenced(context, *w.table, *unique, child, key.AsView());
@@ -1265,7 +1332,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
       }
       w.related_checked.try_emplace(store.GetId(), rows.Live().State());
     }
-    removed.checked = removed.keys.size();
+    removed.checked = values.size();
   }
 }
 
@@ -1292,9 +1359,8 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   const bool checks_all = w.keyed_rows == 0 && w.checked_segments == 0;
   const bool replica =
     duckdb::GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA;
-  duckdb::StringHeap heap;
-  std::vector<std::vector<duckdb::string_t>> fresh(w.keys.size());
-  std::vector<KeyedRow> keyed;
+  duckdb::StringHeap heap{w.allocator};
+  irs::TrackedVector<KeyedRow> keyed{irs::TrackedAllocator<>{w.budget}};
   const duckdb::idx_t rows =
     w.changes.HasBufferedRows() ? w.changes.collection->Count() : 0;
   if (conflict != KeyConflict::Unique &&
@@ -1326,17 +1392,19 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
             if (doc - irs::doc_limits::min() < w.keyed_rows) {
               return;
             }
-            const auto stored = keys.AddBlob(key.data(), key.size());
-            fresh[spec].push_back(stored);
-            keyed.push_back(
-              {.field = w.keys[spec].key.field, .key = stored, .doc = doc});
+            keyed.push_back({.field = w.keys[spec].key.field,
+                             .spec = static_cast<uint32_t>(spec),
+                             .key = keys.AddBlob(key.data(), key.size()),
+                             .doc = doc});
           });
       }
     }
   }
+  KeysBySpec fresh{keyed, w.keys.size(), irs::TrackedAllocator<>{w.budget}};
   LiveSegments live{store.State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
-  std::vector<KeyProbe::Segment> segments;
+  irs::TrackedVector<KeyProbe::Segment> segments{
+    irs::TrackedAllocator<>{w.budget}};
   for (size_t i = w.checked_segments; i < w.own_segments.size(); ++i) {
     segments.push_back(OwnSegmentSource(w.own_segments[i], live));
   }
@@ -1345,7 +1413,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     if (key_spec.kind != KeyKind::Unique || key_spec.deferred) {
       continue;
     }
-    auto& keys = fresh[spec];
+    auto keys = fresh.Of(spec);
     if (keys.empty() && segments.empty()) {
       continue;
     }
@@ -1362,14 +1430,14 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
         });
       }
     };
-    KeyProbe existing{key_spec.key.field};
+    KeyProbe existing{key_spec.key.field, irs::TrackedAllocator<>{w.budget}};
     existing.AddLive(live);
     add_own(existing);
     absl::c_sort(keys);
     std::optional<Duplicate> duplicate;
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
-      KeyProbe unseen{key_spec.key.field};
+      KeyProbe unseen{key_spec.key.field, irs::TrackedAllocator<>{w.budget}};
       unseen.AddLive(live, [&](uint64_t id) { return arbiter->Probed(id); });
       add_own(unseen);
       duplicate = FindDuplicate(context, key_spec, segments, keys,
@@ -1396,30 +1464,31 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   w.checked_segments = w.own_segments.size();
   if (replica) {
     w.removed_keys.clear();
+    w.removed_values.clear();
     if (checks_all) {
       w.checked.emplace(std::move(live));
     }
     return;
   }
-  bool deferred = !w.removed_keys.empty();
-  if (w.statement_references.size() < w.keys.size()) {
-    w.statement_references.resize(w.keys.size());
-  }
+  auto& references = w.statement_references;
   for (size_t spec = 0; spec != w.keys.size(); ++spec) {
     const auto& key_spec = w.keys[spec];
     if (key_spec.kind != KeyKind::Reference) {
       continue;
     }
-    auto& keys = w.statement_references[spec];
-    absl::c_copy(fresh[spec], std::back_inserter(keys));
-    ForEachSegmentKey(
-      segments, key_spec.key.field, [&](std::string_view key, size_t) {
-        keys.push_back(w.statement_heap.AddBlob(key.data(), key.size()));
-        return true;
-      });
-    deferred = deferred || !keys.empty();
+    const auto index = static_cast<uint32_t>(spec);
+    for (const auto& key : fresh.Of(spec)) {
+      references.push_back({.spec = index, .key = key});
+    }
+    ForEachSegmentKey(irs::TrackedAllocator<>{w.budget}, segments,
+                      key_spec.key.field, [&](std::string_view key, size_t) {
+                        references.push_back({.spec = index,
+                                              .key = w.statement_heap.AddBlob(
+                                                key.data(), key.size())});
+                        return true;
+                      });
   }
-  if (deferred) {
+  if (!w.removed_keys.empty() || !references.empty()) {
     _statement_checks.store(true, std::memory_order_relaxed);
   }
   if (checks_all) {
@@ -1437,16 +1506,24 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
       continue;
     }
     const LockedWrites locked{_writes, w};
-    for (size_t spec = 0; spec != w.statement_references.size(); ++spec) {
-      auto& keys = w.statement_references[spec];
-      if (keys.empty()) {
-        continue;
-      }
-      absl::c_sort(keys);
-      keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-      CheckReferences(context, w, w.keys[spec], keys);
+    auto& references = w.statement_references;
+    absl::c_sort(references, [](const StoreWrites::StatementReference& lhs,
+                                const StoreWrites::StatementReference& rhs) {
+      return std::tie(lhs.spec, lhs.key) < std::tie(rhs.spec, rhs.key);
+    });
+    irs::TrackedVector<duckdb::string_t> keys{
+      irs::TrackedAllocator<>{w.budget}};
+    for (auto it = references.begin(); it != references.end();) {
+      const auto spec = it->spec;
       keys.clear();
+      for (; it != references.end() && it->spec == spec; ++it) {
+        if (keys.empty() || keys.back() != it->key) {
+          keys.push_back(it->key);
+        }
+      }
+      CheckReferences(context, w, w.keys[spec], keys);
     }
+    references.clear();
     w.statement_heap.Destroy();
     CheckRemovedKeys(context, w, false);
   }
@@ -1465,7 +1542,9 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
                                  const StoreWrites& w,
                                  const StoreVersion& reader,
                                  std::span<const irs::field_id> fields)
-  : _context{context}, _w{w} {
+  : _context{context},
+    _w{w},
+    _budget{ConnectionContext::Get(context).Memory()} {
   _arbiters.reserve(fields.size());
   for (const auto& spec : w.keys) {
     if (spec.kind != KeyKind::Unique ||
@@ -1475,7 +1554,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
     auto& arbiter = _arbiters.emplace_back(Arbiter{
       .field = spec.key.field,
       .key = spec.key,
-      .held = KeyProbe{spec.key.field},
+      .held = KeyProbe{spec.key.field, irs::TrackedAllocator<>{_budget}},
       .proposed = std::make_unique<ProposedKeys>(),
     });
     reader.OpenIndex();
@@ -1755,12 +1834,15 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
   const auto own = _writes.find(table.Storage()->GetId());
   const auto read = table.Storage()->Read(
     own == _writes.end() ? OwnWrites{} : OwnOf(own->second));
-  std::vector<KeyProbe::Segment> segments;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  irs::TrackedVector<KeyProbe::Segment> segments{
+    irs::TrackedAllocator<>{session}};
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }
   if (!parent || spec.referenced_field == 0) {
-    ForEachSegmentKey(segments, spec.key.field,
+    ForEachSegmentKey(irs::TrackedAllocator<>{session}, segments,
+                      spec.key.field,
                       [&](std::string_view key, size_t) -> bool {
                         ThrowMissingReference(context, table, spec, key);
                       });
@@ -1774,8 +1856,9 @@ std::shared_ptr<const StoreVersion> Writes::VerifyAllReferences(
     lock.emplace(&related->mutex);
   }
   const TableRows rows{store, related};
-  auto probe = rows.Probe(spec.referenced_field);
-  ForEachSegmentKey(segments, spec.key.field,
+  auto probe =
+    rows.Probe(spec.referenced_field, irs::TrackedAllocator<>{session});
+  ForEachSegmentKey(irs::TrackedAllocator<>{session}, segments, spec.key.field,
                     [&](std::string_view key, size_t) {
                       if (!probe.Exists(key)) {
                         ThrowMissingReference(context, table, spec, key);
@@ -1798,11 +1881,13 @@ void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
                              const std::shared_ptr<Store>& store,
                              const KeySpec& spec) {
   auto read = LatestView(context, *store);
-  std::vector<KeyProbe::Segment> segments;
+  irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+  irs::TrackedVector<KeyProbe::Segment> segments{
+    irs::TrackedAllocator<>{session}};
   for (const auto& segment : read.Version().Segments()) {
     segments.push_back({.sub = segment});
   }
-  ForEachSegmentKey(segments, spec.key.field,
+  ForEachSegmentKey(irs::TrackedAllocator<>{session}, segments, spec.key.field,
                     [&](std::string_view key, size_t rows) {
                       if (rows > 1) {
                         ThrowNotUnique(context, spec, key);
@@ -1831,7 +1916,8 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
     return *live;
   };
   if (HasUniqueKeys(w) && (!w.own_segments.empty() || w.piece.segment)) {
-    std::vector<KeyProbe::Segment> segments;
+    irs::TrackedVector<KeyProbe::Segment> segments{
+      irs::TrackedAllocator<>{w.budget}};
     segments.reserve(w.own_segments.size() + 1);
     for (const auto& segment : w.own_segments) {
       segments.push_back(OwnSegmentSource(segment, now()));
@@ -1844,7 +1930,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       if (spec.kind != KeyKind::Unique) {
         continue;
       }
-      KeyProbe fresh{spec.key.field};
+      KeyProbe fresh{spec.key.field, irs::TrackedAllocator<>{w.budget}};
       fresh.AddLive(now(), w.checked && !spec.deferred && i < known
                              ? &*w.checked
                              : nullptr);
@@ -1872,7 +1958,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
         continue;
       }
     }
-    duckdb::StringHeap heap;
+    duckdb::StringHeap heap{w.allocator};
     const auto keys = OwnKeys(w, spec.key.field, now(), heap);
     if (keys.empty()) {
       continue;
@@ -1921,17 +2007,19 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
           w.removed_keys.end(),
           StoreWrites::RemovedKeys{.field = reference->referenced});
       }
-      it->keys.clear();
-      it->checked = 0;
+      it->begin = w.removed_values.size();
+      it->checked = it->begin;
       it->complete = true;
       const auto collect = [&](const irs::SegmentView& reader,
                                const irs::DocumentMask* removed) {
         if (removed) {
-          ForEachRowKey(context, w.store->GetId(), *spec, reader, *removed,
-                        [&](std::string_view key) {
-                          it->keys.push_back(
-                            w.removed_heap.AddBlob(key.data(), key.size()));
-                        });
+          ForEachRowKey(
+            context, w.store->GetId(), *spec, reader, *removed,
+            [&](std::string_view key) {
+              w.removed_values.push_back(
+                {.field = it->field,
+                 .key = w.removed_heap.AddBlob(key.data(), key.size())});
+            });
         }
       };
       for (const auto& live_segment : now().Segments()) {
@@ -2112,6 +2200,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     }
   }
   std::vector<LogSection> sections;
+  uint64_t apply_bytes = 0;
   for (auto& [store_id, w] : _writes) {
     if (!w.prepared) {
       continue;
@@ -2123,12 +2212,16 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
       .patches = std::move(w.changes.patches),
       .manifest = std::move(w.manifest),
     };
+    apply_bytes += ApplyBytes(*w.store, w.commit);
     if (Logged(w)) {
       sections.push_back({
         .owner = w.owner,
         .delta = w.store->CommitDelta(w.commit, std::move(w.rows)),
       });
     }
+  }
+  if (apply_bytes != 0) {
+    irs::gRootBudget.Admit(apply_bytes);
   }
   return sections;
 }
@@ -2164,6 +2257,14 @@ std::vector<absl::Mutex*> Writes::CommitMutexes(
   absl::c_sort(mutexes);
   mutexes.erase(std::ranges::unique(mutexes).begin(), mutexes.end());
   return mutexes;
+}
+
+void Writes::MergeAhead(duckdb::ClientContext& context) {
+  for (auto& [store_id, w] : _writes) {
+    if (w.owner && w.prepared && !w.commit.patches.empty()) {
+      w.store->MergeAhead(context, w.commit);
+    }
+  }
 }
 
 void Writes::Apply(duckdb::ClientContext& context, Tick tick,

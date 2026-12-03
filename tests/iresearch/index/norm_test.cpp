@@ -142,7 +142,7 @@ void NormTestCase::AssertNormColumn(
   ASSERT_EQ(id, meta.id);
   ASSERT_TRUE(irs::field_limits::valid(meta.norm));
 
-  const auto norms = segment.Norms(meta.norm);
+  const auto norms = segment.Norms(meta.norm, TestAlloc());
   ASSERT_NE(nullptr, norms);
 
   // Norm column storage is positional: writer row N holds the norm value

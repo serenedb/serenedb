@@ -25,8 +25,9 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
 #include <string_view>
+
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::codecs {
 
@@ -40,31 +41,32 @@ constexpr size_t SegmentDictionaryBytes(uint64_t raw, uint64_t cap) noexcept {
 }
 
 void TrainDictionary(std::string_view frames, std::span<const size_t> sizes,
-                     size_t cap, std::string& dictionary);
+                     size_t cap, TrackedScratchVector<char>& dictionary);
 
 template<typename Compress>
 void PackDictionary(std::string_view dictionary, size_t bound,
-                    std::string& stored, Compress&& compress) {
-  stored.resize_and_overwrite(bound, [&](char* buf, size_t capacity) {
-    const auto n =
-      compress(dictionary.data(), dictionary.size(), buf, capacity);
-    return n < dictionary.size() ? n : 0;
-  });
-  if (stored.empty()) {
-    stored.assign(dictionary);
+                    TrackedScratchVector<char>& stored, Compress&& compress) {
+  stored.resize(bound);
+  const auto n =
+    compress(dictionary.data(), dictionary.size(), stored.data(), bound);
+  if (n != 0 && n < dictionary.size()) {
+    stored.resize(n);
+  } else {
+    stored.assign(dictionary.begin(), dictionary.end());
   }
 }
 
 template<typename Decode>
-bool FillDictionary(std::string& window, size_t& dictionary, size_t size,
-                    Decode&& decode) {
-  bool ok = false;
-  window.resize_and_overwrite(size, [&](char* buf, size_t n) {
-    ok = decode(buf);
-    return ok ? n : 0;
-  });
-  dictionary = window.size();
-  return ok;
+bool FillDictionary(TrackedScratchVector<char>& window, size_t& dictionary,
+                    size_t size, Decode&& decode) {
+  dictionary = 0;
+  window.resize(size);
+  if (!decode(window.data())) {
+    window.clear();
+    return false;
+  }
+  dictionary = size;
+  return true;
 }
 
 template<typename Decompress>
@@ -77,10 +79,9 @@ bool UnpackDictionary(std::string_view stored, char* dst, size_t size,
   return decompress(stored.data(), stored.size(), dst, size);
 }
 
-inline char* FrameAfterDictionary(std::string& window, size_t dictionary,
-                                  size_t size) {
-  window.resize_and_overwrite(dictionary + size,
-                              [](char*, size_t n) { return n; });
+inline char* FrameAfterDictionary(TrackedScratchVector<char>& window,
+                                  size_t dictionary, size_t size) {
+  window.resize(dictionary + size);
   return window.data() + dictionary;
 }
 

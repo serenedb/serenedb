@@ -24,11 +24,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
 #include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 
@@ -54,7 +55,8 @@ class DictionaryCompressor {
       return false;
     }
     PackDictionary(
-      base._dictionary, self.StoredBound(base._dictionary.size()), base._stored,
+      base.Dictionary(), self.StoredBound(base._dictionary.size()),
+      base._stored,
       [&](const char* src, size_t size, char* dst, size_t capacity) {
         return self.CompressStored(src, size, dst, capacity);
       });
@@ -65,7 +67,7 @@ class DictionaryCompressor {
   template<typename Self>
   void Use(this Self& self, std::string_view raw) {
     DictionaryCompressor& base = self;
-    base._dictionary.assign(raw);
+    base._dictionary.assign(raw.begin(), raw.end());
     base._stored.clear();
     self.Attach();
   }
@@ -75,17 +77,26 @@ class DictionaryCompressor {
     _stored.clear();
   }
 
-  std::string_view Dictionary() const noexcept { return _dictionary; }
+  std::string_view Dictionary() const noexcept {
+    return {_dictionary.data(), _dictionary.size()};
+  }
 
-  std::string_view Stored() const noexcept { return _stored; }
+  std::string_view Stored() const noexcept {
+    return {_stored.data(), _stored.size()};
+  }
 
  protected:
-  explicit DictionaryCompressor(size_t cap) noexcept : _cap{cap} {}
+  explicit DictionaryCompressor(TrackedAllocator<> alloc, size_t cap) noexcept
+    : _cap{cap}, _dictionary{alloc}, _stored{alloc} {}
+
+  TrackedAllocator<> Allocator() const noexcept {
+    return _dictionary.get_allocator();
+  }
 
  private:
   size_t _cap;
-  std::string _dictionary;
-  std::string _stored;
+  TrackedScratchVector<char> _dictionary;
+  TrackedScratchVector<char> _stored;
 };
 
 class DictionaryDecompressor {
@@ -116,6 +127,13 @@ class DictionaryDecompressor {
   }
 
  protected:
+  explicit DictionaryDecompressor(TrackedAllocator<> alloc) noexcept
+    : _window{alloc} {}
+
+  TrackedAllocator<> Allocator() const noexcept {
+    return _window.get_allocator();
+  }
+
   bool HasDictionary() const noexcept { return _dictionary != 0; }
 
   char* FrameAfterDictionary(size_t size) {
@@ -123,7 +141,7 @@ class DictionaryDecompressor {
   }
 
  private:
-  std::string _window;
+  TrackedScratchVector<char> _window;
   size_t _dictionary = 0;
 };
 

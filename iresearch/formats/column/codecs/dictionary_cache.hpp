@@ -24,7 +24,10 @@
 
 #include <cstdint>
 #include <duckdb/common/optional_idx.hpp>
+#include <duckdb/common/types/size.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
+#include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/storage/object_cache.hpp>
 #include <span>
 #include <string>
@@ -32,9 +35,31 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/duckdb_engine.hpp"
 
 namespace irs::codecs {
+
+inline duckdb::buffer_ptr<duckdb::DictionaryEntry> ScanDictionary(
+  const duckdb::LogicalType& type, duckdb::idx_t size) {
+  SDB_ASSERT(!type.IsNested());
+  auto& allocator = DuckDBEngine::TrackingAllocator();
+  const duckdb::capacity_t capacity{size};
+  const auto physical = type.InternalType();
+  duckdb::buffer_ptr<duckdb::VectorBuffer> buffer;
+  if (physical == duckdb::PhysicalType::VARCHAR) {
+    buffer =
+      duckdb::make_buffer<duckdb::VectorStringBuffer>(allocator, capacity);
+  } else {
+    buffer = duckdb::make_buffer<duckdb::StandardVectorBuffer>(
+      allocator, capacity, duckdb::GetTypeIdSize(physical));
+  }
+  auto entry = duckdb::make_buffer<duckdb::DictionaryEntry>(
+    duckdb::Vector{type, std::move(buffer)});
+  duckdb::FlatVector::SetSize(entry->data, size);
+  return entry;
+}
 
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:

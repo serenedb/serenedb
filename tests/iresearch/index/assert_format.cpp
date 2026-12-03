@@ -46,6 +46,7 @@
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <optional>
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -268,8 +269,9 @@ void IndexSegment::insert_indexed(const Ifield& f) {
 
   const auto doc_id = doc();
 
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{analyzer.Traits()};
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
+  irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{analyzer.Traits(),
+                                                          TestAlloc()};
   const auto fv = f.Value();
   value_analyzer.Analyze(
     analyzer, duckdb::string_t{fv.data(), static_cast<uint32_t>(fv.size())},
@@ -422,9 +424,8 @@ class TermIterator : public irs::SeekTermIterator {
                                   : irs::SeekResult::NotFound;
   }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
-    return irs::memory::make_managed<PostingsImpl>(
-      _data.index_features & features, *_prev);
+  irs::TermPostings& postings(irs::IndexFeatures features) final {
+    return _postings.emplace(_data.index_features & features, *_prev);
   }
 
   const irs::PostingMeta& cookie() const final { return _meta; }
@@ -445,23 +446,18 @@ class TermIterator : public irs::SeekTermIterator {
   std::set<tests::Term>::const_iterator _next;
   irs::TermAttr _value;
   irs::PostingMeta _meta;
+  std::optional<PostingsImpl> _postings;
 };
 
-irs::SeekTermIterator::ptr Field::iterator() const {
-  return irs::memory::make_managed<TermIterator>(*this);
+irs::SeekTermIterator* Field::iterator(irs::MemoryArena& arena) const {
+  return arena.Make<irs::SeekTermIterator, TermIterator>(*this);
 }
 
-template<typename PostingsFactory>
 void AssertDocs(irs::IndexFeatures features,
-                irs::TermPostings::ptr expected_postings,
-                PostingsFactory&& factory) {
-  ASSERT_NE(nullptr, expected_postings);
-
-  auto actual_postings = factory();
-  ASSERT_NE(nullptr, actual_postings);
-
-  auto expected_docs = Docs(std::move(expected_postings), features);
-  auto actual_docs = Docs(std::move(actual_postings), features);
+                irs::TermPostings& expected_postings,
+                irs::TermPostings& actual_postings) {
+  auto expected_docs = Docs(expected_postings, features);
+  auto actual_docs = Docs(actual_postings, features);
 
   ASSERT_TRUE(!irs::doc_limits::valid(expected_docs->Value()));
   ASSERT_TRUE(!irs::doc_limits::valid(actual_docs->Value()));
@@ -525,30 +521,30 @@ void AssertDocs(irs::IndexFeatures features,
   ASSERT_TRUE(irs::doc_limits::eof(actual_docs->Value()));
 }
 
-irs::lead::Node::ptr MakeLeadDocs(const irs::SegmentView& segment,
+irs::lead::Node::ptr MakeLeadDocs(irs::PlanMemory& memory,
+                                  const irs::SegmentView& segment,
                                   const irs::TermReader& actual_terms,
                                   const irs::PostingMeta& actual_cookie) {
   const irs::detail::PostingClause posting{
     .state = irs::TermState{&actual_terms, actual_cookie}};
-  return irs::lead::MakePostingDocs(posting, segment);
+  return irs::lead::MakePostingDocs(memory, posting, segment);
 }
 
 // A `lead::Node` answers documents and nothing else, so the frequencies and
 // positions the postings above carry are not asked of it -- what a seeking
 // plan owes is that it lands on the same documents a full walk does.
 void AssertSeek(const irs::SegmentView& segment,
-                const irs::TermIterator& expected_term,
+                irs::TermIterator& expected_term,
                 const irs::TermReader& actual_terms,
                 const irs::PostingMeta& actual_cookie,
                 irs::IndexFeatures requested_features) {
-  auto expected_postings = expected_term.postings(requested_features);
-  ASSERT_NE(nullptr, expected_postings);
-  auto expected_docs = Docs(std::move(expected_postings));
+  auto expected_docs = Docs(expected_term.postings(requested_features));
 
-  auto seq_docs = MakeLeadDocs(segment, actual_terms, actual_cookie);
+  irs::PlanMemory memory;
+  auto seq_docs = MakeLeadDocs(memory, segment, actual_terms, actual_cookie);
   ASSERT_NE(nullptr, seq_docs);
 
-  auto seek_docs = MakeLeadDocs(segment, actual_terms, actual_cookie);
+  auto seek_docs = MakeLeadDocs(memory, segment, actual_terms, actual_cookie);
   ASSERT_NE(nullptr, seek_docs);
 
   ASSERT_TRUE(!irs::doc_limits::valid(expected_docs->Value()));
@@ -575,24 +571,27 @@ void AssertTerm(irs::TermIterator& expected_term,
   ASSERT_EQ(expected_term.cookie().docs_count, actual_term.cookie().docs_count);
 
   AssertDocs(requested_features, expected_term.postings(requested_features),
-             [&] { return actual_term.postings(requested_features); });
+             actual_term.postings(requested_features));
 }
 
-irs::TermIterator::ptr ExpectedTerms(const Field& expected_field,
-                                     const irs::RegexpAcceptor* acceptor) {
-  irs::TermIterator::ptr terms = expected_field.iterator();
+irs::TermIterator* ExpectedTerms(irs::MemoryArena& arena,
+                                 const Field& expected_field,
+                                 const irs::RegexpAcceptor* acceptor) {
+  irs::TermIterator* terms = expected_field.iterator(arena);
   if (!acceptor) {
     return terms;
   }
-  return irs::memory::make_managed<irs::FilteredTermIterator>(
-    std::move(terms), irs::MakeTermPredicate([acceptor](irs::bytes_view term) {
+  return arena.Make<irs::TermIterator, irs::FilteredTermIterator>(
+    terms, irs::MakeTermPredicate([acceptor](irs::bytes_view term) {
       return acceptor->Matches(term);
     }));
 }
 
-irs::SeekTermIterator::ptr ActualTerms(const irs::TermReader& actual_field,
-                                       const irs::RegexpAcceptor* acceptor) {
-  return acceptor ? actual_field.iterator(*acceptor) : actual_field.iterator();
+irs::SeekTermIterator* ActualTerms(irs::MemoryArena& arena,
+                                   const irs::TermReader& actual_field,
+                                   const irs::RegexpAcceptor* acceptor) {
+  return acceptor ? actual_field.iterator(*acceptor, arena)
+                  : actual_field.iterator(arena);
 }
 
 void AssertTermsNext(const irs::SegmentView& segment,
@@ -606,9 +605,10 @@ void AssertTermsNext(const irs::SegmentView& segment,
   irs::bstring actual_max_buf;
   size_t actual_size = 0;
 
-  auto expected_term = ExpectedTerms(expected_field, acceptor);
+  irs::OwnedArena arena;
+  auto* expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
-  auto actual_term = ActualTerms(actual_field, acceptor);
+  auto* actual_term = ActualTerms(arena, actual_field, acceptor);
 
   size_t term_index = 0;
   for (; expected_term->next(); ++actual_size) {
@@ -640,24 +640,24 @@ void AssertTermsSeek(const Field& expected_field,
                      irs::IndexFeatures features,
                      const irs::RegexpAcceptor* acceptor,
                      size_t lookahead = 10) {
-  auto expected_term = ExpectedTerms(expected_field, acceptor);
+  irs::OwnedArena arena;
+  auto* expected_term = ExpectedTerms(arena, expected_field, acceptor);
 
-  auto actual_term_with_state = ActualTerms(actual_field, acceptor);
-  ASSERT_NE(nullptr, actual_term_with_state);
+  auto* actual_term_with_state = ActualTerms(arena, actual_field, acceptor);
 
-  auto actual_term_with_state_random_only = actual_field.iterator();
-  ASSERT_NE(nullptr, actual_term_with_state_random_only);
+  auto* actual_term_with_state_random_only = actual_field.iterator(arena);
 
   size_t term_index = 0;
   for (; expected_term->next();) {
     SCOPED_TRACE(absl::StrCat("term_index=", term_index));
+    irs::OwnedArena term_arena;
     {
       ASSERT_TRUE(actual_term_with_state->seek(expected_term->value()));
       AssertTerm(*expected_term, *actual_term_with_state, features);
     }
 
     {
-      auto actual_term = actual_field.iterator();
+      auto* actual_term = actual_field.iterator(term_arena);
       ASSERT_TRUE(actual_term->seek(expected_term->value()));
 
       AssertTerm(*expected_term, *actual_term, features);
@@ -672,25 +672,24 @@ void AssertTermsSeek(const Field& expected_field,
 
     irs::PostingMeta cookie;
     {
-      auto actual_term = actual_field.iterator();
+      auto* actual_term = actual_field.iterator(term_arena);
       ASSERT_TRUE(actual_term->seek(expected_term->value()));
       AssertTerm(*expected_term, *actual_term, features);
       cookie = actual_term->cookie();
 
       {
-        auto copy_expected_term =
-          irs::memory::make_managed<TermIterator>(expected_field);
+        TermIterator copy_expected_term{expected_field};
 
-        ASSERT_TRUE(copy_expected_term->seek(expected_term->value()));
-        ASSERT_EQ(expected_term->value(), copy_expected_term->value());
+        ASSERT_TRUE(copy_expected_term.seek(expected_term->value()));
+        ASSERT_EQ(expected_term->value(), copy_expected_term.value());
         for (size_t i = 0; i < lookahead; ++i) {
-          const bool copy_expected_next = copy_expected_term->next();
+          const bool copy_expected_next = copy_expected_term.next();
           const bool actual_next = actual_term->next();
           ASSERT_EQ(copy_expected_next, actual_next);
           if (!copy_expected_next) {
             break;
           }
-          AssertTerm(*copy_expected_term, *actual_term, features);
+          AssertTerm(copy_expected_term, *actual_term, features);
         }
       }
 
@@ -699,24 +698,23 @@ void AssertTermsSeek(const Field& expected_field,
     }
 
     {
-      auto actual_term = actual_field.iterator();
+      auto* actual_term = actual_field.iterator(term_arena);
       ASSERT_EQ(irs::SeekResult::Found,
                 actual_term->seek_ge(expected_term->value()));
       AssertTerm(*expected_term, *actual_term, features);
 
       {
-        auto copy_expected_term =
-          irs::memory::make_managed<TermIterator>(expected_field);
-        ASSERT_TRUE(copy_expected_term->seek(expected_term->value()));
-        ASSERT_EQ(expected_term->value(), copy_expected_term->value());
+        TermIterator copy_expected_term{expected_field};
+        ASSERT_TRUE(copy_expected_term.seek(expected_term->value()));
+        ASSERT_EQ(expected_term->value(), copy_expected_term.value());
         for (size_t i = 0; i < lookahead; ++i) {
-          const bool copy_expected_next = copy_expected_term->next();
+          const bool copy_expected_next = copy_expected_term.next();
           const bool actual_next = actual_term->next();
           ASSERT_EQ(copy_expected_next, actual_next);
           if (!copy_expected_next) {
             break;
           }
-          AssertTerm(*copy_expected_term, *actual_term, features);
+          AssertTerm(copy_expected_term, *actual_term, features);
         }
       }
 
@@ -725,7 +723,7 @@ void AssertTermsSeek(const Field& expected_field,
     }
 
     {
-      auto actual_term = actual_field.iterator();
+      auto* actual_term = actual_field.iterator(term_arena);
 
       ASSERT_TRUE(actual_term->seek(expected_term->value()));
       AssertTerm(*expected_term, *actual_term, features);

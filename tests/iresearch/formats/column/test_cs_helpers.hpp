@@ -42,6 +42,7 @@
 #include <string_view>
 
 #include "index_dir.hpp"
+#include "tests_shared.hpp"
 #include "utils/write_helpers.hpp"
 
 namespace irs::tests {
@@ -136,8 +137,9 @@ void AssertBlobColumn(const SegmentColumns& cs_reader,
 // legacy `Get(doc) -> bytes_view` shape callers were using.
 class BlobPointReader {
  public:
-  BlobPointReader(const SegmentView& segment, const ColumnReader& column)
-    : _impl(segment.Base().Columns(), column) {}
+  BlobPointReader(const SegmentView& segment, const ColumnReader& column,
+                  TrackedAllocator<> alloc = ::TestAlloc())
+    : _impl(segment.Base().Columns(), column, alloc) {}
 
   BlobPointReader(const BlobPointReader&) = delete;
   BlobPointReader& operator=(const BlobPointReader&) = delete;

@@ -71,7 +71,8 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
 
 template<typename T, typename Write>
 void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
-                  const char* tag, const std::vector<T>& items, Write&& write) {
+                  const char* tag, const TrackedVector<T>& items,
+                  Write&& write) {
   s.WriteOptionalList(
     id, tag, items.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -91,7 +92,7 @@ void ReadObjects(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
 
 void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
                     const char* tag, const duckdb::LogicalType& type,
-                    std::vector<ColumnBlockMeta>& out) {
+                    TrackedVector<ColumnBlockMeta>& out) {
   d.Set<const duckdb::LogicalType&>(type);
   ReadObjects(d, id, tag, [&](duckdb::BinaryDeserializer& obj) {
     out.push_back(DeserializeColumnBlockMeta(obj, type.InternalType()));
@@ -125,24 +126,27 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
                                       meta.compression_level, 0);
 }
 
-ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
-  ColumnMeta meta;
+ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d,
+                                 TrackedAllocator<> alloc) {
+  ColumnMeta meta{alloc};
   d.ReadProperty(0, "id", meta.id);
   d.ReadProperty(1, "type", meta.type);
   ReadBlockMetas(d, 2, "data", meta.type, meta.data);
   ReadBlockMetas(d, 3, "validity", duckdb::LogicalTypeId::VALIDITY,
                  meta.validity);
   ReadObjects(d, 4, "children", [&](duckdb::BinaryDeserializer& obj) {
-    meta.children.push_back(DeserializeColumnMeta(obj));
+    meta.children.push_back(DeserializeColumnMeta(obj, alloc));
   });
   ReadObjects(d, 5, "variant_rgs", [&](duckdb::BinaryDeserializer& obj) {
     auto& rg = meta.variant_rgs.emplace_back();
     obj.ReadProperty(0, "row_count", rg.row_count);
     obj.ReadObject(1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+      rg.unshredded =
+        MakeTrackedUnique<ColumnMeta>(alloc, DeserializeColumnMeta(in, alloc));
     });
     obj.ReadOptionalObject(2, "shredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+      rg.shredded =
+        MakeTrackedUnique<ColumnMeta>(alloc, DeserializeColumnMeta(in, alloc));
     });
   });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);

@@ -29,6 +29,7 @@
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -42,7 +43,7 @@ struct WrittenNorms {
 
 class SegmentNormsWriter final {
  public:
-  explicit SegmentNormsWriter(FileTracker& tracker);
+  SegmentNormsWriter(FileTracker& tracker, TrackedAllocator<> alloc);
   SegmentNormsWriter(const SegmentNormsWriter&) = delete;
   SegmentNormsWriter& operator=(const SegmentNormsWriter&) = delete;
 
@@ -53,8 +54,9 @@ class SegmentNormsWriter final {
  private:
   NormColumnWriter& Add(field_id id, uint32_t row_group_size);
 
+  TrackedAllocator<> _alloc;
   format_utils::LazyOutput _out{kNrmFile};
-  std::vector<std::unique_ptr<NormColumnWriter>> _writers;
+  TrackedVector<TrackedUniquePtr<NormColumnWriter>> _writers{_alloc};
   containers::FlatHashMap<field_id, NormColumnWriter*> _by_id;
 };
 

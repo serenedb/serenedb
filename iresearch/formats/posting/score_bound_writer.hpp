@@ -49,8 +49,8 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     : _producer{std::forward<Args>(args)...} {}
 
   bool Prepare(const SegmentNorms& norms, const FieldProperties& meta,
-               bool has_freq) final {
-    return _producer.Prepare(norms, meta, has_freq);
+               bool has_freq, TrackedAllocator<> alloc) final {
+    return _producer.Prepare(norms, meta, has_freq, alloc);
   }
 
   void Reset() noexcept final {
@@ -209,12 +209,12 @@ class FreqNormProducer {
   explicit FreqNormProducer(score_t b = 0.f) : _b{b} {}
 
   bool Prepare(const SegmentNorms& norms, const FieldProperties& meta,
-               bool has_freq) {
+               bool has_freq, TrackedAllocator<> alloc) {
     if (!has_freq) [[unlikely]] {
       return false;
     }
     if constexpr (kNorm) {
-      _norm_it = norms.Reader(meta.norm);
+      _norm_it = norms.Reader(meta.norm, alloc);
       if (!_norm_it) [[unlikely]] {
         return false;
       }
@@ -295,7 +295,7 @@ class FreqNormProducer {
   }
 
   [[no_unique_address]]
-  utils::Need<kNorm, NormReader::ptr> _norm_it;
+  utils::Need<kNorm, TrackedUniquePtr<NormReader>> _norm_it;
   [[no_unique_address]]
   utils::Need<kNorm, std::array<uint32_t, doc_limits::kBlockSize>> _norms;
   [[no_unique_address]] utils::Need<kBm25, score_t> _b;

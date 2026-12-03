@@ -52,12 +52,13 @@ class Format10TestCase : public tests::FormatTestCase {
  protected:
   void PostingsSeek(const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
                     irs::IndexFeatures features) {
+    irs::PlanMemory memory;
     irs::FieldMeta field;
     field.index_features = features;
     auto dir = get_directory(*this);
 
     // attributes for term
-    irs::PostingsWriter writer;
+    irs::PostingsWriter writer{TestAlloc()};
     irs::PostingMeta posting_meta;
 
     // write postings for field
@@ -66,6 +67,7 @@ class Format10TestCase : public tests::FormatTestCase {
         .tracker = dir->Tracker("segment_name"),
         .doc_count = docs.back().first + 1,
         .index_features = field.index_features,
+        .alloc = TestAlloc(),
       };
 
       auto out = dir->Create("attributes");
@@ -131,7 +133,7 @@ class Format10TestCase : public tests::FormatTestCase {
         const auto handles = reader.Handles();
 
         auto assert_docs = [&](size_t seed, size_t inc) {
-          auto actual = tests::MakeSeekPostings(read_meta, handles,
+          auto actual = tests::MakeSeekPostings(memory, read_meta, handles,
                                                 field.index_features, features,
                                                 /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(actual->Value()));
@@ -163,9 +165,10 @@ class Format10TestCase : public tests::FormatTestCase {
 
         // next + seek to eof
         {
-          auto it = tests::MakeSeekPostings(
-            read_meta, handles, field.index_features, irs::IndexFeatures::None,
-            /*has_score_bounds=*/false);
+          auto it = tests::MakeSeekPostings(memory, read_meta, handles,
+                                            field.index_features,
+                                            irs::IndexFeatures::None,
+                                            /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
           ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
           ASSERT_EQ(docs.front().first, it->Value());
@@ -188,7 +191,7 @@ class Format10TestCase : public tests::FormatTestCase {
         {
           for (auto doc = docs.rbegin(), end = docs.rend(); doc != end; ++doc) {
             TestPostings expected(docs, field.index_features);
-            auto it = tests::MakeSeekPostings(read_meta, handles,
+            auto it = tests::MakeSeekPostings(memory, read_meta, handles,
                                               field.index_features, features,
                                               /*has_score_bounds=*/false);
             ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
@@ -210,9 +213,10 @@ class Format10TestCase : public tests::FormatTestCase {
 
         // seek to irs::doc_limits::invalid()
         {
-          auto it = tests::MakeSeekPostings(
-            read_meta, handles, field.index_features, irs::IndexFeatures::None,
-            /*has_score_bounds=*/false);
+          auto it = tests::MakeSeekPostings(memory, read_meta, handles,
+                                            field.index_features,
+                                            irs::IndexFeatures::None,
+                                            /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
           ASSERT_FALSE(
             irs::doc_limits::valid(it->Seek(irs::doc_limits::invalid())));
@@ -222,9 +226,10 @@ class Format10TestCase : public tests::FormatTestCase {
 
         // seek to irs::doc_limits::eof()
         {
-          auto it = tests::MakeSeekPostings(
-            read_meta, handles, field.index_features, irs::IndexFeatures::None,
-            /*has_score_bounds=*/false);
+          auto it = tests::MakeSeekPostings(memory, read_meta, handles,
+                                            field.index_features,
+                                            irs::IndexFeatures::None,
+                                            /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
           ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::eof())));
           ASSERT_FALSE(!irs::doc_limits::eof(it->Next()));
@@ -245,7 +250,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // docs & attributes for term0
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{{6, 10}};
-  irs::PostingsWriter writer;
+  irs::PostingsWriter writer{TestAlloc()};
   irs::PostingMeta meta0, meta1;
 
   // write postings
@@ -254,6 +259,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 100,
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out = dir().Create("attributes");
@@ -323,6 +329,8 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
+    irs::OwnedArena arena;
+    irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -346,7 +354,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -370,7 +378,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -393,7 +401,7 @@ TEST_P(Format10TestCase, postings_read_write) {
   // docs & attributes for term1
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{
     {2, 10}, {7, 10}, {9, 10}, {19, 10}};
-  irs::PostingsWriter writer;
+  irs::PostingsWriter writer{TestAlloc()};
   irs::PostingMeta meta0, meta1;  // must be destroyed before writer
 
   // write postings
@@ -402,6 +410,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       .tracker = dir().Tracker("segment_name"),
       .doc_count = 150,
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out = dir().Create("attributes");
@@ -447,6 +456,8 @@ TEST_P(Format10TestCase, postings_read_write) {
     // prepare reader
     irs::PostingsReader reader;
     reader.Open(postings);
+    irs::OwnedArena arena;
+    irs::PostingsSlot slot{.arena = &arena};
 
     auto records = tests::ReadRecords(in);
     const auto* begin = records.data.get();
@@ -471,7 +482,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -494,7 +505,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       // read documents
       auto it = tests::Docs(reader.Postings(field.index_features,
                                             irs::IndexFeatures::None, read_meta,
-                                            /*has_score_bounds=*/false));
+                                            /*has_score_bounds=*/false, slot));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
@@ -505,7 +516,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 }
 
 TEST_P(Format10TestCase, postings_writer_reuse) {
-  irs::PostingsWriter writer;
+  irs::PostingsWriter writer{TestAlloc()};
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> docs0;
   irs::doc_id_t i = (irs::doc_limits::min)();
@@ -534,6 +545,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -564,6 +576,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -593,6 +606,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -622,6 +636,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -650,6 +665,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -676,6 +692,7 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     irs::FlushState state{
       .tracker = dir().Tracker("5"),
       .doc_count = 10000,
+      .alloc = TestAlloc(),
     };
 
     auto out =
@@ -716,14 +733,15 @@ TEST_P(Format10TestCase, ires336) {
   irs::FlushState flush_state{
     .tracker = dir->Tracker(segment_name),
     .doc_count = 10000,
+    .alloc = TestAlloc(),
   };
 
   irs::FieldMeta field_meta;
   field_meta.id = kFieldId;
   {
     tests::MockTermReader term_reader{trms, field_meta};
-    irs::IndexWriter idx{dir->Tracker(segment_name)};
-    irs::term_dict::FieldWriter fw{/*compaction=*/true};
+    irs::IndexWriter idx{dir->Tracker(segment_name), TestAlloc()};
+    irs::term_dict::FieldWriter fw{/*compaction=*/true, TestAlloc()};
     flush_state.index = &idx;
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
@@ -738,15 +756,17 @@ TEST_P(Format10TestCase, ires336) {
   ASSERT_EQ(1, fields.size());
   const auto* field = fields.front();
   ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
-  auto it = field->iterator();
+  irs::OwnedArena arena;
+  auto* it = field->iterator(arena);
   ASSERT_TRUE(it->seek(term));
 
   const irs::PostingMeta term_meta = it->cookie();
   const auto handles = field->Handles();
   const auto layout = field->meta().index_features;
   const bool bounds = field->HasScoreBounds();
+  irs::PlanMemory memory;
   auto make_docs = [&] {
-    return tests::MakeSeekPostings(term_meta, handles, layout,
+    return tests::MakeSeekPostings(memory, term_meta, handles, layout,
                                    irs::IndexFeatures::None, bounds);
   };
 
@@ -893,11 +913,12 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
   auto test_reset =
     [&](const std::vector<std::pair<irs::doc_id_t, uint32_t>>& docs,
         irs::IndexFeatures features) {
+      irs::PlanMemory memory;
       irs::FieldMeta field;
       field.index_features = features;
       auto dir = get_directory(*this);
 
-      irs::PostingsWriter writer;
+      irs::PostingsWriter writer{TestAlloc()};
       irs::PostingMeta posting_meta;
 
       // write postings
@@ -906,6 +927,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
           .tracker = dir->Tracker("segment_name"),
           .doc_count = docs.back().first + 1,
           .index_features = field.index_features,
+          .alloc = TestAlloc(),
         };
 
         auto out = dir->Create("attributes");
@@ -949,7 +971,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
 
         for (size_t i = 0; i < docs.size();
              i += std::max<size_t>(1, docs.size() / 10)) {
-          auto actual = tests::MakeSeekPostings(read_meta, handles,
+          auto actual = tests::MakeSeekPostings(memory, read_meta, handles,
                                                 field.index_features, features,
                                                 /*has_score_bounds=*/false);
           ASSERT_FALSE(irs::doc_limits::valid(actual->Value()));

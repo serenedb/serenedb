@@ -62,6 +62,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 
 #include "catalog/catalog.h"
@@ -361,9 +362,14 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     writes.AddSearchTruncate(context, storage);
   }
   if (extras) {
-    auto removed = ResolveRemoves(writes.PinnedVersion(context, *storage),
-                                  extras->removed_files, extras->removed_masks,
-                                  extras->removed_rows);
+    irs::LocalBudget session{ConnectionContext::Get(context).Memory()};
+    auto removed = ResolveRemoves(
+      irs::TrackedAllocator<>{session}, writes.PinnedVersion(context, *storage),
+      extras->removed_files, extras->removed_masks,
+      extras->removed_rows
+        ? std::span<const std::pair<uint64_t, int64_t>>{extras->removed_rows
+                                                          ->rows}
+        : std::span<const std::pair<uint64_t, int64_t>>{});
     if (!removed.Empty()) {
       SDB_PARK_ONCE_ON_FAILURE("reindex_delta_removes_resolved");
       writes.AddRemoval(context, storage, std::move(removed));
@@ -428,7 +434,7 @@ SereneDBPhysicalCreateIndex::GetLocalSinkState(
   lstate->version = inverted_storage.Version();
   lstate->search_trx->SetFieldOptions(gstate.config);
   lstate->writer = std::make_unique<DuckDBSearchSinkInsertWriter>(
-    *lstate->search_trx,
+    ConnectionContext::Get(context.client).Memory(), *lstate->search_trx,
     [&gstate](irs::field_id id) { return gstate.tokenizers.Acquire(id); },
     IndexedColumnIds(*gstate.config), MakeEntryInfoProvider(*gstate.config),
     gstate.config->pk);

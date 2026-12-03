@@ -29,7 +29,8 @@ namespace sdb::search {
 void HotKeys::Add(irs::field_id field, std::string_view key,
                   irs::doc_id_t doc) {
   absl::MutexLock lock{&_mutex};
-  auto& entry = _fields[field];
+  auto& entry =
+    _fields.try_emplace(field, irs::TrackedAllocator<>{_budget}).first->second;
   const auto [it, inserted] =
     entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::invalid());
   if (!inserted) {

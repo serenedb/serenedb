@@ -31,6 +31,7 @@
 #include <duckdb/common/helper.hpp>
 #include <duckdb/common/insertion_order_preserving_map.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
+#include <duckdb/common/types/uuid.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -52,6 +53,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
@@ -60,7 +62,7 @@
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/enum_name.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -123,7 +125,8 @@ class Delta {
 
   Delta(ColumnDataCheckpointData& data, double)
     : _values{data.Get<Values<T>>()},
-      _steps{_values.Usable() ? &data.Get<Steps<T>>() : nullptr} {}
+      _steps{_values.Usable() ? &data.Get<Steps<T>>() : nullptr},
+      _deltas{data.alloc} {}
 
   Items GetItems() const noexcept {
     return {
@@ -133,7 +136,7 @@ class Delta {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-                                 ScratchVector<uint8_t>&) {
+                                 TrackedScratchVector<uint8_t>&) {
     const auto stored = _steps->stored;
     if (_deltas.empty()) {
       const auto rows = _values.Get();
@@ -160,7 +163,7 @@ class Delta {
  private:
   Values<T>& _values;
   const Steps<T>* _steps;
-  ScratchVector<uint8_t> _deltas;
+  TrackedScratchVector<uint8_t> _deltas;
 };
 
 template<typename T>
@@ -173,7 +176,7 @@ class DeltaBitpacking {
   using U = Bits<sizeof(T)>;
 
   DeltaBitpacking(ColumnDataCheckpointData& data, double bound)
-    : _values{data.Get<Values<T>>()} {
+    : _values{data.Get<Values<T>>()}, _blocks{data.alloc} {
     if (!_values.Usable()) {
       return;
     }
@@ -200,7 +203,7 @@ class DeltaBitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedScratchVector<char>& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 
@@ -235,9 +238,9 @@ class DeltaReader final : public FrameReader<T> {
   }
 
   DeltaReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              duckdb::CompressionType codec,
+              duckdb::CompressionType codec, TrackedAllocator<> alloc,
               const ReadContext::CacheSlot& slot = {})
-    : Base{base, frames, codec, slot},
+    : Base{base, frames, codec, alloc, slot},
       _own{duckdb::Load<DeltaHeader>(base + OwnHeaderOffset(frames.flags))} {
     if constexpr (!kPacks) {
       if (this->Packed()) [[unlikely]] {
@@ -407,7 +410,8 @@ bool CollectEntries(BlockRows<Bits<sizeof(T)>> rows, uint32_t cap,
 template<typename T>
 bool CollectRunEntries(const Runs<T>& runs, uint32_t cap, Entries<T>& entries) {
   const auto count = runs.values.size();
-  ScratchVector<uint32_t> run_codes(count);
+  TrackedScratchVector<uint32_t> run_codes(count,
+                                           entries.codes.get_allocator());
   const bool prefetches =
     IndexBytes(entries.index) >= kLeastPrefetchedIndexBytes;
   for (size_t r = 0; r < count; ++r) {
@@ -433,7 +437,8 @@ struct Entries final : State {
   static_assert(sizeof(T) > 1);
   static constexpr StateId kId = StateId::Entries;
 
-  Entries(ColumnDataCheckpointData& data, double bound) {
+  Entries(ColumnDataCheckpointData& data, double bound)
+    : values{data.alloc}, index{data.alloc}, codes{data.alloc} {
     auto& input = data.Get<Values<T>>();
     if (!input.Usable()) {
       return;
@@ -467,9 +472,9 @@ struct Entries final : State {
     expected = static_cast<uint32_t>(index.size());
   }
 
-  std::vector<Bits<sizeof(T)>> values;
-  containers::FlatHashMap<Bits<sizeof(T)>, uint32_t> index;
-  ScratchVector<uint32_t> codes;
+  TrackedVector<Bits<sizeof(T)>> values;
+  containers::TrackedFlatHashMap<Bits<sizeof(T)>, uint32_t> index;
+  TrackedScratchVector<uint32_t> codes;
   bool fits = false;
 };
 
@@ -497,7 +502,7 @@ class Dict {
   using Value = T;
 
   Dict(ColumnDataCheckpointData& data, double bound)
-    : _entries{data.Get<Entries<T>>(bound)} {
+    : _entries{data.Get<Entries<T>>(bound)}, _codes{data.alloc} {
     if (_entries.fits) {
       const auto width = BytesFor(_entries.values.size() - 1);
       _stored = width <= kDictionaryCodeBytes<T> ? width : uint8_t{0};
@@ -516,7 +521,7 @@ class Dict {
   }
 
   std::span<const uint8_t> Frame(uint32_t begin, uint32_t count,
-                                 ScratchVector<uint8_t>&) {
+                                 TrackedScratchVector<uint8_t>&) {
     if (_codes.empty()) {
       const auto& wide = _entries.codes;
       _codes.resize(wide.size() * _stored);
@@ -535,7 +540,7 @@ class Dict {
 
  private:
   const Entries<T>& _entries;
-  ScratchVector<uint8_t> _codes;
+  TrackedScratchVector<uint8_t> _codes;
   uint8_t _stored = 0;
 };
 
@@ -549,7 +554,9 @@ class DictBitpacking {
   using U = Bits<sizeof(T)>;
 
   DictBitpacking(ColumnDataCheckpointData& data, double bound)
-    : _values{data.Get<Values<T>>()}, _entries{data.Get<Entries<T>>(bound)} {
+    : _values{data.Get<Values<T>>()},
+      _entries{data.Get<Entries<T>>(bound)},
+      _blocks{data.alloc} {
     if (_entries.fits) {
       _blocks.template Plan<false>(Codes());
     }
@@ -571,7 +578,7 @@ class DictBitpacking {
   }
 
   void Append(NumericFrameMeta&, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedScratchVector<char>& out) {
     _blocks.Append(Codes(), begin / kBlockValues,
                    (size_t{count} + kBlockValues - 1) / kBlockValues, Stored(),
                    out);
@@ -608,11 +615,12 @@ class DictionaryReader final : public FrameReader<T> {
 
  public:
   DictionaryReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-                   duckdb::CompressionType codec,
+                   duckdb::CompressionType codec, TrackedAllocator<> alloc,
                    const ReadContext::CacheSlot& slot = {})
-    : Base{base, frames, codec, slot},
+    : Base{base, frames, codec, alloc, slot},
       _own{
-        duckdb::Load<DictionaryHeader>(base + OwnHeaderOffset(frames.flags))} {
+        duckdb::Load<DictionaryHeader>(base + OwnHeaderOffset(frames.flags))},
+      _codes{alloc} {
     if (!(_own.count != 0 && _own.count <= kNumericDictMax &&
           (this->Packed() || frames.stored <= kDictionaryCodeBytes<T>) &&
           uint64_t{frames.off_frames} +
@@ -782,7 +790,7 @@ class DictionaryReader final : public FrameReader<T> {
   }
 
   DictionaryHeader _own;
-  ScratchVector<uint32_t> _codes;
+  TrackedScratchVector<uint32_t> _codes;
 };
 
 using duckdb::const_data_ptr_t;
@@ -816,7 +824,7 @@ R OpenReader(const_data_ptr_t base, const ColumnSegment& segment) {
     return R{base, segment};
   } else {
     return R{base, SegmentFrames(base, segment), segment.codec,
-             segment.cache_slot};
+             segment.ctx.Allocator(), segment.cache_slot};
   }
 }
 
@@ -832,28 +840,32 @@ struct RangeVerdict {
 template<typename R>
 struct ScanState final : SegmentScanState {
   ScanState(const ColumnSegment& segment, duckdb::BufferHandle handle_p)
-    : handle{std::move(handle_p)},
+    : alloc{segment.ctx.Allocator()},
+      handle{std::move(handle_p)},
       frames{OpenReader<R>(handle.Ptr(), segment)} {}
 
   EntryBatch<typename R::Value>& Batch(const duckdb::LogicalType& type) {
     if (!batch) [[unlikely]] {
-      batch = std::make_unique<EntryBatch<typename R::Value>>(type);
+      batch = MakeTrackedUnique<EntryBatch<typename R::Value>>(alloc, type);
     }
     return *batch;
   }
+
+  TrackedAllocator<> alloc;
 
   duckdb::BufferHandle handle;
   R frames;
   duckdb::unique_ptr<duckdb::BaseStatistics> filter_stats;
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
-  std::unique_ptr<EntryBatch<typename R::Value>> batch;
+  TrackedUniquePtr<EntryBatch<typename R::Value>> batch;
   [[no_unique_address]] typename R::Matches matches;
 };
 
 template<typename R>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  return std::make_unique<ScanState<R>>(segment, segment.Pin());
+SegmentScanStatePtr InitScan(const ColumnSegment& segment) {
+  return MakeScanState<ScanState<R>>(segment.ctx.Allocator(), segment,
+                                     segment.Pin());
 }
 
 template<typename R>
@@ -1209,10 +1221,10 @@ struct FetchCache final : SegmentScanState {
 };
 
 template<typename R>
-IRS_NO_INLINE std::unique_ptr<FetchCache<R>> NewFetchCache(
+IRS_NO_INLINE TrackedUniquePtr<FetchCache<R>> NewFetchCache(
   const ColumnSegment& segment, ColumnFetchState& state) {
-  return std::make_unique<FetchCache<R>>(state.GetOrInsertHandle(segment).Ptr(),
-                                         segment);
+  return MakeScanState<FetchCache<R>>(
+    segment.ctx.Allocator(), state.GetOrInsertHandle(segment).Ptr(), segment);
 }
 
 template<typename R>
@@ -1349,7 +1361,7 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& out = wide.out;
   if (wide.narrow) {
     out.resize(sizeof(WideHeader));
-    out.append(low);
+    out.insert(out.end(), low.begin(), low.end());
   } else {
     if (!CompressPart(kInner, codec, *wide.high)) {
       return false;
@@ -1358,10 +1370,12 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
     out.assign(sizeof(WideHeader) + duckdb::AlignValue<size_t, 8>(low.size()),
                '\0');
     std::memcpy(out.data() + sizeof(WideHeader), low.data(), low.size());
-    out.append(wide.high->bytes);
+    const auto high = wide.high->bytes;
+    out.insert(out.end(), high.begin(), high.end());
   }
   std::memcpy(out.data(), &header, sizeof(WideHeader));
-  data.flush(codec, wide.Stats(data.type), data.rows.count, out, {});
+  data.flush(codec, wide.Stats(data.type), data.rows.count,
+             {out.data(), out.size()}, {});
   return true;
 }
 
@@ -1385,7 +1399,8 @@ bool CompressWideEntries(const Codec& codec, ColumnDataCheckpointData& data) {
   if (entries.out.empty()) {
     return false;
   }
-  data.flush(codec, entries.Stats(data.type), data.rows.count, entries.out, {});
+  data.flush(codec, entries.Stats(data.type), data.rows.count,
+             {entries.out.data(), entries.out.size()}, {});
   return true;
 }
 
@@ -1414,7 +1429,9 @@ class WideReader {
                            : segment.size - sizeof(WideHeader),
                          segment.count, segment.codec)},
       _low{base + sizeof(WideHeader), _low_frames, segment.codec,
-           segment.cache_slot} {
+           segment.ctx.Allocator(), segment.cache_slot},
+      _lows{segment.ctx.Allocator()},
+      _highs{segment.ctx.Allocator()} {
     if (_header.form == WideForm::Halves) {
       const auto at = HighOffset(_header);
       auto high_slot = segment.cache_slot;
@@ -1422,7 +1439,7 @@ class WideReader {
       _high.emplace(
         base + at,
         Frames(base + at, segment.size - at, segment.count, segment.codec),
-        segment.codec, high_slot);
+        segment.codec, segment.ctx.Allocator(), high_slot);
     }
   }
 
@@ -1601,8 +1618,8 @@ class WideReader {
   FrameHeader _low_frames;
   R _low;
   std::optional<R> _high;
-  ScratchVector<uint64_t> _lows;
-  ScratchVector<uint64_t> _highs;
+  TrackedScratchVector<uint64_t> _lows;
+  TrackedScratchVector<uint64_t> _highs;
 };
 
 template<typename W>
@@ -1617,7 +1634,8 @@ class WideDictionaryReader {
   static constexpr bool kFiltersEntries = false;
 
   WideDictionaryReader(duckdb::const_data_ptr_t base,
-                       const ColumnSegment& segment) {
+                       const ColumnSegment& segment)
+    : _verdicts{segment.ctx.Allocator()} {
     if (segment.size < sizeof(WideHeader)) [[unlikely]] {
       ThrowCorrupted("numeric", "segment is smaller than its header");
     }
@@ -1639,9 +1657,11 @@ class WideDictionaryReader {
     auto slot = segment.cache_slot;
     slot.file_offset += at;
     if (ShapeOf(header.codes) == Shape::Plain) {
-      _plain.emplace(base + at, _frames, header.codes, slot);
+      _plain.emplace(base + at, _frames, header.codes, segment.ctx.Allocator(),
+                     slot);
     } else {
-      _runs.emplace(base + at, _frames, header.codes, slot);
+      _runs.emplace(base + at, _frames, header.codes, segment.ctx.Allocator(),
+                    slot);
     }
   }
 
@@ -1752,8 +1772,9 @@ class WideDictionaryReader {
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary(
     const duckdb::LogicalType& type) {
     if (!_dictionary) {
-      _dictionary =
-        duckdb::DictionaryVector::CreateReusableDictionary(type, _count);
+      _dictionary = ScanDictionary(type, _count);
+      _dictionary->id =
+        duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
       std::memcpy(duckdb::FlatVector::GetDataMutable<W>(_dictionary->data),
                   _entries, size_t{_count} * sizeof(W));
     }
@@ -1790,7 +1811,7 @@ class WideDictionaryReader {
   FrameHeader _frames;
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
-  std::vector<uint8_t> _verdicts;
+  TrackedVector<uint8_t> _verdicts;
   duckdb::buffer_ptr<duckdb::SelectionVector> _sel;
   duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;
 };

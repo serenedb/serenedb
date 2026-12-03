@@ -43,6 +43,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -71,7 +72,7 @@ void SyncSegments(std::span<const WrittenSegment> segments);
 
 WrittenSegment MakePiece(const SegmentDirectory& directory,
                          FileTracker& tracker, uint64_t id, doc_id_t docs,
-                         std::vector<std::unique_ptr<ColumnReader>> columns,
+                         std::shared_ptr<const SegmentColumns> columns,
                          SegmentNorms norms,
                          std::shared_ptr<SegmentIndex> index,
                          PostingsInputs postings,
@@ -169,7 +170,6 @@ class SegmentWriter {
 
   bool Valid() const noexcept { return _valid; }
   std::string_view Error() const noexcept { return _error; }
-  duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
   ColWriter* Columns() noexcept { return _col_writer.get(); }
   size_t MemoryActive() const noexcept;
   size_t StagedColumnBytes() const noexcept {
@@ -266,7 +266,8 @@ class SegmentWriter {
       return false;
     }
     if (!_token_sink) {
-      _token_sink = std::make_unique<TokenSink>(Allocator());
+      _token_sink =
+        MakeTrackedUnique<TokenSink>(TrackedAlloc(), _token_allocator);
     }
     Target target{*this, *slot};
     _token_sink->Discard();
@@ -285,18 +286,24 @@ class SegmentWriter {
   void ResetState() noexcept;
   std::shared_ptr<const DocumentMask> TakeRemoved();
 
+  TrackedAllocator<> TrackedAlloc() noexcept {
+    return TrackedAllocator<>{_budget};
+  }
+
+  LocalBudget _budget;
   std::shared_ptr<const SegmentDirectory> _directory;
   SegmentWriterOptions _options;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   std::optional<FileTracker> _tracker;
-  std::unique_ptr<ColWriter> _col_writer;
+  TrackedUniquePtr<ColWriter> _col_writer;
   std::optional<SegmentNormsWriter> _norms_writer;
-  std::unique_ptr<term_dict::FieldWriter> _field_writer;
-  std::unique_ptr<TokenSink> _token_sink;
+  TrackedUniquePtr<term_dict::FieldWriter> _field_writer;
+  duckdb::Allocator _token_allocator{DuckAllocator(TrackedAlloc())};
+  TrackedUniquePtr<TokenSink> _token_sink;
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
-  std::vector<CopiedRows> _copied_rows;
+  TrackedVector<CopiedRows> _copied_rows{TrackedAlloc()};
   KeptPart _kept;
   std::string _error;
   uint64_t _id = 0;

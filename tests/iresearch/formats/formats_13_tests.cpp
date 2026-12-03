@@ -90,7 +90,8 @@ TEST_P(Format13TestCase, open_10_with_13) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::OwnedArena arena;
+    auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =
@@ -148,7 +149,8 @@ TEST_P(Format13TestCase, formats_13) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::OwnedArena arena;
+    auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =
@@ -176,7 +178,8 @@ TEST_P(Format13TestCase, formats_13) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::OwnedArena arena;
+    auto* term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     for (auto docs_itr =

@@ -697,7 +697,7 @@ TEST(HnswGraphFormatTest, PackedGraphLoadsAsTheRawGraph) {
   EXPECT_LT(packed.idx_bytes * 4, raw.idx_bytes);
 
   const auto load = [](const tests::Reader& reader) {
-    return reader[0].Hnsw(kVec)->Load(ThreadsFor);
+    return &reader[0].Hnsw(kVec)->Load(ThreadsFor);
   };
   const auto from_raw = load(raw.reader);
   ASSERT_GT(raw.idx_bytes, 2 * irs::compression::kFrameBytes);
@@ -970,7 +970,7 @@ std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
   const tests::Reader& reader) {
   std::vector<std::shared_ptr<const std::vector<float>>> out;
   for (const auto& segment : reader) {
-    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial)->rotation);
+    out.push_back(segment.Hnsw(kVec)->Load(irs::Serial).rotation);
   }
   return out;
 }
@@ -1228,7 +1228,7 @@ TEST(HnswPanoramaBasisTest, Sq8CodesRotateIntoTheSharedBasis) {
   ASSERT_NE(nullptr, flushed[0]);
   EXPECT_EQ(flushed[0], flushed[1]);
   for (const auto& segment : dir.Read()) {
-    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial)->tails.size(),
+    EXPECT_EQ(segment.Hnsw(kVec)->Load(irs::Serial).tails.size(),
               size_t{kBatch} * irs::HnswCodeTails(kD));
   }
 
@@ -1805,8 +1805,7 @@ TEST(HnswPqGraphTest, CoarseCodesLinkNodesAsTheVectorsDo) {
     const auto reader = dir.Read();
     EXPECT_EQ(1U, reader.size());
     const auto& segment = (reader)[0];
-    const auto data = segment.Hnsw(kVec)->Load(irs::Serial);
-    const auto& graph = data->graph;
+    const auto& graph = segment.Hnsw(kVec)->Load(irs::Serial).graph;
     size_t links = 0;
     size_t near = 0;
     for (uint32_t node = 0; node < kRows; ++node) {

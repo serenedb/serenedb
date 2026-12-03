@@ -20,10 +20,17 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <memory>
 #include <span>
+
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
@@ -35,10 +42,13 @@
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/landings.hpp"
+#include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -182,6 +192,65 @@ IRS_FORCE_INLINE const doc_id_t* AddUntil(
     AddDoc<MergeType, Counts>(*begin, *scores, min, counts, mask, window);
   }
   return begin;
+}
+
+#ifdef __AVX2__
+template<ScoreMergeType MergeType>
+IRS_TARGET_AVX512 void MergeBits(const byte_type* IRS_RESTRICT words,
+                                 uint32_t count,
+                                 const score_t* IRS_RESTRICT scores,
+                                 score_t* IRS_RESTRICT window) noexcept {
+  constexpr uint32_t kLanes = sizeof(__m512) / sizeof(score_t);
+  for (uint32_t w = 0; w != count; ++w) {
+    const auto word = absl::little_endian::Load64(words + w * sizeof(uint64_t));
+    for (uint32_t shift = 0; shift != BitsRequired<uint64_t>();
+         shift += kLanes, window += kLanes) {
+      const auto live = static_cast<__mmask16>(word >> shift);
+      const auto n = static_cast<uint32_t>(std::popcount(live));
+      const auto args = _mm512_maskz_expand_ps(
+        live, _mm512_maskz_loadu_ps(
+                static_cast<__mmask16>(_bzhi_u32(0xFFFF, n)), scores));
+      auto bucket = _mm512_loadu_ps(window);
+      if constexpr (MergeType == ScoreMergeType::Sum) {
+        bucket = _mm512_mask_add_ps(bucket, live, bucket, args);
+      } else {
+        static_assert(MergeType == ScoreMergeType::Max);
+        bucket = _mm512_mask_max_ps(bucket, live, bucket, args);
+      }
+      _mm512_storeu_ps(window, bucket);
+      scores += n;
+    }
+  }
+}
+#endif
+
+template<ScoreMergeType MergeType>
+IRS_FORCE_INLINE bool AddBits(const doc_id_t* docs,
+                              const score_t* IRS_RESTRICT scores, doc_id_t min,
+                              PostingBits bits, uint64_t* IRS_RESTRICT mask,
+                              score_t* IRS_RESTRICT window) noexcept {
+  if (bits.count == 0 || bits.origin < min) {
+    return false;
+  }
+  const auto at = static_cast<uint32_t>(bits.origin - min);
+  if (at / kWindowBits + bits.count + (at % kWindowBits != 0 ? 1 : 0) >
+      kWindowWords) {
+    return false;
+  }
+  OrBlock(mask, at, reinterpret_cast<const UnalignedWord*>(bits.words),
+          bits.count);
+#ifdef __AVX2__
+  if (HasAvx512()) {
+    MergeBits<MergeType>(bits.words, bits.count, scores, window + at);
+    return true;
+  }
+#endif
+  VisitDocs<doc_limits::kBlockSize>(
+    doc_limits::kBlockSize, [&](uint32_t i) IRS_FORCE_INLINE {
+      irs::Merge<MergeType>(window[static_cast<uint32_t>(docs[i] - min)],
+                            scores[i]);
+    });
+  return true;
 }
 
 template<typename InputType, LeafShape Shape>

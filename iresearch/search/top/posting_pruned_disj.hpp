@@ -130,8 +130,12 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
         _doc = *it;
         return;
       }
-      detail::AddWhole<ScoreMergeType::Sum, false>(begin, end, scores, min,
-                                                   nullptr, mask, window);
+      if (end - begin != doc_limits::kBlockSize ||
+          !detail::AddBits<ScoreMergeType::Sum>(begin, scores, min, _score.bits,
+                                                mask, window)) {
+        detail::AddWhole<ScoreMergeType::Sum, false>(begin, end, scores, min,
+                                                     nullptr, mask, window);
+      }
       if (_left_in_list == 0) {
         _left_in_leaf = 0;
         _doc = doc_limits::kEOF;

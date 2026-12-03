@@ -68,7 +68,8 @@ class PgSerializeArrayTest : public ::testing::Test {
       /*min_growth=*/64, /*max_growth=*/4096, /*flush_size=*/1,
       [this](sdb::message::SequenceView view) {
         for (auto buf : view) {
-          _collected.append(static_cast<const char*>(buf.data()), buf.size());
+          _collected.append(reinterpret_cast<const char*>(buf.data()),
+                            buf.size());
         }
       });
     _ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();

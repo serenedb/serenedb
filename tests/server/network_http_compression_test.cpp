@@ -149,7 +149,7 @@ class EchoHandler final : public network::HttpHandler {
                         network::http::HttpResponseWriter& writer) override {
     std::string body;
     for (const auto chunk : request.body) {
-      body.append(static_cast<const char*>(chunk.data()), chunk.size());
+      body.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
     }
     writer.Fixed(HttpStatus::Ok, "application/octet-stream", body);
     return yaclib::MakeTask();
@@ -949,7 +949,7 @@ class EncodedBody {
   std::string Bytes() const {
     std::string out;
     for (const auto chunk : _buffer.Written()) {
-      out.append(static_cast<const char*>(chunk.data()), chunk.size());
+      out.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
     }
     return out;
   }

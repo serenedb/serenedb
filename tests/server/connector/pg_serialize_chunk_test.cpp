@@ -260,7 +260,7 @@ duckdb::Value RandomValue(const duckdb::LogicalType& type,
 std::string Collect(const sdb::message::Buffer& buffer) {
   std::string bytes;
   for (const auto piece : buffer.Written()) {
-    bytes.append(static_cast<const char*>(piece.data()), piece.size());
+    bytes.append(reinterpret_cast<const char*>(piece.data()), piece.size());
   }
   return bytes;
 }

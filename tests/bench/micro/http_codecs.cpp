@@ -61,7 +61,7 @@ std::string Encode(ContentCoding coding, std::string_view body) {
   writer.Commit(false);
   std::string out;
   for (const auto chunk : buffer.Written()) {
-    out.append(static_cast<const char*>(chunk.data()), chunk.size());
+    out.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
   }
   return out;
 }

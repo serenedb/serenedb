@@ -27,10 +27,10 @@ statement ok
 CALL postgres_execute('ljs_${__DATABASE__}', 'CREATE TABLE ljs.p (id BIGINT, k INTEGER, title TEXT) PARTITION BY RANGE (id)');
 
 statement ok
-CALL postgres_execute('ljs_${__DATABASE__}', 'CREATE TABLE ljs.p1 PARTITION OF ljs.p FOR VALUES FROM (0) TO (2000)');
+CALL postgres_execute('ljs_${__DATABASE__}', 'CREATE TABLE ljs.p1 PARTITION OF ljs.p FOR VALUES FROM (0) TO (2000) WITH (autovacuum_enabled = false)');
 
 statement ok
-CALL postgres_execute('ljs_${__DATABASE__}', 'CREATE TABLE ljs.p2 PARTITION OF ljs.p FOR VALUES FROM (2000) TO (4000)');
+CALL postgres_execute('ljs_${__DATABASE__}', 'CREATE TABLE ljs.p2 PARTITION OF ljs.p FOR VALUES FROM (2000) TO (4000) WITH (autovacuum_enabled = false)');
 
 statement ok
 CALL postgres_execute('ljs_${__DATABASE__}', 'INSERT INTO ljs.p SELECT id, k, title FROM ljs.t');

@@ -2091,6 +2091,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     duckdb::Value out;
     bool decoded = false;
     std::exception_ptr error;
+    dctx.failure = {};
     if ((format == sdb::pg::VarFormat::Text ||
          (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
         !duckdb::CopyValidText(field)) {
@@ -2116,14 +2117,15 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
       }
     }
     if (!decoded && !error) {
-      error = format == sdb::pg::VarFormat::Binary
-                ? std::make_exception_ptr(irs::SqlException{
-                    SQL_ERROR_DATA(
-                      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                      ERR_MSG("incorrect binary data format in bind parameter ",
-                              i + 1)),
-                    std::source_location::current()})
-                : sdb::pg::InputError(*_connection_ctx, type, field);
+      error =
+        format == sdb::pg::VarFormat::Binary
+          ? std::make_exception_ptr(irs::SqlException{
+              SQL_ERROR_DATA(
+                ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                ERR_MSG("incorrect binary data format in bind parameter ",
+                        i + 1)),
+              std::source_location::current()})
+          : sdb::pg::InputError(*_connection_ctx, type, field, dctx.failure);
     }
     if (error) {
       sdb::pg::ThrowInContext(

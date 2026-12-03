@@ -152,30 +152,29 @@ ByteaTextDecoded DecodeByteaText(std::string_view input, char* out) noexcept {
   return {.size = static_cast<size_t>(out - begin)};
 }
 
-bool VectorSink::ByteaText(std::string_view text) {
+ByteaTextDecoded VectorSink::ByteaText(std::string_view text) {
   const auto capacity = ByteaTextCapacity(text);
   auto target = duckdb::StringVector::EmptyString(vec, capacity);
   const auto decoded = DecodeByteaText(text, target.GetDataWriteable());
   if (decoded.error != ByteaTextError::None) {
-    return false;
+    return decoded;
   }
   target.SetSizeAndFinalize(static_cast<uint32_t>(decoded.size), capacity);
   duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
-  return true;
+  return decoded;
 }
 
-bool ValueSink::ByteaText(std::string_view text) {
+ByteaTextDecoded ValueSink::ByteaText(std::string_view text) {
   ByteaTextDecoded decoded;
   std::string bytes;
   bytes.resize_and_overwrite(ByteaTextCapacity(text), [&](char* data, size_t) {
     decoded = DecodeByteaText(text, data);
     return decoded.size;
   });
-  if (decoded.error != ByteaTextError::None) {
-    return false;
+  if (decoded.error == ByteaTextError::None) {
+    out = duckdb::Value::BLOB_RAW(std::move(bytes));
   }
-  out = duckdb::Value::BLOB_RAW(std::move(bytes));
-  return true;
+  return decoded;
 }
 
 namespace {
@@ -848,9 +847,12 @@ struct NumberText {
     T value;
     if constexpr (std::is_integral_v<T>) {
       if (!duckdb::FastInteger(data.data(), data.size(), ReadLimit(ctx, data),
-                               value) &&
-          ParseIntegerText(data, value) != IntegerText::Ok) {
-        return false;
+                               value)) {
+        if (const auto parsed = ParseIntegerText(data, value);
+            parsed != IntegerText::Ok) {
+          ctx.failure.out_of_range = parsed == IntegerText::Range;
+          return false;
+        }
       }
       sink.Fixed(value);
       return true;
@@ -948,12 +950,18 @@ struct VarcharText {
 
 struct BlobText {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
     if (!data.contains('\\')) {
       sink.Blob(duckdb::string_t::Unsafe(data));
       return true;
     }
-    return sink.ByteaText(data);
+    const auto decoded = sink.ByteaText(data);
+    if (decoded.error == ByteaTextError::None) {
+      return true;
+    }
+    ctx.failure.bytea = decoded;
+    return false;
   }
 };
 
@@ -1342,6 +1350,7 @@ struct RegText {
     if (NumberText<int64_t>::Decode(context, data, sink)) {
       return true;
     }
+    context.failure = {};
     SDB_ASSERT(context.client);
     uint64_t oid = kInvalidOid;
     const auto lookup = [&] {
@@ -1380,6 +1389,7 @@ duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
                            duckdb::Vector& vec, duckdb::idx_t offset,
                            uint64_t* failed) {
   duckdb::idx_t failures = 0;
+  ctx.failure = {};
   for (duckdb::idx_t row = 0; row < fields.size(); ++row) {
     const auto field = fields[row];
     if (!field.data()) {
@@ -1388,6 +1398,10 @@ duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
     }
     if (!DecodeColumnValue<Core>(ctx, field, vec, offset + row, failures == 0))
       [[unlikely]] {
+      if (failures == 0) {
+        ctx.column_failure = ctx.failure;
+      }
+      ctx.failure = {};
       failed[row / 64] |= uint64_t{1} << (row % 64);
       ++failures;
     }

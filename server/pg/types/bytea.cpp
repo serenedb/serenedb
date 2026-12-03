@@ -53,23 +53,34 @@ irs::pg::SqlErrorData InvalidByteaSyntax() {
                         ERR_MSG("invalid input syntax for type bytea"));
 }
 
-std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
-                                             duckdb::Vector& result_vec,
-                                             duckdb::string_t& bytes) {
-  const auto capacity = ByteaTextCapacity(input);
-  auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
-  const auto decoded = DecodeByteaText(input, target.GetDataWriteable());
+}  // namespace
+
+irs::pg::SqlErrorData ByteaInputError(std::string_view input,
+                                      const ByteaTextDecoded& decoded) {
   switch (decoded.error) {
-    case ByteaTextError::None:
-      break;
     case ByteaTextError::InvalidHexDigit:
       return InvalidHexDigit(input.substr(decoded.error_pos));
     case ByteaTextError::OddHexDigits:
       return SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("invalid hexadecimal data: odd number of digits"));
+    case ByteaTextError::None:
     case ByteaTextError::InvalidEscape:
-      return InvalidByteaSyntax();
+      break;
+  }
+  return InvalidByteaSyntax();
+}
+
+namespace {
+
+std::optional<irs::pg::SqlErrorData> ByteaIn(std::string_view input,
+                                             duckdb::Vector& result_vec,
+                                             duckdb::string_t& bytes) {
+  const auto capacity = ByteaTextCapacity(input);
+  auto target = duckdb::StringVector::EmptyString(result_vec, capacity);
+  const auto decoded = DecodeByteaText(input, target.GetDataWriteable());
+  if (decoded.error != ByteaTextError::None) {
+    return ByteaInputError(input, decoded);
   }
   target.SetSizeAndFinalize(static_cast<uint32_t>(decoded.size), capacity);
   bytes = target;

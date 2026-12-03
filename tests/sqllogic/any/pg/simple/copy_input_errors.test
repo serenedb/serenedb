@@ -134,3 +134,64 @@ SELECT count(*) AS n FROM cie_text;
 ----
 n
 0
+
+
+statement ok
+CREATE TABLE cie_bytea (b BYTEA);
+
+
+statement count 1
+COPY (SELECT '\x41 zz' AS l) TO '${__TEST_DIR__}/cie_bytea_space.csv' (FORMAT csv);
+
+
+statement error
+COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_space.csv' (FORMAT csv);
+----
+db error: ERROR: invalid hexadecimal digit: "z"
+
+
+statement count 1
+COPY (SELECT '\x4é' AS l) TO '${__TEST_DIR__}/cie_bytea_utf8.csv' (FORMAT csv);
+
+
+statement error
+COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_utf8.csv' (FORMAT csv);
+----
+db error: ERROR: invalid hexadecimal digit: "é"
+
+
+statement count 1
+COPY (SELECT '\x414' AS l) TO '${__TEST_DIR__}/cie_bytea_odd.csv' (FORMAT csv);
+
+
+statement error
+COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_odd.csv' (FORMAT csv);
+----
+db error: ERROR: invalid hexadecimal data: odd number of digits
+
+
+statement count 1
+COPY (SELECT 'a\9' AS l) TO '${__TEST_DIR__}/cie_bytea_escape.csv' (FORMAT csv);
+
+
+statement error
+COPY cie_bytea FROM '${__TEST_DIR__}/cie_bytea_escape.csv' (FORMAT csv);
+----
+db error: ERROR: invalid input syntax for type bytea
+
+
+statement count 1
+COPY (SELECT '1_000_000_000_000' AS l) TO '${__TEST_DIR__}/cie_int_underscore.csv' (FORMAT csv);
+
+
+statement error
+COPY cie (i) FROM '${__TEST_DIR__}/cie_int_underscore.csv' (FORMAT csv);
+----
+db error: ERROR: value "1_000_000_000_000" is out of range for type integer
+
+
+query
+SELECT count(*) AS n FROM cie_bytea;
+----
+n
+0

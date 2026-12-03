@@ -117,9 +117,18 @@ struct ReaderRowIds {
   bool supports_filters;
 };
 
-ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
+ReaderRowIds DeriveReaderRowIds(duckdb::ClientContext& context,
+                                const duckdb::TableFunction& reader) {
   ReaderRowIds out{.single_pk_spec = PkSpec::FileRowNumber,
                    .supports_filters = reader.filter_pushdown};
+  if (!reader.get_row_id_columns) {
+    return out;
+  }
+  const auto columns = reader.get_row_id_columns(context, nullptr);
+  if (!columns.empty() && columns.back() == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
+    out.single_pk_spec = PkSpec::DuckDBRowId;
+    return out;
+  }
   if (const auto* wrapper =
         dynamic_cast<const duckdb::TableFunctionMultiFileInfo*>(
           reader.function_info.get())) {
@@ -127,8 +136,6 @@ ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
     if (!names.empty() && names.back() == "file_offset") {
       out.single_pk_spec = PkSpec::FileOffset;
     }
-  } else if (reader.get_row_id_columns) {
-    out.single_pk_spec = PkSpec::DuckDBRowId;
   }
   return out;
 }
@@ -367,7 +374,8 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
     if (!reader || reader->functions.Size() == 0) {
       return std::nullopt;
     }
-    row_ids = DeriveReaderRowIds(*reader->functions.GetFunctionByOffset(0));
+    row_ids = DeriveReaderRowIds(binder.context,
+                                 *reader->functions.GetFunctionByOffset(0));
   }
   duckdb::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;

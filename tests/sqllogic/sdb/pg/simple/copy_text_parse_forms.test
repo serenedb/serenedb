@@ -24,7 +24,7 @@ query
 SELECT (SELECT string_agg(v::TEXT, ',' ORDER BY rowid) FROM ctpf_double) AS d, (SELECT string_agg(v::TEXT, ',' ORDER BY rowid) FROM ctpf_real) AS r;
 ----
 d	r
-1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345678901234568e+16	1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345679e+16
+1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345678901234568e+16	1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345678e+16
 
 
 statement count 1

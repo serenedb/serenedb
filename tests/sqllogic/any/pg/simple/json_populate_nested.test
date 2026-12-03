@@ -119,11 +119,13 @@ SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": [1, "x"]}');
 ----
 db error: ERROR: invalid input syntax for type integer: "x"
 
+
 onlyif serenedb
 statement error
 SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": [1, "x"]}');
 ----
 db error: ERROR: Could not convert string 'x' to INT32
+
 
 statement ok
 DROP TYPE json_nested_ints;

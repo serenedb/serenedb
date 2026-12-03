@@ -2929,7 +2929,10 @@ void WriteIntegerSizedColumn(SerializationContext& ctx, const RUVF& v,
   const auto* data = duckdb::UnifiedVectorFormat::GetDataUnsafe<Value>(unified);
   const auto choice = duckdb::NumberText::ChooseIntegers<Value>(
     end - begin,
-    [&](duckdb::idx_t i) { return data[unified.sel->get_index(begin + i)]; });
+    [&](duckdb::idx_t i) {
+      const auto idx = unified.sel->get_index(begin + i);
+      return unified.validity.RowIsValid(idx) ? data[idx] : Value{};
+    });
   duckdb::NumberText::WithIntegers<Value>(
     choice, [&](auto arch) __attribute__((always_inline)) {
       WriteSizedColumn<F, typename Core::template WithArch<decltype(arch)>>(

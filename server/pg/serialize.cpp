@@ -829,7 +829,7 @@ struct IntBinCore {
   }
 };
 
-template<typename Read, typename Arch = duckdb::NumberText::Portable>
+template<typename Read, typename Arch = duckdb::NumberText::Default>
 struct IntTextCore {
   using Value = Read;
   template<typename Other>
@@ -837,29 +837,25 @@ struct IntTextCore {
   static constexpr uint32_t kMaxBytes = kIntStrMaxLen;
   static constexpr absl::CharSet kCopyDelims{std::is_signed_v<Read> ? "-" : ""};
   IRS_FORCE_INLINE static size_t Size(Value v) {
+    size_t negative = 0;
     if constexpr (std::is_signed_v<Read>) {
-      const bool negative = v < 0;
-      const auto magnitude =
-        negative ? 0 - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
-      return negative + duckdb::NumberText::Digits(magnitude);
-    } else {
-      return duckdb::NumberText::Digits(static_cast<uint64_t>(v));
+      negative = v < 0;
     }
+    return negative +
+           duckdb::NumberText::Digits(duckdb::NumberText::Magnitude(v));
   }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    char* buf = reinterpret_cast<char*>(dst);
-    char* out = buf;
-    auto magnitude = static_cast<uint64_t>(v);
-    if constexpr (std::is_signed_v<Read>) {
-      if (v < 0) {
-        *out++ = '-';
-        magnitude = 0 - static_cast<uint64_t>(v);
-      }
+    char* const begin = reinterpret_cast<char*>(dst);
+    char* buf = begin;
+    if constexpr (std::is_signed_v<Read> && !Arch::NON_NEGATIVE) {
+      *buf = '-';
+      buf += v < 0;
     }
+    const auto magnitude = duckdb::NumberText::Magnitude(v);
     return static_cast<size_t>(
-      Arch::WriteUnsignedExact(
-        magnitude, duckdb::NumberText::Digits(magnitude), out) -
-      buf);
+      Arch::WriteUnsignedExact(magnitude,
+                               duckdb::NumberText::Digits(magnitude), buf) -
+      begin);
   }
 };
 
@@ -2954,33 +2950,33 @@ void ExactSizedColumn(const SerializationContext& ctx, const RUVF& v,
   }
 }
 
-#if defined(__x86_64__)
 template<Framing F, typename Core>
-DUCKDB_IFMA_TARGET void WriteSizedColumnIfma(SerializationContext& ctx,
-                                             const RUVF& v, duckdb::idx_t begin,
-                                             duckdb::idx_t end,
-                                             uint8_t** cursors) {
-  WriteSizedColumn<F, Core>(ctx, v, begin, end, cursors);
+void WriteIntegerSizedColumn(SerializationContext& ctx, const RUVF& v,
+                             duckdb::idx_t begin, duckdb::idx_t end,
+                             uint8_t** cursors) {
+  using Value = typename Core::Value;
+  const auto& unified = v.unified;
+  const auto* data = duckdb::UnifiedVectorFormat::GetDataUnsafe<Value>(unified);
+  const auto choice = duckdb::NumberText::ChooseIntegers<Value>(
+    end - begin,
+    [&](duckdb::idx_t i) { return data[unified.sel->get_index(begin + i)]; });
+  duckdb::NumberText::WithIntegers<Value>(
+    choice, [&](auto arch) __attribute__((always_inline)) {
+      WriteSizedColumn<F, typename Core::template WithArch<decltype(arch)>>(
+        ctx, v, begin, end, cursors);
+    });
 }
-#endif
 
 template<Framing F, typename Core>
 ColumnSerializer BoundedSizedColumn(const SerializationContext& ctx) {
   const auto fixed =
     std::max(FieldBound<F>(Core::kMaxBytes), NullBound<F>(ctx));
-#if defined(__x86_64__)
   if constexpr (requires {
-                  typename Core::template WithArch<duckdb::NumberText::Ifma>;
+                  typename Core::template WithArch<
+                    duckdb::NumberText::Portable>;
                 }) {
-    if (duckdb::NumberText::HasIfma()) {
-      return {
-        .write = WriteSizedColumnIfma<
-          F, typename Core::template WithArch<duckdb::NumberText::Ifma>>,
-        .fixed = fixed,
-      };
-    }
+    return {.write = WriteIntegerSizedColumn<F, Core>, .fixed = fixed};
   }
-#endif
   return {.write = WriteSizedColumn<F, Core>, .fixed = fixed};
 }
 

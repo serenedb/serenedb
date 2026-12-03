@@ -3644,10 +3644,28 @@ void IntReader::Gather(std::span<const uint32_t> rows, std::span<int64_t> out) {
     }
     return;
   }
-  if ((static_cast<Kind>(_kind) == Kind::For ||
-       static_cast<Kind>(_kind) == Kind::Delta) &&
-      _values.GatherSorted(rows, out)) {
-    return;
+  if (static_cast<Kind>(_kind) == Kind::For ||
+      static_cast<Kind>(_kind) == Kind::Delta) {
+    if (_values.GatherSorted(rows, out)) {
+      return;
+    }
+    if (!_values.Leaf().Batched()) {
+      const auto page = _values.PageSize();
+      for (size_t i = 0; i < rows.size();) {
+        const auto k = static_cast<size_t>(rows[i] / page);
+        const auto first = static_cast<uint64_t>(k) * page;
+        auto last = i + 1;
+        while (last < rows.size() && rows[last] < first + page) {
+          ++last;
+        }
+        const auto values =
+          _values.Values(k, static_cast<size_t>(rows[last - 1] - first + 1));
+        for (; i < last; ++i) {
+          out[i] = static_cast<int64_t>(values[rows[i] - first]);
+        }
+      }
+      return;
+    }
   }
   if (static_cast<Kind>(_kind) == Kind::Frame && _codes.Packed()) {
     auto* bits = reinterpret_cast<uint64_t*>(out.data());

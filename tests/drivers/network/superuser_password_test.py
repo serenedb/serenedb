@@ -99,7 +99,7 @@ def run(binary: str) -> int:
         check("trust rule in a file every user can write, pg without it",
               probe("127.0.0.1", srv.port, "127.0.0.1"), AUTH_REQUESTED)
         srv.graceful_stop()
-        os.chmod(hba_file, 0o600)
+        os.chmod(hba_file, 0o664)
         srv.start()
         check("password expired, trust rule written, pg without it",
               probe("127.0.0.1", srv.port, "127.0.0.1"), TRUST)

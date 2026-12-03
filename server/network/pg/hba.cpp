@@ -1080,11 +1080,11 @@ std::string LoadPersistedHba() {
     }
     struct stat status{};
     if (::stat(path.c_str(), &status) == 0 &&
-        ((status.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||
+        ((status.st_mode & S_IWOTH) != 0 ||
          (status.st_uid != ::geteuid() && status.st_uid != 0))) {
       SDB_ERROR(GENERAL, "hba config file '", path,
-                "' can be changed by users other than the server's user and "
-                "root -- keeping default");
+                "' is owned by a user other than the server's user and root, "
+                "or every user can write it -- keeping default");
       return {};
     }
     text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);

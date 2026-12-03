@@ -250,21 +250,26 @@ std::string ForeignKeyDefinition(const Session& session,
 }
 
 Definition ConstraintDefinition(const Session& session, int64_t oid) {
-  const auto owner = OwnerTable(session, static_cast<uint64_t>(oid));
-  if (!owner) {
+  const auto found = FindConstraint(session, static_cast<uint64_t>(oid));
+  if (!found) {
     return std::nullopt;
   }
-  const auto& table = *owner;
-  const auto found = absl::c_find_if(
-    table.GetConstraints(),
-    [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
-      return constraint->oid == static_cast<duckdb::idx_t>(oid) &&
-             IsPgConstraint(constraint);
-    });
-  if (found == table.GetConstraints().end()) {
-    return std::nullopt;
+  const auto& constraint = found->constraint;
+  if (found->owner.type == duckdb::CatalogType::TYPE_ENTRY) {
+    auto definition =
+      constraint.type == duckdb::ConstraintType::CHECK
+        ? absl::StrCat(
+            "CHECK (",
+            DomainCheckText(
+              *constraint.Cast<duckdb::CheckConstraint>().expression),
+            ")")
+        : std::string{"NOT NULL"};
+    if (!constraint.validated) {
+      absl::StrAppend(&definition, " NOT VALID");
+    }
+    return definition;
   }
-  const auto& constraint = **found;
+  const auto& table = found->owner.Cast<duckdb::TableCatalogEntry>();
   switch (constraint.type) {
     case duckdb::ConstraintType::CHECK:
       return absl::StrCat(

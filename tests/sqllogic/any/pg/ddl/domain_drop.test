@@ -1,0 +1,354 @@
+# DROP DOMAIN ... CASCADE drops the columns of the domain, of its arrays and of the domains over it,
+# and leaves their tables in place, even with no columns left.
+
+statement ok
+CREATE DOMAIN d_drop AS int4 CHECK (VALUE > 0);
+
+statement ok
+CREATE TABLE t_drop_arr (id int, a d_drop[]);
+
+statement ok
+CREATE TABLE t_drop_mix (id int, v d_drop, a d_drop[], w int);
+
+statement ok
+INSERT INTO t_drop_mix VALUES (1, 1, ARRAY[1], 2);
+
+statement error
+DROP DOMAIN d_drop;
+
+statement ok
+DROP DOMAIN d_drop CASCADE;
+
+query
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_name IN ('t_drop_arr', 't_drop_mix') ORDER BY table_name, ordinal_position;
+----
+table_name	column_name
+t_drop_arr	id
+t_drop_mix	id
+t_drop_mix	w
+
+query
+SELECT * FROM t_drop_mix;
+----
+id	w
+1	2
+
+statement ok
+CREATE DOMAIN d_drop_1 AS int4 CHECK (VALUE > 0);
+
+statement ok
+CREATE DOMAIN d_drop_2 AS d_drop_1 CHECK (VALUE < 100);
+
+statement ok
+CREATE DOMAIN d_drop_3 AS d_drop_2;
+
+statement ok
+CREATE TABLE t_drop_dd (id int, x d_drop_2, y d_drop_3, z d_drop_1);
+
+statement ok
+INSERT INTO t_drop_dd VALUES (1, 5, 6, 7);
+
+statement error
+DROP DOMAIN d_drop_1;
+
+statement ok
+DROP DOMAIN d_drop_1 CASCADE;
+
+query
+SELECT column_name FROM information_schema.columns WHERE table_name = 't_drop_dd' ORDER BY ordinal_position;
+----
+column_name
+id
+
+query
+SELECT count(*) FROM pg_type WHERE typname IN ('d_drop_1', 'd_drop_2', 'd_drop_3');
+----
+count
+0
+
+statement ok
+CREATE DOMAIN d_drop_single AS int4;
+
+statement ok
+CREATE TABLE t_drop_single (v d_drop_single);
+
+statement ok
+INSERT INTO t_drop_single VALUES (1), (2);
+
+statement ok
+DROP DOMAIN d_drop_single CASCADE;
+
+query
+SELECT count(*) FROM information_schema.columns WHERE table_name = 't_drop_single';
+----
+count
+0
+
+query
+SELECT count(*) FROM t_drop_single;
+----
+count
+2
+
+statement ok
+CREATE DOMAIN d_drop_single_arr AS int4;
+
+statement ok
+CREATE TABLE t_drop_single_arr (a d_drop_single_arr[]);
+
+statement ok
+DROP DOMAIN d_drop_single_arr CASCADE;
+
+query
+SELECT count(*) FROM information_schema.columns WHERE table_name = 't_drop_single_arr';
+----
+count
+0
+
+statement ok
+CREATE FUNCTION f_dfc_pos(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+statement ok
+CREATE FUNCTION f_dfc_lt(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x < 100';
+
+statement ok
+CREATE DOMAIN d_dfc AS int4
+  CONSTRAINT d_dfc_pos CHECK (f_dfc_pos(VALUE))
+  CONSTRAINT d_dfc_lt CHECK (f_dfc_lt(VALUE))
+  CONSTRAINT d_dfc_pos2 CHECK (f_dfc_pos(VALUE + 1));
+
+statement ok
+CREATE TABLE t_dfc (id int4, v d_dfc);
+
+statement ok
+INSERT INTO t_dfc VALUES (1, 5);
+
+statement error (?i)cannot drop .*f_dfc_pos.* because .* depend on it
+DROP FUNCTION f_dfc_pos(int4);
+
+statement ok
+DROP FUNCTION f_dfc_pos(int4) CASCADE;
+
+query
+SELECT conname FROM pg_constraint WHERE contypid = 'd_dfc'::regtype ORDER BY conname;
+----
+conname
+d_dfc_lt
+
+query
+SELECT id, v FROM t_dfc;
+----
+id	v
+1	5
+
+statement ok
+INSERT INTO t_dfc VALUES (2, -1);
+
+statement error (?i)value for domain d_dfc violates check constraint "d_dfc_lt"
+INSERT INTO t_dfc VALUES (3, 200);
+
+statement ok
+DROP FUNCTION f_dfc_lt(int4) CASCADE;
+
+query
+SELECT count(*) AS n FROM pg_constraint WHERE contypid = 'd_dfc'::regtype;
+----
+n
+0
+
+query
+SELECT id, v FROM t_dfc ORDER BY id;
+----
+id	v
+1	5
+2	-1
+
+statement ok
+CREATE FUNCTION f_dfc_alter(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+statement ok
+CREATE DOMAIN d_dfc_alter AS int4;
+
+statement ok
+ALTER DOMAIN d_dfc_alter ADD CONSTRAINT d_dfc_alter_pos CHECK (f_dfc_alter(VALUE)) NOT VALID;
+
+statement ok
+ALTER DOMAIN d_dfc_alter ADD CONSTRAINT d_dfc_alter_lt CHECK (VALUE < 100) NOT VALID;
+
+statement ok
+DROP FUNCTION f_dfc_alter(int4) CASCADE;
+
+query
+SELECT conname FROM pg_constraint WHERE contypid = 'd_dfc_alter'::regtype ORDER BY conname;
+----
+conname
+d_dfc_alter_lt
+
+statement ok
+CREATE FUNCTION f_dfc_nest(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+statement ok
+CREATE DOMAIN d_dfc_n1 AS int4 CONSTRAINT d_dfc_n1_pos CHECK (f_dfc_nest(VALUE));
+
+statement ok
+CREATE DOMAIN d_dfc_n2 AS d_dfc_n1 CONSTRAINT d_dfc_n2_lt CHECK (VALUE < 100);
+
+statement ok
+DROP FUNCTION f_dfc_nest(int4) CASCADE;
+
+query
+SELECT conname FROM pg_constraint WHERE contypid IN ('d_dfc_n1'::regtype, 'd_dfc_n2'::regtype) ORDER BY conname;
+----
+conname
+d_dfc_n2_lt
+
+query
+SELECT (-5)::d_dfc_n2 AS v;
+----
+v
+-5
+
+statement ok
+CREATE FUNCTION f_dfc_def() RETURNS int4 LANGUAGE sql AS 'SELECT 7';
+
+statement ok
+CREATE DOMAIN d_dfc_def AS int4 DEFAULT f_dfc_def();
+
+statement ok
+CREATE TABLE t_dfc_def (id int4, v d_dfc_def);
+
+statement ok
+INSERT INTO t_dfc_def VALUES (1, 5);
+
+statement error (?i)cannot drop .*f_dfc_def.* because .* depend on it
+DROP FUNCTION f_dfc_def();
+
+statement ok
+DROP FUNCTION f_dfc_def() CASCADE;
+
+query
+SELECT count(*) AS n FROM pg_type WHERE typname = 'd_dfc_def';
+----
+n
+0
+
+query
+SELECT * FROM t_dfc_def;
+----
+id
+1
+
+statement ok
+CREATE FUNCTION f_dfc_both(x int4) RETURNS int4 LANGUAGE sql IMMUTABLE AS 'SELECT x';
+
+statement ok
+CREATE DOMAIN d_dfc_both AS int4 DEFAULT f_dfc_both(1) CHECK (f_dfc_both(VALUE) > 0);
+
+statement ok
+DROP FUNCTION f_dfc_both(int4) CASCADE;
+
+query
+SELECT count(*) AS n FROM pg_type WHERE typname = 'd_dfc_both';
+----
+n
+0
+
+statement ok
+CREATE DOMAIN d_dfc_base AS int4;
+
+statement ok
+CREATE DOMAIN d_dfc_over AS d_dfc_base CONSTRAINT d_dfc_over_chk CHECK (VALUE::d_dfc_base IS NOT NULL);
+
+statement ok
+CREATE DOMAIN d_dfc_cast AS int4 CONSTRAINT d_dfc_cast_chk CHECK (VALUE::d_dfc_base IS NOT NULL);
+
+statement ok
+DROP DOMAIN d_dfc_base CASCADE;
+
+query
+SELECT typname FROM pg_type WHERE typname IN ('d_dfc_base', 'd_dfc_over', 'd_dfc_cast') ORDER BY typname;
+----
+typname
+d_dfc_cast
+
+query
+SELECT count(*) AS n FROM pg_constraint WHERE conname IN ('d_dfc_over_chk', 'd_dfc_cast_chk');
+----
+n
+0
+
+statement ok
+CREATE SCHEMA s_dfc;
+
+statement ok
+CREATE FUNCTION s_dfc.f_dfc_far(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+statement ok
+CREATE DOMAIN d_dfc_far AS int4 CONSTRAINT d_dfc_far_chk CHECK (s_dfc.f_dfc_far(VALUE));
+
+statement ok
+CREATE TABLE t_dfc_far (v d_dfc_far);
+
+statement ok
+INSERT INTO t_dfc_far VALUES (1);
+
+statement error (?i)cannot drop .*s_dfc.* because .* depend on it
+DROP SCHEMA s_dfc;
+
+statement ok
+DROP SCHEMA s_dfc CASCADE;
+
+query
+SELECT count(*) AS n FROM pg_constraint WHERE contypid = 'd_dfc_far'::regtype;
+----
+n
+0
+
+query
+SELECT v FROM t_dfc_far;
+----
+v
+1
+
+statement ok
+CREATE SCHEMA s_dfc_own;
+
+statement ok
+CREATE FUNCTION s_dfc_own.f(x int4) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+statement ok
+CREATE DOMAIN s_dfc_own.d AS int4 CHECK (s_dfc_own.f(VALUE));
+
+statement ok
+CREATE TABLE t_dfc_own (id int4, v s_dfc_own.d);
+
+statement ok
+INSERT INTO t_dfc_own VALUES (1, 1);
+
+statement ok
+DROP SCHEMA s_dfc_own CASCADE;
+
+query
+SELECT * FROM t_dfc_own;
+----
+id
+1
+
+statement ok
+CREATE DOMAIN d_dfc_abase AS int4;
+
+statement ok
+CREATE DOMAIN d_dfc_aover AS d_dfc_abase;
+
+statement ok
+ALTER DOMAIN d_dfc_aover ADD CONSTRAINT d_dfc_aover_chk CHECK (VALUE::d_dfc_abase IS NOT NULL) NOT VALID;
+
+statement ok
+DROP DOMAIN d_dfc_abase CASCADE;
+
+query
+SELECT count(*) AS n FROM pg_type WHERE typname IN ('d_dfc_abase', 'd_dfc_aover');
+----
+n
+0

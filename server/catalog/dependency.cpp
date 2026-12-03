@@ -31,6 +31,7 @@
 #include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <duckdb/catalog/catalog_search_path.hpp>
 #include <duckdb/catalog/standard_entry.hpp>
 #include <duckdb/function/scalar_macro_function.hpp>
@@ -45,6 +46,7 @@
 #include <duckdb/parser/expression/star_expression.hpp>
 #include <duckdb/parser/expression/subquery_expression.hpp>
 #include <duckdb/parser/expression/type_expression.hpp>
+#include <duckdb/parser/parsed_data/alter_domain_info.hpp>
 #include <duckdb/parser/parsed_data/alter_table_info.hpp>
 #include <duckdb/parser/parsed_data/create_index_info.hpp>
 #include <duckdb/parser/parsed_data/create_macro_info.hpp>
@@ -78,6 +80,7 @@
 #include "catalog/entry/search_table.h"
 #include "catalog/schema.h"
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
+#include "pg/catalog/utils/columns.h"
 #include "pg/connection_context.h"
 
 namespace sdb::catalog {
@@ -110,6 +113,11 @@ Part PartOf(duckdb::AlterTableType alter) {
   }
 }
 
+bool DependsInParts(const duckdb::CatalogEntry& member) {
+  return member.type == duckdb::CatalogType::TABLE_ENTRY ||
+         member.type == duckdb::CatalogType::TYPE_ENTRY;
+}
+
 int32_t Attnum(const duckdb::CatalogEntry& table,
                const duckdb::Identifier& column) {
   const auto& columns = table.Cast<duckdb::TableCatalogEntry>();
@@ -119,10 +127,11 @@ int32_t Attnum(const duckdb::CatalogEntry& table,
   return static_cast<int32_t>(columns.GetColumn(column).Logical().index + 1);
 }
 
-int64_t ConstraintPosition(const duckdb::CatalogEntry& table,
+int64_t ConstraintPosition(const duckdb::CatalogEntry& entry,
                            const duckdb::Identifier& name) {
-  const auto& constraints =
-    table.Cast<duckdb::TableCatalogEntry>().GetConstraints();
+  const auto* found = pg::ConstraintsOf(entry);
+  SDB_ASSERT(found);
+  const auto& constraints = *found;
   return absl::c_find_if(constraints,
                          [&](const auto& constraint) {
                            return constraint->constraint_name ==
@@ -229,7 +238,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             return;
           }
           std::vector<Edge> parts;
-          bool whole = member.type != duckdb::CatalogType::TABLE_ENTRY;
+          bool whole = !DependsInParts(member);
           for (const auto& dependency :
                member.Cast<duckdb::StandardEntry>().dependencies.Set()) {
             if (whole || dependency.catalog.GetIdentifierName() !=
@@ -281,7 +290,7 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
             {&member, &subject, Part::Owned, {}, dependency.flags});
           continue;
         }
-        if (member.type != duckdb::CatalogType::TABLE_ENTRY ||
+        if (!DependsInParts(member) ||
             (dependency.subdependencies.empty() && !dependency.owned_by)) {
           direct.push_back(
             {&member, &subject, Part::Whole, {}, dependency.flags});
@@ -1145,12 +1154,19 @@ void Follow(duckdb::CatalogTransaction transaction,
   }
 }
 
-duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
+duckdb::unique_ptr<duckdb::AlterInfo> DropPart(
   duckdb::CatalogTransaction transaction, const Edge& edge) {
   auto& schema = edge.dependent->ParentSchema(transaction);
   const duckdb::AlterEntryData data{
     schema.GetQualifiedName(edge.dependent->name),
     duckdb::OnEntryNotFound::THROW_EXCEPTION};
+  if (edge.dependent->type == duckdb::CatalogType::TYPE_ENTRY) {
+    SDB_ASSERT(edge.part == Part::Constraint);
+    auto info = duckdb::make_uniq<duckdb::AlterDomainInfo>(
+      duckdb::AlterDomainType::DROP_CONSTRAINT, data);
+    info->constraint_name = edge.name.GetIdentifierName();
+    return info;
+  }
   switch (edge.part) {
     case Part::Default:
       return duckdb::make_uniq<duckdb::SetDefaultInfo>(

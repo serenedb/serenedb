@@ -23,18 +23,11 @@
 #include <simdjson.h>
 
 #include <cstdint>
-#include <duckdb/common/unique_ptr.hpp>
+#include <duckdb/function/function.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 
-namespace duckdb {
-
-class ClientContext;
-class Expression;
-class FunctionSignature;
-
-}  // namespace duckdb
 namespace sdb::connector::ai {
 
 struct EndpointRef;
@@ -54,9 +47,9 @@ struct ChatTemplate {
 
 void AddChatOptions(duckdb::FunctionSignature& signature);
 
-ChatConfig BindChat(duckdb::ClientContext& context, std::string_view fn,
-                    std::span<duckdb::unique_ptr<duckdb::Expression>> options,
-                    double default_temperature, EndpointRef& endpoint);
+ChatConfig BindChat(const duckdb::BindFunctionInput& input, std::string_view fn,
+                    duckdb::idx_t options, double default_temperature,
+                    EndpointRef& endpoint);
 
 std::string StrictJsonSchema(std::string_view name, std::string_view properties,
                              std::span<const std::string> required);

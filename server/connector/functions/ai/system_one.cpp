@@ -398,20 +398,19 @@ struct SystemOneBindData final : public AIFunctionData {
 duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  auto& args = input.GetArguments();
-  const auto instructions = FoldString(context, *args[1], kFn, "instructions");
-  const auto noul = FoldArgument(context, *args[2], kFn, "noul");
-  const auto choice = FoldArgument(context, *args[3], kFn, "choice");
-  const auto score = FoldArgument(context, *args[4], kFn, "score");
-  const auto questions = FoldArgument(context, *args[5], kFn, "questions");
-  const auto batch_size = FoldArgument(context, *args[6], kFn, "batch_size");
+  const auto instructions = FoldString(input, 1, kFn, "instructions");
+  const auto noul = FoldArgument(input, 2, kFn, "noul");
+  const auto choice = FoldArgument(input, 3, kFn, "choice");
+  const auto score = FoldArgument(input, 4, kFn, "score");
+  const auto questions = FoldArgument(input, 5, kFn, "questions");
+  const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
 
   auto bind = duckdb::make_uniq<SystemOneBindData>();
   bind->endpoint = {
     .fn = std::string{kFn},
     .api = &kSystemOneApi,
-    .secret_name = FoldString(context, *args[8], kFn, "secret_name"),
-    .model = FoldString(context, *args[7], kFn, "model"),
+    .secret_name = FoldString(input, 8, kFn, "secret_name"),
+    .model = FoldString(input, 7, kFn, "model"),
   };
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};

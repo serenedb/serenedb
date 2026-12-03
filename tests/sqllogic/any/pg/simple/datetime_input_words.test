@@ -67,6 +67,66 @@ ignored_zone
 
 
 query
+SELECT '10:30:00UTC'::time AS glued_time, '2024-01-02 10:30:00UTC'::timestamp AS glued_ts, '10:30:00 EST'::time AS est, '2024-01-02 10:30 utc'::timestamp AS lower_utc, '2024-01-02 10:30:00GMT'::date AS glued_date
+----
+glued_time	glued_ts	est	lower_utc	glued_date
+10:30:00	2024-01-02 10:30:00	10:30:00	2024-01-02 10:30:00	2024-01-02
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00 PN'::time
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '10:30:00PN'::time
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30 PN'::timestamp
+
+
+statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00PN'::timestamp
+
+
+statement error (invalid input syntax for type date|invalid date field format|invalid timestamp field format)
+SELECT '2024-01-02 10:30:00 PN'::date
+
+
+statement error (invalid input syntax for type time|time field value out of range)
+SELECT '2024-01-02 10:30:00 PN'::time
+
+
+query
+SELECT '10:30 PDT'::time AS pdt, '10:30:00cest'::time AS glued_cest, '2024-07-01 10:30 PDT'::timestamp AS ts_pdt, '2024-07-01 10:30 MSK'::timestamp AS ts_msk, '2024-07-01 10:30 edt'::date AS d_edt
+----
+pdt	glued_cest	ts_pdt	ts_msk	d_edt
+10:30:00	10:30:00	2024-07-01 10:30:00	2024-07-01 10:30:00	2024-07-01
+
+
+query
+SELECT '2024-07-01 10:30 PDT'::timestamptz AS pdt, '2024-07-01 10:30 CEST'::timestamptz AS cest, '2024-07-01 10:30 BST'::timestamptz AS bst, '2024-07-01 10:30 IST'::timestamptz AS ist, '2024-07-01 10:30 MSK'::timestamptz AS msk, '2024-07-01 10:30 PST'::timestamptz AS pst_in_july, '2024-07-01 10:30pdt'::timestamptz AS glued
+----
+pdt	cest	bst	ist	msk	pst_in_july	glued
+2024-07-01 17:30:00+00	2024-07-01 08:30:00+00	2024-07-01 09:30:00+00	2024-07-01 08:30:00+00	2024-07-01 07:30:00+00	2024-07-01 18:30:00+00	2024-07-01 17:30:00+00
+
+
+query
+SELECT TIMESTAMP '2024-07-01 10:30' AT TIME ZONE 'PDT' AS at_pdt, TIMESTAMPTZ '2024-07-01 17:30+00' AT TIME ZONE 'cest' AS at_cest
+----
+at_pdt	at_cest
+2024-07-01 17:30:00+00	2024-07-01 19:30:00
+
+
+statement error (invalid value for parameter "TimeZone"|Unknown TimeZone)
+SET TimeZone = 'PDT'
+
+
+query
 SELECT '0001-01-01'::date - '0001-12-31 BC'::date AS one_day, '0001-01-01'::date - '0001-01-01 BC'::date AS leap_year, '2024-01-02 BC'::date < '0001-01-01'::date AS before_ad, '2024-01-02 AD'::date AS ad
 ----
 one_day	leap_year	before_ad	ad

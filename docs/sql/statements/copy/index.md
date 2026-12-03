@@ -57,6 +57,8 @@ Copy only the schema (catalog elements) but not any data:
 
 Copying from a file on the server requires a superuser or a member of `pg_read_server_files`, and copying to one a superuser or a member of `pg_write_server_files`; `COPY ... FROM STDIN` and `COPY ... TO STDOUT` work for every role with the table privileges they need.
 
+A file `COPY ... TO` creates on the server is readable by every user (mode `0644`) and a directory it creates also lets every user list it (mode `0755`), as is `EXPORT DATABASE`'s output; a file that already exists keeps its mode. The server's own files are accessible to the server's user only.
+
 ## `COPY ... FROM`
 
 `COPY ... FROM` imports data from an external file into an existing table. The data is appended to whatever data is in the table already. The amount of columns inside the file must match the amount of columns in the table `tbl`, and the contents of the columns must be convertible to the column types of the table. In case this is not possible, an error will be thrown.

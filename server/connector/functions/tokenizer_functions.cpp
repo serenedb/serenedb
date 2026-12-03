@@ -346,9 +346,10 @@ struct GivenOption {
   bool defaulted;
 };
 
-std::vector<GivenOption> GatherOptions(
-  const duckdb::BindScalarFunctionInput& input, std::string_view name,
-  std::span<const pg::OptionInfo> flat, duckdb::idx_t first) {
+std::vector<GivenOption> GatherOptions(duckdb::BindScalarFunctionInput& input,
+                                       std::string_view name,
+                                       std::span<const pg::OptionInfo> flat,
+                                       duckdb::idx_t first) {
   std::vector<GivenOption> given;
   for (size_t i = 0; i < flat.size(); ++i) {
     auto& arg = *input.GetArguments()[first + i];
@@ -376,7 +377,8 @@ std::vector<GivenOption> GatherOptions(
     if (names_server_file && !value.IsNull() &&
         !duckdb::StringValue::Get(value).empty() &&
         !duckdb::Check<duckdb::AclMode::Usage>(
-          input.GetClientContext(), input.Role(),
+          input.GetClientContext(),
+          input.HasBinder() ? input.GetBinder().ActsAs() : input.Role(),
           duckdb::PrivilegeTarget::Role(
             duckdb::RoleCapability::ReadServerFiles))) {
       THROW_SQL_ERROR(
@@ -922,7 +924,7 @@ bool CastTokenizerList(duckdb::Vector& source, duckdb::Vector& result,
 }
 
 duckdb::unique_ptr<duckdb::FunctionData> MakeValue(
-  const duckdb::BindScalarFunctionInput& input, const pg::OptionGroup& group,
+  duckdb::BindScalarFunctionInput& input, const pg::OptionGroup& group,
   duckdb::idx_t first, TokenizerValue* base) {
   const auto name = ConstructorName(group);
   const auto operation = absl::StrCat(name, "()");
@@ -1570,7 +1572,8 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
  public:
   DictionaryBinder(duckdb::Binder& binder, duckdb::ClientContext& context,
                    std::string_view operation)
-    : duckdb::ConstantBinder{binder, context, std::string{operation}} {}
+    : duckdb::ConstantBinder{binder, context, std::string{operation}},
+      _operation{operation} {}
 
  protected:
   duckdb::BindResult BindExpression(
@@ -1609,12 +1612,26 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
         duckdb::DatabaseManager::GetDefaultDatabase(context)) {
       catalog::ThrowCrossDatabaseReference(context, *entry);
     }
+    auto stored = duckdb::Binder::CreateBinder(context, &binder);
+    const auto owner = duckdb::PermissionsOf(*entry).owner;
+    if (!binder.ActsAs().IsSystem() && owner != 0) {
+      stored->acting.privileges = &duckdb::Role(context, owner, *entry);
+    }
+    auto bind = duckdb::make_uniq<TokenizerValueBindData>();
+    bind->value = BindDefinition(
+      context, stored.get(),
+      entry->Cast<catalog::TokenizerCatalogEntry>().Definition(), _operation);
+    duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
+    constructor.SetName(entry->name);
     return duckdb::BindResult{
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{
-          entry->Cast<catalog::TokenizerCatalogEntry>().Definition()}
-          .WithType(TokenizerType()))};
+      duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+        std::move(constructor),
+        duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>{},
+        std::move(bind))};
   }
+
+ private:
+  std::string_view _operation;
 };
 
 TokenizerValue BindTokenizer(

@@ -7,9 +7,11 @@ Runnable standalone:
 
 import argparse
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "harness"))
@@ -50,6 +52,26 @@ def run(binary: str) -> int:
                 if mode & 0o077:
                     failures.append(f"{os.path.relpath(path, srv.datadir)} "
                                     f"is {oct(mode)}")
+        out_dir = tempfile.mkdtemp(prefix="server_file_modes_out_")
+        try:
+            for sql in (f"COPY (SELECT 1 AS id) TO '{out_dir}/out.csv'",
+                        f"COPY (SELECT 1 AS id) TO '{out_dir}/out.parquet' "
+                        "(FORMAT parquet)",
+                        f"EXPORT DATABASE '{out_dir}/export'"):
+                done = psql(srv.port, sql)
+                if done.returncode != 0:
+                    failures.append(f"{sql}: {done.stderr.strip()}")
+            for root, dirs, files in os.walk(out_dir):
+                for name in dirs + files:
+                    path = os.path.join(root, name)
+                    mode = stat.S_IMODE(os.lstat(path).st_mode)
+                    expected = 0o755 if name in dirs else 0o644
+                    if mode != expected:
+                        failures.append(f"{os.path.relpath(path, out_dir)} "
+                                        f"is {oct(mode)}, not "
+                                        f"{oct(expected)}")
+        finally:
+            shutil.rmtree(out_dir)
     finally:
         srv.stop()
     for failure in failures:

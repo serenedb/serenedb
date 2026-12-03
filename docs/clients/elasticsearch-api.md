@@ -30,7 +30,7 @@ serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es,
 
 A listener serves several APIs when the `api` key repeats, as in `?api=mcp&api=otel`. Do not join the values with a comma. The comma separates endpoints in `--listen`, so `?api=mcp,otel` stops the server at startup with `invalid network endpoint 'otel'`.
 
-Browser-based tools need CORS. `--http_cors_origins` takes a comma-separated list of allowed origins or `*`. The server echoes an allowed `Origin` and answers preflight `OPTIONS` requests.
+Browser-based tools need CORS. `--http_cors_origins` takes a comma-separated list of allowed origins or `*`, and the server answers preflight `OPTIONS` requests. For a listed origin, the server echoes the request's `Origin` and allows credentials. With `*`, it answers `Access-Control-Allow-Origin: *` without allowing credentials, so a browser tool that sends credentials must be listed by its origin.
 
 A client that closes its connection before the answer arrives cancels the statement its request runs.
 
@@ -529,6 +529,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a document with that ID already exists |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope: `401` with `{"error":"unauthorized"}` for missing or wrong credentials, `404` with `{"error":"not_found"}` for a path the API does not serve, `413` for a body over 100 MiB and, as in Elasticsearch, the `404` with `"found": false` for a missing document on `GET /<index>/_doc/<id>`.

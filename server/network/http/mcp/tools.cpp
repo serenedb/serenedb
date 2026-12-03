@@ -37,6 +37,7 @@
 #include <duckdb/main/query_result.hpp>
 #include <duckdb/parser/sql_statement.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -115,7 +116,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
   if (!args.path || args.path->empty()) {
     co_return Error("read_doc: path is required");
   }
-  auto& db = duckdb::DatabaseInstance::GetDatabase(*ctx.Connection().context);
+  auto& db = irs::DuckDBEngine::Instance().instance();
   const auto resolved = docs::ResolveLink(db, *args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,
@@ -441,13 +442,19 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   }
   duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
   std::optional<duckdb::ErrorData> invalid;
+  duckdb::optional_ptr<duckdb::ClientContext> context;
   try {
-    statements = ctx.Connection().ExtractStatements(sql, nullptr, false);
+    auto& connection = ctx.Connection();
+    context = connection.context.get();
+    statements = connection.ExtractStatements(sql, nullptr, false);
   } catch (const std::exception& e) {
     invalid.emplace(e);
-    ctx.Connection().context->ProcessError(*invalid, sql);
+  }
+  if (invalid && !context) {
+    co_return Error(absl::StrCat("check_sql failed: ", invalid->Message()));
   }
   if (invalid) {
+    context->ProcessError(*invalid, sql);
     co_return ToolResult{absl::StrCat("Invalid: ", invalid->Message())};
   }
   if (statements.size() != 1) {

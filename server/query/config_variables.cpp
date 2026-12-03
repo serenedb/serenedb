@@ -436,6 +436,7 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
+  SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
   conn.SetEffectiveRole(role.oid);
 }
 

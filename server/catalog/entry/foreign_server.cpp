@@ -138,7 +138,8 @@ void ForeignServerCatalogEntry::Attach(
     }
   }
   const duckdb::ClientContext::AccessScope scope{
-    .role = &duckdb::Role(context, permissions.owner)};
+    .role = &duckdb::Role(context, permissions.owner),
+    .during_execution = true};
   const duckdb::ClientContext::AccessScopeGuard guard{
     restricted ? &context : nullptr, scope};
   catalog::Attach(context, info, type, access_mode,

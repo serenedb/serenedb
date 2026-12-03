@@ -90,6 +90,19 @@ Whatever ruleset you install, the bootstrap superuser keeps its local access —
 
 </DocCallout>
 
+## Connections through a proxy
+
+A listener behind a load balancer or proxy that sends the PROXY protocol header (versions 1 and 2) can take the client's address from that header, so the HBA rules match the client instead of the proxy. Two endpoint parameters set it up:
+
+- `proxy_protocol`: `off` (the default), `optional` or `require`. With `require`, a connection from a trusted proxy that does not start with a PROXY header is closed; with `optional`, it keeps the address it connected from.
+- `proxy_from`: the address or CIDR block of a proxy trusted to send a client's address; repeat it for several proxies. A connection from any other address never has its header read: with `optional` it keeps the address it connected from, and with `require` it is closed.
+
+```bash
+serened /data --listen 'postgres://0.0.0.0:7890?proxy_protocol=require&proxy_from=10.0.0.5&proxy_from=10.0.1.0/24'
+```
+
+A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs `proxy_protocol`: the server does not start without them. A unix socket listener takes `proxy_protocol` but not `proxy_from`: every client that can open the socket is trusted to send a client's address, so give such a socket only to the proxy.
+
 ## Notes
 
 - A misconfigured ruleset is rejected as a whole (`SET hba` fails and the previous ruleset stays active) — the server never ends up between two configurations.

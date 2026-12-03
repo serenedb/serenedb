@@ -202,6 +202,68 @@ COPY (SELECT 'the' AS w) TO '${__TEST_DIR__}/efa_words.txt' (HEADER false);
 
 
 statement ok
+CREATE VIEW efa_stop_view AS SELECT ts_lexize(split_text() | remove_stopwords(stopwords_path := '${__TEST_DIR__}/efa_words.txt'), 'the cat') AS tokens;
+
+
+statement ok
+GRANT SELECT ON efa_stop_view TO efa_vedernikoff;
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+query
+SELECT tokens FROM efa_stop_view;
+----
+tokens
+{cat}
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement error
+CREATE VIEW efa_own_stop_view AS SELECT ts_lexize(split_text() | remove_stopwords(stopwords_path := '${__TEST_DIR__}/efa_words.txt'), 'the cat') AS tokens;
+----
+db error: ERROR: permission denied to use option "stopwords_path"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may reference server files.
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement error
+SELECT ts_lexize('split_text() | remove_stopwords(stopwords_path := ''${__TEST_DIR__}/efa_words.txt'')'::tokenizer, 'the cat') AS tokens;
+----
+db error: ERROR: permission denied to use option "stopwords_path"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may reference server files.
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY efa_stop_base AS split_text() | remove_stopwords(stopwords_path := '${__TEST_DIR__}/efa_words.txt');
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement ok
+CREATE TEXT SEARCH DICTIONARY efa_stop_derived AS efa_stop_base | (lambda x: upper(x));
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+query
+SELECT ts_lexize('efa_stop_derived', 'the cat') AS tokens;
+----
+tokens
+{CAT}
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement ok
+DROP TEXT SEARCH DICTIONARY efa_stop_derived;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY efa_stop_base;
+
+
+statement ok
+DROP VIEW efa_stop_view;
+
+
+statement ok
 GRANT pg_read_server_files TO efa_vedernikoff;
 
 

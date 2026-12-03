@@ -18,7 +18,7 @@ N_GRANTEES="${PERF_RBAC_GRANTEES:-200}"
 COMMENT_CALLS="${PERF_RBAC_COMMENT_CALLS:-200}"
 
 for bin in "${OLD_BIN}" "${NEW_BIN}"; do
-	[[ -x "${label}" ]] || {
+	[[ -x "${bin}" ]] || {
 		echo "missing binary: ${bin}" >&2
 		exit 1
 	}

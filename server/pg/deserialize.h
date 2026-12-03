@@ -52,6 +52,24 @@ namespace sdb::pg {
 // a trivial aggregate when no record types are decoded.
 struct RecordDeserializers;
 
+enum class ByteaTextError : uint8_t {
+  None,
+  InvalidHexDigit,
+  OddHexDigits,
+  InvalidEscape,
+};
+
+struct ByteaTextDecoded {
+  size_t size = 0;
+  ByteaTextError error = ByteaTextError::None;
+  size_t error_pos = 0;
+};
+
+struct InputFailure {
+  bool out_of_range = false;
+  ByteaTextDecoded bytea;
+};
+
 struct DeserializeContext {
   std::unique_ptr<RecordDeserializers> record_cache;
   duckdb::unique_ptr<duckdb::Calendar> session_calendar;
@@ -62,6 +80,8 @@ struct DeserializeContext {
   duckdb::optional_ptr<duckdb::ClientContext> client;
   std::optional<XmlOption> xml_option;
   std::exception_ptr column_error;
+  InputFailure failure;
+  InputFailure column_failure;
   bool string_t_fields = false;
   duckdb::JSONTreeParser json{duckdb::JSON_TYPE_READ_FLAGS};
 
@@ -115,7 +135,7 @@ struct VectorSink {
       duckdb::StringVector::AddStringOrBlob(vec, v);
   }
 
-  bool ByteaText(std::string_view text);
+  ByteaTextDecoded ByteaText(std::string_view text);
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
@@ -167,7 +187,7 @@ struct ValueSink {
                               v.GetSize());
   }
 
-  bool ByteaText(std::string_view text);
+  ByteaTextDecoded ByteaText(std::string_view text);
 
   // The bitstring cast needs a Vector for its heap; bind BIT is rare, so pack
   // through a one-slot scratch and lift out the Value rather than duplicating
@@ -200,19 +220,6 @@ struct ValueSink {
   }
 
   void SetNull() { out = duckdb::Value(type); }
-};
-
-enum class ByteaTextError : uint8_t {
-  None,
-  InvalidHexDigit,
-  OddHexDigits,
-  InvalidEscape,
-};
-
-struct ByteaTextDecoded {
-  size_t size = 0;
-  ByteaTextError error = ByteaTextError::None;
-  size_t error_pos = 0;
 };
 
 inline size_t ByteaTextCapacity(std::string_view input) noexcept {

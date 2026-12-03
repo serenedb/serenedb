@@ -21,8 +21,15 @@
 #pragma once
 
 #include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/utils/pg/sql_error.hpp>
+#include <string_view>
 
 namespace sdb::pg {
+
+struct ByteaTextDecoded;
+
+irs::pg::SqlErrorData ByteaInputError(std::string_view input,
+                                      const ByteaTextDecoded& decoded);
 
 void RegisterBytea(duckdb::CastFunctionSet& casts);
 

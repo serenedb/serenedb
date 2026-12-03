@@ -85,6 +85,7 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     }
     _failed.assign((count + 63) / 64, 0);
     _dctx.column_error = nullptr;
+    _dctx.column_failure = {};
     if (_decode(_dctx, _fields, out, offset, _failed.data()) == 0) {
       return true;
     }
@@ -95,9 +96,10 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
           word * 64 + static_cast<size_t>(std::countr_zero(bits));
         duckdb::FlatVector::SetNull(out, offset + row, true);
         if (std::exchange(first, false)) {
-          error = DecodeError(
-            _dctx.column_error ? _dctx.column_error
-                               : pg::InputError(_context, _type, _fields[row]));
+          error = DecodeError(_dctx.column_error
+                                ? _dctx.column_error
+                                : pg::InputError(_context, _type, _fields[row],
+                                                 _dctx.column_failure));
         }
       }
     }

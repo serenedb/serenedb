@@ -28,9 +28,12 @@
 
 namespace sdb::pg {
 
+struct InputFailure;
+
 std::exception_ptr InputError(duckdb::ClientContext& context,
                               const duckdb::LogicalType& type,
-                              std::string_view value);
+                              std::string_view value,
+                              const InputFailure& failure);
 
 [[noreturn]] void ThrowInContext(const std::exception_ptr& error,
                                  std::string context);

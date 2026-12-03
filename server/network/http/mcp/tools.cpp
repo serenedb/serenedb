@@ -35,6 +35,7 @@
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/query_result.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -113,7 +114,8 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     co_return Error("read_doc: path is required");
   }
   auto& db = duckdb::DatabaseInstance::GetDatabase(*ctx.Connection().context);
-  const auto resolved = docs::ResolveLink(db, *args.path);
+  irs::OwnedArena arena;
+  const auto resolved = docs::ResolveLink(db, arena, *args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,
                                  ". Use list_docs or search_docs to find "
@@ -148,7 +150,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
     content.resize(cut == std::string::npos ? kMaxDocChars : cut);
     absl::StrAppend(&content, "\n\n(Cut at ", content.size(), " of ", total,
                     " characters. Read one of its sections instead:");
-    for (const auto& child : docs::Children(db, path)) {
+    for (const auto& child : docs::Children(db, arena, path)) {
       absl::StrAppend(&content, "\n", child.path, " - ", child.title);
     }
     content.push_back(')');

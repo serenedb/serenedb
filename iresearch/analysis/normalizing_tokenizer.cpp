@@ -50,11 +50,11 @@ class TermOutput final : public duckdb::text::TransformOutput {
 };
 
 template<sz_normal_form_t Form>
-void ComposeInto(std::string_view in, std::string& out) {
-  out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
-                           [&](char* p, size_t) IRS_FORCE_INLINE {
-                             return normalize::Compose<Form>(in, p);
-                           });
+std::string_view ComposeInto(std::string_view in,
+                             TrackedScratchVector<char>& out) {
+  out.resize(normalize::Bound<Form>(in.size()));
+  out.resize(normalize::Compose<Form>(in, out.data()));
+  return {out.data(), out.size()};
 }
 
 NormalizationForm ToNormalizationForm(NormForm form) noexcept {
@@ -124,7 +124,11 @@ duckdb::text::TransformOptions MakeTransformOptions(
 NormalizingTokenizer::NormalizingTokenizer(Options options,
                                            duckdb::SharedObjectCache& cache)
   : _options{std::move(options)},
-    _transform{MakeTransformOptions(_options), cache} {
+    _transform{MakeTransformOptions(_options), cache},
+    _scratch_allocator{DuckAllocator(Scratch())},
+    _transform_buf{_scratch_allocator},
+    _norm_buf{Scratch()},
+    _decompose_buf{Scratch()} {
   const char* locale_name = _options.locale.GetName().c_str();
   if (_options.fold) {
     _options.case_convert = Case::Lower;
@@ -209,8 +213,7 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
     return true;
   }
   if (compose) {
-    ComposeInto<kForm>(bytes, _norm_buf);
-    bytes = _norm_buf;
+    bytes = ComposeInto<kForm>(bytes, _norm_buf);
   }
   sink.template Emit<Layout>(
     normalize::Bound<kForm>(CaseBound<C>(bytes.size())),
@@ -221,9 +224,9 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
         [[likely]] {
         return n;
       }
-      ComposeInto<kForm>(converted, _norm_buf);
-      std::memcpy(out, _norm_buf.data(), _norm_buf.size());
-      return _norm_buf.size();
+      const auto composed = ComposeInto<kForm>(converted, _norm_buf);
+      std::memcpy(out, composed.data(), composed.size());
+      return composed.size();
     });
   return true;
 }
@@ -235,13 +238,11 @@ bool NormalizingTokenizer::DecomposedEmit(const duckdb::string_t& raw,
     F == NormForm::Nfkd ? sz_normal_form_nfkd_k : sz_normal_form_nfd_k;
   auto bytes = raw.AsView();
   if constexpr (C != Case::None) {
-    ComposeInto<kForm>(bytes, _decompose_buf);
-    bytes = _decompose_buf;
-    _norm_buf.resize_and_overwrite(
-      CaseBound<C>(bytes.size()), [&](char* p, size_t) IRS_FORCE_INLINE {
-        return ConvertCase<C>(bytes, reinterpret_cast<byte_type*>(p));
-      });
-    bytes = _norm_buf;
+    bytes = ComposeInto<kForm>(bytes, _decompose_buf);
+    _norm_buf.resize(CaseBound<C>(bytes.size()));
+    _norm_buf.resize(
+      ConvertCase<C>(bytes, reinterpret_cast<byte_type*>(_norm_buf.data())));
+    bytes = {_norm_buf.data(), _norm_buf.size()};
   }
   sink.template Emit<Layout>(normalize::Bound<kForm>(bytes.size()),
                              [&](byte_type* out) IRS_FORCE_INLINE {

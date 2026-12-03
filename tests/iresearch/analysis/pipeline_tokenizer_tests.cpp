@@ -22,6 +22,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cstring>
+#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
@@ -1634,6 +1635,43 @@ TEST(pipeline_token_stream_test, memory_usage_reports_chain) {
   ASSERT_GE(base, sizeof(irs::TokenSink));
   ASSERT_TRUE(tests::Analyze(*pipe, "ab,cd").has_value());
   ASSERT_GE(pipe->MemoryUsage(), base + sizeof(irs::TokenSink));
+}
+
+namespace {
+
+class ThrowingHeadTokenizer final
+  : public irs::analysis::TypedTokenizer<ThrowingHeadTokenizer> {
+ public:
+  static constexpr std::string_view type_name() noexcept {
+    return "throwing_head_tokenizer";
+  }
+
+  irs::TokenTraits Traits() const noexcept final { return {}; }
+
+  template<irs::TokenLayout Layout>
+  bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
+    sink.Emit<Layout>(duckdb::string_t{"head", 4});
+    if (raw.AsView() == "!") {
+      throw duckdb::OutOfMemoryException("test");
+    }
+    sink.Emit<Layout>(raw);
+    return true;
+  }
+};
+
+}  // namespace
+
+TEST(pipeline_token_stream_test, unbind_drops_a_failed_fill) {
+  std::vector<irs::analysis::Tokenizer::ptr> stages;
+  stages.push_back(std::make_unique<ThrowingHeadTokenizer>());
+  stages.push_back(std::make_unique<irs::KeywordTokenizer>());
+  irs::analysis::PipelineTokenizer pipe{std::move(stages)};
+
+  EXPECT_THROW(tests::AnalyzeTerms(pipe, "!"), duckdb::OutOfMemoryException);
+  pipe.Unbind();
+  const auto terms = tests::AnalyzeTerms(pipe, "next");
+  ASSERT_TRUE(terms);
+  EXPECT_EQ((std::vector<std::string>{"head", "next"}), *terms);
 }
 
 TEST(pipeline_token_stream_test, traits_derivation) {

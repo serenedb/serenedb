@@ -45,7 +45,8 @@ namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
-void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
+void AppendEncodedTerm(TrackedScratchVector<byte_type>& terms,
+                       duckdb::string_t term) {
   const size_t size = term.GetSize();
   if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -55,21 +56,19 @@ void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
   }
   const auto vlen = bytes_io<uint32_t>::vsize(static_cast<uint32_t>(size));
   const auto idx = terms.size();
-  terms.resize_and_overwrite(
-    idx + vlen + 1 + size + 1, [&](byte_type* p, size_t n) {
-      auto* data = p + idx;
-      WriteVarint<uint32_t>(static_cast<uint32_t>(size), data);
-      *data++ = kBoundary;
-      std::memcpy(data, term.GetData(), size);
-      data[size] = kBoundary;
-      return n;
-    });
+  terms.resize(idx + vlen + 1 + size + 1);
+  auto* data = terms.data() + idx;
+  WriteVarint<uint32_t>(static_cast<uint32_t>(size), data);
+  *data++ = kBoundary;
+  std::memcpy(data, term.GetData(), size);
+  data[size] = kBoundary;
 }
 
 struct EncodeConsumer final : TokenConsumer {
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  explicit EncodeConsumer(bstring& terms) noexcept : terms{&terms} {}
+  explicit EncodeConsumer(TrackedScratchVector<byte_type>& terms) noexcept
+    : terms{&terms} {}
 
   void Prepare(duckdb::string_t) noexcept {
     from = terms->size();
@@ -87,7 +86,7 @@ struct EncodeConsumer final : TokenConsumer {
     }
   }
 
-  bstring* terms;
+  TrackedScratchVector<byte_type>* terms;
   size_t from = 0;
   bool track_ascii = true;
   bool ascii = true;
@@ -96,7 +95,8 @@ struct EncodeConsumer final : TokenConsumer {
 }  // namespace
 
 struct WildcardTokenizer::SubSink {
-  explicit SubSink(bstring& terms) : consumer{terms} {}
+  explicit SubSink(TrackedScratchVector<byte_type>& terms)
+    : consumer{terms}, analyzer{terms.get_allocator()} {}
 
   EncodeConsumer consumer;
   ValueAnalyzer analyzer;
@@ -106,7 +106,7 @@ WildcardTokenizer::~WildcardTokenizer() = default;
 
 std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
   if (!_sub_sink) {
-    _sub_sink = std::make_unique<SubSink>(_terms);
+    _sub_sink = MakeTrackedUnique<SubSink>(Scratch(), _terms);
   }
   return {traits.ascii};
 }
@@ -176,7 +176,7 @@ void WildcardTokenizer::EmitEncoded(TokenSink& sink, size_t from, bool ascii) {
 
 void WildcardTokenizer::StoreTerms(TokenSink& sink) {
   if (!_terms.empty()) {
-    sink.Store(_terms);
+    sink.Store({_terms.data(), _terms.size()});
   }
 }
 
@@ -237,7 +237,9 @@ WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
       NGramTokenizer::InputType::UTF8,
       {},
       {},
-    }} {
+    }},
+    _terms{Scratch()},
+    _fill_bounds{Scratch()} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }

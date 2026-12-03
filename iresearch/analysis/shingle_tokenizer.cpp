@@ -43,7 +43,10 @@ ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, Options&& options)
     _max{options.max_shingle_size},
     _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
-    _separator{std::move(options.token_separator)} {
+    _separator{std::move(options.token_separator)},
+    _freq{Scratch()},
+    _shingle_sizes{Scratch()},
+    _tok_psum{Scratch()} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }

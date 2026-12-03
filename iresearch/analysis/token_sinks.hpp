@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <duckdb/storage/arena_allocator.hpp>
@@ -30,7 +32,9 @@
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -39,20 +43,19 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
  public:
   static constexpr TokenLayout kLayout = L;
 
-  explicit ValueTokens(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
+  explicit ValueTokens(TrackedAllocator<> alloc)
     requires(L == TokenLayout::Terms)
-    : _arena{alloc} {}
+    : ValueTokens{alloc, TokenTraits{}} {}
 
-  ValueTokens(TokenTraits producer,
-              duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
+  ValueTokens(TokenTraits producer, TrackedAllocator<> alloc)
     requires(L != TokenLayout::Terms)
-    : _arena{alloc},
-      _dense{!producer.explicit_pos},
-      _offsets{producer.offsets} {}
+    : ValueTokens{alloc, producer} {}
+
+  ValueTokens(const ValueTokens&) = delete;
+  ValueTokens& operator=(const ValueTokens&) = delete;
 
   std::span<const duckdb::string_t> terms() const noexcept { return _terms; }
-  bytes_view store() const noexcept { return _store; }
+  bytes_view store() const noexcept { return {_store.data(), _store.size()}; }
   bool interned() const noexcept { return _interned; }
 
   std::span<const uint32_t> pos() const noexcept
@@ -162,11 +165,22 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   }
 
   void OnStore(doc_id_t, bytes_view blob) final {
-    _store.assign(blob.data(), blob.size());
+    _store.assign(blob.begin(), blob.end());
   }
 
  private:
   static constexpr size_t kMaxRetainedArenaBytes = 64 * 1024;
+
+  ValueTokens(TrackedAllocator<> alloc, TokenTraits producer)
+    : _allocator{DuckAllocator(alloc)},
+      _arena{_allocator},
+      _terms{alloc},
+      _pos{alloc},
+      _offs_start{alloc},
+      _offs_end{alloc},
+      _store{alloc},
+      _dense{!producer.explicit_pos},
+      _offsets{producer.offsets} {}
 
   IRS_NO_INLINE duckdb::string_t Intern(const char* data, uint32_t size) {
     _interned = true;
@@ -175,15 +189,16 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
     return {reinterpret_cast<const char*>(mem), size};
   }
 
+  duckdb::Allocator _allocator;
   duckdb::ArenaAllocator _arena;
-  std::vector<duckdb::string_t> _terms;
+  TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
-                                    std::vector<uint32_t>> _pos;
+                                    TrackedVector<uint32_t>> _pos;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_start;
+                                    TrackedVector<uint32_t>> _offs_start;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_end;
-  bstring _store;
+                                    TrackedVector<uint32_t>> _offs_end;
+  TrackedScratchVector<byte_type> _store;
   const char* _val_begin = nullptr;
   const char* _val_end = nullptr;
   uint32_t _dense_pos = 0;
@@ -194,9 +209,8 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
 
 class ValueAnalyzer {
  public:
-  explicit ValueAnalyzer(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
-    : _writer{alloc} {}
+  explicit ValueAnalyzer(TrackedAllocator<> alloc)
+    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
 
   template<typename Consumer>
   IRS_FORCE_INLINE bool Analyze(analysis::Tokenizer& tokenizer,
@@ -207,6 +221,7 @@ class ValueAnalyzer {
       store = &out;
     }
     _writer.Bind(out, store);
+    absl::Cleanup discard = [&] { _writer.Discard(); };
     out.Prepare(value);
     const FillCtx ctx{Consumer::kLayout, traits};
     bool ok;
@@ -216,25 +231,25 @@ class ValueAnalyzer {
       ok = tokenizer.Fill(value, _writer, ctx);
     }
     if (!ok) [[unlikely]] {
-      _writer.Discard();
       out.Discard();
       return false;
     }
     _writer.Finish();
+    std::move(discard).Cancel();
     return true;
   }
 
   size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
 
  private:
+  duckdb::Allocator _allocator;
   TokenSink _writer;
 };
 
 class ScanAnalyzer {
  public:
-  explicit ScanAnalyzer(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
-    : _writer{alloc} {}
+  explicit ScanAnalyzer(TrackedAllocator<> alloc)
+    : _allocator{DuckAllocator(alloc)}, _writer{_allocator} {}
 
   const TokenBatch& Batch() const noexcept { return _writer.Batch(); }
 
@@ -243,18 +258,20 @@ class ScanAnalyzer {
                              duckdb::string_t value, Consumer& out) {
     static_assert(Consumer::kLayout == TokenLayout::TermsPos);
     _writer.Bind(out, nullptr);
+    absl::Cleanup discard = [&] { _writer.Discard(); };
     out.Prepare(value);
     _writer.BeginScan();
     if (!tokenizer.Scan(value, _writer, {})) [[unlikely]] {
-      _writer.Discard();
       out.Discard();
       return false;
     }
     _writer.Finish();
+    std::move(discard).Cancel();
     return true;
   }
 
  private:
+  duckdb::Allocator _allocator;
   ScanSink _writer;
 };
 

@@ -96,7 +96,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   auto PrepareBatch(BlockTraits) {
     if (!_sub) {
-      _sub = std::make_unique<Sub>(_producer);
+      _sub = MakeTrackedUnique<Sub>(Scratch(), _producer, Scratch());
     }
     return std::tuple{_output_unigrams, HasFrequentWords()};
   }
@@ -125,18 +125,20 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   dict::StringSet<std::string> _frequent;
 
   struct Sub {
-    explicit Sub(TokenTraits producer)
-      : tokens{producer}, offs_tokens{producer} {}
+    Sub(TokenTraits producer, TrackedAllocator<> alloc)
+      : analyzer{alloc},
+        tokens{producer, alloc},
+        offs_tokens{producer, alloc} {}
 
     ValueAnalyzer analyzer;
     ValueTokens<TokenLayout::TermsPos> tokens;
     ValueTokens<TokenLayout::TermsPosOffs> offs_tokens;
   };
 
-  std::unique_ptr<Sub> _sub;
-  std::vector<uint8_t> _freq;
-  std::vector<uint32_t> _shingle_sizes;
-  std::vector<uint32_t> _tok_psum;
+  TrackedUniquePtr<Sub> _sub;
+  TrackedVector<uint8_t> _freq;
+  TrackedVector<uint32_t> _shingle_sizes;
+  TrackedVector<uint32_t> _tok_psum;
 };
 
 }  // namespace irs::analysis

@@ -269,8 +269,8 @@ TEST(collation_token_stream_test, native_fills_match_pull) {
   }
 
   {
-    irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());
     ASSERT_EQ(expected[0], tokens.terms()[0].AsBytesView());

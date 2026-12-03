@@ -21,6 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/common/exception.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
@@ -466,8 +467,8 @@ TEST(token_sink_tests, value_tokens) {
   }
   csv.pop_back();
 
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, csv, tokens));
 
   const auto terms = tokens.terms();
@@ -482,10 +483,57 @@ TEST(token_sink_tests, value_tokens) {
                                     tokens.terms()[0].GetSize()));
 }
 
+namespace {
+
+class CopyValueTokenizer final
+  : public irs::analysis::TypedTokenizer<CopyValueTokenizer> {
+ public:
+  static constexpr std::string_view type_name() noexcept {
+    return "copy_value_tokenizer";
+  }
+
+  irs::TokenTraits Traits() const noexcept final { return {}; }
+
+  template<irs::TokenLayout Layout>
+  bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
+    sink.Emit<Layout>(duckdb::string_t{"head", 4});
+    tests::EmitCopy<Layout>(sink, raw.AsBytesView());
+    return true;
+  }
+};
+
+}  // namespace
+
+TEST(token_sink_tests, value_analyzer_charges_its_account) {
+  constexpr size_t kMiB = size_t{1} << 20;
+  CopyValueTokenizer stream;
+  irs::MemoryBudget session{kMiB};
+  {
+    irs::LocalBudget budget{session};
+    irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
+    irs::ValueTokens tokens{TestAlloc()};
+    const std::string value(kMiB / 2, 'v');
+    ASSERT_TRUE(analyzer.Analyze(stream, value, tokens));
+    EXPECT_LE(value.size(), session.Used());
+
+    const std::string big(2 * kMiB, 'b');
+    EXPECT_THROW(analyzer.Analyze(stream, big, tokens),
+                 duckdb::OutOfMemoryException);
+
+    const std::string next(64, 'n');
+    ASSERT_TRUE(analyzer.Analyze(stream, next, tokens));
+    const auto terms = tokens.terms();
+    ASSERT_EQ(2, terms.size());
+    EXPECT_EQ("head"sv, terms[0].AsView());
+    EXPECT_EQ(next, terms[1].AsView());
+  }
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
   SynthTermTokenizer stream;
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens tokens{TestAlloc()};
   ASSERT_TRUE(analyzer.Analyze(stream, "input", tokens));
 
   const auto terms = tokens.terms();

@@ -62,6 +62,7 @@
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
@@ -73,6 +74,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -829,28 +831,12 @@ irs::BooleanFilter MakeDisjunctionEquivalentN(
   return q;
 }
 
-// Tracks peak allocated bytes; reset between iterations.
-struct MaxMemoryCounter final : irs::IResourceManager {
-  void Reset() noexcept {
-    current = 0;
-    max = 0;
-  }
-
-  void Increase(size_t value) final {
-    current += value;
-    max = std::max(max, current);
-  }
-
-  void Decrease(size_t value) noexcept final { current -= value; }
-
-  size_t current{0};
-  size_t max{0};
-};
-
 // Per-segment prepared queries for unscored execution: the NoCollector shape
 // of tests::PreparedFilter, inlined here because the bench target has no
 // access to the test helpers.
 struct BenchPrepared {
+  std::unique_ptr<irs::QueryMemory> memory =
+    std::make_unique<irs::QueryMemory>();
   std::vector<irs::QueryBuilder::ptr> queries;
 
   bool AnyNull() const noexcept {
@@ -859,16 +845,12 @@ struct BenchPrepared {
 };
 
 template<typename Filter>
-BenchPrepared Prepare(
-  const Filter& q, const tests::Reader& rdr,
-  irs::IResourceManager& memory = irs::IResourceManager::gNoop) {
+BenchPrepared Prepare(const Filter& q, const tests::Reader& rdr) {
   BenchPrepared out;
   out.queries.reserve(rdr.size());
   for (const auto& sub : rdr) {
-    out.queries.emplace_back(q.PrepareSegment(sub, {
-                                                     .collector = nullptr,
-                                                     .memory = memory,
-                                                   }));
+    out.queries.emplace_back(
+      q.PrepareSegment(sub, {.memory = *out.memory, .collector = nullptr}));
   }
   return out;
 }
@@ -885,15 +867,20 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     }
   }
 
-  MaxMemoryCounter counter;
+  int64_t max = 0;
   for (auto _ : state) {
-    counter.Reset();
+    state.PauseTiming();
+    const auto base = TrackedMemory();
+    state.ResumeTiming();
     auto q = make();
-    auto prepared = Prepare(q, rdr, counter);
+    auto prepared = Prepare(q, rdr);
+    state.PauseTiming();
+    max = std::max(max, TrackedMemory() - base);
+    state.ResumeTiming();
     benchmark::DoNotOptimize(prepared);
   }
 
-  state.counters["prepare_mem_bytes"] = static_cast<double>(counter.max);
+  state.counters["prepare_mem_bytes"] = static_cast<double>(max);
 }
 
 template<typename MakeFn>
@@ -906,6 +893,7 @@ template<typename MakeFn>
     return;
   }
 
+  irs::PlanMemory plan_memory;
   size_t per_iter = 0;
 #ifdef SLOP_PROFILE
   // Collect callgrind counts only over the timed loop (index build and
@@ -915,7 +903,8 @@ template<typename MakeFn>
   for (auto _ : state) {
     per_iter = 0;
     for (const auto& query : prepared.queries) {
-      auto plan = irs::count::MakeRoot(*query);
+      plan_memory.Rewind();
+      auto plan = irs::count::MakeRoot(*query, {.memory = plan_memory});
       if (plan) {
         per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
       }
@@ -1004,7 +993,7 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
   std::vector<const PhraseQueryT*> phrase_queries;
   phrase_queries.reserve(prepared.queries.size());
   for (const auto& query : prepared.queries) {
-    const auto* phrase_query = dynamic_cast<const PhraseQueryT*>(query.get());
+    const auto* phrase_query = dynamic_cast<const PhraseQueryT*>(query);
     if (!phrase_query) {
       state.SkipWithError("prepared query has unexpected type");
       return;
@@ -1017,6 +1006,7 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
     doc_buf;
   std::array<irs::offsets::Range, 256> range_buf;
 
+  irs::PlanMemory plan_memory;
   size_t docs_per_iter = 0;
   size_t matches_per_iter = 0;
 #ifdef SLOP_PROFILE
@@ -1028,8 +1018,10 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
     docs_per_iter = 0;
     matches_per_iter = 0;
     for (size_t seg = 0; seg != prepared.queries.size(); ++seg) {
-      auto docs = irs::docs::MakeRoot(*prepared.queries[seg]);
-      auto offs = irs::offsets::Make(*phrase_queries[seg]);
+      plan_memory.Rewind();
+      auto docs =
+        irs::docs::MakeRoot(*prepared.queries[seg], {.memory = plan_memory});
+      auto offs = irs::offsets::Make(plan_memory, *phrase_queries[seg]);
       if (!docs || !offs) {
         continue;
       }

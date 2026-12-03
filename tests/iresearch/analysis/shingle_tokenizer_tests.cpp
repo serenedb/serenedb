@@ -206,8 +206,9 @@ std::vector<std::string> Emit(irs::analysis::Tokenizer& analyzer,
 using TermInc = std::pair<std::string, uint32_t>;
 std::vector<TermInc> EmitWithInc(irs::analysis::Tokenizer& analyzer,
                                  std::string_view data) {
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{analyzer.Traits()};
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{analyzer.Traits(),
+                                                      TestAlloc()};
   EXPECT_TRUE(value_analyzer.Analyze(
     analyzer, duckdb::string_t{data.data(), static_cast<uint32_t>(data.size())},
     tokens));
@@ -225,9 +226,9 @@ std::vector<TermInc> EmitWithInc(irs::analysis::Tokenizer& analyzer,
 using TermOffs = std::tuple<std::string, uint32_t, uint32_t>;
 std::vector<TermOffs> EmitWithOffs(irs::analysis::Tokenizer& analyzer,
                                    std::string_view data) {
-  irs::ValueAnalyzer value_analyzer;
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> tokens{
-    irs::TokenTraits{.explicit_pos = true, .offsets = true}};
+    irs::TokenTraits{.explicit_pos = true, .offsets = true}, TestAlloc()};
   EXPECT_TRUE(value_analyzer.Analyze(analyzer, tests::ToStringT(data), tokens));
   const auto terms = tokens.terms();
   std::vector<TermOffs> out;
@@ -240,8 +241,8 @@ std::vector<TermOffs> EmitWithOffs(irs::analysis::Tokenizer& analyzer,
 
 irs::bstring StoreOf(irs::analysis::Tokenizer& analyzer,
                      std::string_view data) {
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens tokens;
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
+  irs::ValueTokens tokens{TestAlloc()};
   EXPECT_TRUE(value_analyzer.Analyze(
     analyzer, duckdb::string_t{data.data(), static_cast<uint32_t>(data.size())},
     tokens));

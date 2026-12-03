@@ -202,9 +202,7 @@ class ArenaTerm final : util::Noncopyable {
 
 class TokenSink : util::Noncopyable {
  public:
-  explicit TokenSink(
-    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
-    : _arena{alloc} {}
+  explicit TokenSink(duckdb::Allocator& alloc) : _arena{alloc} {}
 
   const TokenBatch& Batch() const noexcept { return _batch; }
 

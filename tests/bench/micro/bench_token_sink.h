@@ -48,7 +48,10 @@ class DrainSink final : public irs::TokenConsumer, public irs::StoreSink {
     return count;
   }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  duckdb::Allocator allocator =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  irs::TokenSink writer{allocator};
   irs::TokenLayout layout;
   size_t count = 0;
 };

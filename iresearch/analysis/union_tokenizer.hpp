@@ -109,7 +109,7 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   struct SubSink;
 
   std::vector<Tokenizer::ptr> _subs;
-  std::unique_ptr<SubSink> _sub_sink;
+  TrackedUniquePtr<SubSink> _sub_sink;
   duckdb::LogicalTypeId _output = duckdb::LogicalTypeId::VARCHAR;
 };
 

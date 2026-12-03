@@ -62,7 +62,7 @@ Tokenizer::ptr UnionTokenizer::Make(Options opts,
 
 struct UnionTokenizer::SubSink {
   struct SubTokens {
-    std::unique_ptr<ValueTokens<TokenLayout::TermsPos>> tokens;
+    TrackedUniquePtr<ValueTokens<TokenLayout::TermsPos>> tokens;
     const duckdb::string_t* terms = nullptr;
     const uint32_t* pos = nullptr;
     uint32_t count = 0;
@@ -70,8 +70,10 @@ struct UnionTokenizer::SubSink {
     bool interned = false;
   };
 
+  explicit SubSink(TrackedAllocator<> alloc) : analyzer{alloc}, subs{alloc} {}
+
   ValueAnalyzer analyzer;
-  std::vector<SubTokens> subs;
+  TrackedVector<SubTokens> subs;
 };
 
 UnionTokenizer::~UnionTokenizer() = default;
@@ -131,12 +133,14 @@ void UnionTokenizer::Prepare() {
   if (_sub_sink) {
     return;
   }
-  _sub_sink = std::make_unique<SubSink>();
-  _sub_sink->subs.resize(_subs.size());
+  auto sink = MakeTrackedUnique<SubSink>(Scratch(), Scratch());
+  sink->subs.resize(_subs.size());
   for (size_t k = 0; k < _subs.size(); ++k) {
-    _sub_sink->subs[k].tokens =
-      std::make_unique<ValueTokens<TokenLayout::TermsPos>>(_subs[k]->Traits());
+    sink->subs[k].tokens =
+      MakeTrackedUnique<ValueTokens<TokenLayout::TermsPos>>(
+        Scratch(), _subs[k]->Traits(), Scratch());
   }
+  _sub_sink = std::move(sink);
 }
 
 bool UnionTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,

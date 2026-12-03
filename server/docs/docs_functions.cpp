@@ -44,11 +44,12 @@
 #include <duckdb/planner/operator/logical_get.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
-#include <iterator>
 #include <limits>
 #include <markdown_utils.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -58,6 +59,7 @@
 #include <vector>
 
 #include "docs/docs_search.h"
+#include "pg/connection_context.h"
 
 namespace sdb::docs {
 namespace {
@@ -168,58 +170,66 @@ struct Claim {
 
 using Row = std::variant<Entry, Object>;
 
+using Rows = std::span<const Row>;
+
 template<typename T>
-std::vector<Row> Rows(std::vector<T> items) {
-  return {std::make_move_iterator(items.begin()),
-          std::make_move_iterator(items.end())};
+Rows RowsOf(irs::MemoryArena& arena, std::span<T> items) {
+  auto* rows = arena.Allocate<Row>(items.size());
+  for (size_t i = 0; i != items.size(); ++i) {
+    std::construct_at(rows + i, items[i]);
+  }
+  return {rows, items.size()};
 }
 
-std::vector<Row> ProduceDocs(duckdb::DatabaseInstance& db, const Args&,
-                             const Claim& claim, Content content) {
+Rows ProduceDocs(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                 const Args&, const Claim& claim, Content content) {
   if (claim.paths.empty()) {
-    return Rows(ListPrefix(db, claim.prefix.value_or(""), false, content));
+    return RowsOf(
+      arena, ListPrefix(db, arena, claim.prefix.value_or(""), false, content));
   }
   auto paths = claim.paths;
   absl::c_sort(paths);
   paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
-  std::vector<Row> rows;
+  irs::ArenaAppender<Row> rows{arena};
   for (const auto& path : paths) {
-    if (auto entry = EntryAt(db, path, content)) {
-      rows.emplace_back(std::move(*entry));
+    if (const auto entry = EntryAt(db, arena, path, content)) {
+      rows.emplace_back(*entry);
     }
   }
-  return rows;
+  return rows.Finish();
 }
 
-std::vector<Row> ProduceObjects(duckdb::DatabaseInstance& db, const Args&,
-                                const Claim&, Content) {
-  return Rows(Objects(db));
+Rows ProduceObjects(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                    const Args&, const Claim&, Content) {
+  return RowsOf(arena, Objects(db, arena));
 }
 
-std::vector<Row> ProduceSearch(duckdb::DatabaseInstance& db, const Args& args,
-                               const Claim&, Content) {
+Rows ProduceSearch(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                   const Args& args, const Claim&, Content) {
   std::string error;
-  auto hits = Search(db, args.text, args.limit, Content::Omit, error);
+  const auto hits =
+    Search(db, arena, args.text, args.limit, Content::Omit, error);
   if (!error.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("sdb_docs.search: ", error));
   }
-  return Rows(std::move(hits));
+  return RowsOf(arena, hits);
 }
 
-std::vector<Row> ProduceObject(duckdb::DatabaseInstance& db, const Args& args,
-                               const Claim&, Content) {
-  if (auto objects = FindObjects(db, args.text, args.kind); !objects.empty()) {
-    return Rows(std::move(objects));
+Rows ProduceObject(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                   const Args& args, const Claim&, Content) {
+  if (const auto objects = FindObjects(db, arena, args.text, args.kind);
+      !objects.empty()) {
+    return RowsOf(arena, objects);
   }
   if (!absl::StripAsciiWhitespace(args.kind).empty()) {
     return {};
   }
-  return Rows(Lookup(db, args.text));
+  return RowsOf(arena, Lookup(db, arena, args.text));
 }
 
-using Produce = std::vector<Row> (*)(duckdb::DatabaseInstance&, const Args&,
-                                     const Claim&, Content);
+using Produce = Rows (*)(duckdb::DatabaseInstance&, irs::MemoryArena&,
+                         const Args&, const Claim&, Content);
 
 struct Table {
   std::string_view name;
@@ -268,15 +278,20 @@ struct BindData final : duckdb::TableFunctionData {
 };
 
 struct State final : duckdb::GlobalTableFunctionState {
+  explicit State(irs::MemoryBudget& session)
+    : arena{session}, scratch{session} {}
+
+  irs::OwnedArena arena;
+  irs::OwnedArena scratch;
   std::vector<Column> columns;
-  std::vector<Row> rows;
+  Rows rows;
   size_t offset = 0;
   size_t batch = STANDARD_VECTOR_SIZE;
 };
 
 duckdb::Value Text(std::string_view text) { return duckdb::Value{text}; }
 
-duckdb::Value Nullable(const std::string& text) {
+duckdb::Value Nullable(std::string_view text) {
   return text.empty() ? duckdb::Value{duckdb::LogicalType::VARCHAR}
                       : duckdb::Value{text};
 }
@@ -307,8 +322,8 @@ duckdb::Value ObjectCell(const Object& object, Column column) {
   }
 }
 
-duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
-                        Column column) {
+duckdb::Value EntryCell(duckdb::DatabaseInstance& db, irs::MemoryArena& scratch,
+                        const Entry& entry, Column column) {
   switch (column) {
     case Column::Path:
       return Text(entry.path);
@@ -322,14 +337,15 @@ duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
     case Column::Content:
       return Text(entry.content);
     case Column::ContentText:
-      return Text(duckdb::markdown_utils::MarkdownToText(entry.content));
+      return Text(
+        duckdb::markdown_utils::MarkdownToText(std::string{entry.content}));
     case Column::Markdown:
       return Text(Markdown(entry));
     case Column::Snippet: {
-      const auto full = EntryAt(db, entry.path, Content::Include);
-      return Text(Snippet(
-        duckdb::markdown_utils::MarkdownToText(full ? full->content : ""),
-        kSnippetChars));
+      const auto full = EntryAt(db, scratch, entry.path, Content::Include);
+      return Text(Snippet(duckdb::markdown_utils::MarkdownToText(
+                            full ? std::string{full->content} : std::string{}),
+                          kSnippetChars));
     }
     case Column::Score:
       return duckdb::Value::DOUBLE(entry.score);
@@ -340,12 +356,12 @@ duckdb::Value EntryCell(duckdb::DatabaseInstance& db, const Entry& entry,
   }
 }
 
-duckdb::Value Cell(duckdb::DatabaseInstance& db, const Row& row,
-                   Column column) {
+duckdb::Value Cell(duckdb::DatabaseInstance& db, irs::MemoryArena& scratch,
+                   const Row& row, Column column) {
   if (const auto* object = std::get_if<Object>(&row)) {
     return ObjectCell(*object, column);
   }
-  return EntryCell(db, std::get<Entry>(row), column);
+  return EntryCell(db, scratch, std::get<Entry>(row), column);
 }
 
 Content Needed(std::span<const Column> columns) {
@@ -393,7 +409,8 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<BindData>();
   const auto& table = *bind.table;
-  auto state = duckdb::make_uniq<State>();
+  auto state =
+    duckdb::make_uniq<State>(ConnectionContext::Get(context).Memory());
   for (const auto id : input.column_ids) {
     SDB_ASSERT(id < table.columns.size());
     state->columns.push_back(table.columns[id]);
@@ -401,8 +418,9 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   if (absl::c_linear_search(state->columns, Column::Snippet)) {
     state->batch = kSnippetBatch;
   }
-  state->rows = table.produce(duckdb::DatabaseInstance::GetDatabase(context),
-                              bind.args, bind.claim, Needed(state->columns));
+  state->rows =
+    table.produce(duckdb::DatabaseInstance::GetDatabase(context), state->arena,
+                  bind.args, bind.claim, Needed(state->columns));
   return std::move(state);
 }
 
@@ -410,12 +428,14 @@ void Execute(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
              duckdb::DataChunk& output) {
   auto& state = input.global_state->Cast<State>();
   auto& db = duckdb::DatabaseInstance::GetDatabase(context);
+  state.scratch.Rewind();
   const auto n = std::min(state.batch, state.rows.size() - state.offset);
   output.SetChildCardinality(n);
   for (size_t column = 0; column < state.columns.size(); ++column) {
     for (size_t i = 0; i < n; ++i) {
       output.data[column].SetValue(
-        i, Cell(db, state.rows[state.offset + i], state.columns[column]));
+        i, Cell(db, state.scratch, state.rows[state.offset + i],
+                state.columns[column]));
     }
   }
   state.offset += n;

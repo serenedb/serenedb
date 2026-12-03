@@ -28,6 +28,7 @@
 #include <duckdb/common/error_data.hpp>
 #include <duckdb/common/exception.hpp>
 #include <duckdb/common/operator/cast_operators.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -159,7 +160,7 @@ TextInput::TextInput(duckdb::ClientContext& context,
                      const duckdb::LogicalType& type)
   : _reports{ReportsInputErrors(type)},
     _cast{TextCast(context, type)},
-    _cache{duckdb::Allocator::Get(context), type, 1},
+    _cache{irs::DuckDBEngine::TrackingAllocator(), type, 1},
     _source{duckdb::LogicalType::VARCHAR, 1},
     _result{_cache} {
   duckdb::FlatVector::SetSize(_source, 1);

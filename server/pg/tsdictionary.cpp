@@ -27,6 +27,7 @@
 #include <fast_float/fast_float.h>
 
 #include <duckdb/catalog/catalog.hpp>
+#include <duckdb/main/client_context.hpp>
 #include <duckdb/main/database.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
@@ -102,11 +103,13 @@ uint32_t ParseKeepMark(std::string_view item) {
     if (ec != std::errc{} || ptr != end) {
       mark = 0;
     }
-  } else {
-    std::vector<uint32_t> chars;
-    duckdb::text::DecodeUtf8(item, chars);
-    if (chars.size() == 1) {
-      mark = chars[0];
+  } else if (!item.empty()) {
+    const auto bytes = irs::ViewCast<irs::byte_type>(item);
+    size_t position = 0;
+    const auto c =
+      duckdb::text::DecodeUtf8(bytes.data(), bytes.size(), position);
+    if (position == bytes.size()) {
+      mark = c;
     }
   }
   if (mark > 0x10FFFF || !duckdb::text::Normalizer::IsNonspacingMark(mark)) {

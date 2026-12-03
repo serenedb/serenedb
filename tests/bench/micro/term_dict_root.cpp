@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
@@ -44,6 +45,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -122,7 +125,8 @@ class KeysIterator : public irs::TermOnlyIterator {
 
 class KeysReader final : public irs::BasicTermReader {
  public:
-  explicit KeysReader(std::span<const bstring> keys) noexcept : _keys{keys} {
+  explicit KeysReader(std::span<const bstring> keys) noexcept
+    : _keys{keys}, _it{keys} {
     const auto width = keys.front().size();
     key_width = absl::c_all_of(
                   keys, [&](const bstring& key) { return key.size() == width; })
@@ -130,10 +134,7 @@ class KeysReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, KeysIterator>(
-      _keys);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final { return {}; }
 
@@ -163,6 +164,7 @@ class KeysReader final : public irs::BasicTermReader {
 
  private:
   std::span<const bstring> _keys;
+  mutable KeysIterator _it;
 };
 
 struct Data {
@@ -191,15 +193,17 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
+  irs::LocalBudget budget;
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, "segment"};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.keys.size(),
+    .alloc = irs::TrackedAllocator<>{budget},
   };
-  irs::IndexWriter idx{tracker};
-  irs::term_dict::FieldWriter writer{false};
+  irs::IndexWriter idx{tracker, state.alloc};
+  irs::term_dict::FieldWriter writer{false, state.alloc};
   state.index = &idx;
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
@@ -216,8 +220,9 @@ void Open(Data& data) {
   data.field = data.fields->Fields(1).front();
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(const std::string& base) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->base == base) {
     return *gData;
   }
@@ -405,7 +410,7 @@ void Patterns(benchmark::State& state, const std::string& base) {
   size_t terms = 0;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, TestAlloc());
       while (it->next()) {
         ++terms;
       }
@@ -457,8 +462,8 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   size_t terms = 0;
   for (auto _ : state) {
     for (size_t i = 0; i != targets.size(); ++i) {
-      auto it = dfas[i] ? data.field->iterator(*dfas[i])
-                        : data.field->iterator(*fuzzy[i]);
+      auto it = dfas[i] ? data.field->iterator(*dfas[i], TestAlloc())
+                        : data.field->iterator(*fuzzy[i], TestAlloc());
       while (it->next()) {
         ++terms;
       }
@@ -486,7 +491,7 @@ void Wildcards(benchmark::State& state, const std::string& base,
   size_t terms = 0;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor);
+      auto it = data.field->iterator(*acceptor, TestAlloc());
       while (it->next()) {
         ++terms;
       }
@@ -512,7 +517,12 @@ std::vector<std::string> Bases() {
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  auto& engine = irs::DuckDBEngine::Instance();
+  engine.Initialize();
+  absl::Cleanup shutdown = [&] {
+    gData.reset();
+    engine.Shutdown();
+  };
 
   for (const auto& base : Bases()) {
     benchmark::RegisterBenchmark(

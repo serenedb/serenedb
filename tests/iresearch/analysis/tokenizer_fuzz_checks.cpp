@@ -120,7 +120,10 @@ class BlockCollector final : public irs::TokenConsumer, public irs::StoreSink {
                            blob.size());
   }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  duckdb::Allocator allocator =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  irs::TokenSink writer{allocator};
   std::vector<Result> rows;
   std::vector<duckdb::string_t> raw;
   std::vector<std::string> raw_expected;
@@ -251,12 +254,14 @@ Result AnalyzeValue(irs::analysis::Tokenizer& tokenizer, std::string_view value,
   Result out;
   const auto handle = Handle(value);
   irs::Resolve(layout, [&]<irs::TokenLayout L>() {
-    irs::ValueAnalyzer analyzer;
+    irs::LocalBudget budget;
+    const irs::TrackedAllocator<> alloc{budget};
+    irs::ValueAnalyzer analyzer{alloc};
     auto tokens = [&] {
       if constexpr (L == irs::TokenLayout::Terms) {
-        return irs::ValueTokens<L>{};
+        return irs::ValueTokens<L>{alloc};
       } else {
-        return irs::ValueTokens<L>{tokenizer.Traits()};
+        return irs::ValueTokens<L>{tokenizer.Traits(), alloc};
       }
     }();
     out.ok = analyzer.Analyze(tokenizer, handle, tokens, hint);
@@ -708,7 +713,9 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
     size_t bytes = 0;
   } counter;
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget;
+  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
+  irs::TokenSink writer{allocator};
   writer.Bind(counter, nullptr);
   const auto step = std::max<size_t>(1, std::min(width, kMaxBlock));
   duckdb::Vector vec{duckdb::LogicalType::VARCHAR};

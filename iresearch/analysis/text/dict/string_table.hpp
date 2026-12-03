@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis::dict {
 namespace detail {
@@ -219,6 +220,10 @@ class StringTable {
     return size;
   }
 
+  void Clear() {
+    ForEachTable([](auto& table) { table.clear(); });
+  }
+
   void EraseHalf() {
     size_t remove = Size() / 2;
     ForEachTable([&](auto& table) {
@@ -251,8 +256,10 @@ class StringTable {
       size += table.capacity() *
               sizeof(typename std::decay_t<decltype(table)>::value_type);
     });
-    for (const auto& entry : std::get<kFixedClasses>(_tables)) {
-      size += KeyOf(entry).size();
+    if constexpr (!std::is_same_v<LongKey, duckdb::string_t>) {
+      for (const auto& entry : std::get<kFixedClasses>(_tables)) {
+        size += KeyOf(entry).size();
+      }
     }
     return size;
   }
@@ -303,6 +310,9 @@ class StringTable {
 
  protected:
   StringTable() = default;
+  template<typename Alloc>
+  explicit StringTable(const Alloc& alloc)
+    : _tables{FixedTable<2>{alloc}, FixedTable<3>{alloc}, LongTable{alloc}} {}
   StringTable(StringTable&&) = default;
   StringTable& operator=(StringTable&&) = default;
 
@@ -332,10 +342,15 @@ class StringSet
   }
 };
 
-template<typename LongKey, typename Mapped>
-class StringMap final
-  : public detail::StringTable<irs::containers::FlatHashMap, LongKey, Mapped> {
+template<typename LongKey, typename Mapped,
+         template<typename...> typename Table = irs::containers::FlatHashMap>
+class StringMap final : public detail::StringTable<Table, LongKey, Mapped> {
  public:
+  StringMap() = default;
+  template<typename Alloc>
+  explicit StringMap(const Alloc& alloc)
+    : detail::StringTable<Table, LongKey, Mapped>{alloc} {}
+
   Mapped& operator[](const auto& word) {
     return detail::Dispatch(
       detail::TermOf(word),
@@ -371,6 +386,16 @@ class StringMap final
         visit(mapped);
       }
     });
+  }
+
+  void RekeyLong(auto&& rekey) {
+    auto& table = std::get<detail::kFixedClasses>(this->_tables);
+    std::decay_t<decltype(table)> rebuilt{table.get_allocator()};
+    rebuilt.reserve(table.size());
+    for (auto& [key, mapped] : table) {
+      rebuilt.emplace(rekey(key), std::move(mapped));
+    }
+    table = std::move(rebuilt);
   }
 };
 

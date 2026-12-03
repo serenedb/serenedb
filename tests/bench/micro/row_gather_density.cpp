@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 constexpr irs::field_id kField = 0;
@@ -163,7 +165,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   irs::FileSizes sizes;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
-    irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
     irs::ColumnWriterOptions options;
     options.codec_params.segment_target = SegmentTarget();
     auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR, options);
@@ -191,7 +193,7 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);
     std::abort();
   }
-  c->ctx = std::make_unique<irs::ReadContext>(*c->reader);
+  c->ctx = std::make_unique<irs::ReadContext>(*c->reader, TestAlloc());
   const auto blocks = c->col->DataBlocks();
   std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
                shape.name, shape.codec,

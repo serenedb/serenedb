@@ -69,8 +69,9 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 
 }  // namespace
 
-GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options)
-  : _options{options} {
+GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options,
+                           TrackedAllocator<> alloc)
+  : _options{options}, _json_buf{alloc} {
   *_coverer.mutable_options() = options;
 }
 
@@ -141,13 +142,13 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   } else {
     const size_t size = raw.GetSize();
     const size_t needed = size + simdjson::SIMDJSON_PADDING;
-    if (needed > _json_cap) {
-      _json_buf = std::make_unique_for_overwrite<char[]>(needed);
-      _json_cap = needed;
+    if (needed > _json_buf.size()) {
+      _json_buf.resize(needed);
     }
-    std::memcpy(_json_buf.get(), raw.GetData(), size);
-    std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
-    simdjson::padded_string_view padded_view{_json_buf.get(), size, _json_cap};
+    std::memcpy(_json_buf.data(), raw.GetData(), size);
+    std::memset(_json_buf.data() + size, 0, simdjson::SIMDJSON_PADDING);
+    simdjson::padded_string_view padded_view{_json_buf.data(), size,
+                                             _json_buf.size()};
     simdjson::ondemand::document doc;
     if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
       return false;
@@ -180,7 +181,7 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(Options opts) {
 }
 
 GeoPointTokenizer::GeoPointTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, true)},
+  : GeoTokenizer{S2Options(options.options, true), Scratch()},
     _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
@@ -296,7 +297,8 @@ irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(Options opts) {
 }
 
 GeoJsonTokenizer::GeoJsonTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape)},
+  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape),
+                 Scratch()},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {

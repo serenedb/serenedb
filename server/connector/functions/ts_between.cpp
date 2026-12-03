@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
@@ -27,6 +28,7 @@
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
+#include "pg/connection_context.h"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
@@ -34,12 +36,14 @@ namespace {
 
 // Copy the term before the next bound reuses the tokenizer's buffers.
 // No tokens means no match, which is distinct from an unbounded NULL.
-bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
+bool AnalyzeRangeBound(duckdb::ClientContext& context,
+                       irs::analysis::Tokenizer& analyzer,
                        const duckdb::Value& value, std::string_view label,
                        irs::bstring& out) {
   const auto& text = duckdb::StringValue::Get(value);
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens tokens;
+  irs::LocalBudget budget{SessionMemory(context)};
+  irs::ValueAnalyzer value_analyzer{irs::TrackedAllocator<>{budget}};
+  irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!value_analyzer.Analyze(analyzer, text, tokens)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -106,7 +110,8 @@ void AddRange(BoolTarget parent, const FilterContext& ctx,
         return true;
       }
       type = inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-      return AnalyzeRangeBound(ctx.tokenizer, *value, label, term);
+      return AnalyzeRangeBound(ctx.client_context, ctx.tokenizer, *value, label,
+                               term);
     };
     const bool has_min = analyze(args.min, args.min_incl, options.range.min,
                                  options.range.min_type);

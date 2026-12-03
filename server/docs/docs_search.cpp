@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <duckdb/common/memory_file_system.hpp>
 #include <duckdb/main/database.hpp>
 #include <duckdb/storage/object_cache.hpp>
@@ -59,6 +60,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
@@ -67,8 +69,10 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "connector/functions/markdown_render.h"
 #include "docs/docs_index_data.h"
@@ -199,6 +203,40 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
+std::string_view Own(irs::MemoryArena& arena, std::string_view text) {
+  if (text.empty()) {
+    return {};
+  }
+  auto* data = arena.Allocate<char>(text.size());
+  std::memcpy(data, text.data(), text.size());
+  return {data, text.size()};
+}
+
+Entry Own(irs::MemoryArena& arena, const Entry& entry) {
+  return {.path = Own(arena, entry.path),
+          .title = Own(arena, entry.title),
+          .breadcrumb = Own(arena, entry.breadcrumb),
+          .content = Own(arena, entry.content),
+          .score = entry.score};
+}
+
+template<typename T>
+std::span<T> Copied(irs::MemoryArena& arena, std::span<T> items) {
+  auto* data = arena.Allocate<T>(items.size());
+  std::ranges::uninitialized_copy(items, std::span{data, items.size()});
+  return {data, items.size()};
+}
+
+template<typename T, typename Pred>
+std::span<T> EraseIf(std::span<T> items, Pred pred) {
+  return items.first(items.size() - std::ranges::remove_if(items, pred).size());
+}
+
+template<typename T>
+std::span<T> Truncated(std::span<T> items, size_t limit) {
+  return items.first(std::min(items.size(), limit));
+}
+
 void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
                std::span<const IndexFile> files,
                search::StoreVersion& version) {
@@ -276,12 +314,11 @@ duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
 }
 
-template<typename Body>
-auto WithIndex(duckdb::DatabaseInstance& db, Body&& body)
-  -> decltype(body(std::declval<const DocsIndex&>())) {
+template<typename Result, typename Body>
+Result WithIndex(duckdb::DatabaseInstance& db, Result none, Body&& body) {
   const auto index = AcquireIndex(db);
   if (!index) {
-    return {};
+    return none;
   }
   return body(*index);
 }
@@ -327,8 +364,9 @@ const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::SegmentColumns& store, const irs::ColumnReader& column)
-    : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
+  BlobScanner(const irs::SegmentColumns& store, const irs::ColumnReader& column,
+              irs::TrackedAllocator<> alloc)
+    : _ctx{store, alloc}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
     const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
@@ -360,40 +398,45 @@ template<typename Reader>
 class EntryFetcher {
  public:
   EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
-               Content content)
-    : _path{segment.Base().Columns(),
-            StoredColumn(segment, layout.path.stored)},
+               Content content, irs::TrackedAllocator<> account)
+    : _path{segment.Base().Columns(), StoredColumn(segment, layout.path.stored),
+            account},
       _title{segment.Base().Columns(),
-             StoredColumn(segment, layout.title.stored)},
+             StoredColumn(segment, layout.title.stored), account},
       _breadcrumb{segment.Base().Columns(),
-                  StoredColumn(segment, layout.breadcrumb.stored)} {
+                  StoredColumn(segment, layout.breadcrumb.stored), account} {
     if (content == Content::Include) {
       _content.emplace(segment.Base().Columns(),
-                       StoredColumn(segment, layout.content.stored));
+                       StoredColumn(segment, layout.content.stored), account);
     }
   }
 
-  std::string_view Path(irs::doc_id_t doc) {
-    return irs::ViewCast<char>(_path.FetchDoc(doc));
-  }
+  std::string_view Path(irs::doc_id_t doc) { return Text(_path, doc); }
 
-  std::optional<Entry> Fetch(irs::doc_id_t doc) {
+  std::optional<Entry> View(irs::doc_id_t doc) {
     const auto path = Path(doc);
     if (path.empty()) {
       return std::nullopt;
     }
-    Entry entry{.path = std::string{path},
-                .title = Read(_title, doc),
-                .breadcrumb = Read(_breadcrumb, doc)};
+    Entry entry{.path = path,
+                .title = Text(_title, doc),
+                .breadcrumb = Text(_breadcrumb, doc)};
     if (_content) {
-      entry.content = Read(*_content, doc);
+      entry.content = Text(*_content, doc);
     }
     return entry;
   }
 
+  std::optional<Entry> Fetch(irs::doc_id_t doc, irs::MemoryArena& arena) {
+    if (const auto entry = View(doc)) {
+      return Own(arena, *entry);
+    }
+    return std::nullopt;
+  }
+
  private:
-  static std::string Read(Reader& reader, irs::doc_id_t doc) {
-    return std::string{irs::ViewCast<char>(reader.FetchDoc(doc))};
+  static std::string_view Text(Reader& reader, irs::doc_id_t doc) {
+    return irs::ViewCast<char>(reader.FetchDoc(doc));
   }
 
   Reader _path;
@@ -406,13 +449,14 @@ using EntryScanner = EntryFetcher<BlobScanner>;
 
 class ObjectFetcher {
  public:
-  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout)
-    : _columns(Open(segment, layout,
+  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout,
+                irs::TrackedAllocator<> account)
+    : _columns(Open(segment, layout, account,
                     std::make_index_sequence<kObjectColumns.size()>{})) {}
 
-  Object Fetch(irs::doc_id_t doc) {
+  Object Fetch(irs::doc_id_t doc, irs::MemoryArena& arena) {
     const auto text = [&](size_t i) {
-      return std::string{irs::ViewCast<char>(_columns[i].FetchDoc(doc))};
+      return Own(arena, irs::ViewCast<char>(_columns[i].FetchDoc(doc)));
     };
     return {.kind = text(0),
             .name = text(1),
@@ -430,9 +474,10 @@ class ObjectFetcher {
 
   template<size_t... I>
   static Columns Open(const irs::SegmentView& segment,
-                      const ObjectLayout& layout, std::index_sequence<I...>) {
+                      const ObjectLayout& layout, irs::TrackedAllocator<> alloc,
+                      std::index_sequence<I...>) {
     return {BlobScanner{segment.Base().Columns(),
-                        StoredColumn(segment, layout.stored[I])}...};
+                        StoredColumn(segment, layout.stored[I]), alloc}...};
   }
 
   Columns _columns;
@@ -440,13 +485,19 @@ class ObjectFetcher {
 
 template<typename MakeFetcher, typename Fn>
 void ForEachMatchIn(const search::StoreVersion& reader,
-                    const irs::Filter& filter, MakeFetcher&& make, Fn&& fn) {
+                    const irs::Filter& filter, irs::TrackedAllocator<> account,
+                    MakeFetcher&& make, Fn&& fn) {
+  irs::QueryMemory query_memory{account};
+  irs::PlanMemory plan_memory{account};
   for (const auto& segment : reader.Segments()) {
-    auto query = filter.PrepareSegment(segment, {});
+    query_memory.Rewind();
+    plan_memory.Rewind();
+    auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
     }
-    auto node = query->PlanFill({}, irs::ScoreMergeType::Noop);
+    auto node =
+      query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
     if (!node) {
       continue;
     }
@@ -455,7 +506,7 @@ void ForEachMatchIn(const search::StoreVersion& reader,
     if (auto* folded = node->Folded()) {
       live.emplace(std::move(*folded), irs::MakeGenericDocsMask(segment));
     } else {
-      live.emplace(std::move(node), docs_count,
+      live.emplace(plan_memory, std::move(node), docs_count,
                    irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
@@ -468,26 +519,28 @@ void ForEachMatchIn(const search::StoreVersion& reader,
 
 template<typename Fn>
 void ForEachMatch(const DocsIndex& index, const irs::Filter& filter,
-                  Content content, Fn&& fn) {
+                  Content content, irs::TrackedAllocator<> account, Fn&& fn) {
   ForEachMatchIn(
-    index.Docs(), filter,
+    index.Docs(), filter, account,
     [&](const irs::SegmentView& segment) {
-      return EntryScanner{segment, index.Fields(), content};
+      return EntryScanner{segment, index.Fields(), content, account};
     },
     std::forward<Fn>(fn));
 }
 
-std::vector<Object> MatchingObjects(const DocsIndex& index,
-                                    const irs::Filter& filter) {
-  std::vector<Object> objects;
+std::span<Object> MatchingObjects(const DocsIndex& index,
+                                  const irs::Filter& filter,
+                                  irs::MemoryArena& arena) {
+  irs::ArenaAppender<Object> found{arena};
   ForEachMatchIn(
-    index.Objects(), filter,
+    index.Objects(), filter, arena.Account(),
     [&](const irs::SegmentView& segment) {
-      return ObjectFetcher{segment, index.ObjectFields()};
+      return ObjectFetcher{segment, index.ObjectFields(), arena.Account()};
     },
     [&](ObjectFetcher& fetcher, irs::doc_id_t doc) {
-      objects.push_back(fetcher.Fetch(doc));
+      found.push_back(fetcher.Fetch(doc, arena));
     });
+  auto objects = found.Finish();
   absl::c_sort(objects, [](const Object& lhs, const Object& rhs) {
     return std::tie(lhs.kind, lhs.name, lhs.signature, lhs.path) <
            std::tie(rhs.kind, rhs.name, rhs.signature, rhs.path);
@@ -496,42 +549,47 @@ std::vector<Object> MatchingObjects(const DocsIndex& index,
 }
 
 template<typename Keep>
-std::vector<Entry> CollectMatches(const DocsIndex& index,
-                                  const irs::Filter& filter, Content content,
-                                  Keep keep) {
-  std::vector<Entry> out;
-  ForEachMatch(index, filter, content,
+std::span<Entry> CollectMatches(const DocsIndex& index,
+                                const irs::Filter& filter, Content content,
+                                irs::MemoryArena& arena, Keep keep) {
+  irs::ArenaAppender<Entry> out{arena};
+  ForEachMatch(index, filter, content, arena.Account(),
                [&](EntryScanner& fetcher, irs::doc_id_t doc) {
                  if (!keep(fetcher.Path(doc))) {
                    return;
                  }
-                 if (auto entry = fetcher.Fetch(doc)) {
-                   out.push_back(std::move(*entry));
+                 if (const auto entry = fetcher.Fetch(doc, arena)) {
+                   out.push_back(*entry);
                  }
                });
-  return out;
+  return out.Finish();
 }
 
-std::vector<Entry> CollectMatches(const DocsIndex& index,
-                                  const irs::Filter& filter, Content content) {
-  return CollectMatches(index, filter, content,
+std::span<Entry> CollectMatches(const DocsIndex& index,
+                                const irs::Filter& filter, Content content,
+                                irs::MemoryArena& arena) {
+  return CollectMatches(index, filter, content, arena,
                         [](std::string_view) { return true; });
 }
 
-std::vector<Entry> SortedByPath(std::vector<Entry> hits) {
+std::span<Entry> SortedByPath(std::span<Entry> hits) {
   absl::c_sort(hits, [](const Entry& lhs, const Entry& rhs) {
     return lhs.path < rhs.path;
   });
   return hits;
 }
 
-std::vector<std::string> Analyze(irs::analysis::Tokenizer& tokenizer,
-                                 std::string_view text) {
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<> tokens;
+std::span<std::string_view> Analyze(irs::analysis::Tokenizer& tokenizer,
+                                    std::string_view text,
+                                    irs::MemoryArena& arena) {
+  irs::ValueAnalyzer analyzer{arena.Account()};
+  irs::ValueTokens<> tokens{arena.Account()};
   analyzer.Analyze(tokenizer, duckdb::string_t::Unsafe(text), tokens);
-  return tokens.terms() | std::views::transform(&duckdb::string_t::GetString) |
-         std::ranges::to<std::vector>();
+  irs::ArenaAppender<std::string_view> terms{arena};
+  for (const auto& term : tokens.terms()) {
+    terms.push_back(Own(arena, term.AsView()));
+  }
+  return terms.Finish();
 }
 
 irs::Filter::ptr OptimizeScored(irs::Filter::ptr filter,
@@ -679,17 +737,16 @@ std::unique_ptr<irs::BooleanFilter> Parse(
   return root;
 }
 
-std::string Words(std::string_view text) {
-  const auto ordered = Analyze(*DocsTokenizer(), text);
-  auto terms = ordered;
+std::string Words(std::string_view text, irs::MemoryArena& arena) {
+  const auto ordered = Analyze(*DocsTokenizer(), text, arena);
+  auto terms = Copied(arena, ordered);
   absl::c_sort(terms);
-  terms.erase(std::unique(terms.begin(), terms.end()), terms.end());
-  auto kept = terms;
-  std::erase_if(kept, [](const std::string& word) {
+  terms = terms.first(terms.size() - std::ranges::unique(terms).size());
+  auto kept = EraseIf(Copied(arena, terms), [](std::string_view word) {
     return word.size() < 2 || absl::c_linear_search(kStopwords, word);
   });
   if (kept.empty()) {
-    kept = std::move(terms);
+    kept = terms;
   }
   auto query = JoinEscaped(kept);
   for (const auto& word : kept) {
@@ -704,7 +761,7 @@ std::string Words(std::string_view text) {
 }
 
 irs::Filter::ptr Compile(std::string_view query, const DocsIndex& index,
-                         std::string& error) {
+                         irs::MemoryArena& arena, std::string& error) {
   const auto fields = index.Fields().Text();
   if (LooksLikeLucene(query)) {
     if (auto root = Parse(query, index, fields)) {
@@ -718,20 +775,23 @@ irs::Filter::ptr Compile(std::string_view query, const DocsIndex& index,
       return OptimizeScored(std::move(root), fields);
     }
   }
-  return OptimizeScored(Parse(Words(query), index, fields), fields);
+  return OptimizeScored(Parse(Words(query, arena), index, fields), fields);
 }
 
-std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
-                             size_t limit, Content content) {
+std::span<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
+                           size_t limit, Content content,
+                           irs::MemoryArena& arena) {
   const auto& version = index.Docs();
   const auto reader = version.Segments();
   const auto scorer = irs::BM25::Make({});
   const size_t capacity = std::max<size_t>(version.LiveDocs(), 1);
-  std::vector<irs::ScoreDoc> hits(capacity);
+  std::span<irs::ScoreDoc> hits{arena.Allocate<irs::ScoreDoc>(capacity),
+                                capacity};
+  std::ranges::uninitialized_value_construct(hits);
   const auto matched = irs::ExecuteTopK(reader, filter, *scorer, capacity,
-                                        /*score_prune=*/true, std::span{hits});
+                                        /*score_prune=*/true, hits);
 
-  hits.resize(std::min<size_t>(matched, capacity));
+  hits = Truncated(hits, matched);
   absl::c_sort(hits, [](const irs::ScoreDoc& lhs, const irs::ScoreDoc& rhs) {
     return std::tie(lhs.segment_idx, lhs.doc) <
            std::tie(rhs.segment_idx, rhs.doc);
@@ -741,68 +801,64 @@ std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
   const auto fetcher = [&](uint32_t segment) -> EntryFetcher<BlobReader>& {
     auto& slot = fetchers[segment];
     if (!slot) {
-      slot.emplace(reader[segment], index.Fields(), content);
+      slot.emplace(reader[segment], index.Fields(), content, arena.Account());
     }
     return *slot;
   };
 
   struct Ranked {
-    std::string path;
+    std::string_view path;
     const irs::ScoreDoc* hit;
   };
-  std::vector<Ranked> ranked;
-  ranked.reserve(hits.size());
+  irs::ArenaAppender<Ranked> found{arena};
   for (const auto& hit : hits) {
     if (const auto path = fetcher(hit.segment_idx).Path(hit.doc);
         !path.empty()) {
-      ranked.push_back({.path = std::string{path}, .hit = &hit});
+      found.push_back({.path = Own(arena, path), .hit = &hit});
     }
   }
+  auto ranked = found.Finish();
   absl::c_sort(ranked, [](const Ranked& lhs, const Ranked& rhs) {
     return std::tie(rhs.hit->score, lhs.path) <
            std::tie(lhs.hit->score, rhs.path);
   });
-  if (ranked.size() > limit) {
-    ranked.resize(limit);
-  }
 
-  std::vector<Entry> out;
-  out.reserve(ranked.size());
-  for (const auto& [path, hit] : ranked) {
-    if (auto entry = fetcher(hit->segment_idx).Fetch(hit->doc)) {
+  irs::ArenaAppender<Entry> out{arena};
+  for (const auto& [path, hit] : Truncated(ranked, limit)) {
+    if (auto entry = fetcher(hit->segment_idx).Fetch(hit->doc, arena)) {
       entry->score = hit->score;
-      out.push_back(std::move(*entry));
+      out.push_back(*entry);
     }
   }
-  return out;
+  return out.Finish();
 }
 
 std::optional<Entry> ExactPath(const DocsIndex& index, std::string_view path,
-                               Content content) {
-  auto exact =
-    CollectMatches(index, *PathTerm(index.Fields(), path), content,
+                               Content content, irs::MemoryArena& arena) {
+  const auto exact =
+    CollectMatches(index, *PathTerm(index.Fields(), path), content, arena,
                    [&](std::string_view found) { return found == path; });
   if (exact.empty()) {
     return std::nullopt;
   }
-  return std::move(exact.front());
+  return exact.front();
 }
 
 std::optional<Entry> PageEntry(const DocsIndex& index, std::string_view path,
-                               Content content) {
-  if (auto exact = ExactPath(index, path, content)) {
+                               Content content, irs::MemoryArena& arena) {
+  if (auto exact = ExactPath(index, path, content, arena)) {
     return exact;
   }
   const auto page = absl::StrCat(path, "#");
-  auto titles = CollectMatches(index, *PathPrefix(index.Fields(), page),
-                               content, [&](std::string_view found) {
-                                 return found.find('#', page.size()) ==
-                                        std::string_view::npos;
-                               });
+  const auto titles = CollectMatches(
+    index, *PathPrefix(index.Fields(), page), content, arena,
+    [&](std::string_view found) {
+      return found.find('#', page.size()) == std::string_view::npos;
+    });
   if (titles.size() != 1) {
     return std::nullopt;
   }
-  return std::move(titles.front());
+  return titles.front();
 }
 
 std::string Slug(std::string_view title) {
@@ -818,19 +874,19 @@ std::string Slug(std::string_view title) {
   return slug;
 }
 
-std::optional<std::string> SectionForAnchor(const DocsIndex& index,
-                                            std::string_view page,
-                                            std::string_view anchor) {
+std::string_view SectionForAnchor(const DocsIndex& index, std::string_view page,
+                                  std::string_view anchor,
+                                  irs::MemoryArena& arena) {
   if (anchor.empty()) {
-    return std::nullopt;
+    return {};
   }
   const auto wanted = absl::AsciiStrToLower(anchor);
   const auto call = absl::StrCat(wanted, "(");
-  std::optional<std::string> best;
+  std::string_view best;
   int best_rank = 3;
   for (const auto& section : SortedByPath(CollectMatches(
          index, *PathPrefix(index.Fields(), absl::StrCat(page, "#")),
-         Content::Omit))) {
+         Content::Omit, arena))) {
     const auto slug = Slug(section.title);
     const auto title = absl::AsciiStrToLower(section.title);
     const int rank = slug == wanted                               ? 0
@@ -845,35 +901,35 @@ std::optional<std::string> SectionForAnchor(const DocsIndex& index,
   return best;
 }
 
-std::optional<std::string> OnlyPageNamed(const DocsIndex& index,
-                                         std::string_view page) {
+std::string_view OnlyPageNamed(const DocsIndex& index, std::string_view page,
+                               irs::MemoryArena& arena) {
   const auto file = absl::StrCat("/", page.substr(page.find_last_of('/') + 1));
-  std::vector<std::string> pages;
+  std::string_view only;
   for (const auto& entry :
        CollectMatches(index, *PathPrefix(index.Fields(), ""), Content::Omit,
-                      [&](std::string_view found) {
+                      arena, [&](std::string_view found) {
                         return found.substr(0, found.find('#')).ends_with(file);
                       })) {
-    auto owner = entry.path.substr(0, entry.path.find('#'));
-    if (!absl::c_linear_search(pages, owner)) {
-      pages.push_back(std::move(owner));
+    const auto owner = entry.path.substr(0, entry.path.find('#'));
+    if (only.empty()) {
+      only = owner;
+    } else if (owner != only) {
+      return {};
     }
   }
-  if (pages.size() != 1) {
-    return std::nullopt;
-  }
-  return std::move(pages.front());
+  return only;
 }
 
-std::vector<Object> NamedObjects(const DocsIndex& index, std::string_view name,
-                                 std::string_view kind) {
+std::span<Object> NamedObjects(const DocsIndex& index, std::string_view name,
+                               std::string_view kind, irs::MemoryArena& arena) {
   const auto wanted = absl::StripAsciiWhitespace(kind);
-  auto found = MatchingObjects(
-    index,
-    *Term(index.ObjectFields().names, irs::StringListLayout::kStrings,
-          absl::AsciiStrToLower(absl::StripAsciiWhitespace(CallName(name)))));
-  std::erase_if(found,
-                [&](const Object& object) { return !OfKind(object, wanted); });
+  auto found = EraseIf(
+    MatchingObjects(
+      index,
+      *Term(index.ObjectFields().names, irs::StringListLayout::kStrings,
+            absl::AsciiStrToLower(absl::StripAsciiWhitespace(CallName(name)))),
+      arena),
+    [&](const Object& object) { return !OfKind(object, wanted); });
   absl::c_sort(found, [](const Object& lhs, const Object& rhs) {
     return std::tie(lhs.kind, lhs.path, lhs.signature) <
            std::tie(rhs.kind, rhs.path, rhs.signature);
@@ -890,77 +946,72 @@ size_t Occurrences(std::string_view text, std::string_view needle) {
   return count;
 }
 
-std::vector<Entry> Literal(const DocsIndex& index, std::string_view text,
-                           size_t limit, Content content) {
+std::span<Entry> Literal(const DocsIndex& index, std::string_view text,
+                         size_t limit, Content content,
+                         irs::MemoryArena& arena) {
   const auto needle = absl::StripAsciiWhitespace(text);
-  std::vector<Entry> hits;
   if (needle.empty()) {
-    return hits;
+    return {};
   }
-  ForEachMatch(index, *PathPrefix(index.Fields(), ""), Content::Include,
-               [&](EntryScanner& fetcher, irs::doc_id_t doc) {
-                 auto entry = fetcher.Fetch(doc);
-                 if (!entry) {
-                   return;
-                 }
-                 const auto in_title = Occurrences(entry->title, needle);
-                 if (in_title == 0 && !entry->content.contains(needle)) {
-                   return;
-                 }
-                 const auto in_body = Occurrences(
-                   duckdb::markdown_utils::MarkdownToText(entry->content),
-                   needle);
-                 if (in_title + in_body > 0) {
-                   entry->score = static_cast<double>(10 * in_title + in_body);
-                   hits.push_back(std::move(*entry));
-                 }
-               });
+  irs::ArenaAppender<Entry> found{arena};
+  ForEachMatch(
+    index, *PathPrefix(index.Fields(), ""), Content::Include, arena.Account(),
+    [&](EntryScanner& fetcher, irs::doc_id_t doc) {
+      auto entry = fetcher.View(doc);
+      if (!entry) {
+        return;
+      }
+      const auto in_title = Occurrences(entry->title, needle);
+      if (in_title == 0 && !entry->content.contains(needle)) {
+        return;
+      }
+      const auto in_body = Occurrences(
+        duckdb::markdown_utils::MarkdownToText(std::string{entry->content}),
+        needle);
+      if (in_title + in_body > 0) {
+        entry->score = static_cast<double>(10 * in_title + in_body);
+        if (content == Content::Omit) {
+          entry->content = {};
+        }
+        found.push_back(Own(arena, *entry));
+      }
+    });
+  auto hits = found.Finish();
   absl::c_sort(hits, [](const Entry& lhs, const Entry& rhs) {
     return lhs.score != rhs.score ? lhs.score > rhs.score : lhs.path < rhs.path;
   });
-  if (hits.size() > limit) {
-    hits.resize(limit);
-  }
-  if (content == Content::Omit) {
-    for (auto& hit : hits) {
-      hit.content.clear();
-    }
-  }
-  return hits;
+  return Truncated(hits, limit);
 }
 
-std::vector<Entry> KnownFirst(const DocsIndex& index, std::string_view query,
-                              std::vector<Entry> hits, size_t limit,
-                              Content content) {
-  std::vector<Entry> known;
+std::span<Entry> KnownFirst(const DocsIndex& index, std::string_view query,
+                            std::span<Entry> hits, size_t limit,
+                            Content content, irs::MemoryArena& arena) {
+  irs::ArenaAppender<Entry> known{arena};
   const auto listed = [&](std::string_view path) {
     return absl::c_any_of(
-      known, [&](const Entry& entry) { return entry.path == path; });
+      known.View(), [&](const Entry& entry) { return entry.path == path; });
   };
-  for (const auto& object : NamedObjects(index, query, {})) {
+  for (const auto& object : NamedObjects(index, query, {}, arena)) {
     if (listed(object.path)) {
       continue;
     }
-    if (auto entry = ExactPath(index, object.path, content)) {
-      known.push_back(std::move(*entry));
+    if (const auto entry = ExactPath(index, object.path, content, arena)) {
+      known.push_back(*entry);
     }
   }
   if (known.empty()) {
     return hits;
   }
   const auto top = hits.empty() ? 1.0 : hits.front().score;
-  for (auto& entry : known) {
+  for (auto& entry : known.View()) {
     entry.score = top;
   }
-  for (auto& hit : hits) {
+  for (const auto& hit : hits) {
     if (!listed(hit.path)) {
-      known.push_back(std::move(hit));
+      known.push_back(hit);
     }
   }
-  if (known.size() > limit) {
-    known.resize(limit);
-  }
-  return known;
+  return Truncated(known.Finish(), limit);
 }
 
 }  // namespace
@@ -970,7 +1021,7 @@ void CheckLayout(std::span<const IndexFile> files) { ReadLayout(files); }
 std::string Markdown(const Entry& entry) {
   if (absl::StartsWith(absl::StripLeadingAsciiWhitespace(entry.content),
                        "# ")) {
-    return entry.content;
+    return std::string{entry.content};
   }
   return absl::StrCat("# ", entry.title, "\n\n", entry.content);
 }
@@ -1039,141 +1090,151 @@ std::string SiteRoute(std::string_view link) {
 }
 
 std::optional<Entry> FindByPath(duckdb::DatabaseInstance& db,
+                                irs::MemoryArena& arena,
                                 std::string_view path) {
   if (path.empty()) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) {
-    return PageEntry(index, path, Content::Include);
+  return WithIndex(db, std::optional<Entry>{}, [&](const DocsIndex& index) {
+    return PageEntry(index, path, Content::Include, arena);
   });
 }
 
 std::optional<Entry> ResolveLink(duckdb::DatabaseInstance& db,
-                                 std::string_view link, std::string_view base,
-                                 Content content) {
+                                 irs::MemoryArena& arena, std::string_view link,
+                                 std::string_view base, Content content) {
   const auto route = SiteRoute(absl::StripAsciiWhitespace(link));
   link = route;
   if (link.empty() || connector::IsExternal(link)) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) -> std::optional<Entry> {
-    if (auto exact = ExactPath(index, link, content)) {
-      return exact;
-    }
-    for (auto parent = link.rfind('#');
-         parent != std::string_view::npos && parent != link.find('#');
-         parent = link.rfind('#', parent - 1)) {
-      if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
-        return ancestor;
+  return WithIndex(
+    db, std::optional<Entry>{},
+    [&](const DocsIndex& index) -> std::optional<Entry> {
+      if (auto exact = ExactPath(index, link, content, arena)) {
+        return exact;
       }
-    }
-    const auto hash = link.find('#');
-    const auto anchor = hash == std::string_view::npos ? std::string_view{}
-                                                       : link.substr(hash + 1);
-    std::string page{link.substr(0, hash)};
-    if (page.empty()) {
-      page = base.substr(0, base.find('#'));
-    } else if (auto resolved = connector::ResolveHref(base, page);
-               !resolved.empty()) {
-      page = std::move(resolved);
-    }
-    if (page.empty()) {
+      for (auto parent = link.rfind('#');
+           parent != std::string_view::npos && parent != link.find('#');
+           parent = link.rfind('#', parent - 1)) {
+        if (auto ancestor =
+              ExactPath(index, link.substr(0, parent), content, arena)) {
+          return ancestor;
+        }
+      }
+      const auto hash = link.find('#');
+      const auto anchor = hash == std::string_view::npos
+                            ? std::string_view{}
+                            : link.substr(hash + 1);
+      std::string page{link.substr(0, hash)};
+      if (page.empty()) {
+        page = base.substr(0, base.find('#'));
+      } else if (auto resolved = connector::ResolveHref(base, page);
+                 !resolved.empty()) {
+        page = std::move(resolved);
+      }
+      if (page.empty()) {
+        return std::nullopt;
+      }
+      const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
+        if (const auto section = SectionForAnchor(index, at, anchor, arena);
+            !section.empty()) {
+          if (auto entry = ExactPath(index, section, content, arena)) {
+            return entry;
+          }
+        }
+        return PageEntry(index, at, content, arena);
+      };
+      if (auto entry = resolve(page)) {
+        return entry;
+      }
+      if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
+        const auto stem = absl::StripSuffix(page, "/");
+        for (const std::string_view suffix :
+             {".md", ".mdx", "/index.md", "/index.mdx"}) {
+          if (auto entry = resolve(absl::StrCat(stem, suffix))) {
+            return entry;
+          }
+        }
+      }
+      if (const auto only = OnlyPageNamed(index, page, arena); !only.empty()) {
+        return resolve(only);
+      }
       return std::nullopt;
-    }
-    const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
-      if (const auto section = SectionForAnchor(index, at, anchor)) {
-        if (auto entry = ExactPath(index, *section, content)) {
-          return entry;
-        }
-      }
-      return PageEntry(index, at, content);
-    };
-    if (auto entry = resolve(page)) {
-      return entry;
-    }
-    if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
-      const auto stem = absl::StripSuffix(page, "/");
-      for (const std::string_view suffix :
-           {".md", ".mdx", "/index.md", "/index.mdx"}) {
-        if (auto entry = resolve(absl::StrCat(stem, suffix))) {
-          return entry;
-        }
-      }
-    }
-    if (const auto only = OnlyPageNamed(index, page)) {
-      return resolve(*only);
-    }
-    return std::nullopt;
-  });
+    });
 }
 
-std::vector<Entry> Lookup(duckdb::DatabaseInstance& db, std::string_view name,
-                          Content content) {
+std::span<Entry> Lookup(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                        std::string_view name, Content content) {
   if (name.empty()) {
     return {};
   }
-  return WithIndex(db, [&](const DocsIndex& index) {
-    const irs::field_id title[] = {index.Fields().title.terms};
-    const auto filter = Parse(AnyWord(name), index, title);
-    if (!filter) {
-      return std::vector<Entry>{};
-    }
-    const auto call = absl::StrCat(name, "(");
-    const auto word = absl::StrCat(name, " ");
-    const auto rank = [&](const Entry& entry) {
-      if (absl::EqualsIgnoreCase(entry.title, name)) {
-        return 0;
+  return WithIndex(
+    db, std::span<Entry>{}, [&](const DocsIndex& index) -> std::span<Entry> {
+      const irs::field_id title[] = {index.Fields().title.terms};
+      const auto filter = Parse(AnyWord(name), index, title);
+      if (!filter) {
+        return {};
       }
-      if (absl::StartsWithIgnoreCase(entry.title, call)) {
-        return 1;
+      const auto call = absl::StrCat(name, "(");
+      const auto word = absl::StrCat(name, " ");
+      const auto rank = [&](const Entry& entry) {
+        if (absl::EqualsIgnoreCase(entry.title, name)) {
+          return 0;
+        }
+        if (absl::StartsWithIgnoreCase(entry.title, call)) {
+          return 1;
+        }
+        return absl::StartsWithIgnoreCase(entry.title, word) ? 2 : 3;
+      };
+      const auto hits = CollectMatches(index, *filter, Content::Omit, arena);
+      if (hits.empty()) {
+        return hits;
       }
-      return absl::StartsWithIgnoreCase(entry.title, word) ? 2 : 3;
-    };
-    auto hits = CollectMatches(index, *filter, Content::Omit);
-    if (hits.empty()) {
-      return hits;
-    }
-    const auto best = std::ranges::min(hits | std::views::transform(rank));
-    if (best == 3) {
-      return std::vector<Entry>{};
-    }
-    std::erase_if(hits,
-                  [&](const Entry& entry) { return rank(entry) != best; });
-    if (content == Content::Include) {
-      for (auto& hit : hits) {
-        if (auto full = ExactPath(index, hit.path, content)) {
-          hit = std::move(*full);
+      const auto best = std::ranges::min(hits | std::views::transform(rank));
+      if (best == 3) {
+        return {};
+      }
+      const auto ranked =
+        EraseIf(hits, [&](const Entry& entry) { return rank(entry) != best; });
+      if (content == Content::Include) {
+        for (auto& hit : ranked) {
+          if (const auto full = ExactPath(index, hit.path, content, arena)) {
+            hit = *full;
+          }
         }
       }
-    }
-    return SortedByPath(std::move(hits));
-  });
+      return SortedByPath(ranked);
+    });
 }
 
-std::vector<Object> Objects(duckdb::DatabaseInstance& db,
-                            std::string_view kind) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::span<Object> Objects(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                          std::string_view kind) {
+  return WithIndex(db, std::span<Object>{}, [&](const DocsIndex& index) {
     const auto field = index.ObjectFields().kind;
     const auto wanted = absl::AsciiStrToLower(absl::StripAsciiWhitespace(kind));
     constexpr auto kKinds = irs::StringLayout::kStrings;
     return MatchingObjects(index,
                            *(wanted.empty() ? Prefix(field, kKinds, "")
-                                            : Term(field, kKinds, wanted)));
+                                            : Term(field, kKinds, wanted)),
+                           arena);
   });
 }
 
-std::vector<Object> FindObjects(duckdb::DatabaseInstance& db,
-                                std::string_view name, std::string_view kind) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    return NamedObjects(index, name, kind);
+std::span<Object> FindObjects(duckdb::DatabaseInstance& db,
+                              irs::MemoryArena& arena, std::string_view name,
+                              std::string_view kind) {
+  return WithIndex(db, std::span<Object>{}, [&](const DocsIndex& index) {
+    return NamedObjects(index, name, kind, arena);
   });
 }
 
 std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
+                                      irs::MemoryArena& arena,
                                       std::string_view prefix,
                                       std::string_view kind, size_t limit,
                                       std::span<const std::string> extra) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex(db, std::vector<std::string>{}, [&](const DocsIndex& index) {
     const auto wanted = absl::StripAsciiWhitespace(kind);
     std::vector<std::string> names;
     irs::containers::FlatHashSet<std::string> seen;
@@ -1183,10 +1244,11 @@ std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
         names.emplace_back(name);
       }
     };
-    for (const auto& object :
-         MatchingObjects(index, *Prefix(index.ObjectFields().names,
-                                        irs::StringListLayout::kStrings,
-                                        absl::AsciiStrToLower(prefix)))) {
+    for (const auto& object : MatchingObjects(
+           index,
+           *Prefix(index.ObjectFields().names, irs::StringListLayout::kStrings,
+                   absl::AsciiStrToLower(prefix)),
+           arena)) {
       if (!OfKind(object, wanted)) {
         continue;
       }
@@ -1205,111 +1267,122 @@ std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
   });
 }
 
-std::vector<Entry> ListPrefix(duckdb::DatabaseInstance& db,
-                              std::string_view prefix, bool pages_only,
-                              Content content) {
-  return WithIndex(db, [&](const DocsIndex& index) {
+std::span<Entry> ListPrefix(duckdb::DatabaseInstance& db,
+                            irs::MemoryArena& arena, std::string_view prefix,
+                            bool pages_only, Content content) {
+  return WithIndex(db, std::span<Entry>{}, [&](const DocsIndex& index) {
     return SortedByPath(
-      CollectMatches(index, *PathPrefix(index.Fields(), prefix), content,
+      CollectMatches(index, *PathPrefix(index.Fields(), prefix), content, arena,
                      [&](std::string_view path) {
                        return !pages_only || HeadingDepth(path) <= 1;
                      }));
   });
 }
 
-std::vector<Entry> Children(duckdb::DatabaseInstance& db,
-                            std::string_view path) {
+std::span<Entry> Children(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                          std::string_view path) {
   const auto depth = HeadingDepth(path);
   const auto page = absl::StrCat(path, "#");
-  return WithIndex(db, [&](const DocsIndex& index) {
+  return WithIndex(db, std::span<Entry>{}, [&](const DocsIndex& index) {
     return SortedByPath(
       CollectMatches(index, *PathPrefix(index.Fields(), page), Content::Omit,
-                     [&](std::string_view found) {
+                     arena, [&](std::string_view found) {
                        return HeadingDepth(found) == depth + 1;
                      }));
   });
 }
 
-std::vector<std::string> CompletePath(duckdb::DatabaseInstance& db,
-                                      std::string_view prefix, size_t limit) {
-  const auto paths = ListPaths(db, prefix);
-  std::vector<std::string> out;
+std::span<std::string_view> CompletePath(duckdb::DatabaseInstance& db,
+                                         irs::MemoryArena& arena,
+                                         std::string_view prefix,
+                                         size_t limit) {
+  const auto paths = ListPaths(db, arena, prefix);
+  irs::ArenaAppender<std::string_view> out{arena};
   const auto offer = [&](std::string_view candidate) {
     if (out.size() < limit && candidate.starts_with(prefix) &&
-        absl::c_find(out, candidate) == out.end()) {
-      out.emplace_back(candidate);
+        !absl::c_linear_search(out.View(), candidate)) {
+      out.push_back(candidate);
     }
   };
   if (!prefix.contains('/')) {
-    for (const auto& path : paths) {
-      offer(std::string_view{path}.substr(0, path.find('/')));
+    for (const auto path : paths) {
+      offer(path.substr(0, path.find('/')));
     }
   }
-  for (const auto& path : paths) {
-    offer(std::string_view{path}.substr(0, path.find('#')));
+  for (const auto path : paths) {
+    offer(path.substr(0, path.find('#')));
   }
-  return out;
+  return out.Finish();
 }
 
-std::vector<std::string> ListPaths(duckdb::DatabaseInstance& db,
-                                   std::string_view prefix) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    std::vector<std::string> paths;
-    ForEachMatch(index, *PathPrefix(index.Fields(), prefix), Content::Omit,
-                 [&](EntryScanner& fetcher, irs::doc_id_t doc) {
-                   paths.emplace_back(fetcher.Path(doc));
-                 });
-    absl::c_sort(paths);
-    return paths;
-  });
+std::span<std::string_view> ListPaths(duckdb::DatabaseInstance& db,
+                                      irs::MemoryArena& arena,
+                                      std::string_view prefix) {
+  return WithIndex(
+    db, std::span<std::string_view>{}, [&](const DocsIndex& index) {
+      irs::ArenaAppender<std::string_view> found{arena};
+      ForEachMatch(index, *PathPrefix(index.Fields(), prefix), Content::Omit,
+                   arena.Account(),
+                   [&](EntryScanner& fetcher, irs::doc_id_t doc) {
+                     found.push_back(Own(arena, fetcher.Path(doc)));
+                   });
+      auto paths = found.Finish();
+      absl::c_sort(paths);
+      return paths;
+    });
 }
 
 std::optional<Entry> EntryAt(duckdb::DatabaseInstance& db,
-                             std::string_view path, Content content) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    return ExactPath(index, path, content);
+                             irs::MemoryArena& arena, std::string_view path,
+                             Content content) {
+  return WithIndex(db, std::optional<Entry>{}, [&](const DocsIndex& index) {
+    return ExactPath(index, path, content, arena);
   });
 }
 
-std::vector<Entry> Search(duckdb::DatabaseInstance& db, std::string_view query,
-                          size_t limit, Content content, std::string& error) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    std::vector<Entry> hits;
-    if (const auto filter = Compile(query, index, error)) {
-      hits = RunScored(index, *filter, limit, content);
+std::span<Entry> Search(duckdb::DatabaseInstance& db, irs::MemoryArena& arena,
+                        std::string_view query, size_t limit, Content content,
+                        std::string& error) {
+  return WithIndex(db, std::span<Entry>{}, [&](const DocsIndex& index) {
+    std::span<Entry> hits;
+    if (const auto filter = Compile(query, index, arena, error)) {
+      hits = RunScored(index, *filter, limit, content, arena);
     } else if (error.empty()) {
-      hits = Literal(index, query, limit, content);
+      hits = Literal(index, query, limit, content, arena);
     }
     if (hits.empty() && error.empty() && query.contains('_')) {
       const auto words = absl::StrReplaceAll(query, {{"_", " "}});
-      if (const auto filter = Compile(words, index, error)) {
-        hits = RunScored(index, *filter, limit, content);
+      if (const auto filter = Compile(words, index, arena, error)) {
+        hits = RunScored(index, *filter, limit, content, arena);
       }
     }
     if (!error.empty()) {
       return hits;
     }
-    return KnownFirst(index, query, std::move(hits), limit, content);
+    return KnownFirst(index, query, hits, limit, content, arena);
   });
 }
 
-std::vector<Entry> Candidates(duckdb::DatabaseInstance& db,
-                              std::string_view name, size_t limit) {
-  return WithIndex(db, [&](const DocsIndex& index) {
-    const auto query = Similar(name);
-    const auto text = index.Fields().Text();
-    const std::span<const irs::field_id> all{text};
-    for (const auto fields : {all.first(1), all}) {
-      if (const auto filter =
-            OptimizeScored(Parse(query, index, fields), fields)) {
-        if (auto hits = RunScored(index, *filter, limit, Content::Include);
-            !hits.empty()) {
-          return hits;
+std::span<Entry> Candidates(duckdb::DatabaseInstance& db,
+                            irs::MemoryArena& arena, std::string_view name,
+                            size_t limit) {
+  return WithIndex(
+    db, std::span<Entry>{}, [&](const DocsIndex& index) -> std::span<Entry> {
+      const auto query = Similar(name);
+      const auto text = index.Fields().Text();
+      const std::span<const irs::field_id> all{text};
+      for (const auto fields : {all.first(1), all}) {
+        if (const auto filter =
+              OptimizeScored(Parse(query, index, fields), fields)) {
+          if (const auto hits =
+                RunScored(index, *filter, limit, Content::Include, arena);
+              !hits.empty()) {
+            return hits;
+          }
         }
       }
-    }
-    return std::vector<Entry>{};
-  });
+      return {};
+    });
 }
 
 }  // namespace sdb::docs

@@ -42,6 +42,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -52,6 +53,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -355,13 +357,16 @@ irs::Filter::ptr MakePhrase(const Index& index, std::string_view text,
 }
 
 uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
+  irs::QueryMemory query_memory;
+  irs::PlanMemory plan_memory;
   uint64_t hits = 0;
   for (const auto& segment : reader) {
-    auto query = filter.PrepareSegment(segment, {});
+    plan_memory.Rewind();
+    auto query = filter.PrepareSegment(segment, {.memory = query_memory});
     if (!query) {
       continue;
     }
-    if (auto plan = irs::count::MakeRoot(*query)) {
+    if (auto plan = irs::count::MakeRoot(*query, {.memory = plan_memory})) {
       hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
     }
   }
@@ -371,12 +376,14 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
 double Scored(const tests::Reader& reader, const irs::Filter& filter,
               uint64_t& hits) {
   static const irs::BM25 kScorer;
-  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  irs::StatsArena stats;
   irs::PreparedCollector collector{filter, kScorer, stats, 1};
+  irs::QueryMemory query_memory;
+  irs::PlanMemory plan_memory;
   std::vector<irs::QueryBuilder::ptr> queries;
   for (const auto& segment : reader) {
-    queries.emplace_back(
-      filter.PrepareSegment(segment, {.collector = collector.Get()}));
+    queries.emplace_back(filter.PrepareSegment(
+      segment, {.memory = query_memory, .collector = collector.Get()}));
   }
   collector.Finish();
   double total = 0;
@@ -384,8 +391,10 @@ double Scored(const tests::Reader& reader, const irs::Filter& filter,
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
     }
-    irs::ColumnArgsFetcher fetcher;
-    auto node = query->PlanLead({.scorer = &kScorer, .fetcher = &fetcher});
+    plan_memory.Rewind();
+    irs::ColumnArgsFetcher fetcher{plan_memory.Arena()};
+    auto node = query->PlanLead(
+      {.memory = plan_memory, .scorer = &kScorer, .fetcher = &fetcher});
     if (!node) {
       continue;
     }
@@ -432,8 +441,8 @@ void BenchScan(benchmark::State& state, std::string_view text) {
   const std::vector<std::string_view> words =
     absl::StrSplit(text, ' ', absl::SkipEmpty());
   WhitespaceTokenizer tokenizer;
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens<irs::TokenLayout::Terms> tokens;
+  irs::ValueAnalyzer analyzer{TestAlloc()};
+  irs::ValueTokens<irs::TokenLayout::Terms> tokens{TestAlloc()};
   const auto same = [](const duckdb::string_t& term, std::string_view word) {
     return std::string_view{term.GetData(), term.GetSize()} == word;
   };

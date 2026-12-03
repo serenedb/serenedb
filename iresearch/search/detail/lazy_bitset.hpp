@@ -265,7 +265,8 @@ class CountAgainst {
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t max) {
     _set->Reach(static_cast<doc_id_t>(max + 1));
-    const auto begin = prev + 1;
+    const auto begin = static_cast<uint64_t>(
+      block_codec::BitsetBase(static_cast<doc_id_t>(prev)));
     if (begin >= _min && begin + uint64_t{n} * kBits <= _max) [[likely]] {
       _total += CountBlock(_set->Words(), begin, src, n);
       return;

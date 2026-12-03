@@ -44,7 +44,7 @@ inline constexpr uint32_t kEncBytes =
 inline constexpr uint32_t kEncWords =
   (kEncBytes + sizeof(uint32_t) - 1) / sizeof(uint32_t);
 inline constexpr uint32_t kStreamAhead = 128;
-inline constexpr uint32_t kHoleWords = 8;
+inline constexpr uint32_t kHoleWords = 9;
 inline constexpr uint32_t kFreqBias = 1;
 static_assert(kFreqBias < block_codec::kValueBiases);
 static_assert(kBlock == doc_limits::kBlockSize);
@@ -200,9 +200,10 @@ IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
   doc_id_t* IRS_RESTRICT out) {
   SDB_ASSERT(words != 0);
   constexpr auto kBits = BitsRequired<uint64_t>();
+  const auto base = block_codec::BitsetBase(prev);
   uint64_t word = bitset[0];
   for (uint32_t i = 0;;) {
-    out = MaterializeBits(prev + 1 + i * kBits, word, out);
+    out = MaterializeBits(base + i * kBits, word, out);
     if (++i == words) {
       return out;
     }
@@ -219,6 +220,7 @@ IRS_FORCE_INLINE inline bool HoleToken(uint32_t token) noexcept {
 
 template<bool Bytes>
 inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+                              uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   const uint32_t n = in[1];
   const uint32_t high_bits = Bytes ? 0 : in[2];
@@ -245,15 +247,17 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
   }
   const uint64_t span = len + holes;
   constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto words = static_cast<uint32_t>((span + kBits - 1) / kBits);
+  const uint64_t end = offset + span;
+  const auto words = static_cast<uint32_t>((end + kBits - 1) / kBits);
   if (words > kHoleWords) {
     return 0;
   }
   std::fill_n(bitset, words, ~uint64_t{0});
-  if (span % kBits != 0) {
-    bitset[words - 1] = TailMask(span);
+  if (end % kBits != 0) {
+    bitset[words - 1] = TailMask(end);
   }
-  uint64_t before = 0;
+  bitset[0] &= ~uint64_t{0} << offset;
+  uint64_t before = offset;
   for (uint32_t i = 0; i != n; ++i) {
     const uint32_t length = hole(i);
     const auto start = static_cast<uint32_t>(slot(i) + before);
@@ -264,11 +268,12 @@ inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
 }
 
 inline uint64_t HolesToBitset(const byte_type* in, uint32_t len,
+                              uint32_t offset,
                               uint64_t* IRS_RESTRICT bitset) noexcept {
   return Resolve(
     in[0] == block_codec::Code(block_codec::DeltaEncoding::PatchByte),
     [&]<bool Patched> IRS_FORCE_INLINE {
-      return HolesToBitset<Patched>(in, len, bitset);
+      return HolesToBitset<Patched>(in, len, offset, bitset);
     });
 }
 
@@ -277,7 +282,7 @@ IRS_FORCE_INLINE inline doc_id_t BitsetMax(
   uint32_t words) noexcept {
   SDB_ASSERT(words != 0);
   SDB_ASSERT(bitset[words - 1] != 0);
-  return prev + words * BitsRequired<uint64_t>() -
+  return block_codec::BitsetBase(prev) + words * BitsRequired<uint64_t>() - 1 -
          std::countl_zero(bitset[words - 1]);
 }
 
@@ -300,13 +305,17 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
   }
   if (holes != nullptr && HoleToken(token)) {
     auto* const bitset = holes;
-    if (const auto span = HolesToBitset(begin, len, bitset); span != 0) {
+    const auto offset =
+      static_cast<uint32_t>(prev + 1 - block_codec::BitsetBase(prev));
+    if (const auto span = HolesToBitset(begin, len, offset, bitset);
+        span != 0) {
       end = begin + (full ? Codec::DeltaBlockSize(begin)
                           : Codec::DeltaTailSize(begin, len));
-      return {bitset,
-              static_cast<uint32_t>((span + BitsRequired<uint64_t>() - 1) /
-                                    BitsRequired<uint64_t>()),
-              static_cast<doc_id_t>(prev + span), FillLeaf::Kind::Bitset};
+      return {
+        bitset,
+        static_cast<uint32_t>((offset + span + BitsRequired<uint64_t>() - 1) /
+                              BitsRequired<uint64_t>()),
+        static_cast<doc_id_t>(prev + span), FillLeaf::Kind::Bitset};
     }
   }
   auto* const at = out + (kBlock - len);

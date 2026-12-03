@@ -779,9 +779,11 @@ struct LeafSink {
   void Bitset(uint64_t prev, const irs::UnalignedWord* bits, uint32_t words,
               uint64_t) {
     positions.push_back(in->Position());
+    const auto origin =
+      irs::block_codec::BitsetBase(static_cast<irs::doc_id_t>(prev));
     for (uint32_t i = 0; i != words * 64; ++i) {
       if ((bits[i / 64] >> (i % 64)) & 1) {
-        docs.push_back(static_cast<irs::doc_id_t>(prev + 1 + i));
+        docs.push_back(static_cast<irs::doc_id_t>(origin + i));
       }
     }
   }

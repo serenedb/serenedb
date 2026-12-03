@@ -84,8 +84,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
         IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
       [&] {
         if (Inside(min, max)) {
-          OrBlock(mask, static_cast<uint32_t>(_cursor.base + 1 - min), _bitset,
-                  _words);
+          OrBlock(mask, static_cast<uint32_t>(Origin() - min), _bitset, _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -104,8 +103,8 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       },
       [&] {
         if (Inside(min, max)) {
-          ClearBlock(mask, static_cast<uint32_t>(_cursor.base + 1 - min),
-                     _bitset, _words);
+          ClearBlock(mask, static_cast<uint32_t>(Origin() - min), _bitset,
+                     _words);
           return;
         }
         Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
@@ -232,16 +231,20 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
 #endif
   }
 
+  IRS_FORCE_INLINE doc_id_t Origin() const noexcept {
+    return block_codec::BitsetBase(_cursor.base);
+  }
+
   IRS_FORCE_INLINE bool HasBit(doc_id_t doc) const noexcept {
-    const uint32_t bit = doc - _cursor.base - 1;
+    const uint32_t bit = doc - Origin();
     const uint64_t word = _bitset[std::min(bit / kBits, _words - 1)];
     return (bit < _words * kBits) & (((word >> (bit % kBits)) & 1) != 0);
   }
 
   doc_id_t NextBit(doc_id_t target) const noexcept {
-    const auto base = _cursor.base;
-    const uint32_t bit = target > base ? target - base - 1 : 0;
-    return base + 1 + static_cast<doc_id_t>(NextSetBit(_bitset, bit, _words));
+    const auto origin = Origin();
+    const uint32_t bit = target > origin ? target - origin : 0;
+    return origin + static_cast<doc_id_t>(NextSetBit(_bitset, bit, _words));
   }
 
   template<typename Mark, typename OnRun, typename OnBits>
@@ -338,8 +341,9 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
   }
 
   IRS_FORCE_INLINE bool Inside(doc_id_t min, doc_id_t max) const noexcept {
-    return _cursor.base >= min &&
-           _cursor.base + 1 + static_cast<doc_id_t>(_words * kBits) <= max;
+    const auto origin = Origin();
+    return origin >= min &&
+           origin + static_cast<doc_id_t>(_words * kBits) <= max;
   }
 
   IRS_FORCE_INLINE uint64_t LeafWord(int64_t i) const noexcept {
@@ -359,7 +363,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
     const auto first = lo / kBits;
     const auto last = (hi - 1) / kBits;
     const auto at = static_cast<int64_t>(uint64_t{first} * kBits) +
-                    static_cast<int64_t>(min) - base - 1;
+                    static_cast<int64_t>(min) - Origin();
     const auto shift = static_cast<uint32_t>(at & (kBits - 1));
     auto i = at >> 6;
     const auto head = ~uint64_t{0} << (lo % kBits);

@@ -408,17 +408,17 @@ TEST(BlockCodecTest, ChosenEncodings) {
     doc += i % 4 == 3 ? 5 : 1;
     docs[i] = doc;
   }
-  EXPECT_EQ(1 + kN / 4,
+  EXPECT_EQ(1 + 8 * (kN / 32 + 1),
             Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
-  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32 - 1, encoded[0]);
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + kN / 32, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 2 == 0 ? 6 : 9;
     docs[i] = doc;
   }
-  EXPECT_EQ(1 + 8 * 30U,
+  EXPECT_EQ(1 + 8 * 31U,
             Encoder::EncodeDeltaBlock(docs.data(), 0, encoded.data()));
-  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + 30 - 1, encoded[0]);
+  EXPECT_EQ(bc::Code(bc::DeltaEncoding::BitsetWords) + 31 - 1, encoded[0]);
 
   for (uint32_t i = 0, doc = 0; i != kN; ++i) {
     doc += i % 2 == 0 ? 7 : 10;
@@ -528,7 +528,7 @@ TEST(BlockIoTest, HolesBecomeBitset) {
       std::vector<irs::doc_id_t> bits;
       for (uint32_t w = 0; w != leaf.words; ++w) {
         for (auto word = leaf.bitset[w]; word != 0; word &= word - 1) {
-          bits.push_back(kPrev + 1 + w * 64 +
+          bits.push_back(bc::BitsetBase(kPrev) + w * 64 +
                          static_cast<uint32_t>(std::countr_zero(word)));
         }
       }

@@ -137,31 +137,24 @@ inline void AndNotWindow(const BitsetStorage& set, doc_id_t min, doc_id_t max,
 }
 
 inline IRS_FORCE_INLINE void RetainBlock(uint64_t* IRS_RESTRICT dst,
-                                         uint64_t begin,
+                                         uint64_t begin, uint64_t first,
                                          const UnalignedWord* IRS_RESTRICT src,
                                          uint32_t words,
                                          uint64_t last) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
   SDB_ASSERT(words != 0);
-  SDB_ASSERT(last >= begin);
-  const auto shift = static_cast<uint32_t>(begin & (kBits - 1));
+  SDB_ASSERT(begin % kBits == 0);
+  SDB_ASSERT(begin <= first && first - begin < kBits);
+  SDB_ASSERT(last >= first);
   auto* const base = dst + (begin >> BitsetStorage::kWordShift);
-  const auto stop = static_cast<uint32_t>((last >> BitsetStorage::kWordShift) -
-                                          (begin >> BitsetStorage::kWordShift));
+  const auto stop =
+    static_cast<uint32_t>((last - begin) >> BitsetStorage::kWordShift);
   const auto top = last & (kBits - 1);
   const uint64_t above =
     top == kBits - 1 ? uint64_t{0} : (~uint64_t{0} << (top + 1));
-  uint64_t keep = (uint64_t{1} << shift) - 1;
-  uint64_t carry = 0;
+  uint64_t keep = (uint64_t{1} << (first - begin)) - 1;
   for (uint32_t i = 0; i <= stop; ++i) {
-    const auto word = i < words ? src[i] : uint64_t{0};
-    uint64_t mask;
-    if (shift == 0) {
-      mask = word;
-    } else {
-      mask = (word << shift) | carry;
-      carry = word >> (kBits - shift);
-    }
+    uint64_t mask = i < words ? src[i] : uint64_t{0};
     mask |= keep;
     keep = 0;
     if (i == stop) {

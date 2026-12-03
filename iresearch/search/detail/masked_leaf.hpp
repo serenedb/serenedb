@@ -145,22 +145,24 @@ class MaskedLeaf {
 
   IRS_NO_INLINE doc_id_t FindMasked(doc_id_t base, doc_id_t target) noexcept {
     const auto first = base + 1;
-    const auto bit = std::max(target, first) - first;
     if (_kind == Kind::Run) {
+      const auto bit = std::max(target, first) - first;
       _index = kBlock - _len + bit;
       return first + bit;
     }
+    const auto origin = block_codec::BitsetBase(base);
+    const auto bit = static_cast<uint32_t>(std::max(target, first) - origin);
     auto w = bit / kBits;
     const uint64_t word = _bitset[w];
     const auto shift = bit % kBits;
     _index = _ranks[w] + static_cast<uint32_t>(
                            std::popcount(word & ((uint64_t{1} << shift) - 1)));
     if (const auto rest = word >> shift; rest != 0) [[likely]] {
-      return first + bit + static_cast<uint32_t>(std::countr_zero(rest));
+      return origin + bit + static_cast<uint32_t>(std::countr_zero(rest));
     }
     while (++w != _words) {
       if (const uint64_t next = _bitset[w]; next != 0) {
-        return static_cast<doc_id_t>(first + w * kBits +
+        return static_cast<doc_id_t>(origin + w * kBits +
                                      std::countr_zero(next));
       }
     }

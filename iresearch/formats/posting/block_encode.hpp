@@ -366,7 +366,7 @@ uint32_t WriteBitset(const doc_id_t* docs, uint32_t len, doc_id_t prev,
     absl::little_endian::Store64(bits + w * sizeof(uint64_t), low);
     absl::little_endian::Store64(bits + (w + 1) * sizeof(uint64_t), high);
   };
-  const doc_id_t base = prev + 1;
+  const doc_id_t base = BitsetBase(prev);
   uint32_t i = 0;
   for (; i + kLanes <= len; i += kLanes) {
     U32x8 v;
@@ -397,9 +397,10 @@ uint32_t WriteBitset(const doc_id_t* docs, uint32_t len, doc_id_t prev,
 inline IRS_FORCE_INLINE uint32_t BitsetWords(const doc_id_t* docs, uint32_t len,
                                              doc_id_t prev,
                                              uint32_t plan_size) noexcept {
-  const auto range = static_cast<uint64_t>(docs[len - 1] - prev);
   const uint64_t words =
-    (range + BitsRequired<uint64_t>() - 1) / BitsRequired<uint64_t>();
+    static_cast<uint64_t>(docs[len - 1] - BitsetBase(prev)) /
+      BitsRequired<uint64_t>() +
+    1;
   if (words <= kMaxBitsetWords &&
       1 + words * sizeof(uint64_t) <= uint64_t{plan_size} * kBitsetGrowth) {
     return static_cast<uint32_t>(words);

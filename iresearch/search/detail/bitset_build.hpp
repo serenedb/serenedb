@@ -73,6 +73,11 @@ inline bool ProbeBeatsFold(doc_id_t rarest, doc_id_t densest,
            FoldRead(densest, docs_count, words);
 }
 
+inline uint64_t BitsetOrigin(uint64_t prev) noexcept {
+  return static_cast<uint64_t>(
+    block_codec::BitsetBase(static_cast<doc_id_t>(prev)));
+}
+
 template<typename Term>
 bool AppliedInPlace(std::span<const Term> clause,
                     doc_id_t docs_count) noexcept {
@@ -94,7 +99,7 @@ struct OrBits {
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t) noexcept {
-    OrBlock(words, prev + 1, src, n);
+    OrBlock(words, BitsetOrigin(prev), src, n);
   }
 
   IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
@@ -118,7 +123,7 @@ struct ClearBits {
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
                                const UnalignedWord* IRS_RESTRICT src,
                                uint32_t n, uint64_t) noexcept {
-    ClearBlock(words, prev + 1, src, n);
+    ClearBlock(words, BitsetOrigin(prev), src, n);
   }
 
   IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
@@ -181,7 +186,7 @@ struct RetainBits {
     const auto first = prev + 1;
     Reach(first);
     words[at] &= keep | (~uint64_t{0} << (first % kBits));
-    RetainBlock(words, first, src, n, max);
+    RetainBlock(words, BitsetOrigin(prev), first, src, n, max);
     at = static_cast<uint32_t>(max / kBits);
     keep = (uint64_t{2} << (max % kBits)) - 1;
   }

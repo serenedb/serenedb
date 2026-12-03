@@ -87,6 +87,10 @@ constexpr uint32_t TokenBitsetWords(uint32_t token) noexcept {
   return token - Code(DeltaEncoding::BitsetWords) + 1;
 }
 
+constexpr doc_id_t BitsetBase(doc_id_t prev) noexcept {
+  return (prev + 1) & ~static_cast<doc_id_t>(BitsRequired<uint64_t>() - 1);
+}
+
 struct BitsetView {
   const byte_type* bits;
   uint32_t words;
@@ -319,9 +323,10 @@ inline IRS_FORCE_INLINE IRS_TARGET_AVX512 const byte_type* DecodeBitset16(
   const byte_type* in, uint32_t len, doc_id_t prev, doc_id_t* out) noexcept {
   const auto [bits, words] = ParseBitset(in);
   auto* p = out;
+  const auto base = BitsetBase(prev);
   for (uint32_t w = 0; w != words; ++w) {
     p = MaterializeWord16(
-      prev + 1 + w * BitsRequired<uint64_t>(),
+      base + w * BitsRequired<uint64_t>(),
       absl::little_endian::Load64(bits + w * sizeof(uint64_t)), p);
   }
   SDB_ASSERT(p == out + len);
@@ -370,17 +375,16 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 const byte_type* DecodeBitsetWords64(
   const auto [bits, words] = ParseBitset(in);
   auto* p = out;
   const auto* const end = out + len + kOutSlack;
+  const auto base = BitsetBase(prev);
   uint32_t w = 0;
   const auto word = [&] IRS_FORCE_INLINE {
     return absl::little_endian::Load64(bits + w * sizeof(uint64_t));
   };
   for (; w != words && end - p >= 16 * G; ++w) {
-    p =
-      MaterializeWord64<G>(prev + 1 + w * BitsRequired<uint64_t>(), word(), p);
+    p = MaterializeWord64<G>(base + w * BitsRequired<uint64_t>(), word(), p);
   }
   for (; w != words; ++w) {
-    p =
-      MaterializeWord64<1>(prev + 1 + w * BitsRequired<uint64_t>(), word(), p);
+    p = MaterializeWord64<1>(base + w * BitsRequired<uint64_t>(), word(), p);
   }
   SDB_ASSERT(p == out + len);
   return bits + words * sizeof(uint64_t);
@@ -439,9 +443,10 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
   } else if constexpr (IsTokenBitset(Token)) {
     const auto [bits, words] = ParseBitset(in);
     auto* p = out;
+    const auto base = BitsetBase(prev);
     for (uint32_t w = 0; w != words; ++w) {
       p = MaterializeBits(
-        prev + 1 + w * BitsRequired<uint64_t>(),
+        base + w * BitsRequired<uint64_t>(),
         absl::little_endian::Load64(bits + w * sizeof(uint64_t)), p);
     }
     SDB_ASSERT(p == out + len);

@@ -35,6 +35,8 @@ using irs::detail::MaskedLeaf;
 constexpr uint32_t kBlock = MaskedLeaf::kBlock;
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 constexpr doc_id_t kPrev = 1000;
+constexpr uint32_t kLead = kPrev + 1 - irs::block_codec::BitsetBase(kPrev);
+static_assert(kLead != 0);
 constexpr doc_id_t kPacked[kBlock]{};
 
 struct BitsetLeaf {
@@ -48,9 +50,12 @@ struct BitsetLeaf {
   }
 };
 
+bool Fits(uint32_t words, uint32_t len) { return len + kLead <= words * kBits; }
+
 BitsetLeaf MakeBitsetLeaf(uint32_t words, uint32_t len, std::mt19937& rng) {
   const auto span = std::uniform_int_distribution<uint32_t>{
-    std::max((words - 1) * kBits + 1, len), words * kBits}(rng);
+    std::max((words - 1) * kBits + 1, len + kLead) - kLead,
+    words * kBits - kLead}(rng);
   std::vector<uint32_t> offsets(span - 1);
   std::iota(offsets.begin(), offsets.end(), 0);
   std::shuffle(offsets.begin(), offsets.end(), rng);
@@ -60,7 +65,8 @@ BitsetLeaf MakeBitsetLeaf(uint32_t words, uint32_t len, std::mt19937& rng) {
   BitsetLeaf leaf{.words = std::vector<uint64_t>(words)};
   for (const auto offset : offsets) {
     leaf.docs.push_back(kPrev + 1 + offset);
-    leaf.words[offset / kBits] |= uint64_t{1} << (offset % kBits);
+    const auto bit = kLead + offset;
+    leaf.words[bit / kBits] |= uint64_t{1} << (bit % kBits);
   }
   return leaf;
 }
@@ -84,7 +90,7 @@ TEST(masked_leaf_test, bitset_leaves_find_every_target) {
   for (uint32_t words = 1; words <= irs::block_codec::kMaxBitsetWords;
        ++words) {
     for (const uint32_t len : {1U, 2U, 31U, 64U, 100U, kBlock}) {
-      if (len > words * kBits) {
+      if (!Fits(words, len)) {
         continue;
       }
       const auto bitset = MakeBitsetLeaf(words, len, rng);
@@ -120,7 +126,7 @@ TEST(masked_leaf_test, bitset_leaves_match_batches) {
   MaskedLeaf leaf;
   for (uint32_t words = 1; words <= irs::block_codec::kMaxBitsetWords;
        ++words) {
-    const auto len = std::min(kBlock, words * kBits / 2);
+    const auto len = std::min(kBlock, (words * kBits - kLead) / 2);
     const auto bitset = MakeBitsetLeaf(words, len, rng);
     const auto fill = bitset.Fill();
     std::vector<doc_id_t> targets(fill.max - kPrev);

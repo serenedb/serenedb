@@ -501,6 +501,16 @@ struct CopyFailure {
 };
 
 class CopyErrors {
+ private:
+  auto Raise() const {
+    return [this](const CopyFailure& failure, duckdb::idx_t line) {
+      if (!failure.row) {
+        std::rethrow_exception(failure.error.error);
+      }
+      formats::ThrowCopyRowError(_target, failure.error, line);
+    };
+  }
+
  public:
   explicit CopyErrors(const pg::CopyInTarget& target) : _target{target} {}
 
@@ -519,15 +529,6 @@ class CopyErrors {
   bool Failed() const { return _errors.Failed(); }
 
  private:
-  auto Raise() const {
-    return [this](const CopyFailure& failure, duckdb::idx_t line) {
-      if (!failure.row) {
-        std::rethrow_exception(failure.error.error);
-      }
-      formats::ThrowCopyRowError(_target, failure.error, line);
-    };
-  }
-
   const pg::CopyInTarget& _target;
   duckdb::RangeErrors<CopyFailure> _errors;
 };

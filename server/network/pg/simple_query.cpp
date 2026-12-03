@@ -59,10 +59,7 @@ bool SimpleQuery::Next(Step& step) {
       step = {.tag = command};
       return true;
     }
-    _tag = _peel.size() == 1 &&
-               _peel.front()->type == duckdb::StatementType::SELECT_STATEMENT
-             ? sdb::pg::BuildCommandTag(*_peel.front(), _context)
-             : command;
+    _tag = sdb::pg::ExpandedCommandTag(command, _peel, _context);
     _implicit = _implicit || _peel.size() > 1;
   }
   auto& statement = _peel[_peeled++];

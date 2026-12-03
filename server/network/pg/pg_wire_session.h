@@ -434,9 +434,6 @@ class PgWireSession
   // roll back inline; explicit -> invalidate so the next statement surfaces
   // 25P02), returning the discard mode the command loop must enter.
   PostError FunnelError(const std::exception& exception, char type);
-  void WriteCommandTag(const duckdb::PreparedStatement& prepared,
-                       duckdb::QueryResult& result,
-                       duckdb::StatementReturnType return_type);
   void WriteCommandTag(const sdb::pg::CommandTag& tag,
                        duckdb::QueryResult& result,
                        duckdb::StatementReturnType return_type);

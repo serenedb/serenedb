@@ -72,6 +72,12 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 // KiB).
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
+inline constexpr sdb::pg::CommandTag kCopyTag{
+  .tag = "COPY",
+  .effective_type = duckdb::StatementType::COPY_STATEMENT,
+  .rowcount = true,
+};
+
 inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
                              uint16_t id, duckdb::LogicalType& type) {
   return prepared.TryGetParameterType(absl::AlphaNum(id + 1).Piece(), type) &&
@@ -887,7 +893,7 @@ void PgWireSession<Kind>::CommitAndReportReady() {
 // writes the tag.
 template<SocketKind Kind>
 void PgWireSession<Kind>::WriteCommandTag(
-  const duckdb::PreparedStatement& prepared, duckdb::QueryResult& result,
+  const sdb::pg::CommandTag& tag, duckdb::QueryResult& result,
   duckdb::StatementReturnType return_type) {
   uint64_t rows = 0;
   if (return_type == duckdb::StatementReturnType::CHANGED_ROWS) {
@@ -896,7 +902,7 @@ void PgWireSession<Kind>::WriteCommandTag(
       rows = static_cast<uint64_t>(chunk->GetValue(0, 0).GetValue<int64_t>());
     }
   }
-  WriteCommandComplete(this->_send, prepared, rows);
+  WriteCommandComplete(this->_send, tag, rows);
 }
 
 // Capture the client's peer IP once, before auth. Unix sockets and capture
@@ -910,20 +916,6 @@ void PgWireSession<Kind>::CapturePeerAddress() {
       _peer_addr = *address;
     }
   }
-}
-
-template<SocketKind Kind>
-void PgWireSession<Kind>::WriteCommandTag(
-  const sdb::pg::CommandTag& tag, duckdb::QueryResult& result,
-  duckdb::StatementReturnType return_type) {
-  uint64_t rows = 0;
-  if (return_type == duckdb::StatementReturnType::CHANGED_ROWS) {
-    auto chunk = result.FetchRaw();
-    if (chunk && chunk->size() > 0) {
-      rows = static_cast<uint64_t>(chunk->GetValue(0, 0).GetValue<int64_t>());
-    }
-  }
-  WriteCommandComplete(this->_send, tag, rows);
 }
 
 template<SocketKind Kind>
@@ -1490,7 +1482,6 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   std::exception_ptr error;
   duckdb::unique_ptr<duckdb::QueryResult> result;
   duckdb::StatementReturnType return_type{};
-  const auto tag = sdb::pg::BuildCommandTag(*statement, *_conn->context);
   try {
     // COPY prepare now is defer to execution.
     auto wire = MakeWireContext({});
@@ -1515,7 +1506,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   if (error) {
     std::rethrow_exception(error);
   }
-  WriteCommandTag(tag, *result, return_type);
+  WriteCommandTag(kCopyTag, *result, return_type);
   co_return {};
 }
 
@@ -1581,10 +1572,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
     WriteCopyBinaryFooter(this->_send, wire->copy_binary_header);
   }
   WriteCopyDone(this->_send);
-  WriteCommandComplete(
-    this->_send,
-    sdb::pg::CommandTag{"COPY", duckdb::StatementType::COPY_STATEMENT, true},
-    wire->rows.load(std::memory_order_relaxed));
+  WriteCommandComplete(this->_send, kCopyTag,
+                       wire->rows.load(std::memory_order_relaxed));
   co_return {};
 }
 
@@ -1609,7 +1598,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   ClosingPending pending;
   auto result = co_await DriveToResult(*prepared, params, pending, nullptr);
   WriteCopyDone(this->_send);
-  WriteCommandTag(*prepared, *result,
+  WriteCommandTag(kCopyTag, *result,
                   prepared->GetStatementProperties().return_type);
   co_return {};
 }
@@ -1907,10 +1896,12 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     slot = &_proto.statements.Create(statement_name);
   }
   Statement& statement = **slot;
+  statement.SetTag(
+    sdb::pg::ExpandedCommandTag(tag, extracted, *_conn->context));
   if (extracted.empty()) {
     RegisterUnprepared(statement, statement_name, query, extracted);
     if (written) {
-      statement.SetCompound({}, tag);
+      statement.SetCompound({});
     } else {
       // Empty query string is legal: Execute replies EmptyQueryResponse.
       statement.MakeEmpty();
@@ -1946,10 +1937,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     }
     extracted.erase(extracted.begin());
   }
-  if (extracted.size() == 1 &&
-      (extracted[0]->type == duckdb::StatementType::SELECT_STATEMENT ||
-       sdb::pg::BuildCommandTag(*extracted[0], *_conn->context).tag ==
-         tag.tag)) {
+  if (extracted.size() == 1) {
     // The temp-DDL scaffolding above ran full query lifecycles whose statement
     // end released the Parse-time snapshot.
     _connection_ctx->RefreshCatalogEpoch();
@@ -1993,7 +1981,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     // column ... not found". They are prepared and run in sequence at Execute,
     // inside the session's implicit block (ExecuteCompound).
     RegisterUnprepared(statement, statement_name, query, extracted);
-    statement.SetCompound(std::move(extracted), tag);
+    statement.SetCompound(std::move(extracted));
   }
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
 }
@@ -2091,7 +2079,8 @@ void PgWireSession<Kind>::RevalidatePlan(Statement& stmt) {
   // A statement left without a plan by a re-plan that failed re-binds even
   // when the view came back (a rolled-back DROP restores the view the plan was
   // bound against, but not the plan itself).
-  if (stmt.Plan() && stmt.BindEpoch() == epoch) {
+  if (stmt.Plan() && stmt.BindEpoch() == epoch &&
+      !stmt.Plan()->GetStatementProperties().executes_prepared_statement) {
     return;
   }
   const auto& source = stmt.Source();
@@ -2154,6 +2143,8 @@ StatementPtr& PgWireSession<Kind>::FindStatement(std::string_view name) {
     prepared->GetErrorObject().Throw();
   }
   auto& slot = _proto.statements.Create(name);
+  slot->SetTag(
+    sdb::pg::BuildCommandTag(*entry->plan->unbound_statement, *_conn->context));
   slot->SetPrepared(std::move(prepared), bind_epoch);
   slot->SetTypeHints(std::move(hints));
   slot->SetEntry(entry);
@@ -2458,7 +2449,7 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
         portal.stmt->CountExecution(true);
         if (portal.stmt->GetCompound().empty()) {
           portal.exec.state = PortalState::Done;
-          WriteCommandComplete(this->_send, portal.stmt->CompoundTag(), 0);
+          WriteCommandComplete(this->_send, portal.stmt->Tag(), 0);
           co_return {};
         }
         co_await ExecuteCompound(portal);
@@ -2511,6 +2502,12 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
   auto& exec = portal.exec;
   auto& prepared = *portal.plan;
   const auto return_type = prepared.GetStatementProperties().return_type;
+  const auto* execute =
+    prepared.GetStatementType() == duckdb::StatementType::EXECUTE_STATEMENT
+      ? portal.stmt->Unbound()
+      : nullptr;
+  const auto tag = execute ? sdb::pg::BuildCommandTag(*execute, *_conn->context)
+                           : portal.stmt->Tag();
 
   // An Execute defers its commit to the Sync: the first one after a Sync opens
   // the implicit block (postgres exec_execute_message defers all regular stmts,
@@ -2542,10 +2539,8 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
           sdb::pg::CommandTag{"ROLLBACK",
                               duckdb::StatementType::TRANSACTION_STATEMENT},
           *result, return_type);
-      } else if (portal.stmt->GetKind() == Statement::Kind::Compound) {
-        WriteCommandTag(portal.stmt->CompoundTag(), *result, return_type);
       } else {
-        WriteCommandTag(prepared, *result, return_type);
+        WriteCommandTag(tag, *result, return_type);
       }
       exec.state = PortalState::Done;
       if (const auto* unbound = portal.stmt->Unbound();
@@ -2567,7 +2562,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
       co_await DriveToResult(prepared, portal.bind_info.param_values,
                              exec.pending, wire);
       exec.state = PortalState::Exhausted;
-      WriteCommandComplete(this->_send, prepared,
+      WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
       co_return {};
     }
@@ -2593,7 +2588,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
   // Re-Execute of a portal already drained by a previous Execute: don't fetch
   // -- just complete with 0 rows (postgres's atEnd path).
   if (exec.state == PortalState::Exhausted) {
-    WriteCommandComplete(this->_send, prepared, 0);
+    WriteCommandComplete(this->_send, tag, 0);
     co_return {};
   }
 
@@ -2612,7 +2607,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
   ThrowIfDriveFailed(*exec.pending, status);
   FinishDrive(exec.pending);
   exec.state = PortalState::Exhausted;
-  WriteCommandComplete(this->_send, prepared,
+  WriteCommandComplete(this->_send, tag,
                        wire.rows.load(std::memory_order_relaxed) - rows_before);
   co_return {};
 }

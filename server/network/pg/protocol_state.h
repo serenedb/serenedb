@@ -104,6 +104,9 @@ class Statement {
   Kind GetKind() const { return _kind; }
   bool Bound() const { return _kind != Kind::Unbound; }
 
+  void SetTag(sdb::pg::CommandTag tag) { _tag = tag; }
+  const sdb::pg::CommandTag& Tag() const { return _tag; }
+
   void MakeEmpty() { _kind = Kind::Empty; }
   void SetCopy(duckdb::unique_ptr<duckdb::SQLStatement> copy) {
     _statements.clear();
@@ -231,14 +234,10 @@ class Statement {
   // tag, not the last sub-statement's. (A PIVOT's leading temp DDL is run +
   // stripped at Parse, so a PIVOT reduces to a plain Prepared.)
   void SetCompound(
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body,
-    sdb::pg::CommandTag tag) {
+    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body) {
     _statements = std::move(body);
-    _tag = tag;
     _kind = Kind::Compound;
   }
-
-  const sdb::pg::CommandTag& CompoundTag() const { return _tag; }
 
   // The unprepared expanded body, prepared statement-by-statement at each
   // Execute.

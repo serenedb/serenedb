@@ -58,6 +58,8 @@ class Lazy {
   };
 };
 
+namespace detail {
+
 template<typename P>
 class LazyPointer {
  public:
@@ -74,8 +76,11 @@ class LazyPointer {
   mutable P _value;
 };
 
+}  // namespace detail
+
 template<typename T>
-class Lazy<std::shared_ptr<T>> : public LazyPointer<std::shared_ptr<T>> {
+class Lazy<std::shared_ptr<T>>
+  : public detail::LazyPointer<std::shared_ptr<T>> {
  public:
   std::shared_ptr<T> TryGet() const noexcept {
     return this->Done() ? this->_value : nullptr;
@@ -83,7 +88,8 @@ class Lazy<std::shared_ptr<T>> : public LazyPointer<std::shared_ptr<T>> {
 };
 
 template<typename T, typename D>
-class Lazy<std::unique_ptr<T, D>> : public LazyPointer<std::unique_ptr<T, D>> {
+class Lazy<std::unique_ptr<T, D>>
+  : public detail::LazyPointer<std::unique_ptr<T, D>> {
  public:
   T* TryGet() const noexcept {
     return this->Done() ? this->_value.get() : nullptr;

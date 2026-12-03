@@ -1472,6 +1472,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
       copy_columns = table->GetColumns().LogicalColumnCount();
     }
   }
+  CheckCopyColumns(copy_columns);
   sdb::pg::CopyInBatches batches;
   _connection_ctx->SetSideChannel(&batches);
   _feeder_done.store(false, std::memory_order_relaxed);

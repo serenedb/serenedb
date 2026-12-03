@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -418,6 +419,30 @@ def test_copy_to_stdout_of_more_columns_than_libpq_reads_fails_first(
             for chunk in cp:
                 out += bytes(chunk)
         assert out == b"\t".join([b"1"] * 14996) + b"\n"
+
+
+def test_copy_from_stdin_of_more_columns_than_libpq_reads_fails_first(
+        conn: psycopg.Connection, table_name: str) -> None:
+    columns = [f"c{i}" for i in range(14997)]
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TABLE public."{table_name}"'
+                    f'({", ".join(f"{c} INT" for c in columns)})')
+    try:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.errors.ProgramLimitExceeded,
+                               match=r"maximum allowed number of columns \(14996\)"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN'):
+                    pass
+            time.sleep(0.5)
+            cur.execute("SELECT 42")
+            assert cur.fetchone() == (42,)
+            with cur.copy(f'COPY public."{table_name}" '
+                          f'({", ".join(columns[:14996])}) FROM STDIN') as cp:
+                cp.write(b"\t".join([b"1"] * 14996) + b"\n")
+            cur.execute(f'SELECT c0, c14995, c14996 FROM public."{table_name}"')
+            assert cur.fetchall() == [(1, 1, None)]
+    finally:
+        _drop(conn, table_name)
 
 
 def test_copy_does_not_corrupt_session(conn: psycopg.Connection,

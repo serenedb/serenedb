@@ -72,7 +72,7 @@ void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
 
 void WriteCopyResponse(message::Buffer& out, char type, bool binary,
                        size_t columns) {
-  sdb::pg::CheckColumnCount(columns, kMaxCopyColumns);
+  CheckCopyColumns(columns);
   message::Writer w{out};
   const auto code = static_cast<int16_t>(binary ? 1 : 0);
   const auto formats_bytes = columns * kInt16;
@@ -92,6 +92,10 @@ void WriteCopyResponse(message::Buffer& out, char type, bool binary,
 }
 
 }  // namespace
+
+void CheckCopyColumns(size_t columns) {
+  sdb::pg::CheckColumnCount(columns, kMaxCopyColumns);
+}
 
 void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
                     std::span<const sdb::pg::SerializationFunction> serializers,

@@ -2093,26 +2093,34 @@ void LeafCursor::Patch(uint64_t begin, std::span<uint64_t> out) const {
     return;
   }
   const auto end = begin + out.size();
-  const auto local = [&](uint64_t k) {
-    return ReadBits(_patch_bits, _patch_locals + k * kLocalBits, kLocalBits);
-  };
-  for (auto m = begin / kMiniblock; m * kMiniblock < end; ++m) {
-    const auto first = m * kMiniblock;
-    auto lo = _patch_starts[m];
-    const auto hi = _patch_starts[m + 1];
-    if (begin > first) {
-      lo = PatchBound(lo, hi, begin - first);
-    }
-    for (auto k = lo; k < hi; ++k) {
-      const auto row = first + local(k);
-      if (row >= end) {
-        break;
+  const auto apply = [&]<bool kWide>() {
+    for (auto m = begin / kMiniblock; m * kMiniblock < end; ++m) {
+      const auto first = m * kMiniblock;
+      auto lo = _patch_starts[m];
+      const auto hi = _patch_starts[m + 1];
+      if (begin > first) {
+        lo = PatchBound(lo, hi, begin - first);
       }
-      out[row - begin] +=
-        ReadBits(_patch_bits, _patch_highs + k * _patch_high_width,
-                 _patch_high_width)
-        << _patch_width;
+      const bool partial = first + kMiniblock > end;
+      auto local_bit = _patch_locals + lo * kLocalBits;
+      auto high_bit = _patch_highs + lo * _patch_high_width;
+      for (auto k = lo; k < hi; ++k) {
+        const auto local = ReadBits<false>(_patch_bits, local_bit, kLocalBits);
+        if (partial && first + local >= end) {
+          break;
+        }
+        out[first + local - begin] +=
+          ReadBits<kWide>(_patch_bits, high_bit, _patch_high_width)
+          << _patch_width;
+        local_bit += kLocalBits;
+        high_bit += _patch_high_width;
+      }
     }
+  };
+  if (_patch_high_width <= kNarrowBits) {
+    apply.template operator()<false>();
+  } else {
+    apply.template operator()<true>();
   }
 }
 

@@ -158,6 +158,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind) {
+  SDB_ASSERT(out.Position() != 0);
   tracker.Closed(kind, out.Position());
   return CloseOutput(out);
 }
@@ -172,6 +173,18 @@ duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
   auto file = CloseOutput(*_out, *_tracker, _kind);
   _out.reset();
   return file;
+}
+
+void LazyOutput::Reset() noexcept {
+  _out.reset();
+  write_offset = 0;
+}
+
+void LazyOutput::Overflow(duckdb::const_data_ptr_t buffer,
+                          duckdb::idx_t write_size) {
+  auto& out = Get();
+  out.WriteData(buffer, write_size);
+  write_offset = out.Position();
 }
 
 }  // namespace irs::format_utils

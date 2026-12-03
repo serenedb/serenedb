@@ -335,12 +335,11 @@ void FieldWriter::WriteBlock(uint64_t size) {
   if (pages != 1) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
-  if (_copy_open) {
+  if (!_copies.empty() && _copies.back().block == _blocks) {
     duckdb::MemoryStream block{duckdb::NextPowerOfTwo(size)};
     _encoder.Serialize(block, _records);
     out.WriteData(block.GetData(), block.GetPosition());
-    _copies.push_back({.block = _blocks, .bytes = format_utils::Bytes(block)});
-    _copy_open = false;
+    _copies.back().bytes = format_utils::Bytes(block);
   } else {
     _encoder.Serialize(out, _records);
   }
@@ -411,7 +410,9 @@ void FieldWriter::EndKeyed(FieldHead& head) {
   head.last_block = _blocks;
   head.last_entry = last;
   if (_first_block == _blocks) {
-    _copy_open = true;
+    if (_copies.empty() || _copies.back().block != _blocks) {
+      _copies.push_back({.block = _blocks});
+    }
   } else {
     FeedIndex();
     if (_index.Gated()) {
@@ -438,7 +439,6 @@ void FieldWriter::Reset() noexcept {
   _separators = {};
   _sections.clear();
   _copies.clear();
-  _copy_open = false;
   _first_page = 0;
   _blocks = 0;
   _ordinal = 0;

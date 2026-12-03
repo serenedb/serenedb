@@ -318,8 +318,10 @@ WrittenFile IndexDir::Sizes(std::string_view segment, uint8_t kind) const {
 void IndexDir::Adopt(std::string_view segment, uint8_t kind,
                      const WrittenFile& written) const {
   auto& tracker = Tracker(segment);
-  tracker.Add(kind);
-  tracker.Closed(kind, written.file);
+  if (written.file != 0) {
+    tracker.Add(kind);
+    tracker.Closed(kind, written.file);
+  }
   if (auto* meta = PartMeta(tracker, kind)) {
     *meta = written.meta;
   }

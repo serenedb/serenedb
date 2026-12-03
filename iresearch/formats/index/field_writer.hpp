@@ -109,7 +109,6 @@ class FieldWriter final : public FieldSink {
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
-  bool _copy_open = false;
   const bool _compaction;
 };
 

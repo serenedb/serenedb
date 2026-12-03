@@ -39,6 +39,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
@@ -79,11 +80,10 @@ class IndexWriter final {
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
-  void EnsureOut();
   bool Empty() const noexcept;
 
   FileTracker& _tracker;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
+  format_utils::LazyOutput _out{kIdxFile};
   IndexMeta _meta;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;

@@ -1360,6 +1360,7 @@ TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
     }
     w.Commit(0);
   }
+  EXPECT_FALSE(dir.Has(irs::FileName("seg", irs::kColFile)));
 
   irs::SegmentColumns r = irs::tests::OpenColReader(dir, "seg");
   const auto* cs = r.Column(kA);

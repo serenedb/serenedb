@@ -778,8 +778,8 @@ TEST_P(FormatTestCase, segment_file_without_a_part) {
     .kinds = irs::kColFile,
   };
   files.sizes[irs::KindIndex(irs::kColFile)] = 64;
-  const auto columns_only = irs::DeserializeSegment(
-    9, Written(dir(), files, {.columns = "columns"}));
+  const auto columns_only =
+    irs::DeserializeSegment(9, Written(dir(), files, {.columns = "columns"}));
   EXPECT_EQ(2, columns_only.files.columns);
   EXPECT_EQ(0, columns_only.files.index);
   EXPECT_EQ(irs::kColFile | irs::kSegFile, columns_only.files.kinds);
@@ -822,6 +822,20 @@ TEST_P(FormatTestCase, segment_file_damaged) {
   ASSERT_SQL_ERROR(read(std::string_view{bytes}.substr(0, 3)),
                    ERRCODE_INDEX_CORRUPTED);
   ASSERT_SQL_ERROR(read({}), ERRCODE_INDEX_CORRUPTED);
+}
+
+TEST_P(FormatTestCase, segment_file_rejects_an_empty_file) {
+  const auto bytes = Written(
+    dir(), {.id = 1, .columns = 1, .kinds = irs::kColFile}, {.columns = "c"});
+  try {
+    irs::DeserializeSegment(1, bytes);
+    ADD_FAILURE() << "read a segment file that lists an empty file";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_NE(std::string::npos, std::string_view{e.what()}.find(
+                                   "lists an empty file in its columns"))
+      << e.what();
+  }
 }
 
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {

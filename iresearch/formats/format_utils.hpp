@@ -76,7 +76,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
-class LazyOutput {
+class LazyOutput final : public duckdb::WriteStream {
  public:
   explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
 
@@ -96,8 +96,11 @@ class LazyOutput {
   }
 
   duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Reset() noexcept;
 
  private:
+  void Overflow(duckdb::const_data_ptr_t buffer,
+                duckdb::idx_t write_size) final;
   void Open();
 
   uint8_t _kind;

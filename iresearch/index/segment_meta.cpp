@@ -121,7 +121,11 @@ void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
         if (rest == 0) {
           SizesMismatch(files.id, tag);
         }
-        files.sizes[NextKind(rest)] = list.ReadElement<uint64_t>();
+        const auto size = list.ReadElement<uint64_t>();
+        if (size == 0) {
+          Corrupted(files.id, absl::StrCat("lists an empty file in its ", tag));
+        }
+        files.sizes[NextKind(rest)] = size;
       });
     if (rest != 0) {
       SizesMismatch(files.id, tag);

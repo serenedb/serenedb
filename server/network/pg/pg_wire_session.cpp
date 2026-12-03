@@ -2098,6 +2098,9 @@ void PgWireSession<Kind>::RevalidatePlan(Statement& stmt) {
     prepared->GetErrorObject().Throw();
   }
   stmt.SetPrepared(std::move(prepared), epoch);
+  if (stmt.Plan()->GetStatementProperties().executes_prepared_statement) {
+    stmt.SetTag(sdb::pg::BuildCommandTag(*source, *_conn->context));
+  }
 }
 
 template<SocketKind Kind>
@@ -2501,12 +2504,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
   auto& exec = portal.exec;
   auto& prepared = *portal.plan;
   const auto return_type = prepared.GetStatementProperties().return_type;
-  const auto* execute =
-    prepared.GetStatementType() == duckdb::StatementType::EXECUTE_STATEMENT
-      ? portal.stmt->Unbound()
-      : nullptr;
-  const auto tag = execute ? sdb::pg::BuildCommandTag(*execute, *_conn->context)
-                           : portal.stmt->Tag();
+  const auto tag = portal.stmt->Tag();
 
   // An Execute defers its commit to the Sync: the first one after a Sync opens
   // the implicit block (postgres exec_execute_message defers all regular stmts,
@@ -2624,7 +2622,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // DDL -> catalog refresh lets the backfill bind the new column); a leading
   // user BEGIN already owns the block, so Arm() is a no-op. The last
   // sub-statement is prepared here too (catalog now final) and installed for
-  // ExecutePrepared, which emits the command's one CommandComplete.
+  // ExecutePrepared, which emits the one CommandComplete.
   _txn_state->Arm();
   const auto& body = portal.stmt->GetCompound();
   duckdb::vector<duckdb::Value> no_params;

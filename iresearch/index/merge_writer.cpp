@@ -56,8 +56,8 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/misc.hpp"
@@ -68,8 +68,6 @@
 
 namespace irs {
 namespace {
-
-using DocIdMapT = TrackedVector<doc_id_t>;
 
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
@@ -567,9 +565,14 @@ uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
   return count;
 }
 
-doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SegmentView& reader,
-                       doc_id_t next_id) {
-  doc_id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
+doc_id_t ComputeDocIds(std::span<doc_id_t>& doc_id_map,
+                       const SegmentView& reader, doc_id_t next_id,
+                       MemoryArena& arena) {
+  const size_t size = reader.Docs() + doc_limits::min();
+  if (doc_id_map.size() != size) {
+    doc_id_map = {arena.Allocate<doc_id_t>(size), size};
+    absl::c_fill(doc_id_map, doc_limits::eof());
+  }
   auto mask = MakeGenericDocsMask(reader);
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
   const auto end = LiveEnd(reader);
@@ -757,7 +760,7 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
 }
 
 bool ComputeDocMappingsAndFieldMeta(std::span<MergeWriter::ReaderCtx> readers,
-                                    doc_id_t& docs,
+                                    MemoryArena& arena, doc_id_t& docs,
                                     FieldMetaMapT& field_meta_map,
                                     CompoundFieldIterator& fields_itr,
                                     IndexFeatures& index_features,
@@ -775,7 +778,7 @@ bool ComputeDocMappingsAndFieldMeta(std::span<MergeWriter::ReaderCtx> readers,
     if (reader.LiveDocs() == docs_count) {
       base_id += static_cast<doc_id_t>(docs_count);
     } else {
-      base_id = ComputeDocIds(reader_ctx.remap.id_map, reader, base_id);
+      base_id = ComputeDocIds(reader_ctx.remap.id_map, reader, base_id, arena);
     }
     if (!doc_limits::valid(base_id)) {
       return false;
@@ -811,15 +814,19 @@ MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
                          TrackedAllocator<> alloc)
   : _directory{std::move(directory)},
     _alloc{alloc},
-    _readers{alloc},
+    _arena{alloc},
     _scorer{options.scorer},
     _field_options{options.field_options} {}
 
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
-  _readers.reserve(_readers.size() + sources.size());
-  for (const auto& source : sources) {
-    _readers.emplace_back(source, _alloc);
+  const auto size = _readers.size();
+  auto* readers = static_cast<ReaderCtx*>(_arena.Reallocate(
+    _readers.data(), _readers.size_bytes(),
+    (size + sources.size()) * sizeof(ReaderCtx), alignof(ReaderCtx)));
+  for (size_t i = 0; i != sources.size(); ++i) {
+    std::construct_at(readers + size + i, ReaderCtx{.reader = &sources[i]});
   }
+  _readers = {readers, size + sources.size()};
 }
 
 WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
@@ -844,7 +851,7 @@ WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _arena, docs, field_meta_map,
                                       fields_itr, index_features,
                                       _field_options) ||
       !progress_callback()) {
@@ -917,7 +924,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
                                    _field_options, _alloc};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
+  if (!ComputeDocMappingsAndFieldMeta(_readers, _arena, docs, field_meta_map,
                                       fields_itr, index_features,
                                       _field_options) ||
       docs == 0) {
@@ -930,8 +937,8 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
     MergeNorms(norms_writer, sources, field_meta_map, _field_options, _alloc);
   auto norms = norms_writer.Commit(docs);
   auto columns = std::make_shared<const SegmentColumns>(
-    _directory->Db(), [&](TrackedAllocator<> alloc) {
-      return ConcatInMemory(_directory->Db(), sources, _field_options, alloc);
+    _directory->Db(), [&](MemoryArena& arena) {
+      return ConcatInMemory(_directory->Db(), sources, _field_options, arena);
     });
   auto index = std::make_shared<SegmentIndex>();
   PieceFieldWriter field_writer{*index, /*compaction=*/true, _alloc};

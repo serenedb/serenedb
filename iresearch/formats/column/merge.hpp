@@ -30,7 +30,7 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 
@@ -49,8 +49,8 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
                const IndexFieldOptions* field_options,
                absl::FunctionRef<bool()> progress);
 
-std::vector<TrackedUniquePtr<ColumnReader>> ConcatInMemory(
+std::span<const ColumnReader* const> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options, TrackedAllocator<> alloc);
+  const IndexFieldOptions* field_options, MemoryArena& arena);
 
 }  // namespace irs

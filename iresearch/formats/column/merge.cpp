@@ -41,7 +41,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -49,6 +49,9 @@ namespace {
 
 class DistinctMerger {
  public:
+  explicit DistinctMerger(TrackedAllocator<> alloc)
+    : _buffers{DuckAllocator(alloc)} {}
+
   void Begin(DistinctStats mode) {
     _mode = mode;
     _distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
@@ -63,7 +66,7 @@ class DistinctMerger {
   }
 
   void MergeValues(const duckdb::Vector& values, duckdb::idx_t count) {
-    UpdateDistinct(*_distinct, _mode, values, count, _hashes);
+    UpdateDistinct(*_distinct, _mode, values, count, _hashes, _buffers);
   }
 
   duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
@@ -72,6 +75,7 @@ class DistinctMerger {
   }
 
  private:
+  duckdb::Allocator _buffers;
   DistinctStats _mode = DistinctStats::None;
   duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
@@ -231,14 +235,17 @@ std::vector<std::pair<field_id, const ColumnReader*>> OrderedColumns(
 
 }  // namespace
 
-std::vector<TrackedUniquePtr<ColumnReader>> ConcatInMemory(
+std::span<const ColumnReader* const> ConcatInMemory(
   duckdb::DatabaseInstance& db, std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options, TrackedAllocator<> alloc) {
+  const IndexFieldOptions* field_options, MemoryArena& arena) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));
-  std::vector<TrackedUniquePtr<ColumnReader>> columns;
+  const auto ordered = OrderedColumns(sources, field_options);
+  const std::span<const ColumnReader*> columns{
+    arena.Allocate<const ColumnReader*>(ordered.size()), ordered.size()};
   std::vector<HotColumnPart> parts(sources.size());
-  for (const auto& [id, first_col] : OrderedColumns(sources, field_options)) {
+  for (size_t c = 0; c != ordered.size(); ++c) {
+    const auto& [id, first_col] = ordered[c];
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
       parts[i] = {.column = s.reader->Column(id), .rows = s.alive_count};
@@ -246,8 +253,8 @@ std::vector<TrackedUniquePtr<ColumnReader>> ConcatInMemory(
     const auto distinct = field_options
                             ? field_options->GetColumnOptions(id).distinct
                             : DistinctStats::None;
-    columns.push_back(HotColumnReader::Concat(db, id, first_col->Type(),
-                                              distinct, parts, alloc));
+    columns[c] = HotColumnReader::Concat(db, id, first_col->Type(), distinct,
+                                         parts, arena);
   }
   return columns;
 }
@@ -281,7 +288,7 @@ bool MergeInto(std::span<const MergeSource> sources, ColWriter& output,
     arena.Allocate<KeptWindow>(first_window.back()), first_window.back()};
   std::uninitialized_fill(kept_cache.begin(), kept_cache.end(), KeptWindow{});
 
-  DistinctMerger distinct_merger;
+  DistinctMerger distinct_merger{alloc};
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   auto kept_for = [&](size_t si, const SegmentView& reader,
                       uint64_t pos) -> KeptWindow {

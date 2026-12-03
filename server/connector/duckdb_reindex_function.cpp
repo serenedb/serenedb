@@ -78,10 +78,10 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <span>
 
@@ -459,7 +459,7 @@ EqRows ParseEqRows(
   };
   EqRows rows{alloc};
   irs::OwnedArena arena{alloc};
-  irs::ArenaStringSet seen_null_rows{arena};
+  irs::ArenaFlatHashSet<duckdb::string_t> seen_null_rows{arena};
   std::string row_key;
   for (const auto& delete_file : delete_files) {
     const auto& file = delete_file.get();

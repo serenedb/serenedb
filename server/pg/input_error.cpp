@@ -198,11 +198,12 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
       ByteaInputError(value, failure.bytea), std::source_location::current()});
   }
   const auto decimal = type.id() == duckdb::LogicalTypeId::DECIMAL;
-  if (decimal && !IsMoney(type) && Number(trimmed)) {
+  const auto money = decimal && IsMoney(type);
+  if (decimal && !money && failure.out_of_range) {
     return DecimalOverflow(type);
   }
   const auto name = TypeName(context, type);
-  if ((decimal && Number(trimmed)) ||
+  if ((money && Number(trimmed)) ||
       (type.IsIntegral() && IntegerOutOfRange(type, trimmed, failure))) {
     return Error(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "value \"", value,
                  "\" is out of range for type ", name);

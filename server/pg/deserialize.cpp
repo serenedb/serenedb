@@ -38,6 +38,7 @@
 #include <duckdb/common/operator/add.hpp>
 #include <duckdb/common/operator/cast_operators.hpp>
 #include <duckdb/common/operator/decimal_cast_operators.hpp>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/types/bit.hpp>
 #include <duckdb/common/types/cast_helpers.hpp>
 #include <duckdb/common/types/date.hpp>
@@ -52,7 +53,6 @@
 #include <duckdb/common/vector/map_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/formats/value_parsers.hpp>
 #include <duckdb/function/cast/default_casts.hpp>
 #include <duckdb/inet/inet_ipaddress.hpp>
 #include <duckdb/main/client_context.hpp>
@@ -73,7 +73,6 @@
 #include "icu-datefunc.hpp"
 #include "icu-helpers.hpp"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/integer_text.h"
 #include "pg/types/char.h"
 #include "pg/types/geometric.h"
 #include "pg/types/inet.h"
@@ -840,39 +839,11 @@ struct NumberText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
-    static constexpr fast_float::parse_options kOptions{
-      fast_float::chars_format::general |
-      fast_float::chars_format::allow_leading_plus |
-      fast_float::chars_format::skip_white_space};
     T value;
-    if constexpr (std::is_integral_v<T>) {
-      if (!duckdb::FastInteger(data.data(), data.size(), ReadLimit(ctx, data),
-                               value)) {
-        if (const auto parsed = ParseIntegerText(data, value);
-            parsed != IntegerText::Ok) {
-          ctx.failure.out_of_range = parsed == IntegerText::Range;
-          return false;
-        }
-      }
-      sink.Fixed(value);
-      return true;
-    } else if constexpr (std::is_same_v<T, double>) {
-      if (duckdb::FastDouble(data.data(), data.size(), ReadLimit(ctx, data),
-                             value, '.')) {
-        sink.Fixed(value);
-        return true;
-      }
-    }
-    auto res = fast_float::from_chars_advanced(
-      data.data(), data.data() + data.size(), value, kOptions);
-    if (res.ec != std::errc{}) {
-      return false;
-    }
-    const auto* end = data.data() + data.size();
-    while (res.ptr != end && (*res.ptr == ' ' || *res.ptr == '\t')) {
-      ++res.ptr;
-    }
-    if (res.ptr != end) {
+    const auto parsed = duckdb::TextParse::Number<duckdb::TextForm::Postgres>(
+      data.data(), data.size(), ReadLimit(ctx, data), '.', value);
+    if (!parsed.Ok()) {
+      ctx.failure.out_of_range = parsed.failure == duckdb::TextFailure::RANGE;
       return false;
     }
     sink.Fixed(value);
@@ -1151,18 +1122,12 @@ struct DecimalText {
     const auto width = decimal.width;
     const auto scale = decimal.scale;
     Phys result;
-    bool parsed = false;
-    if constexpr (sizeof(Phys) <= sizeof(int64_t)) {
-      parsed =
-        duckdb::FastDecimal(data.data(), data.size(), ReadLimit(ctx, data),
-                            result, '.', width, scale);
-    }
-    if (!parsed) {
-      duckdb::CastParameters params(/*strict=*/true, nullptr);
-      if (!duckdb::TryCastToDecimal::Operation<duckdb::string_t, Phys>(
-            duckdb::string_t::Unsafe(data), result, params, width, scale)) {
-        return false;
-      }
+    const auto parsed =
+      duckdb::TextParse::Decimal(data.data(), data.size(), ReadLimit(ctx, data),
+                                 '.', width, scale, result);
+    if (!parsed.Ok()) {
+      ctx.failure.out_of_range = parsed.failure == duckdb::TextFailure::RANGE;
+      return false;
     }
     sink.template Decimal<Phys>(result, width, scale);
     return true;
@@ -1172,13 +1137,13 @@ struct DecimalText {
 // Types without a dedicated binary recv (scaled time/timestamp text): route
 // through DuckDB's string->type cast, which parses the column's exact
 // precision.
-template<typename T, bool kStrict = true>
+template<typename T>
 struct CastText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     T result;
     if (!duckdb::TryCast::Operation<duckdb::string_t, T>(
-          duckdb::string_t::Unsafe(data), result, kStrict)) {
+          duckdb::string_t::Unsafe(data), result, true)) {
       return false;
     }
     sink.Fixed(result);
@@ -1189,40 +1154,45 @@ struct CastText {
 struct TimeText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    duckdb::dtime_tz_t result;
-    duckdb::idx_t pos = 0;
-    bool has_offset = false;
-    if (!duckdb::Time::TryConvertTimeTZ(data.data(), data.size(), pos, result,
-                                        has_offset, /*strict=*/true)) {
+    duckdb::dtime_t result;
+    if (!duckdb::TextParse::Time<duckdb::TextForm::Postgres>(
+           data.data(), data.size(), result)
+           .Ok()) {
       return false;
     }
-    sink.Fixed(result.time());
+    sink.Fixed(result);
     return true;
   }
 };
 
 struct DateText {
   template<typename Sink>
-  static bool Decode(DeserializeContext& ctx, std::string_view data,
-                     Sink& sink) {
-    if (duckdb::date_t date; duckdb::FastDate(data.data(), data.size(), date)) {
-      sink.Fixed(date);
-      return true;
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    duckdb::date_t result;
+    if (!duckdb::TextParse::Date<duckdb::TextForm::Postgres>(
+           data.data(), data.size(), result)
+           .Ok()) {
+      return false;
     }
-    return CastText<duckdb::date_t, false>::Decode(ctx, data, sink);
+    sink.Fixed(result);
+    return true;
   }
 };
 
 struct TimestampText {
   template<typename Sink>
-  static bool Decode(DeserializeContext& ctx, std::string_view data,
-                     Sink& sink) {
-    if (duckdb::timestamp_t timestamp;
-        duckdb::FastTimestamp(data.data(), data.size(), timestamp)) {
-      sink.Fixed(timestamp);
-      return true;
+  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+    duckdb::timestamp_t result;
+    const auto failure =
+      duckdb::TextParse::Timestamp<duckdb::TextForm::Postgres>(
+        data.data(), data.size(), result)
+        .failure;
+    if (failure != duckdb::TextFailure::NONE &&
+        failure != duckdb::TextFailure::OFFSET) {
+      return false;
     }
-    return CastText<duckdb::timestamp_t>::Decode(ctx, data, sink);
+    sink.Fixed(result);
+    return true;
   }
 };
 

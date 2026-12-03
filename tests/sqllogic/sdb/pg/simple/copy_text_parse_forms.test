@@ -1,0 +1,118 @@
+control substitution on
+
+statement count 8
+COPY (SELECT unnest(['1.5', ' +2.5 ', 'Infinity', '-inf', 'NaN', '1e3', '0.1' || chr(11), '-12345678901234567.5'])) TO '${__TEST_DIR__}/ctpf_floats.txt' (FORMAT text);
+
+
+statement ok
+CREATE TABLE ctpf_double (v DOUBLE PRECISION);
+
+
+statement ok
+CREATE TABLE ctpf_real (v REAL);
+
+
+statement count 8
+COPY ctpf_double FROM '${__TEST_DIR__}/ctpf_floats.txt' (FORMAT text);
+
+
+statement count 8
+COPY ctpf_real FROM '${__TEST_DIR__}/ctpf_floats.txt' (FORMAT text);
+
+
+query
+SELECT (SELECT string_agg(v::TEXT, ',' ORDER BY rowid) FROM ctpf_double) AS d, (SELECT string_agg(v::TEXT, ',' ORDER BY rowid) FROM ctpf_real) AS r;
+----
+d	r
+1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345678901234568e+16	1.5,2.5,Infinity,-Infinity,NaN,1000,0.1,-1.2345679e+16
+
+
+statement count 1
+COPY (SELECT '1.5x') TO '${__TEST_DIR__}/ctpf_float_junk.txt' (FORMAT text);
+
+
+statement count 1
+COPY (SELECT '1_0') TO '${__TEST_DIR__}/ctpf_float_underscore.txt' (FORMAT text);
+
+
+statement error
+COPY ctpf_double FROM '${__TEST_DIR__}/ctpf_float_junk.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type double precision: "1.5x"
+
+
+statement error
+COPY ctpf_real FROM '${__TEST_DIR__}/ctpf_float_underscore.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type real: "1_0"
+
+
+statement ok
+CREATE TABLE ctpf_numeric (v NUMERIC(4, 1));
+
+
+statement count 4
+COPY (SELECT unnest(['1.25', ' -0.5 ', '1_0.5', '5e1'])) TO '${__TEST_DIR__}/ctpf_numeric.txt' (FORMAT text);
+
+
+statement count 4
+COPY ctpf_numeric FROM '${__TEST_DIR__}/ctpf_numeric.txt' (FORMAT text);
+
+
+query
+SELECT string_agg(v::TEXT, ',' ORDER BY rowid) AS v FROM ctpf_numeric;
+----
+v
+1.3,-0.5,10.5,50.0
+
+
+statement count 1
+COPY (SELECT '1__2') TO '${__TEST_DIR__}/ctpf_numeric_underscores.txt' (FORMAT text);
+
+
+statement count 1
+COPY (SELECT '1_000') TO '${__TEST_DIR__}/ctpf_numeric_overflow.txt' (FORMAT text);
+
+
+statement error
+COPY ctpf_numeric FROM '${__TEST_DIR__}/ctpf_numeric_underscores.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type numeric: "1__2"
+
+
+statement error
+COPY ctpf_numeric FROM '${__TEST_DIR__}/ctpf_numeric_overflow.txt' (FORMAT text);
+----
+db error: ERROR: numeric field overflow
+DETAIL: A field with precision 4, scale 1 must round to an absolute value less than 10^3.
+
+
+statement ok
+CREATE TABLE ctpf_times (d DATE, t TIME, ts TIMESTAMP);
+
+
+statement count 3
+COPY (SELECT * FROM (VALUES ('2024-02-29', '10:11:12.5', '2024-02-29 23:59:59.5'), (' 2024-02-29 10:00:00', '10:11:12+02', '2024-02-29T10:00:00+02'), ('infinity', '00:00', '-infinity')) t) TO '${__TEST_DIR__}/ctpf_times.txt' (FORMAT text);
+
+
+statement count 3
+COPY ctpf_times FROM '${__TEST_DIR__}/ctpf_times.txt' (FORMAT text);
+
+
+query
+SELECT d::TEXT AS d, t::TEXT AS t, ts::TEXT AS ts FROM ctpf_times ORDER BY rowid;
+----
+d	t	ts
+2024-02-29	10:11:12.5	2024-02-29 23:59:59.5
+2024-02-29	10:11:12	2024-02-29 10:00:00
+infinity	00:00:00	-infinity
+
+
+statement count 1
+COPY (SELECT '2023-02-29', '10:00', '2024-01-01 00:00') TO '${__TEST_DIR__}/ctpf_bad_date.txt' (FORMAT text);
+
+
+statement error
+COPY ctpf_times FROM '${__TEST_DIR__}/ctpf_bad_date.txt' (FORMAT text);
+----
+db error: ERROR: date/time field value out of range: "2023-02-29"

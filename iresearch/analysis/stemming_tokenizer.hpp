@@ -69,5 +69,7 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
   dict::StemCache _cache;
 };
 
+extern template class TypedTokenizer<StemmingTokenizer>;
+
 }  // namespace analysis
 }  // namespace irs

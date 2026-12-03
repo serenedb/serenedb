@@ -78,6 +78,8 @@ class SplitByNonAlphaTokenizer final
   Options _options;
 };
 
+extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
+
 }  // namespace irs::analysis
 namespace magic_enum {
 

@@ -62,4 +62,6 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
   duckdb::collation::CollationBuffer _buffer;
 };
 
+extern template class TypedTokenizer<CollationTokenizer>;
+
 }  // namespace irs::analysis

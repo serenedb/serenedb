@@ -881,6 +881,8 @@ constexpr double kSplitRow = 0.15;
 constexpr double kLocalRow = 0.35;
 constexpr double kRleRow = 0.063;
 constexpr double kRleRun = 1.30;
+constexpr size_t kRunProbe = 4;
+constexpr size_t kRunsPerRow = 16;
 constexpr double kDictRow = 0.13;
 constexpr double kLookbackRow = 0.87;
 constexpr size_t kMini = 1024;
@@ -3541,22 +3543,55 @@ bool IntReader::Direct() noexcept {
 
 void IntReader::Gather(std::span<const uint32_t> rows, std::span<int64_t> out) {
   if (static_cast<Kind>(_kind) == Kind::Rle) {
+    const bool packed = _codes.Packed() && _values.Leaf().Packed();
+    const auto density =
+      rows.empty() ? 0.0
+                   : static_cast<double>(rows.size()) /
+                       static_cast<double>(rows.back() - rows.front() + 1);
     for (size_t i = 0; i < rows.size();) {
-      const auto k = PageFor(rows[i]);
-      const auto first = static_cast<uint64_t>(k) * _page;
-      const auto len =
-        static_cast<size_t>(std::min<uint64_t>(_page, _items - first));
-      const auto lengths = _codes.Prefix(k, len);
-      size_t j = 0;
-      auto end = _starts[k] + lengths[0] + 1;
-      for (; i < rows.size(); ++i) {
-        while (end <= rows[i] && ++j < len) {
-          end += lengths[j] + 1;
+      if (_run_page == SIZE_MAX || rows[i] < _starts[_run_page] ||
+          rows[i] >= _starts[_run_page + 1]) {
+        const auto k = PageFor(rows[i]);
+        const auto first = static_cast<uint64_t>(k) * _page;
+        const auto len =
+          static_cast<size_t>(std::min<uint64_t>(_page, _items - first));
+        const auto last = static_cast<size_t>(
+          std::lower_bound(rows.begin() + static_cast<ptrdiff_t>(i), rows.end(),
+                           _starts[k + 1]) -
+          rows.begin());
+        const auto hits =
+          density * static_cast<double>(_starts[k + 1] - _starts[k]);
+        if (!packed && hits * kRunsPerRow < static_cast<double>(len)) {
+          const auto lengths = _codes.Prefix(k, len);
+          size_t j = 0;
+          auto end = _starts[k] + lengths[0] + 1;
+          for (; i < last; ++i) {
+            while (end <= rows[i]) {
+              end += lengths[++j] + 1;
+            }
+            out[i] = static_cast<int64_t>(_values.At(first + j));
+          }
+          continue;
         }
-        if (j >= len) {
-          break;
+        LoadRuns(k);
+      }
+      const std::span<const uint32_t> ends = _run_ends;
+      const auto* values = _run_values.data();
+      const auto stop = _starts[_run_page + 1];
+      size_t run = 0;
+      for (; i < rows.size() && rows[i] < stop; ++i) {
+        const auto row = rows[i];
+        size_t step = 0;
+        while (ends[run] <= row && step++ < kRunProbe) {
+          ++run;
         }
-        out[i] = static_cast<int64_t>(_values.At(first + j));
+        if (ends[run] <= row) {
+          run = static_cast<size_t>(
+            std::upper_bound(ends.begin() + static_cast<ptrdiff_t>(run),
+                             ends.end(), row) -
+            ends.begin());
+        }
+        out[i] = static_cast<int64_t>(values[run]);
       }
     }
     return;

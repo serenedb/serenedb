@@ -33,7 +33,6 @@
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <duckdb_versions/storage_version.hpp>
-#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/group_commit.hpp>
 #include <memory>
 #include <optional>
@@ -49,7 +48,11 @@ namespace sdb::catalog {
 
 using Lsn = uint64_t;
 
-using StorageVersions = irs::StorageVersions;
+struct StorageVersions {
+  duckdb::StorageVersion written = duckdb::StorageVersion::SDB_LATEST;
+  duckdb::StorageVersion oldest = duckdb::SDB_VERSION_LOWER;
+  duckdb::StorageVersion newest = duckdb::SDB_VERSION_UPPER;
+};
 
 StorageVersions& BuildVersions();
 void CheckStorageVersion(std::string_view what, duckdb::StorageVersion version);

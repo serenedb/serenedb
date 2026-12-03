@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <duckdb/common/types/column/column_data_collection.hpp>
+#include <duckdb_versions/storage_version.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -65,6 +66,8 @@ struct LoggedSegment {
   uint64_t id = 0;
   uint64_t size = 0;
   irs::doc_id_t rows = 0;
+  duckdb::StorageVersion columns_version = duckdb::StorageVersion::INVALID;
+  duckdb::StorageVersion index_version = duckdb::StorageVersion::INVALID;
 };
 
 LoggedSegment Logged(const irs::Segment& segment, irs::doc_id_t rows);

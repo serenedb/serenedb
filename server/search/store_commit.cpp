@@ -731,9 +731,11 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
 
 irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   const auto read = [&] {
-    return std::make_shared<const irs::Segment>(
-      _segments, segment.rows,
-      irs::ReadSegment(*_segments, segment.id, segment.size));
+    auto record = irs::ReadSegment(*_segments, segment.id, segment.size);
+    record.files.columns_version = segment.columns_version;
+    record.files.index_version = segment.index_version;
+    return std::make_shared<const irs::Segment>(_segments, segment.rows,
+                                                std::move(record));
   };
   irs::WrittenSegment opened;
   if (OwnsFiles()) {
@@ -753,10 +755,16 @@ irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
 }
 
 LoggedSegment Logged(const irs::Segment& segment, irs::doc_id_t rows) {
+  const auto& files = segment.Files();
+  const auto version = [&](uint8_t part, duckdb::StorageVersion of) {
+    return (files.kinds & part) != 0 ? of : duckdb::StorageVersion::INVALID;
+  };
   return {
     .id = segment.Id(),
-    .size = segment.Files().Size(irs::kSegFile),
+    .size = files.Size(irs::kSegFile),
     .rows = rows,
+    .columns_version = version(irs::kColumnFiles, files.columns_version),
+    .index_version = version(irs::kIndexFiles, files.index_version),
   };
 }
 

@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <bit>
 #include <deque>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -519,6 +518,12 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta) {
+  const auto build = catalog::BuildVersions().written;
+  const auto written = duckdb::StorageVersionToDisk(build);
+  const auto part_version = [&](duckdb::StorageVersion version) {
+    return duckdb::StorageVersionToDisk(
+      version == duckdb::StorageVersion::INVALID ? build : version);
+  };
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -532,6 +537,10 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
       const auto& added = delta.add[i];
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
         segment.WriteProperty<uint32_t>(103, "rows", added.rows);
+        segment.WritePropertyWithDefault<uint64_t>(
+          105, "columns_version", part_version(added.columns_version), written);
+        segment.WritePropertyWithDefault<uint64_t>(
+          106, "index_version", part_version(added.index_version), written);
         segment.WriteProperty<uint64_t>(107, "segment", added.id);
         segment.WriteProperty<uint64_t>(108, "size", added.size);
       });
@@ -555,7 +564,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream) {
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version) {
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -571,9 +581,21 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
         LoggedSegment added;
         added.rows = segment.ReadProperty<uint32_t>(103, "rows");
+        added.columns_version = duckdb::StorageVersionFromDisk(
+          segment.ReadPropertyWithExplicitDefault(
+            105, "columns_version", duckdb::StorageVersionToDisk(version)));
+        added.index_version = duckdb::StorageVersionFromDisk(
+          segment.ReadPropertyWithExplicitDefault(
+            106, "index_version", duckdb::StorageVersionToDisk(version)));
         added.id = segment.ReadProperty<uint64_t>(107, "segment");
         added.size = segment.ReadProperty<uint64_t>(108, "size");
         if (replay) {
+          catalog::CheckStorageVersion(
+            absl::StrCat("the column part of segment ", irs::FileName(added.id)),
+            added.columns_version);
+          catalog::CheckStorageVersion(
+            absl::StrCat("the index part of segment ", irs::FileName(added.id)),
+            added.index_version);
           replay->Add(added);
         }
       });

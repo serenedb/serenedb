@@ -86,14 +86,10 @@ std::shared_ptr<const Segment> OpenWritten(
   std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
   uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
   IndexInputs index, KeptPart kept) {
-  const auto version = directory->Versions().written;
   SegmentFiles files{
     .id = id,
     .columns = id,
     .index = id,
-    .version = version,
-    .columns_version = version,
-    .index_version = version,
     .kinds = tracker.Kinds(),
     .sizes = tracker.Files(),
   };
@@ -102,15 +98,16 @@ std::shared_ptr<const Segment> OpenWritten(
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
   if (kept.from) {
     auto base = kept.from->ReadRecord();
+    const auto& logged = kept.from->Files();
     const auto mask = keep_columns ? kColumnFiles : kIndexFiles;
     SDB_ASSERT((files.kinds & mask) == 0);
     if (keep_columns) {
       files.columns = base.files.columns;
-      files.columns_version = base.files.columns_version;
+      files.columns_version = logged.columns_version;
       meta.columns = std::move(base.meta.columns);
     } else {
       files.index = base.files.index;
-      files.index_version = base.files.index_version;
+      files.index_version = logged.index_version;
       meta.index = std::move(base.meta.index);
     }
     files.kinds |= base.files.kinds & mask;

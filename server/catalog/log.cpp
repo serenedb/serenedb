@@ -161,6 +161,12 @@ Log::Identity IdentityOf(const SnapshotHeader& header) {
           .mock_nonce = header.mock_nonce};
 }
 
+std::string VersionName(duckdb::StorageVersion version) {
+  return duckdb::IsSereneDBStorageVersion(version)
+           ? absl::StrCat("sdb_v", duckdb::SereneDBVersionNumber(version))
+           : absl::StrCat(duckdb::StorageVersionToDisk(version));
+}
+
 std::optional<duckdb::StorageVersion> WalVersion(
   const std::string& path, std::span<const uint8_t> bytes) {
   if (bytes.size() < Log::kChunkHeaderBytes) {
@@ -519,7 +525,15 @@ StorageVersions& BuildVersions() {
 
 void CheckStorageVersion(std::string_view what,
                          duckdb::StorageVersion version) {
-  irs::CheckStorageVersion(BuildVersions(), what, version);
+  const auto& build = BuildVersions();
+  if (build.oldest <= version && version <= build.newest) {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(what, " has storage version ", VersionName(version),
+            ", and this build reads storage versions ",
+            VersionName(build.oldest), " through ", VersionName(build.newest)));
 }
 
 std::string Log::ChunkName(uint64_t number) {

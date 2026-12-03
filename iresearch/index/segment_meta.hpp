@@ -26,7 +26,6 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment_directory.hpp"
-#include "iresearch/index/storage_versions.hpp"
 #include "iresearch/store/storage.hpp"
 
 namespace irs {
@@ -40,8 +39,7 @@ struct SegmentRecord {
 
 SegmentFiles SegFileOnly(uint64_t id, uint64_t size);
 
-SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes,
-                                 const StorageVersions& versions);
+SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes);
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
                   const SegmentMeta& meta);

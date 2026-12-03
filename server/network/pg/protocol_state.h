@@ -104,6 +104,16 @@ class Statement {
   Kind GetKind() const { return _kind; }
   bool Bound() const { return _kind != Kind::Unbound; }
 
+  std::string_view Text() const {
+    if (_prepared) {
+      return _prepared->GetQuery();
+    }
+    if (!_statements.empty()) {
+      return _statements.front()->query;
+    }
+    return _source ? std::string_view{_source->query} : std::string_view{};
+  }
+
   void MakeEmpty() { _kind = Kind::Empty; }
   void SetCopy(duckdb::unique_ptr<duckdb::SQLStatement> copy) {
     _statements.clear();

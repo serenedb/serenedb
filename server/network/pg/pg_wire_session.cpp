@@ -1301,6 +1301,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
+  _connection_ctx->ReportQuery(query);
   SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
   simple.Parse(query);
   if (simple.Empty()) {
@@ -1846,6 +1847,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   const std::string_view statement_name = payload.substr(0, name_end);
   const std::string_view query =
     payload.substr(name_end + 1, query_end - name_end - 1);
+  _connection_ctx->ReportQuery(query);
   payload.remove_prefix(query_end + 1);
   const auto num_params = absl::big_endian::Load16(payload.data());
   payload.remove_prefix(sizeof(uint16_t));
@@ -2192,6 +2194,7 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
                     ERR_MSG("unnamed prepared statement does not exist"));
   }
+  _connection_ctx->ReportQuery(statement.Text());
   // Aborted transaction block: reject the Bind (no BindComplete) unless the
   // bound statement is COMMIT/ROLLBACK.
   if (!_txn_state->GuardNotAborted(statement)) {

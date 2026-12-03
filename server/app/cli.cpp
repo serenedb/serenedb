@@ -121,39 +121,44 @@ void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
   pg::SerializationContext context;
   pg::FillContext(client, context);
   const auto rows = input.size();
+  const auto columns = input.ColumnCount();
+  const auto types = input.GetTypes();
+  const std::vector<pg::VarFormat> formats(columns, pg::VarFormat::Text);
+  pg::ChunkSerializer serializer{types, formats, context};
   message::Buffer buffer{kChunkMin, kChunkMax};
+  serializer.Write(buffer, context, input, 0, rows, {});
   std::string bytes;
-  duckdb::RecursiveUnifiedVectorFormat values;
-  for (duckdb::idx_t column = 0; column < input.ColumnCount(); ++column) {
-    const auto serialize = pg::GetSerialization(input.data[column].GetType(),
-                                                pg::VarFormat::Text, context);
-    duckdb::Vector::RecursiveToUnifiedFormat(input.data[column], rows, values);
-    for (duckdb::idx_t row = 0; row < rows; ++row) {
-      message::Writer writer{buffer};
-      context.writer = &writer;
-      serialize(context, values, row);
-      writer.Commit(false);
-    }
-    const auto chain = buffer.ReleaseChain();
-    bytes.clear();
-    for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
-      const auto data = chunk->Data(chunk->GetEnd());
-      bytes.append(reinterpret_cast<const char*>(data.data()), data.size());
-    }
-    auto text =
-      duckdb::FlatVector::Writer<duckdb::string_t>(output.data[column], rows);
-    size_t at = 0;
-    for (duckdb::idx_t row = 0; row < rows; ++row) {
+  const auto chain = buffer.ReleaseChain();
+  for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
+    const auto data = chunk->Data(chunk->GetEnd());
+    bytes.append(reinterpret_cast<const char*>(data.data()), data.size());
+  }
+  struct Cell {
+    size_t at;
+    int32_t length;
+  };
+  std::vector<Cell> cells(rows * columns);
+  size_t at = 0;
+  for (duckdb::idx_t row = 0; row < rows; ++row) {
+    for (duckdb::idx_t column = 0; column < columns; ++column) {
       const auto length =
         static_cast<int32_t>(absl::big_endian::Load32(bytes.data() + at));
       at += sizeof(int32_t);
-      if (length < 0) {
+      cells[column * rows + row] = {at, length};
+      at += length < 0 ? 0 : static_cast<size_t>(length);
+    }
+  }
+  for (duckdb::idx_t column = 0; column < columns; ++column) {
+    auto text =
+      duckdb::FlatVector::Writer<duckdb::string_t>(output.data[column], rows);
+    for (duckdb::idx_t row = 0; row < rows; ++row) {
+      const auto& cell = cells[column * rows + row];
+      if (cell.length < 0) {
         text.WriteNull();
         continue;
       }
-      text.WriteValue(
-        duckdb::string_t{bytes.data() + at, static_cast<uint32_t>(length)});
-      at += static_cast<size_t>(length);
+      text.WriteValue(duckdb::string_t{bytes.data() + cell.at,
+                                       static_cast<uint32_t>(cell.length)});
     }
   }
 }

@@ -2616,7 +2616,8 @@ struct TextScan final : SegmentScanState {
     : handle{std::move(pinned)},
       model{OpenModel(segment)},
       type{segment.type},
-      part{segment.cache_slot.file_offset} {
+      part{segment.cache_slot.file_offset},
+      cache_slot{segment.cache_slot} {
     const uint8_t* p = handle.Ptr();
     dict.emplace(GetBlob(p), &model->table, model->Rlz(), model->Fsst());
     entries = dict->Size();
@@ -2626,6 +2627,39 @@ struct TextScan final : SegmentScanState {
       values =
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(dictionary->data);
       full = true;
+      return;
+    }
+    if (const auto cached = irs::codecs::text::CachedDictionary(cache_slot)) {
+      Adopt(*cached);
+    }
+  }
+
+  void Adopt(const DecodedDictionary& cached) {
+    const auto& owner = cached.Dictionary();
+    duckdb::Vector view{type, duckdb::FlatVector::GetDataMutable(owner->data),
+                        entries};
+    duckdb::StringVector::AddAuxiliaryData(
+      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
+              owner->data.GetBufferRef()));
+    duckdb::StringVector::AddAuxiliaryData(
+      view, duckdb::make_uniq<ImmutablePayloads>());
+    dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
+    dictionary->id = owner->id;
+    values =
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(dictionary->data);
+    full = true;
+  }
+
+  void Admit(uint64_t heap_bytes) {
+    if (!SecondTouch(cache_slot)) {
+      return;
+    }
+    const auto bytes = heap_bytes + entries * sizeof(duckdb::string_t);
+    if (irs::codecs::text::HasRoom(cache_slot, bytes)) {
+      cache_slot.cache->Put(
+        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
+                                           cache_slot.file_offset),
+        duckdb::make_shared_ptr<DecodedDictionary>(dictionary, bytes));
     }
   }
 
@@ -2665,16 +2699,22 @@ struct TextScan final : SegmentScanState {
     if (full) {
       return;
     }
+    if (const auto cached = irs::codecs::text::CachedDictionary(cache_slot)) {
+      Adopt(*cached);
+      return;
+    }
     EnsureVector();
+    const auto capacity = dict->DecodeCapacity();
     auto* heap = duckdb::char_ptr_cast(
       duckdb::StringVector::GetStringAllocator(dictionary->data)
-        .Allocate(dict->DecodeCapacity()));
+        .Allocate(capacity));
     offsets.resize(entries + 1);
     dict->DecodeInto(heap, offsets);
     MakeStrings(heap, offsets, values);
     full = true;
     model->last_part = part;
     model->last_dictionary = dictionary;
+    Admit(capacity);
   }
 
   void EnsureEntry(uint64_t e) {
@@ -3050,6 +3090,7 @@ struct TextScan final : SegmentScanState {
   std::shared_ptr<const ModelScan> model;
   duckdb::LogicalType type;
   uint64_t part = 0;
+  ReadContext::CacheSlot cache_slot;
   std::optional<DictionaryReader> dict;
   uint64_t entries = 0;
   PartCodes codes;

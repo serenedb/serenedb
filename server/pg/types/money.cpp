@@ -215,8 +215,7 @@ void CashWordsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::hugeint_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::hugeint_t money) {
-      return heap.AddString(
-                                             CashWords(MoneyCents(money)));
+      return heap.AddString(CashWords(MoneyCents(money)));
     });
 }
 
@@ -226,8 +225,7 @@ bool MoneyToText(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::hugeint_t, duckdb::string_t>(
     source, result, count, [&](duckdb::hugeint_t money) {
       char buffer[kMoneyText];
-      return heap.AddString( buffer,
-                                             WriteMoney(money, buffer));
+      return heap.AddString(buffer, WriteMoney(money, buffer));
     });
   return true;
 }

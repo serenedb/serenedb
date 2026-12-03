@@ -43,8 +43,7 @@ bool TidToText(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t tid) {
       char buffer[kTidBufferSize];
-      return heap.AddString( buffer,
-                                             WriteTid(tid, buffer));
+      return heap.AddString(buffer, WriteTid(tid, buffer));
     });
   return true;
 }

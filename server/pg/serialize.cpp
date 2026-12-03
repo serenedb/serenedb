@@ -853,8 +853,8 @@ struct IntTextCore {
     }
     const auto magnitude = duckdb::NumberText::Magnitude(v);
     return static_cast<size_t>(
-      Arch::WriteUnsignedExact(magnitude,
-                               duckdb::NumberText::Digits(magnitude), buf) -
+      Arch::WriteUnsignedExact(magnitude, duckdb::NumberText::Digits(magnitude),
+                               buf) -
       begin);
   }
 };
@@ -3152,9 +3152,8 @@ ColumnSerializer SelectStringColumn(VarFormat format,
         }
       } else {
         column.exact =
-          F == Framing::BinaryField &&
-          (std::is_same_v<Body, RawBody> ||
-           (kVarchar && EscapesNothing(context)));
+          F == Framing::BinaryField && (std::is_same_v<Body, RawBody> ||
+                                        (kVarchar && EscapesNothing(context)));
       }
       return column;
     });
@@ -3256,7 +3255,6 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
 
 constexpr size_t kMinRowGroupBytes = 4 << 10;
 constexpr size_t kMaxRowGroupBytes = 128 << 10;
-
 
 uint8_t* CopyScratch(message::Chunk* chunk, size_t offset, size_t size,
                      uint8_t* d) {
@@ -4131,8 +4129,7 @@ void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
   auto& context = *binding.context;
   self._sizes.assign(count, 0);
   self._columns[binding.column].bound(context, context.decoded[binding.column],
-                                      begin, begin + count,
-                                      self._sizes.data());
+                                      begin, begin + count, self._sizes.data());
   for (duckdb::idx_t row = 0; row < count; ++row) {
     sizes[row] = static_cast<uint32_t>(self._sizes[row]);
   }

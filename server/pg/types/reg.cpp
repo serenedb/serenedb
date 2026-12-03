@@ -89,8 +89,7 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
     }
     const auto text =
       RegOut(session, Kind, static_cast<uint64_t>(value.GetValue()));
-    dst_data[i] =
-      heap.AddString( text.data(), text.size());
+    dst_data[i] = heap.AddString(text.data(), text.size());
   }
   return true;
 }

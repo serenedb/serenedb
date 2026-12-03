@@ -65,7 +65,7 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
       }
       text.clear();
       AppendAcl(text, item, *roles);
-      return heap.AddString( text);
+      return heap.AddString(text);
     });
   return converted;
 }

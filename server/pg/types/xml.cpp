@@ -412,7 +412,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return heap.AddString( text);
+      return heap.AddString(text);
     });
   return converted;
 }
@@ -485,8 +485,7 @@ void XmlCommentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_XML_COMMENT),
                         ERR_MSG("invalid XML comment"));
       }
-      return heap.AddString(
-                                             absl::StrCat("<!--", text, "-->"));
+      return heap.AddString(absl::StrCat("<!--", text, "-->"));
     });
 }
 
@@ -500,8 +499,7 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!escaped) {
         ThrowOutOfMemory();
       }
-      return heap.AddString(
-        std::string{AsView(escaped.get())});
+      return heap.AddString(std::string{AsView(escaped.get())});
     });
 }
 

@@ -68,8 +68,7 @@ bool LsnToText(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
     source, result, count, [&](uint64_t lsn) {
       char buffer[kLsnBufferSize];
-      return heap.AddString( buffer,
-                                             WriteLsn(lsn, buffer));
+      return heap.AddString(buffer, WriteLsn(lsn, buffer));
     });
   return true;
 }

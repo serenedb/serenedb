@@ -233,7 +233,7 @@ bool MacToText(duckdb::Vector& source, duckdb::Vector& result,
       char buffer[kMacaddr8Text];
       const auto size =
         kMac8 ? WriteMacaddr8(mac, buffer) : WriteMacaddr(mac, buffer);
-      return heap.AddString( buffer, size);
+      return heap.AddString(buffer, size);
     });
   return true;
 }

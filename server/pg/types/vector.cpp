@@ -146,7 +146,7 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
         absl::StrAppend(&text, i == 0 ? "" : " ",
                         elements[list.offset + i].GetValueUnsafe());
       }
-      return heap.AddString( text);
+      return heap.AddString(text);
     });
   return true;
 }

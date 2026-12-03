@@ -34,7 +34,6 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
-#include "iresearch/utils/fault_hits.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -108,23 +107,13 @@ void* Tracked(LocalBudget& budget, size_t size, Allocate&& allocate) noexcept {
   }
 }
 
-void ReserveMemory(duckdb::MemoryTag tag, size_t size) {
+void ReserveMemory(size_t size) {
   SDB_IF_FAILURE("irs::ReserveMemory") {
-    if (FaultHitFires("irs::ReserveMemory")) {
-      throw duckdb::OutOfMemoryException(
-        "failed to reserve memory data of size %s (fault point)",
-        duckdb::StringUtil::BytesToHumanReadableString(size));
-    }
+    throw duckdb::OutOfMemoryException(
+      "failed to reserve memory data of size %s (fault point)",
+      duckdb::StringUtil::BytesToHumanReadableString(size));
   }
-  auto* pool = DuckDBEngine::TrackingPool();
-  SDB_ENSURE(pool, "tracked memory is allocated while no engine runs");
-  pool->ReserveMemory(tag, size);
-}
-
-void FreeReservedMemory(duckdb::MemoryTag tag, size_t size) noexcept {
-  if (auto* pool = DuckDBEngine::TrackingPool()) {
-    pool->FreeReservedMemory(tag, size);
-  }
+  DuckDBEngine::TrackingPool().ReserveMemory(kMemoryTag, size);
 }
 
 }  // namespace
@@ -134,21 +123,21 @@ void MemoryBudget::Charge(size_t bytes) {
     Exceeded(bytes, Used());
   }
   absl::Cleanup undo = [&] { Detach(bytes); };
-  ReserveMemory(kMemoryTag, bytes);
+  ReserveMemory(bytes);
   std::move(undo).Cancel();
 }
 
 void MemoryBudget::Free(size_t bytes) noexcept {
   Detach(bytes);
-  FreeReservedMemory(kMemoryTag, bytes);
+  DuckDBEngine::TrackingPool().FreeReservedMemory(kMemoryTag, bytes);
 }
 
 void MemoryBudget::Admit(size_t bytes) const {
   if (const auto used = Used(); used + bytes > Limit()) {
     Exceeded(bytes, used);
   }
-  ReserveMemory(kMemoryTag, bytes);
-  FreeReservedMemory(kMemoryTag, bytes);
+  ReserveMemory(bytes);
+  DuckDBEngine::TrackingPool().FreeReservedMemory(kMemoryTag, bytes);
 }
 
 void MemoryBudget::Exceeded(size_t bytes, size_t used) const {
@@ -165,6 +154,19 @@ LocalBudget::~LocalBudget() {
   if (_held != 0) {
     _parent->Free(_held);
   }
+}
+
+LocalBudget& LocalBudget::operator=(LocalBudget&& other) noexcept {
+  if (this != &other) {
+    SDB_ASSERT(_used == 0);
+    if (_held != 0) {
+      _parent->Free(_held);
+    }
+    _parent = other._parent;
+    _held = std::exchange(other._held, 0);
+    _used = std::exchange(other._used, 0);
+  }
+  return *this;
 }
 
 void LocalBudget::Grow(size_t shortfall) {

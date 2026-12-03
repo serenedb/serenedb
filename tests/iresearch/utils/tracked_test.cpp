@@ -118,9 +118,6 @@ TEST(TrackedTest, VectorChargesItsCapacity) {
 }
 
 TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
-  if constexpr (irs::kArenaRewindFrees) {
-    GTEST_SKIP();
-  }
   const auto& segment = irs::SegmentView::Empty();
   const auto base = TrackedMemory();
   {
@@ -133,18 +130,14 @@ TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
       EXPECT_TRUE(node);
       return std::pair{std::move(query), std::move(node)};
     };
-    {
-      auto first = build();
-      EXPECT_LT(base, TrackedMemory());
-    }
+    build();
+    EXPECT_LT(base, TrackedMemory());
     query_memory.Rewind();
     plan_memory.Rewind();
     const auto warm = TrackedMemory();
     for (int segment_no = 0; segment_no != 4; ++segment_no) {
-      {
-        auto next = build();
-        EXPECT_EQ(warm, TrackedMemory());
-      }
+      build();
+      EXPECT_EQ(warm, TrackedMemory());
       query_memory.Rewind();
       plan_memory.Rewind();
     }
@@ -154,9 +147,6 @@ TEST(TrackedTest, QueriesAndPlansChargePerArenaBlock) {
 }
 
 TEST(TrackedTest, ReplanningAfterRewindChargesNothing) {
-  if constexpr (irs::kArenaRewindFrees) {
-    GTEST_SKIP();
-  }
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const auto reader = BuildTermIndex(dir, 3000);
@@ -466,9 +456,9 @@ TEST(TrackedTest, ArenaStringsCopyOnlyWhatTheyCannotInline) {
   EXPECT_EQ(text.size(), arena.SizeInBytes());
 }
 
-TEST(TrackedTest, ArenaStringMapKeepsOneCopyOfAKey) {
+TEST(TrackedTest, ArenaMapOverStringsKeepsOneCopyOfAKey) {
   irs::OwnedArena arena;
-  irs::ArenaStringMap<uint32_t> ids{arena};
+  irs::ArenaFlatHashMap<duckdb::string_t, uint32_t> ids{arena};
   const std::string key(40, 'k');
   EXPECT_TRUE(irs::EmplaceString(ids, arena, std::string_view{key}, 1U).second);
   const auto stored = arena.SizeInBytes();
@@ -482,10 +472,17 @@ TEST(TrackedTest, ArenaStringMapKeepsOneCopyOfAKey) {
     ids.contains(irs::ViewCast<irs::byte_type>(std::string_view{key})));
 }
 
+TEST(TrackedTest, ArenaMemoryIsPoisonedAfterRewind) {
+#ifndef ABSL_HAVE_ADDRESS_SANITIZER
+  GTEST_SKIP();
+#endif
+  irs::OwnedArena arena;
+  auto* p = static_cast<volatile char*>(arena.Allocate(64));
+  arena.Rewind();
+  EXPECT_DEATH(p[0] = 1, "use-after-poison");
+}
+
 TEST(TrackedTest, ArenaRewindKeepsOnlyItsLargestChunk) {
-  if constexpr (irs::kArenaRewindFrees) {
-    GTEST_SKIP();
-  }
   irs::OwnedArena arena;
   for (int i = 0; i != 64; ++i) {
     arena.AllocateAligned(1024, 8);
@@ -781,6 +778,35 @@ TEST(TrackedTest, BudgetChargesItsSessionOnlyForWhatItHolds) {
     budget.Charge(kMiB);
     EXPECT_EQ(kMiB, session.Used());
     budget.Free(kMiB);
+  }
+  EXPECT_EQ(0, session.Used());
+  EXPECT_EQ(base, TrackedMemory());
+}
+
+TEST(TrackedTest, MovedBudgetTakesOverWhatItHolds) {
+  const auto base = TrackedMemory();
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  {
+    irs::LocalBudget moved{session};
+    {
+      irs::LocalBudget budget{session};
+      budget.Charge(3 * kMiB);
+      moved = std::move(budget);
+    }
+    EXPECT_EQ(3 * kMiB, session.Used());
+    irs::LocalBudget taken{std::move(moved)};
+    EXPECT_EQ(3 * kMiB, session.Used());
+    taken.Free(3 * kMiB);
+    taken.Trim();
+    EXPECT_EQ(0, session.Used());
+    taken.Charge(kMiB);
+    irs::LocalBudget replaced{session};
+    replaced.Charge(2 * kMiB);
+    replaced.Free(2 * kMiB);
+    EXPECT_EQ(3 * kMiB, session.Used());
+    taken.Free(kMiB);
+    replaced = std::move(taken);
+    EXPECT_EQ(kMiB, session.Used());
   }
   EXPECT_EQ(0, session.Used());
   EXPECT_EQ(base, TrackedMemory());

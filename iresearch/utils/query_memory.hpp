@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <absl/base/config.h>
 #include <absl/hash/hash.h>
+#include <sanitizer/asan_interface.h>
 
 #include <algorithm>
 #include <bit>
@@ -30,6 +30,7 @@
 #include <cstring>
 #include <duckdb/common/types/string_type.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -38,16 +39,11 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
-
-#ifdef ABSL_HAVE_ADDRESS_SANITIZER
-inline constexpr bool kArenaRewindFrees = true;
-#else
-inline constexpr bool kArenaRewindFrees = false;
-#endif
 
 class ChunkPool {
  public:
@@ -60,8 +56,11 @@ class ChunkPool {
   static constexpr size_t kMaxChunk = size_t{16} << 20;
   static constexpr size_t kMaxFree = 4;
 
-  explicit ChunkPool(MemoryBudget& parent = gRootBudget) : _budget{parent} {}
-  explicit ChunkPool(TrackedAllocator<> same_account) : _budget{same_account} {}
+  explicit ChunkPool(MemoryBudget& parent = gRootBudget,
+                     size_t keep = kMaxChunk)
+    : _budget{parent}, _keep{keep} {}
+  explicit ChunkPool(TrackedAllocator<> same_account, size_t keep = kMaxChunk)
+    : _budget{same_account}, _keep{keep} {}
 
   ChunkPool(const ChunkPool&) = delete;
   ChunkPool& operator=(const ChunkPool&) = delete;
@@ -75,7 +74,9 @@ class ChunkPool {
   Chunk* Take(size_t size) {
     if (_free && _free->size >= size) {
       --_free_count;
-      return std::exchange(_free, _free->prev);
+      auto* chunk = std::exchange(_free, _free->prev);
+      ASAN_UNPOISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
+      return chunk;
     }
     return ::new (TrackedAllocator<byte_type>{_budget}.allocate(size))
       Chunk{.prev = nullptr, .size = size, .used = 0};
@@ -85,7 +86,7 @@ class ChunkPool {
     Chunk* kept = nullptr;
     while (chunks) {
       auto* chunk = std::exchange(chunks, chunks->prev);
-      if (kArenaRewindFrees || chunk->size > kMaxChunk) {
+      if (chunk->size > _keep) {
         Release(chunk);
         continue;
       }
@@ -107,6 +108,7 @@ class ChunkPool {
 
  private:
   void Keep(Chunk* chunk) noexcept {
+    ASAN_POISON_MEMORY_REGION(chunk + 1, chunk->size - sizeof(Chunk));
     auto** at = &_free;
     while (*at && (*at)->size > chunk->size) {
       at = &(*at)->prev;
@@ -132,6 +134,7 @@ class ChunkPool {
   LocalBudget _budget;
   Chunk* _free = nullptr;
   size_t _free_count = 0;
+  size_t _keep;
 };
 
 class MemoryArena {
@@ -323,10 +326,12 @@ class MemoryArena {
 
 class OwnedArena : ChunkPool, public MemoryArena {
  public:
-  explicit OwnedArena(MemoryBudget& parent = gRootBudget)
-    : ChunkPool{parent}, MemoryArena{static_cast<ChunkPool&>(*this)} {}
-  explicit OwnedArena(TrackedAllocator<> same_account)
-    : ChunkPool{same_account}, MemoryArena{static_cast<ChunkPool&>(*this)} {}
+  explicit OwnedArena(MemoryBudget& parent = gRootBudget,
+                      size_t keep = kMaxChunk)
+    : ChunkPool{parent, keep}, MemoryArena{static_cast<ChunkPool&>(*this)} {}
+  explicit OwnedArena(TrackedAllocator<> same_account, size_t keep = kMaxChunk)
+    : ChunkPool{same_account, keep},
+      MemoryArena{static_cast<ChunkPool&>(*this)} {}
 
   using MemoryArena::Account;
 };
@@ -375,8 +380,7 @@ class ArenaAppender {
     if (_size == _capacity) {
       Grow();
     }
-    auto* value =
-      ::new (static_cast<void*>(_data + _size)) T{std::forward<Args>(args)...};
+    auto* value = std::construct_at(_data + _size, std::forward<Args>(args)...);
     ++_size;
     return *value;
   }
@@ -447,25 +451,34 @@ struct StringKeyEq {
   }
 };
 
-template<typename K, typename V,
-         typename Hash = typename containers::FlatHashMap<K, V>::hasher,
-         typename Eq = typename containers::FlatHashMap<K, V, Hash>::key_equal>
+template<typename K>
+struct ArenaHashEq {
+  using Hash = absl::Hash<K>;
+  using Eq = std::equal_to<K>;
+};
+
+template<>
+struct ArenaHashEq<duckdb::string_t> {
+  using Hash = StringKeyHash;
+  using Eq = StringKeyEq;
+};
+
+template<typename K, typename V, typename Hash = typename ArenaHashEq<K>::Hash,
+         typename Eq = typename ArenaHashEq<K>::Eq>
 using ArenaFlatHashMap =
   containers::FlatHashMap<K, V, Hash, Eq,
                           ArenaStlAllocator<std::pair<const K, V>>>;
 
-template<typename T,
-         typename Hash = typename containers::FlatHashSet<T>::hasher,
-         typename Eq = typename containers::FlatHashSet<T, Hash>::key_equal>
+template<typename K, typename V, typename Hash = typename ArenaHashEq<K>::Hash,
+         typename Eq = typename ArenaHashEq<K>::Eq>
+using ArenaNodeHashMap =
+  containers::NodeHashMap<K, V, Hash, Eq,
+                          ArenaStlAllocator<std::pair<const K, V>>>;
+
+template<typename T, typename Hash = typename ArenaHashEq<T>::Hash,
+         typename Eq = typename ArenaHashEq<T>::Eq>
 using ArenaFlatHashSet =
   containers::FlatHashSet<T, Hash, Eq, ArenaStlAllocator<T>>;
-
-template<typename V>
-using ArenaStringMap =
-  ArenaFlatHashMap<duckdb::string_t, V, StringKeyHash, StringKeyEq>;
-
-using ArenaStringSet =
-  ArenaFlatHashSet<duckdb::string_t, StringKeyHash, StringKeyEq>;
 
 template<typename Map, typename Key, typename... Args>
 auto EmplaceString(Map& map, MemoryArena& arena, Key key, Args&&... args) {
@@ -485,9 +498,12 @@ enum class ArenaKind : uint8_t {
 template<ArenaKind>
 class ArenaMemory {
  public:
-  ArenaMemory() = default;
-  explicit ArenaMemory(MemoryBudget& parent) : _arena{parent} {}
-  explicit ArenaMemory(TrackedAllocator<> account) : _arena{account} {}
+  ArenaMemory() : ArenaMemory{gRootBudget} {}
+  explicit ArenaMemory(MemoryBudget& parent)
+    : _pool{std::in_place, parent}, _arena{*_pool} {}
+  explicit ArenaMemory(TrackedAllocator<> account)
+    : _pool{std::in_place, account}, _arena{*_pool} {}
+  explicit ArenaMemory(MemoryArena& parent) noexcept : _arena{parent.Local()} {}
 
   ArenaMemory(const ArenaMemory&) = delete;
   ArenaMemory& operator=(const ArenaMemory&) = delete;
@@ -504,10 +520,21 @@ class ArenaMemory {
   void Rewind() noexcept { _arena.Rewind(); }
 
  private:
-  OwnedArena _arena;
+  std::optional<ChunkPool> _pool;
+  MemoryArena _arena;
 };
 
 using QueryMemory = ArenaMemory<ArenaKind::Query>;
 using PlanMemory = ArenaMemory<ArenaKind::Plan>;
+
+inline duckdb::Allocator& DuckAllocator(MemoryArena& arena) {
+  struct Bridge {
+    explicit Bridge(TrackedAllocator<> account)
+      : allocator{DuckAllocator(account)} {}
+
+    duckdb::Allocator allocator;
+  };
+  return arena.Make<Bridge>(arena.Account())->allocator;
+}
 
 }  // namespace irs

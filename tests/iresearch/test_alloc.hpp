@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include <absl/base/no_destructor.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <duckdb/storage/buffer_manager.hpp>
@@ -27,8 +29,8 @@
 #include <iresearch/utils/tracked.hpp>
 
 inline irs::TrackedAllocator<> TestAlloc() {
-  static irs::LocalBudget budget;
-  return irs::TrackedAllocator<>{budget};
+  static absl::NoDestructor<irs::LocalBudget> budget;
+  return irs::TrackedAllocator<>{*budget};
 }
 
 struct TestFetcherArena {
@@ -41,11 +43,9 @@ class TestFetcher : TestFetcherArena, public irs::ColumnArgsFetcher {
 };
 
 inline int64_t TrackedMemory() {
-  auto* manager = irs::DuckDBEngine::TrackingBufferManager();
-  if (!manager) {
-    return 0;
-  }
-  for (const auto& info : manager->GetMemoryUsageInfo()) {
+  auto& manager = duckdb::BufferManager::GetBufferManager(
+    irs::DuckDBEngine::Instance().instance());
+  for (const auto& info : manager.GetMemoryUsageInfo()) {
     if (info.tag == irs::kMemoryTag) {
       return static_cast<int64_t>(info.size);
     }

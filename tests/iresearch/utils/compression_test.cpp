@@ -77,7 +77,7 @@ void Threads(size_t count, absl::FunctionRef<void(size_t)> body) {
 
 irs::bstring Stored(const compression::Compressed& compressed) {
   irs::bstring stored;
-  compression::ForEachStored(compressed.frames, compressed.slots.get(),
+  compression::ForEachStored(compressed.frames, compressed.slots.Data(),
                              [&](irs::bytes_view frame) { stored += frame; });
   return stored;
 }
@@ -114,7 +114,10 @@ compression::Frames ReadFrames(std::string bytes) {
 }
 
 Bytes RoundTrip(compression::Method method, const Bytes& raw) {
-  const auto compressed = compression::Compress(method, View(raw), kFrame);
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
+  const auto compressed =
+    compression::Compress(method, View(raw), alloc, kFrame);
   auto bytes = WritePacked(compressed);
   const auto packed = ReadPacked(bytes);
   EXPECT_EQ(packed.frames.codec, method.codec);
@@ -123,8 +126,8 @@ Bytes RoundTrip(compression::Method method, const Bytes& raw) {
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_TRUE(packed.frames.raw_sizes.empty());
   EXPECT_TRUE(packed.stored == Stored(compressed));
-  const auto decoded = compression::Decompress(packed);
-  return Bytes(decoded.get(), decoded.get() + raw.size());
+  const auto decoded = compression::Decompress(packed, alloc);
+  return Bytes(decoded.Data(), decoded.Data() + raw.size());
 }
 
 TEST(Compression, RoundTripsEveryCodecAcrossFrameBoundaries) {
@@ -139,9 +142,12 @@ TEST(Compression, RoundTripsEveryCodecAcrossFrameBoundaries) {
 }
 
 TEST(Compression, CompressesEveryFullFrame) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     const auto raw = Text(size_t{kFrame} * 3 + 17);
-    const auto compressed = compression::Compress(method, View(raw), kFrame);
+    const auto compressed =
+      compression::Compress(method, View(raw), alloc, kFrame);
     ASSERT_EQ(compressed.frames.sizes.size(), 4u);
     for (size_t frame = 0; frame != 3; ++frame) {
       EXPECT_LT(compressed.frames.sizes[frame], kFrame / 2)
@@ -151,11 +157,14 @@ TEST(Compression, CompressesEveryFullFrame) {
 }
 
 TEST(Compression, StoresFramesThatDoNotShrinkRaw) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     auto raw = Text(kFrame);
     const auto noise = Noise(kFrame + 100);
     raw.insert(raw.end(), noise.begin(), noise.end());
-    const auto compressed = compression::Compress(method, View(raw), kFrame);
+    const auto compressed =
+      compression::Compress(method, View(raw), alloc, kFrame);
     ASSERT_EQ(compressed.frames.sizes.size(), 3u);
     EXPECT_LT(compressed.frames.sizes[0], kFrame);
     EXPECT_EQ(compressed.frames.sizes[1], kFrame);
@@ -165,13 +174,15 @@ TEST(Compression, StoresFramesThatDoNotShrinkRaw) {
 }
 
 TEST(Compression, FramesCompressAndDecompressInParallel) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     auto raw = Text(size_t{kFrame} * 8 + 5);
     const auto noise = Noise(kFrame);
     std::copy(noise.begin(), noise.end(), raw.begin() + 3 * kFrame);
-    const auto serial = compression::Compress(method, View(raw), kFrame);
+    const auto serial = compression::Compress(method, View(raw), alloc, kFrame);
     const auto parallel =
-      compression::Compress(method, View(raw), kFrame, Threads);
+      compression::Compress(method, View(raw), alloc, kFrame, Threads);
     ASSERT_EQ(parallel.frames.sizes, serial.frames.sizes);
     EXPECT_TRUE(Stored(parallel) == Stored(serial));
     Bytes decoded(raw.size());
@@ -182,12 +193,14 @@ TEST(Compression, FramesCompressAndDecompressInParallel) {
 }
 
 TEST(Compression, PaysOnlyWhenThePackedFormIsSmaller) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     for (const size_t size : {size_t{1}, size_t{16}, size_t{64}, size_t{256},
                               size_t{kFrame}, size_t{kFrame} * 3 + 5}) {
       for (const auto& raw : {Text(size), Noise(size)}) {
         const auto compressed =
-          compression::Compress(method, View(raw), kFrame);
+          compression::Compress(method, View(raw), alloc, kFrame);
         EXPECT_EQ(compression::PackedBytes(compressed),
                   WritePacked(compressed).size());
         EXPECT_EQ(compression::Pays(compressed),
@@ -195,23 +208,26 @@ TEST(Compression, PaysOnlyWhenThePackedFormIsSmaller) {
           << magic_enum::enum_name(method.codec) << " " << size;
       }
     }
-    EXPECT_FALSE(
-      compression::Pays(compression::Compress(method, View(Text(16)), kFrame)));
     EXPECT_FALSE(compression::Pays(
-      compression::Compress(method, View(Noise(kFrame)), kFrame)));
+      compression::Compress(method, View(Text(16)), alloc, kFrame)));
+    EXPECT_FALSE(compression::Pays(
+      compression::Compress(method, View(Noise(kFrame)), alloc, kFrame)));
     EXPECT_TRUE(compression::Pays(
-      compression::Compress(method, View(Text(kFrame)), kFrame)));
+      compression::Compress(method, View(Text(kFrame)), alloc, kFrame)));
   }
 }
 
 TEST(Compression, CompressesIntoReusedSlots) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   Bytes slots(size_t{kFrame} * 4);
   for (const auto method : kMethods) {
     for (const size_t size : {size_t{kFrame} * 4, size_t{kFrame} * 2 + 9}) {
       auto raw = Text(size);
       const auto noise = Noise(kFrame);
       std::copy(noise.begin(), noise.end(), raw.begin() + kFrame);
-      const auto owned = compression::Compress(method, View(raw), kFrame);
+      const auto owned =
+        compression::Compress(method, View(raw), alloc, kFrame);
       const auto frames =
         compression::Compress(method, View(raw), kFrame, slots, Threads);
       ASSERT_EQ(frames.sizes, owned.frames.sizes);
@@ -258,12 +274,13 @@ void Visit(std::span<const irs::bytes_view> frames,
 }
 
 compression::Compressed CompressOne(compression::Method method,
-                                    std::span<const irs::bytes_view> frames) {
+                                    std::span<const irs::bytes_view> frames,
+                                    irs::TrackedAllocator<> alloc) {
   return std::move(
     compression::Compress(
       method, kFrame, 1,
       [&](size_t, compression::FrameVisitor visit) { Visit(frames, visit); },
-      Threads)
+      alloc, Threads)
       .front());
 }
 
@@ -272,11 +289,15 @@ Bytes PackedRoundTrip(const compression::Compressed& compressed) {
   const auto packed = ReadPacked(bytes);
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_EQ(packed.frames.raw_sizes, compressed.frames.raw_sizes);
-  const auto decoded = compression::Decompress(packed, Threads);
-  return Bytes(decoded.get(), decoded.get() + packed.frames.raw_bytes);
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
+  const auto decoded = compression::Decompress(packed, alloc, Threads);
+  return Bytes(decoded.Data(), decoded.Data() + packed.frames.raw_bytes);
 }
 
 TEST(Compression, FrameListsRoundTrip) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     for (const size_t size :
          {size_t{0}, size_t{1}, size_t{kFrame}, size_t{kFrame} * 3 + 17,
@@ -285,7 +306,7 @@ TEST(Compression, FrameListsRoundTrip) {
       for (const std::span<const size_t> sizes :
            {std::span<const size_t>{kEven}, std::span<const size_t>{kUneven}}) {
         const auto frames = Frames(raw, sizes);
-        const auto compressed = CompressOne(method, frames);
+        const auto compressed = CompressOne(method, frames, alloc);
         EXPECT_EQ(compressed.frames.raw_bytes, raw.size());
         EXPECT_EQ(compressed.frames.frame_bytes, kFrame);
         EXPECT_EQ(compressed.frames.sizes.size(), frames.size());
@@ -299,6 +320,8 @@ TEST(Compression, FrameListsRoundTrip) {
 }
 
 TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   auto mixed = Text(size_t{kFrame} * 2 + 9);
   const auto noise = Noise(size_t{kFrame} + 100);
   mixed.insert(mixed.end(), noise.begin(), noise.end());
@@ -306,7 +329,7 @@ TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
     for (const auto& raw : {Noise(100), Noise(size_t{kFrame} * 3 + 17),
                             Text(size_t{kFrame} * 3 + 17), mixed}) {
       const auto frames = Frames(raw, kUneven);
-      auto compressed = CompressOne(method, frames);
+      auto compressed = CompressOne(method, frames, alloc);
       ASSERT_FALSE(compression::IsPlain(compressed));
       compression::KeepPlain(compressed, [&](compression::FrameVisitor visit) {
         Visit(frames, visit);
@@ -315,17 +338,21 @@ TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
       EXPECT_TRUE(compressed.frames.raw_sizes.empty());
       ASSERT_EQ(compressed.frames.raw_bytes, raw.size());
       EXPECT_EQ(
-        Bytes(compressed.slots.get(), compressed.slots.get() + raw.size()), raw)
+        Bytes(compressed.slots.Data(), compressed.slots.Data() + raw.size()),
+        raw)
         << magic_enum::enum_name(method.codec) << " " << raw.size();
     }
   }
 }
 
 TEST(Compression, UnevenFramesKeepTheirSizes) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto raw = Text(size_t{kFrame} * 4 + 50);
   constexpr std::array kSizes{size_t{100}, size_t{kFrame}, size_t{kFrame},
                               size_t{kFrame}, size_t{kFrame} - 50};
-  const auto compressed = CompressOne(compression::kZstd1, Frames(raw, kSizes));
+  const auto compressed =
+    CompressOne(compression::kZstd1, Frames(raw, kSizes), alloc);
   const absl::InlinedVector<uint32_t, 1> expected{100, kFrame, kFrame, kFrame,
                                                   kFrame - 50};
   EXPECT_EQ(compressed.frames.raw_sizes, expected);
@@ -333,6 +360,8 @@ TEST(Compression, UnevenFramesKeepTheirSizes) {
 }
 
 TEST(Compression, CompressesEveryBlobInOnePass) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     std::vector<Bytes> raws{Text(size_t{kFrame} * 3 + 17), Text(1),
                             Noise(size_t{kFrame} * 2),
@@ -346,10 +375,10 @@ TEST(Compression, CompressesEveryBlobInOnePass) {
       [&](size_t i, compression::FrameVisitor visit) {
         Visit(blobs[i], visit);
       },
-      Threads);
+      alloc, Threads);
     ASSERT_EQ(together.size(), blobs.size());
     for (size_t i = 0; i != blobs.size(); ++i) {
-      const auto alone = CompressOne(method, blobs[i]);
+      const auto alone = CompressOne(method, blobs[i], alloc);
       EXPECT_EQ(together[i].frames.sizes, alone.frames.sizes) << i;
       EXPECT_EQ(together[i].frames.raw_sizes, alone.frames.raw_sizes) << i;
       EXPECT_TRUE(Stored(together[i]) == Stored(alone)) << i;
@@ -380,12 +409,14 @@ Bytes Decoded(const compression::Compressed& compressed) {
 }
 
 TEST(Compression, StripRoundTripsListsOfEveryWidth) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const uint32_t slots : {1U, 3U, 64U, 300U}) {
     for (const uint32_t max_id : {0U, 1U, 1000U, 0xFFFFFFFEU}) {
       const auto raw = Lists(slots, 500, max_id, slots * 31 + max_id);
       const auto frame = slots * uint32_t{sizeof(uint32_t)} * 37;
-      const auto compressed = compression::Compress(compression::Strip(slots),
-                                                    View(raw), frame, Threads);
+      const auto compressed = compression::Compress(
+        compression::Strip(slots), View(raw), alloc, frame, Threads);
       EXPECT_EQ(compressed.frames.codec, compression::Codec::Strip);
       EXPECT_EQ(Decoded(compressed), raw) << slots << " " << max_id;
       if (max_id <= 1000) {
@@ -398,6 +429,8 @@ TEST(Compression, StripRoundTripsListsOfEveryWidth) {
 
 TEST(Compression, StripStoresAFrameWithPaddingBeforeAnIdRaw) {
   constexpr uint32_t kSlots = 4;
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   auto raw = Lists(kSlots, 64, 100, 7);
   const std::array<uint32_t, kSlots> gap{5, compression::kStripPadding, 7,
                                          compression::kStripPadding};
@@ -405,7 +438,7 @@ TEST(Compression, StripStoresAFrameWithPaddingBeforeAnIdRaw) {
               sizeof(gap));
   const auto frame = kSlots * uint32_t{sizeof(uint32_t)} * 32;
   const auto compressed =
-    compression::Compress(compression::Strip(kSlots), View(raw), frame);
+    compression::Compress(compression::Strip(kSlots), View(raw), alloc, frame);
   ASSERT_EQ(compressed.frames.sizes.size(), 2U);
   EXPECT_LT(compressed.frames.sizes[0], frame);
   EXPECT_EQ(compressed.frames.sizes[1], frame);
@@ -414,9 +447,11 @@ TEST(Compression, StripStoresAFrameWithPaddingBeforeAnIdRaw) {
 
 TEST(Compression, CorruptStripFramesAreRejected) {
   constexpr uint32_t kSlots = 8;
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto raw = Lists(kSlots, 100, 1000, 11);
-  const auto compressed =
-    compression::Compress(compression::Strip(kSlots), View(raw), raw.size());
+  const auto compressed = compression::Compress(compression::Strip(kSlots),
+                                                View(raw), alloc, raw.size());
   ASSERT_EQ(compressed.frames.sizes.size(), 1U);
   ASSERT_LT(compressed.frames.sizes[0], raw.size());
   const auto stored = Stored(compressed);
@@ -476,13 +511,15 @@ TEST(Compression, CorruptStripFramesAreRejected) {
 }
 
 TEST(Compression, StripStoresAFrameItCannotEncodeRaw) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto partial = Lists(4, 2, 1000, 13);
   const Bytes one_list(sizeof(uint32_t), irs::byte_type{1});
   for (const auto& [slots, raw] :
        {std::pair{uint32_t{4}, Bytes(partial.begin(), partial.end() - 2)},
         std::pair{uint32_t{1}, one_list}, std::pair{uint32_t{0}, partial}}) {
-    const auto compressed =
-      compression::Compress(compression::Strip(slots), View(raw), kFrame);
+    const auto compressed = compression::Compress(compression::Strip(slots),
+                                                  View(raw), alloc, kFrame);
     ASSERT_EQ(compressed.frames.sizes.size(), 1U) << slots;
     EXPECT_EQ(compressed.frames.sizes[0], raw.size()) << slots;
     Bytes decoded(raw.size());
@@ -517,9 +554,11 @@ compression::Packed ReadPackedFromFile(std::string_view bytes) {
 }
 
 TEST(Compression, ReadPackedRejectsBytesThatDoNotMatchItsFrames) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto raw = Text(size_t{kFrame} * 2);
   const auto compressed =
-    compression::Compress(compression::kZstd1, View(raw), kFrame);
+    compression::Compress(compression::kZstd1, View(raw), alloc, kFrame);
   const auto stored = Stored(compressed);
 
   auto longer = PackedObject(compressed.frames, stored + irs::byte_type{0});
@@ -535,10 +574,39 @@ TEST(Compression, ReadPackedRejectsBytesThatDoNotMatchItsFrames) {
   EXPECT_TRUE(ReadPackedFromFile(whole).stored == stored);
 }
 
+TEST(Compression, CompressedBytesOutliveTheBudgetTheyWereChargedFrom) {
+  irs::MemoryBudget session{irs::MemoryBudget::kUnlimited - 1};
+  const auto raw = Text(size_t{kFrame} * 3);
+  compression::Compressed moved;
+  {
+    irs::LocalBudget creator{session};
+    auto compressed = compression::Compress(
+      compression::kZstd1, View(raw), irs::TrackedAllocator<>{creator}, kFrame);
+    moved = std::move(compressed);
+    EXPECT_FALSE(compressed.slots);
+  }
+  ASSERT_TRUE(moved.slots);
+  EXPECT_GE(session.Used(), raw.size());
+  const auto stored = Stored(moved);
+  const compression::Packed packed{.frames = moved.frames, .stored = stored};
+  {
+    irs::LocalBudget reader{session};
+    const auto decoded =
+      compression::Decompress(packed, irs::TrackedAllocator<>{reader});
+    EXPECT_TRUE(
+      absl::c_equal(View(raw), irs::bytes_view{decoded.Data(), raw.size()}));
+  }
+  moved.slots.Reset();
+  EXPECT_EQ(0, session.Used());
+}
+
 TEST(Compression, TruncatedFrameIsCorrupted) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     const auto raw = Text(kFrame);
-    const auto compressed = compression::Compress(method, View(raw), kFrame);
+    const auto compressed =
+      compression::Compress(method, View(raw), alloc, kFrame);
     auto frames = compressed.frames;
     --frames.sizes[0];
     Bytes decoded(raw.size());
@@ -550,10 +618,12 @@ TEST(Compression, TruncatedFrameIsCorrupted) {
 }
 
 TEST(Compression, AFrameThatDecodesShortIsCorrupted) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   for (const auto method : kMethods) {
     const auto raw = Text(kFrame);
     const auto compressed =
-      compression::Compress(method, View(raw), 2 * kFrame);
+      compression::Compress(method, View(raw), alloc, 2 * kFrame);
     ASSERT_LT(compressed.frames.sizes[0], raw.size());
     auto longer = compressed.frames;
     longer.raw_bytes += 20;
@@ -565,9 +635,11 @@ TEST(Compression, AFrameThatDecodesShortIsCorrupted) {
 }
 
 TEST(Compression, ARangeOfFramesChecksItsRawSize) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto raw = Text(size_t{kFrame} * 3);
   const auto compressed =
-    compression::Compress(compression::kZstd1, View(raw), kFrame);
+    compression::Compress(compression::kZstd1, View(raw), alloc, kFrame);
   const auto stored = Stored(compressed);
   const auto starts = compression::FrameStarts(compressed.frames);
   const auto frame = irs::bytes_view{stored}.substr(
@@ -582,9 +654,11 @@ TEST(Compression, ARangeOfFramesChecksItsRawSize) {
 }
 
 TEST(Compression, SizesThatDoNotMatchTheFramesAreCorrupted) {
+  irs::LocalBudget budget;
+  const irs::TrackedAllocator<> alloc{budget};
   const auto raw = Text(kFrame * 2);
   const auto compressed =
-    compression::Compress(compression::kZstd1, View(raw), kFrame);
+    compression::Compress(compression::kZstd1, View(raw), alloc, kFrame);
   Bytes shorter(raw.size() - 1);
   ASSERT_SQL_ERROR(
     compression::Decompress(compressed.frames, Stored(compressed), shorter),

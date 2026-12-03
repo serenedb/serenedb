@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <duckdb.hpp>
 #include <duckdb/storage/buffer/buffer_pool.hpp>
 #include <memory>
@@ -53,24 +52,19 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   duckdb::unique_ptr<duckdb::Connection> CreateConnection();
 
-  static duckdb::BufferManager* TrackingBufferManager() noexcept {
-    return gBufferManager.load(std::memory_order_acquire);
-  }
+  static duckdb::BufferPool& TrackingPool() noexcept { return *gBufferPool; }
 
-  static duckdb::BufferPool* TrackingPool() noexcept {
-    return gBufferPool.load(std::memory_order_acquire);
+  static duckdb::Allocator& TrackingAllocator() noexcept {
+    return *gBufferAllocator;
   }
-
-  static duckdb::Allocator& TrackingAllocator() noexcept;
 
  private:
   DuckDBEngine() = default;
 
   duckdb::shared_ptr<duckdb::BufferPool> _buffer_pool;
   duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
-  inline static constinit std::atomic<duckdb::BufferManager*> gBufferManager{
-    nullptr};
-  inline static constinit std::atomic<duckdb::BufferPool*> gBufferPool{nullptr};
+  inline static constinit duckdb::BufferPool* gBufferPool = nullptr;
+  inline static constinit duckdb::Allocator* gBufferAllocator = nullptr;
 };
 
 }  // namespace irs

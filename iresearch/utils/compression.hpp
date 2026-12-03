@@ -24,7 +24,6 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -37,6 +36,7 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::compression {
 
@@ -71,9 +71,29 @@ struct Frames {
   absl::InlinedVector<uint32_t, 1> raw_sizes;
 };
 
+class Bytes {
+ public:
+  Bytes() = default;
+  Bytes(size_t size, TrackedAllocator<> account);
+  Bytes(Bytes&& other) noexcept
+    : _budget{std::move(other._budget)},
+      _data{std::exchange(other._data, nullptr)} {}
+  Bytes& operator=(Bytes&& other) noexcept;
+  ~Bytes() { Reset(); }
+
+  byte_type* Data() const noexcept { return _data; }
+  explicit operator bool() const noexcept { return _data; }
+
+  void Reset() noexcept;
+
+ private:
+  LocalBudget _budget;
+  byte_type* _data = nullptr;
+};
+
 struct Compressed {
   Frames frames;
-  duckdb::AllocatedData slots;
+  Bytes slots;
 };
 
 struct Packed {
@@ -93,14 +113,14 @@ absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames);
 using FrameVisitor = absl::FunctionRef<void(bytes_view)>;
 using FrameSource = absl::FunctionRef<void(FrameVisitor)>;
 
-Compressed Compress(Method method, bytes_view raw,
+Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                     uint32_t frame_bytes = kFrameBytes,
                     Parallel parallel = Serial);
 
 std::vector<Compressed> Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  Parallel parallel = Serial);
+  TrackedAllocator<> alloc, Parallel parallel = Serial);
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
                 std::span<byte_type> slots, Parallel parallel = Serial);
@@ -115,8 +135,8 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-duckdb::AllocatedData Decompress(const Packed& packed,
-                                 Parallel parallel = Serial);
+Bytes Decompress(const Packed& packed, TrackedAllocator<> alloc,
+                 Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

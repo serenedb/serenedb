@@ -5,7 +5,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `CREATE DOMAIN` statement defines a domain: a type over a base type with an optional default, collation, `NOT NULL` and `CHECK` constraints. A domain can be used wherever a type can, and every value cast to it is checked against its constraints: on `INSERT` and `UPDATE`, in a cast with `::` or `CAST`, for a function argument and for each element of an array of the domain.
+The `CREATE DOMAIN` statement defines a domain: a type over a base type with an optional default, collation, `NOT NULL` and `CHECK` constraints. A domain can be used wherever a type can, and every value cast to it is checked against its constraints: on `INSERT`, `UPDATE`, `MERGE` and `COPY ... FROM`, in a cast with `::` or `CAST`, for a function argument and result and for each element of an array of the domain.
 
 ## Examples
 
@@ -47,19 +47,20 @@ ALTER DOMAIN name ADD [ CONSTRAINT constraint_name ] CHECK (expression) NOT VALI
 ALTER DOMAIN name DROP CONSTRAINT [ IF EXISTS ] constraint_name [ RESTRICT | CASCADE ]
 ALTER DOMAIN name RENAME CONSTRAINT constraint_name TO new_constraint_name
 ALTER DOMAIN name RENAME TO new_name
+ALTER DOMAIN name OWNER TO new_owner
+ALTER DOMAIN name SET SCHEMA new_schema
 
 DROP DOMAIN [ IF EXISTS ] name [ RESTRICT | CASCADE ]
 ```
 
 A `CHECK` expression refers to the value being checked as `VALUE`. A constraint without a name is named `<domain>_check` or `<domain>_not_null`, with a number added when that name is taken. `COLLATE` is allowed only for a text base type.
 
-A column of a domain type is described to clients by the domain's base type, and the domain appears in `pg_type` with `typtype` `d`.
+A column of a domain type is described to clients by the domain's base type. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains`, `domain_constraints` and `column_domain_usage` list domains, their constraints and the columns that use them.
 
 ## Limitations
 
-- `ALTER DOMAIN ... ADD CONSTRAINT` without `NOT VALID`, `ALTER DOMAIN ... SET NOT NULL` and `ALTER DOMAIN ... VALIDATE CONSTRAINT` are not supported.
-- `ALTER DOMAIN ... SET SCHEMA` and `ALTER DOMAIN ... OWNER TO` are not supported.
-- `ALTER DOMAIN ... RENAME TO` fails while a column uses the domain.
-- `COPY ... FROM` does not check domain constraints.
-- Domain constraints are not listed in `pg_constraint` or `information_schema.domain_constraints`.
-- A domain defined in another database cannot be used.
+- `ALTER DOMAIN ... ADD CONSTRAINT` without `NOT VALID`, `ALTER DOMAIN ... ADD CONSTRAINT ... NOT NULL`, `ALTER DOMAIN ... SET NOT NULL` and `ALTER DOMAIN ... VALIDATE CONSTRAINT` are not supported.
+- `ALTER DOMAIN ... RENAME TO` and `ALTER DOMAIN ... SET SCHEMA` fail while a column uses the domain.
+- A domain cannot be defined over a domain of another database.
+- A type alias (`CREATE TYPE name AS type`) cannot be defined over a domain.
+- A domain cannot be created in an attached DuckDB database.

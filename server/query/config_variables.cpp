@@ -494,7 +494,8 @@ void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
 void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
                    duckdb::Value& value) {
   if (value.IsNull()) {
-    return;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid value for parameter \"TimeZone\": NULL"));
   }
   const auto& raw = duckdb::StringValue::Get(value);
   const auto text = absl::StripAsciiWhitespace(raw);

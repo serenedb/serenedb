@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS esn_plain;
+
+
+statement ok
+CREATE ROLE esn_plain;
+
+
+statement ok
+SET ROLE esn_plain;
+
+
+statement error
+SET TimeZone = NULL;
+----
+db error: ERROR: invalid value for parameter "timezone": NULL
+
+
+statement error
+SET TimeZone = current_setting('esn.missing', true);
+----
+db error: ERROR: invalid value for parameter "timezone": NULL
+
+
+statement error
+SET search_path = NULL;
+----
+db error: ERROR: invalid value for parameter "search_path": NULL
+
+
+query
+SELECT current_setting('TimeZone') AS zone;
+----
+zone
+Etc/UTC
+
+
+statement ok
+RESET ROLE;
+
+
+statement error
+SET sdb_stack_trace_timeout = NULL;
+----
+db error: ERROR: invalid value for parameter "sdb_stack_trace_timeout": NULL
+
+
+statement ok
+ATTACH ':memory:' AS esn_mem_${__DATABASE__};
+
+
+statement ok
+USE esn_mem_${__DATABASE__};
+
+
+statement error
+SET TimeZone = NULL;
+----
+db error: ERROR: invalid value for parameter "TimeZone": NULL
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DETACH esn_mem_${__DATABASE__};
+
+
+query
+SELECT current_setting('TimeZone') AS zone;
+----
+zone
+Etc/UTC
+
+
+statement ok
+DROP ROLE esn_plain;

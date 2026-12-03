@@ -421,15 +421,17 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       index = &entry->Cast<duckdb::IndexCatalogEntry>();
       inverted = dynamic_cast<const catalog::InvertedIndexEntry*>(index.get());
     }
-    if (!inverted || (!inverted->Storage() && !inverted->SearchStore())) {
+    const auto relation =
+      inverted
+        ? index->GetRelation(index->catalog.GetCatalogTransaction(context))
+        : nullptr;
+    if (!relation || (!inverted->Storage() && !inverted->SearchStore())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("relation \"", target.object, "\" does not exist"));
     }
-    auto relation =
-      index->GetRelation(index->catalog.GetCatalogTransaction(context));
-    if (relation && !MayMaintain(conn_ctx, *relation,
-                                 index->name.GetIdentifierName(), verb)) {
+    if (!MayMaintain(conn_ctx, *relation, index->name.GetIdentifierName(),
+                     verb)) {
       return;
     }
     if (inverted->Storage()) {

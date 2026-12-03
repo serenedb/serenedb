@@ -25,6 +25,8 @@
 #include <arpa/inet.h>
 #include <fast_float/fast_float.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1075,6 +1077,15 @@ std::string LoadPersistedHba() {
   try {
     if (!fs.FileExists(path)) {
       return {};  // no config file -> keep the built-in default
+    }
+    struct stat status{};
+    if (::stat(path.c_str(), &status) == 0 &&
+        ((status.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||
+         (status.st_uid != ::geteuid() && status.st_uid != 0))) {
+      SDB_ERROR(GENERAL, "hba config file '", path,
+                "' can be changed by users other than the server's user and "
+                "root -- keeping default");
+      return {};
     }
     text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
   } catch (const std::exception& e) {

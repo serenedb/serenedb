@@ -93,6 +93,7 @@ Whatever ruleset you install, the bootstrap superuser keeps its local access —
 ## Notes
 
 - A misconfigured ruleset is rejected as a whole (`SET hba` fails and the previous ruleset stays active) — the server never ends up between two configurations.
+- At start, the rules file (`pg_hba.conf` in the server directory, or the file `--hba_config` names) is read only when no user other than the server's own and root can change it; otherwise the start logs an error and keeps the default ruleset.
 - IPv4-mapped IPv6 rules (`::ffff:a.b.c.d/128`) match the corresponding IPv4 clients, as in PostgreSQL.
 - A connection that matches no rule is refused with the PostgreSQL-compatible `no pg_hba.conf entry` error.
 

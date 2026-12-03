@@ -91,8 +91,15 @@ def run(binary: str) -> int:
         check("password expired, psql with it",
               psql(srv.port, "SELECT 1", "su_pw").returncode == 0, False)
         srv.graceful_stop()
-        with open(os.path.join(srv.datadir, "pg_hba.conf"), "w") as conf:
+        hba_file = os.path.join(srv.datadir, "pg_hba.conf")
+        with open(hba_file, "w") as conf:
             conf.write("host all postgres 127.0.0.1/32 trust\n")
+        os.chmod(hba_file, 0o666)
+        srv.start()
+        check("trust rule in a file every user can write, pg without it",
+              probe("127.0.0.1", srv.port, "127.0.0.1"), AUTH_REQUESTED)
+        srv.graceful_stop()
+        os.chmod(hba_file, 0o600)
         srv.start()
         check("password expired, trust rule written, pg without it",
               probe("127.0.0.1", srv.port, "127.0.0.1"), TRUST)

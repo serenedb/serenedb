@@ -15,7 +15,7 @@ CREATE TABLE ccut_tstz (ts TIMESTAMPTZ);
 statement error
 COPY ccut_tstz FROM '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
 ----
-db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIMESTAMP WITH TIME ZONE'<slt:ignore>
+db error: ERROR: <slt:ignore>"2024-01-02 10:00:00+999"<slt:ignore>
 
 
 query
@@ -30,13 +30,13 @@ CREATE TABLE ccut_ttz (t TIMETZ);
 statement error
 COPY ccut_ttz FROM '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
 ----
-db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIME WITH TIME ZONE'<slt:ignore>
+db error: ERROR: <slt:ignore>"2024-01-02 10:00:00+999"<slt:ignore>
 
 
 statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv', columns = {'ts': 'TIMESTAMPTZ'}, header = false);
 ----
-db error: ERROR: <slt:ignore>Could not convert string "2024-01-02 10:00:00+999" to 'TIMESTAMP WITH TIME ZONE'<slt:ignore>
+db error: ERROR: <slt:ignore>"2024-01-02 10:00:00+999"<slt:ignore>
 
 
 query

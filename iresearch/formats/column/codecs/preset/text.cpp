@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/onpair.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
+#include "iresearch/formats/column/codecs/text/values.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -397,6 +398,30 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
       const auto coding = indexed ? uint8_t{0} : c.token_coding;
       out.push_back(static_cast<char>(coding));
       if (coding == 0) {
+        if (indexed) {
+          PutVarint(out, raw);
+        }
+        s.sizes.assign(counts.begin(), counts.end());
+        put_sizes(s.sizes);
+        if (codec.Bits() == 16) {
+          const auto tokens =
+            std::accumulate(counts.begin(), counts.end(), uint64_t{0});
+          const auto size = (tokens * 2 + 7) / 8 * 8 + kPadding;
+          PutVarint(out, size);
+          const auto at = out.size();
+          out.resize_and_overwrite(at + size, [&](char* p, size_t n) {
+            auto* dst = p + at;
+            uint64_t region = 0;
+            for (size_t e = 0; e < values.size(); ++e) {
+              std::memcpy(dst, codes.data() + region, counts[e] * 2);
+              dst += counts[e] * 2;
+              region += values[e].size();
+            }
+            std::memset(dst, 0, static_cast<size_t>(p + n - dst));
+            return n;
+          });
+          break;
+        }
         auto& stream = s.stream;
         stream.clear();
         BitWriter w{stream};
@@ -408,11 +433,6 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
           region += values[e].size();
         }
         w.Finish();
-        if (indexed) {
-          PutVarint(out, raw);
-        }
-        s.sizes.assign(counts.begin(), counts.end());
-        put_sizes(s.sizes);
         PutBlob(out, stream);
         break;
       }
@@ -1673,24 +1693,27 @@ void DecodeMtf(const uint8_t* p, std::span<uint64_t> codes,
 // within 3%, else the smallest of Huffman bins and MtfRuns.
 std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
                              uint64_t next_new, std::string& out,
-                             AutoScratch* ints_scratch = nullptr) {
+                             AutoScratch* ints_scratch = nullptr,
+                             std::vector<int64_t>* wide = nullptr) {
   if (c.codes == Codes::SpeedAuto || c.codes == Codes::SpeedInts ||
       c.codes == Codes::SizeInts) {
-    std::vector<uint64_t> positions;
-    std::vector<uint64_t> repeated;
+    BitpackSizer positions;
+    BitpackSizer repeated;
+    uint64_t repeats = 0;
     auto expected = next_new;
     bool fits = !c.sorted;
     for (size_t i = 0; fits && i < codes.size(); ++i) {
       if (codes[i] == expected) {
         ++expected;
       } else if (codes[i] < expected) {
-        positions.push_back(i);
-        repeated.push_back(codes[i]);
+        positions.Add(i);
+        repeated.Add(codes[i]);
+        ++repeats;
       } else {
         fits = false;
       }
     }
-    if (fits && positions.empty()) {
+    if (fits && repeats == 0) {
       out.push_back(static_cast<char>(Codes::Identity));
       PutVarint(out, next_new);
       return "identity";
@@ -1698,41 +1721,61 @@ std::string_view EncodeCodes(const Config& c, std::span<const uint32_t> codes,
     const auto varint = [](uint64_t v) {
       return v < 0x80 ? size_t{1} : (std::bit_width(v) + 6) / 7;
     };
-    const std::vector<uint64_t> wide{codes.begin(), codes.end()};
-    const auto bp_size = 1 + BitpackLeafBytes(wide);
     auto rep_size = std::numeric_limits<size_t>::max();
     if (fits) {
-      rep_size = 1 + varint(next_new) + varint(positions.size()) +
-                 BitpackLeafBytes(positions) + BitpackLeafBytes(repeated);
+      rep_size = 1 + varint(next_new) + varint(repeats) + positions.Bytes() +
+                 repeated.Bytes();
     }
-    std::string ints;
     static thread_local std::string ints_name;
     if (c.codes == Codes::SpeedInts || c.codes == Codes::SizeInts) {
-      ints.push_back(static_cast<char>(Codes::Ints));
+      const auto at = out.size();
+      out.push_back(static_cast<char>(Codes::Ints));
       AutoScratch local;
       auto& scratch = ints_scratch != nullptr ? *ints_scratch : local;
       scratch.plans.clear();
+      std::vector<int64_t> local_wide;
+      auto& values = wide != nullptr ? *wide : local_wide;
+      values.assign(codes.begin(), codes.end());
       AutoChoice choice;
-      EncodeIntsAuto(std::vector<int64_t>{codes.begin(), codes.end()},
+      EncodeIntsAuto(values,
                      c.codes == Codes::SpeedInts ? kSpeedInts : kSizeInts,
-                     scratch, ints, &choice);
-      ints_name = "ints:" + choice.name;
+                     scratch, out, &choice);
+      if (out.size() - at < rep_size) {
+        ints_name = "ints:" + choice.name;
+        return ints_name;
+      }
+      out.resize(at);
+    } else {
+      BitpackSizer all;
+      for (const auto code : codes) {
+        all.Add(code);
+      }
+      if (rep_size >= 1 + all.Bytes()) {
+        out.push_back(static_cast<char>(Codes::Leaf));
+        EncodeLeaf(Leaf::Bitpack,
+                   std::vector<uint64_t>{codes.begin(), codes.end()}, out);
+        return "bp";
+      }
     }
-    if (!ints.empty() && ints.size() < std::min(bp_size, rep_size)) {
-      out += ints;
-      return ints_name;
+    std::vector<uint64_t> where;
+    std::vector<uint64_t> which;
+    where.reserve(repeats);
+    which.reserve(repeats);
+    expected = next_new;
+    for (size_t i = 0; i < codes.size(); ++i) {
+      if (codes[i] == expected) {
+        ++expected;
+      } else {
+        where.push_back(i);
+        which.push_back(codes[i]);
+      }
     }
-    if (rep_size < bp_size) {
-      out.push_back(static_cast<char>(Codes::Repeats));
-      PutVarint(out, next_new);
-      PutVarint(out, positions.size());
-      EncodeLeaf(Leaf::Bitpack, positions, out);
-      EncodeLeaf(Leaf::Bitpack, repeated, out);
-      return "repeats";
-    }
-    out.push_back(static_cast<char>(Codes::Leaf));
-    EncodeLeaf(Leaf::Bitpack, wide, out);
-    return "bp";
+    out.push_back(static_cast<char>(Codes::Repeats));
+    PutVarint(out, next_new);
+    PutVarint(out, repeats);
+    EncodeLeaf(Leaf::Bitpack, where, out);
+    EncodeLeaf(Leaf::Bitpack, which, out);
+    return "repeats";
   }
   if (c.codes == Codes::Auto) {
     bool identity = !c.sorted;
@@ -1952,29 +1995,27 @@ constexpr uint64_t kRlzSampleBytes = 4 << 20;
 constexpr uint64_t kRlzMinLength = 32;
 constexpr size_t kRlzReference = size_t{2} << 20;
 
-std::shared_ptr<TextModel> TrainModel(duckdb::CompressionType type,
-                                      std::span<const duckdb::string_t> rows) {
+std::shared_ptr<TextModel> TrainModel(
+  duckdb::CompressionType type,
+  std::span<const duckdb::string_t* const> distinct) {
   auto model = std::make_shared<TextModel>();
   model->type = type;
   uint64_t total = 0;
-  for (const auto& v : rows) {
-    total += v.GetSize();
+  for (const auto* v : distinct) {
+    total += v->GetSize();
   }
   const auto stride = std::max<uint64_t>(1, total / kSampleBytes);
-  containers::FlatHashSet<std::string_view> seen;
   std::vector<duckdb::string_t> sample;
   std::vector<std::string_view> probe;
   uint64_t raw = 0;
   uint64_t probe_raw = 0;
-  for (size_t i = 0; i < rows.size(); i += stride) {
-    const std::string_view view{rows[i].GetData(), rows[i].GetSize()};
-    if (seen.emplace(view).second) {
-      sample.push_back(rows[i]);
-      raw += view.size();
-      if (probe_raw < kProbeBytes) {
-        probe.push_back(view);
-        probe_raw += view.size();
-      }
+  for (size_t i = 0; i < distinct.size(); i += stride) {
+    const auto& value = *distinct[i];
+    sample.push_back(value);
+    raw += value.GetSize();
+    if (probe_raw < kProbeBytes) {
+      probe.emplace_back(value.GetData(), value.GetSize());
+      probe_raw += value.GetSize();
     }
   }
   model->codec.Train(sample, raw, 16);
@@ -2085,41 +2126,27 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
   }
   std::shared_ptr<codecs::State> local;
   auto& scratch = ScratchOf(data, local);
-  auto& rows = scratch.rows;
-  auto& valid = scratch.valid;
-  rows.clear();
-  valid.clear();
-  rows.reserve(data.rows.count);
-  valid.reserve(data.rows.count);
-  for (const auto& chunk : data.rows.chunks) {
-    duckdb::UnifiedVectorFormat format;
-    chunk.data.ToUnifiedFormat(format);
-    const auto* source =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
-    for (idx_t i = 0; i < chunk.count; ++i) {
-      const auto idx = format.sel->get_index(i);
-      const bool is_valid = format.validity.RowIsValid(idx);
-      rows.push_back(is_valid ? source[idx] : duckdb::string_t{});
-      valid.push_back(is_valid);
-    }
-  }
-  if (rows.empty()) {
+  const auto& input = data.Get<text::Values>();
+  const auto rows = input.Rows();
+  if (rows == 0) {
     return true;
   }
   if (model == nullptr) {
-    auto trained = TrainModel(codec.type, rows);
+    auto trained = TrainModel(codec.type, input.distinct);
     model = trained.get();
     data.tuning.model = std::move(trained);
   }
   const auto config = model->Configure();
   const auto target = static_cast<double>(data.params.segment_target);
-  containers::FlatHashMap<std::string_view, uint32_t> ids;
+  auto& dedup = scratch.dedup;
   auto& values = scratch.values;
   auto& codes = scratch.codes;
   auto& dictionary = scratch.dictionary;
   auto& bytes = scratch.bytes;
   values.clear();
   codes.clear();
+  dedup.Begin(input.distinct.size());
+  uint32_t empty = 0;
   duckdb::StatsWriter<duckdb::string_t> stats{data.type};
   double estimate = 0;
   bool full = false;
@@ -2128,32 +2155,43 @@ bool CompressText(const Codec& codec, ColumnDataCheckpointData& data) {
     bytes.clear();
     model->Encode(values, dictionary, &scratch.encode);
     PutBlob(bytes, dictionary);
-    EncodeCodes(config, codes, 0, bytes, &scratch.ints);
+    EncodeCodes(config, codes, 0, bytes, &scratch.ints, &scratch.numbers);
     auto part = duckdb::BaseStatistics::CreateEmpty(data.type);
     stats.Merge(part);
     data.flush(codec, std::move(part), codes.size(), bytes, model->exported);
-    ids.clear();
+    dedup.Begin(input.distinct.size());
+    empty = 0;
     values.clear();
     codes.clear();
     stats.Clear();
     estimate = 0;
     full = false;
   };
-  for (size_t row = 0; row < rows.size(); ++row) {
-    const std::string_view view{rows[row].GetData(), rows[row].GetSize()};
-    const auto [it, fresh] =
-      ids.try_emplace(view, static_cast<uint32_t>(values.size()));
-    if (fresh) {
-      values.push_back(view);
-      estimate += static_cast<double>(view.size()) * model->bytes_per_raw;
-    }
-    codes.push_back(it->second);
-    if (!valid[row]) {
-      stats.SetHasNull();
-    } else if (fresh || view.empty()) {
-      stats.Update(rows[row]);
+  for (size_t row = 0; row < rows; ++row) {
+    const auto code = input.codes[row];
+    const auto* value = code == 0 ? nullptr : input.distinct[code - 1];
+    const auto size = value == nullptr ? 0 : value->GetSize();
+    const auto next = static_cast<uint32_t>(values.size());
+    bool fresh;
+    if (size == 0) {
+      fresh = empty == 0;
+      empty = fresh ? next + 1 : empty;
+      codes.push_back(empty - 1);
     } else {
-      stats.UpdateRepeated(rows[row]);
+      const auto local_code = dedup.Local(code, next);
+      fresh = local_code.fresh;
+      codes.push_back(local_code.local);
+    }
+    if (fresh) {
+      values.emplace_back(size == 0 ? nullptr : value->GetData(), size);
+      estimate += static_cast<double>(size) * model->bytes_per_raw;
+    }
+    if (value == nullptr) {
+      stats.SetHasNull();
+    } else if (fresh || size == 0) {
+      stats.Update(*value);
+    } else {
+      stats.UpdateRepeated(*value);
     }
     full = full || estimate + static_cast<double>(
                                 codes.size() * std::bit_width(values.size())) /

@@ -42,7 +42,7 @@ extern "C" {
 namespace irs::codecs::preset {
 namespace {
 
-constexpr uint32_t kMiniblock = 1024;
+constexpr uint32_t kMiniblock = kBitpackMiniblock;
 constexpr unsigned kMaxBins = 256;
 constexpr unsigned kFseMaxLog = 12;
 constexpr double kBinHeaderBits = 48;
@@ -2203,27 +2203,30 @@ void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
   }
 }
 
-size_t BitpackLeafBytes(std::span<const uint64_t> latents) {
+void BitpackSizer::Close() noexcept {
+  _packed += duckdb::BitpackingPrimitives::GetRequiredSize(
+    _fill, PackedWidth(_hi - _lo));
+  _min = std::min(_min, _lo);
+  _top = std::max(_top, _lo);
+  _count += _fill;
+  ++_minis;
+  _fill = 0;
+}
+
+size_t BitpackSizer::Bytes() const noexcept {
+  auto all = *this;
+  if (all._fill != 0) {
+    all.Close();
+  }
   const auto varint = [](uint64_t v) {
     return v < 0x80 ? size_t{1} : (std::bit_width(v) + 6) / 7;
   };
-  size_t bytes = 1 + varint(latents.size());
-  if (latents.empty()) {
+  size_t bytes = 1 + varint(all._count);
+  if (all._count == 0) {
     return bytes;
   }
-  const auto min = *absl::c_min_element(latents);
-  const auto minis = (latents.size() + kMiniblock - 1) / kMiniblock;
-  bytes += varint(min) + minis + 1 + kPadding;
-  uint64_t top = 0;
-  for (size_t m = 0; m < minis; ++m) {
-    const auto begin = m * kMiniblock;
-    const auto n = std::min<size_t>(kMiniblock, latents.size() - begin);
-    const auto [lo, hi] = std::ranges::minmax(latents.subspan(begin, n));
-    top = std::max(top, lo - min);
-    bytes +=
-      duckdb::BitpackingPrimitives::GetRequiredSize(n, PackedWidth(hi - lo));
-  }
-  return bytes + (minis * BitWidth(top) + 7) / 8;
+  bytes += varint(all._min) + all._minis + 1 + kPadding + all._packed;
+  return bytes + (all._minis * BitWidth(all._top - all._min) + 7) / 8;
 }
 
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -213,7 +214,34 @@ enum class Leaf : uint8_t {
 
 void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
                 uint32_t page = 0);
-size_t BitpackLeafBytes(std::span<const uint64_t> latents);
+
+inline constexpr uint32_t kBitpackMiniblock = 1024;
+
+class BitpackSizer {
+ public:
+  void Add(uint64_t value) noexcept {
+    _lo = _fill == 0 ? value : std::min(_lo, value);
+    _hi = _fill == 0 ? value : std::max(_hi, value);
+    if (++_fill == kBitpackMiniblock) {
+      Close();
+    }
+  }
+
+  size_t Bytes() const noexcept;
+
+ private:
+  void Close() noexcept;
+
+  uint64_t _count = 0;
+  uint64_t _min = ~uint64_t{0};
+  uint64_t _top = 0;
+  uint64_t _lo = 0;
+  uint64_t _hi = 0;
+  uint64_t _packed = 0;
+  uint64_t _minis = 0;
+  uint32_t _fill = 0;
+};
+
 void EncodeLeafSampled(Leaf leaf, std::span<const uint64_t> latents,
                        std::string& out, uint32_t page = 0);
 

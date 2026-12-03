@@ -29,6 +29,7 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
+#include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
 
 namespace irs::codecs::preset {
 
@@ -50,8 +51,7 @@ struct DictionaryScratch {
 };
 
 struct WriterScratch final : codecs::State {
-  std::vector<duckdb::string_t> rows;
-  std::vector<uint8_t> valid;
+  text::DedupScratch dedup;
   std::vector<std::string_view> values;
   std::vector<uint32_t> codes;
   std::string dictionary;

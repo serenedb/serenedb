@@ -516,9 +516,10 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   std::array<uint16_t*, kLanes> out;
   std::array<uint16_t*, kLanes> begin;
   std::array<uint32_t, kLanes> entry;
-  std::array<Key, kLanes> key;
-  std::array<uint32_t, kLanes> lo;
-  std::array<uint32_t, kLanes> n;
+  alignas(32) std::array<uint64_t, kLanes> hi;
+  alignas(32) std::array<uint64_t, kLanes> low;
+  alignas(32) std::array<uint32_t, kLanes> lo;
+  alignas(32) std::array<uint32_t, kLanes> n;
   const auto* keys = _keys.data();
   const auto* buckets = _buckets.data();
   const auto* chains = _chains.data();
@@ -526,6 +527,9 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   uint64_t offset = 0;
   const auto take = [&](size_t k) {
     while (next < entries.size()) {
+      if (next + kLanes < entries.size()) {
+        __builtin_prefetch(entries[next + kLanes].GetData());
+      }
       const auto& value = entries[next];
       const auto size = value.GetSize();
       auto* at = codes.data() + offset;
@@ -551,11 +555,13 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   const auto load = [&](size_t k) {
     const auto left = static_cast<size_t>(end[k] - pos[k]);
     const auto* from = left < kMaxToken ? end[k] - kMaxToken : pos[k];
+    __builtin_prefetch(from + 64);
     const auto bytes = std::bit_cast<simd::U64x2>(simd::Lookup16(
       simd::Load<simd::U8x16>(from),
       simd::Load<simd::U8x16>(kShuffles[std::min(left, kMaxToken)].data())));
-    key[k] = (Key{bytes[1]} << 64) | bytes[0];
-    const auto bucket = buckets[static_cast<uint32_t>(key[k] >> 112)];
+    hi[k] = bytes[1];
+    low[k] = bytes[0];
+    const auto bucket = buckets[static_cast<uint32_t>(bytes[1] >> 48)];
     lo[k] = bucket & 0xFFFF;
     n[k] = (bucket >> 16) + 1;
   };
@@ -565,17 +571,52 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
       active |= uint64_t{1} << k;
       load(k);
     } else {
-      key[k] = 0;
+      hi[k] = 0;
+      low[k] = 0;
       lo[k] = 0;
       n[k] = 1;
     }
   }
+#if defined(__AVX2__)
+  const auto* words = reinterpret_cast<const long long*>(keys);
+  const auto sign = _mm256_set1_epi64x(std::numeric_limits<int64_t>::min());
+  const auto pick = _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6);
+#endif
   while (active != 0) {
+#if defined(__AVX2__)
+    for (size_t k = 0; k < kLanes; k += 4) {
+      auto at = _mm_load_si128(reinterpret_cast<const __m128i*>(&lo[k]));
+      auto count = _mm_load_si128(reinterpret_cast<const __m128i*>(&n[k]));
+      const auto half = _mm_srli_epi32(count, 1);
+      const auto mid = _mm_add_epi32(at, half);
+      const auto index = _mm_slli_epi32(mid, 1);
+      const auto key_lo =
+        _mm256_xor_si256(_mm256_i32gather_epi64(words, index, 8), sign);
+      const auto key_hi =
+        _mm256_xor_si256(_mm256_i32gather_epi64(words + 1, index, 8), sign);
+      const auto query_hi = _mm256_xor_si256(
+        _mm256_load_si256(reinterpret_cast<const __m256i*>(&hi[k])), sign);
+      const auto query_lo = _mm256_xor_si256(
+        _mm256_load_si256(reinterpret_cast<const __m256i*>(&low[k])), sign);
+      const auto le = _mm256_or_si256(
+        _mm256_cmpgt_epi64(query_hi, key_hi),
+        _mm256_andnot_si256(_mm256_cmpgt_epi64(key_lo, query_lo),
+                            _mm256_cmpeq_epi64(query_hi, key_hi)));
+      const auto take_mid =
+        _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(le, pick));
+      at = _mm_blendv_epi8(at, mid, take_mid);
+      count = _mm_sub_epi32(count, half);
+      _mm_store_si128(reinterpret_cast<__m128i*>(&lo[k]), at);
+      _mm_store_si128(reinterpret_cast<__m128i*>(&n[k]), count);
+    }
+#else
     for (size_t k = 0; k < kLanes; ++k) {
       const auto half = n[k] / 2;
-      lo[k] = keys[lo[k] + half] <= key[k] ? lo[k] + half : lo[k];
+      const auto query = (Key{hi[k]} << 64) | low[k];
+      lo[k] = keys[lo[k] + half] <= query ? lo[k] + half : lo[k];
       n[k] -= half;
     }
+#endif
     uint64_t done = 0;
     for (size_t k = 0; k < kLanes; ++k) {
       done |= uint64_t{n[k] == 1} << k;
@@ -584,7 +625,7 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
     while (done != 0) {
       const auto k = static_cast<size_t>(std::countr_zero(done));
       done &= done - 1;
-      const auto diff = keys[lo[k]] ^ key[k];
+      const auto diff = keys[lo[k]] ^ ((Key{hi[k]} << 64) | low[k]);
       const auto common =
         diff == 0 ? kMaxToken : static_cast<size_t>(std::countl_zero(diff) / 8);
       const auto left = static_cast<size_t>(end[k] - pos[k]);

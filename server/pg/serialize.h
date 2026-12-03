@@ -208,7 +208,11 @@ class ChunkSerializer {
   static void FieldWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
                          duckdb::idx_t count, char** cursors);
 
-  enum class ValueText : uint8_t { None, Framed, NullText };
+  enum class ValueText : uint8_t {
+    None,
+    Framed,
+    NullText,
+  };
 
   std::vector<ColumnSerializer> _columns;
   std::vector<ValueText> _value_text;

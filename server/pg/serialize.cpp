@@ -2928,8 +2928,7 @@ void WriteIntegerSizedColumn(SerializationContext& ctx, const RUVF& v,
   const auto& unified = v.unified;
   const auto* data = duckdb::UnifiedVectorFormat::GetDataUnsafe<Value>(unified);
   const auto choice = duckdb::NumberText::ChooseIntegers<Value>(
-    end - begin,
-    [&](duckdb::idx_t i) {
+    end - begin, [&](duckdb::idx_t i) {
       const auto idx = unified.sel->get_index(begin + i);
       return unified.validity.RowIsValid(idx) ? data[idx] : Value{};
     });
@@ -4113,8 +4112,7 @@ bool CopyTextEscapes(const SerializationContext& context,
   return false;
 }
 
-bool NullLooksLikeValue(std::string_view null_text,
-                        std::string_view alphabet) {
+bool NullLooksLikeValue(std::string_view null_text, std::string_view alphabet) {
   for (const char c : null_text) {
     if (alphabet.find(c) == std::string_view::npos) {
       return false;
@@ -4269,8 +4267,8 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
     const auto& serializer = _columns[column];
     auto& text = _text[column];
     if (_value_text[column] != ValueText::None) {
-      text = _values[column].Bind<duckdb::TextForm::Postgres>(chunk.data[column].GetType(),
-        decoded[column].unified,
+      text = _values[column].Bind<duckdb::TextForm::Postgres>(
+        chunk.data[column].GetType(), decoded[column].unified,
         {.null_text = context.copy_null,
          .length_prefixed = _value_text[column] == ValueText::Framed});
     } else if (serializer.exact) {

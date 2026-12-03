@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <duckdb/common/operator/cast_operators.hpp>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -51,22 +52,23 @@ std::optional<irs::pg::SqlErrorData> TryParseInt2At(std::string_view text,
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("invalid input syntax for type smallint: \"", rest, "\""));
   };
-  const auto number = ParseNumber(text, pos);
-  if (number.end == pos) {
+  int16_t number = 0;
+  const auto parsed =
+    duckdb::TextParse::IntegerPrefix(rest.data(), rest.size(), number);
+  if (parsed.failure == duckdb::TextFailure::SYNTAX) {
     return syntax_error();
   }
-  const uint64_t limit = number.negative ? 32768 : 32767;
-  if (number.out_of_range || number.magnitude > limit) {
+  if (!parsed.Ok()) {
     return SQL_ERROR_DATA(
       ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("value \"", rest, "\" is out of range for type smallint"));
   }
-  if (number.end != text.size() && text[number.end] != ' ') {
+  const auto end = pos + parsed.position;
+  if (end != text.size() && text[end] != ' ') {
     return syntax_error();
   }
-  const auto magnitude = static_cast<int32_t>(number.magnitude);
-  value = static_cast<int16_t>(number.negative ? -magnitude : magnitude);
-  pos = number.end;
+  value = number;
+  pos = end;
   return std::nullopt;
 }
 

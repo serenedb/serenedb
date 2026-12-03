@@ -85,7 +85,7 @@ struct SerializationCaches {
   std::unique_ptr<const Session> session;
 };
 
-std::array<duckdb::CsvSpecials, 4> TextEscapes(bool copy_text, char delim);
+std::array<duckdb::ByteSet, 4> TextEscapes(bool copy_text, char delim);
 
 struct SerializationSettings {
   duckdb::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
@@ -107,8 +107,8 @@ struct SerializationSettings {
   char csv_quote = '"';
   char csv_escape = '"';
   bool csv_single_column = false;
-  duckdb::CsvSpecials csv_specials;
-  std::array<duckdb::CsvSpecials, 4> text_escapes = TextEscapes(false, '\t');
+  duckdb::ByteSet csv_specials;
+  std::array<duckdb::ByteSet, 4> text_escapes = TextEscapes(false, '\t');
   // Null means UTC (the default) and keeps the cheap ToString + "+00" path.
 };
 

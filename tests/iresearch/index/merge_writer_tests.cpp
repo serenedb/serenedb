@@ -89,7 +89,8 @@ void ValidateTerms(
   ASSERT_EQ(term_size, terms.size());
   ASSERT_EQ(index_features, terms.meta().index_features);
 
-  for (auto term_itr = terms.iterator(); term_itr->next();) {
+  irs::OwnedArena arena;
+  for (auto* term_itr = terms.iterator(arena); term_itr->next();) {
     auto itr = expected_terms.find(static_cast<T>(term_itr->value()));
 
     ASSERT_NE(expected_terms.end(), itr);
@@ -246,7 +247,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_add_segments) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(reader);
 
     const auto merged_segment =
@@ -292,7 +293,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
                         TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress;
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     const auto merged_segment =
@@ -314,7 +315,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
                         TestEnv::MemoryRoot()};
     irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     ASSERT_EQ(
@@ -334,7 +335,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       return true;
     };
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
 
     writer.Reset(reader);
     const auto merged_segment =
@@ -363,7 +364,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
       return --call_count;
     };
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(reader);
     ASSERT_EQ(
       nullptr,
@@ -427,7 +428,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     };
 
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(segments);
 
     const auto merged_segment =
@@ -444,7 +445,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {
     };
 
     const irs::SegmentWriterOptions options{};
-    irs::MergeWriter writer(dir.Directory(), options);
+    irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
     writer.Reset(segments);
 
     const auto merged_segment =
@@ -754,7 +755,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto norms = segment.Norms(field.norm);
+        const auto norms = segment.Norms(field.norm, TestAlloc());
         ASSERT_NE(nullptr, norms);
 
         std::unordered_map<uint32_t, irs::doc_id_t> expected_values{{4, 1},
@@ -950,7 +951,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
       {
         ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-        const auto norms = segment.Norms(field.norm);
+        const auto norms = segment.Norms(field.norm, TestAlloc());
         ASSERT_NE(nullptr, norms);
 
         ASSERT_EQ(3u, norms->Get(irs::doc_limits::min()));
@@ -1098,7 +1099,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
   const irs::SegmentWriterOptions options{
     .field_options = field_options.get(),
   };
-  irs::MergeWriter writer(dir.Directory(), options);
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -1143,7 +1144,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer) {
     {
       ASSERT_TRUE(irs::field_limits::valid(field.norm));
 
-      const auto norms = segment->Norms(field.norm);
+      const auto norms = segment->Norms(field.norm, TestAlloc());
       ASSERT_NE(nullptr, norms);
 
       std::unordered_map<uint32_t, irs::doc_id_t> expected_values{
@@ -1765,7 +1766,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       // doc4's columns are still on disk; the live-docs mask hides it.
       // Use docs_iterator() to confirm only one local doc id is live.
       std::vector<irs::doc_id_t> live;
-      auto it = segment.DocsIterator();
+      irs::PlanMemory memory;
+      auto it = segment.DocsIterator(memory);
       for (auto doc = it->Next(); !irs::doc_limits::eof(doc);
            doc = it->Next()) {
         live.push_back(doc);
@@ -2110,7 +2112,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -2126,7 +2128,8 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     if (!terms) {
       return docs;
     }
-    auto it = terms->iterator();
+    irs::OwnedArena arena;
+    auto* it = terms->iterator(arena);
     while (it->next()) {
       auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
@@ -2215,7 +2218,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   const auto merged_segment =
     writer.Flush(irs::NextSegmentId(dir.SegmentIds()));
@@ -2236,7 +2239,8 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     if (!terms) {
       return docs;
     }
-    auto it = terms->iterator();
+    irs::OwnedArena arena;
+    auto* it = terms->iterator(arena);
     while (it->next()) {
       auto postings = ::tests::Docs(it->postings(irs::IndexFeatures::None));
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
@@ -2282,7 +2286,7 @@ TEST_P(MergeWriterTestCase, refuses_segments_with_different_layouts) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   const irs::SegmentWriterOptions options{};
-  irs::MergeWriter writer(dir.Directory(), options);
+  irs::MergeWriter writer(dir.Directory(), options, TestAlloc());
   writer.Reset(reader);
   ASSERT_SQL_ERROR(writer.Flush(irs::NextSegmentId(dir.SegmentIds())),
                    ERRCODE_INDEX_CORRUPTED);

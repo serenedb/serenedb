@@ -213,8 +213,8 @@ class KeyHalf {
 class SegmentRemoves {
  public:
   SegmentRemoves(const Deletes& deletes, uint32_t index,
-                 irs::DocRemovalBuilder& removal)
-    : _deletes{deletes}, _index{index}, _removal{removal} {}
+                 irs::DocRemovalBuilder& removal, irs::TrackedAllocator<> alloc)
+    : _deletes{deletes}, _index{index}, _removal{removal}, _alloc{alloc} {}
 
   void Resolve(const irs::SegmentView& segment) {
     const auto* key = segment.Column(term_dict::kPKFieldId);
@@ -225,7 +225,7 @@ class SegmentRemoves {
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::ReadContext ctx{segment.Base().Columns()};
+    irs::ReadContext ctx{segment.Base().Columns(), _alloc};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
     _rows = &key->StructField(1);
@@ -324,9 +324,10 @@ class SegmentRemoves {
   const Deletes& _deletes;
   uint32_t _index;
   irs::DocRemovalBuilder& _removal;
+  irs::TrackedAllocator<> _alloc;
   irs::DocumentMaskBuilder* _docs = nullptr;
   const irs::ColumnReader* _rows = nullptr;
-  std::vector<FileRun> _file_runs;
+  irs::TrackedVector<FileRun> _file_runs{_alloc};
   uint64_t _range_begin = 0;
   uint64_t _range_end = 0;
 };
@@ -334,9 +335,10 @@ class SegmentRemoves {
 }  // namespace
 
 irs::DocRemovalBuilder ResolveRemoves(
-  const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
+  irs::TrackedAllocator<> alloc, const search::StoreVersion& snapshot,
+  std::vector<uint64_t> deleted_files,
   std::vector<IcebergObserve::DeleteMask> masks,
-  std::vector<std::pair<uint64_t, int64_t>> eq_rows) {
+  std::span<const std::pair<uint64_t, int64_t>> eq_rows) {
   // Delete kind 1 -- deleted files: every row of the file.
   absl::c_sort(deleted_files);
   // Delete kind 2 -- changed bitmasks (iceberg): the dead rows of kept files.
@@ -344,7 +346,7 @@ irs::DocRemovalBuilder ResolveRemoves(
     return lhs.file_id < rhs.file_id;
   });
   // Delete kind 3 -- equality deletes (iceberg): the rows they matched.
-  absl::c_sort(eq_rows);
+  SDB_ASSERT(absl::c_is_sorted(eq_rows));
   const Deletes deletes{
     .files = deleted_files, .masks = masks, .eq_rows = eq_rows};
   irs::DocRemovalBuilder removal;
@@ -354,7 +356,7 @@ irs::DocRemovalBuilder ResolveRemoves(
   snapshot.OpenColumns();
   const auto segments = snapshot.Segments();
   for (uint32_t index = 0; index != segments.size(); ++index) {
-    SegmentRemoves{deletes, index, removal}.Resolve(segments[index]);
+    SegmentRemoves{deletes, index, removal, alloc}.Resolve(segments[index]);
   }
   return removal;
 }

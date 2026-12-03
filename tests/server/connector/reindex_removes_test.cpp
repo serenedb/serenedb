@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <roaring/roaring64.h>
 
 #include <cstdint>
@@ -31,6 +32,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <roaring/roaring.hh>
 #include <set>
@@ -138,10 +140,12 @@ class ReindexRemovesTest : public ::testing::Test {
     const std::vector<uint64_t>& deleted_files,
     const std::vector<IcebergObserve::DeleteMask>& masks = {},
     std::vector<Row> eq_rows = {}) const {
+    absl::c_sort(eq_rows);
     const auto snapshot = test::VersionOf(_dir.Read());
-    return test::RemovedDocs(
-      *ResolveRemoves(*snapshot, deleted_files, masks, std::move(eq_rows))
-         .Finish(snapshot->Segments()));
+    return test::RemovedDocs(*ResolveRemoves(irs::TrackedAllocator<>{_budget},
+                                             *snapshot, deleted_files, masks,
+                                             eq_rows)
+                                .Finish(snapshot->Segments()));
   }
 
   static std::vector<Doc> DocsOf(uint64_t segment,
@@ -184,6 +188,7 @@ class ReindexRemovesTest : public ::testing::Test {
     .fields = ::tests::FieldOptions(
       [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize),
   };
+  mutable irs::LocalBudget _budget;
 };
 
 TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {
@@ -191,15 +196,17 @@ TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {
   const auto snapshot = test::VersionOf(_dir.Read());
   const std::vector<uint64_t> files{1};
   const auto removal =
-    ResolveRemoves(*snapshot, files, {}, {}).Finish(snapshot->Segments());
+    ResolveRemoves(irs::TrackedAllocator<>{_budget}, *snapshot, files, {}, {})
+      .Finish(snapshot->Segments());
   ASSERT_EQ(1, removal->groups.size());
   EXPECT_EQ(segment, removal->groups.front().segment);
 }
 
 TEST_F(ReindexRemovesTest, NothingToRemoveIsNoRemoval) {
   AddFile(1, Rows(0, 4));
-  EXPECT_TRUE(
-    ResolveRemoves(*test::VersionOf(_dir.Read()), {}, {}, {}).Empty());
+  EXPECT_TRUE(ResolveRemoves(irs::TrackedAllocator<>{_budget},
+                             *test::VersionOf(_dir.Read()), {}, {}, {})
+                .Empty());
 
   EXPECT_TRUE(Resolve({7}).empty());
   EXPECT_TRUE(Resolve({}, {}, {{7, 0}}).empty());

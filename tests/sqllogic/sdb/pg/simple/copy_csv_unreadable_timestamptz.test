@@ -44,3 +44,16 @@ SELECT count(*) AS n, count(ts) AS read FROM read_csv('${__TEST_DIR__}/copy_csv_
 ----
 n	read
 1	1
+
+
+query
+SELECT TRY_CAST('2300-01-01 00:00:00+00' AS TIMESTAMPTZ_NS) IS NULL AS past_the_range
+----
+past_the_range
+t
+
+
+statement error
+SELECT CAST('2300-01-01 00:00:00+00' AS TIMESTAMPTZ_NS)
+----
+db error: ERROR: timestamp field value out of range: "2300-01-01 00:00:00+00"

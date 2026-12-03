@@ -618,6 +618,21 @@ def test_duplicate_named_statement_is_42p05(conn):
     assert len(errs) == 1 and errs[0].get("C") == "42P05"
 
 
+def test_describe_of_a_select_in_a_failed_transaction_is_25p02(conn):
+    conn.parse("aborted_describe", "select 1")
+    conn.sync()
+    assert not errors(conn.drain_to_ready())
+    conn.run_ok("begin")
+    m = conn.run("select * from no_such_table_for_describe")
+    assert errors(m) and statuses(m) == ["E"]
+    conn.describe("S", "aborted_describe")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert [e["C"] for e in errors(m)] == ["25P02"], errors(m)
+    assert "t" not in types(m) and statuses(m) == ["E"]
+    conn.run_ok("rollback")
+
+
 def test_parameterized_select_with_type_hint(conn):
     conn.parse("", "select $1::int4 + 1", oids=(23,))
     conn.bind("", "", params=(b"41",))

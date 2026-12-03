@@ -400,7 +400,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The correlation coefficient. |
+| **Description** | The correlation coefficient, `NULL` when x or y does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `covar_pop(y, x) / (stddev_pop(x) * stddev_pop(y))` |
 
@@ -542,7 +542,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The intercept of the univariate linear regression line, where x is the independent variable and y is the dependent variable. |
+| **Description** | The intercept of the univariate linear regression line, where x is the independent variable and y is the dependent variable; `NULL` when x does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `regr_avgy(y, x) - regr_slope(y, x) * regr_avgx(y, x)` |
 
@@ -562,7 +562,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | Returns the slope of the linear regression line, where x is the independent variable and y is the dependent variable. |
+| **Description** | Returns the slope of the linear regression line, where x is the independent variable and y is the dependent variable; `NULL` when x does not vary, as for a single row. |
 | :--- | :--- |
 | **Formula** | `regr_sxy(y, x) / regr_sxx(y, x)` |
 | **Alias(es)** | - |

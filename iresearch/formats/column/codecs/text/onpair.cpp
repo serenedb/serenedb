@@ -602,7 +602,9 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   const auto pick = _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6);
 #endif
   while (active != 0) {
+    uint64_t done = 0;
 #if defined(__AVX2__)
+    const auto ones = _mm_set1_epi32(1);
     for (size_t k = 0; k < kLanes; k += 4) {
       auto at = _mm_load_si128(reinterpret_cast<const __m128i*>(&lo[k]));
       auto count = _mm_load_si128(reinterpret_cast<const __m128i*>(&n[k]));
@@ -627,6 +629,9 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
       count = _mm_sub_epi32(count, half);
       _mm_store_si128(reinterpret_cast<__m128i*>(&lo[k]), at);
       _mm_store_si128(reinterpret_cast<__m128i*>(&n[k]), count);
+      done |= static_cast<uint64_t>(
+                _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpeq_epi32(count, ones))))
+              << k;
     }
 #else
     for (size_t k = 0; k < kLanes; ++k) {
@@ -634,12 +639,9 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
       const auto query = (Key{hi[k]} << 64) | low[k];
       lo[k] = keys[lo[k] + half] <= query ? lo[k] + half : lo[k];
       n[k] -= half;
-    }
-#endif
-    uint64_t done = 0;
-    for (size_t k = 0; k < kLanes; ++k) {
       done |= uint64_t{n[k] == 1} << k;
     }
+#endif
     done &= active;
     while (done != 0) {
       const auto k = static_cast<size_t>(std::countr_zero(done));

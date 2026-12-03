@@ -360,8 +360,8 @@ class MemoryArena {
 
 class OwnedArena : ChunkPool, public MemoryArena {
  public:
-  explicit OwnedArena(MemoryBudget& parent = gRootBudget,
-                      size_t keep = kMaxChunk)
+  OwnedArena() : OwnedArena{gRootBudget} {}
+  explicit OwnedArena(MemoryBudget& parent, size_t keep = kMaxChunk)
     : ChunkPool{parent, keep}, MemoryArena{static_cast<ChunkPool&>(*this)} {}
   explicit OwnedArena(TrackedAllocator<> same_account, size_t keep = kMaxChunk)
     : ChunkPool{same_account, keep},

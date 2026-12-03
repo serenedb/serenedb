@@ -848,13 +848,18 @@ struct IntTextCore {
   }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     char* buf = reinterpret_cast<char*>(dst);
+    char* out = buf;
+    auto magnitude = static_cast<uint64_t>(v);
     if constexpr (std::is_signed_v<Read>) {
-      return static_cast<size_t>(
-        Arch::WriteSigned(static_cast<int64_t>(v), buf) - buf);
-    } else {
-      return static_cast<size_t>(
-        Arch::WriteUnsigned(static_cast<uint64_t>(v), buf) - buf);
+      if (v < 0) {
+        *out++ = '-';
+        magnitude = 0 - static_cast<uint64_t>(v);
+      }
     }
+    return static_cast<size_t>(
+      Arch::WriteUnsignedExact(
+        magnitude, duckdb::NumberText::Digits(magnitude), out) -
+      buf);
   }
 };
 
@@ -2986,6 +2991,7 @@ ColumnSerializer SizedColumn(const SerializationContext& ctx) {
     auto column = BoundedSizedColumn<F, Core>(ctx);
     column.bound = ExactSizedColumn<F, Core>;
     column.fixed = 0;
+    column.exact = true;
     return column;
   } else {
     return BoundedSizedColumn<F, Core>(ctx);
@@ -3119,8 +3125,14 @@ template<typename TextBody>
 ColumnSerializer SelectStringColumn(VarFormat format,
                                     const SerializationContext& context) {
   return SelectFraming<TextBody, RawBody>(
-    format, context,
-    []<Framing F, typename Body>() { return StringColumn<F, Body>(); });
+    format, context, [&]<Framing F, typename Body>() {
+      auto column = StringColumn<F, Body>();
+      column.exact =
+        F == Framing::BinaryField &&
+        (std::is_same_v<Body, RawBody> ||
+         (std::is_same_v<Body, VarcharBody> && EscapesNothing(context)));
+      return column;
+    });
 }
 
 ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
@@ -3217,7 +3229,6 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
   return {.field = GetSerialization(type, format, context)};
 }
 
-constexpr size_t kRowTagBytes = 5;
 constexpr size_t kMinRowGroupBytes = 4 << 10;
 constexpr size_t kMaxRowGroupBytes = 128 << 10;
 
@@ -4084,10 +4095,93 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
   SDB_ASSERT(types.size() == formats.size());
   _columns.reserve(types.size());
   for (size_t column = 0; column < types.size(); ++column) {
-    _fixed += _columns
-                .emplace_back(GetColumnSerialization(types[column],
-                                                     formats[column], context))
-                .fixed;
+    _columns.emplace_back(
+      GetColumnSerialization(types[column], formats[column], context));
+  }
+  _bindings.resize(types.size());
+  _rendered.resize(types.size());
+  _text.resize(types.size());
+  _fields.resize(types.size());
+}
+
+void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
+                                duckdb::idx_t begin, duckdb::idx_t count,
+                                uint32_t* sizes) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  auto& self = *binding.self;
+  auto& context = *binding.context;
+  self._sizes.assign(count, 0);
+  self._columns[binding.column].bound(context, context.decoded[binding.column],
+                                      begin, begin + count,
+                                      self._sizes.data());
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    sizes[row] = static_cast<uint32_t>(self._sizes[row]);
+  }
+}
+
+void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
+                                 duckdb::idx_t begin, duckdb::idx_t count,
+                                 char** cursors) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  auto& context = *binding.context;
+  binding.self->_columns[binding.column].write(
+    context, context.decoded[binding.column], begin, begin + count,
+    reinterpret_cast<uint8_t**>(cursors));
+}
+
+void ChunkSerializer::BoundedBounds(const void* state, duckdb::idx_t begin,
+                                    duckdb::idx_t count,
+                                    duckdb::idx_t* bounds) {
+  const auto& binding = *static_cast<const Binding*>(state);
+  auto& context = *binding.context;
+  const auto& serializer = binding.self->_columns[binding.column];
+  if (serializer.bound) {
+    serializer.bound(context, context.decoded[binding.column], begin,
+                     begin + count, reinterpret_cast<size_t*>(bounds));
+  }
+}
+
+void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,
+                                    duckdb::idx_t count, char** cursors) {
+  const auto& binding = *static_cast<const Binding*>(state);
+  auto& context = *binding.context;
+  binding.self->_columns[binding.column].write(
+    context, context.decoded[binding.column], begin, begin + count,
+    reinterpret_cast<uint8_t**>(cursors));
+}
+
+void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
+                                duckdb::idx_t begin, duckdb::idx_t count,
+                                uint32_t* sizes) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  auto& self = *binding.self;
+  auto& context = *binding.context;
+  auto& fields = self._fields[binding.column];
+  fields.clear();
+  const auto& serializer = self._columns[binding.column];
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    message::Writer writer{self._scratch};
+    context.writer = &writer;
+    const auto mark = writer.Position();
+    serializer.field(context, context.decoded[binding.column], begin + row);
+    fields.push_back({mark.chunk, mark.end, writer.Written()});
+    sizes[row] = static_cast<uint32_t>(writer.Written());
+    writer.Commit(false);
+  }
+  context.writer = nullptr;
+}
+
+void ChunkSerializer::FieldWrite(const duckdb::TextColumn& column,
+                                 duckdb::idx_t begin, duckdb::idx_t count,
+                                 char** cursors) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  const auto& fields = binding.self->_fields[binding.column];
+  const auto first = begin - binding.context->decoded_begin;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto& field = fields[first + row];
+    cursors[row] = reinterpret_cast<char*>(
+      CopyScratch(field.chunk, field.offset, field.size,
+                  reinterpret_cast<uint8_t*>(cursors[row])));
   }
 }
 
@@ -4106,33 +4200,37 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
     duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
                                              decoded[column]);
   }
-  const auto count = static_cast<size_t>(end - begin);
-  const auto framing = (shape.tag != '\0' ? kRowTagBytes : 0) +
-                       (shape.field_count ? 2 : 0) + shape.before.size() +
-                       shape.after.size() +
-                       (shape.delimited && columns > 0 ? columns - 1 : 0);
-  _bounds.assign(count, framing + _fixed);
-  _bounds.front() += shape.first.size();
-  _cursors.resize(count);
-  _fields.clear();
+  context.decoded_begin = begin;
   _scratch.Clear();
   for (size_t column = 0; column < columns; ++column) {
+    auto& binding = _bindings[column];
+    binding = {this, &context, column};
     const auto& serializer = _columns[column];
-    if (serializer.bound) {
-      serializer.bound(context, decoded[column], begin, end, _bounds.data());
-    } else if (serializer.field) {
-      for (auto row = begin; row < end; ++row) {
-        message::Writer writer{_scratch};
-        context.writer = &writer;
-        const auto mark = writer.Position();
-        serializer.field(context, decoded[column], row);
-        _fields.push_back({mark.chunk, mark.end, writer.Written()});
-        _bounds[row - begin] += writer.Written();
-        writer.Commit(false);
-      }
+    auto& text = _text[column];
+    if (serializer.exact) {
+      text = {.size = ExactSize, .write = ExactWrite, .state = &binding};
+    } else if (serializer.write) {
+      text = _rendered[column].Bind(BoundedRender, BoundedBounds,
+                                    serializer.fixed, &binding);
+    } else {
+      text = {.size = FieldSize, .write = FieldWrite, .state = &binding};
     }
   }
-  context.writer = nullptr;
+  const duckdb::TextRowShape text_shape{
+    .tag = shape.tag,
+    .field_count = shape.field_count,
+    .delimiter = shape.delimited ? context.copy_delim : '\0',
+    .first = shape.first,
+    .before = shape.before,
+    .after = shape.after,
+  };
+  const auto count = static_cast<size_t>(end - begin);
+  _rows.Measure(_text, begin, count, text_shape);
+  if (shape.tag != '\0') {
+    for (size_t row = 0; row < count; ++row) {
+      CheckMessageSize(_rows.RowSize(row) - 1);
+    }
+  }
   for (size_t first = 0; first < count;) {
     message::Writer writer{out};
     const auto room = writer.Room();
@@ -4140,75 +4238,17 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
                           ? kMaxRowGroupBytes
                           : std::min(room, kMaxRowGroupBytes);
     auto last = first + 1;
-    auto total = _bounds[first];
-    for (; last < count && total + _bounds[last] <= budget; ++last) {
-      total += _bounds[last];
+    auto total = _rows.RowSize(first);
+    for (; last < count && total + _rows.RowSize(last) <= budget; ++last) {
+      total += _rows.RowSize(last);
     }
     writer.Write(total, [&](uint8_t* base) {
-      return WriteRows(context, shape, base, begin, first, last, count);
+      return _rows.Write(_text, text_shape, first, last,
+                         reinterpret_cast<char*>(base));
     });
     writer.Commit(false);
     first = last;
   }
-}
-
-size_t ChunkSerializer::WriteRows(SerializationContext& context,
-                                  const RowShape& shape, uint8_t* base,
-                                  duckdb::idx_t begin, size_t first,
-                                  size_t last, size_t count) {
-  const auto columns = _columns.size();
-  auto* slot = base;
-  for (auto i = first; i < last; ++i) {
-    auto* d = slot + (shape.tag != '\0' ? kRowTagBytes : 0);
-    if (i == 0) {
-      d = Append(d, shape.first);
-    }
-    if (shape.field_count) {
-      absl::big_endian::Store16(d, static_cast<uint16_t>(columns));
-      d += 2;
-    }
-    _cursors[i] = Append(d, shape.before);
-    slot += _bounds[i];
-  }
-  auto** cursors = _cursors.data() + first;
-  const auto rows = last - first;
-  size_t scratch = 0;
-  for (size_t column = 0; column < columns; ++column) {
-    if (column > 0 && shape.delimited) {
-      for (size_t i = 0; i < rows; ++i) {
-        *cursors[i]++ = static_cast<uint8_t>(context.copy_delim);
-      }
-    }
-    const auto& serializer = _columns[column];
-    if (serializer.write) {
-      serializer.write(context, context.decoded[column], begin + first,
-                       begin + last, cursors);
-      continue;
-    }
-    const auto* field = _fields.data() + scratch++ * count + first;
-    for (size_t i = 0; i < rows; ++i) {
-      cursors[i] =
-        CopyScratch(field[i].chunk, field[i].offset, field[i].size, cursors[i]);
-    }
-  }
-  auto* out = base;
-  slot = base;
-  for (auto i = first; i < last; ++i) {
-    const auto size =
-      static_cast<size_t>(Append(_cursors[i], shape.after) - slot);
-    SDB_ASSERT(size <= _bounds[i]);
-    if (shape.tag != '\0') {
-      CheckMessageSize(size - 1);
-      slot[0] = static_cast<uint8_t>(shape.tag);
-      absl::big_endian::Store32(slot + 1, static_cast<uint32_t>(size - 1));
-    }
-    if (out != slot) {
-      std::memmove(out, slot, size);
-    }
-    out += size;
-    slot += _bounds[i];
-  }
-  return static_cast<size_t>(out - base);
 }
 
 }  // namespace sdb::pg

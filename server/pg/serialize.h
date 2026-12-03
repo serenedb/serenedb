@@ -30,6 +30,7 @@
 #include <duckdb/common/types/data_chunk.hpp>
 #include <duckdb/common/vector/unified_vector_format.hpp>
 #include <duckdb/formats/csv_encoder.hpp>
+#include <duckdb/formats/text_rows.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
@@ -119,6 +120,7 @@ struct SerializationContext : SerializationSettings {
   std::string csv_scratch;
   std::unique_ptr<SerializationCaches> caches;
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded;
+  duckdb::idx_t decoded_begin = 0;
 };
 
 inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
@@ -166,6 +168,7 @@ struct ColumnSerializer {
   Bound bound = nullptr;
   size_t fixed = 0;
   SerializationFunction field = nullptr;
+  bool exact = false;
 };
 
 class ChunkSerializer {
@@ -185,16 +188,34 @@ class ChunkSerializer {
     size_t size;
   };
 
-  size_t WriteRows(SerializationContext& context, const RowShape& shape,
-                   uint8_t* base, duckdb::idx_t begin, size_t first,
-                   size_t last, size_t count);
+  struct Binding {
+    ChunkSerializer* self = nullptr;
+    SerializationContext* context = nullptr;
+    size_t column = 0;
+  };
+
+  static void ExactSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                        duckdb::idx_t count, uint32_t* sizes);
+  static void ExactWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                         duckdb::idx_t count, char** cursors);
+  static void BoundedBounds(const void* state, duckdb::idx_t begin,
+                            duckdb::idx_t count, duckdb::idx_t* bounds);
+  static void BoundedRender(const void* state, duckdb::idx_t begin,
+                            duckdb::idx_t count, char** cursors);
+  static void FieldSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                        duckdb::idx_t count, uint32_t* sizes);
+  static void FieldWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
+                         duckdb::idx_t count, char** cursors);
 
   std::vector<ColumnSerializer> _columns;
-  size_t _fixed = 0;
-  std::vector<size_t> _bounds;
-  std::vector<uint8_t*> _cursors;
-  std::vector<ScratchField> _fields;
+  std::vector<Binding> _bindings;
+  std::vector<duckdb::TextRenderedColumn> _rendered;
+  std::vector<duckdb::TextColumn> _text;
+  std::vector<std::vector<ScratchField>> _fields;
+  std::vector<size_t> _sizes;
+  duckdb::TextRows _rows;
   message::Buffer _scratch{1 << 10, 1 << 20};
+};
 };
 
 void SetCopyText(SerializationContext& context, char delim,

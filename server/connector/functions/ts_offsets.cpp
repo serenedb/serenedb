@@ -36,6 +36,7 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>

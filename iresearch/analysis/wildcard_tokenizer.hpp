@@ -122,6 +122,4 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   bool _binary_terms = false;
 };
 
-extern template class TypedTokenizer<WildcardTokenizer>;
-
 }  // namespace irs::analysis

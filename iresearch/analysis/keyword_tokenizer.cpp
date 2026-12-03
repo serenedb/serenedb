@@ -20,6 +20,8 @@
 
 #include "keyword_tokenizer.hpp"
 
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+
 namespace irs {
 
 template class analysis::TypedTokenizer<KeywordTokenizer>;

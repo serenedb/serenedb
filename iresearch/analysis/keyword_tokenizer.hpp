@@ -54,6 +54,4 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
   }
 };
 
-extern template class analysis::TypedTokenizer<KeywordTokenizer>;
-
 }  // namespace irs

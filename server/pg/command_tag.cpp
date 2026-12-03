@@ -369,8 +369,7 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                            duckdb::ClientContext& context) {
   if (statement.type == duckdb::StatementType::MULTI_STATEMENT) {
     const auto& multi = statement.Cast<duckdb::MultiStatement>();
-    return BuildCommandTag(*multi.statements[multi.written_statement],
-                           context);
+    return BuildCommandTag(*multi.statements[multi.written_statement], context);
   }
   return BuildCommandTagImpl(statement.type, &statement, &context);
 }

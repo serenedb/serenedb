@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <iresearch/utils/lazy.hpp>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -107,6 +108,38 @@ TEST(LazyTest, AValueCanBeBuiltFromAnotherType) {
   const irs::Lazy<std::optional<int>> lazy;
   EXPECT_EQ(5, *lazy.Get([] { return 5; }));
   EXPECT_EQ(5, **lazy.TryGet());
+}
+
+TEST(LazyTest, ANullPointerCountsAsBuilt) {
+  const irs::Lazy<std::unique_ptr<const int>> lazy;
+  int built = 0;
+  for (int i = 0; i != 2; ++i) {
+    EXPECT_FALSE(lazy.Get([&] {
+      ++built;
+      return std::unique_ptr<const int>{};
+    }));
+  }
+  EXPECT_EQ(1, built);
+  EXPECT_TRUE(lazy.Done());
+  EXPECT_EQ(nullptr, lazy.TryGet());
+}
+
+TEST(LazyTest, ASharedPointerIsHandedOutShared) {
+  const irs::Lazy<std::shared_ptr<const int>> lazy;
+  EXPECT_EQ(nullptr, lazy.TryGet());
+  const auto& held = lazy.Get([] { return std::make_shared<const int>(3); });
+  const auto copy = lazy.TryGet();
+  EXPECT_EQ(held.get(), copy.get());
+  EXPECT_EQ(2, held.use_count());
+  EXPECT_EQ(3, *copy);
+}
+
+TEST(LazyTest, AUniquePointerIsHandedOutAsItsObject) {
+  const irs::Lazy<std::unique_ptr<const int>> lazy;
+  EXPECT_EQ(nullptr, lazy.TryGet());
+  const auto& held = lazy.Get([] { return std::make_unique<const int>(4); });
+  EXPECT_EQ(held.get(), lazy.TryGet());
+  EXPECT_EQ(4, *lazy.TryGet());
 }
 
 }  // namespace

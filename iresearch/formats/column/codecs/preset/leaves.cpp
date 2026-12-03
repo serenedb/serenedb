@@ -623,31 +623,32 @@ void MergeBins(std::vector<Bin>& bins, double scale) {
   }
 }
 
-std::vector<Bin> BuildBins(std::span<const uint64_t> sorted, double scale = 1) {
+struct Run {
+  uint64_t value;
+  uint64_t count;
+};
+
+std::vector<Bin> BuildBins(std::span<const Run> runs, uint64_t n) {
   std::vector<Bin> bins;
-  const auto n = sorted.size();
   const auto step = (n + kMaxBins - 1) / kMaxBins;
-  for (size_t i = 0; i < n;) {
-    auto end = i;
-    while (end < n) {
-      auto run = end + 1;
-      while (run < n && sorted[run] == sorted[end]) {
-        ++run;
-      }
-      const bool heavy = run - end >= step;
-      if (heavy && end > i) {
+  for (size_t r = 0; r < runs.size();) {
+    auto end = r;
+    uint64_t size = 0;
+    while (end < runs.size()) {
+      const bool heavy = runs[end].count >= step;
+      if (heavy && end > r) {
         break;
       }
-      end = run;
-      if (heavy || end - i >= step) {
+      size += runs[end++].count;
+      if (heavy || size >= step) {
         break;
       }
     }
-    bins.push_back({sorted[i], sorted[end - 1], end - i,
-                    BitWidth(sorted[end - 1] - sorted[i])});
-    i = end;
+    bins.push_back({runs[r].value, runs[end - 1].value, size,
+                    BitWidth(runs[end - 1].value - runs[r].value)});
+    r = end;
   }
-  MergeBins(bins, scale);
+  MergeBins(bins, 1);
   return bins;
 }
 
@@ -718,6 +719,7 @@ void PutBins(ByteCoder coder, std::span<const Bin> bins,
 }
 
 constexpr size_t kBinsSample = 4096;
+constexpr uint64_t kDenseBins = 4096;
 
 void EncodeBins(ByteCoder coder, std::span<const uint64_t> latents,
                 uint32_t page, std::string& out) {
@@ -725,16 +727,52 @@ void EncodeBins(ByteCoder coder, std::span<const uint64_t> latents,
   if (latents.empty()) {
     return;
   }
+  const auto n = latents.size();
+  const auto [lo, hi] = std::ranges::minmax(latents);
+  const auto span = hi - lo;
+  std::vector<Run> runs;
+  std::vector<uint8_t> ids(n);
+  if (span < std::max<uint64_t>(n, kDenseBins)) {
+    std::vector<uint32_t> slots(span + 1, 0);
+    for (const auto x : latents) {
+      ++slots[x - lo];
+    }
+    for (uint64_t v = 0; v <= span; ++v) {
+      if (slots[v] != 0) {
+        runs.push_back({lo + v, slots[v]});
+      }
+    }
+    const auto bins = BuildBins(runs, n);
+    size_t b = 0;
+    for (uint64_t v = 0; v <= span; ++v) {
+      while (b + 1 < bins.size() && bins[b + 1].lower <= lo + v) {
+        ++b;
+      }
+      slots[v] = static_cast<uint32_t>(b);
+    }
+    for (size_t i = 0; i < n; ++i) {
+      ids[i] = static_cast<uint8_t>(slots[latents[i] - lo]);
+    }
+    PutBins(coder, bins, latents, ids, page, out);
+    return;
+  }
   std::vector<uint64_t> sorted{latents.begin(), latents.end()};
   absl::c_sort(sorted);
-  const auto bins = BuildBins(sorted);
+  for (size_t i = 0; i < n;) {
+    auto run = i + 1;
+    while (run < n && sorted[run] == sorted[i]) {
+      ++run;
+    }
+    runs.push_back({sorted[i], run - i});
+    i = run;
+  }
+  const auto bins = BuildBins(runs, n);
   std::vector<uint64_t> lowers;
   lowers.reserve(bins.size());
   for (const auto& bin : bins) {
     lowers.push_back(bin.lower);
   }
-  std::vector<uint8_t> ids(latents.size());
-  for (size_t i = 0; i < latents.size(); ++i) {
+  for (size_t i = 0; i < n; ++i) {
     const auto it = absl::c_upper_bound(lowers, latents[i]);
     ids[i] = static_cast<uint8_t>(it - lowers.begin() - 1);
   }

@@ -969,18 +969,30 @@ void WithWrapIfNested(SerializationContext& context, bool wrap, Body&& body) {
 inline constexpr absl::CharSet kTimestampCopyDelims{"- :()BC"};
 
 template<WrapContext InContainer, bool kCopyDelim = false>
+struct TimestampTextCore {
+  using Value = duckdb::timestamp_t;
+  using CopyDelimEscaped = TimestampTextCore<InContainer, true>;
+  static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
+                                      Value timestamp) {
+    char buf[duckdb::TimestampToStringCast::MAX_LENGTH];
+    const std::string_view text{
+      buf, static_cast<size_t>(duckdb::WritePostgresTimestamp(timestamp, buf) -
+                               buf)};
+    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
+                                  [&] { WriteText<kCopyDelim>(ctx, text); });
+  }
+};
+
+template<WrapContext InContainer, bool kCopyDelim = false>
 struct TimestampSecTextCore {
   using Value = duckdb::timestamp_sec_t;
   using CopyDelimEscaped = TimestampSecTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       Value timestamp) {
-    auto str = duckdb::Timestamp::ToString(
-      timestamp.IsFinite()
-        ? duckdb::Timestamp::FromEpochSeconds(timestamp.value)
-        : duckdb::timestamp_t(timestamp.value));
-    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
-                                  [&] { WriteText<kCopyDelim>(ctx, str); });
+    TimestampTextCore<InContainer, kCopyDelim>::Render(
+      ctx, duckdb::Cast::Operation<Value, duckdb::timestamp_t>(timestamp));
   }
 };
 
@@ -1058,11 +1070,8 @@ struct TimestampMsTextCore {
   static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       Value timestamp) {
-    auto str = duckdb::Timestamp::ToString(
-      timestamp.IsFinite() ? duckdb::Timestamp::FromEpochMs(timestamp.value)
-                           : duckdb::timestamp_t(timestamp.value));
-    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
-                                  [&] { WriteText<kCopyDelim>(ctx, str); });
+    TimestampTextCore<InContainer, kCopyDelim>::Render(
+      ctx, duckdb::Cast::Operation<Value, duckdb::timestamp_t>(timestamp));
   }
 };
 
@@ -1083,26 +1092,6 @@ int32_t DateDaysToWire(int32_t days) {
   return InfinityToWire(
     days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
 }
-
-template<WrapContext InContainer, bool kCopyDelim = false>
-struct TimestampTextCore {
-  using Value = duckdb::timestamp_t;
-  using CopyDelimEscaped = TimestampTextCore<InContainer, true>;
-  static constexpr absl::CharSet kCopyDelims = kTimestampCopyDelims;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value timestamp) {
-    char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
-    if (const auto size = duckdb::FormatCivilMicros(buf, timestamp.value)) {
-      WithWrapIfNested<InContainer>(ctx, true, [&] {
-        WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
-      });
-      return;
-    }
-    auto str = duckdb::Timestamp::ToString(timestamp);
-    WithWrapIfNested<InContainer>(ctx, timestamp.IsFinite(),
-                                  [&] { WriteText<kCopyDelim>(ctx, str); });
-  }
-};
 
 struct TimestampBinCore {
   using Value = duckdb::timestamp_t;

@@ -378,3 +378,12 @@ def test_unaligned_footer_off_and_empty_tuples_only(shell):
         "SELECT 'last' AS b;",
     )
     result.check_stdout("a\n1\nTuples only is on.\nlast")
+
+
+def test_unaligned_nested_columns_of_different_types(shell):
+    result = run_script(
+        shell,
+        "\\pset format unaligned",
+        "SELECT [1, 2] AS a, ['x', 'y'] AS b, {'k': 'v'} AS c, [[3]] AS d;",
+    )
+    result.check_stdout("a|b|c|d\n{1,2}|{x,y}|(v)|{{3}}")

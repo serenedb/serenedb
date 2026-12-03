@@ -1745,8 +1745,10 @@ IRS_FORCE_INLINE SerializationCaches& Caches(SerializationContext& context) {
 template<VarFormat Format>
 const RecordSerializers& GetSerializersCache(
   SerializationContext& context, const duckdb::LogicalType& struct_type) {
-  auto [it, inserted] = Caches(context).types.try_emplace(&struct_type);
+  auto [it, inserted] =
+    Caches(context).types.try_emplace(&struct_type.GetTypeInfo());
   if (inserted) {
+    it->second.type = struct_type;
     FillSerializers<Format>(context, struct_type, it->second);
   }
   return it->second;
@@ -4253,7 +4255,6 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
   const auto columns = _columns.size();
   SDB_ASSERT(chunk.ColumnCount() == columns);
   auto& decoded = context.decoded;
-  decoded.clear();
   decoded.resize(columns);
   for (size_t column = 0; column < columns; ++column) {
     duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),

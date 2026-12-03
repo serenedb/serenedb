@@ -1,0 +1,47 @@
+control substitution on
+
+statement ok
+CREATE TABLE nested_records_src (
+  id INTEGER,
+  x STRUCT(a INTEGER)[],
+  y STRUCT(b VARCHAR, c INTEGER)[],
+  z STRUCT(d STRUCT(e INTEGER, f VARCHAR)[], g INTEGER)
+);
+
+statement ok
+INSERT INTO nested_records_src
+SELECT i,
+       [{'a': i}, {'a': i + 1}],
+       [{'b': 's' || i, 'c': i * 2}],
+       {'d': [{'e': i, 'f': 't' || i}], 'g': i % 7}
+FROM range(5000) r(i);
+
+statement ok
+COPY nested_records_src TO '${__TEST_DIR__}/nested_records.txt';
+
+statement ok
+CREATE TABLE nested_records_dst AS SELECT * FROM nested_records_src WHERE false;
+
+statement ok
+COPY nested_records_dst FROM '${__TEST_DIR__}/nested_records.txt';
+
+query II
+SELECT (SELECT count(*) FROM (FROM nested_records_src EXCEPT ALL FROM nested_records_dst)),
+       (SELECT count(*) FROM (FROM nested_records_dst EXCEPT ALL FROM nested_records_src));
+----
+0	0
+
+statement ok
+COPY nested_records_src TO '${__TEST_DIR__}/nested_records.csv' (FORMAT csv);
+
+statement ok
+DELETE FROM nested_records_dst;
+
+statement ok
+COPY nested_records_dst FROM '${__TEST_DIR__}/nested_records.csv' (FORMAT csv);
+
+query II
+SELECT (SELECT count(*) FROM (FROM nested_records_src EXCEPT ALL FROM nested_records_dst)),
+       (SELECT count(*) FROM (FROM nested_records_dst EXCEPT ALL FROM nested_records_src));
+----
+0	0

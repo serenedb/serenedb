@@ -74,13 +74,15 @@ enum class ArrayWrap : uint8_t {
 };
 
 struct RecordSerializers {
+  duckdb::LogicalType type;
   std::vector<SerializationFunction> functions;
   std::vector<uint64_t> oids;  // populated for binary, empty for text
   ArrayWrap array_wrap = ArrayWrap::ByValue;
 };
 
 using TypesSerializationCache =
-  irs::containers::NodeHashMap<const duckdb::LogicalType*, RecordSerializers>;
+  irs::containers::NodeHashMap<const duckdb::LogicalTypeInfo*,
+                               RecordSerializers>;
 
 struct SerializationCaches {
   TypesSerializationCache types;

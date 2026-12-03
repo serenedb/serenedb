@@ -1072,7 +1072,8 @@ duckdb::unique_ptr<duckdb::FunctionData> BindLambdaTokens(
   const auto element = irs::analysis::ElementType(tokens).id();
   if (element != duckdb::LogicalTypeId::VARCHAR &&
       element != duckdb::LogicalTypeId::BLOB &&
-      element != duckdb::LogicalTypeId::SQLNULL) {
+      element != duckdb::LogicalTypeId::SQLNULL &&
+      element != duckdb::LogicalTypeId::UNKNOWN) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(fn.GetName().GetIdentifierName(), "(): takes text or bytes, not ",

@@ -255,6 +255,22 @@ onlyif serenedb
 statement error db error: ERROR: domain dom_try_nn does not allow null values
 INSERT INTO t_try_nn_default (id) VALUES (1);
 
+# TRY_CAST turns only a violation into NULL: an error the CHECK raises itself is raised as with CAST.
+
+statement ok
+CREATE DOMAIN dom_try_div AS int4 CHECK (10 / VALUE > 1);
+
+onlyif serenedb
+statement error db error: ERROR: Division by zero
+SELECT TRY_CAST(0 AS dom_try_div);
+
+onlyif serenedb
+query
+SELECT TRY_CAST(20 AS dom_try_div) IS NULL AS a, TRY_CAST(5 AS dom_try_div) AS b;
+----
+a	b
+t	5
+
 # A domain over a domain checks the constraints of its base domains as its own: the errors name the domain
 # the value is cast to.
 

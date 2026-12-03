@@ -1866,8 +1866,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   duckdb::ParseIterator parser{*_conn->context, query};
   duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> extracted;
   sdb::pg::CommandTag tag;
-  const bool written = parser.Peek();
-  if (written) {
+  if (parser.Peek()) {
     extracted.push_back(parser.GetStatement());
     if (parser.Peek()) {
       THROW_SQL_ERROR(
@@ -1900,11 +1899,11 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
     sdb::pg::ExpandedCommandTag(tag, extracted, *_conn->context));
   if (extracted.empty()) {
     RegisterUnprepared(statement, statement_name, query, extracted);
-    if (written) {
-      statement.SetCompound({});
-    } else {
+    if (tag.tag.empty()) {
       // Empty query string is legal: Execute replies EmptyQueryResponse.
       statement.MakeEmpty();
+    } else {
+      statement.SetCompound({});
     }
     WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
     return;

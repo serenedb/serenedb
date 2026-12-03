@@ -364,8 +364,8 @@ std::vector<Mode> Modes() {
   };
   const auto none = [](sdb::pg::SerializationContext&) {};
   const auto berlin = [](sdb::pg::SerializationContext& ctx) {
-    ctx.time_zone = duckdb::ICUHelpers::TryGetTimeZone("Europe/Berlin");
-    ctx.zone_lut = duckdb::ZoneLUT::Get(*ctx.time_zone);
+    ctx.tz_zone = duckdb::TimestampTzZone::ForTimeZone(
+      *duckdb::ICUHelpers::TryGetTimeZone("Europe/Berlin"));
   };
   const auto text = [](char delim, std::string null) {
     return [delim, null](sdb::pg::SerializationContext& ctx) {

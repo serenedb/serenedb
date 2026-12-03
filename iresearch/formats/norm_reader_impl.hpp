@@ -28,9 +28,14 @@
 #include <utility>
 #include <vector>
 
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
+
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -38,33 +43,108 @@
 
 namespace irs {
 
+inline constexpr size_t kNormChunk = 16;
+
+template<uint32_t Bytes>
+inline constexpr doc_id_t kNormWindow = Bytes == sizeof(uint32_t) ? 32 : 64;
+
+template<uint32_t Bytes>
+IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
+                                              doc_id_t doc) noexcept {
+  const auto* const at = base + size_t{static_cast<uint32_t>(doc)} * Bytes;
+  if constexpr (Bytes == sizeof(uint8_t)) {
+    return *at;
+  } else if constexpr (Bytes == sizeof(uint16_t)) {
+    return absl::little_endian::Load16(at);
+  } else {
+    return absl::little_endian::Load32(at);
+  }
+}
+
+#ifdef __AVX2__
+template<uint32_t Bytes>
+IRS_TARGET_AVX512 void ReadNormWindows(const byte_type* IRS_RESTRICT base,
+                                       const doc_id_t* IRS_RESTRICT docs,
+                                       uint32_t* IRS_RESTRICT values,
+                                       size_t n) noexcept {
+  size_t i = 0;
+  for (; i + kNormChunk <= n; i += kNormChunk) {
+    const auto first = docs[i];
+    if (docs[i + kNormChunk - 1] - first >= kNormWindow<Bytes>) {
+      for (auto j = i; j != i + kNormChunk; ++j) {
+        values[j] = LoadNormSlot<Bytes>(base, docs[j]);
+      }
+      continue;
+    }
+    const auto* const at = base + size_t{static_cast<uint32_t>(first)} * Bytes;
+    const auto rel =
+      _mm512_sub_epi32(_mm512_loadu_si512(docs + i), _mm512_set1_epi32(first));
+    __m512i picked;
+    if constexpr (Bytes == sizeof(uint32_t)) {
+      picked = _mm512_permutex2var_epi32(_mm512_loadu_si512(at), rel,
+                                         _mm512_loadu_si512(at + 64));
+    } else {
+      __m512i lo;
+      __m512i hi;
+      if constexpr (Bytes == sizeof(uint16_t)) {
+        lo = _mm512_loadu_si512(at);
+        hi = _mm512_loadu_si512(at + 64);
+      } else {
+        lo = _mm512_cvtepu8_epi16(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(at)));
+        hi = _mm512_cvtepu8_epi16(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(at + 32)));
+      }
+      const auto index = _mm512_castsi256_si512(_mm512_cvtepi32_epi16(rel));
+      picked = _mm512_cvtepu16_epi32(
+        _mm512_castsi512_si256(_mm512_permutex2var_epi16(lo, index, hi)));
+    }
+    _mm512_storeu_si512(values + i, picked);
+  }
+  for (; i != n; ++i) {
+    values[i] = LoadNormSlot<Bytes>(base, docs[i]);
+  }
+}
+#endif
+
+template<uint32_t Bytes>
+IRS_FORCE_INLINE inline void ReadNormSlotsOf(const NormRegion& region,
+                                             const doc_id_t* IRS_RESTRICT docs,
+                                             uint32_t* IRS_RESTRICT values,
+                                             size_t n) noexcept {
+  const auto* const base = region.base;
+#ifdef __AVX2__
+  if (HasAvx512() && n >= kNormChunk &&
+      docs[n - 1] - docs[0] <
+        static_cast<doc_id_t>(n / kNormChunk) * kNormWindow<Bytes> &&
+      docs[n - 1] + kNormWindow<Bytes> <= region.end_doc) {
+    ReadNormWindows<Bytes>(base, docs, values, n);
+    return;
+  }
+#endif
+  for (size_t i = 0; i != n; ++i) {
+    values[i] = LoadNormSlot<Bytes>(base, docs[i]);
+  }
+}
+
 IRS_FORCE_INLINE inline void ReadNormSlots(const NormRegion& region,
                                            const doc_id_t* IRS_RESTRICT docs,
                                            uint32_t* IRS_RESTRICT values,
                                            size_t n) noexcept {
   SDB_ASSERT(n != 0);
-  const auto* base = region.base;
   switch (region.bits) {
     case 0:
       std::fill_n(values, n, region.value);
       return;
     case 8:
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = base[static_cast<uint32_t>(docs[i])];
-      }
+      ReadNormSlotsOf<sizeof(uint8_t)>(region, docs, values, n);
       return;
     case 16:
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load16(
-          base + size_t{static_cast<uint32_t>(docs[i])} * 2);
-      }
+      ReadNormSlotsOf<sizeof(uint16_t)>(region, docs, values, n);
       return;
     default:
       SDB_ASSERT(region.bits == 32);
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load32(
-          base + size_t{static_cast<uint32_t>(docs[i])} * 4);
-      }
+      ReadNormSlotsOf<sizeof(uint32_t)>(region, docs, values, n);
   }
 }
 

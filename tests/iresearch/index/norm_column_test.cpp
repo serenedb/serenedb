@@ -109,6 +109,38 @@ void AssertNormReads(const irs::NormColumnReader& col,
     }
   }
 
+  constexpr uint64_t kDense = 192;
+  constexpr uint64_t kStride = 5;
+  for (uint64_t first = 0;
+       first + kDense + (block_docs.size() - kDense) * kStride <=
+       expected.size();
+       first += 1000) {
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      block_docs[i] =
+        doc(first + (i < kDense ? i : kDense + (i - kDense) * kStride));
+    }
+    reader->GetPostingBlock(block_docs, block_values,
+                            irs::doc_limits::kInvalid);
+    for (size_t i = 0; i < block_docs.size(); ++i) {
+      ASSERT_EQ(block_values[i], expected[block_docs[i]])
+        << "first=" << first << " i=" << i;
+    }
+  }
+
+  std::vector<irs::doc_id_t> run_docs(37);
+  std::vector<uint32_t> run_values(run_docs.size());
+  for (uint64_t first = 0; first + run_docs.size() <= expected.size();
+       first += 333) {
+    for (size_t i = 0; i < run_docs.size(); ++i) {
+      run_docs[i] = doc(first + i);
+    }
+    reader->Get(run_docs, run_values);
+    for (size_t i = 0; i < run_docs.size(); ++i) {
+      ASSERT_EQ(run_values[i], expected[first + i])
+        << "first=" << first << " i=" << i;
+    }
+  }
+
   std::vector<irs::doc_id_t> sparse_docs;
   for (uint64_t i = 0; i < expected.size(); ++i) {
     if (expected[i] > 255 || i % 97 == 0) {

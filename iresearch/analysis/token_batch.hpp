@@ -27,15 +27,11 @@
 #include <utility>
 
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
-namespace duckdb {
-
-class ArenaAllocator;
-
-}  // namespace duckdb
 namespace irs {
 
 struct TokenTraits {
@@ -88,7 +84,7 @@ struct FillCtx {
 
 struct BatchCtx {
   BlockTraits traits{};
-  duckdb::ArenaAllocator& arena;
+  MemoryArena& arena;
   uint64_t* valid = nullptr;
 };
 

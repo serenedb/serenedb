@@ -26,13 +26,13 @@
 
 namespace sdb::message {
 
-FrameStream::FrameStream(uint32_t frame_bytes, duckdb::Allocator* allocator)
+FrameStream::FrameStream(uint32_t frame_bytes, irs::TrackedAllocator<> alloc)
   : _frame_bytes{frame_bytes},
     _buffer{frame_bytes,
             frame_bytes,
             std::numeric_limits<size_t>::max(),
             {},
-            allocator},
+            &alloc.Budget()},
     _writer{_buffer} {
   SDB_ASSERT(frame_bytes != 0);
 }

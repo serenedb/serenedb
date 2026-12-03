@@ -160,9 +160,7 @@ struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
 
   PooledTokenizer wrapper;
   irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::TrackedVector<duckdb::string_t> tokens{irs::TrackedAllocator<>{budget}};
 };
 

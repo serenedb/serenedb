@@ -544,8 +544,7 @@ TEST(scan_sink_test, scan_rebinds_a_sink_bound_for_another_fill) {
         terms.emplace_back(batch.terms[i].GetData(), batch.terms[i].GetSize());
       }
     }};
-  auto allocator = irs::DuckAllocator(TestAlloc());
-  irs::ScanSink writer{allocator};
+  irs::ScanSink writer{TestAlloc()};
   writer.Bind(sink, nullptr);
   const auto scan = [&] {
     terms.clear();

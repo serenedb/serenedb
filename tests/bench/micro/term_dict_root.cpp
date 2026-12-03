@@ -97,7 +97,7 @@ class KeysIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -332,7 +332,8 @@ void Seek(benchmark::State& state, const std::string& base) {
     return;
   }
   const auto views = Views(data.seek);
-  auto it = data.field->iterator();
+  irs::OwnedArena arena;
+  auto* it = data.field->iterator(arena);
   for (auto _ : state) {
     size_t sum = 0;
     for (const auto key : views) {
@@ -408,12 +409,14 @@ void Patterns(benchmark::State& state, const std::string& base) {
         absl::StrCat(word.substr(0, 1), ".", word.substr(2), ".*")})));
   }
   size_t terms = 0;
+  irs::OwnedArena arena;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor, TestAlloc());
+      auto* it = data.field->iterator(*acceptor, arena);
       while (it->next()) {
         ++terms;
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, acceptors.size());
@@ -460,13 +463,15 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
         fuzzy.back()));
   }
   size_t terms = 0;
+  irs::OwnedArena arena;
   for (auto _ : state) {
     for (size_t i = 0; i != targets.size(); ++i) {
-      auto it = dfas[i] ? data.field->iterator(*dfas[i], TestAlloc())
-                        : data.field->iterator(*fuzzy[i], TestAlloc());
+      auto* it = dfas[i] ? data.field->iterator(*dfas[i], arena)
+                         : data.field->iterator(*fuzzy[i], arena);
       while (it->next()) {
         ++terms;
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, targets.size());
@@ -489,12 +494,14 @@ void Wildcards(benchmark::State& state, const std::string& base,
       irs::ViewCast<irs::byte_type>(pattern)));
   }
   size_t terms = 0;
+  irs::OwnedArena arena;
   for (auto _ : state) {
     for (const auto& acceptor : acceptors) {
-      auto it = data.field->iterator(*acceptor, TestAlloc());
+      auto* it = data.field->iterator(*acceptor, arena);
       while (it->next()) {
         ++terms;
       }
+      arena.Rewind();
     }
   }
   ReportWalks(state, terms, acceptors.size());

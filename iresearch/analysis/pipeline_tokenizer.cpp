@@ -57,6 +57,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
   bool producer_stable = false;
   bool head_keeps_ascii = false;
   std::vector<bool> filter_keeps_ascii;
+  ArenaAppender<ChainSink*> links{_arena};
   for (size_t i = 0; i < options.size(); ++i) {
     SDB_ASSERT(options[i]);
     auto& child = *options[i];
@@ -100,11 +101,11 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
         segment_stable &= traits.stable;
       } else {
         auto* expander = dynamic_cast<TokenExpander*>(&child);
-        const bool first = _links.empty();
+        const bool first = links.empty();
         offsets.push_back(segment_first);
-        _links.push_back(MakeTrackedUnique<ChainSink>(
-          Scratch(), *this, expander, expander ? nullptr : &child,
-          first && producer_dense, first && producer_stable && segment_stable));
+        links.push_back(_arena.Make<ChainSink>(
+          *this, expander, expander ? nullptr : &child, first && producer_dense,
+          first && producer_stable && segment_stable));
         segment_first = static_cast<uint32_t>(_filters.size());
         segment_stable = true;
       }
@@ -114,12 +115,13 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
   _front = _pipeline.front().get();
   _interpose = segment_first != _filters.size();
   if (_interpose) {
-    const bool first = _links.empty();
+    const bool first = links.empty();
     offsets.push_back(segment_first);
-    _links.push_back(MakeTrackedUnique<ChainSink>(
-      Scratch(), *this, nullptr, nullptr, first && producer_dense,
-      first && producer_stable && segment_stable));
+    links.push_back(
+      _arena.Make<ChainSink>(*this, nullptr, nullptr, first && producer_dense,
+                             first && producer_stable && segment_stable));
   }
+  _links = links.Finish();
   SDB_ASSERT(!_links.empty());
   for (size_t i = 0, n = _links.size(); i < n; ++i) {
     const uint32_t end =
@@ -132,7 +134,7 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
     _links[i]->SetAsciiPreservation(head_keeps_ascii && filters_keep);
   }
   _chain = _interpose ? _links.size() - 1 : _links.size();
-  _head = _links.front().get();
+  _head = _links.front();
 }
 
 void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
@@ -176,7 +178,7 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
     DeliverBatch(batch, runs, valid);
   }
   if (!_filters.empty()) {
-    _arena.Reset();
+    _arena.Rewind();
   }
 }
 
@@ -191,7 +193,7 @@ void PipelineTokenizer::ChainSink::PassThrough(TokenBatch& batch, DocRuns runs,
       Compact<layout_tag(), explicit_pos()>(batch, runs, valid);
     },
     _out_layout, !_in_dense);
-  _through->Consume(batch, {{_cruns.get(), runs.size()}, runs.tail_open});
+  _through->Consume(batch, {{_cruns, runs.size()}, runs.tail_open});
 }
 
 template<TokenLayout L, bool Explicit>

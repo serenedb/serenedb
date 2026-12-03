@@ -90,7 +90,7 @@ class Buffer {
   Buffer(size_t min_growth, size_t max_growth,
          size_t flush_size = std::numeric_limits<size_t>::max(),
          std::function<void(SequenceView)> flush_callback = {},
-         duckdb::Allocator* allocator = nullptr);
+         irs::LocalBudget* budget = nullptr);
 
   // Monotonic count of bytes ever Commit()ed. Producer-side: read it only from
   // the producer; pair with an external written-bytes counter to track
@@ -168,7 +168,7 @@ class Buffer {
   }
 
   std::function<void(SequenceView)> _flush_callback;
-  duckdb::Allocator* const _allocator;
+  irs::LocalBudget* const _budget;
   const size_t _flush_size;
   size_t _volatile_size{0};
   size_t _total_committed{0};

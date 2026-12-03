@@ -35,7 +35,7 @@
 #include <duckdb/main/database.hpp>
 #include <duckdb/main/query_result.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <string>
 #include <string_view>
 #include <utility>

@@ -145,7 +145,7 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -366,12 +366,12 @@ void Layout(benchmark::State& state, const Data& data) {
   uint64_t level_index_bytes = 0;
   uint64_t level_blocks = 0;
   for (const auto& level : levels) {
-    level_index_bytes += index_bytes(level);
-    level_blocks += level.Blocks();
+    level_index_bytes += index_bytes(*level);
+    level_blocks += level->Blocks();
   }
   state.counters["levels"] = static_cast<double>(levels.size());
   state.counters["level0_entries"] =
-    static_cast<double>(levels.empty() ? 0 : levels.front().size());
+    static_cast<double>(levels.empty() ? 0 : levels.front()->size());
   state.counters["level_blocks"] = static_cast<double>(level_blocks);
   state.counters["index_bytes"] = static_cast<double>(index_bytes(field));
   state.counters["level_index_bytes"] = static_cast<double>(level_index_bytes);
@@ -475,7 +475,8 @@ void LookupBatch(benchmark::State& state, Variant variant) {
 
 void Seek(benchmark::State& state, Variant variant) {
   const auto& data = Load(variant);
-  auto it = data.field->iterator();
+  irs::OwnedArena arena;
+  auto* it = data.field->iterator(arena);
   Probes(state, data.hits.size(), [&](size_t i) {
     return static_cast<uint64_t>(it->seek_ge(data.hits[i]));
   });
@@ -483,11 +484,13 @@ void Seek(benchmark::State& state, Variant variant) {
 
 void Scan(benchmark::State& state, Variant variant, bool meta) {
   const auto& data = Load(variant);
+  irs::OwnedArena arena;
   Probes(state, 1, [&](size_t) {
     uint64_t sum = 0;
-    for (auto it = data.field->iterator(); it->next();) {
+    for (auto* it = data.field->iterator(arena); it->next();) {
       sum += meta ? it->cookie().docs_count : it->value().back();
     }
+    arena.Rewind();
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(

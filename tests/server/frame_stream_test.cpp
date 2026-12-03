@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <vector>
 
 #include "server/utils/frame_stream.h"
@@ -71,7 +72,8 @@ TEST(MessageFrameStream, FramesCoverTheWrittenBytes) {
   for (const size_t size : {size_t{0}, size_t{1}, size_t{kFrame},
                             size_t{kFrame} * 3 + 17, size_t{kFrame} * 20 + 3}) {
     const auto raw = Text(size);
-    sdb::message::FrameStream stream{kFrame};
+    irs::LocalBudget budget;
+    sdb::message::FrameStream stream{kFrame, irs::TrackedAllocator<>{budget}};
     WriteInPieces(stream, raw);
     Bytes joined;
     for (const auto frame : Frames(stream)) {
@@ -85,7 +87,8 @@ TEST(MessageFrameStream, FramesCoverTheWrittenBytes) {
 
 TEST(MessageFrameStream, FramesEndWithTheirChunk) {
   const auto raw = Text(size_t{kFrame} * 4 + 50);
-  sdb::message::FrameStream stream{kFrame};
+  irs::LocalBudget budget;
+  sdb::message::FrameStream stream{kFrame, irs::TrackedAllocator<>{budget}};
   stream.WriteData(raw.data(), 100);
   const size_t big = size_t{kFrame} * 2 + 10;
   auto* room = stream.Alloc(big);

@@ -359,7 +359,7 @@ void RunScatterShape(benchmark::State& state, IndexFeatures features,
   for (auto _ : state) {
     if (release) {
       scratch.blocks.clear();
-      scratch.blocks.shrink_to_fit();
+      scratch.arena.Rewind();
     }
     scattered.Reset(*field);
     benchmark::DoNotOptimize(scattered.TermCount());
@@ -444,9 +444,9 @@ void RunScatterDrain(benchmark::State& state, IndexFeatures features,
   for (auto _ : state) {
     scattered.Reset(*field);
     reader.Reset(scattered);
-    auto it = reader.iterator();
+    auto& it = reader.iterator();
     size_t occurrences = 0;
-    while (const auto n = it->NextTermsWithPostings(terms, rows, features)) {
+    while (const auto n = it.NextTermsWithPostings(terms, rows, features)) {
       for (size_t i = 0; i < n; ++i) {
         occurrences += rows[i].span.count;
       }

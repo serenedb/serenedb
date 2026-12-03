@@ -258,13 +258,14 @@ struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
   duckdb::shared_ptr<duckdb::InputFile> in;
+  irs::OwnedArena arena{TestAlloc()};
   std::unique_ptr<irs::NormColumnReader> column;
   irs::TrackedUniquePtr<irs::NormReader> reader;
   size_t bytes = 0;
 
   void Build(const std::vector<uint32_t>& values) {
     irs::NormColumnWriter writer{
-      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }, TestAlloc()};
+      1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }, arena};
     for (size_t i = 0; i != values.size(); ++i) {
       writer.Append(i, values[i]);
     }
@@ -275,8 +276,8 @@ struct PackedColumn {
     }
     data = tests::Bytes(file);
     in = tests::OpenBytes(data);
-    column =
-      std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get());
+    column = std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get(),
+                                                     arena);
     reader = irs::MakePersistedNormReader(*column, TestAlloc());
   }
 

@@ -54,9 +54,9 @@
 #include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <duckdb/planner/expression_binder.hpp>
 #include <icu-datefunc.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -65,6 +65,7 @@
 #include <utility>
 
 #include "connector/functions/function_alias.h"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -971,21 +972,25 @@ void ClampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 struct ClampSortKeyState final : duckdb::FunctionLocalState {
-  ClampSortKeyState() {
-    keys.Initialize(irs::DuckDBEngine::TrackingAllocator(),
+  explicit ClampSortKeyState(irs::MemoryBudget& session) : budget{session} {
+    keys.Initialize(buffers,
                     {duckdb::LogicalType::BLOB, duckdb::LogicalType::BLOB,
                      duckdb::LogicalType::BLOB});
   }
 
+  irs::LocalBudget budget;
+  duckdb::Allocator buffers =
+    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
   duckdb::DataChunk keys;
   duckdb::OrderModifiers modifiers{duckdb::OrderType::ASCENDING,
                                    duckdb::OrderByNullType::NULLS_LAST};
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
-  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
+  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<ClampSortKeyState>();
+  return duckdb::make_uniq<ClampSortKeyState>(
+    state.HasContext() ? SessionMemory(state.GetContext()) : irs::gRootBudget);
 }
 
 void ClampSortKeyFunction(duckdb::DataChunk& args,

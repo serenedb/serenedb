@@ -72,7 +72,8 @@ bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
 
 class TextInput final {
  public:
-  TextInput(duckdb::ClientContext& context, const duckdb::LogicalType& type);
+  TextInput(duckdb::ClientContext& context, const duckdb::LogicalType& type,
+            duckdb::Allocator& buffers);
 
   bool Valid(duckdb::string_t text);
   std::optional<irs::pg::SqlErrorData> Error(duckdb::string_t text);

@@ -33,7 +33,7 @@
 #include <duckdb/main/settings.hpp>
 #include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
 #include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -110,9 +110,7 @@ struct TsLexizeLocalState final : public duckdb::FunctionLocalState {
 
   catalog::Tokenizer::TokenizerWrapper wrapper;
   irs::LocalBudget budget;
-  duckdb::Allocator allocator =
-    irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitTsLexizeLocalState(
@@ -224,8 +222,7 @@ void TsLexizeFunctionDynamic(duckdb::DataChunk& args,
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
   irs::LocalBudget budget{ConnectionContext::Get(state.GetContext()).Memory()};
-  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};
@@ -267,8 +264,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
   irs::LocalBudget budget{ConnectionContext::Get(state.GetContext()).Memory()};
-  auto allocator = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
-  irs::TokenSink writer{allocator};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   ListTokenSink sink{
     result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
     duckdb::FlatVector::ValidityMutable(result), writer};

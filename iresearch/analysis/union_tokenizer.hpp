@@ -24,6 +24,7 @@
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -109,7 +110,8 @@ class UnionTokenizer final : public Tokenizer, private util::Noncopyable {
   struct SubSink;
 
   std::vector<Tokenizer::ptr> _subs;
-  TrackedUniquePtr<SubSink> _sub_sink;
+  OwnedArena _arena{Scratch()};
+  SubSink* _sub_sink = nullptr;
   duckdb::LogicalTypeId _output = duckdb::LogicalTypeId::VARCHAR;
 };
 

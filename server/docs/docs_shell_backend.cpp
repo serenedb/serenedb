@@ -38,7 +38,7 @@
 #include <exception>
 #include <initializer_list>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iterator>
 #include <map>
 #include <markdown_utils.hpp>

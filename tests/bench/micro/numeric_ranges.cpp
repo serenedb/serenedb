@@ -219,7 +219,7 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -422,7 +422,8 @@ void VisitQuery(const Data& data, const Query& query, Visit& visit) {
   if (data.ladder == Ladder::Adaptive) {
     VisitAdaptive(*data.field, query.lo, query.hi, visit);
   } else {
-    auto it = data.field->iterator();
+    irs::OwnedArena arena;
+    auto* it = data.field->iterator(arena);
     VisitShifts(*it, data.shifts, query.lo, query.hi, visit);
   }
 }
@@ -437,11 +438,11 @@ double Levels(const Data& data) {
       .size());
 }
 
-irs::TermPostings::ptr OpenDocs(const Data& data,
-                                const irs::PostingMeta& meta) {
+irs::TermPostings& OpenDocs(const Data& data, const irs::PostingMeta& meta,
+                            irs::PostingsSlot& slot) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
                                           irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+                                          data.field->HasScoreBounds(), slot);
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -449,9 +450,11 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  auto it = OpenDocs(data, meta);
+  irs::OwnedArena arena;
+  irs::PostingsSlot slot{.arena = &arena};
+  auto& it = OpenDocs(data, meta, slot);
   uint64_t count = 0;
-  while (const auto n = it->NextDocs(buffer, nullptr)) {
+  while (const auto n = it.NextDocs(buffer, nullptr)) {
     count += n;
   }
   return count;
@@ -717,8 +720,10 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
             break;
           case Phase::Open:
             if (meta.docs_count > 1) {
-              auto docs = OpenDocs(data, meta);
-              benchmark::DoNotOptimize(docs.get());
+              irs::OwnedArena arena;
+              irs::PostingsSlot slot{.arena = &arena};
+              auto& docs = OpenDocs(data, meta, slot);
+              benchmark::DoNotOptimize(&docs);
             }
             read += meta.docs_count;
             break;

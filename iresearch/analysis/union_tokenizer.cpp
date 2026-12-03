@@ -62,7 +62,7 @@ Tokenizer::ptr UnionTokenizer::Make(Options opts,
 
 struct UnionTokenizer::SubSink {
   struct SubTokens {
-    TrackedUniquePtr<ValueTokens<TokenLayout::TermsPos>> tokens;
+    ValueTokens<TokenLayout::TermsPos>* tokens = nullptr;
     const duckdb::string_t* terms = nullptr;
     const uint32_t* pos = nullptr;
     uint32_t count = 0;
@@ -70,10 +70,10 @@ struct UnionTokenizer::SubSink {
     bool interned = false;
   };
 
-  explicit SubSink(TrackedAllocator<> alloc) : analyzer{alloc}, subs{alloc} {}
+  explicit SubSink(TrackedAllocator<> alloc) : analyzer{alloc} {}
 
   ValueAnalyzer analyzer;
-  TrackedVector<SubTokens> subs;
+  std::span<SubTokens> subs;
 };
 
 UnionTokenizer::~UnionTokenizer() = default;
@@ -133,14 +133,15 @@ void UnionTokenizer::Prepare() {
   if (_sub_sink) {
     return;
   }
-  auto sink = MakeTrackedUnique<SubSink>(Scratch(), Scratch());
-  sink->subs.resize(_subs.size());
+  auto* const sink = _arena.Make<SubSink>(Scratch());
+  auto* const subs = _arena.Allocate<SubSink::SubTokens>(_subs.size());
   for (size_t k = 0; k < _subs.size(); ++k) {
-    sink->subs[k].tokens =
-      MakeTrackedUnique<ValueTokens<TokenLayout::TermsPos>>(
-        Scratch(), _subs[k]->Traits(), Scratch());
+    auto* const tokens = _arena.Make<ValueTokens<TokenLayout::TermsPos>>(
+      _subs[k]->Traits(), Scratch());
+    std::construct_at(subs + k, SubSink::SubTokens{.tokens = tokens});
   }
-  _sub_sink = std::move(sink);
+  sink->subs = {subs, _subs.size()};
+  _sub_sink = sink;
 }
 
 bool UnionTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,

@@ -26,6 +26,7 @@
 #include <duckdb/common/serializer/write_stream.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 #include "server/utils/message_buffer.h"
 
@@ -33,8 +34,7 @@ namespace sdb::message {
 
 class FrameStream final : public duckdb::WriteStream {
  public:
-  explicit FrameStream(uint32_t frame_bytes,
-                       duckdb::Allocator* allocator = nullptr);
+  FrameStream(uint32_t frame_bytes, irs::TrackedAllocator<> alloc);
   FrameStream(const FrameStream&) = delete;
   FrameStream& operator=(const FrameStream&) = delete;
 

@@ -27,7 +27,7 @@
 #include <duckdb/catalog/catalog_set.hpp>
 #include <duckdb/catalog/duck_catalog.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>

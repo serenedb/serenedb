@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <optional>
 #include <span>
 #include <string>

@@ -13,6 +13,7 @@ target_sources(
         inverter/fields_inverter.cpp
         iterators.cpp
         merge/key_merge.cpp
+        merge/merge_admission.cpp
         merge/merge_executor.cpp
         merge/merge_order.cpp
         merge/merge_plan.cpp

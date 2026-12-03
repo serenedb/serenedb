@@ -35,7 +35,11 @@ namespace irs {
 class MergeMemory {
  public:
   bool Fits(uint64_t memory) const noexcept {
-    return _units == 0 || Used() + memory <= Reservation();
+    return _units == 0 || Within(memory);
+  }
+
+  bool Within(uint64_t memory) const noexcept {
+    return Used() + memory <= Reservation();
   }
 
   uint64_t Demand(uint64_t memory, size_t threads) const noexcept {

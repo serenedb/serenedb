@@ -29,6 +29,7 @@
 #include <duckdb/execution/physical_operator_states.hpp>
 #include <duckdb/execution/physical_plan_generator.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/database.hpp>
 #include <duckdb/main/query_result.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <duckdb/parser/statement/logical_plan_statement.hpp>
@@ -37,6 +38,7 @@
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/merge_admission.hpp"
 #include "iresearch/index/merge/merge_work.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -47,6 +49,12 @@ namespace {
 bool Shuffled() {
   SDB_IF_FAILURE("irs::ExecuteMerge::Shuffle") { return true; }
   return false;
+}
+
+size_t MergeThreads(duckdb::ClientContext& context, const MergePlan& plan) {
+  return plan.Stage() == MergeStage::Setup
+           ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
+           : plan.Threads();
 }
 
 std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
@@ -62,22 +70,14 @@ std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
   SDB_UNREACHABLE();
 }
 
-struct StatementRun {
-  StatementRun(MergePlan& plan, size_t threads)
-    : plan{plan}, stages{plan, threads, Shuffled()} {}
-
-  MergePlan& plan;
-  MergeStages stages;
-  bool failed = false;
-};
-
 struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
-  MergeWorkGlobalState(duckdb::ClientContext& context, StatementRun& run,
-                       duckdb::idx_t threads)
+  MergeWorkGlobalState(duckdb::ClientContext& context, StatementRun& run)
     : run{run},
-      threads{threads},
       reservation{
-        duckdb::TemporaryMemoryManager::Get(context).Register(context)} {
+        duckdb::TemporaryMemoryManager::Get(context).Register(context)},
+      admission{
+        MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
+      waker{std::make_shared<MergeWaker>(*this)} {
     run.plan.Memory().SetGrow(
       [&context, &state = *reservation](uint64_t demand) {
         state.SetRemainingSizeAndUpdateReservation(
@@ -86,13 +86,19 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
       });
   }
 
-  ~MergeWorkGlobalState() final { run.plan.Memory().SetGrow(nullptr); }
+  ~MergeWorkGlobalState() final {
+    auto& memory = run.plan.Memory();
+    memory.SetGrow(nullptr);
+    waker->Detach();
+    admission->Leave(*waker, memory.Units() != 0);
+  }
 
-  duckdb::idx_t MaxThreads() final { return threads; }
+  duckdb::idx_t MaxThreads() final { return run.threads; }
 
   StatementRun& run;
-  duckdb::idx_t threads;
   duckdb::unique_ptr<duckdb::TemporaryMemoryState> reservation;
+  duckdb::shared_ptr<MergeAdmission> admission;
+  std::shared_ptr<MergeWaker> waker;
 };
 
 struct MergeWorkLocalState final : duckdb::LocalSourceState {
@@ -105,26 +111,31 @@ using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
 
 void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, uint64_t memory,
                 bool ok) {
-  Guard guard{global.lock};
-  global.run.stages.Finish(unit);
-  global.run.plan.Memory().Close(memory);
-  if (!ok) {
-    global.run.failed = true;
-    global.run.plan.Abort();
+  {
+    Guard guard{global.lock};
+    global.run.stages.Finish(unit);
+    auto& merge_memory = global.run.plan.Memory();
+    merge_memory.Close(memory);
+    if (merge_memory.Units() == 0) {
+      global.admission->Close();
+    }
+    if (!ok) {
+      global.run.failed = true;
+      global.run.plan.Abort();
+    }
+    global.UnblockTasks();
   }
-  global.UnblockTasks();
+  global.admission->Wake();
 }
 
 class PhysicalMergeWork final : public duckdb::PhysicalOperator {
  public:
-  PhysicalMergeWork(duckdb::PhysicalPlan& physical_plan, StatementRun& run,
-                    duckdb::idx_t threads)
+  PhysicalMergeWork(duckdb::PhysicalPlan& physical_plan, StatementRun& run)
     : duckdb::PhysicalOperator{physical_plan,
                                duckdb::PhysicalOperatorType::EXTENSION,
                                {duckdb::LogicalType::BIGINT},
                                0},
-      _run{run},
-      _threads{threads} {}
+      _run{run} {}
 
   bool IsSource() const final { return true; }
   bool ParallelSource() const final { return true; }
@@ -134,7 +145,7 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
 
   duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<MergeWorkGlobalState>(context, _run, _threads);
+    return duckdb::make_uniq<MergeWorkGlobalState>(context, _run);
   }
 
   duckdb::unique_ptr<duckdb::LocalSourceState> GetLocalSourceState(
@@ -151,7 +162,6 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
 
  private:
   StatementRun& _run;
-  duckdb::idx_t _threads;
 };
 
 duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
@@ -175,7 +185,7 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
     }
     auto& memory = _run.plan.Memory();
     if (const auto demand =
-          memory.Demand(_run.stages.Memory(*next), global.threads);
+          memory.Demand(_run.stages.Memory(*next), _run.threads);
         demand != 0) {
       global.reservation->SetRemainingSizeAndUpdateReservation(context.client,
                                                                demand);
@@ -183,11 +193,20 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
       global.reservation->SetZero();
     }
     memory.SetReservation(global.reservation->GetReservation());
-    const auto unit = _run.stages.Pick(
-      [&](uint64_t bytes) { return memory.Fits(bytes); });
-    if (!unit) {
-      SDB_ASSERT(memory.Units() != 0);
+    SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
+    const bool idle = memory.Units() == 0;
+    auto unit = _run.stages.Pick(
+      [&](uint64_t bytes) { return memory.Within(bytes); });
+    const bool fits = static_cast<bool>(unit);
+    if (!idle && !fits) {
+      global.admission->Park(global.waker);
       return global.BlockSource(input.interrupt_state);
+    }
+    if (idle && !global.admission->Admit(global.waker, fits)) {
+      return global.BlockSource(input.interrupt_state);
+    }
+    if (!fits) {
+      unit = next;
     }
     _run.stages.Start(*unit);
     local.unit = *unit;
@@ -198,13 +217,16 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
     FinishUnit(global, local.unit, local.memory, false);
   };
   if (!local.item) {
-    local.item = StartStageUnit(_run.plan, local.unit, global.threads);
+    local.item = StartStageUnit(_run.plan, local.unit, _run.threads);
   }
   const bool more = local.item->Step();
   std::move(failed).Cancel();
   if (_run.plan.Memory().TakeReleased()) {
-    Guard guard{global.lock};
-    global.UnblockTasks();
+    {
+      Guard guard{global.lock};
+      global.UnblockTasks();
+    }
+    global.admission->Wake();
   }
   if (more) {
     return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
@@ -218,8 +240,7 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
 
 class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
  public:
-  LogicalMergeWork(StatementRun& run, duckdb::idx_t threads) noexcept
-    : _run{run}, _threads{threads} {}
+  explicit LogicalMergeWork(StatementRun& run) noexcept : _run{run} {}
 
   void ResolveTypes() final { types = {duckdb::LogicalType::BIGINT}; }
 
@@ -239,34 +260,88 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
   duckdb::PhysicalOperator& CreatePlan(
     duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner) final {
-    return planner.Make<PhysicalMergeWork>(_run, _threads);
+    return planner.Make<PhysicalMergeWork>(_run);
   }
 
  private:
   StatementRun& _run;
-  duckdb::idx_t _threads;
 };
 
-}  // namespace
-
-bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
-  SDB_IF_FAILURE("irs::ExecuteMerge") { return false; }
-  const auto threads =
-    plan.Stage() == MergeStage::Setup
-      ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
-      : plan.Threads();
-  StatementRun run{plan, threads};
-  auto root = duckdb::make_uniq<LogicalMergeWork>(run, threads);
+duckdb::unique_ptr<duckdb::QueryResult> SubmitMerge(
+  duckdb::ClientContext& context, StatementRun& run) {
+  SDB_IF_FAILURE("irs::ExecuteMerge") { return nullptr; }
+  auto root = duckdb::make_uniq<LogicalMergeWork>(run);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
-  const auto result = context.Query(
+  return context.Submit(
     duckdb::make_uniq<duckdb::LogicalPlanStatement>(std::move(root)),
     parameters);
+}
+
+bool CollectMerge(duckdb::QueryResult* result, const StatementRun& run) {
+  if (!result) {
+    return false;
+  }
+  result->Complete();
   if (result->HasError()) {
     result->ThrowError();
   }
   return !run.failed;
+}
+
+}  // namespace
+
+StatementRun::StatementRun(duckdb::ClientContext& context, MergePlan& plan)
+  : plan{plan},
+    threads{MergeThreads(context, plan)},
+    stages{plan, threads, Shuffled()} {}
+
+RunningMerge::RunningMerge(duckdb::ClientContext& context,
+                           std::shared_ptr<const SegmentDirectory> directory,
+                           uint64_t id, MergeDocMap& doc_map,
+                           const SegmentWriterOptions& options,
+                           const MergeProgress& progress, bool presorted)
+  : _directory{std::move(directory)},
+    _id{id},
+    _tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
+             _directory->Released()},
+    _plan{_directory, _tracker, doc_map, options, progress, presorted},
+    _run{context, _plan},
+    _result{SubmitMerge(context, _run)} {}
+
+RunningMerge::~RunningMerge() {
+  _plan.Abort();
+  _result.reset();
+  if (!_merged) {
+    _tracker.Remove();
+  }
+}
+
+void RunningMerge::OnFinished(std::function<void()> callback) {
+  if (!_result) {
+    callback();
+    return;
+  }
+  _result->OnFinished(std::move(callback));
+}
+
+WrittenSegment RunningMerge::Finish() {
+  if (!CollectMerge(_result.get(), _run)) {
+    return {};
+  }
+  WrittenSegment written{
+    .segment = OpenWritten(_directory, _tracker, _id, _plan.Docs(),
+                           _plan.TakeColumns(), _plan.TakeInputs(), {}),
+  };
+  _merged = true;
+  return written;
+}
+
+bool ExecuteMerge(duckdb::ClientContext& context, MergePlan& plan) {
+  StatementRun run{context, plan};
+  const auto result = SubmitMerge(context, run);
+  return CollectMerge(result.get(), run);
 }
 
 WrittenSegment MergeSegments(duckdb::ClientContext& context,
@@ -275,29 +350,14 @@ WrittenSegment MergeSegments(duckdb::ClientContext& context,
                              const SegmentWriterOptions& options,
                              const MergeProgress& progress,
                              MergeProfile* profile, bool presorted) {
-  FileTracker tracker{directory->Fs(), directory->Root(), FileName(id), 0,
-                      directory->Released()};
-  bool merged = false;
-  absl::Cleanup remove = [&]() noexcept {
-    if (!merged) [[unlikely]] {
-      tracker.Remove();
-    }
-  };
-  MergePlan plan{directory, tracker, doc_map, options, progress, presorted};
-  absl::Cleanup report = [&plan, profile]() noexcept {
+  RunningMerge merge{context, std::move(directory), id, doc_map, options,
+                     progress, presorted};
+  const absl::Cleanup report = [&merge, profile]() noexcept {
     if (profile) {
-      *profile = plan.Profile();
+      *profile = merge.Profile();
     }
   };
-  if (!ExecuteMerge(context, plan)) {
-    return {};
-  }
-  WrittenSegment written{
-    .segment = OpenWritten(directory, tracker, id, plan.Docs(),
-                           plan.TakeColumns(), plan.TakeInputs(), {}),
-  };
-  merged = true;
-  return written;
+  return merge.Finish();
 }
 
 }  // namespace irs

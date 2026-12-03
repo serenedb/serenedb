@@ -22,6 +22,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/notification.h>
+#include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
@@ -34,6 +35,7 @@
 #include <duckdb/main/config.hpp>
 #include <duckdb/main/settings.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
+#include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
@@ -49,8 +51,10 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <span>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -136,6 +140,22 @@ irs::MergeDocMap DocMapOf(std::span<const irs::SegmentView> segments) {
   return doc_map;
 }
 
+struct Finished {
+  std::function<void()> Callback() {
+    return [this] {
+      thread = std::this_thread::get_id();
+      done.Notify();
+    };
+  }
+
+  bool Await() const {
+    return done.WaitForNotificationWithTimeout(absl::Seconds(60));
+  }
+
+  absl::Notification done;
+  std::atomic<std::thread::id> thread;
+};
+
 class MergeExecutorTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -193,6 +213,28 @@ class MergeExecutorTest : public ::testing::Test {
     return irs::MergeSegments(session.Context(), _dir.Directory(),
                               irs::NextSegmentId(_dir.SegmentIds()), doc_map,
                               _options.Writer(), progress, profile);
+  }
+
+  std::unique_ptr<irs::RunningMerge> Start(
+    const tests::merge::MergeSession& session, irs::MergeDocMap& doc_map,
+    const tests::IndexDir& out, const irs::MergeProgress& progress = {}) {
+    return std::make_unique<irs::RunningMerge>(
+      session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+      doc_map, _options.Writer(), progress);
+  }
+
+  size_t CountProgress() {
+    const auto reader = _dir.Read();
+    auto doc_map = DocMapOf(reader);
+    const auto out = MemoryDir();
+    const tests::merge::MergeSession session{4};
+    std::atomic<size_t> calls{0};
+    const auto merge = Start(session, doc_map, out, [&] {
+      calls.fetch_add(1);
+      return true;
+    });
+    EXPECT_TRUE(merge->Finish().segment);
+    return calls.load();
   }
 
   static std::vector<int64_t> Read(const irs::SegmentView& segment,
@@ -488,6 +530,235 @@ TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
   ASSERT_TRUE(plan.Prepare(1));
   EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
                irs::SqlException);
+}
+
+TEST_F(MergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
+  const auto before = Rows();
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  const auto merge = Start(session, doc_map, out);
+  merge->OnFinished(finished.Callback());
+  ASSERT_TRUE(finished.Await());
+  EXPECT_NE(std::this_thread::get_id(), finished.thread.load());
+  const auto merged = merge->Finish();
+  ASSERT_TRUE(merged.segment);
+  const auto view = merged.View();
+  EXPECT_EQ(before, Rows({&view, 1}));
+}
+
+TEST_F(MergeExecutorTest, AStartedMergeThatFailsCallsBackAndThrowsOnFinish) {
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  NoIndexFileSystem failing_fs{out.Fs()};
+  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  auto merge = Start(session, doc_map, failing);
+  merge->OnFinished(finished.Callback());
+  ASSERT_TRUE(finished.Await());
+  EXPECT_NE(std::this_thread::get_id(), finished.thread.load());
+  EXPECT_THROW(std::ignore = merge->Finish(), irs::SqlException);
+  merge.reset();
+  EXPECT_TRUE(out.Files().empty());
+}
+
+TEST_F(MergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
+  const auto before = Rows();
+  const auto stop = CountProgress() / 2;
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  std::atomic<size_t> calls{0};
+  auto merge = Start(session, doc_map, out,
+                     [&] { return calls.fetch_add(1) < stop; });
+  merge->OnFinished(finished.Callback());
+  ASSERT_TRUE(finished.Await());
+  EXPECT_FALSE(merge->Finish().segment);
+  merge.reset();
+  EXPECT_TRUE(out.Files().empty());
+  EXPECT_EQ(before, Rows());
+}
+
+TEST_F(MergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
+  const auto hold = CountProgress() / 2;
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  absl::Notification inside;
+  absl::Notification release;
+  std::atomic<size_t> calls{0};
+  auto merge = Start(session, doc_map, out, [&] {
+    if (calls.fetch_add(1) == hold) {
+      inside.Notify();
+      release.WaitForNotification();
+    }
+    return true;
+  });
+  ASSERT_TRUE(inside.WaitForNotificationWithTimeout(absl::Seconds(60)));
+  EXPECT_FALSE(out.Files().empty());
+  std::thread drop{[&] { merge.reset(); }};
+  release.Notify();
+  drop.join();
+  EXPECT_TRUE(out.Files().empty());
+}
+
+TEST_F(MergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
+  if (!duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const absl::Cleanup disarm = [] {
+    duckdb::FaultPoints::Disarm("irs::ExecuteMerge::NoMemory");
+  };
+  const auto before = Rows();
+  const auto reader = _dir.Read();
+  auto first_map = DocMapOf(reader);
+  auto second_map = DocMapOf(reader);
+  const auto first_out = MemoryDir();
+  const auto second_out = MemoryDir();
+  const tests::merge::MergeSession first_session{4};
+  const tests::merge::MergeSession second_session{4};
+  absl::Notification inside;
+  absl::Notification release;
+  std::atomic_bool held{false};
+  Finished second_finished;
+  const auto first = Start(first_session, first_map, first_out, [&] {
+    if (!held.exchange(true)) {
+      inside.Notify();
+      release.WaitForNotification();
+    }
+    return true;
+  });
+  ASSERT_TRUE(inside.WaitForNotificationWithTimeout(absl::Seconds(60)));
+  const auto second = Start(second_session, second_map, second_out);
+  second->OnFinished(second_finished.Callback());
+  EXPECT_FALSE(
+    second_finished.done.WaitForNotificationWithTimeout(absl::Seconds(1)));
+  release.Notify();
+  ASSERT_TRUE(second_finished.Await());
+  const auto second_merged = second->Finish();
+  const auto first_merged = first->Finish();
+  ASSERT_TRUE(first_merged.segment);
+  ASSERT_TRUE(second_merged.segment);
+  const auto first_view = first_merged.View();
+  const auto second_view = second_merged.View();
+  EXPECT_EQ(before, Rows({&first_view, 1}));
+  EXPECT_EQ(before, Rows({&second_view, 1}));
+}
+
+TEST_F(MergeExecutorTest,
+       IdleMergesStartNoPartWhileAMergeThatFitsNowhereWaits) {
+  constexpr std::string_view kWait = "irs::MergeAdmission::Wait";
+  if (!duckdb::FaultPoints::Arm("irs::MergeAdmission::Wait")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const auto parked = absl::StrCat(kWait, ":parked");
+  const auto resume = absl::StrCat(kWait, ":release");
+  const absl::Cleanup disarm = [&] {
+    duckdb::FaultPoints::Disarm(kWait);
+    duckdb::FaultPoints::Disarm(parked);
+    duckdb::FaultPoints::Disarm(resume);
+    duckdb::FaultPoints::Disarm("irs::ExecuteMerge::NoMemory");
+  };
+  const auto before = Rows();
+  const auto reader = _dir.Read();
+  auto running_map = DocMapOf(reader);
+  auto waiting_map = DocMapOf(reader);
+  auto idle_map = DocMapOf(reader);
+  const auto running_out = MemoryDir();
+  const auto waiting_out = MemoryDir();
+  const auto idle_out = MemoryDir();
+  const tests::merge::MergeSession running_session{4};
+  const tests::merge::MergeSession waiting_session{4};
+  const tests::merge::MergeSession idle_session{4};
+  absl::Notification inside;
+  absl::Notification release;
+  absl::Notification idle_started;
+  std::atomic_bool held{false};
+  std::array<Finished, 3> finished;
+  const auto running = Start(running_session, running_map, running_out, [&] {
+    if (!held.exchange(true)) {
+      inside.Notify();
+      release.WaitForNotification();
+    }
+    return true;
+  });
+  running->OnFinished(finished[0].Callback());
+  const absl::Cleanup unblock = [&] {
+    duckdb::FaultPoints::Arm(resume);
+    if (!release.HasBeenNotified()) {
+      release.Notify();
+    }
+  };
+  ASSERT_TRUE(inside.WaitForNotificationWithTimeout(absl::Seconds(60)));
+  ASSERT_TRUE(duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory"));
+  const auto waiting = Start(waiting_session, waiting_map, waiting_out);
+  waiting->OnFinished(finished[1].Callback());
+  const auto deadline = absl::Now() + absl::Seconds(60);
+  while (!duckdb::FaultPoints::Armed(parked) && absl::Now() < deadline) {
+    absl::SleepFor(absl::Milliseconds(1));
+  }
+  ASSERT_TRUE(duckdb::FaultPoints::Armed(parked));
+  duckdb::FaultPoints::Arm(resume);
+  std::atomic_bool idle_stepped{false};
+  const auto idle = Start(idle_session, idle_map, idle_out, [&] {
+    if (!idle_stepped.exchange(true)) {
+      idle_started.Notify();
+    }
+    return true;
+  });
+  idle->OnFinished(finished[2].Callback());
+  EXPECT_FALSE(idle_started.WaitForNotificationWithTimeout(absl::Seconds(1)));
+  release.Notify();
+  for (auto& merge_finished : finished) {
+    ASSERT_TRUE(merge_finished.Await());
+  }
+  for (auto* merge : {running.get(), waiting.get(), idle.get()}) {
+    const auto merged = merge->Finish();
+    ASSERT_TRUE(merged.segment);
+    const auto view = merged.View();
+    EXPECT_EQ(before, Rows({&view, 1}));
+  }
+}
+
+TEST_F(MergeExecutorTest, MergesThatNeverFitTakeTurnsAndAllFinish) {
+  if (!duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const absl::Cleanup disarm = [] {
+    duckdb::FaultPoints::Disarm("irs::ExecuteMerge::NoMemory");
+  };
+  constexpr size_t kMerges = 3;
+  const auto before = Rows();
+  const auto reader = _dir.Read();
+  std::vector<irs::MergeDocMap> doc_maps;
+  std::vector<tests::IndexDir> outs;
+  std::vector<std::unique_ptr<tests::merge::MergeSession>> sessions;
+  std::array<Finished, kMerges> finished;
+  std::vector<std::unique_ptr<irs::RunningMerge>> merges;
+  doc_maps.reserve(kMerges);
+  for (size_t i = 0; i != kMerges; ++i) {
+    doc_maps.push_back(DocMapOf(reader));
+    outs.push_back(MemoryDir());
+    sessions.push_back(std::make_unique<tests::merge::MergeSession>(4));
+  }
+  for (size_t i = 0; i != kMerges; ++i) {
+    merges.push_back(Start(*sessions[i], doc_maps[i], outs[i]));
+    merges.back()->OnFinished(finished[i].Callback());
+  }
+  for (size_t i = 0; i != kMerges; ++i) {
+    ASSERT_TRUE(finished[i].Await()) << i;
+    const auto merged = merges[i]->Finish();
+    ASSERT_TRUE(merged.segment) << i;
+    const auto view = merged.View();
+    EXPECT_EQ(before, Rows({&view, 1})) << i;
+  }
 }
 
 }  // namespace

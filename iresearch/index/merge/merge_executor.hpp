@@ -20,16 +20,59 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <duckdb/common/unique_ptr.hpp>
 #include <duckdb/main/client_context.hpp>
+#include <duckdb/main/query_result.hpp>
+#include <functional>
+#include <memory>
 
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_plan.hpp"
 #include "iresearch/index/merge/merge_profile.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/merge_work.hpp"
 #include "iresearch/index/segment_directory.hpp"
 #include "iresearch/index/segment_writer.hpp"
+#include "iresearch/store/storage.hpp"
 
 namespace irs {
+
+struct StatementRun {
+  StatementRun(duckdb::ClientContext& context, MergePlan& plan);
+
+  MergePlan& plan;
+  size_t threads;
+  MergeStages stages;
+  bool failed = false;
+};
+
+class RunningMerge {
+ public:
+  RunningMerge(duckdb::ClientContext& context,
+               std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
+               MergeDocMap& doc_map, const SegmentWriterOptions& options,
+               const MergeProgress& progress = {}, bool presorted = true);
+  RunningMerge(const RunningMerge&) = delete;
+  RunningMerge& operator=(const RunningMerge&) = delete;
+  ~RunningMerge();
+
+  void OnFinished(std::function<void()> callback);
+
+  [[nodiscard]] WrittenSegment Finish();
+
+  const MergeProfile& Profile() const noexcept { return _plan.Profile(); }
+
+ private:
+  std::shared_ptr<const SegmentDirectory> _directory;
+  uint64_t _id;
+  FileTracker _tracker;
+  MergePlan _plan;
+  StatementRun _run;
+  duckdb::unique_ptr<duckdb::QueryResult> _result;
+  bool _merged = false;
+};
 
 [[nodiscard]] bool ExecuteMerge(duckdb::ClientContext& context,
                                 MergePlan& plan);

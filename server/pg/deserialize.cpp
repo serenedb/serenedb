@@ -2325,6 +2325,8 @@ struct Nested {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
+    const bool whole_fields = std::exchange(ctx.string_t_fields, false);
+    absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
     return NestedAdapter<Sink>::template Run<Fn>(ctx, data, sink);
   }
 };

@@ -404,6 +404,22 @@ def test_copy_to_stdout_bare_keyword(conn: psycopg.Connection,
         _drop(conn, table_name)
 
 
+def test_copy_to_stdout_of_more_columns_than_libpq_reads_fails_first(
+        conn: psycopg.Connection) -> None:
+    wide = "PIVOT (SELECT i FROM range({}) t(i)) ON i USING count(*)"
+    with conn.cursor() as cur:
+        with pytest.raises(psycopg.errors.ProgramLimitExceeded,
+                           match=r"maximum allowed number of columns \(14996\)"):
+            with cur.copy(f"COPY ({wide.format(14997)}) TO STDOUT") as cp:
+                for _ in cp:
+                    pass
+        out = b""
+        with cur.copy(f"COPY ({wide.format(14996)}) TO STDOUT") as cp:
+            for chunk in cp:
+                out += bytes(chunk)
+        assert out == b"\t".join([b"1"] * 14996) + b"\n"
+
+
 def test_copy_does_not_corrupt_session(conn: psycopg.Connection,
                                         table_name: str) -> None:
     _create_int_varchar(conn, table_name)

@@ -54,6 +54,7 @@
 #include "network/pg/simple_query.h"
 #include "network/pg/startup_request.h"
 #include "pg/copy_batch_builder.h"
+#include "pg/serialize.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/metrics.h"
 
@@ -1464,12 +1465,11 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   if (format == CopyFormat::Binary) {
     sdb::connector::CheckBinaryCopyOptions(copy_info, true);
   }
-  auto copy_columns = static_cast<int16_t>(copy_info.select_list.size());
+  auto copy_columns = copy_info.select_list.size();
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
     if (table) {
-      copy_columns =
-        static_cast<int16_t>(table->GetColumns().LogicalColumnCount());
+      copy_columns = table->GetColumns().LogicalColumnCount();
     }
   }
   sdb::pg::CopyInBatches batches;
@@ -1541,8 +1541,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   // CopyOutResponse before arming/PendingQuery (see comment above).
-  WriteCopyOutResponse(this->_send, binary,
-                       static_cast<int16_t>(prepared->ColumnCount()));
+  WriteCopyOutResponse(this->_send, binary, prepared->ColumnCount());
 
   static constexpr std::array<sdb::pg::VarFormat, 1> kAllBinary{
     sdb::pg::VarFormat::Binary};
@@ -1598,7 +1597,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   ThrowIfError(*inner_prepared);
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
-                       static_cast<int16_t>(inner_prepared->ColumnCount()));
+                       inner_prepared->ColumnCount());
   CopyDataOutput output{*this};
   _connection_ctx->SetSideChannel<sdb::connector::CopyOutput>(&output);
   absl::Cleanup detach = [this] {
@@ -2253,9 +2252,11 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
   // A data-returning Describe can't run in an aborted block (RowDescription
   // would touch the catalog); PG rejects it BEFORE sending anything -- no
   // ParameterDescription. A non-data statement stays describable.
-  if (return_type == duckdb::StatementReturnType::QUERY_RESULT &&
-      _txn_state->StatusByte() == 'E') {
-    ThrowAbortedTransaction();
+  if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
+    if (_txn_state->StatusByte() == 'E') {
+      ThrowAbortedTransaction();
+    }
+    sdb::pg::CheckColumnCount(prepared.ColumnCount());
   }
   stmt.MarkDescribed(prepared);
   const auto param_count = prepared.GetNamedParameterMap().size();

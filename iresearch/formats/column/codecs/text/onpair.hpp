@@ -117,6 +117,23 @@ class Table {
       }
       return;
     }
+    if (bits == 12) {
+      for (size_t e = 1; e < ends.size(); ++e) {
+        for (auto t = ends[e - 1]; t < ends[e]; ++t) {
+          uint16_t word;
+          std::memcpy(&word, stream + t * 3 / 2, sizeof(word));
+          const uint32_t code = (word >> ((t & 1) * 4)) & 0xFFFU;
+          if (code >= _count) [[unlikely]] {
+            Corrupted();
+          }
+          const auto token = tokens[code];
+          std::memcpy(out + off, bytes + (token & 0xFFFFFF), kMaxToken);
+          off += token >> 24;
+        }
+        offsets[e] = off;
+      }
+      return;
+    }
     for (size_t e = 1; e < ends.size(); ++e) {
       for (auto t = ends[e - 1]; t < ends[e]; ++t) {
         const auto bit = t * bits;

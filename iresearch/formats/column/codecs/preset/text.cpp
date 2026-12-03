@@ -422,6 +422,41 @@ void EncodeDictionary(const Config& c, std::span<const std::string_view> values,
           });
           break;
         }
+        if (codec.Bits() == 12) {
+          const auto tokens =
+            std::accumulate(counts.begin(), counts.end(), uint64_t{0});
+          const auto size = (tokens * 12 + 63) / 64 * 8 + kPadding;
+          PutVarint(out, size);
+          const auto at = out.size();
+          out.resize_and_overwrite(at + size, [&](char* p, size_t n) {
+            auto* dst = p + at;
+            uint32_t pending = 0;
+            bool half = false;
+            uint64_t region = 0;
+            for (size_t e = 0; e < values.size(); ++e) {
+              const auto* from = codes.data() + region;
+              for (uint32_t t = 0; t < counts[e]; ++t) {
+                if (half) {
+                  const uint32_t pair = pending | (uint32_t{from[t]} << 12);
+                  std::memcpy(dst, &pair, sizeof(pair));
+                  dst += 3;
+                } else {
+                  pending = from[t];
+                }
+                half = !half;
+              }
+              region += values[e].size();
+            }
+            if (half) {
+              const auto last = static_cast<uint16_t>(pending);
+              std::memcpy(dst, &last, sizeof(last));
+              dst += sizeof(last);
+            }
+            std::memset(dst, 0, static_cast<size_t>(p + n - dst));
+            return n;
+          });
+          break;
+        }
         auto& stream = s.stream;
         stream.clear();
         BitWriter w{stream};
@@ -1988,6 +2023,7 @@ struct TextModel final : codecs::State {
 };
 
 constexpr uint64_t kProbeBytes = 1 << 20;
+constexpr uint8_t kNarrowBits = 12;
 constexpr double kFsstSpeedSlack = 1.02;
 constexpr double kRlzGain = 0.85;
 constexpr size_t kRlzProbeBytes = 256 << 10;
@@ -2034,6 +2070,18 @@ std::shared_ptr<TextModel> TrainModel(
   std::string by_rlz;
   model->store = Store::OnPair;
   model->Encode(probe, by_onpair);
+  if (speed && model->codec.Bits() > kNarrowBits) {
+    irs::codecs::text::onpair::Codec narrow;
+    narrow.Train(sample, raw, kNarrowBits);
+    std::swap(model->codec, narrow);
+    std::string by_narrow;
+    model->Encode(probe, by_narrow);
+    if (by_narrow.size() < by_onpair.size()) {
+      by_onpair = std::move(by_narrow);
+    } else {
+      std::swap(model->codec, narrow);
+    }
+  }
   model->store = Store::Fsst;
   model->Encode(probe, by_fsst);
   if (!speed && raw >= kRlzMinLength * sample.size() &&

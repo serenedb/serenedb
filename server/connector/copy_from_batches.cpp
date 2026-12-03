@@ -113,7 +113,6 @@ size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
 
 constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
 constexpr duckdb::idx_t kMaxRangeBytes = duckdb::idx_t{1} << 23;
-constexpr duckdb::idx_t kLookupBytes = duckdb::ROW_LOOKUP_BYTES;
 constexpr size_t kProbeBytes = size_t{1} << 16;
 constexpr size_t kNoPos = std::string_view::npos;
 
@@ -163,24 +162,24 @@ class BinaryRanges {
     if (offset < _start) {
       return false;
     }
-    const auto found = lookup.Find(offset, offset, kLookupBytes);
+    auto stop = pg::BinaryStop::More;
+    duckdb::idx_t end = 0;
+    const auto found = lookup.Record(
+      offset, end,
+      [&](const char* start, duckdb::idx_t available) -> duckdb::optional_idx {
+        size_t size = 0;
+        stop = pg::StepBinaryRow({start, available}, size, columns, {});
+        if (stop == pg::BinaryStop::More) {
+          return {};
+        }
+        return size;
+      });
     if (!found.IsValid()) {
       return false;
     }
     const auto base = found.GetIndex();
-    auto stop = pg::BinaryStop::More;
-    size_t end = 0;
-    lookup.ReadUntil(kLookupBytes, [&]() -> duckdb::optional_idx {
-      end = 0;
-      stop = pg::StepBinaryRow({lookup.At(base), lookup.End() - base}, end,
-                               columns, {});
-      if (stop == pg::BinaryStop::More) {
-        return {};
-      }
-      return base + end;
-    });
     if (stop == pg::BinaryStop::Row) {
-      out.append(lookup.At(base), end);
+      out.append(lookup.At(base), end - base);
       return true;
     }
     const std::string_view bytes{lookup.At(base), lookup.End() - base};
@@ -220,14 +219,14 @@ class BinaryRanges {
     window.Start(begin, true);
     Ensure(window, begin, limit + kProbeBytes);
     if (range != 0) {
-      _chain.Computing(range, true);
-      absl::Cleanup computed = [&] { _chain.Computing(range, false); };
-      if (const auto guess = Guess(window, begin, limit); guess != kNoPos) {
-        if (const auto walked = Walk(window, guess, limit, nullptr);
-            walked != kNoPos) {
-          _chain.Publish(range, 0, {guess, walked, true}, count);
+      _chain.Speculate(range, [&] {
+        if (const auto guess = Guess(window, begin, limit); guess != kNoPos) {
+          if (const auto walked = Walk(window, guess, limit, nullptr);
+              walked != kNoPos) {
+            _chain.Publish(range, 0, {guess, walked, true}, count);
+          }
         }
-      }
+      });
     }
     const auto start = _chain.StartState(
       range, count, [&](duckdb::idx_t missing, const BinaryStart& from) {
@@ -246,10 +245,10 @@ class BinaryRanges {
       end = entry.end;
       Ensure(window, begin, end);
     } else {
-      _chain.Computing(range, true);
-      absl::Cleanup computed = [&] { _chain.Computing(range, false); };
-      _chain.Publish(range, 0, Exact(window, range, start, scan.error, end),
-                     count, true);
+      _chain.Speculate(range, [&] {
+        _chain.Publish(range, 0, Exact(window, range, start, scan.error, end),
+                       count, true);
+      });
     }
     if (end > start.offset) {
       const auto& bytes = *window.bytes;
@@ -496,59 +495,41 @@ class BinaryRanges {
   duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;
 };
 
-using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
+struct CopyFailure {
+  formats::CopyRowError error;
+  bool row = false;
+};
 
 class CopyErrors {
  public:
   explicit CopyErrors(const pg::CopyInTarget& target) : _target{target} {}
 
   void Finish(uint64_t seq, uint64_t lines) {
-    Guard guard{_lock};
-    _lines.Add(seq, lines);
-    ThrowIfLocated();
+    _errors.Finish(seq, lines, Raise());
   }
 
   void FailRow(uint64_t seq, const formats::CopyRowError& error) {
-    Guard guard{_lock};
-    if (_failure.Fail(seq, error.record)) {
-      _error = error;
-      _row = true;
-    }
-    ThrowIfLocated();
+    _errors.Fail(seq, error.record, {.error = error, .row = true}, Raise());
   }
 
   void FailStream(uint64_t seq, std::exception_ptr error, uint64_t record = 0) {
-    Guard guard{_lock};
-    if (_failure.Fail(seq, record)) {
-      _error = formats::CopyRowError{.error = std::move(error)};
-      _row = false;
-    }
-    ThrowIfLocated();
+    _errors.Fail(seq, record, {.error = {.error = std::move(error)}}, Raise());
   }
 
-  bool Failed() const {
-    Guard guard{_lock};
-    return _failure.Failed();
-  }
+  bool Failed() const { return _errors.Failed(); }
 
  private:
-  void ThrowIfLocated() const DUCKDB_REQUIRES(_lock) {
-    const auto line = _failure.Line(_lines);
-    if (!line.IsValid()) {
-      return;
-    }
-    if (!_row) {
-      std::rethrow_exception(_error.error);
-    }
-    formats::ThrowCopyRowError(_target, _error, line.GetIndex());
+  auto Raise() const {
+    return [this](const CopyFailure& failure, duckdb::idx_t line) {
+      if (!failure.row) {
+        std::rethrow_exception(failure.error.error);
+      }
+      formats::ThrowCopyRowError(_target, failure.error, line);
+    };
   }
 
   const pg::CopyInTarget& _target;
-  mutable duckdb::annotated_mutex _lock;
-  duckdb::RangeLines _lines DUCKDB_GUARDED_BY(_lock);
-  duckdb::RangeFailure _failure DUCKDB_GUARDED_BY(_lock);
-  formats::CopyRowError _error DUCKDB_GUARDED_BY(_lock);
-  bool _row DUCKDB_GUARDED_BY(_lock) = false;
+  duckdb::RangeErrors<CopyFailure> _errors;
 };
 
 struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
@@ -574,7 +555,6 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   std::unique_ptr<duckdb::RowLookup> lookup;
   std::string lookup_bytes;
   std::vector<int64_t> lookup_starts;
-  std::vector<duckdb::idx_t> lookup_index;
   duckdb::PushedFilters filters;
   std::optional<formats::BinaryCopyDecoder> parser;
   BinaryRangeScan scan;
@@ -697,14 +677,13 @@ void LookupCopyFrom(duckdb::ClientContext& context,
   }
   l.lookup_bytes.clear();
   l.lookup_starts.clear();
-  l.lookup_index.clear();
   for (duckdb::idx_t i = 0; i < input.pk_lookups.size(); ++i) {
     const auto offset = input.pk_lookups[i];
     if (offset >= 0 &&
         g.ranges->ReadRow(*l.lookup, static_cast<duckdb::idx_t>(offset),
                           g.target.types.size(), l.lookup_bytes)) {
+      input.pk_survivors[l.lookup_starts.size()] = i;
       l.lookup_starts.push_back(offset);
-      l.lookup_index.push_back(i);
     }
   }
   pg::CopyBatch batch;
@@ -717,10 +696,8 @@ void LookupCopyFrom(duckdb::ClientContext& context,
                                parser.Error().record + 1);
   }
   parser.Stop();
-  const bool narrowed = !l.filters.Empty() && rows < l.lookup_starts.size();
-  for (duckdb::idx_t w = 0; w < rows; ++w) {
-    input.pk_survivors[w] =
-      l.lookup_index[narrowed ? l.filters.Rows().get_index(w) : w];
+  if (!l.filters.Empty() && rows < l.lookup_starts.size()) {
+    l.filters.Remap(input.pk_survivors, rows);
   }
   output.SetChildCardinality(rows);
 }

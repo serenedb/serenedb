@@ -549,8 +549,7 @@ struct Boosted : public irs::FilterWithType<Boosted> {
   irs::PrepareCollector::ptr MakeCollectorImpl(const irs::Scorer* scorer,
                                                irs::StatsArena& stats,
                                                uint32_t) const final {
-    return irs::MakeTrackedUnique<irs::AllCollector>(stats.Allocator(), scorer,
-                                                     stats);
+    return stats.Arena().Make<irs::AllCollector>(scorer, stats);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {

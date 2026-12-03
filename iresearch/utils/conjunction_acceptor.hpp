@@ -34,10 +34,10 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"

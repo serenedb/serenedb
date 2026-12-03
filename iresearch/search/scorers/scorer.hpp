@@ -94,9 +94,6 @@ struct ScoreBoundSource : AttributeProvider, memory::ArenaOnly {
   virtual void Read(bytes_view bytes) = 0;
 
   virtual void Set(uint32_t freq, uint32_t norm) = 0;
-
- protected:
-  ~ScoreBoundSource() = default;
 };
 
 struct ScoreBoundWriter {

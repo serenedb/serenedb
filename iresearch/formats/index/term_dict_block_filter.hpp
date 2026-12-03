@@ -33,7 +33,7 @@
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -159,7 +159,7 @@ class SuffixFilter {
     const auto last = static_cast<byte_type>(tail.bytes >> 56);
     auto match = Match::None;
     for (auto i = _starts[last]; i != _starts[last + 1]; ++i) {
-      const size_t size = _required[i].size();
+      const size_t size = _required[i].GetSize();
       if (size > sizeof(uint64_t)) {
         match = Match::Unknown;
         continue;

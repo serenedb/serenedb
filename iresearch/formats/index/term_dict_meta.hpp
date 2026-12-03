@@ -30,7 +30,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -83,10 +83,9 @@ struct SpanningBlock {
 };
 
 struct TermsMeta {
-  explicit TermsMeta(TrackedAllocator<> alloc)
-    : arena{MakeTrackedUnique<OwnedArena>(alloc, alloc)}, spans{alloc} {}
+  explicit TermsMeta(TrackedAllocator<> alloc) : arena{alloc}, spans{alloc} {}
 
-  TrackedUniquePtr<OwnedArena> arena;
+  OwnedArena arena;
   uint32_t blocks = 0;
   uint64_t first_page = 0;
   TrackedVector<SpanningBlock> spans;

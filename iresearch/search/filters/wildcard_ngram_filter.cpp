@@ -248,7 +248,7 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 QueryBuilder::ptr ByWildcardNGram::PrepareSegment(

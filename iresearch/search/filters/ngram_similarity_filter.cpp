@@ -113,11 +113,11 @@ PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
   const auto terms_count = ngrams.size();
   SDB_ASSERT(irs::field_limits::valid(field_id()));
   if (terms_count == 1) {
-    return MakeTrackedUnique<ByTermsCollector>(stats.Allocator(), scorer, 1,
-                                               stats, threads);
+    return stats.Arena().Make<ByTermsCollector>(scorer, size_t{1}, stats,
+                                                threads);
   }
-  return MakeTrackedUnique<SlotsCollector>(stats.Allocator(), scorer,
-                                           terms_count, stats, threads);
+  return stats.Arena().Make<SlotsCollector>(scorer, terms_count, stats,
+                                            threads);
 }
 
 void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,

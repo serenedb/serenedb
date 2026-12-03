@@ -39,7 +39,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {

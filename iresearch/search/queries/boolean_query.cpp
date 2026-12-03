@@ -476,7 +476,8 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   Order(must, true);
   Order(should, false);
   Order(must_not, false);
-  absl::c_stable_partition(must_not.filters.View(), [](const auto& filter) {
+  auto not_filters = must_not.filters.View();
+  absl::c_stable_partition(not_filters, [](const auto& filter) {
     return filter->Kind() != QueryKind::DocsMask;
   });
 

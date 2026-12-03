@@ -24,7 +24,7 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <type_traits>

@@ -39,7 +39,7 @@
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -50,7 +50,8 @@ inline simdjson::padded_string_view PadJson(TrackedScratchVector<char>& buffer,
   buffer.resize(value.size() + simdjson::SIMDJSON_PADDING);
   std::memcpy(buffer.data(), value.data(), value.size());
   std::memset(buffer.data() + value.size(), 0, simdjson::SIMDJSON_PADDING);
-  return {buffer.data(), value.size(), buffer.size()};
+  return simdjson::padded_string_view{buffer.data(), value.size(),
+                                      buffer.size()};
 }
 
 struct SourceJsonParser {

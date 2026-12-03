@@ -212,7 +212,7 @@ class LazyBitset {
 
   void Finish() noexcept {
     _set.Trim();
-    _node.reset();
+    _node = nullptr;
     _table = nullptr;
   }
 

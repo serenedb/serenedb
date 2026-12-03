@@ -88,19 +88,21 @@ NormRegionMeta DeserializeNormRegion(duckdb::BinaryDeserializer& d, field_id id,
 }  // namespace
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size) {
+                                     uint64_t file_size, MemoryArena& arena) {
   NormColumnSpec spec{
     .id = static_cast<field_id>(in.ReadProperty<uint64_t>(0, "id")),
   };
   auto& meta = spec.meta;
-  in.ReadList(1, "regions",
-              [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-                list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
-                  const auto& r = meta.regions.emplace_back(
-                    DeserializeNormRegion(obj, spec.id, file_size));
-                  meta.row_count += r.stats.rows;
-                });
-              });
+  ArenaAppender<NormRegionMeta> regions{arena};
+  in.ReadList(
+    1, "regions", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& obj) {
+        const auto& r =
+          regions.emplace_back(DeserializeNormRegion(obj, spec.id, file_size));
+        meta.row_count += r.stats.rows;
+      });
+    });
+  meta.regions = regions.Finish();
   if (meta.regions.empty() || meta.row_count > doc_limits::kMaxDocs)
     [[unlikely]] {
     ThrowCorrupted(".nrm reader: norms of field id ", spec.id, " hold ",
@@ -113,15 +115,13 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
 SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
-  _columns.reserve(specs.size());
   _by_id.reserve(specs.size());
   for (const auto& spec : specs) {
-    auto column =
-      std::make_unique<NormColumnReader>(spec.id, spec.meta, _file.get());
-    if (!_by_id.emplace(spec.id, column.get()).second) [[unlikely]] {
+    const auto* column =
+      _arena.Make<NormColumnReader>(spec.id, spec.meta, _file.get(), _arena);
+    if (!_by_id.emplace(spec.id, column).second) [[unlikely]] {
       ThrowCorrupted(".nrm reader: duplicate norms of field id ", spec.id);
     }
-    _columns.push_back(std::move(column));
   }
 }
 

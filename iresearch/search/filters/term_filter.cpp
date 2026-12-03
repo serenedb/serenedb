@@ -72,8 +72,8 @@ bool ByTerm::Prefetch(const SegmentView& segment) const {
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
                                                 StatsArena& stats,
                                                 uint32_t threads) const {
-  return MakeTrackedUnique<ByTermsCollector>(stats.Allocator(), scorer, 1,
-                                             stats, threads);
+  return stats.Arena().Make<ByTermsCollector>(scorer, size_t{1}, stats,
+                                              threads);
 }
 
 void ByTerm::ExplainStats(const PrepareCollector* collector,

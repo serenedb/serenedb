@@ -41,7 +41,7 @@ QueryBuilder::ptr All::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr All::MakeCollectorImpl(const Scorer* scorer,
                                              StatsArena& stats,
                                              uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 TermIterator* All::CompileTermIterator(const TermReader& reader,

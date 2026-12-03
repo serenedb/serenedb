@@ -130,7 +130,7 @@ void CopyFetched(const ScanGlobalState& g, const duckdb::DataChunk& from,
 
 void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
                  FetchLocalState& l, duckdb::DataChunk& tmp,
-                 duckdb::DataChunk& into, std::unique_ptr<duckdb::Vector>& pk,
+                 duckdb::DataChunk& into, std::optional<duckdb::Vector>& pk,
                  duckdb::idx_t capacity, duckdb::idx_t& appended) {
   const auto count = EmitReadyBatch(ctx, g, l, tmp);
   if (count == 0) {
@@ -142,7 +142,7 @@ void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
   if (g.needs_lookup) {
     SDB_ASSERT(l.pk_column != nullptr);
     if (!pk) {
-      pk = std::make_unique<duckdb::Vector>(l.pk_column->GetType(), capacity);
+      pk.emplace(l.pk_column->GetType(), capacity);
     }
     duckdb::VectorOperations::Copy(*l.pk_column, *pk, count, 0, appended);
   }
@@ -152,9 +152,10 @@ void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
 
 }  // namespace
 
-FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                      FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
-                      std::span<const irs::ScoreDoc> hits, bool rebind) {
+void FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
+               FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
+               std::span<const irs::ScoreDoc> hits, bool rebind,
+               FetchedHits& out) {
   const auto& t = g.topk;
   SDB_IF_FAILURE("TopKFetchBudget") {
     static std::atomic_uint64_t gFetchedRows{0};
@@ -166,22 +167,19 @@ FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
                               " rows against a limit of ", t.limit));
     }
   }
-  auto chunk = duckdb::make_uniq<duckdb::DataChunk>();
-  chunk->Initialize(ctx, g.projected_types, hits.size());
+  out.chunk.Initialize(ctx, g.projected_types, hits.size());
   if (tmp.ColumnCount() == 0) {
     tmp.Initialize(ctx, g.projected_types);
   }
-  std::unique_ptr<duckdb::Vector> pk;
   duckdb::idx_t appended = 0;
-  AppendHits(ctx, g, l, tmp, seg, hits, rebind, *chunk, pk, appended);
+  AppendHits(ctx, g, l, tmp, seg, hits, rebind, out.chunk, out.pk, appended);
   SDB_ASSERT(appended == hits.size());
-  return {.chunk = std::move(chunk), .pk = std::move(pk)};
 }
 
 void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
                 FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
                 std::span<const irs::ScoreDoc> hits, bool rebind,
-                duckdb::DataChunk& chunk, std::unique_ptr<duckdb::Vector>& pk,
+                duckdb::DataChunk& chunk, std::optional<duckdb::Vector>& pk,
                 duckdb::idx_t& appended) {
   l.EnsureHitBatcher(g);
   auto& batcher = *l.hit_batcher;
@@ -238,10 +236,8 @@ void FetchUnits(duckdb::ClientContext& ctx, ScanGlobalState& g,
        i < t.fetch_units.size();
        i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed)) {
     const auto& fu = t.fetch_units[i];
-    auto fetched = FetchHits(ctx, g, l, tmp, fu.seg,
-                             {t.answer.data() + fu.first, fu.count}, false);
-    t.fetched[i] = std::move(fetched.chunk);
-    t.fetched_pk[i] = std::move(fetched.pk);
+    FetchHits(ctx, g, l, tmp, fu.seg, {t.answer.data() + fu.first, fu.count},
+              false, t.fetched[i]);
   }
 }
 
@@ -333,7 +329,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   irs::TrackedVector<irs::ScoreDoc> row_hits{l.Account()};
   if (!g.needs_lookup) {
     for (uint32_t u = 0; u < t.fetch_units.size(); ++u) {
-      l.answer_chunk->Append(*t.fetched[u],
+      l.answer_chunk->Append(t.fetched[u].chunk,
                              duckdb::VectorAppendMode::ALLOW_RESIZE);
     }
     row_hits = t.answer;
@@ -344,7 +340,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
     batch.Initialize(ctx, g.projected_types);
     for (uint32_t u = 0; u < t.fetch_units.size(); ++u) {
       const auto& fu = t.fetch_units[u];
-      MaterializeHits(ctx, g, l, *t.fetched[u], *t.fetched_pk[u],
+      MaterializeHits(ctx, g, l, t.fetched[u].chunk, *t.fetched[u].pk,
                       {t.answer.data() + fu.first, fu.count}, batch, row_hits);
     }
     if (g.has_lookup_filter && g.vector_scorer) {
@@ -448,8 +444,8 @@ void PlanFetch(ScanGlobalState& g, FetchLocalState& l) {
   auto& t = g.topk;
   SortByAddress(t.answer);
   t.fetch_units = FetchUnitsOf(g, t.answer, g.Account());
-  t.fetched.resize(t.fetch_units.size());
-  t.fetched_pk.resize(t.fetch_units.size());
+  t.fetched =
+    irs::containers::Fixed<FetchedHits>{t.fetch_arena, t.fetch_units.size()};
   PrefetchColumns(g, l, t.answer, t.fetch_units);
 }
 

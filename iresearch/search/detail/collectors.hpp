@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -38,9 +39,9 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -150,9 +151,8 @@ struct alignas(ABSL_CACHELINE_SIZE) CounterBlock {
 
 class CounterSlots {
  public:
-  CounterSlots(TrackedAllocator<> alloc, uint32_t threads, size_t terms)
-    : _arena{alloc},
-      _blocks{_arena, static_cast<size_t>(threads) * BlocksPerThread(terms)},
+  CounterSlots(MemoryArena& arena, uint32_t threads, size_t terms)
+    : _blocks{arena, static_cast<size_t>(threads) * BlocksPerThread(terms)},
       _per_thread{BlocksPerThread(terms)},
       _terms{terms},
       _threads{threads} {
@@ -200,7 +200,6 @@ class CounterSlots {
       1, (terms + CounterBlock::kTerms - 1) / CounterBlock::kTerms);
   }
 
-  OwnedArena _arena;
   containers::Fixed<CounterBlock> _blocks;
   size_t _per_thread;
   size_t _terms;
@@ -211,7 +210,7 @@ class CompoundCollector;
 
 class PrepareCollector {
  public:
-  using ptr = TrackedUniquePtr<PrepareCollector>;
+  using ptr = PrepareCollector*;
   using TermAt = absl::FunctionRef<bytes_view(size_t i)>;
 
   explicit PrepareCollector(const Scorer* scorer) noexcept : _scorer{scorer} {
@@ -255,7 +254,7 @@ class FieldPrepareCollector : public PrepareCollector {
  protected:
   FieldPrepareCollector(const Scorer* scorer, StatsArena& stats,
                         uint32_t threads, size_t terms, bool own_slot)
-    : PrepareCollector{scorer}, _counters{stats.Allocator(), threads, terms} {
+    : PrepareCollector{scorer}, _counters{stats.Arena(), threads, terms} {
     if (own_slot) {
       _stats = stats.Allocate(StatsSlot(scorer));
     }
@@ -315,8 +314,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
     : SlotsCollector{scorer, terms, stats, threads},
       _account{stats.Allocator()},
       _expanded_size{expanded},
-      _arena{_account},
-      _threads{_arena, threads, std::piecewise_construct,
+      _threads{stats.Arena(), threads, std::piecewise_construct,
                [&](size_t) { return std::tuple{_account, expanded}; }} {}
 
   template<typename Self>
@@ -354,7 +352,6 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
   TrackedAllocator<> _account;
   size_t _expanded_size;
-  OwnedArena _arena;
   containers::Fixed<Thread> _threads;
 };
 
@@ -370,25 +367,20 @@ class AllCollector final : public PrepareCollector {
 
 class CompoundCollector final : public PrepareCollector {
  public:
-  CompoundCollector(const Scorer* scorer, StatsArena& stats) noexcept
-    : PrepareCollector{scorer}, _children{stats.Allocator()} {}
-
-  void Add(PrepareCollector::ptr child) {
-    _children.emplace_back(std::move(child));
-  }
+  CompoundCollector(const Scorer* scorer,
+                    std::span<PrepareCollector* const> children) noexcept
+    : PrepareCollector{scorer}, _children{children} {}
 
   CompoundCollector* AsCompound() noexcept final { return this; }
 
-  PrepareCollector* Child(size_t i) const noexcept {
-    return _children[i].get();
-  }
+  PrepareCollector* Child(size_t i) const noexcept { return _children[i]; }
 
   auto Size() const noexcept { return _children.size(); }
 
   void Finish(StatsArena& stats) final;
 
  private:
-  TrackedVector<PrepareCollector::ptr> _children;
+  std::span<PrepareCollector* const> _children;
 };
 
 }  // namespace irs

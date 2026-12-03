@@ -41,7 +41,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     SDB_ASSERT(l);
     if (!l->query_memory) {
       absl::MutexLock lock{&g.query_memories_mutex};
-      l->query_memory = &g.query_memories.emplace_back(g.Account());
+      l->query_memory = g.query_memories.Make<irs::QueryMemory>(g.Account());
     }
     irs::PrepareCollector* collector = nullptr;
     if (g.collector) {

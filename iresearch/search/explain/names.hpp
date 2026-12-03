@@ -26,7 +26,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::explain {
@@ -58,6 +58,8 @@ class TermNames {
   const duckdb::string_t* Find(const TermReader& reader,
                                const PostingMeta& meta) const;
 
+  MemoryArena& Arena() noexcept { return _arena; }
+
  private:
   struct Name {
     duckdb::string_t term;
@@ -65,7 +67,7 @@ class TermNames {
   };
 
   MemoryArena& _arena;
-  ArenaFlatHashMap<PostingKey, Name> _names;
+  ArenaNodeHashMap<PostingKey, Name> _names;
 };
 
 }  // namespace irs::explain

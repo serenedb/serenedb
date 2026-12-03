@@ -33,7 +33,7 @@
 #include "iresearch/formats/index/term_dict_root.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 

@@ -132,8 +132,8 @@ void AllCollector::Finish(StatsArena& stats) {
 }
 
 void CompoundCollector::Finish(StatsArena& stats) {
-  for (auto& child : _children) {
-    if (child != nullptr) {
+  for (auto* child : _children) {
+    if (child) {
       child->Finish(stats);
     }
   }

@@ -295,7 +295,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_1) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
       ASSERT_FALSE(irs::doc_limits::eof(docs->Value()));
@@ -338,7 +338,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_2) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -381,7 +381,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_3) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -423,7 +423,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_4) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -468,7 +468,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_5) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -509,7 +509,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_6) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -553,7 +553,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_7) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -596,7 +596,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_8) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -641,7 +641,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_9) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       const auto* frequency = attrs.freq;
       // ensure all iterators contain  attributes
       ASSERT_TRUE(bool(frequency));
@@ -693,7 +693,7 @@ TEST_P(NGramSimilarityFilterTestCase, check_matcher_10) {
     for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
       TestFetcher fetcher;
       auto docs = prepared.ExecuteScored(i, fetcher);
-      auto score_function = docs->PrepareScore();
+      docs->PrepareScore();
       EXPECT_TRUE(!irs::doc_limits::eof(docs->Next()));
       EXPECT_FALSE(irs::doc_limits::eof(docs->Value()));
       EXPECT_DOUBLE_EQ(1., scale);

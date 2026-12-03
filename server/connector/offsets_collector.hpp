@@ -24,7 +24,7 @@
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
-#include <iresearch/utils/containers/tracked_hash.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>

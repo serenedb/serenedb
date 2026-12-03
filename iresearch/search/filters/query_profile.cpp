@@ -204,7 +204,7 @@ class ProfiledAnn final : public QueryProfile::Profiled<ann::Root> {
  public:
   using Profiled::Profiled;
 
-  ~ProfiledAnn() override {
+  ~ProfiledAnn() {
     _counter.Docs(static_cast<uint64_t>(std::max<int64_t>(_kept, 0)));
   }
 

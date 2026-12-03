@@ -34,7 +34,7 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/memory.hpp>
-#include <iresearch/utils/query_memory.hpp>
+#include <iresearch/utils/memory_arena.hpp>
 #include <span>
 #include <string>
 #include <string_view>

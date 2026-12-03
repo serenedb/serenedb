@@ -85,7 +85,7 @@ inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count, PlanMemory& memory)
-    : PhraseRows{query, count,
+    : PhraseRows{query, count, memory.Arena(),
                  TrackedAllocator<>{
                    *memory.Make<LocalBudget>(memory.Arena().Account())}} {}
 
@@ -102,9 +102,8 @@ class PhraseRows {
     }
     auto& out = _out.Reset();
     const auto span = hits[n - 1] - hits[0] + 1;
-    if (!column_internal::FetchSparse(_point, *_col_reader, *_column,
-                                      _ctx.Allocator(), hits.first(n), span,
-                                      out, 0)) {
+    if (!column_internal::FetchSparse(_point, *_arena, *_col_reader, *_column,
+                                      hits.first(n), span, out, 0)) {
       column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,
                                   0);
     }
@@ -117,22 +116,24 @@ class PhraseRows {
   }
 
  private:
-  PhraseRows(const TokenPhraseQuery& query, bool count,
+  PhraseRows(const TokenPhraseQuery& query, bool count, MemoryArena& arena,
              TrackedAllocator<> alloc)
-    : _col_reader{&query.Segment().Base().Columns()},
+    : _arena{&arena},
+      _col_reader{&query.Segment().Base().Columns()},
       _ctx{*_col_reader, alloc},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
       _out{_column->Type()},
       _check{alloc, query.Compiled(), query.Tokenizer(), count} {}
 
+  MemoryArena* _arena;
   const SegmentColumns* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;
   ColumnReader::VectorScratch _out;
   PhraseCheck _check;
-  TrackedUniquePtr<ColumnReader::PointReader> _point;
+  ColumnReader::PointReader* _point = nullptr;
 };
 
 template<typename Approx, bool Sloppy, bool Lead>

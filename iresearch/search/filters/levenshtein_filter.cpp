@@ -408,8 +408,7 @@ QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
 
 PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
   const Scorer* scorer, StatsArena& stats, uint32_t threads) const {
-  return MakeTrackedUnique<BlendedTermsCollector>(stats.Allocator(), scorer,
-                                                  stats, threads);
+  return stats.Arena().Make<BlendedTermsCollector>(scorer, stats, threads);
 }
 
 LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(

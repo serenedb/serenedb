@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
@@ -37,7 +38,7 @@ namespace irs {
 inline constexpr std::string_view kNormExt = "nrm";
 
 NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size);
+                                     uint64_t file_size, MemoryArena& arena);
 
 class SegmentNorms final {
  public:
@@ -54,7 +55,7 @@ class SegmentNorms final {
 
  private:
   duckdb::shared_ptr<duckdb::InputFile> _file;
-  std::vector<std::unique_ptr<NormColumnReader>> _columns;
+  OwnedArena _arena;
   containers::FlatHashMap<field_id, const NormColumnReader*> _by_id;
 };
 

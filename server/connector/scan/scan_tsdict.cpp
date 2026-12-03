@@ -710,23 +710,38 @@ duckdb::idx_t TsDictLocalState::EmitChunk(duckdb::DataChunk& output,
 void BuildTsDictCounts(ScanGlobalState& g) {
   const auto& reqs = g.Bind().ts_dict.requests;
   const auto& reader = g.reader;
-  g.ts_dict_counts.reserve(reader.size());
-  for (size_t seg = 0; seg != reader.size(); ++seg) {
-    g.ts_dict_counts.emplace_back(g.Account());
-  }
+  auto& counts = g.ts_dict_field_counts;
+  const auto split = absl::c_count_if(
+    g.segment_order, [&](uint32_t seg) { return g.segments[seg].split; });
+  counts.reserve(static_cast<size_t>(split) * reqs.size());
+  size_t slots = 0;
   for (const auto seg : g.segment_order) {
     if (!g.segments[seg].split) {
       continue;
     }
-    auto& per_field = g.ts_dict_counts[seg];
-    per_field.reserve(reqs.size());
-    for (size_t i = 0; i != reqs.size(); ++i) {
+    for (const auto& req : reqs) {
       const auto* terms = reader[seg].Field(
-        reqs[i].field_id,
-        {.layout = reqs[i].layout, .member = irs::DictMember::Strings});
-      per_field.emplace_back(g.Account(),
-                             !terms ? 0 : static_cast<uint32_t>(terms->size()));
+        req.field_id,
+        {.layout = req.layout, .member = irs::DictMember::Strings});
+      const auto n = !terms ? 0 : static_cast<uint32_t>(terms->size());
+      counts.push_back({.terms = n});
+      slots += n + 1;
     }
+  }
+  g.ts_dict_slots.resize(slots);
+  g.ts_dict_counts.resize(reader.size());
+  auto* slot = g.ts_dict_slots.data();
+  auto* next = counts.data();
+  for (const auto seg : g.segment_order) {
+    if (!g.segments[seg].split) {
+      continue;
+    }
+    g.ts_dict_counts[seg] = {next, reqs.size()};
+    for (auto& field : g.ts_dict_counts[seg]) {
+      field.slots = slot;
+      slot += field.terms + 1;
+    }
+    next += reqs.size();
   }
 }
 

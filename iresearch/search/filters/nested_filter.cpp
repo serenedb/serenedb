@@ -66,12 +66,11 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
     return nullptr;
   }
 
-  auto compound =
-    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
+  auto& arena = stats.Arena();
+  auto* const children = arena.Allocate<PrepareCollector*>(1);
   const auto* const order = GetOrder(match, scorer);
-  compound->Add(order != nullptr ? child->MakeCollector(*order, stats, threads)
-                                 : nullptr);
-  return compound;
+  children[0] = order ? child->MakeCollector(*order, stats, threads) : nullptr;
+  return arena.Make<CompoundCollector>(scorer, std::span{children, 1});
 }
 
 QueryBuilder::ptr ByNestedFilter::PrepareSegment(

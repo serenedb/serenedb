@@ -31,8 +31,8 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 

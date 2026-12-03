@@ -264,14 +264,14 @@ class PreparedCollector {
                     StatsArena& stats, uint32_t threads)
     : _stats{stats}, _root{filter.MakeCollector(scorer, stats, threads)} {}
 
-  PrepareCollector* Get() const noexcept { return _root.get(); }
+  PrepareCollector* Get() const noexcept { return _root; }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }
@@ -334,8 +334,8 @@ class FilterWithField : public FilterWithOptions<Options> {
     if (!reader) {
       return;
     }
-    OwnedArena arena;
-    if (auto* terms = this->CompileTermIterator(*reader, arena)) {
+    auto local = out.Arena().Local();
+    if (auto* terms = this->CompileTermIterator(*reader, local)) {
       out.AddAll(*reader, *terms);
     }
   }

@@ -588,7 +588,7 @@ class PrunedTopTest : public tests::IndexTestBase {
       for (auto from = irs::doc_limits::min(); from < end; from += span) {
         TestFetcher fetcher;
         auto own = reuse ? nullptr : plan_top(fetcher);
-        auto* const plan = reuse ? reused.get() : own.get();
+        auto* const plan = reuse ? reused : own;
         if (!plan) {
           break;
         }

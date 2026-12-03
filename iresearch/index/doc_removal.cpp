@@ -21,17 +21,17 @@
 #include "iresearch/index/doc_removal.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/btree_map.h>
 
 #include <algorithm>
 #include <array>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 namespace {
@@ -102,27 +102,46 @@ void DocRemovalBuilder::AddRange(uint32_t index, doc_id_t first,
 
 DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
                                            Parallel parallel) {
-  absl::btree_map<uint32_t, std::vector<DocumentMaskBuilder>> indexed;
+  struct Part {
+    uint32_t index = 0;
+    DocumentMaskBuilder* docs = nullptr;
+  };
+  OwnedArena arena;
+  size_t total = 0;
+  for (const auto& part : parts) {
+    total += part._groups.size();
+  }
+  const std::span<Part> all{arena.Allocate<Part>(total), total};
+  size_t at = 0;
   for (auto& part : parts) {
     for (auto& [index, docs] : part._groups) {
-      indexed[index].push_back(std::move(docs));
+      all[at++] = {.index = index, .docs = &docs};
     }
+  }
+  absl::c_stable_sort(all, [](const Part& lhs, const Part& rhs) {
+    return lhs.index < rhs.index;
+  });
+  const std::span<DocumentMaskBuilder*> builders{
+    arena.Allocate<DocumentMaskBuilder*>(total), total};
+  ArenaAppender<size_t> starts{arena};
+  for (size_t i = 0; i != total; ++i) {
+    builders[i] = all[i].docs;
+    if (i == 0 || all[i].index != all[i - 1].index) {
+      starts.push_back(i);
+    }
+  }
+  starts.push_back(total);
+  const auto bounds = starts.Finish();
+  DocumentMaskBuilder::Union(builders, bounds, arena, parallel);
+  DocRemovalBuilder out;
+  out._groups.reserve(bounds.size() - 1);
+  for (size_t g = 0; g + 1 != bounds.size(); ++g) {
+    out._groups.emplace_back(all[bounds[g]].index,
+                             std::move(*builders[bounds[g]]));
+  }
+  for (auto& part : parts) {
     part._groups = {};
     part._last = 0;
-  }
-  std::vector<uint32_t> indexes;
-  std::vector<std::vector<DocumentMaskBuilder>> groups;
-  indexes.reserve(indexed.size());
-  groups.reserve(indexed.size());
-  for (auto& [index, docs] : indexed) {
-    indexes.push_back(index);
-    groups.push_back(std::move(docs));
-  }
-  auto united = DocumentMaskBuilder::Union(groups, parallel);
-  DocRemovalBuilder out;
-  out._groups.reserve(indexes.size());
-  for (size_t i = 0; i != indexes.size(); ++i) {
-    out._groups.emplace_back(indexes[i], std::move(united[i]));
   }
   return out;
 }
@@ -131,7 +150,8 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   std::span<const SegmentView> segments, Parallel parallel) && {
   std::erase_if(_groups,
                 [](const auto& group) { return group.second.Empty(); });
-  std::vector<std::optional<DocumentMask>> masks(_groups.size());
+  OwnedArena arena;
+  containers::Fixed<std::optional<DocumentMask>> masks{arena, _groups.size()};
   parallel(_groups.size(), [&](size_t i) {
     masks[i].emplace(
       std::move(_groups[i].second).Finish(DocumentMaskBuilder::kCanonical));

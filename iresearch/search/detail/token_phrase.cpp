@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <span>
@@ -36,7 +35,7 @@ void PhraseCheck::AnchorMatch::Reset(uint32_t anchors) {
   _end = 0;
   _carry_base = 0;
   _carry.clear();
-  _arena.Reset();
+  _arena.Rewind();
   _pending.clear();
   _last = 0;
   _anchors = anchors;
@@ -56,10 +55,7 @@ void PhraseCheck::AnchorMatch::Carry(uint64_t left) {
   for (auto at = std::max(from, _batch_base); at != _end; ++at) {
     auto term = _batch_terms[at - _batch_base];
     if (!term.IsInlined()) {
-      const auto size = static_cast<uint32_t>(term.GetSize());
-      auto* data = _arena.Allocate(size);
-      std::memcpy(data, term.GetData(), size);
-      term = {reinterpret_cast<const char*>(data), size};
+      term = _arena.String(term.AsView());
     }
     _carry.emplace_back(term, _batch_pos[at - _batch_base]);
   }
@@ -101,8 +97,8 @@ PhraseCheck::PhraseCheck(TrackedAllocator<> alloc, const CompiledPhrase& phrase,
   : _tokenizer{tokenizer()},
     _arena{alloc},
     _analyzer{alloc},
-    _rows{alloc},
-    _anchor{_analyzer.Batch(), alloc},
+    _rows{_arena},
+    _anchor{_analyzer.Batch(), alloc, _arena},
     _positions{_arena, phrase.slots.size()},
     _state{.phrase = &phrase, .count = count},
     _dense{!_tokenizer->Traits().explicit_pos} {}

@@ -39,8 +39,8 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {

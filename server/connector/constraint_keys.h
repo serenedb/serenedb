@@ -28,6 +28,7 @@
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/planner/expression.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -52,14 +53,15 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads);
 
 class KeyEncoder {
  public:
-  KeyEncoder(duckdb::Allocator& allocator,
+  KeyEncoder(duckdb::Allocator& buffers, irs::TrackedAllocator<> alloc,
              const duckdb::vector<duckdb::LogicalType>& types);
 
   void Encode(duckdb::DataChunk& input, duckdb::Vector& keys);
 
  private:
-  std::vector<size_t> _intervals;
+  irs::TrackedVector<size_t> _intervals;
   duckdb::DataChunk _normalized;
+  duckdb::DataChunk _keyed;
   duckdb::vector<duckdb::OrderModifiers> _modifiers;
   duckdb::UnifiedVectorFormat _format;
 };
@@ -78,8 +80,10 @@ class ConstraintKeyEncoder {
 
  private:
   struct Prepared {
-    explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
+    explicit Prepared(duckdb::ClientContext& context);
 
+    irs::LocalBudget budget;
+    duckdb::Allocator buffers;
     std::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;

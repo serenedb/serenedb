@@ -760,11 +760,11 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
   }
   const auto counts = CountSlots(options());
   if (counts.expanded == 0) {
-    return MakeTrackedUnique<SlotsCollector>(stats.Allocator(), scorer,
-                                             counts.terms, stats, threads);
+    return stats.Arena().Make<SlotsCollector>(scorer, counts.terms, stats,
+                                              threads);
   }
-  return MakeTrackedUnique<ExpandedSlotsCollector>(
-    stats.Allocator(), scorer, counts.terms, counts.expanded, stats, threads);
+  return stats.Arena().Make<ExpandedSlotsCollector>(
+    scorer, counts.terms, counts.expanded, stats, threads);
 }
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,

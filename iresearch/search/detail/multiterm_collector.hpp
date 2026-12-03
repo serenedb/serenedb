@@ -37,8 +37,8 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 
@@ -50,8 +50,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     : FieldPrepareCollector{scorer, stats, threads, 0, false},
       _account{stats.Allocator()},
       _slot{StatsSlot(scorer)},
-      _arena{_account},
-      _threads{_arena, threads, std::piecewise_construct,
+      _threads{stats.Arena(), threads, std::piecewise_construct,
                [&](size_t) { return std::tuple{_account}; }} {}
 
   const byte_type* Collect(uint32_t thread, bytes_view term,
@@ -69,28 +68,33 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
+    struct Copy {
+      byte_type* stats;
+      Copy* next;
+    };
     struct Merged {
       TermCollector counter;
-      TrackedVector<byte_type*> slots;
+      byte_type* first = nullptr;
+      Copy* copies = nullptr;
     };
+    auto local = stats.Arena().Local();
     TermMap<Merged> merged{_account};
     for (auto& own : _threads) {
       for (auto& [term, slot] : own.terms) {
-        auto& one =
-          merged
-            .try_emplace(term,
-                         Merged{.slots = TrackedVector<byte_type*>{_account}})
-            .first->second;
+        auto& one = merged[term];
         one.counter.docs_with_term += slot.counter.docs_with_term;
         one.counter.total_term_freq += slot.counter.total_term_freq;
-        one.slots.push_back(slot.stats);
+        if (!one.first) {
+          one.first = slot.stats;
+        } else {
+          one.copies = local.Make<Copy>(slot.stats, one.copies);
+        }
       }
     }
     for (auto& [term, one] : merged) {
-      auto* const first = one.slots.front();
-      _scorer->collect(first, &field, &one.counter, stats);
-      for (size_t i = 1; i != one.slots.size(); ++i) {
-        std::memcpy(one.slots[i], first, _slot);
+      _scorer->collect(one.first, &field, &one.counter, stats);
+      for (const auto* copy = one.copies; copy; copy = copy->next) {
+        std::memcpy(copy->stats, one.first, _slot);
       }
     }
   }
@@ -132,7 +136,6 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   TrackedAllocator<> _account;
   size_t _slot;
-  OwnedArena _arena;
   containers::Fixed<Thread> _threads;
 };
 
@@ -142,8 +145,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                         uint32_t threads)
     : FieldPrepareCollector{scorer, stats, threads},
       _account{stats.Allocator()},
-      _arena{_account},
-      _threads{_arena, threads, std::piecewise_construct,
+      _threads{stats.Arena(), threads, std::piecewise_construct,
                [&](size_t) { return std::tuple{_account}; }} {}
 
   void Collect(uint32_t thread, bytes_view term, const PostingMeta& meta) {
@@ -189,7 +191,6 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
   };
 
   TrackedAllocator<> _account;
-  OwnedArena _arena;
   containers::Fixed<Thread> _threads;
 };
 
@@ -237,10 +238,9 @@ inline PrepareCollector::ptr MakeMultiTermCollector(const Scorer* scorer,
                                                     StatsArena& stats,
                                                     uint32_t threads) {
   if (!ScoresPerDoc(scorer)) {
-    return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+    return stats.Arena().Make<AllCollector>(scorer, stats);
   }
-  return MakeTrackedUnique<MultiTermCollector>(stats.Allocator(), scorer, stats,
-                                               threads);
+  return stats.Arena().Make<MultiTermCollector>(scorer, stats, threads);
 }
 
 }  // namespace irs

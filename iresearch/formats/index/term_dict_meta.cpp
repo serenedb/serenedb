@@ -431,7 +431,7 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size,
     });
   terms.blocks_end = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsBlocksEnd, "blocks_end", 0);
-  auto& arena = *terms.arena;
+  auto& arena = terms.arena;
   ArenaAppender<FieldHead> fields{arena};
   in.ReadList(kTermsFields, "fields",
               [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {

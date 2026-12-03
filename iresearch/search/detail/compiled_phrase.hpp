@@ -31,7 +31,7 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {

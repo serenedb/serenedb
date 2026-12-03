@@ -36,9 +36,10 @@
 #include <duckdb/planner/expression_binder.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 #include "connector/index_expression.hpp"
+#include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
@@ -47,9 +48,12 @@ const duckdb::OrderModifiers kKeyOrder{duckdb::OrderType::ASCENDING,
                                        duckdb::OrderByNullType::NULLS_LAST};
 
 duckdb::vector<duckdb::Value> DecodeKey(
-  std::string_view key, const duckdb::vector<duckdb::LogicalType>& types) {
+  std::string_view key, const duckdb::vector<duckdb::LogicalType>& types,
+  irs::MemoryBudget& account) {
+  irs::LocalBudget budget{account};
+  auto buffers = irs::DuckAllocator(irs::TrackedAllocator<>{budget});
   duckdb::DataChunk chunk;
-  chunk.Initialize(irs::DuckDBEngine::TrackingAllocator(), types, 1);
+  chunk.Initialize(buffers, types, 1);
   duckdb::vector<duckdb::OrderModifiers> modifiers(types.size(), kKeyOrder);
   duckdb::CreateSortKeyHelpers::DecodeSortKey(duckdb::string_t::Unsafe(key),
                                               chunk, 0, modifiers);
@@ -89,6 +93,11 @@ ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
     }
   }
 }
+
+ConstraintKeyEncoder::Prepared::Prepared(duckdb::ClientContext& context)
+  : budget{SessionMemory(context)},
+    buffers{irs::DuckAllocator(irs::TrackedAllocator<>{budget})},
+    executor{context} {}
 
 std::vector<KeyRead> ConstraintKeyEncoder::ExpressionReads() const {
   std::vector<KeyRead> reads;
@@ -133,10 +142,10 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
     prepared.executor.AddExpression(*part);
     prepared.parts.push_back(std::move(part));
   }
-  auto& allocator = irs::DuckDBEngine::TrackingAllocator();
-  prepared.input.Initialize(allocator, types);
-  prepared.encoder.emplace(allocator, types);
-  prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});
+  prepared.input.Initialize(prepared.buffers, types);
+  prepared.encoder.emplace(prepared.buffers,
+                           irs::TrackedAllocator<>{prepared.budget}, types);
+  prepared.keys.Initialize(prepared.buffers, {duckdb::LogicalType::BLOB});
 }
 
 const duckdb::Vector& ConstraintKeyEncoder::Encode(
@@ -158,7 +167,7 @@ std::string ConstraintKeyText(
   duckdb::ClientContext& context, std::string_view key,
   std::span<const std::string> names,
   const duckdb::vector<duckdb::LogicalType>& types) {
-  const auto values = DecodeKey(key, types);
+  const auto values = DecodeKey(key, types, SessionMemory(context));
   std::string out = absl::StrCat("(", absl::StrJoin(names, ", "), ")=(");
   for (size_t i = 0; i != values.size(); ++i) {
     if (i != 0) {
@@ -173,9 +182,10 @@ std::string ConstraintKeyText(
   return out;
 }
 
-KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
+KeyEncoder::KeyEncoder(duckdb::Allocator& buffers,
+                       irs::TrackedAllocator<> alloc,
                        const duckdb::vector<duckdb::LogicalType>& types)
-  : _modifiers(types.size(), kKeyOrder) {
+  : _intervals{alloc}, _modifiers(types.size(), kKeyOrder) {
   duckdb::vector<duckdb::LogicalType> intervals;
   for (size_t i = 0; i != types.size(); ++i) {
     if (types[i].id() == duckdb::LogicalTypeId::INTERVAL) {
@@ -184,24 +194,30 @@ KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
     }
   }
   if (!intervals.empty()) {
-    _normalized.Initialize(allocator, intervals);
+    _normalized.Initialize(buffers, intervals);
+    _keyed.InitializeEmpty(types);
   }
 }
 
 void KeyEncoder::Encode(duckdb::DataChunk& input, duckdb::Vector& keys) {
   const auto count = input.size();
+  auto* keyed = &input;
   if (!_intervals.empty()) {
     _normalized.Reset();
+    for (duckdb::idx_t c = 0; c != input.ColumnCount(); ++c) {
+      _keyed.data[c].Reference(input.data[c]);
+    }
     for (size_t i = 0; i != _intervals.size(); ++i) {
-      auto& column = input.data[_intervals[i]];
       auto& normalized = _normalized.data[i];
       duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
-        column, normalized, count,
+        input.data[_intervals[i]], normalized, count,
         [](duckdb::interval_t value) { return value.Normalize(); });
-      column.Reference(normalized);
+      _keyed.data[_intervals[i]].Reference(normalized);
     }
+    _keyed.SetCardinalityUnsafe(count);
+    keyed = &_keyed;
   }
-  duckdb::CreateSortKeyHelpers::CreateSortKey(input, _modifiers, keys);
+  duckdb::CreateSortKeyHelpers::CreateSortKey(*keyed, _modifiers, keys);
   for (auto& column : input.data) {
     column.ToUnifiedFormat(count, _format);
     if (_format.validity.CheckAllValid(count)) {
@@ -226,7 +242,8 @@ std::string EncodeKeyValue(const duckdb::Value& value) {
 
 std::string KeyValueText(std::string_view key,
                          const duckdb::LogicalType& type) {
-  return DecodeKey(key, duckdb::vector<duckdb::LogicalType>{type})
+  return DecodeKey(key, duckdb::vector<duckdb::LogicalType>{type},
+                   irs::gRootBudget)
     .front()
     .ToString();
 }

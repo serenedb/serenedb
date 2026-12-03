@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -119,11 +120,10 @@ class HitBatcher {
     // fresh Vector per batch.
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
-    irs::TrackedUniquePtr<irs::ColumnReader::ScanState> state;
-    irs::TrackedUniquePtr<irs::ColumnReader::PointReader> point;
-    irs::TrackedUniquePtr<ExtractBinding> extract_binding;
-    std::array<irs::TrackedUniquePtr<irs::ColumnReader::VectorScratch>, 2>
-      scratch;
+    irs::ColumnReader::ScanState state;
+    irs::ColumnReader::PointReader* point = nullptr;
+    ExtractBinding* extract_binding = nullptr;
+    std::array<irs::ColumnReader::VectorScratch*, 2> scratch{};
   };
 
   enum class Pending : uint8_t {
@@ -171,9 +171,10 @@ class HitBatcher {
 
   irs::TrackedUniquePtr<irs::ReadContext> _ctx;
   const irs::SegmentColumns* _col_reader = nullptr;
-  irs::TrackedVector<Column> _columns{_alloc};
+  irs::OwnedArena _arena{_alloc};
+  std::span<Column> _columns;
   irs::TrackedVector<duckdb::FileRange> _extents{_alloc};
-  irs::TrackedVector<duckdb::idx_t> _absent{_alloc};
+  std::span<duckdb::idx_t> _absent;
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
 

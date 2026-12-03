@@ -36,8 +36,8 @@
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/file_names.hpp"
-#include "iresearch/utils/containers/tracked_hash.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -88,7 +88,7 @@ class SegmentIndex final {
     uint32_t count = 0;
   };
 
-  void Adopt(duckdb::DatabaseInstance& db, IndexInputs inputs, HnswBases& hnsw);
+  void Adopt(IndexInputs inputs, HnswBases& hnsw);
   void AddDict(field_id field, const TermReader& dict);
 
   LocalBudget _budget;
@@ -102,10 +102,9 @@ class SegmentIndex final {
   containers::TrackedFlatHashMap<field_id, FieldDicts> _by_id{Allocator()};
   TrackedVector<field_id> _ids{Allocator()};
 #ifndef IRESEARCH_NO_VECTOR
-  containers::TrackedFlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw{
+  containers::TrackedFlatHashMap<field_id, const HnswIndex*> _hnsw{Allocator()};
+  containers::TrackedFlatHashMap<field_id, const CentroidsTree*> _centroids{
     Allocator()};
-  containers::TrackedFlatHashMap<field_id, std::unique_ptr<CentroidsTree>>
-    _centroids{Allocator()};
 #endif
 };
 

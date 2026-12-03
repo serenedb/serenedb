@@ -22,7 +22,7 @@
 
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 namespace {

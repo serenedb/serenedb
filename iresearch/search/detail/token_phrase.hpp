@@ -22,7 +22,6 @@
 
 #include <duckdb/common/types.hpp>
 #include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -34,6 +33,7 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 #include "iresearch/utils/tracked.hpp"
 
 namespace irs {
@@ -78,11 +78,12 @@ class PhraseCheck final : public TokenConsumer {
 
   class AnchorMatch {
    public:
-    AnchorMatch(const TokenBatch& batch, TrackedAllocator<> alloc)
+    AnchorMatch(const TokenBatch& batch, TrackedAllocator<> alloc,
+                MemoryArena& arena)
       : _batch_terms{batch.terms},
         _batch_pos{batch.pos},
         _carry{alloc},
-        _allocator{DuckAllocator(alloc)},
+        _arena{arena.Local()},
         _pending{alloc} {}
 
     void Reset(uint32_t anchors);
@@ -125,8 +126,7 @@ class PhraseCheck final : public TokenConsumer {
     size_t _end = 0;
     size_t _carry_base = 0;
     TrackedVector<Token> _carry;
-    duckdb::Allocator _allocator;
-    duckdb::ArenaAllocator _arena{_allocator};
+    MemoryArena _arena;
     TrackedVector<size_t> _pending;
     uint32_t _last = 0;
     uint32_t _anchors = 0;

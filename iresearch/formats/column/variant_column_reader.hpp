@@ -24,6 +24,7 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 
@@ -48,9 +49,9 @@ struct VariantScanState {
 class VariantColumnReader final : public ColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type,
-                      TrackedUniquePtr<ColumnReader> validity,
-                      TrackedVector<VariantRgMeta>&& rgs, uint64_t file_id,
-                      TrackedAllocator<> alloc);
+                      const ColumnReader* validity,
+                      std::span<const VariantRgMeta> rgs, uint64_t file_id,
+                      MemoryArena& arena);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
     return s.variant ? s.variant->cursor : 0;
@@ -118,8 +119,8 @@ class VariantColumnReader final : public ColumnReader {
 
  private:
   struct VariantRg {
-    TrackedUniquePtr<ColumnReader> unshredded;
-    TrackedUniquePtr<ColumnReader> shredded;
+    const ColumnReader* unshredded = nullptr;
+    const ColumnReader* shredded = nullptr;
     duckdb::LogicalType intermediate_type;
   };
 
@@ -143,8 +144,8 @@ class VariantColumnReader final : public ColumnReader {
                          bool fresh) const;
   static const ColumnReader* FindShreddedLeaf(
     const ColumnReader& node, std::span<const std::string_view> path);
-  TrackedVector<VariantRg> _variant_rgs;
-  TrackedVector<uint64_t> _variant_offsets;
+  containers::Fixed<VariantRg> _variant_rgs;
+  std::span<const uint64_t> _variant_offsets;
 };
 
 }  // namespace irs

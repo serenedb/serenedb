@@ -353,25 +353,25 @@ bool BooleanFilter::equals(const Filter& rhs) const noexcept {
 PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
                                                        StatsArena& stats,
                                                        uint32_t threads) const {
-  auto compound =
-    MakeTrackedUnique<CompoundCollector>(stats.Allocator(), scorer, stats);
+  auto& arena = stats.Arena();
+  ArenaAppender<PrepareCollector*> children{arena};
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
       const auto* const own = ClauseScorer(scorer, run.front().scorer);
       if (occur == Occur::MustNot || own == nullptr) {
-        compound->Add(nullptr);
+        children.push_back(nullptr);
         return;
       }
-      compound->Add(MakeTrackedUnique<ByTermsCollector>(
-        stats.Allocator(), own, run.size(), stats, threads));
+      children.push_back(
+        arena.Make<ByTermsCollector>(own, run.size(), stats, threads));
     },
     [&](const Filter& filter, Occur occur) {
-      compound->Add(occur == Occur::MustNot
-                      ? nullptr
-                      : filter.MakeCollector(*scorer, stats, threads));
+      children.push_back(occur == Occur::MustNot
+                           ? nullptr
+                           : filter.MakeCollector(*scorer, stats, threads));
     });
-  return compound;
+  return arena.Make<CompoundCollector>(scorer, children.Finish());
 }
 
 void BooleanFilter::ExplainStats(const PrepareCollector* collector,
@@ -405,7 +405,8 @@ void BooleanFilter::ExplainTerms(const SegmentView& segment,
       }
       const auto& front = run.front();
       if (const auto* reader = segment.Field(front.field, front.dict)) {
-        TermsIterator terms{*reader, run};
+        auto local = out.Arena().Local();
+        TermsIterator terms{local, *reader, run};
         out.AddAll(*reader, terms);
       }
     },

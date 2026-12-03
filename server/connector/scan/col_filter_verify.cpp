@@ -131,7 +131,7 @@ void ClassifySegmentColFilters(
       .row_types = cf.row_types,
     };
     if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = states.Leaves(*cf.filter, seg, cf.row_leaves);
+      spec.row_leaves = states.Leaves(seg, cf.row_leaves);
     }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);

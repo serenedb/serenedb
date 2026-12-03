@@ -59,7 +59,7 @@
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/memory_arena.hpp"
 
 namespace irs {
 namespace {
@@ -445,7 +445,7 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
 PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
                                                    StatsArena& stats,
                                                    uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
@@ -470,7 +470,7 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
 PrepareCollector::ptr GeoDistanceFilter::MakeCollectorImpl(const Scorer* scorer,
                                                            StatsArena& stats,
                                                            uint32_t) const {
-  return MakeTrackedUnique<AllCollector>(stats.Allocator(), scorer, stats);
+  return stats.Arena().Make<AllCollector>(scorer, stats);
 }
 
 namespace detail {

@@ -58,7 +58,7 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
 
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
-  std::unique_ptr<duckdb::Vector> pk;
+  std::optional<duckdb::Vector> pk;
   irs::TrackedVector<duckdb::idx_t> order{
     irs::TrackedAllocator<>{fetch_budget}};
   irs::TrackedVector<irs::ScoreDoc> hits{irs::TrackedAllocator<>{fetch_budget}};

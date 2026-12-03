@@ -1261,6 +1261,7 @@ class LoadTest : public TestBase {
     }
 
     gExecutor = std::make_unique<bench::Executor>(index_dir);
+    gExecutor->SetSeeding(false);
     const auto& reader = gExecutor->GetReader();
     ASSERT_GT(reader.size(), 0);
     gIdMap = BuildDocIdMap(reader);
@@ -1484,6 +1485,7 @@ TEST_F(LoadTest, DeleteRatioLatency) {
     }
 
     gExecutor = std::make_unique<bench::Executor>(gBuilder->GetReader());
+    gExecutor->SetSeeding(false);
     gExecutor->SetPrintSink(_null_sink);
     const auto& reader = gExecutor->GetReader();
     ASSERT_GT(reader.size(), 0);

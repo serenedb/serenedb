@@ -101,6 +101,7 @@ class Executor {
   size_t HashResults() const;
   size_t HashResultsWithCount(size_t count) const;
   void PrintResults() const;
+  void SetSeeding(bool seeding) noexcept { _seeding = seeding; }
 
   // Where `Report::print` writes. The benchmark harness reads stderr; a test
   // that only asserts on the documents can point this at /dev/null.

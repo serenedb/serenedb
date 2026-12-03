@@ -468,16 +468,16 @@ QUERY PLAN
 │ ╭─ probe::Impl<probe::BooleanSparse> ─╮  ╭─ lead::Impl<lead::BitsetDocs> ─╮                                    │
 │ │ Filter: Or                          │  │ Filter: Granular Range         │                                    │
 │ │ Plans: 1                            │  │ Plans: 1                       │                                    │
-│ │ Calls: 17,665                       │  │ Calls: 18,048                  │                                    │
-│ │ Timed: 564                          │  │ Timed: 577                     │                                    │
+│ │ Calls: 17,697                       │  │ Calls: 18,080                  │                                    │
+│ │ Timed: 567                          │  │ Timed: 579                     │                                    │
 │ │ Total: 0µs                          │  │ Time: 0µs                      │                                    │
-│ │ Time: 0µs                           │  │ Rows: 18,047                   │                                    │
+│ │ Time: 0µs                           │  │ Rows: 18,079                   │                                    │
 │ │ Rows: 14,288                        │  ╰────────────────────────────────╯                                    │
 │ ╰──────────────────┬──────────────────╯                                                                        │
 │ ╭─ probe::Impl<probe::TwoPhase> ──────╮                                                                        │
 │ │ Filter: Phrase                      │                                                                        │
 │ │ Plans: 1                            │                                                                        │
-│ │ Calls: 9,091                        │                                                                        │
+│ │ Calls: 9,123                        │                                                                        │
 │ │ Timed: 293                          │                                                                        │
 │ │ Time: 0µs                           │                                                                        │
 │ │ Rows: 5,714                         │                                                                        │

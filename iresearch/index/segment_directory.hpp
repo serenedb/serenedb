@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/index/storage_versions.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
 
@@ -37,12 +38,14 @@ class SegmentDirectory {
  public:
   SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                    std::string root, std::shared_ptr<ReleasedSegments> released,
-                   std::shared_ptr<HnswBases> hnsw, bool pack)
+                   std::shared_ptr<HnswBases> hnsw, bool pack,
+                   StorageVersions versions = {})
     : _db{db},
       _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
       _hnsw{std::move(hnsw)},
+      _versions{versions},
       _pack{pack} {
     SDB_ASSERT(_hnsw);
   }
@@ -53,6 +56,7 @@ class SegmentDirectory {
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
   std::string_view Root() const noexcept { return _root; }
   bool Pack() const noexcept { return _pack; }
+  const StorageVersions& Versions() const noexcept { return _versions; }
   HnswBases& Hnsw() const noexcept { return *_hnsw; }
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
@@ -64,6 +68,7 @@ class SegmentDirectory {
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
   std::shared_ptr<HnswBases> _hnsw;
+  StorageVersions _versions;
   bool _pack;
 };
 

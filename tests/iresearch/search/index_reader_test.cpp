@@ -79,7 +79,7 @@ void CommitNames(const tests::IndexDir& dir,
 irs::SegmentRecord RecordOf(const tests::IndexDir& dir,
                             const irs::SegmentView& segment) {
   const auto& files = segment.Base().Files();
-  return irs::ReadSegment(dir.Fs(), dir.Root(), files.id,
+  return irs::ReadSegment(*dir.Directory(), files.id,
                           files.Size(irs::kSegFile));
 }
 
@@ -242,9 +242,9 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
             size_error.find("but its segment recorded it as"))
     << size_error;
 
-  ASSERT_SQL_ERROR(irs::ReadSegment(dir.Fs(), dir.Root(), files.id,
-                                    files.Size(irs::kSegFile) + 1),
-                   ERRCODE_INDEX_CORRUPTED);
+  ASSERT_SQL_ERROR(
+    irs::ReadSegment(*dir.Directory(), files.id, files.Size(irs::kSegFile) + 1),
+    ERRCODE_INDEX_CORRUPTED);
 }
 
 TEST(segment_test, open) {

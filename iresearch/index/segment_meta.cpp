@@ -25,65 +25,98 @@
 #include <absl/strings/str_cat.h>
 
 #include <bit>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/exception.hpp>
+#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <duckdb/storage/storage_info.hpp>
+#include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
-constexpr duckdb::field_id_t kSegmentColumns = 0;
-constexpr duckdb::field_id_t kSegmentIndex = 1;
+constexpr duckdb::field_id_t kSegmentVersion = 0;
+constexpr duckdb::field_id_t kSegmentColumns = 1;
+constexpr duckdb::field_id_t kSegmentIndex = 2;
 
 constexpr duckdb::field_id_t kPartFile = 0;
 constexpr duckdb::field_id_t kPartKinds = 1;
 constexpr duckdb::field_id_t kPartSizes = 2;
 constexpr duckdb::field_id_t kPartMeta = 3;
+constexpr duckdb::field_id_t kPartVersion = 4;
 
 constexpr size_t kChecksumBytes = sizeof(uint32_t);
 
+std::string SegFileName(uint64_t id) { return FileName(FileName(id), kSegExt); }
+
+std::string SegFile(uint64_t id) {
+  return absl::StrCat("segment file '", SegFileName(id), "'");
+}
+
 [[noreturn]] void Corrupted(uint64_t id, std::string_view what) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-    ERR_MSG("segment file '", FileName(FileName(id), kSegExt), "' ", what));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                  ERR_MSG(SegFile(id), " ", what));
+}
+
+[[noreturn]] void SizesMismatch(uint64_t id, const char* tag) {
+  Corrupted(id, absl::StrCat("lists sizes that do not match its ", tag));
+}
+
+uint8_t NextKind(uint8_t& kinds) noexcept {
+  const auto kind = static_cast<uint8_t>(std::countr_zero(kinds));
+  kinds = static_cast<uint8_t>(kinds & (kinds - 1));
+  return kind;
 }
 
 void WritePart(duckdb::BinarySerializer& out, duckdb::field_id_t field,
                const char* tag, const SegmentFiles& files, uint8_t mask,
-               uint64_t file, const std::string& meta) {
+               uint64_t file, duckdb::StorageVersion version,
+               const std::string& meta) {
   const uint8_t kinds = files.kinds & mask;
   out.WriteOptionalObject(
     field, tag, kinds != 0 || !meta.empty(),
     [&](duckdb::BinarySerializer& part) {
-      std::vector<uint64_t> sizes;
-      for (size_t kind = 0; kind != kFileKinds; ++kind) {
-        if ((kinds & (1U << kind)) != 0) {
-          sizes.push_back(files.sizes[kind]);
-        }
-      }
+      SDB_ASSERT(version != duckdb::StorageVersion::INVALID);
       part.WriteProperty<uint64_t>(kPartFile, "file", file);
       part.WritePropertyWithDefault<uint8_t>(kPartKinds, "kinds", kinds, 0);
+      auto rest = kinds;
       part.WriteOptionalList(
-        kPartSizes, "sizes", sizes.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteElement<uint64_t>(sizes[i]);
+        kPartSizes, "sizes", static_cast<duckdb::idx_t>(std::popcount(kinds)),
+        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteElement<uint64_t>(files.sizes[NextKind(rest)]);
         });
-      if (!meta.empty()) {
-        part.WriteProperty(kPartMeta, "meta", meta);
-      }
+      part.WritePropertyWithDefault(kPartMeta, "meta", meta);
+      part.WritePropertyWithDefault<uint64_t>(
+        kPartVersion, "version", duckdb::StorageVersionToDisk(version),
+        duckdb::StorageVersionToDisk(files.version));
     });
 }
 
-void ReadPart(duckdb::BinaryDeserializer& in, duckdb::field_id_t field,
-              const char* tag, uint8_t mask, SegmentFiles& files,
-              uint64_t& file, std::string& meta) {
+void ReadMeta(duckdb::BinaryDeserializer& part, duckdb::InputFileReader& stream,
+              uint64_t id, const char* tag, std::string& meta) {
+  const bool present = part.OnOptionalPropertyBegin(kPartMeta, "meta");
+  if (present) {
+    const auto size = part.ReadUnsignedInt32();
+    const auto* bytes = stream.Peek(size);
+    if (!bytes) {
+      Corrupted(id, absl::StrCat("ends inside its ", tag, " metadata"));
+    }
+    meta.assign(reinterpret_cast<const char*>(bytes), size);
+    stream.Consume(size);
+  }
+  part.OnOptionalPropertyEnd(present);
+}
+
+void ReadPart(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+              duckdb::field_id_t field, const char* tag, uint8_t mask,
+              const StorageVersions& build, SegmentFiles& files, uint64_t& file,
+              duckdb::StorageVersion& version, std::string& meta) {
   in.ReadOptionalObject(field, tag, [&](duckdb::BinaryDeserializer& part) {
     file = part.ReadProperty<uint64_t>(kPartFile, "file");
     const auto kinds =
@@ -91,52 +124,41 @@ void ReadPart(duckdb::BinaryDeserializer& in, duckdb::field_id_t field,
     if ((kinds & ~mask) != 0) {
       Corrupted(files.id, absl::StrCat("lists unknown files in its ", tag));
     }
-    std::vector<uint64_t> sizes;
+    auto rest = kinds;
     part.ReadOptionalList(
       kPartSizes, "sizes",
       [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-        sizes.push_back(list.ReadElement<uint64_t>());
+        if (rest == 0) {
+          SizesMismatch(files.id, tag);
+        }
+        files.sizes[NextKind(rest)] = list.ReadElement<uint64_t>();
       });
-    if (sizes.size() != static_cast<size_t>(std::popcount(kinds))) {
-      Corrupted(files.id,
-                absl::StrCat("has ", sizes.size(), " sizes for ",
-                             std::popcount(kinds), " ", tag, " files"));
-    }
-    auto size = sizes.begin();
-    for (size_t kind = 0; kind != kFileKinds; ++kind) {
-      if ((kinds & (1U << kind)) != 0) {
-        files.sizes[kind] = *size++;
-      }
+    if (rest != 0) {
+      SizesMismatch(files.id, tag);
     }
     files.kinds |= kinds;
-    meta = part.ReadPropertyWithDefault<std::string>(kPartMeta, "meta");
+    ReadMeta(part, stream, files.id, tag, meta);
+    version = duckdb::StorageVersionFromDisk(
+      part.ReadPropertyWithExplicitDefault<uint64_t>(
+        kPartVersion, "version", duckdb::StorageVersionToDisk(files.version)));
+    if (!Readable(build, version)) {
+      RefuseStorageVersion(
+        build, absl::StrCat("the ", tag, " part of ", SegFile(files.id)),
+        version);
+    }
   });
 }
 
 }  // namespace
 
 SegmentFiles SegFileOnly(uint64_t id, uint64_t size) {
-  SegmentFiles files{.id = id, .columns = id, .index = id, .kinds = kSegFile};
+  SegmentFiles files{.id = id, .columns = 0, .index = 0, .kinds = kSegFile};
   files.sizes[KindIndex(kSegFile)] = size;
   return files;
 }
 
-std::string SerializeSegment(const SegmentFiles& files,
-                             const SegmentMeta& meta) {
-  auto bytes = format_utils::Serialize([&](duckdb::BinarySerializer& out) {
-    WritePart(out, kSegmentColumns, "columns", files, kColumnFiles,
-              files.columns, meta.columns);
-    WritePart(out, kSegmentIndex, "index", files, kIndexFiles, files.index,
-              meta.index);
-  });
-  const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(bytes));
-  bytes.resize(bytes.size() + kChecksumBytes);
-  absl::little_endian::Store32(bytes.data() + bytes.size() - kChecksumBytes,
-                               checksum);
-  return bytes;
-}
-
-SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
+SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes,
+                                 const StorageVersions& versions) {
   if (bytes.size() < kChecksumBytes) {
     Corrupted(id, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
   }
@@ -148,47 +170,62 @@ SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes) {
   SegmentRecord record{.files = SegFileOnly(id, bytes.size())};
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(body.data()), body.size()}};
-  duckdb::BinaryDeserializer in{stream};
-  try {
-    in.Begin();
-    ReadPart(in, kSegmentColumns, "columns", kColumnFiles, record.files,
-             record.files.columns, record.meta.columns);
-    ReadPart(in, kSegmentIndex, "index", kIndexFiles, record.files,
-             record.files.index, record.meta.index);
-    in.End();
-  } catch (const duckdb::SerializationException& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("segment file '", FileName(FileName(id), kSegExt),
-              "' cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
-              "; it was written by a newer release of SereneDB"));
-  }
+  auto& files = record.files;
+  const auto what = [&] { return SegFile(id); };
+  format_utils::Deserialize(what, stream, [&](duckdb::BinaryDeserializer& in) {
+    files.version = duckdb::StorageVersionFromDisk(
+      in.ReadProperty<uint64_t>(kSegmentVersion, "version"));
+    if (!Readable(versions, files.version)) {
+      RefuseStorageVersion(versions, SegFile(id), files.version);
+    }
+    ReadPart(in, stream, kSegmentColumns, "columns", kColumnFiles, versions,
+             files, files.columns, files.columns_version, record.meta.columns);
+    ReadPart(in, stream, kSegmentIndex, "index", kIndexFiles, versions, files,
+             files.index, files.index_version, record.meta.index);
+  });
   return record;
 }
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
                   const SegmentMeta& meta) {
-  const auto bytes = SerializeSegment(files, meta);
+  SDB_ASSERT(files.version != duckdb::StorageVersion::INVALID);
   auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  out->WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(bytes.data()),
-                 bytes.size());
+  format_utils::Serialize(*out, [&](duckdb::BinarySerializer& serializer) {
+    serializer.WriteProperty<uint64_t>(
+      kSegmentVersion, "version", duckdb::StorageVersionToDisk(files.version));
+    WritePart(serializer, kSegmentColumns, "columns", files, kColumnFiles,
+              files.columns, files.columns_version, meta.columns);
+    WritePart(serializer, kSegmentIndex, "index", files, kIndexFiles,
+              files.index, files.index_version, meta.index);
+  });
+  out->Write(absl::little_endian::FromHost32(out->Checksum()));
   tracker.Closed(kSegFile, out->Position());
   out->Close();
 }
 
-SegmentRecord ReadSegment(duckdb::FileSystem& fs, std::string_view root,
-                          uint64_t id, uint64_t size) {
-  const auto file =
-    fs.OpenInputFile(fs.JoinPath(root, FileName(FileName(id), kSegExt)),
-                     duckdb::MappedFileAccess::SEQUENTIAL);
-  if (file->GetSize() != size) {
-    Corrupted(
-      id, absl::StrCat("is ", file->GetSize(),
-                       " bytes, but the WAL recorded it as ", size, " bytes"));
+SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
+                          uint64_t size) {
+  auto& fs = directory.Fs();
+  const auto path = fs.JoinPath(directory.Root(), SegFileName(id));
+  const auto check = [&](uint64_t found) {
+    if (found != size) {
+      Corrupted(
+        id, absl::StrCat("is ", found, " bytes, but the WAL recorded it as ",
+                         size, " bytes"));
+    }
+  };
+  if (const auto blocks = fs.OpenBlockFile(path)) {
+    check(blocks->GetSize());
+    const auto pin = blocks->Pin(0, size);
+    return DeserializeSegment(
+      id, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()},
+      directory.Versions());
   }
-  std::string bytes(size, '\0');
-  file->ReadOnce(0, reinterpret_cast<duckdb::data_ptr_t>(bytes.data()), size);
-  return DeserializeSegment(id, bytes);
+  const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
+  check(handle->GetFileSize());
+  const auto bytes = std::make_unique_for_overwrite<char[]>(size);
+  handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
+  return DeserializeSegment(id, {bytes.get(), size}, directory.Versions());
 }
 
 }  // namespace irs

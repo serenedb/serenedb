@@ -43,13 +43,32 @@ std::string Bytes(const duckdb::MemoryStream& stream) {
           static_cast<size_t>(stream.GetPosition())};
 }
 
-std::string Serialize(MetaWriter write) {
-  duckdb::MemoryStream raw;
-  duckdb::BinarySerializer serializer{raw};
+void Serialize(duckdb::WriteStream& stream, MetaWriter write) {
+  duckdb::BinarySerializer serializer{stream};
   serializer.Begin();
   write(serializer);
   serializer.End();
+}
+
+std::string Serialize(MetaWriter write) {
+  duckdb::MemoryStream raw;
+  Serialize(raw, write);
   return Bytes(raw);
+}
+
+void Deserialize(absl::FunctionRef<std::string()> what,
+                 duckdb::ReadStream& stream, MetaReader read) {
+  duckdb::BinaryDeserializer deserializer{stream};
+  try {
+    deserializer.Begin();
+    read(deserializer);
+    deserializer.End();
+  } catch (const duckdb::SerializationException& e) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(what(), " cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
+              "; it was written by a newer release of SereneDB"));
+  }
 }
 
 std::string PackMeta(MetaWriter write) {
@@ -73,31 +92,24 @@ std::string PackMeta(MetaWriter write) {
 void UnpackMeta(std::string_view what, std::string_view meta, MetaReader read) {
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(meta.data()), meta.size()}};
-  duckdb::BinaryDeserializer deserializer{stream};
-  try {
-    deserializer.Begin();
+  const auto name = [&] { return std::string{what}; };
+  Deserialize(name, stream, [&](duckdb::BinaryDeserializer& deserializer) {
     compression::Packed packed;
     const auto present = deserializer.ReadOptionalObject(
       kMetaFieldPacked, "packed", [&](duckdb::BinaryDeserializer& object) {
         packed = compression::ReadPacked(object, stream);
       });
-    if (present) {
-      const auto raw = compression::Decompress(packed);
-      duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
-      duckdb::BinaryDeserializer inner{unpacked};
-      inner.Begin();
-      read(inner);
-      inner.End();
-    } else {
+    if (!present) {
       read(deserializer);
+      return;
     }
-    deserializer.End();
-  } catch (const duckdb::SerializationException& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(what, " cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
-              "; it was written by a newer release of SereneDB"));
-  }
+    const auto raw = compression::Decompress(packed);
+    duckdb::MemoryStream unpacked{raw.get(), packed.frames.raw_bytes};
+    duckdb::BinaryDeserializer inner{unpacked};
+    inner.Begin();
+    read(inner);
+    inner.End();
+  });
 }
 
 void CheckSize(const duckdb::InputFile& file, std::string_view name,

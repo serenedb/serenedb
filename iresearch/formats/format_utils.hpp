@@ -45,7 +45,12 @@ using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&)>;
 
 std::string Bytes(const duckdb::MemoryStream& stream);
 
+void Serialize(duckdb::WriteStream& stream, MetaWriter write);
+
 std::string Serialize(MetaWriter write);
+
+void Deserialize(absl::FunctionRef<std::string()> what,
+                 duckdb::ReadStream& stream, MetaReader read);
 
 std::string PackMeta(MetaWriter write);
 

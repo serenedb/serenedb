@@ -72,8 +72,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   std::vector<std::shared_ptr<const Segment>> segments;
   for (const auto& [id, docs, size] : ReadSegmentList(text)) {
     segments.push_back(std::make_shared<const Segment>(
-      directory, docs,
-      ReadSegment(directory->Fs(), directory->Root(), id, size)));
+      directory, docs, ReadSegment(*directory, id, size)));
   }
   return segments;
 }

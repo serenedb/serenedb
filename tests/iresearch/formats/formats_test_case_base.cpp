@@ -35,6 +35,7 @@
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
+#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/segment_columns.hpp>
@@ -48,6 +49,7 @@
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -699,12 +701,52 @@ TEST_P(FormatTestCase, format_utils_meta_is_never_larger_packed) {
   }
 }
 
+namespace {
+
+constexpr auto kSegVersion = duckdb::StorageVersion::SDB_LATEST;
+
+duckdb::StorageVersion SdbVersion(uint64_t n) {
+  return static_cast<duckdb::StorageVersion>(
+    static_cast<uint64_t>(duckdb::StorageVersion::SDB_V1) + n - 1);
+}
+
+irs::StorageVersions Build(uint64_t written, uint64_t oldest, uint64_t newest) {
+  return {
+    .written = SdbVersion(written),
+    .oldest = SdbVersion(oldest),
+    .newest = SdbVersion(newest),
+  };
+}
+
+std::string Written(const IndexDir& dir, const irs::SegmentFiles& files,
+                    const irs::SegmentMeta& meta) {
+  const auto name = irs::FileName(dir.SegmentIds().fetch_add(1) + 1);
+  irs::WriteSegment(dir.Tracker(name), files, meta);
+  const auto bytes = dir.ReadWhole(irs::FileName(name, irs::kSegFile));
+  return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
+}
+
+std::string Refusal(std::string_view bytes, const irs::StorageVersions& build) {
+  try {
+    irs::DeserializeSegment(1, bytes, build);
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    return e.what();
+  }
+  return {};
+}
+
+}  // namespace
+
 TEST_P(FormatTestCase, segment_file_round_trip) {
   constexpr uint64_t kId = 7;
   irs::SegmentFiles files{
     .id = kId,
     .columns = 3,
     .index = 5,
+    .version = kSegVersion,
+    .columns_version = kSegVersion,
+    .index_version = kSegVersion,
     .kinds = irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kPosFile |
              irs::kNrmFile,
   };
@@ -721,12 +763,18 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   auto& tracker = dir().Tracker(irs::FileName(kId));
   irs::WriteSegment(tracker, files, meta);
   const auto size = tracker.Files()[irs::KindIndex(irs::kSegFile)];
-  ASSERT_EQ(irs::SerializeSegment(files, meta).size(), size);
+  ASSERT_EQ(
+    dir().ReadWhole(irs::FileName(irs::FileName(kId), irs::kSegFile)).size(),
+    size);
 
-  const auto record = irs::ReadSegment(dir().Fs(), dir().Root(), kId, size);
+  const auto& directory = *dir().Directory();
+  const auto record = irs::ReadSegment(directory, kId, size);
   EXPECT_EQ(kId, record.files.id);
   EXPECT_EQ(3, record.files.columns);
   EXPECT_EQ(5, record.files.index);
+  EXPECT_EQ(kSegVersion, record.files.version);
+  EXPECT_EQ(kSegVersion, record.files.columns_version);
+  EXPECT_EQ(kSegVersion, record.files.index_version);
   EXPECT_EQ(files.kinds | irs::kSegFile, record.files.kinds);
   for (const auto kind : {irs::kColFile, irs::kIdxFile, irs::kDocFile,
                           irs::kPosFile, irs::kNrmFile}) {
@@ -740,40 +788,167 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   EXPECT_EQ(5, record.files.Id(irs::kPosFile));
   EXPECT_EQ(kId, record.files.Id(irs::kSegFile));
 
-  ASSERT_SQL_ERROR(irs::ReadSegment(dir().Fs(), dir().Root(), kId, size + 1),
+  ASSERT_SQL_ERROR(irs::ReadSegment(directory, kId, size + 1),
                    ERRCODE_INDEX_CORRUPTED);
-  ASSERT_SQL_ERROR(irs::ReadSegment(dir().Fs(), dir().Root(), kId, size - 1),
+  ASSERT_SQL_ERROR(irs::ReadSegment(directory, kId, size - 1),
                    ERRCODE_INDEX_CORRUPTED);
 }
 
 TEST_P(FormatTestCase, segment_file_without_a_part) {
-  irs::SegmentFiles files{.id = 9, .columns = 2, .kinds = irs::kColFile};
+  irs::SegmentFiles files{
+    .id = 9,
+    .columns = 2,
+    .version = kSegVersion,
+    .columns_version = kSegVersion,
+    .kinds = irs::kColFile,
+  };
   files.sizes[irs::KindIndex(irs::kColFile)] = 64;
   const auto columns_only = irs::DeserializeSegment(
-    9, irs::SerializeSegment(files, {.columns = "columns"}));
+    9, Written(dir(), files, {.columns = "columns"}), {});
   EXPECT_EQ(2, columns_only.files.columns);
-  EXPECT_EQ(9, columns_only.files.index);
+  EXPECT_EQ(0, columns_only.files.index);
   EXPECT_EQ(irs::kColFile | irs::kSegFile, columns_only.files.kinds);
+  EXPECT_EQ(kSegVersion, columns_only.files.columns_version);
+  EXPECT_EQ(duckdb::StorageVersion::INVALID, columns_only.files.index_version);
   EXPECT_EQ("columns", columns_only.meta.columns);
   EXPECT_EQ("", columns_only.meta.index);
 
-  const auto index_meta_only = irs::DeserializeSegment(
-    9, irs::SerializeSegment({.id = 9, .index = 4}, {.index = "index"}));
-  EXPECT_EQ(9, index_meta_only.files.columns);
+  const auto index_meta_only =
+    irs::DeserializeSegment(9,
+                            Written(dir(),
+                                    {.id = 9,
+                                     .index = 4,
+                                     .version = kSegVersion,
+                                     .index_version = kSegVersion},
+                                    {.index = "index"}),
+                            {});
+  EXPECT_EQ(0, index_meta_only.files.columns);
   EXPECT_EQ(4, index_meta_only.files.index);
   EXPECT_EQ(irs::kSegFile, index_meta_only.files.kinds);
+  EXPECT_EQ(duckdb::StorageVersion::INVALID,
+            index_meta_only.files.columns_version);
+  EXPECT_EQ(kSegVersion, index_meta_only.files.index_version);
   EXPECT_EQ("index", index_meta_only.meta.index);
+}
+
+TEST_P(FormatTestCase, segment_file_part_records_its_version_when_it_differs) {
+  const auto v1 = SdbVersion(1);
+  const auto v2 = SdbVersion(2);
+  const auto size = [&](duckdb::StorageVersion columns,
+                        duckdb::StorageVersion index) {
+    const irs::SegmentFiles files{
+      .id = 1,
+      .columns = 1,
+      .index = 1,
+      .version = v2,
+      .columns_version = columns,
+      .index_version = index,
+      .kinds = irs::kColFile | irs::kIdxFile,
+    };
+    return Written(dir(), files, {.columns = "c", .index = "i"}).size();
+  };
+  EXPECT_LT(size(v2, v2), size(v1, v2));
+  EXPECT_LT(size(v2, v2), size(v2, v1));
+  EXPECT_LT(size(v1, v2), size(v1, v1));
+}
+
+TEST_P(FormatTestCase, segment_file_keeps_the_version_of_each_part) {
+  const auto v1 = SdbVersion(1);
+  const auto v2 = SdbVersion(2);
+  const irs::SegmentFiles files{
+    .id = 1,
+    .columns = 1,
+    .index = 1,
+    .version = v2,
+    .columns_version = v1,
+    .index_version = v2,
+    .kinds = irs::kColFile | irs::kIdxFile,
+  };
+  const auto bytes = Written(dir(), files, {.columns = "c", .index = "i"});
+  const auto record = irs::DeserializeSegment(1, bytes, Build(2, 1, 2));
+  EXPECT_EQ(v2, record.files.version);
+  EXPECT_EQ(v1, record.files.columns_version);
+  EXPECT_EQ(v2, record.files.index_version);
+
+  const auto refusal = Refusal(bytes, Build(2, 2, 2));
+  EXPECT_NE(std::string::npos,
+            refusal.find("the columns part of segment file "
+                         "'0000000000000001.seg' has storage version"))
+    << refusal;
+}
+
+TEST_P(FormatTestCase, segment_file_is_read_across_builds) {
+  struct VersionCase {
+    std::string_view name;
+    uint64_t data = 0;
+    uint64_t written = 0;
+    uint64_t oldest = 0;
+    uint64_t newest = 0;
+    bool reads = false;
+  };
+  constexpr VersionCase kCases[] = {
+    {"a build reads its own version", 1, 1, 1, 1, true},
+    {"a newer build reads its own version", 2, 2, 2, 2, true},
+    {"an older build reads a newer compatible version", 2, 1, 1, 2, true},
+    {"an older build refuses a newer incompatible version", 2, 1, 1, 1, false},
+    {"an older build refuses a version two ahead", 3, 1, 1, 2, false},
+    {"a newer build reads an older compatible version", 1, 2, 1, 2, true},
+    {"a newer build refuses an older incompatible version", 1, 2, 2, 2, false},
+    {"a newer build reads a version two behind", 1, 3, 1, 3, true},
+    {"a newer build refuses a version two behind", 1, 3, 2, 3, false},
+  };
+  constexpr std::string_view kSegment = "segment file";
+  constexpr std::string_view kColumns = "the columns part";
+  constexpr std::string_view kIndex = "the index part";
+  for (const auto& c : kCases) {
+    for (const auto what : {kSegment, kColumns, kIndex}) {
+      SCOPED_TRACE(absl::StrCat(c.name, ", ", what));
+      const auto data = SdbVersion(c.data);
+      const auto readable = SdbVersion(c.newest);
+      const irs::SegmentFiles files{
+        .id = 1,
+        .columns = 1,
+        .index = 1,
+        .version = what == kSegment ? data : readable,
+        .columns_version = what == kColumns ? data : readable,
+        .index_version = what == kIndex ? data : readable,
+        .kinds = irs::kColFile | irs::kIdxFile,
+      };
+      const auto bytes = Written(dir(), files, {.columns = "c", .index = "i"});
+      const auto build = Build(c.written, c.oldest, c.newest);
+      if (!c.reads) {
+        const auto refusal = Refusal(bytes, build);
+        EXPECT_NE(std::string::npos,
+                  refusal.find(absl::StrCat(
+                    what, what == kSegment ? " '" : " of segment file '",
+                    "0000000000000001.seg' has storage version")))
+          << refusal;
+        continue;
+      }
+      const auto record = irs::DeserializeSegment(1, bytes, build);
+      EXPECT_EQ(files.version, record.files.version);
+      EXPECT_EQ(files.columns_version, record.files.columns_version);
+      EXPECT_EQ(files.index_version, record.files.index_version);
+    }
+  }
 }
 
 TEST_P(FormatTestCase, segment_file_damaged) {
   irs::SegmentFiles files{
-    .id = 1, .columns = 1, .index = 2, .kinds = irs::kColFile | irs::kIdxFile};
+    .id = 1,
+    .columns = 1,
+    .index = 2,
+    .version = kSegVersion,
+    .columns_version = kSegVersion,
+    .index_version = kSegVersion,
+    .kinds = irs::kColFile | irs::kIdxFile,
+  };
   files.sizes[irs::KindIndex(irs::kColFile)] = 10;
   files.sizes[irs::KindIndex(irs::kIdxFile)] = 20;
   const auto bytes =
-    irs::SerializeSegment(files, {.columns = "columns", .index = "index"});
+    Written(dir(), files, {.columns = "columns", .index = "index"});
   const auto read = [](std::string_view bytes) {
-    irs::DeserializeSegment(1, bytes);
+    irs::DeserializeSegment(1, bytes, {});
   };
 
   read(bytes);
@@ -793,19 +968,15 @@ TEST_P(FormatTestCase, segment_file_damaged) {
 
 TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
   auto body = irs::format_utils::Serialize([](duckdb::BinarySerializer& out) {
-    out.WriteProperty<uint32_t>(2, "layout", 1);
+    out.WriteProperty<uint64_t>(0, "version",
+                                duckdb::StorageVersionToDisk(kSegVersion));
+    out.WriteProperty<uint32_t>(3, "layout", 1);
   });
   const auto checksum = static_cast<uint32_t>(absl::ComputeCrc32c(body));
   body.resize(body.size() + sizeof(checksum));
   absl::little_endian::Store32(body.data() + body.size() - sizeof(checksum),
                                checksum);
-  std::string message;
-  try {
-    irs::DeserializeSegment(1, body);
-  } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
-    message = e.what();
-  }
+  const auto message = Refusal(body, {});
   EXPECT_NE(std::string::npos, message.find("written by a newer release"))
     << message;
 }

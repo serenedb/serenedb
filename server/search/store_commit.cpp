@@ -733,8 +733,7 @@ irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
   const auto read = [&] {
     return std::make_shared<const irs::Segment>(
       _segments, segment.rows,
-      irs::ReadSegment(_segments->Fs(), _segments->Root(), segment.id,
-                       segment.size));
+      irs::ReadSegment(*_segments, segment.id, segment.size));
   };
   irs::WrittenSegment opened;
   if (OwnsFiles()) {

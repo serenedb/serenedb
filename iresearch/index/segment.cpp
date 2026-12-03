@@ -86,10 +86,14 @@ std::shared_ptr<const Segment> OpenWritten(
   std::shared_ptr<const SegmentDirectory> directory, FileTracker& tracker,
   uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
   IndexInputs index, KeptPart kept) {
+  const auto version = directory->Versions().written;
   SegmentFiles files{
     .id = id,
     .columns = id,
     .index = id,
+    .version = version,
+    .columns_version = version,
+    .index_version = version,
     .kinds = tracker.Kinds(),
     .sizes = tracker.Files(),
   };
@@ -97,21 +101,22 @@ std::shared_ptr<const Segment> OpenWritten(
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
   if (kept.from) {
-    const auto& base = kept.from->Files();
+    auto base = kept.from->ReadRecord();
     const auto mask = keep_columns ? kColumnFiles : kIndexFiles;
     SDB_ASSERT((files.kinds & mask) == 0);
-    auto base_meta = kept.from->ReadRecord().meta;
     if (keep_columns) {
-      files.columns = base.columns;
-      meta.columns = std::move(base_meta.columns);
+      files.columns = base.files.columns;
+      files.columns_version = base.files.columns_version;
+      meta.columns = std::move(base.meta.columns);
     } else {
-      files.index = base.index;
-      meta.index = std::move(base_meta.index);
+      files.index = base.files.index;
+      files.index_version = base.files.index_version;
+      meta.index = std::move(base.meta.index);
     }
-    files.kinds |= base.kinds & mask;
+    files.kinds |= base.files.kinds & mask;
     for (size_t kind = 0; kind != kFileKinds; ++kind) {
       if ((mask & (1U << kind)) != 0) {
-        files.sizes[kind] = base.sizes[kind];
+        files.sizes[kind] = base.files.sizes[kind];
       }
     }
   }
@@ -218,9 +223,7 @@ std::shared_ptr<const Segment> Segment::Reopen() const {
 }
 
 SegmentRecord Segment::ReadRecord() const {
-  const auto& directory = Directory();
-  return ReadSegment(directory.Fs(), directory.Root(), Id(),
-                     _files.sizes[KindIndex(kSegFile)]);
+  return ReadSegment(Directory(), Id(), _files.sizes[KindIndex(kSegFile)]);
 }
 
 const SegmentColumns& Segment::Columns() const {

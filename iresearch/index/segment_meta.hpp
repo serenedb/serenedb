@@ -21,11 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
 #include <string>
 #include <string_view>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/storage_versions.hpp"
 #include "iresearch/store/storage.hpp"
 
 namespace irs {
@@ -39,15 +40,13 @@ struct SegmentRecord {
 
 SegmentFiles SegFileOnly(uint64_t id, uint64_t size);
 
-std::string SerializeSegment(const SegmentFiles& files,
-                             const SegmentMeta& meta);
-
-SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes);
+SegmentRecord DeserializeSegment(uint64_t id, std::string_view bytes,
+                                 const StorageVersions& versions);
 
 void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
                   const SegmentMeta& meta);
 
-SegmentRecord ReadSegment(duckdb::FileSystem& fs, std::string_view root,
-                          uint64_t id, uint64_t size);
+SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
+                          uint64_t size);
 
 }  // namespace irs

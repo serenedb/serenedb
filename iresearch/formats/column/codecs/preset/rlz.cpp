@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/container/flat_hash_map.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
@@ -36,6 +36,7 @@
 
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
 #include "iresearch/formats/column/codecs/text/onpair.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #define ZSTD_STATIC_LINKING_ONLY
 #include <zstd.h>
@@ -554,7 +555,9 @@ class Parser {
                   _cands.push_back({addr, len, cost});
                 });
       }
-      std::ranges::sort(_cands, {}, &Candidate::cost);
+      absl::c_sort(_cands, [](const Candidate& a, const Candidate& b) {
+        return a.cost < b.cost;
+      });
       size_t covered = kMinLen - 1;
       for (const auto& c : _cands) {
         if (c.len <= covered) {
@@ -576,7 +579,9 @@ class Parser {
         }
         covered = c.len;
       }
-      std::ranges::sort(_cands, std::ranges::greater{}, &Candidate::len);
+      absl::c_sort(_cands, [](const Candidate& a, const Candidate& b) {
+        return a.len > b.len;
+      });
       _carry.assign(_cands.begin(),
                     _cands.begin() + std::min(_cands.size(), kCarry));
     }
@@ -757,7 +762,7 @@ void GramsOf(std::string_view s, unsigned sample, std::vector<uint64_t>& out) {
       out.push_back(g);
     }
   }
-  std::ranges::sort(out);
+  absl::c_sort(out);
   out.erase(std::ranges::unique(out).begin(), out.end());
 }
 
@@ -766,7 +771,7 @@ std::string CoverageReference(std::span<const std::string_view> values,
                               bool segments, bool hot) {
   const auto sample = SampleBits(raw);
   const auto scale = static_cast<double>(uint64_t{1} << sample);
-  absl::flat_hash_map<uint64_t, uint32_t> counts;
+  containers::FlatHashMap<uint64_t, uint32_t> counts;
   std::vector<uint64_t> grams;
   for (const auto& v : values) {
     GramsOf(v, sample, grams);
@@ -859,7 +864,7 @@ std::string CoverageReference(std::span<const std::string_view> values,
     }
   }
   if (!hot) {
-    std::ranges::sort(chosen);
+    absl::c_sort(chosen);
   }
   std::string ref;
   ref.reserve(total + kSlack);

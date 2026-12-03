@@ -609,7 +609,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
                               zeroed.Root(),
                               irs::FileName(segment.Id()),
                               files,
-                              segment.Base().ReadRecord().meta.index,
+                              segment.Base().ReadMeta().index,
                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);

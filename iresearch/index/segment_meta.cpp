@@ -200,4 +200,19 @@ SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
   return DeserializeSegment(id, {bytes.get(), size});
 }
 
+SegmentMeta ReadSegmentMeta(const SegmentDirectory& directory,
+                            const SegmentFiles& files) {
+  auto record = ReadSegment(directory, files.id, files.Size(kSegFile));
+  const auto& listed = record.files;
+  const auto same_file = [&](uint8_t part, uint64_t a, uint64_t b) {
+    return (files.kinds & part) == 0 || a == b;
+  };
+  if (listed.kinds != files.kinds || listed.sizes != files.sizes ||
+      !same_file(kColumnFiles, listed.columns, files.columns) ||
+      !same_file(kIndexFiles, listed.index, files.index)) {
+    Corrupted(files.id, "does not list the files its segment records");
+  }
+  return std::move(record.meta);
+}
+
 }  // namespace irs

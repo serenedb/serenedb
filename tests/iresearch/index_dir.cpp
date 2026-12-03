@@ -196,9 +196,7 @@ Reader Reader::Reopen(
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment = std::make_shared<const irs::Segment>(
-        directory, segment->Docs(),
-        irs::ReadSegment(*directory, segment->Files().id,
-                         segment->Files().Size(irs::kSegFile))),
+        directory, segment->Docs(), segment->Files()),
       .deleted = deleted,
     });
   }

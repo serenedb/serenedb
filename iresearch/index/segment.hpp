@@ -100,7 +100,7 @@ class Segment {
   Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
           SegmentRecord record);
   Segment(std::shared_ptr<const SegmentDirectory> directory, doc_id_t docs,
-          uint64_t id, uint64_t size);
+          const SegmentFiles& files);
   Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentColumns> columns,
           std::shared_ptr<const SegmentIndex> index);
@@ -126,7 +126,7 @@ class Segment {
   const SegmentDirectory& Directory() const noexcept {
     return *_hold->Directory();
   }
-  SegmentRecord ReadRecord() const;
+  SegmentMeta ReadMeta() const;
 
   const SegmentColumns& Columns() const;
   const SegmentIndex& Index() const;
@@ -152,12 +152,16 @@ class Segment {
     uint64_t id, doc_id_t docs, std::shared_ptr<const SegmentColumns> columns,
     IndexInputs index, KeptPart kept);
 
+  std::string PartMeta(SegmentPart part) const;
+
   std::shared_ptr<const SegmentFileHold> _hold;
   ColumnsPart _columns;
   IndexPart _index;
   SegmentFiles _files;
   uint64_t _bytes;
   doc_id_t _docs;
+  mutable BlockingOnce _read;
+  mutable SegmentMeta _unread;
 };
 
 std::shared_ptr<const Segment> OpenWritten(

@@ -47,4 +47,7 @@ void WriteSegment(FileTracker& tracker, const SegmentFiles& files,
 SegmentRecord ReadSegment(const SegmentDirectory& directory, uint64_t id,
                           uint64_t size);
 
+SegmentMeta ReadSegmentMeta(const SegmentDirectory& directory,
+                            const SegmentFiles& files);
+
 }  // namespace irs

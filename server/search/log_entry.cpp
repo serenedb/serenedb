@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <bit>
 #include <deque>
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -536,13 +537,25 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       const auto& added = delta.add[i];
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
+        const auto& files = added.files;
+        segment.WriteProperty<uint64_t>(100, "columns", files.columns);
+        segment.WriteProperty<uint64_t>(101, "index", files.index);
+        segment.WriteProperty<uint8_t>(102, "kinds", files.kinds);
         segment.WriteProperty<uint32_t>(103, "rows", added.rows);
         segment.WritePropertyWithDefault<uint64_t>(
-          105, "columns_version", part_version(added.columns_version), written);
+          105, "columns_version", part_version(files.columns_version), written);
         segment.WritePropertyWithDefault<uint64_t>(
-          106, "index_version", part_version(added.index_version), written);
-        segment.WriteProperty<uint64_t>(107, "segment", added.id);
-        segment.WriteProperty<uint64_t>(108, "size", added.size);
+          106, "index_version", part_version(files.index_version), written);
+        segment.WriteProperty<uint64_t>(107, "segment", files.id);
+        size_t kind = 0;
+        segment.WriteList(
+          108, "sizes", static_cast<duckdb::idx_t>(std::popcount(files.kinds)),
+          [&](duckdb::BinarySerializer::List& sizes, duckdb::idx_t) {
+            while ((files.kinds & (1U << kind)) == 0) {
+              ++kind;
+            }
+            sizes.WriteElement<uint64_t>(files.sizes[kind++]);
+          });
       });
     });
   object.WriteOptionalList(
@@ -580,22 +593,47 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
         LoggedSegment added;
+        auto& files = added.files;
+        files.columns = segment.ReadProperty<uint64_t>(100, "columns");
+        files.index = segment.ReadProperty<uint64_t>(101, "index");
+        files.kinds = segment.ReadProperty<uint8_t>(102, "kinds");
         added.rows = segment.ReadProperty<uint32_t>(103, "rows");
-        added.columns_version = duckdb::StorageVersionFromDisk(
+        files.columns_version = duckdb::StorageVersionFromDisk(
           segment.ReadPropertyWithExplicitDefault(
             105, "columns_version", duckdb::StorageVersionToDisk(version)));
-        added.index_version = duckdb::StorageVersionFromDisk(
+        files.index_version = duckdb::StorageVersionFromDisk(
           segment.ReadPropertyWithExplicitDefault(
             106, "index_version", duckdb::StorageVersionToDisk(version)));
-        added.id = segment.ReadProperty<uint64_t>(107, "segment");
-        added.size = segment.ReadProperty<uint64_t>(108, "size");
+        files.id = segment.ReadProperty<uint64_t>(107, "segment");
+        size_t kind = 0;
+        segment.ReadList(
+          108, "sizes",
+          [&](duckdb::BinaryDeserializer::List& sizes, duckdb::idx_t) {
+            while (kind != irs::kFileKinds &&
+                   (files.kinds & (1U << kind)) == 0) {
+              ++kind;
+            }
+            if (kind == irs::kFileKinds) {
+              Corrupted("more files than the kinds of a segment");
+            }
+            files.sizes[kind++] = sizes.ReadElement<uint64_t>();
+          });
+        if (files.kinds >= (1U << kind)) {
+          Corrupted("fewer files than the kinds of a segment");
+        }
         if (replay) {
-          catalog::CheckStorageVersion(
-            absl::StrCat("the column part of segment ", irs::FileName(added.id)),
-            added.columns_version);
-          catalog::CheckStorageVersion(
-            absl::StrCat("the index part of segment ", irs::FileName(added.id)),
-            added.index_version);
+          if ((files.kinds & irs::kColumnFiles) != 0) {
+            catalog::CheckStorageVersion(
+              absl::StrCat("the column part of segment ",
+                           irs::FileName(files.columns)),
+              files.columns_version);
+          }
+          if ((files.kinds & irs::kIndexFiles) != 0) {
+            catalog::CheckStorageVersion(
+              absl::StrCat("the index part of segment ",
+                           irs::FileName(files.index)),
+              files.index_version);
+          }
           replay->Add(added);
         }
       });

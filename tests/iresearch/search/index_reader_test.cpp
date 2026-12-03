@@ -190,10 +190,9 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
     dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
     false);
-  const irs::Segment segment{directory, written.Docs(), files.id,
-                             files.Size(irs::kSegFile)};
+  const irs::Segment segment{directory, written.Docs(), files};
   EXPECT_EQ(3, segment.Docs());
-  EXPECT_EQ(irs::kSegFile, segment.Files().kinds);
+  EXPECT_EQ(files, segment.Files());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
   ASSERT_NE(nullptr, segment.Column(kName));
@@ -202,15 +201,28 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
   const auto* field = segment.Field(kName);
   ASSERT_NE(nullptr, field);
   EXPECT_EQ(2, field->size());
-  EXPECT_EQ(
-    tests::FilesOf(written, irs::kSegFile | irs::kIdxFile | irs::kDocFile),
-    fs.Take());
+  EXPECT_EQ(tests::FilesOf(written, irs::kIdxFile | irs::kDocFile), fs.Take());
 
-  const irs::Segment missing{directory, 3, files.id + 1,
-                             files.Size(irs::kSegFile)};
+  auto missing_files = files;
+  ++missing_files.id;
+  const irs::Segment missing{directory, 3, missing_files};
   EXPECT_ANY_THROW(missing.Column(kName));
   EXPECT_ANY_THROW(missing.Field(kName));
   EXPECT_ANY_THROW(missing.Column(kName));
+
+  auto other_files = files;
+  ++other_files.sizes[irs::KindIndex(irs::kColFile)];
+  const irs::Segment other{directory, 3, other_files};
+  try {
+    other.Column(kName);
+    ADD_FAILURE() << "opened a segment whose .seg lists other files";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_NE(std::string::npos,
+              std::string_view{e.what()}.find(
+                "does not list the files its segment records"))
+      << e.what();
+  }
 }
 
 TEST(segment_test, reads_files_at_recorded_sizes) {

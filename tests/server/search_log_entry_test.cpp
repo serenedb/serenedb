@@ -27,7 +27,6 @@
 #include <duckdb.hpp>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/memory_stream.hpp>
@@ -35,11 +34,7 @@
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_directory.hpp>
-#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -280,18 +275,26 @@ TEST(SearchLogEntry, AReplayWithoutATableSkipsPackedRecords) {
 
 constexpr auto kThisBuild = duckdb::StorageVersion::INVALID;
 
-StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index) {
+StoreDelta Added(duckdb::StorageVersion columns, duckdb::StorageVersion index,
+                 uint8_t kinds = irs::kColFile | irs::kIdxFile |
+                                 irs::kSegFile) {
   StoreDelta delta;
-  delta.add.push_back({.id = 1,
-                       .size = 300,
-                       .rows = 5,
-                       .columns_version = columns,
-                       .index_version = index});
+  auto& added = delta.add.emplace_back();
+  added.files = {.id = 3,
+                 .columns = 1,
+                 .index = 2,
+                 .columns_version = columns,
+                 .index_version = index,
+                 .kinds = kinds};
+  added.files.sizes[irs::KindIndex(irs::kColFile)] = 100;
+  added.files.sizes[irs::KindIndex(irs::kIdxFile)] = 200;
+  added.files.sizes[irs::KindIndex(irs::kSegFile)] = 300;
+  added.rows = 5;
   return delta;
 }
 
-std::optional<sdb::search::LoggedSegment> Replayed(
-  std::string record, duckdb::StorageVersion file) {
+std::optional<irs::SegmentFiles> Replayed(std::string record,
+                                          duckdb::StorageVersion file) {
   duckdb::DuckDB db{nullptr};
   duckdb::Connection connection{db};
   auto& context = *connection.context;
@@ -307,7 +310,7 @@ std::optional<sdb::search::LoggedSegment> Replayed(
   if (replay.Segments().empty()) {
     return std::nullopt;
   }
-  return replay.Segments().begin()->second.logged;
+  return replay.Segments().begin()->second.logged.files;
 }
 
 std::string Refusal(std::string record, duckdb::StorageVersion file) {
@@ -319,15 +322,10 @@ std::string Refusal(std::string record, duckdb::StorageVersion file) {
   return {};
 }
 
-TEST(SearchLogEntry, AnAddedSegmentRecordsItsIdRowsAndSegmentFileSize) {
-  StoreDelta delta;
-  delta.add.push_back({.id = 7, .size = 123, .rows = 5});
-  const auto logged =
-    Replayed(Record(delta), sdb::catalog::BuildVersions().written);
-  ASSERT_TRUE(logged);
-  EXPECT_EQ(7, logged->id);
-  EXPECT_EQ(123, logged->size);
-  EXPECT_EQ(5, logged->rows);
+TEST(SearchLogEntry, AnAddedSegmentRecordsItsFiles) {
+  const auto build = sdb::catalog::BuildVersions().written;
+  const auto added = Added(build, build);
+  EXPECT_EQ(added.add.front().files, Replayed(Record(added), build));
 }
 
 TEST(SearchLogEntry, APartRecordsItsVersionOnlyWhenItDiffersFromItsFile) {
@@ -349,10 +347,10 @@ TEST(SearchLogEntry, APartWithoutAVersionHasTheVersionOfItsFile) {
     record = Record(Added(kThisBuild, kThisBuild));
   }
   const sdb::test::FakeBuild next{2, 1, 2};
-  const auto logged = Replayed(record, v1);
-  ASSERT_TRUE(logged);
-  EXPECT_EQ(logged->columns_version, v1);
-  EXPECT_EQ(logged->index_version, v1);
+  const auto files = Replayed(record, v1);
+  ASSERT_TRUE(files);
+  EXPECT_EQ(files->columns_version, v1);
+  EXPECT_EQ(files->index_version, v1);
 }
 
 TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
@@ -366,12 +364,13 @@ TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
   std::string again;
   {
     const sdb::test::FakeBuild next{2, 1, 2};
-    const auto logged = Replayed(record, v1);
-    ASSERT_TRUE(logged);
+    const auto files = Replayed(record, v1);
+    ASSERT_TRUE(files);
     StoreDelta delta;
-    delta.add.push_back(*logged);
-    delta.add.front().id = 3;
-    delta.add.front().index_version = kThisBuild;
+    delta.add.push_back({.files = *files, .rows = 5});
+    delta.add.front().files.id = 4;
+    delta.add.front().files.index = 4;
+    delta.add.front().files.index_version = kThisBuild;
     again = Record(delta);
     const auto read = Replayed(again, v2);
     ASSERT_TRUE(read);
@@ -381,7 +380,7 @@ TEST(SearchLogEntry, APartKeepsItsVersionWhenANewerBuildRecordsItAgain) {
   {
     const sdb::test::FakeBuild newer{2, 2, 2};
     const auto refusal = Refusal(again, v2);
-    EXPECT_NE(refusal.find("the column part of segment 0000000000000003 has "
+    EXPECT_NE(refusal.find("the column part of segment 0000000000000001 has "
                            "storage version"),
               std::string::npos)
       << refusal;
@@ -405,16 +404,17 @@ TEST(SearchLogEntry, APartIsReadAcrossBuilds) {
       if (!c.reads) {
         const auto refusal = Refusal(record, data);
         EXPECT_NE(refusal.find(absl::StrCat(
-                    column ? "the column part" : "the index part",
-                    " of segment 0000000000000001 has storage version")),
+                    column ? "the column part of segment 0000000000000001"
+                           : "the index part of segment 0000000000000002",
+                    " has storage version")),
                   std::string::npos)
           << refusal;
         continue;
       }
-      const auto logged = Replayed(record, data);
-      ASSERT_TRUE(logged);
-      EXPECT_EQ(column ? logged->columns_version : logged->index_version, data);
-      EXPECT_EQ(column ? logged->index_version : logged->columns_version,
+      const auto files = Replayed(record, data);
+      ASSERT_TRUE(files);
+      EXPECT_EQ(column ? files->columns_version : files->index_version, data);
+      EXPECT_EQ(column ? files->index_version : files->columns_version,
                 readable);
     }
   }
@@ -423,34 +423,19 @@ TEST(SearchLogEntry, APartIsReadAcrossBuilds) {
 TEST(SearchLogEntry, APartWithoutFilesIsNeverRefused) {
   const auto v1 = sdb::test::SdbVersion(1);
   const auto v2 = sdb::test::SdbVersion(2);
-  duckdb::DuckDB db{nullptr};
-  auto& instance = *db.instance;
-  const auto directory = std::make_shared<const irs::SegmentDirectory>(
-    instance, duckdb::FileSystem::GetFileSystem(instance), "segments", nullptr,
-    std::make_shared<irs::HnswBases>(), true);
-  const auto record = [&](uint8_t kinds) {
+  std::string without;
+  std::string with;
+  {
     const sdb::test::FakeBuild writer{2, 1, 2};
-    const irs::Segment segment{directory, 5,
-                               irs::SegmentRecord{.files = {
-                                                    .id = 1,
-                                                    .columns = 1,
-                                                    .index = 1,
-                                                    .columns_version = v2,
-                                                    .index_version = v1,
-                                                    .kinds = kinds,
-                                                  }}};
-    StoreDelta delta;
-    delta.add.push_back(sdb::search::Logged(segment, 5));
-    return Record(delta);
-  };
-  const auto without = record(irs::kColFile | irs::kSegFile);
-  const auto with = record(irs::kColFile | irs::kIdxFile | irs::kSegFile);
+    without = Record(Added(v2, v1, irs::kColFile | irs::kSegFile));
+    with = Record(Added(v2, v1));
+  }
   const sdb::test::FakeBuild reader{2, 2, 2};
-  const auto logged = Replayed(without, v2);
-  ASSERT_TRUE(logged);
-  EXPECT_EQ(logged->index_version, v2);
+  const auto files = Replayed(without, v2);
+  ASSERT_TRUE(files);
+  EXPECT_EQ(files->index_version, v1);
   const auto refusal = Refusal(with, v2);
-  EXPECT_NE(refusal.find("the index part of segment 0000000000000001 has "
+  EXPECT_NE(refusal.find("the index part of segment 0000000000000002 has "
                          "storage version"),
             std::string::npos)
     << refusal;

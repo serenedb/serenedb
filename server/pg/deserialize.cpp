@@ -401,11 +401,8 @@ struct UuidBin {
     if (data.size() != 16) {
       return false;
     }
-    duckdb::hugeint_t val;
-    const uint64_t raw_high = absl::big_endian::Load64(data.data());
-    val.upper = static_cast<int64_t>(raw_high ^ (uint64_t{1} << 63));
-    val.lower = absl::big_endian::Load64(data.data() + 8);
-    sink.Uuid(val);
+    sink.Uuid(duckdb::BaseUUID::FromBlob(
+      reinterpret_cast<duckdb::const_data_ptr_t>(data.data())));
     return true;
   }
 };

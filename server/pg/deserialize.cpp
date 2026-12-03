@@ -917,8 +917,8 @@ struct BlobText {
   }
 };
 
-duckdb::unique_ptr<duckdb::Calendar> MakeCalendar(std::string_view tz_name) {
-  auto tz = duckdb::ICUHelpers::TryGetTimeZone(tz_name);
+duckdb::unique_ptr<duckdb::Calendar> MakeCalendar(
+  duckdb::unique_ptr<duckdb::TimeZone> tz) {
   if (!tz) {
     return nullptr;
   }
@@ -932,7 +932,7 @@ duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
   if (it->second) {
     return it->second.get();
   }
-  it->second = MakeCalendar(tz_name);
+  it->second = MakeCalendar(duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
   return it->second.get();
 }
 
@@ -957,7 +957,8 @@ void FillDeserializeContext(duckdb::ClientContext& client,
   if (IsUtcTimeZoneName(tz_name)) {
     context.session_calendar.reset();
   } else {
-    context.session_calendar = MakeCalendar(tz_name);
+    context.session_calendar =
+      MakeCalendar(duckdb::ICUHelpers::TryGetTimeZone(tz_name));
     if (context.session_calendar &&
         std::strcmp(context.session_calendar->GetType(), "gregorian") == 0) {
       context.session_lut =
@@ -1041,13 +1042,32 @@ struct TimestampTzNsText {
 
 struct TimeTzText {
   template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
     duckdb::dtime_tz_t result;
     duckdb::idx_t pos = 0;
     bool has_offset = false;
+    duckdb::string_t zone{};
+    std::optional<duckdb::timestamp_t> local;
     if (!duckdb::Time::TryConvertTimeTZ(data.data(), data.size(), pos, result,
-                                        has_offset)) {
+                                        has_offset, zone, local)) {
       return false;
+    }
+    if (!has_offset) {
+      int32_t offset = 0;
+      if (zone.GetSize() != 0 || ctx.session_calendar) {
+        auto* calendar = zone.GetSize() != 0 ? ctx.CalendarFor(zone.AsView())
+                                             : ctx.session_calendar.get();
+        if (!calendar ||
+            !duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
+              calendar->GetTimeZone(), zone.AsView(), local,
+              duckdb::Calendar::GetNow(), offset) ||
+            offset < duckdb::dtime_tz_t::MIN_OFFSET ||
+            offset > duckdb::dtime_tz_t::MAX_OFFSET) {
+          return false;
+        }
+      }
+      result = duckdb::dtime_tz_t{result.time(), offset};
     }
     sink.Fixed(result);
     return true;
@@ -1134,8 +1154,11 @@ struct TimeText {
     duckdb::dtime_tz_t result;
     duckdb::idx_t pos = 0;
     bool has_offset = false;
+    duckdb::string_t zone{};
+    std::optional<duckdb::timestamp_t> local;
     if (!duckdb::Time::TryConvertTimeTZ(data.data(), data.size(), pos, result,
-                                        has_offset, /*strict=*/true)) {
+                                        has_offset, zone, local,
+                                        /*strict=*/true)) {
       return false;
     }
     sink.Fixed(result.time());

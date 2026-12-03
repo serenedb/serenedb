@@ -270,26 +270,29 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   for (const auto& [id, i] : before) {
     removed.push_back(prev._views[i]);
   }
-  if (prev._terms_once.Done()) {
-    _terms_once.Call([&] {
-      _terms.reserve(prev._terms.size());
-      for (const auto& [key, stats] : prev._terms) {
-        _terms.try_emplace(key, TermStats{.segments = stats.segments});
+  if (const auto* prev_terms = prev._terms.TryGet()) {
+    _terms.Get([&] {
+      Terms terms;
+      terms.reserve(prev_terms->size());
+      for (const auto& [key, stats] : *prev_terms) {
+        terms.try_emplace(key, TermStats{.segments = stats.segments});
       }
       for (const auto& segment : removed) {
-        RemoveTerms(_terms, segment);
+        RemoveTerms(terms, segment);
       }
       for (const auto& segment : added) {
-        AddTerms(_terms, segment, /*keep_sorted=*/true);
+        AddTerms(terms, segment, /*keep_sorted=*/true);
       }
-      PublishTerms(_terms);
+      PublishTerms(terms);
+      return terms;
     });
   }
-  if (prev._columns_once.Done()) {
-    _columns_once.Call([&] {
-      _columns.reserve(prev._columns.size());
-      for (const auto& [field, column] : prev._columns) {
-        _columns.try_emplace(
+  if (const auto* prev_columns = prev._columns.TryGet()) {
+    _columns.Get([&] {
+      Columns columns;
+      columns.reserve(prev_columns->size());
+      for (const auto& [field, column] : *prev_columns) {
+        columns.try_emplace(
           field,
           ColumnStatsEntry{
             .merged = column.merged->ToUnique(),
@@ -298,15 +301,15 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
           });
       }
       for (const auto& segment : removed) {
-        RemoveColumns(_columns, segment);
+        RemoveColumns(columns, segment);
       }
       for (const auto& segment : added) {
-        AddColumns(_columns, segment);
+        AddColumns(columns, segment);
       }
       std::vector<ReplacedColumn> replaced;
       for (const auto& [old_view, new_view] : patched) {
-        RemoveColumns(_columns, old_view);
-        AddColumns(_columns, new_view);
+        RemoveColumns(columns, old_view);
+        AddColumns(columns, new_view);
         if (const auto* patches = new_view.Patches()) {
           for (const auto& [field, patch] : patches->Fields()) {
             const auto* before = old_view.Column(field);
@@ -316,15 +319,17 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
           }
         }
       }
-      RecomputeLost(added, removed, replaced);
-      PublishColumns(_columns);
+      RecomputeLost(columns, added, removed, replaced);
+      PublishColumns(columns);
+      return columns;
     });
   }
 }
 
-void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
-                                 std::span<const irs::SegmentView> removed,
-                                 std::span<const ReplacedColumn> replaced) {
+void StoreVersion::RecomputeLost(
+  Columns& columns, std::span<const irs::SegmentView> added,
+  std::span<const irs::SegmentView> removed,
+  std::span<const ReplacedColumn> replaced) const {
   struct Lost {
     irs::field_id field;
     ColumnStatsEntry* stats;
@@ -365,19 +370,19 @@ void StoreVersion::RecomputeLost(std::span<const irs::SegmentView> added,
   };
   for (const auto& segment : removed) {
     for (const auto* column : segment.Columns()) {
-      const auto it = _columns.find(column->Id());
-      if (it == _columns.end()) {
+      const auto it = columns.find(column->Id());
+      if (it == columns.end()) {
         continue;
       }
       if (it->second.docs == 0) {
-        _columns.erase(it);
+        columns.erase(it);
         continue;
       }
       lose(*column, it->second, nullptr);
     }
   }
   for (const auto& [before, after] : replaced) {
-    if (const auto it = _columns.find(before->Id()); it != _columns.end()) {
+    if (const auto it = columns.find(before->Id()); it != columns.end()) {
       lose(*before, it->second, after);
     }
   }
@@ -452,13 +457,11 @@ StoreVersion::Terms StoreVersion::BuildTerms() const {
 }
 
 const StoreVersion::Columns& StoreVersion::LoadedColumns() const {
-  _columns_once.Call([&] { _columns = BuildColumns(); });
-  return _columns;
+  return _columns.Get([&] { return BuildColumns(); });
 }
 
 const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
-  _terms_once.Call([&] { _terms = BuildTerms(); });
-  return _terms;
+  return _terms.Get([&] { return BuildTerms(); });
 }
 
 void StoreVersion::LoadStats() const {

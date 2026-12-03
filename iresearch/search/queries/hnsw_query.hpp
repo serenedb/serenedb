@@ -33,8 +33,8 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -68,7 +68,12 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  void PrepareDistance() const;
+  struct PreparedDistance {
+    std::shared_ptr<const PanoramaQuery> panorama;
+    std::shared_ptr<const QuantizerCodebook> codebook;
+  };
+
+  const PreparedDistance& Distance() const;
 
   bool ScansByColumn() const;
 
@@ -78,9 +83,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
              std::vector<score_t>& spreads) const;
 
   std::shared_ptr<const HnswData> _data;
-  mutable std::shared_ptr<const QuantizerCodebook> _codebook;
-  mutable std::shared_ptr<const PanoramaQuery> _panorama;
-  mutable BlockingOnce _distance_prepared;
+  Lazy<PreparedDistance> _distance;
   AnnQueryCache* _cache;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;

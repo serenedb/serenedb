@@ -760,19 +760,22 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   }
 }
 
-void HnswQuery::PrepareDistance() const {
-  _distance_prepared.Call([&] {
+const HnswQuery::PreparedDistance& HnswQuery::Distance() const {
+  return _distance.Get([&] {
+    PreparedDistance prepared;
     std::span<const float> query = _query;
     if (_data->rotation) {
-      _panorama =
+      prepared.panorama =
         RotateQuery(_cache, _data->rotation, _data->byte_rotation, _query);
-      query = _panorama->rotated;
+      query = prepared.panorama->rotated;
     }
     if (_data->stats) {
-      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(query)
-                           : QueryCodebook(_cache, *_data->stats, query);
-      SDB_ASSERT(_codebook);
+      prepared.codebook = _ef == 0
+                            ? _data->stats->MakeRangeCodebook(query)
+                            : QueryCodebook(_cache, *_data->stats, query);
+      SDB_ASSERT(prepared.codebook);
     }
+    return prepared;
   });
 }
 
@@ -866,9 +869,9 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
     ScanColumn(scratch);
     return CollectHits(scratch.nearest, _segment);
   }
-  PrepareDistance();
-  WithHnswDist(*_data, _query, _codebook, _panorama.get(), _metric, _d,
-               _record_size, [&](auto& dist) {
+  const auto& distance = Distance();
+  WithHnswDist(*_data, _query, distance.codebook, distance.panorama.get(),
+               _metric, _d, _record_size, [&](auto& dist) {
                  if (_ef == 0) {
                    RunRadius(dist, table, scratch);
                  } else if (_inner || table) {

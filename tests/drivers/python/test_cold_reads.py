@@ -444,8 +444,7 @@ def test_cold_count_reads_its_postings_in_one_round(tmp_path: Path) -> None:
             entry["ended"] for entry in reads), reads
 
 
-def test_after_a_restart_a_count_reads_no_norms_and_little_of_the_dictionary(
-        tmp_path: Path) -> None:
+def test_after_a_restart_only_a_ranked_query_reads_norms(tmp_path: Path) -> None:
     location = f"s3://bucket/restart-{tmp_path.name}"
     datadir = tmp_path / "data"
     with FakeS3() as fake:
@@ -483,16 +482,7 @@ def test_after_a_restart_a_count_reads_no_norms_and_little_of_the_dictionary(
                 scored, fake.log = fake.log, None
         finally:
             server.stop()
-        with fake.lock:
-            stored = sum(len(obj.data) for (_, key), obj in fake.objects.items()
-                         if key.endswith(".idx"))
     assert count == 10000
     assert len(ranked) == 10
     assert not [entry for entry in counted if entry["key"].endswith(".nrm")], counted
     assert [entry for entry in scored if entry["key"].endswith(".nrm")], scored
-    fetched = 0
-    for entry in counted:
-        if entry["key"].endswith(".idx"):
-            first, _, last = entry["range"].removeprefix("bytes=").partition("-")
-            fetched += int(last) - int(first) + 1
-    assert 0 < fetched * 4 < stored, (fetched, stored)

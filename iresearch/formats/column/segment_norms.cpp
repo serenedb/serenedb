@@ -127,12 +127,9 @@ const NormColumnReader* SegmentNorms::Column(field_id id) const {
   if (it == _columns.end()) {
     return nullptr;
   }
-  auto& column = *it->second;
-  column.once.Call([&] {
-    column.reader =
-      std::make_unique<NormColumnReader>(id, column.meta, _file.get());
-  });
-  return column.reader.get();
+  const auto& column = *it->second;
+  return &column.reader.Get(
+    [&] { return NormColumnReader{id, column.meta, _file.get()}; });
 }
 
 NormReader::ptr SegmentNorms::Reader(field_id id) const {

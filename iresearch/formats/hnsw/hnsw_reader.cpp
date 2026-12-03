@@ -51,7 +51,7 @@ std::vector<float> NormalizedQuery(std::span<const float> query,
 }  // namespace
 
 std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
-  _load.Call([&] {
+  return _data.Get([&]() -> std::shared_ptr<const HnswData> {
     duckdb::InputFileReader in{_file};
     in.Seek(_meta.offset);
     auto data = std::make_shared<HnswData>();
@@ -83,7 +83,7 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
         in, _meta.header.quant, _meta.header.d,
         EffectiveQuantMetric(_meta.header.metric), /*row_major=*/true);
       if (!data->stats) {
-        return;
+        return nullptr;
       }
       if (QuantizerNeedsCentroid(_meta.header.quant)) {
         read_floats(data->centroid, _meta.header.d);
@@ -100,9 +100,8 @@ std::shared_ptr<const HnswData> HnswIndex::Load(Parallel parallel) const {
                                    HnswCodeTails(_meta.header.d));
       }
     }
-    _data = std::move(data);
+    return data;
   });
-  return _data;
 }
 
 QueryBuilder::ptr HnswIndex::PrepareKnn(const SegmentView& segment,

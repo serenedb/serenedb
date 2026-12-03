@@ -28,8 +28,8 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -52,8 +52,7 @@ class SegmentNorms final {
  private:
   struct LazyColumn {
     NormColumnMeta meta;
-    BlockingOnce once;
-    std::unique_ptr<NormColumnReader> reader;
+    Lazy<NormColumnReader> reader;
   };
 
   duckdb::shared_ptr<duckdb::InputFile> _file;

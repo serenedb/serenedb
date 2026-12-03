@@ -972,10 +972,15 @@ class RecordWriter {
       auto& target =
         field.kind == FieldKind::Cast ? _staging.data[i] : targets[i];
       if (!value || value->kind == JsonKind::Null) {
-        duckdb::FlatVector::SetNull(target, row, true);
-        if (!value && !duckdb::FlatVector::IsNull(base, base_row)) {
+        if (!value && !duckdb::FlatVector::IsNull(base, base_row) &&
+            !duckdb::FlatVector::IsNull(
+              duckdb::StructVector::GetEntries(base)[i], base_row)) {
+          duckdb::FlatVector::SetNull(target, row,
+                                      field.kind == FieldKind::Cast);
           _base_fields.emplace_back(row, i,
                                     static_cast<duckdb::sel_t>(base_row));
+        } else {
+          duckdb::FlatVector::SetNull(target, row, true);
         }
         continue;
       }
@@ -1007,8 +1012,9 @@ class RecordWriter {
     }
     for (auto& node : _nodes) {
       if (node.stage && node.size != 0) {
-        duckdb::VectorOperations::Cast(_context, *node.stage, *node.target,
-                                       node.size);
+        duckdb::Vector cast{node.type, node.size};
+        duckdb::VectorOperations::Cast(_context, *node.stage, cast, node.size);
+        duckdb::VectorOperations::Copy(cast, *node.target, node.size, 0, 0);
       }
     }
     for (auto& text : _text_fields) {

@@ -33,7 +33,7 @@ An inverted index on a table has no storage or background tasks of its own: the 
 
 ## Background compaction
 
-Compaction is on by default, for tables and inverted indexes on views alike: every `compaction_interval` milliseconds a background task merges segments of similar size into larger ones, so a table loaded in many small batches does not keep one segment per batch. Three more `WITH` options shape each merge:
+Compaction is on by default, for tables and inverted indexes on views alike: every `compaction_interval` milliseconds a background task merges segments of similar size into larger ones, so a table loaded in many small batches does not keep one segment per batch. A table can run several background merges at once over different segments: the next one starts as soon as the previous one is running, without waiting for it to finish, and memory bounds how many run together (see below). Three more `WITH` options shape each merge:
 
 | Option | Default | Controls |
 |---|---|---|

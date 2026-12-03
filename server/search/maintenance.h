@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
 #include <absl/status/status.h>
 
 #include <atomic>
@@ -45,5 +46,15 @@ struct ResultWithTime {
   absl::Status res;
   uint64_t time_ms;
 };
+
+struct MergeOutcome {
+  absl::Status status;
+  bool merged = false;
+  uint64_t time_ms = 0;
+};
+
+using MergeDone = absl::AnyInvocable<void(const MergeOutcome&)>;
+
+void WakeMaintenance() noexcept;
 
 }  // namespace sdb::search

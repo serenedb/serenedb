@@ -228,19 +228,17 @@ duckdb::Catalog& LookupDatabase(duckdb::ClientContext& context,
   return *found;
 }
 
-void CompactInvertedStorage(search::Store& inverted,
-                            const irs::IndexFieldOptions& field_options,
-                            duckdb::ClientContext& context,
-                            pg::ProgressMetrics& progress) {
+void CompactInvertedStorage(
+  search::Store& inverted,
+  const std::shared_ptr<const irs::IndexFieldOptions>& field_options,
+  duckdb::ClientContext& context, pg::ProgressMetrics& progress) {
   static const auto kPolicy = irs::index_utils::MakePolicy(
     irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  // Fired by the merge every ~16k docs: feeds the sub-index progress counter
-  // and aborts the merge on user cancellation.
-  const irs::MergeWriter::FlushProgress tick = [&context, &progress] {
+  const irs::MergeProgress tick = [&context, &progress] {
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot;
+  const auto& workers = search::GetSearchEngine().ManualWorkers();
   const auto merge = search::MergeWorkersOf(context);
 
   for (size_t pass = 0; pass < 8; ++pass) {
@@ -262,8 +260,7 @@ void CompactInvertedStorage(search::Store& inverted,
       res = inverted
               .CompactUnsafe(
                 search::GetSearchEngine().Maintenance().Enter(context), policy,
-                tick, empty_compaction, &field_options, slot.BuildWorkers(),
-                merge)
+                tick, empty_compaction, field_options, workers, merge)
               .res;
     } while (absl::IsUnavailable(res));
     context.InterruptCheck();
@@ -461,7 +458,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     } else if (action == Action::Pack) {
       (step.storage ? step.storage : step.search_data)->Pack();
     } else if (step.storage) {
-      CompactInvertedStorage(*step.storage, *step.field_options, context,
+      CompactInvertedStorage(*step.storage, step.field_options, context,
                              progress);
     } else if (const auto& search = step.search_data) {
       const auto status = search->VacuumCompact(

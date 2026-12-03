@@ -23,7 +23,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 
@@ -40,7 +39,9 @@
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <vector>
-#include <yaclib/async/run.hpp>
+#include <yaclib/async/contract.hpp>
+#include <yaclib/async/promise.hpp>
+#include <yaclib/async/when_any.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/on.hpp>
@@ -76,101 +77,17 @@ bool ShouldStop() noexcept {
 }
 
 // Background compaction policy (the TieredMergePolicy analog), built per
-// target from its WITH-configured settings. `small` reduces the merge byte
-// budget when the global slot gate is nearly full so the pool keeps draining
-// under occupancy backpressure.
-irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
-                                     bool idle) {
+// target from its WITH-configured settings.
+irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool idle) {
   irs::index_utils::CompactionTier tier;
   tier.max_segments = settings.compaction_max_segments;
   tier.max_segments_bytes = settings.compaction_max_segments_bytes;
   tier.floor_segment_bytes = settings.compaction_floor_segment_bytes;
-  if (small) {
-    tier.max_segments_bytes =
-      std::max(2 * tier.floor_segment_bytes, tier.max_segments_bytes / 2);
-  }
   if (!idle) {
     tier.min_singleton_removals = kBusySingletonRemovals;
     tier.max_largest_share = kBusyLargestShare;
   }
   return irs::index_utils::MakePolicy(tier);
-}
-
-bool DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
-                  SearchEngine& engine) {
-  absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
-  SDB_IF_FAILURE("SearchCompactionTask::lockInvertedIndexStorage") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
-  SDB_IF_FAILURE("SearchCompactionTask::compactUnsafe") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
-  // Pin the merge's field options for its whole lifetime. A target found
-  // already dropped has nothing to merge.
-  const auto options = idx->CompactionOptions();
-  if (!options) {
-    return false;
-  }
-  metrics::Scoped guard{metrics::Gauge::CompactionActive};
-
-  const auto progress = [] { return !ShouldStop(); };
-
-  bool empty_compaction = false;
-  auto [res, time_ms] =
-    idx->CompactUnsafe(ClaimMaintenance(), policy, progress, empty_compaction,
-                       options.get(), BuildWorkers(), engine.BackgroundMerges());
-  if (res.ok()) {
-    SDB_TRACE(SEARCH, "successful compaction of Search index '", idx->GetId(),
-              "', took: ", time_ms, "ms");
-  } else if (absl::IsUnavailable(res)) {
-    SDB_TRACE(SEARCH, "compaction of Search index '", idx->GetId(),
-              "' stopped by a backup");
-  } else {
-    SDB_WARN(SEARCH, "error after running for ", time_ms,
-             "ms while compacting Search index '", idx->GetId(),
-             "': ", res.message());
-  }
-  return !empty_compaction;
-}
-
-// Fan out one CompactUnsafe per currently-free global slot. Each merge is
-// independent: the tier policy + the store's compaction claims hand
-// every concurrent call a disjoint candidate window, so concurrency is bounded
-// only by the slot gate; the smaller policy
-// when the gate is full keeps the pool draining. noexcept on purpose: a slot is
-// acquired here and released only by its child, so if Run/push_back threw (OOM)
-// the slot would leak into the gate count -- fail fast instead.
-std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
-  Runtime& s, SearchEngine& engine, const std::weak_ptr<Store>& weak,
-  bool idle) noexcept {
-  std::vector<yaclib::FutureOn<bool>> runs;
-  for (auto free = engine.FreeCompactionSlots();
-       free > 0 && !ShouldStop() && !engine.IsBackupActive() &&
-       engine.TryAcquireCompaction();
-       --free) {
-    const bool small = engine.FreeCompactionSlots() == 0;
-    runs.push_back(s.Run([&engine, weak, small, idle] {
-      if (ShouldStop() || engine.IsBackupActive()) {
-        engine.ReleaseCompaction();
-        return false;
-      }
-      auto idx = weak.lock();
-      if (!idx) {
-        engine.ReleaseCompaction();
-        return false;
-      }
-      SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
-      SDB_WAIT_ON_FAILURE("pause_compaction_run");
-      const auto& settings = idx->GetTasksSettings();
-      if (settings.compaction_interval_msec == 0) {
-        engine.ReleaseCompaction();
-        return false;
-      }
-      auto policy = MakeTierPolicy(settings, small, idle);
-      return DoCompaction(std::move(idx), std::move(policy), engine);
-    }));
-  }
-  return runs;
 }
 
 struct Target {
@@ -181,13 +98,19 @@ struct Target {
   uint64_t generation = 0;
   Tick last_write = 0;
   bool cascade = false;
-  bool compacting = false;
+};
+
+struct Due {
+  std::shared_ptr<Target> target;
+  std::shared_ptr<Store> store;
 };
 
 struct Targets {
   absl::Mutex mutex;
   std::vector<std::shared_ptr<Target>> all ABSL_GUARDED_BY(mutex);
   std::atomic<bool> settle_log{false};
+  absl::Mutex wake_mutex;
+  yaclib::Promise<> wake ABSL_GUARDED_BY(wake_mutex);
 };
 
 Targets& GetTargets() {
@@ -195,61 +118,75 @@ Targets& GetTargets() {
   return targets;
 }
 
-bool SettleIfIdle(Target& target) {
-  const auto store = target.store.lock();
-  if (!store) {
-    return false;
-  }
-  const auto write = store->LastWrite();
+bool SettleIfIdle(Target& target, Store& store) {
+  const auto write = store.LastWrite();
   const bool idle = write == target.last_write;
-  if (idle && store->Settle()) {
+  if (idle && store.Settle()) {
     GetTargets().settle_log.store(true, std::memory_order_release);
   }
   target.last_write = write;
   return idle;
 }
 
-yaclib::Future<> Compact(std::shared_ptr<Target> target) {
-  auto& s = Runtime::Get();
-  auto& engine = GetSearchEngine();
-  co_await yaclib::On(s.Background());
-  bool produced = false;
-  try {
-    if (!ShouldStop()) {
-      const bool idle = SettleIfIdle(*target);
-      auto runs = LaunchCompactionFanout(s, engine, target->store, idle);
-      if (!runs.empty()) {
-        co_await yaclib::Await(runs.begin(), runs.end());
-        for (auto& run : runs) {
-          const auto r = std::move(run).Touch();
-          produced |= r.State() == yaclib::ResultState::Value && r.Value();
-        }
-      }
-    }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
-    SDB_TRACE(SEARCH, "background compaction stopped");
-  } catch (const std::exception& e) {
-    SDB_WARN(SEARCH, "background compaction failed: ",
-             duckdb::ErrorData{e}.RawMessage());
+void Merged(const std::weak_ptr<Target>& weak, duckdb::idx_t id,
+            const MergeOutcome& outcome) {
+  if (outcome.status.ok()) {
+    SDB_TRACE(SEARCH, "successful compaction of Search index '", id,
+              "', took: ", outcome.time_ms, "ms");
+  } else if (absl::IsUnavailable(outcome.status)) {
+    SDB_TRACE(SEARCH, "compaction of Search index '", id,
+              "' stopped by a backup");
+  } else {
+    SDB_WARN(SEARCH, "error after running for ", outcome.time_ms,
+             "ms while compacting Search index '", id,
+             "': ", outcome.status.message());
   }
-  if (produced && !engine.IsBackupActive()) {
-    if (const auto live = target->store.lock()) {
-      live->RequestCleanup();
-    }
+  const auto target = weak.lock();
+  if (!target) {
+    return;
   }
-  absl::MutexLock lock{&GetTargets().mutex};
-  const auto every = ToDuration(target->compaction_interval);
-  if (produced) {
+  {
+    absl::MutexLock lock{&GetTargets().mutex};
+    const auto every = ToDuration(target->compaction_interval);
+    if (outcome.merged) {
+      target->backoff = {};
+      target->cascade = true;
+    } else {
+      target->backoff =
+        std::min(kMaxCompactionBackoff, target->backoff == Clock::duration{}
+                                          ? every
+                                          : target->backoff * 2);
+    }
+    target->compaction_at = Clock::now() + every + target->backoff;
+  }
+  if (outcome.merged) {
+    WakeMaintenance();
+  }
+}
+
+void ClaimMerge(const std::shared_ptr<Target>& target,
+                const std::shared_ptr<Store>& store) {
+  SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
+  SDB_WAIT_ON_FAILURE("pause_compaction_run");
+  const auto& settings = store->GetTasksSettings();
+  auto options = store->CompactionOptions();
+  if (settings.compaction_interval_msec == 0 || !options) {
+    return;
+  }
+  auto merge = store->Claim(
+    ClaimMaintenance(), MakeTierPolicy(settings, SettleIfIdle(*target, *store)),
+    [] { return true; }, std::move(options), BuildWorkers());
+  const bool claimed = !merge->Empty();
+  Store::Merge::Submit(std::move(merge), GetSearchEngine().BackgroundMerges(),
+                       [weak = std::weak_ptr{target},
+                        id = store->GetId()](const MergeOutcome& outcome) {
+                         Merged(weak, id, outcome);
+                       });
+  if (claimed) {
+    absl::MutexLock lock{&GetTargets().mutex};
     target->backoff = {};
     target->cascade = true;
-  } else {
-    target->backoff = std::min(
-      kMaxCompactionBackoff,
-      target->backoff == Clock::duration::zero() ? every : target->backoff * 2);
   }
-  target->compaction_at = Clock::now() + every + target->backoff;
-  target->compacting = false;
-  co_return {};
 }
 
 struct Released {
@@ -296,15 +233,33 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   targets.all.push_back(std::move(target));
 }
 
-yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
+void WakeMaintenance() noexcept {
+  auto& targets = GetTargets();
+  yaclib::Promise<> wake;
+  {
+    absl::MutexLock lock{&targets.wake_mutex};
+    wake = std::move(targets.wake);
+  }
+  if (wake.Valid()) {
+    std::move(wake).Set();
+  }
+}
+
+yaclib::Future<> MaintenanceLoop() {
   auto& s = Runtime::Get();
   auto& targets = GetTargets();
   duckdb::transaction_t settled_commit = 0;
   try {
+    co_await yaclib::On(s.Background());
     while (!ShouldStop()) {
+      auto [woken, wake] = yaclib::MakeContract<>();
+      {
+        absl::MutexLock lock{&targets.wake_mutex};
+        targets.wake = std::move(wake);
+      }
       const auto now = Clock::now();
       auto next = now + kPoll;
-      std::vector<std::shared_ptr<Target>> compact;
+      std::vector<Due> due;
       bool settle_log = false;
       {
         absl::MutexLock lock{&targets.mutex};
@@ -329,23 +284,27 @@ yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
             target->cascade = false;
             target->compaction_at = now + ToDuration(compaction_interval);
           }
-          if (compaction_interval != 0 && !target->compacting) {
-            const auto generation = store->CompactionGeneration();
-            if (target->cascade || generation != target->generation ||
-                now >= target->compaction_at) {
-              target->generation = generation;
-              target->cascade = false;
-              target->compacting = true;
-              compact.push_back(target);
-            } else {
-              next = std::min(next, target->compaction_at);
-            }
+          if (compaction_interval == 0 || store->QueuedMerges() != 0) {
+            continue;
+          }
+          const auto generation = store->CompactionGeneration();
+          if (target->cascade || generation != target->generation ||
+              now >= target->compaction_at) {
+            target->generation = generation;
+            target->cascade = false;
+            due.push_back({.target = target, .store = store});
+          } else {
+            next = std::min(next, target->compaction_at);
           }
         }
       }
-      for (auto& target : compact) {
-        jobs.Consume(Compact(std::move(target)));
+      for (const auto& [target, store] : due) {
+        if (ShouldStop()) {
+          break;
+        }
+        ClaimMerge(target, store);
       }
+      due.clear();
       if (settle_log) {
         const auto commit = catalog::Transactions::Get().LastCommit();
         if (commit == settled_commit) {
@@ -354,14 +313,21 @@ yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
         }
         settled_commit = commit;
       }
-      co_await s.Delay(std::clamp<Clock::duration>(
-        next - Clock::now(), std::chrono::milliseconds{1}, kPoll));
+      co_await yaclib::WhenAny(
+        s.Delay(std::clamp<Clock::duration>(
+          next - Clock::now(), std::chrono::milliseconds{1}, kPoll)),
+        std::move(woken));
+      co_await yaclib::On(s.Background());
     }
   } catch (const yaclib::ResultError<yaclib::StopError>&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
     SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",
               duckdb::ErrorData{ex}.RawMessage());
+  }
+  {
+    absl::MutexLock lock{&targets.wake_mutex};
+    targets.wake = {};
   }
   co_return {};
 }

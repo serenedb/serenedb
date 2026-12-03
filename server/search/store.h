@@ -28,6 +28,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
@@ -71,6 +72,7 @@
 #include "search/store_replay.h"
 #include "search/store_stats.h"
 #include "search/version_chain.h"
+#include "server/utils/metrics.h"
 #include "utils/drain_gate.h"
 
 namespace duckdb {
@@ -267,7 +269,7 @@ class Store final : public std::enable_shared_from_this<Store>,
       std::memory_order_relaxed);
   }
   void SyncSegments() const;
-  bool RewriteDirtiest();
+  void RewriteDirtiest();
 
   irs::SegmentSession Session() const;
   irs::SegmentLimits Limits() const noexcept;
@@ -280,15 +282,19 @@ class Store final : public std::enable_shared_from_this<Store>,
     SetTasksSettings(options);
   }
 
-  // `field_options` (nullable) is the per-merge per-column encoding config,
-  // pinned by the caller for the whole merge.
-  ResultWithTime CompactUnsafe(utils::DrainGate::Pass maintenance,
-                               const irs::CompactionPolicy& policy,
-                               const irs::MergeWriter::FlushProgress& progress,
-                               bool& empty_compaction,
-                               const irs::IndexFieldOptions* field_options,
-                               const irs::Workers& workers,
-                               const MergeWorkers& merge);
+  class Merge;
+
+  [[nodiscard]] std::shared_ptr<Merge> Claim(
+    utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
+    irs::MergeProgress progress,
+    std::shared_ptr<const irs::IndexFieldOptions> field_options,
+    const irs::Workers& workers);
+
+  ResultWithTime CompactUnsafe(
+    utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
+    const irs::MergeProgress& progress, bool& empty_compaction,
+    std::shared_ptr<const irs::IndexFieldOptions> field_options,
+    const irs::Workers& workers, const MergeWorkers& merge);
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
@@ -307,9 +313,13 @@ class Store final : public std::enable_shared_from_this<Store>,
   TasksSettings& GetTasksSettings() noexcept { return _tasks_settings; }
   void NudgeCompaction() noexcept {
     _compaction_gen.fetch_add(1, std::memory_order_release);
+    WakeMaintenance();
   }
   uint64_t CompactionGeneration() const noexcept {
     return _compaction_gen.load(std::memory_order_acquire);
+  }
+  uint32_t QueuedMerges() const noexcept {
+    return _queued.load(std::memory_order_acquire);
   }
 
   CompactionClaims::FloorGuard ArmCompactionFloor(
@@ -370,7 +380,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   GroupCompaction CompactGroup(duckdb::ClientContext& context,
                                std::span<const uint64_t> ids,
-                               const irs::MergeWriter::FlushProgress& progress,
+                               const irs::MergeProgress& progress,
                                const irs::Workers& workers,
                                const MergeWorkers& merge);
 
@@ -397,11 +407,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  absl::Status CompactUnsafeImpl(
-    const irs::CompactionPolicy& policy,
-    const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-    const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
-    const MergeWorkers& merge);
 
   absl::Mutex _settings_mutex;
   TasksSettings _tasks_settings;
@@ -441,6 +446,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
+  std::atomic<uint32_t> _queued{0};
   StoreReplay _replay;
 
 #ifdef SDB_DEV
@@ -448,6 +454,83 @@ class Store final : public std::enable_shared_from_this<Store>,
   // spawn competing maintenance loops.
   std::atomic<bool> _tasks_started{false};
 #endif
+};
+
+class Store::Merge final {
+ public:
+  Merge(std::shared_ptr<Store> store, utils::DrainGate::Pass maintenance,
+        const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+        std::shared_ptr<const irs::IndexFieldOptions> field_options,
+        const irs::Workers& workers);
+  ~Merge();
+
+  Merge(const Merge&) = delete;
+  Merge& operator=(const Merge&) = delete;
+
+  bool Empty() const noexcept { return _claim.Empty(); }
+
+  static void Submit(std::shared_ptr<Merge> merge, const MergeWorkers& workers,
+                     MergeDone done);
+
+ private:
+  class Entered {
+   public:
+    Entered() : _entered{GetSearchEngine().EnterMerge()} {}
+    ~Entered() {
+      if (_entered) {
+        GetSearchEngine().LeaveMerge();
+      }
+    }
+    Entered(const Entered&) = delete;
+    Entered& operator=(const Entered&) = delete;
+
+    explicit operator bool() const noexcept { return _entered; }
+
+   private:
+    bool _entered;
+  };
+
+  class Counted {
+   public:
+    explicit Counted(Store& store) noexcept : _store{store} {
+      _store._merges.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~Counted() {
+      _store._merges.fetch_sub(1, std::memory_order_acq_rel);
+      duckdb::ClientContext::Notify();
+    }
+    Counted(const Counted&) = delete;
+    Counted& operator=(const Counted&) = delete;
+
+   private:
+    Store& _store;
+  };
+
+  static void End(std::shared_ptr<Merge> merge);
+  bool Progress();
+  void Dequeue() noexcept;
+  MergeOutcome Commit();
+
+  Entered _entered;
+  utils::DrainGate::Pass _maintenance;
+  std::shared_ptr<Store> _store;
+  Counted _counted;
+  std::optional<metrics::Scoped> _active;
+  std::shared_ptr<const irs::IndexFieldOptions> _field_options;
+  irs::MergeProgress _progress;
+  irs::Workers _workers;
+  std::chrono::steady_clock::time_point _begin;
+  std::shared_ptr<const StoreVersion> _cold;
+  CompactionClaims::Claim _claim;
+  std::vector<std::shared_ptr<const StoreEntry>> _entries;
+  std::vector<irs::SegmentView> _views;
+  irs::MergeWriter _merger;
+  uint64_t _id = 0;
+  absl::Status _error;
+  std::atomic_bool _started{false};
+  MergeDone _done;
+  std::optional<MergeContexts::Lease> _lease;
+  std::unique_ptr<irs::RunningMerge> _running;
 };
 
 }  // namespace sdb::search

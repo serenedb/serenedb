@@ -129,9 +129,6 @@ KNOWN_MISSING_SOURCE_FAULTS = {
 # Source faults that no test exercises yet. Each is a deliberate, documented
 # gap rather than a silent skip; remove an entry once a test covers it.
 KNOWN_UNTESTED_SOURCE_FAULTS = {
-    # Search compaction task fault points; no recovery test drives compaction yet.
-    "SearchCompactionTask::compactUnsafe",
-    "SearchCompactionTask::lockInvertedIndexStorage",
     # Truncate failure injection; no test drives a failed search truncate yet.
     "SereneSearchTruncateFailure",
     # Crash before the drop-task wipes the sequence counter; recovery test pending.

@@ -811,15 +811,23 @@ void MergeWriter::Reset(std::span<const SegmentView> sources) {
   }
 }
 
-WrittenSegment MergeWriter::Flush(duckdb::ClientContext& context, uint64_t id,
-                                  const FlushProgress& progress,
-                                  const Workers* workers, bool presorted) {
+std::unique_ptr<RunningMerge> MergeWriter::Start(duckdb::ClientContext& context,
+                                                 uint64_t id,
+                                                 const FlushProgress& progress,
+                                                 const Workers* workers,
+                                                 bool presorted) {
   auto options = _options;
   if (workers) {
     options.workers = workers;
   }
-  return MergeSegments(context, _directory, id, _readers, options, progress,
-                       nullptr, presorted);
+  return std::make_unique<RunningMerge>(context, _directory, id, _readers,
+                                        options, progress, presorted);
+}
+
+WrittenSegment MergeWriter::Flush(duckdb::ClientContext& context, uint64_t id,
+                                  const FlushProgress& progress,
+                                  const Workers* workers, bool presorted) {
+  return Start(context, id, progress, workers, presorted)->Finish();
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {

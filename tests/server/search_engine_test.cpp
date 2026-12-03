@@ -31,50 +31,28 @@
 namespace sdb::search {
 namespace {
 
-TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
-  Runtime runtime{1};
-  SearchEngine engine{runtime};
-  int held = 0;
-  while (engine.TryAcquireCompaction()) {
-    ++held;
-  }
-  ASSERT_EQ(held, SearchEngine::MaxConcurrentCompactions());
-  {
-    const ManualCompactionSlot slot;
-    EXPECT_EQ(slot.BuildWorkers().width, SearchEngine::MaxAnnBuildWorkers());
-  }
-  for (; held != 0; --held) {
-    engine.ReleaseCompaction();
-  }
-}
-
 TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
   Runtime runtime{1};
   SearchEngine engine{runtime};
   const auto slots =
     static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions());
-  ASSERT_TRUE(engine.TryAcquireCompaction());
 
   const auto held = engine.AcquireCompactionWorkers(slots + 8, 0);
-  EXPECT_EQ(held, slots);
-  EXPECT_EQ(engine.FreeCompactionSlots(), 0);
+  EXPECT_EQ(held, slots + 1);
   EXPECT_EQ(engine.AcquireCompactionWorkers(4, held), 0U);
+  EXPECT_EQ(engine.AcquireCompactionWorkers(4, 0), 1U);
 
-  engine.ReleaseCompaction();
-  EXPECT_EQ(engine.AcquireCompactionWorkers(4, held), 1U);
-  EXPECT_EQ(engine.FreeCompactionSlots(), 0);
-
-  engine.ReleaseCompactionWorkers(held + 1);
-  EXPECT_EQ(engine.FreeCompactionSlots(), static_cast<int>(slots));
+  engine.ReleaseCompactionWorkers(held);
+  const auto again = engine.AcquireCompactionWorkers(slots + 8, 0);
+  EXPECT_EQ(again, slots + 1);
+  engine.ReleaseCompactionWorkers(again);
 }
 
 TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
   Runtime runtime{1};
   SearchEngine engine{runtime};
-  int busy = 0;
-  while (engine.TryAcquireCompaction()) {
-    ++busy;
-  }
+  const auto busy = engine.AcquireCompactionWorkers(
+    static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions()) + 1, 0);
   const auto caller = std::this_thread::get_id();
   size_t tasks = 0;
   engine.ParallelSnapshot(16, [&](size_t) {
@@ -82,10 +60,16 @@ TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
     ++tasks;
   });
   EXPECT_EQ(tasks, 16U);
-  EXPECT_EQ(engine.FreeCompactionSlots(), 0);
-  for (; busy != 0; --busy) {
-    engine.ReleaseCompaction();
-  }
+  engine.ReleaseCompactionWorkers(busy);
+}
+
+TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
+  Runtime runtime{1};
+  SearchEngine engine{runtime};
+  ASSERT_TRUE(engine.EnterMerge());
+  engine.LeaveMerge();
+  engine.Stop();
+  EXPECT_FALSE(engine.EnterMerge());
 }
 
 TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {

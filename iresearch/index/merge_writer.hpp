@@ -31,6 +31,7 @@
 #include <duckdb/main/client_context.hpp>
 
 #include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_executor.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/segment_writer.hpp"
@@ -48,6 +49,11 @@ class MergeWriter : public util::Noncopyable {
               const SegmentWriterOptions& options);
 
   void Reset(std::span<const SegmentView> sources);
+
+  [[nodiscard]] std::unique_ptr<RunningMerge> Start(
+    duckdb::ClientContext& context, uint64_t id,
+    const FlushProgress& progress = {}, const Workers* workers = nullptr,
+    bool presorted = true);
 
   WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
                        const FlushProgress& progress = {},

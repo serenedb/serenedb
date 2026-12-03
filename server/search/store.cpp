@@ -24,6 +24,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/notification.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
@@ -470,32 +471,27 @@ void Store::MaintainPieces() {
     return;
   }
   for (;;) {
-    {
-      absl::MutexLock lock{&_write_out_mutex};
-      const auto pieces = PieceBytes();
-      const auto dirty = DirtyBytes();
-      if (pieces + dirty < _segment_memory_max) {
-        const auto run = MergeRun();
-        if (run.empty() || !MergePiecesLocked(run)) {
-          return;
-        }
-        continue;
-      }
-      if (pieces >= dirty) {
-        WriteOutLocked();
-        continue;
-      }
-    }
+    absl::MutexLock lock{&_write_out_mutex};
+    const auto pieces = PieceBytes();
     const auto dirty = DirtyBytes();
-    if (!RewriteDirtiest() || DirtyBytes() >= dirty) {
-      return;
+    if (pieces + dirty < _segment_memory_max) {
+      const auto run = MergeRun();
+      if (run.empty() || !MergePiecesLocked(run)) {
+        return;
+      }
+      continue;
     }
+    if (pieces < dirty) {
+      break;
+    }
+    WriteOutLocked();
   }
+  RewriteDirtiest();
 }
 
-bool Store::RewriteDirtiest() {
+void Store::RewriteDirtiest() {
   if (!_versions || OwnerDropped()) {
-    return false;
+    return;
   }
   uint64_t target = 0;
   uint64_t most = 0;
@@ -514,9 +510,9 @@ bool Store::RewriteDirtiest() {
       target = entry->Id();
     }
   }
-  const auto options = CompactionOptions();
+  auto options = CompactionOptions();
   if (most == 0 || !options) {
-    return false;
+    return;
   }
   const irs::CompactionPolicy fold =
     [target](irs::Compaction& candidates,
@@ -529,11 +525,17 @@ bool Store::RewriteDirtiest() {
         }
       }
     };
-  bool empty = false;
-  const auto folded = CompactUnsafe(
-    ClaimMaintenance(), fold, [] { return true; }, empty, options.get(),
-    BuildWorkers(), GetSearchEngine().BackgroundMerges());
-  return folded.res.ok() && !empty;
+  Merge::Submit(Claim(ClaimMaintenance(), fold, [] { return true; },
+                      std::move(options), BuildWorkers()),
+                GetSearchEngine().BackgroundMerges(),
+                [weak = weak_from_this()](const MergeOutcome& outcome) {
+                  if (!outcome.merged) {
+                    return;
+                  }
+                  if (const auto store = weak.lock()) {
+                    store->PiecesAdded();
+                  }
+                });
 }
 
 bool Store::MergePiecesLocked(
@@ -806,87 +808,188 @@ void Store::RequestCleanup() noexcept {
   RunCoalesced(&Store::_cleanup_requests, &DoCleanup, "cleaning up its files");
 }
 
-ResultWithTime Store::CompactUnsafe(
+std::shared_ptr<Store::Merge> Store::Claim(
   utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
-  const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-  const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
-  const MergeWorkers& merge) {
-  empty_compaction = false;
-  if (!maintenance) {
-    return ResultWithTime{BackupInProgressError(), 0};
-  }
-  const irs::MergeWriter::FlushProgress interruptible = [&progress] {
-    return !IsBackupActive() && progress();
-  };
-  const auto begin = std::chrono::steady_clock::now();
-  auto result = CompactUnsafeImpl(policy, interruptible, empty_compaction,
-                                  field_options, workers, merge);
-  const auto time_ms = MillisSince(begin);
-  if (result.ok() && empty_compaction && IsBackupActive()) {
-    return ResultWithTime{BackupInProgressError(), time_ms};
-  }
-  _maintenance.RecordCompaction(result, empty_compaction, time_ms);
-  return ResultWithTime{std::move(result), time_ms};
+  irs::MergeProgress progress,
+  std::shared_ptr<const irs::IndexFieldOptions> field_options,
+  const irs::Workers& workers) {
+  return std::make_shared<Merge>(shared_from_this(), std::move(maintenance),
+                                 policy, std::move(progress),
+                                 std::move(field_options), workers);
 }
 
-absl::Status Store::CompactUnsafeImpl(
-  const irs::CompactionPolicy& policy,
-  const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-  const irs::IndexFieldOptions* field_options, const irs::Workers& workers,
-  const MergeWorkers& merge) {
-  empty_compaction = false;
-  _merges.fetch_add(1, std::memory_order_relaxed);
-  absl::Cleanup counted = [this] {
-    _merges.fetch_sub(1, std::memory_order_acq_rel);
-    duckdb::ClientContext::Notify();
-  };
+ResultWithTime Store::CompactUnsafe(
+  utils::DrainGate::Pass maintenance, const irs::CompactionPolicy& policy,
+  const irs::MergeProgress& progress, bool& empty_compaction,
+  std::shared_ptr<const irs::IndexFieldOptions> field_options,
+  const irs::Workers& workers, const MergeWorkers& merge) {
+  MergeOutcome outcome;
+  absl::Notification finished;
+  Merge::Submit(Claim(std::move(maintenance), policy, progress,
+                      std::move(field_options), workers),
+                merge, [&](const MergeOutcome& result) {
+                  outcome = result;
+                  finished.Notify();
+                });
+  {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    finished.WaitForNotification();
+  }
+  empty_compaction = !outcome.merged;
+  return {std::move(outcome.status), outcome.time_ms};
+}
+
+Store::Merge::Merge(std::shared_ptr<Store> owner,
+                    utils::DrainGate::Pass maintenance,
+                    const irs::CompactionPolicy& policy,
+                    irs::MergeProgress progress,
+                    std::shared_ptr<const irs::IndexFieldOptions> field_options,
+                    const irs::Workers& workers)
+  : _maintenance{std::move(maintenance)},
+    _store{std::move(owner)},
+    _counted{*_store},
+    _field_options{std::move(field_options)},
+    _progress{std::move(progress)},
+    _workers{workers},
+    _begin{std::chrono::steady_clock::now()},
+    _merger{_store->_writes,
+            _store->MergeOptions(_field_options.get(), /*to_disk=*/true)} {
+  if (!_maintenance) {
+    _error = BackupInProgressError();
+    return;
+  }
+  if (!_entered) {
+    return;
+  }
+  auto& store = *_store;
   SDB_PARK_ONCE_ON_FAILURE("search_compaction_before_selection");
-  if (IsSearchTable() && !IsCurrentConfig(field_options)) {
-    empty_compaction = true;
-    return absl::OkStatus();
+  if (store.IsSearchTable() && !store.IsCurrentConfig(_field_options.get())) {
+    return;
   }
   try {
-    const std::shared_ptr<const StoreVersion> cold = ColdView();
-    auto claim = _claims.Select(policy, cold->Segments(),
-                                _sort.empty()
-                                  ? std::numeric_limits<size_t>::max()
-                                  : irs::kSortedMergeInputsMax);
-    if (claim.Empty()) {
-      empty_compaction = true;
-      return absl::OkStatus();
+    _cold = store.ColdView();
+    _claim = store._claims.Select(policy, _cold->Segments(),
+                                  store._sort.empty()
+                                    ? std::numeric_limits<size_t>::max()
+                                    : irs::kSortedMergeInputsMax);
+    if (_claim.Empty()) {
+      return;
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
-    std::vector<irs::SegmentView> views;
-    std::vector<std::shared_ptr<const StoreEntry>> entries;
-    views.reserve(claim.Segments().size());
-    entries.reserve(claim.Segments().size());
-    for (const auto* segment : claim.Segments()) {
-      views.push_back(*segment);
-      entries.push_back(cold->entries[segment - cold->Segments().data()]);
+    _views.reserve(_claim.Segments().size());
+    _entries.reserve(_claim.Segments().size());
+    for (const auto* segment : _claim.Segments()) {
+      _views.push_back(*segment);
+      _entries.push_back(_cold->entries[segment - _cold->Segments().data()]);
     }
-    const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-    irs::MergeWriter merger{_writes,
-                            MergeOptions(field_options, /*to_disk=*/true)};
-    merger.Reset(views);
-    auto written = RunMerge(merger, id, progress, workers, merge);
-    if (!written.segment) {
-      empty_compaction = true;
-      return absl::OkStatus();
-    }
-    irs::SyncSegments({&written, 1});
-    SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
-    auto maps = MergeMaps(entries, views, merger, id, !_sort.empty());
-    SyncSegments();
-    std::vector<std::shared_ptr<StoreEntry>> added;
-    added.push_back(SegmentEntry(std::move(written)));
-    CommitReplace(Ids(entries), Folded(entries), std::move(added),
-                  std::move(maps), 0, /*logged=*/true);
+    _id = irs::NextSegmentId(*catalog::SegmentIds());
+    _merger.Reset(_views);
   } catch (const std::exception& e) {
-    return absl::InternalError(
-      absl::StrCat("compaction of table ", _id,
+    _claim = {};
+    _error = absl::InternalError(
+      absl::StrCat("compaction of table ", store._id,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    return;
   }
-  return absl::OkStatus();
+  _active.emplace(metrics::Gauge::CompactionActive);
+  store._queued.fetch_add(1, std::memory_order_acq_rel);
+}
+
+Store::Merge::~Merge() {
+  if (!Empty()) {
+    Dequeue();
+  }
+}
+
+void Store::Merge::Submit(std::shared_ptr<Merge> merge,
+                          const MergeWorkers& workers, MergeDone done) {
+  auto& self = *merge;
+  self._done = std::move(done);
+  if (self.Empty()) {
+    End(std::move(merge));
+    return;
+  }
+  try {
+    self._lease.emplace(GetSearchEngine().Merges(), workers);
+    self._running = self._merger.Start(
+      **self._lease, self._id, [&self] { return self.Progress(); },
+      &self._workers);
+  } catch (const std::exception& e) {
+    self._error = absl::InternalError(
+      absl::StrCat("compaction of table ", self._store->_id,
+                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    End(std::move(merge));
+    return;
+  }
+  self._running->OnFinished([merge = std::move(merge)]() mutable noexcept {
+    Runtime::Get()
+      .Run([merge = std::move(merge)]() mutable { End(std::move(merge)); })
+      .Detach();
+  });
+}
+
+void Store::Merge::End(std::shared_ptr<Merge> merge) {
+  const auto outcome = merge->Commit();
+  auto done = std::move(merge->_done);
+  merge.reset();
+  if (done) {
+    done(outcome);
+  }
+}
+
+bool Store::Merge::Progress() {
+  Dequeue();
+  return !IsBackupActive() && !GetSearchEngine().IsStopping() && _progress();
+}
+
+void Store::Merge::Dequeue() noexcept {
+  if (_started.load(std::memory_order_acquire) ||
+      _started.exchange(true, std::memory_order_acq_rel)) {
+    return;
+  }
+  _store->_queued.fetch_sub(1, std::memory_order_acq_rel);
+  WakeMaintenance();
+}
+
+MergeOutcome Store::Merge::Commit() {
+  auto& store = *_store;
+  MergeOutcome outcome;
+  if (_running && _error.ok()) {
+    try {
+      auto written = _running->Finish();
+      if (written.segment) {
+        irs::SyncSegments({&written, 1});
+        SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
+        auto maps =
+          MergeMaps(_entries, _views, _merger, _id, !store._sort.empty());
+        store.SyncSegments();
+        std::vector<std::shared_ptr<StoreEntry>> added;
+        added.push_back(store.SegmentEntry(std::move(written)));
+        store.CommitReplace(Ids(_entries), Folded(_entries), std::move(added),
+                            std::move(maps), 0, /*logged=*/true);
+        outcome.merged = true;
+      }
+    } catch (const std::exception& e) {
+      _error = absl::InternalError(
+        absl::StrCat("compaction of table ", store._id,
+                     " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    }
+  }
+  outcome.status = std::move(_error);
+  outcome.time_ms = MillisSince(_begin);
+  if (absl::IsUnavailable(outcome.status)) {
+    return outcome;
+  }
+  if (outcome.status.ok() && !outcome.merged && IsBackupActive()) {
+    outcome.status = BackupInProgressError();
+    return outcome;
+  }
+  store._maintenance.RecordCompaction(outcome.status, !outcome.merged,
+                                      outcome.time_ms);
+  if (outcome.merged && !IsBackupActive()) {
+    store.RequestCleanup();
+  }
+  return outcome;
 }
 
 std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
@@ -922,7 +1025,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   const auto target = std::max<uint32_t>(1, target_segments);
   GetSearchEngine().Maintenance().Enter(context).reset();
   WriteOut();
-  const ManualCompactionSlot slot;
+  const auto& workers = GetSearchEngine().ManualWorkers();
   const auto merge = MergeWorkersOf(context);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
@@ -939,8 +1042,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
     }
     std::vector<GroupCompaction> groups(buckets.size());
     irs::ParallelFor(irs::QueryWorkers(context), buckets.size(), [&](size_t b) {
-      groups[b] = CompactGroup(context, buckets[b], progress,
-                               slot.BuildWorkers(), merge);
+      groups[b] = CompactGroup(context, buckets[b], progress, workers, merge);
     });
     absl::Status status;
     bool merged = false;
@@ -969,10 +1071,11 @@ void Store::AwaitPublished() const {
     _storage_tick.load(std::memory_order_acquire));
 }
 
-Store::GroupCompaction Store::CompactGroup(
-  duckdb::ClientContext& context, std::span<const uint64_t> ids,
-  const irs::MergeWriter::FlushProgress& progress, const irs::Workers& workers,
-  const MergeWorkers& merge) {
+Store::GroupCompaction Store::CompactGroup(duckdb::ClientContext& context,
+                                           std::span<const uint64_t> ids,
+                                           const irs::MergeProgress& progress,
+                                           const irs::Workers& workers,
+                                           const MergeWorkers& merge) {
   GroupCompaction result;
   const irs::CompactionPolicy group =
     [ids, &result](irs::Compaction& candidates,
@@ -992,10 +1095,9 @@ Store::GroupCompaction Store::CompactGroup(
     };
   bool empty = false;
   do {
-    const auto field_options = CompactionOptions();
     result.status =
       CompactUnsafe(GetSearchEngine().Maintenance().Enter(context), group,
-                    progress, empty, field_options.get(), workers, merge)
+                    progress, empty, CompactionOptions(), workers, merge)
         .res;
   } while (absl::IsUnavailable(result.status));
   result.merged = !empty;

@@ -125,8 +125,34 @@ class SearchEngine final {
   const irs::Workers& ManualWorkers() const noexcept { return _manual_workers; }
   void ParallelSnapshot(size_t count, absl::FunctionRef<void(size_t)> body);
 
-  // Reserve / release one of the MaxConcurrentCompactions() slots. A fan-out
-  // sub-task holds a slot only while CompactUnsafe runs.
+  uint32_t AcquireCompactionWorkers(uint32_t want, uint32_t held) noexcept {
+    uint32_t grant = held == 0 ? 1U : 0U;
+    while (grant < want && TryAcquireCompaction()) {
+      ++grant;
+    }
+    return grant;
+  }
+  void ReleaseCompactionWorkers(uint32_t held) noexcept {
+    for (uint32_t worker = 1; worker < held; ++worker) {
+      ReleaseCompaction();
+    }
+  }
+
+  bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
+  utils::DrainGate& Maintenance() noexcept { return _maintenance; }
+
+  MergeWorkers BackgroundMerges() const noexcept {
+    return {
+      .account = _merge_account,
+      .threads = _build_workers.scheduler.NumberOfThreads(),
+    };
+  }
+  MergeContexts& Merges() noexcept { return _merges; }
+
+  [[nodiscard]] bool EnterMerge();
+  void LeaveMerge() noexcept;
+
+ private:
   bool TryAcquireCompaction() noexcept {
     const int cap = MaxConcurrentCompactions();
     auto cur = _running_compactions.load(std::memory_order_relaxed);
@@ -143,48 +169,16 @@ class SearchEngine final {
     _running_compactions.fetch_sub(1, std::memory_order_release);
   }
 
-  uint32_t AcquireCompactionWorkers(uint32_t want, uint32_t held) noexcept {
-    uint32_t grant = held == 0 ? 1U : 0U;
-    while (grant < want && TryAcquireCompaction()) {
-      ++grant;
-    }
-    return grant;
-  }
-  void ReleaseCompactionWorkers(uint32_t held) noexcept {
-    for (uint32_t worker = 1; worker < held; ++worker) {
-      ReleaseCompaction();
-    }
-  }
-
-  // Free global slots right now. The coordinator throttles merge size when this
-  // is low (occupancy backpressure) so the pool always drains.
-  int FreeCompactionSlots() const noexcept {
-    const int cur = _running_compactions.load(std::memory_order_acquire);
-    return std::max(0, MaxConcurrentCompactions() - cur);
-  }
-
-  bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
-  utils::DrainGate& Maintenance() noexcept { return _maintenance; }
-
-  MergeWorkers BackgroundMerges() const noexcept {
-    return {
-      .account = _merge_account,
-      .threads = _build_workers.scheduler.NumberOfThreads(),
-    };
-  }
-  MergeContexts& Merges() noexcept { return _merges; }
-
- private:
   Runtime& _runtime;
   irs::Workers _build_workers;
   irs::Workers _manual_workers;
   duckdb::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;
+  absl::Mutex _merging_mutex;
+  size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;
+  bool _merging_closed ABSL_GUARDED_BY(_merging_mutex) = false;
   utils::DrainGate _maintenance;
   std::atomic<int> _running_compactions{0};
-  // Live loop futures plus one baseline token held for the engine's lifetime:
-  // loops come and go with CREATE/DROP, and a transient zero would complete the
-  // group for good. Stop() Done()s the token, then Waits.
   yaclib::WaitGroup<> _loops{1};
 };
 
@@ -201,20 +195,6 @@ inline utils::DrainGate::Pass ClaimMaintenance() noexcept {
 inline absl::Status BackupInProgressError() {
   return absl::UnavailableError("a backup is in progress");
 }
-
-class [[nodiscard]] ManualCompactionSlot {
- public:
-  ManualCompactionSlot() noexcept;
-  ~ManualCompactionSlot();
-
-  ManualCompactionSlot(const ManualCompactionSlot&) = delete;
-  ManualCompactionSlot& operator=(const ManualCompactionSlot&) = delete;
-
-  const irs::Workers& BuildWorkers() const noexcept;
-
- private:
-  bool _held;
-};
 
 }  // namespace search
 }  // namespace sdb

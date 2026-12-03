@@ -135,21 +135,23 @@ void SearchEngine::ParallelSnapshot(size_t count,
   irs::ParallelFor(BackgroundWorkers(held), count, body);
 }
 
-ManualCompactionSlot::ManualCompactionSlot() noexcept
-  : _held{GetSearchEngine().TryAcquireCompaction()} {}
-
-ManualCompactionSlot::~ManualCompactionSlot() {
-  if (_held) {
-    GetSearchEngine().ReleaseCompaction();
+bool SearchEngine::EnterMerge() {
+  absl::MutexLock lock{&_merging_mutex};
+  if (_merging_closed) {
+    return false;
   }
+  ++_merging;
+  return true;
 }
 
-const irs::Workers& ManualCompactionSlot::BuildWorkers() const noexcept {
-  return GetSearchEngine().ManualWorkers();
+void SearchEngine::LeaveMerge() noexcept {
+  absl::MutexLock lock{&_merging_mutex};
+  SDB_ASSERT(_merging != 0);
+  --_merging;
 }
 
 void SearchEngine::Start() {
-  _loops.Consume(MaintenanceLoop(_loops));
+  _loops.Consume(MaintenanceLoop());
   StartSearchStorageTasks();
   catalog::Transactions::Get().SettleLog();
   SDB_IF_FAILURE("search_start_throws") {
@@ -162,6 +164,14 @@ bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
+  {
+    absl::MutexLock lock{&_merging_mutex};
+    _merging_closed = true;
+    const auto idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
+      return _merging == 0;
+    };
+    _merging_mutex.Await(absl::Condition(&idle));
+  }
   _merges.Close();
 }
 

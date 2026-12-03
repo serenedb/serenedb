@@ -31,6 +31,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -880,7 +881,6 @@ constexpr double kSplitRow = 0.15;
 constexpr double kLocalRow = 0.35;
 constexpr double kRleRow = 0.063;
 constexpr double kRleRun = 1.30;
-constexpr size_t kShortRun = 8;
 constexpr double kDictRow = 0.13;
 constexpr double kLookbackRow = 0.87;
 constexpr size_t kMini = 1024;
@@ -3088,60 +3088,66 @@ void ValueReader::Read(uint64_t begin, std::span<uint64_t> out) {
   }
 }
 
+void IntReader::LoadRuns(size_t k) {
+  const auto len = static_cast<size_t>(
+    std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
+  const auto lengths = _codes.Prefix(k, len);
+  _run_ends.resize(len);
+  auto end = _starts[k];
+  for (size_t j = 0; j < len; ++j) {
+    end += lengths[j] + 1;
+    _run_ends[j] = static_cast<uint32_t>(end);
+  }
+  const auto values = _values.Values(k, len);
+  _run_values.resize(len + numeric::kRunPad);
+  std::copy_n(values.data(), len, _run_values.data());
+  std::fill_n(_run_values.data() + len, numeric::kRunPad, uint64_t{0});
+  _run_page = k;
+  _run_typed = 0;
+  _run_hint = 0;
+}
+
+template<typename U>
+const U* IntReader::RunValues() {
+  if constexpr (sizeof(U) == sizeof(uint64_t)) {
+    return reinterpret_cast<const U*>(_run_values.data());
+  } else {
+    if (_run_typed != sizeof(U)) {
+      const auto n = _run_values.size();
+      _run_narrow.resize((n * sizeof(U) + sizeof(uint64_t) - 1) /
+                         sizeof(uint64_t));
+      auto* narrow = reinterpret_cast<U*>(_run_narrow.data());
+      for (size_t j = 0; j < n; ++j) {
+        narrow[j] = static_cast<U>(_run_values[j]);
+      }
+      _run_typed = sizeof(U);
+    }
+    return reinterpret_cast<const U*>(_run_narrow.data());
+  }
+}
+
 template<typename T>
 void IntReader::ReadRuns(uint64_t begin, T* out, size_t n) {
-  if (n == 0) {
-    return;
-  }
-  auto k = _rle_page;
-  auto j = _rle_run;
-  auto end = _rle_end;
-  if (_rle_row != begin) {
-    k = PageFor(begin);
-    const auto len = static_cast<size_t>(
-      std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
-    const auto lengths = _codes.Prefix(k, len);
-    end = _starts[k] + lengths[0] + 1;
-    j = 0;
-    while (j + 1 < len && end <= begin) {
-      end += lengths[++j] + 1;
-    }
-  }
+  using U = std::make_unsigned_t<T>;
   size_t i = 0;
-  while (true) {
-    const auto len = static_cast<size_t>(
-      std::min<uint64_t>(_page, _items - static_cast<uint64_t>(k) * _page));
-    const auto lengths = _codes.Prefix(k, len);
-    const auto values = _values.Values(k, len);
-    while (true) {
-      const auto take = std::min<uint64_t>(end - (begin + i), n - i);
-      const auto value = static_cast<T>(values[j]);
-      if (i + take + kShortRun <= n) {
-        for (size_t at = 0; at < take; at += kShortRun) {
-          for (size_t m = 0; m < kShortRun; ++m) {
-            out[i + at + m] = value;
-          }
-        }
-      } else {
-        std::fill_n(out + i, take, value);
-      }
-      i += take;
-      if (i == n || j + 1 == len) {
-        break;
-      }
-      end += lengths[++j] + 1;
+  while (i < n) {
+    const auto row = begin + i;
+    if (_run_page == SIZE_MAX || row < _starts[_run_page] ||
+        row >= _starts[_run_page + 1]) {
+      LoadRuns(PageFor(row));
     }
-    if (i == n) {
-      break;
+    const std::span<const uint32_t> ends = _run_ends;
+    auto run = _run_hint;
+    if (run >= ends.size() || ends[run] <= row ||
+        (run != 0 && ends[run - 1] > row)) {
+      run =
+        static_cast<uint32_t>(absl::c_upper_bound(ends, row) - ends.begin());
     }
-    ++k;
-    j = 0;
-    end = _starts[k] + _codes.Prefix(k, 1)[0] + 1;
+    const auto take = std::min<uint64_t>(n - i, _starts[_run_page + 1] - row);
+    _run_hint = numeric::ExpandRuns(ends, RunValues<U>(), run,
+                                    static_cast<uint32_t>(row), take, out + i);
+    i += take;
   }
-  _rle_row = begin + n;
-  _rle_page = k;
-  _rle_run = j;
-  _rle_end = end;
 }
 
 template<typename T>
@@ -3311,7 +3317,7 @@ const uint8_t* IntReader::Open(const uint8_t* in, uint64_t rows) {
   _kind = in[0];
   _rows = rows;
   _cached = SIZE_MAX;
-  _rle_row = UINT64_MAX;
+  _run_page = SIZE_MAX;
   const auto* p = in + 1;
   const auto index = [&](uint64_t count, uint64_t last) {
     const uint8_t log = *p++;

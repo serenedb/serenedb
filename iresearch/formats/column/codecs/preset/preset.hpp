@@ -434,6 +434,9 @@ class IntReader {
 
  private:
   size_t PageFor(uint64_t row) const;
+  void LoadRuns(size_t k);
+  template<typename U>
+  const U* RunValues();
   template<typename T>
   void ReadRuns(uint64_t begin, T* out, size_t n);
 
@@ -459,10 +462,12 @@ class IntReader {
   size_t _cached_size = 0;
   uint64_t _next = 0;
   std::vector<uint64_t> _pending;
-  uint64_t _rle_row = UINT64_MAX;
-  size_t _rle_page = 0;
-  size_t _rle_run = 0;
-  uint64_t _rle_end = 0;
+  std::vector<uint32_t> _run_ends;
+  std::vector<uint64_t> _run_values;
+  std::vector<uint64_t> _run_narrow;
+  size_t _run_page = SIZE_MAX;
+  size_t _run_typed = 0;
+  uint32_t _run_hint = 0;
 };
 
 void EncodeFloatsAuto(std::span<const double> values, const AutoParams& params,

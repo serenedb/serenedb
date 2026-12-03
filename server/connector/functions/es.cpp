@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 #include <simdutf.h>
@@ -40,6 +39,7 @@
 #include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <duckdb/common/enums/database_modification_type.hpp>
 #include <duckdb/common/enums/statement_type.hpp>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/types/timestamp.hpp>
 #include <duckdb/common/types/uuid.hpp>
 #include <duckdb/common/vector/string_vector.hpp>
@@ -703,6 +703,13 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
   return out;
 }
 
+template<typename T>
+bool ParseText(std::string_view text, T& out) {
+  return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
+           text.data(), text.size(), text.data() + text.size(), '.', out)
+    .Ok();
+}
+
 // ES default coercion: numeric fields accept JSON strings ("42") and
 // truncate floating points; real corpora (e.g. rally's pmc) depend on it.
 int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
@@ -721,11 +728,11 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
     }
     d = parsed.get_double();
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (int64_t v = 0; absl::SimpleAtoi(read.text, &v)) {
+    if (int64_t v = 0; ParseText(read.text, v)) {
       return v;
     }
     if (read.text.find_first_of(".eE") == std::string_view::npos ||
-        !absl::SimpleAtod(read.text, &d)) {
+        !ParseText(read.text, d)) {
       ThrowFieldParseError(index, field, expected);
     }
   } else {
@@ -744,7 +751,7 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
       return v;
     }
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (double v = 0; absl::SimpleAtod(read.text, &v)) {
+    if (double v = 0; ParseText(read.text, v)) {
       return v;
     }
   }

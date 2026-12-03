@@ -209,11 +209,26 @@ class ChunkSerializer {
     None,
     Framed,
     NullText,
+    List,
   };
 
   std::vector<ColumnSerializer> _columns;
   std::vector<ValueText> _value_text;
+  struct FramedList {
+    duckdb::TextColumn inner;
+    const duckdb::UnifiedVectorFormat* rows = nullptr;
+  };
+
+  static void FramedListSize(const duckdb::TextColumn& column,
+                             duckdb::idx_t begin, duckdb::idx_t count,
+                             uint32_t* sizes);
+  static void FramedListWrite(const duckdb::TextColumn& column,
+                              duckdb::idx_t begin, duckdb::idx_t count,
+                              char** cursors);
+
   std::vector<duckdb::ValueTextColumn> _values;
+  std::vector<duckdb::TextListColumn> _lists;
+  std::vector<FramedList> _framed;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
   duckdb::vector<duckdb::TextColumn> _text;

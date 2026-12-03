@@ -1124,30 +1124,6 @@ struct TimestampNsBinCore {
   }
 };
 
-inline constexpr size_t kTzOffsetText = 9;
-
-size_t RenderTzOffset(char* buf, int32_t offset_secs) {
-  return static_cast<size_t>(duckdb::WritePostgresUtcOffset(offset_secs, buf) -
-                             buf);
-}
-
-template<bool kCopyDelim>
-void WriteTzOffsetSuffix(SerializationContext& ctx, int32_t offset_secs) {
-  ctx.writer->Write(
-    kCopyDelim ? 2 * kTzOffsetText : kTzOffsetText, [&](uint8_t* dst) {
-      const auto len =
-        RenderTzOffset(reinterpret_cast<char*>(dst), offset_secs);
-      if constexpr (kCopyDelim) {
-        return EscapeCopyDelimInPlace(dst, len, ctx.copy_delim);
-      }
-      return len;
-    });
-}
-
-int32_t SessionOffsetSeconds(const SerializationContext& ctx, int64_t utc_us) {
-  return static_cast<int32_t>(ctx.tz_zone->Offset(utc_us) / 1'000'000);
-}
-
 inline constexpr absl::CharSet kTimestampTzCopyDelims =
   kTimestampCopyDelims | absl::CharSet{"+"};
 
@@ -1210,26 +1186,13 @@ struct TimestampTzNsTextCore {
   using CopyDelimEscaped = TimestampTzNsTextCore<InContainer, true>;
   static constexpr absl::CharSet kCopyDelims = kTimestampTzCopyDelims;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    if (ctx.tz_zone && tz.IsFinite()) {
-      const auto offset_secs = SessionOffsetSeconds(ctx, tz.value / 1'000);
-      int64_t days = 0;
-      int64_t time = 0;
-      duckdb::SplitCivilDays<duckdb::CIVIL_NANOS_PER_DAY>(
-        tz.value, int64_t{offset_secs} * 1'000'000'000, days, time);
-      char buf[duckdb::CIVIL_TIMESTAMP_MAX_LENGTH];
-      if (const auto size = duckdb::FormatCivilTimestamp<9>(
-            buf, days, static_cast<uint64_t>(time))) {
-        WithWrapIfNested<InContainer>(ctx, true, [&] {
-          WriteText<kCopyDelim>(ctx, std::string_view{buf, size});
-          WriteTzOffsetSuffix<kCopyDelim>(ctx, offset_secs);
-        });
-        return;
-      }
-    }
-    duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
-    const auto str = duckdb::StringCast::Operation(tz, heap);
-    WithWrapIfNested<InContainer>(
-      ctx, tz.IsFinite(), [&] { WriteText<kCopyDelim>(ctx, str.AsView()); });
+    char buf[duckdb::TIMESTAMP_TZ_TEXT_MAX];
+    const auto* end =
+      duckdb::WritePostgresTimestampTz(tz, ctx.tz_zone.get(), buf);
+    WithWrapIfNested<InContainer>(ctx, tz.IsFinite(), [&] {
+      WriteText<kCopyDelim>(
+        ctx, std::string_view{buf, static_cast<size_t>(end - buf)});
+    });
   }
 };
 
@@ -1285,8 +1248,10 @@ struct TimeTzTextCore {
   using CopyDelimEscaped = TimeTzTextCore<true>;
   static constexpr absl::CharSet kCopyDelims{":+-"};
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    WriteText<kCopyDelim>(ctx, duckdb::Time::ToString(tz.time()));
-    WriteTzOffsetSuffix<kCopyDelim>(ctx, tz.offset());
+    char buf[duckdb::TIME_TZ_TEXT_MAX];
+    const auto* end = duckdb::WriteTimeTz(tz, buf);
+    WriteText<kCopyDelim>(
+      ctx, std::string_view{buf, static_cast<size_t>(end - buf)});
   }
 };
 
@@ -4027,6 +3992,55 @@ bool NullLooksLikeValue(std::string_view null_text, std::string_view alphabet) {
 }
 
 }  // namespace
+namespace {
+
+bool ArrayElementsNeedNoQuotes(const duckdb::LogicalType& type,
+                               const SerializationContext& context) {
+  const bool floating = type.id() == duckdb::LogicalTypeId::FLOAT ||
+                        type.id() == duckdb::LogicalTypeId::DOUBLE;
+  if (!duckdb::ValueTextColumn::Supports<duckdb::TextForm::Postgres>(type) ||
+      (floating && context.extra_float_digits <= 0)) {
+    return false;
+  }
+  static constexpr std::string_view kSpecials{"{}\",\\ \t\n\r\v\f"};
+  const auto alphabet =
+    duckdb::ValueTextColumn::Alphabet<duckdb::TextForm::Postgres>(type);
+  return !alphabet.empty() &&
+         alphabet.find_first_of(kSpecials) == std::string_view::npos;
+}
+
+}  // namespace
+
+void ChunkSerializer::FramedListSize(const duckdb::TextColumn& column,
+                                     duckdb::idx_t begin, duckdb::idx_t count,
+                                     uint32_t* sizes) {
+  const auto& framed = *static_cast<const FramedList*>(column.state);
+  framed.inner.size(framed.inner, begin, count, sizes);
+  const duckdb::VectorRows rows{*framed.rows};
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    sizes[i] = rows.Valid(rows.Index(begin + i)) ? sizes[i] + 4 : 4;
+  }
+}
+
+void ChunkSerializer::FramedListWrite(const duckdb::TextColumn& column,
+                                      duckdb::idx_t begin, duckdb::idx_t count,
+                                      char** cursors) {
+  const auto& framed = *static_cast<const FramedList*>(column.state);
+  const duckdb::VectorRows rows{*framed.rows};
+  thread_local std::vector<char*> starts;
+  starts.resize(count);
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    starts[i] = cursors[i];
+    cursors[i] += 4;
+  }
+  framed.inner.write(framed.inner, begin, count, cursors);
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    const auto length = rows.Valid(rows.Index(begin + i))
+                          ? static_cast<int32_t>(cursors[i] - starts[i] - 4)
+                          : int32_t{-1};
+    absl::big_endian::Store32(starts[i], static_cast<uint32_t>(length));
+  }
+}
 
 ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
                                  std::span<const VarFormat> formats,
@@ -4060,9 +4074,17 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
         }
       }
     }
+    if (value_text == ValueText::None && format == VarFormat::Text &&
+        type.id() == duckdb::LogicalTypeId::LIST && !type.HasAlias() &&
+        ArrayElementsNeedNoQuotes(duckdb::ListType::GetChildType(type),
+                                  context)) {
+      value_text = ValueText::List;
+    }
     _value_text.push_back(value_text);
   }
   _values.resize(types.size());
+  _lists.resize(types.size());
+  _framed.resize(types.size());
   _bindings.resize(types.size());
   _rendered.resize(types.size());
   _text.resize(types.size());
@@ -4170,7 +4192,19 @@ void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
     binding = {this, &context, column};
     const auto& serializer = _columns[column];
     auto& text = _text[column];
-    if (_value_text[column] != ValueText::None) {
+    if (_value_text[column] == ValueText::List) {
+      auto& list = decoded[column];
+      const auto child = _values[column].Bind<duckdb::TextForm::Postgres>(
+        duckdb::ListType::GetChildType(chunk.data[column].GetType()),
+        list.children[0].unified,
+        {.null_text = "NULL", .zone = context.tz_zone.get()});
+      _framed[column] = {
+        .inner = _lists[column].Bind(list.unified, child, {"{", "}", ",", ""}),
+        .rows = &list.unified};
+      text = {.size = FramedListSize,
+              .write = FramedListWrite,
+              .state = &_framed[column]};
+    } else if (_value_text[column] != ValueText::None) {
       text = _values[column].Bind<duckdb::TextForm::Postgres>(
         chunk.data[column].GetType(), decoded[column].unified,
         {.null_text = context.copy_null,
